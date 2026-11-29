@@ -123,7 +123,7 @@
         bot: "dashboard.alerts.editNotEditable",
         unreadable: "dashboard.alerts.editUnreadable",
         conflict: "dashboard.alerts.ruleChanged",
-        "write-failed": "dashboard.alerts.editUnreadable",
+        "write-failed": "dashboard.alerts.panel.storeWriteFailed",
     };
 
     const intlTag = $derived(intlTagFor($locale));
@@ -265,8 +265,17 @@
     }
 
     function deleteRow(id: string) {
-        removeRule(id);
-        alertState.rulesVersion += 1;
+        try {
+            removeRule(id);
+            alertState.rulesVersion += 1;
+        } catch (e) {
+            logger.error("alerts", "[Automation] Deleting a rule failed", e);
+            const key = (e as { translationKey?: unknown }).translationKey;
+            uiState.showToast(
+                $_(typeof key === "string" ? key as TranslationKey : "dashboard.alerts.panel.storeWriteFailed"),
+                "error",
+            );
+        }
     }
 
     /**

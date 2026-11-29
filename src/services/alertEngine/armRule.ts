@@ -66,6 +66,14 @@ export class RuleStoreUnreadableError extends Error {
   }
 }
 
+export class RuleStoreWriteError extends Error {
+  public readonly translationKey = "dashboard.alerts.panel.storeWriteFailed";
+  constructor() {
+    super("rule store write failed");
+    this.name = "RuleStoreWriteError";
+  }
+}
+
 /**
  * The stored rule set, or a refusal.
  *
@@ -139,6 +147,12 @@ function forgetAnchors(ruleId: string): void {
     clearBotAnchors(ruleId);
 }
 
+function writeRuleStore(rules: RuleDocument[]): void {
+    if (!safeLocalStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rules))) {
+        throw new RuleStoreWriteError();
+    }
+}
+
 /**
  * Stores `document` as an armed rule and returns the rules as they now stand.
  *
@@ -163,17 +177,19 @@ export function armRule(document: RuleDocument, expected?: RuleDocument): RuleDo
       throw new RuleConflictError();
     }
   }
-  if (index !== -1 && strategyOf(rules[index]) !== strategyOf(document)) {
-    // A real content change: the old strategy's anchors must not suppress
-    // the new strategy's first signal. A bare enable-toggle keeps them —
-    // see `strategyOf` — so toggling can never re-fire a seen candle.
-    forgetAnchors(document.id);
-  }
+  const strategyChanged = index !== -1 && strategyOf(rules[index]) !== strategyOf(document);
   const next =
     index === -1
       ? [...rules, document]
       : rules.map((r, i) => (i === index ? document : r));
-  safeLocalStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(next));
+  writeRuleStore(next);
+  if (strategyChanged) {
+    // A real content change: the old strategy's anchors must not suppress
+    // the new strategy's first signal. A bare enable-toggle keeps them —
+    // see `strategyOf` — so toggling can never re-fire a seen candle.
+    // This invalidation happens only after the write succeeded.
+    forgetAnchors(document.id);
+  }
   // BUG-0485: a (re-)armed rule is a new verdict waiting to happen. Whatever
   // made the previous revision inert — deleted drawing, uncomputable
   // indicator, refused document — may not hold for this one, so its record
@@ -199,7 +215,7 @@ export function removeRule(ruleId: string): RuleDocument[] {
   const rules = readRuleStore();
   const next = rules.filter((rule) => rule.id !== ruleId);
   if (next.length !== rules.length) {
-    safeLocalStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(next));
+    writeRuleStore(next);
     // The rule is gone: its anchors go with it, from both halves, so a
     // re-armed rule with a recycled id starts decidable.
     forgetAnchors(ruleId);

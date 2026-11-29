@@ -20,12 +20,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$app/env", () => ({ browser: true }));
 
-import { armRule, disarmRule, removeRule, RuleConflictError, RuleStoreUnreadableError } from "./armRule";
+import { armRule, disarmRule, removeRule, RuleConflictError, RuleStoreUnreadableError, RuleStoreWriteError } from "./armRule";
 import { deleteBot } from "./botStore";
 import { ruleEvaluationLoop } from "./ruleEvaluationLoop";
 import { ruleEvaluationGate } from "../../lib/rules/ruleEvaluationGate";
 import { readBotAnchors, saveBotAnchors } from "./ruleStateStore";
 import { RULES_STORAGE_KEY } from "./migrateAlertsToRules";
+import { safeLocalStorage } from "../../utils/storageWrapper";
 import type { RuleDocument } from "../../lib/rules/types";
 
 function rule(id: string, threshold: string): RuleDocument {
@@ -111,6 +112,17 @@ describe("armRule", () => {
         localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify({ rules: [] }));
         expect(() => armRule(rule("a", "70000"))).toThrow(RuleStoreUnreadableError);
     });
+
+    it("throws when persistence fails and keeps the previously stored rule", () => {
+        armRule(rule("a", "70000"));
+        const write = vi.spyOn(safeLocalStorage, "setItem").mockReturnValue(false);
+        try {
+            expect(() => armRule(rule("a", "80000"))).toThrow(RuleStoreWriteError);
+            expect((stored()[0].conditions as { right: { value: string } }).right.value).toBe("70000");
+        } finally {
+            write.mockRestore();
+        }
+    });
 });
 
 describe("forget wiring (BUG-0486)", () => {
@@ -192,6 +204,33 @@ describe("forget wiring (BUG-0486)", () => {
 
         expect(ruleEvaluationGate.forget).toHaveBeenCalledWith("a");
         expect(readBotAnchors("a")).toBeUndefined();
+    });
+
+    it("keeps anchors when a strategy edit cannot be persisted", () => {
+        armRule(rule("a", "70000"));
+        saveBotAnchors("a", { ...SNAPSHOT });
+        const write = vi.spyOn(safeLocalStorage, "setItem").mockReturnValue(false);
+        try {
+            expect(() => armRule(rule("a", "71000", "below"))).toThrow(RuleStoreWriteError);
+            expect(readBotAnchors("a")).toEqual({ ...SNAPSHOT });
+            expect(ruleEvaluationGate.forget).not.toHaveBeenCalled();
+        } finally {
+            write.mockRestore();
+        }
+    });
+
+    it("keeps the rule and its anchors when removal cannot be persisted", () => {
+        armRule(rule("a", "70000"));
+        saveBotAnchors("a", { ...SNAPSHOT });
+        const write = vi.spyOn(safeLocalStorage, "setItem").mockReturnValue(false);
+        try {
+            expect(() => removeRule("a")).toThrow(RuleStoreWriteError);
+            expect(stored().map((entry) => entry.id)).toEqual(["a"]);
+            expect(readBotAnchors("a")).toEqual({ ...SNAPSHOT });
+            expect(ruleEvaluationGate.forget).not.toHaveBeenCalled();
+        } finally {
+            write.mockRestore();
+        }
     });
 
     it("does not forget on disarmRule", () => {

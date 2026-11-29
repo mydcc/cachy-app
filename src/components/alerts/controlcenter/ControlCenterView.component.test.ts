@@ -33,6 +33,7 @@ import { windowManager } from "../../../lib/windows/WindowManager.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { tradeState } from "../../../stores/trade.svelte";
 import { uiState } from "../../../stores/ui.svelte";
+import { paperState } from "../../../stores/paperTrading.svelte";
 
 const dictionary = en as Record<string, unknown>;
 
@@ -87,6 +88,51 @@ describe("FEAT-0749: ControlCenterView", () => {
         return target.querySelector<HTMLButtonElement>(`#${id}`);
     }
 
+    function setInput(id: string, value: string): void {
+        const input = target.querySelector<HTMLInputElement>(`#${id}`);
+        if (!input) throw new Error(`missing #${id}`);
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        flushSync();
+    }
+
+    function openGridStartConfirmation(): HTMLDialogElement {
+        target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']")[2].click();
+        flushSync();
+        target.querySelector<HTMLButtonElement>('[id$="-grids"]')!.click();
+        flushSync();
+        const create = [...target.querySelectorAll("button")].find(
+            (element) => element.textContent?.trim() === "Create grid bot",
+        );
+        if (!create) throw new Error("create grid button missing");
+        create.click();
+        flushSync();
+        setInput("grid-create-name", "Escape grid");
+        setInput("grid-create-lower", "40000");
+        setInput("grid-create-upper", "44000");
+        setInput("grid-create-levels", "4");
+        setInput("grid-create-budget", "4000");
+        setInput("grid-create-stopout-0-value", "38000");
+        const dialog = target.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]');
+        if (!dialog) throw new Error("start confirmation missing");
+        if (typeof dialog.showModal !== "function") {
+            Object.defineProperty(dialog, "showModal", {
+                configurable: true,
+                value: () => dialog.setAttribute("open", ""),
+            });
+        }
+        if (typeof dialog.close !== "function") {
+            Object.defineProperty(dialog, "close", {
+                configurable: true,
+                value: () => dialog.removeAttribute("open"),
+            });
+        }
+        target.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+        flushSync();
+        return dialog;
+    }
+
     it("renders the alerts, log and bots tabs", () => {
         render();
 
@@ -97,12 +143,18 @@ describe("FEAT-0749: ControlCenterView", () => {
         expect(tabs[2].textContent).toContain("Bots");
     });
 
-    it("keeps one persistent paper badge in the header", () => {
+    it("keeps one persistent paper badge in the header across every tab", () => {
         render();
 
-        const badges = target.querySelectorAll(".cc-paper-badge");
-        expect(badges).toHaveLength(1);
-        expect(badges[0].textContent).toContain("Paper");
+        const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
+        for (const tabButton of tabs) {
+            tabButton.click();
+            flushSync();
+            const badges = target.querySelectorAll(".cc-paper-badge");
+            expect(badges).toHaveLength(1);
+            expect(badges[0].textContent).toContain("Paper");
+            expect(badges[0].closest("[hidden]")).toBeNull();
+        }
         expect(target.querySelector('[data-testid="bots-simulate-only"]')).toBeNull();
     });
 
@@ -132,16 +184,39 @@ describe("FEAT-0749: ControlCenterView", () => {
         expect(close).toHaveBeenCalledWith(win.id);
     });
 
-    it("leaves Escape to an open dialog instead of closing the desk", () => {
+    it("leaves Escape to a real grid start dialog instead of closing the desk", () => {
         const close = vi.spyOn(windowManager, "close");
+        localStorage.clear();
+        paperState.setEnabled(true);
+        try {
+            render();
+            const dialog = openGridStartConfirmation();
+            expect(dialog.open).toBe(true);
+
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            expect(dialog.open).toBe(true);
+            expect(close).not.toHaveBeenCalled();
+
+            dialog.close();
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            expect(close).toHaveBeenCalledWith(win.id);
+        } finally {
+            paperState.setEnabled(false);
+        }
+    });
+
+    it("still closes on Escape when the engine does not support :popover-open", () => {
+        const close = vi.spyOn(windowManager, "close");
+        const original = document.querySelector.bind(document);
+        vi.spyOn(document, "querySelector").mockImplementation((selector: string) => {
+            if (selector === ":popover-open") throw new SyntaxError("unsupported selector");
+            return original(selector);
+        });
         render();
-        const dialog = document.createElement("dialog");
-        dialog.setAttribute("open", "");
-        target.appendChild(dialog);
 
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
-        expect(close).not.toHaveBeenCalled();
+        expect(close).toHaveBeenCalledWith(win.id);
     });
 
     it("leaves Escape to the app when another window is focused", () => {

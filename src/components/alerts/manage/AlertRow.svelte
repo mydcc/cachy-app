@@ -21,8 +21,8 @@
   The row answers the question the old one could not: what is this alarm? A
   type, the symbol, the rule's own name, a plain-language sentence, a status
   with text, and the lifecycle at a glance. The `<details>` block keeps
-  FEAT-0543's full configuration one click away; the sentence is not repeated
-  inside it.
+  FEAT-0543's full configuration one click away and repeats the full sentence
+  there so complex conditions remain readable without the table truncation.
 
   Presentational only: every action is a callback, so the row has no opinion
   about the store and the tab keeps the toasts and the version bumps.

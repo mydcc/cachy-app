@@ -34,7 +34,7 @@ are harder to scan than the prose around them.
 - Move global grid settings into a compact popover and keep each fact once.
 - Replace alert and log cards with dense tables using the same visual language.
 - Group bot and grid editors into labelled fieldsets; move behavior explanations
-  to the moment of action instead of repeating them in the default form.
+  into the editor's Save & start confirmation instead of repeating them in the default form.
 - Preserve all existing order, risk, refusal, confirmation, and lifecycle
   behavior.
 
@@ -48,8 +48,8 @@ are harder to scan than the prose around them.
 - [x] Alert and firing-log lists use the same dense table language.
 - [x] Bot and grid editors use labelled field groups and do not repeat the same
       behavior paragraph beside every control.
-- [x] Trend-filter and stop-out behavior is visible in the start confirmation,
-      including when tooltips are disabled.
+- [x] Trend-filter and stop-out behavior is visible in the editor's Save & start
+      confirmation, including when tooltips are disabled.
 - [x] Empty, error, refusal, confirmation, and account-unavailable states remain
       visible and operable.
 - [x] DE/EN locale keys and the generated translation schema stay in parity.

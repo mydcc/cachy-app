@@ -58,26 +58,26 @@
         outline-offset: 2px;
     }
 
-    :global(table) {
+    .control-table-wrap :global(table) {
         inline-size: 100%;
         min-inline-size: 680px;
         border-collapse: collapse;
         font-variant-numeric: tabular-nums;
     }
 
-    .wide :global(table) {
+    .control-table-wrap.wide :global(table) {
         min-inline-size: 1080px;
     }
 
-    :global(thead) {
+    .control-table-wrap :global(thead) {
         position: sticky;
         inset-block-start: 0;
         z-index: 2;
         background: var(--bg-primary);
     }
 
-    :global(th),
-    :global(td) {
+    .control-table-wrap :global(th),
+    .control-table-wrap :global(td) {
         padding: var(--space-2) var(--space-3);
         border-block-end: 1px solid var(--border-color);
         text-align: start;
@@ -85,7 +85,7 @@
         white-space: nowrap;
     }
 
-    :global(th) {
+    .control-table-wrap :global(th) {
         color: var(--text-secondary);
         font-size: 0.68rem;
         font-weight: 650;
@@ -93,7 +93,7 @@
         text-transform: uppercase;
     }
 
-    :global(tbody th) {
+    .control-table-wrap :global(tbody th) {
         position: sticky;
         inset-inline-start: 0;
         z-index: 1;
@@ -105,46 +105,46 @@
         text-transform: none;
     }
 
-    :global(tbody tr:last-child th),
-    :global(tbody tr:last-child td) {
+    .control-table-wrap :global(tbody tr:last-child th),
+    .control-table-wrap :global(tbody tr:last-child td) {
         border-block-end: 0;
     }
 
-    :global(tbody tr:hover th),
-    :global(tbody tr:hover td) {
+    .control-table-wrap :global(tbody tr:hover th),
+    .control-table-wrap :global(tbody tr:hover td) {
         background: color-mix(in srgb, var(--bg-tertiary) 65%, transparent);
     }
 
-    :global(.control-table-actions) {
+    .control-table-wrap :global(.control-table-actions) {
         display: flex;
         align-items: center;
         justify-content: flex-end;
         gap: var(--space-1);
     }
 
-    :global(.control-table-mono) {
+    .control-table-wrap :global(.control-table-mono) {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
 
-    :global(.control-table-muted) {
+    .control-table-wrap :global(.control-table-muted) {
         color: var(--text-secondary);
     }
 
-    :global(.control-table-condition) {
+    .control-table-wrap :global(.control-table-condition) {
         max-inline-size: 320px;
         overflow: hidden;
         text-overflow: ellipsis;
     }
 
-    :global(.control-table-details) {
+    .control-table-wrap :global(.control-table-details) {
         white-space: normal;
         color: var(--text-secondary);
         font-size: 0.75rem;
     }
 
     @media (pointer: coarse) {
-        :global(th),
-        :global(td) {
+        .control-table-wrap :global(th),
+        .control-table-wrap :global(td) {
             padding-block: var(--space-3);
         }
     }

@@ -26,6 +26,7 @@
 <script lang="ts">
     import { untrack } from "svelte";
     import { Decimal } from "decimal.js";
+    import { logger } from "../../../services/logger";
     import Button from "../../shared/Button.svelte";
     import {
         computeGridPreview,
@@ -164,6 +165,7 @@
     let startingBusy = $state(false);
     let startDialog: HTMLDialogElement | null = null;
     let pendingStartDoc = $state<GridDocument | null>(null);
+    let pendingStartCallback: Props["onsaveandstart"];
     // A create-and-start retry must upsert the same grid, not create a second one.
     let newGridId: string | null = null;
 
@@ -352,37 +354,63 @@
         }
     }
 
-    async function performSaveAndStart(doc: GridDocument): Promise<void> {
-        if (!onsaveandstart || startingBusy) return;
+    async function performSaveAndStart(
+        doc: GridDocument,
+        saveAndStart: NonNullable<Props["onsaveandstart"]>,
+    ): Promise<void> {
+        if (startingBusy) return;
         startingBusy = true;
         try {
-            const err = await onsaveandstart(doc);
+            const err = await saveAndStart(doc);
             if (err !== null) {
                 refusalMessage = err;
+                return;
             }
+            pendingStartDoc = null;
+            pendingStartCallback = undefined;
+            startDialog?.close();
+        } catch (e) {
+            logger.error("alerts", "[Automation] Starting a grid failed", e);
+            refusalMessage = t("settings.automation.grid.startFailed");
         } finally {
             startingBusy = false;
         }
     }
 
     function requestSaveAndStart(): void {
-        if (!onsaveandstart || startingBusy) return;
+        const saveAndStart = onsaveandstart;
+        if (!saveAndStart || startingBusy) return;
         const doc = assembleAndValidate();
         if (!doc) return;
+        if (!startDialog || typeof startDialog.showModal !== "function" || startDialog.open) {
+            refusalMessage = t("settings.automation.grid.startFailed");
+            return;
+        }
         pendingStartDoc = doc;
-        if (typeof startDialog?.showModal === "function") startDialog.showModal();
-        else startDialog?.setAttribute("open", "");
+        pendingStartCallback = saveAndStart;
+        try {
+            startDialog.showModal();
+        } catch (e) {
+            pendingStartDoc = null;
+            pendingStartCallback = undefined;
+            logger.error("alerts", "[Automation] Start confirmation could not open", e);
+            refusalMessage = t("settings.automation.grid.startFailed");
+        }
     }
 
     function confirmStart(): void {
         const doc = pendingStartDoc;
-        pendingStartDoc = null;
-        startDialog?.close();
-        if (doc) void performSaveAndStart(doc);
+        const saveAndStart = pendingStartCallback;
+        if (!doc || !saveAndStart) {
+            cancelStart();
+            return;
+        }
+        void performSaveAndStart(doc, saveAndStart);
     }
 
     function cancelStart(): void {
         pendingStartDoc = null;
+        pendingStartCallback = undefined;
         startDialog?.close();
     }
 </script>
@@ -766,7 +794,7 @@
         aria-labelledby={`${idPrefix}-start-confirm-title`}
         data-open={pendingStartDoc !== null}
         data-testid="grid-start-confirm"
-        oncancel={() => (pendingStartDoc = null)}
+        oncancel={cancelStart}
     >
         <h5 id={`${idPrefix}-start-confirm-title`}>
             {t("settings.automation.grid.startConfirmTitle")}
@@ -860,7 +888,7 @@
     }
 
     .start-dialog::backdrop {
-        background: rgb(0 0 0 / 0.55);
+        background: var(--overlay-color);
     }
 
     .start-dialog h5 {

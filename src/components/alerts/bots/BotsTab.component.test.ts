@@ -91,12 +91,12 @@ vi.mock("../../../locales/i18n", async () => {
 });
 
 import BotsTab from "./BotsTab.svelte";
-import { readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
+import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
 import { alertState } from "../../../stores/alerts.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
-import { saveGrid } from "../../../services/alertEngine/gridStore";
+import { readGrids, saveGrid } from "../../../services/alertEngine/gridStore";
 import type { GridDocument } from "../../../lib/rules/types";
 
 const alert: RuleDocument = {
@@ -136,6 +136,36 @@ function bot(stop?: { basis: "percent_of_entry"; distance: string }): RuleDocume
   };
 }
 
+function grid(id: string, overrides: Partial<GridDocument> = {}): GridDocument {
+  return {
+    kind: "grid",
+    schema_version: 1,
+    id,
+    name: `Grid ${id}`,
+    symbol: "BTCUSDT",
+    side: "long",
+    evaluation_timeframe: "1h",
+    lower_price: "40000",
+    upper_price: "44000",
+    level_count: 4,
+    spacing: "arithmetic",
+    sizing: { basis: "quote_budget", amount: "4000" },
+    stop_out: [
+      {
+        kind: "compare",
+        left: { kind: "price", field: "close" },
+        op: "lt",
+        right: { kind: "constant", value: "38000" },
+        timeframe: "1h",
+      },
+    ],
+    consequence_level: "simulate",
+    enabled: true,
+    provenance: { source: "human", created_at_ms: 1 },
+    ...overrides,
+  };
+}
+
 function translation(bundle: Record<string, unknown>, key: string): string {
   return key
     .split(".")
@@ -162,6 +192,16 @@ function setInput(input: HTMLInputElement, value: string) {
 function button(label: string): HTMLButtonElement {
   const match = [...host.querySelectorAll("button")].find((element) => element.textContent?.trim() === label);
   if (!match) throw new Error(`button not found: ${label}`);
+  return match as HTMLButtonElement;
+}
+
+function rowButton(testId: string, label: string): HTMLButtonElement {
+  const row = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  expect(row, `${testId} is missing`).not.toBeNull();
+  const match = [...row!.querySelectorAll("button")].find(
+    (element) => element.textContent?.trim() === label,
+  );
+  if (!match) throw new Error(`button not found in ${testId}: ${label}`);
   return match as HTMLButtonElement;
 }
 
@@ -203,11 +243,28 @@ function showBotView(view: "signals" | "grids"): void {
   flushSync();
 }
 
+function popoverIsOpen(popover: HTMLElement): boolean {
+  try {
+    return popover.matches(":popover-open");
+  } catch {
+    return popover.hasAttribute("open");
+  }
+}
+
 function openPopover(testId: string): HTMLElement {
   const popover = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
   expect(popover, `${testId} is missing`).not.toBeNull();
-  if (typeof popover!.showPopover === "function") popover!.showPopover();
-  else popover!.setAttribute("open", "");
+  const invoker = host.querySelector<HTMLButtonElement>(`[popovertarget="${popover!.id}"]`);
+  invoker?.click();
+  flushSync();
+  if (!popoverIsOpen(popover!) && typeof popover!.showPopover === "function") {
+    popover!.showPopover();
+  } else if (!popoverIsOpen(popover!)) {
+    popover!.setAttribute("open", "");
+  }
+  const opened = new Event("toggle");
+  Object.defineProperty(opened, "newState", { value: "open" });
+  popover!.dispatchEvent(opened);
   flushSync();
   return popover!;
 }
@@ -403,8 +460,15 @@ describe("BotsTab order intent", () => {
   });
 
   it("keeps the new automation strings available in German", () => {
-    expect(translation(de as Record<string, unknown>, "settings.automation.stopRequired")).not.toBe("");
-    expect(translation(de as Record<string, unknown>, "settings.automation.noStop")).not.toBe("");
+    for (const key of [
+      "settings.automation.stopRequired",
+      "settings.automation.noStop",
+      "settings.automation.noAlerts",
+    ]) {
+      const value = translation(de as Record<string, unknown>, key);
+      expect(typeof value, `${key} is missing`).toBe("string");
+      expect(value.trim(), `${key} is empty`).not.toBe("");
+    }
   });
 });
 
@@ -425,11 +489,15 @@ describe("FEAT-0841 — compact automation desk", () => {
     const name = host.querySelector<HTMLInputElement>("#bot-create-name");
     expect(name).not.toBeNull();
     setInput(name!, "Draft bot");
+    setInput(host.querySelector<HTMLInputElement>("#bot-create-size")!, "2");
+    setInput(host.querySelector<HTMLInputElement>("#bot-create-stop-distance")!, "3");
 
     showBotView("grids");
     showBotView("signals");
 
     expect(host.querySelector<HTMLInputElement>("#bot-create-name")?.value).toBe("Draft bot");
+    expect(host.querySelector<HTMLInputElement>("#bot-create-size")?.value).toBe("2");
+    expect(host.querySelector<HTMLInputElement>("#bot-create-stop-distance")?.value).toBe("3");
   });
 
   it("keeps promotion semantics in the popover help", () => {
@@ -437,6 +505,202 @@ describe("FEAT-0841 — compact automation desk", () => {
     openPopover("promote-popover");
 
     expect(revealedHelp("promote-popover")).toContain(text("settings.automation.promoteHint"));
+  });
+
+  it("resets the signal editor when switching directly between two bots", () => {
+    const first = { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", name: "Bot A" };
+    const second = {
+      ...bot({ basis: "percent_of_entry", distance: "4" }),
+      id: "bot-b",
+      name: "Bot B",
+      action: {
+        ...bot().action,
+        order: { side: "buy" as const, size_basis: "percent_of_equity" as const, size: "2", stop: { basis: "percent_of_entry" as const, distance: "4" } },
+      },
+    };
+    storedRules = [first, second];
+    render();
+
+    rowButton("bot-row-bot-a", text("settings.automation.edit")).click();
+    flushSync();
+    setInput(host.querySelector<HTMLInputElement>("#bot-edit-size-bot-a")!, "9");
+    rowButton("bot-row-bot-b", text("settings.automation.edit")).click();
+    flushSync();
+
+    expect(host.querySelector<HTMLInputElement>("#bot-edit-size-bot-b")?.value).toBe("2");
+    setInput(host.querySelector<HTMLInputElement>("#bot-edit-size-bot-b")!, "3");
+    button(text("settings.automation.save")).click();
+    flushSync();
+
+    expect(mocks.armRule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "bot-b",
+        action: expect.objectContaining({ order: expect.objectContaining({ size: "3" }) }),
+      }),
+      expect.objectContaining({
+        id: "bot-b",
+        action: expect.objectContaining({ order: expect.objectContaining({ size: "2" }) }),
+      }),
+    );
+  });
+
+  it("never keeps signal create and edit editors open together", () => {
+    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
+    render();
+
+    button(text("settings.automation.editor.createButton")).click();
+    flushSync();
+    expect(host.querySelector("#bot-create-name")).not.toBeNull();
+    rowButton("bot-row-bot-1", text("settings.automation.edit")).click();
+    flushSync();
+    expect(host.querySelector("#bot-create-name")).toBeNull();
+    expect(host.querySelector("#bot-edit-side-bot-1")).not.toBeNull();
+
+    button(text("settings.automation.editor.createButton")).click();
+    flushSync();
+    expect(host.querySelector("#bot-edit-side-bot-1")).toBeNull();
+    expect(host.querySelector("#bot-create-name")).not.toBeNull();
+  });
+
+  it("resets the grid editor when switching directly between two grids", () => {
+    localStorage.clear();
+    saveGrid(grid("grid-a"));
+    saveGrid(grid("grid-b", { lower_price: "50000", upper_price: "54000" }));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    expect(host.querySelector('[data-testid="control-grid-row-grid-a"]')?.textContent).toContain(
+      text("botsList.grid.spacingArithmetic"),
+    );
+    rowButton("control-grid-row-grid-a", text("settings.automation.edit")).click();
+    flushSync();
+    setInput(host.querySelector<HTMLInputElement>("#grid-edit-grid-a-lower")!, "41000");
+    rowButton("control-grid-row-grid-b", text("settings.automation.edit")).click();
+    flushSync();
+
+    expect(host.querySelector<HTMLInputElement>("#grid-edit-grid-b-lower")?.value).toBe("50000");
+    setInput(host.querySelector<HTMLInputElement>("#grid-edit-grid-b-lower")!, "51000");
+    host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+    flushSync();
+
+    expect(readGrids().find((entry) => entry.id === "grid-a")?.lower_price).toBe("40000");
+    expect(readGrids().find((entry) => entry.id === "grid-b")?.lower_price).toBe("51000");
+  });
+
+  it("closes the grid editor when its grid is deleted", () => {
+    localStorage.clear();
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    rowButton("control-grid-row-grid-a", text("settings.automation.edit")).click();
+    flushSync();
+    expect(host.querySelector('[data-testid="grid-bot-editor"]')).not.toBeNull();
+    rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
+    flushSync();
+
+    expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
+    expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
+  });
+
+  it("explains why promotion is disabled when no alerts exist", () => {
+    storedRules = [];
+    render();
+
+    const promote = [...host.querySelectorAll("button")].find(
+      (element) => element.textContent?.trim() === text("settings.automation.promoteTitle"),
+    );
+    expect(promote?.disabled).toBe(true);
+    expect(promote?.getAttribute("aria-describedby")).toBeTruthy();
+    expect(host.textContent).toContain(text("settings.automation.noAlerts"));
+  });
+
+  it("exposes popover state and an accessible name", () => {
+    render();
+    const popover = openPopover("promote-popover");
+    const invoker = host.querySelector<HTMLButtonElement>(`[popovertarget="${popover.id}"]`);
+
+    expect(invoker?.getAttribute("aria-expanded")).toBe("true");
+    expect(invoker?.getAttribute("aria-controls")).toBe(popover.id);
+    const labelId = popover.getAttribute("aria-labelledby");
+    expect(labelId).toBeTruthy();
+    expect(document.getElementById(labelId!)?.textContent).toBe(text("settings.automation.promoteTitle"));
+  });
+
+  it("keeps row actions scoped to the bot whose button was pressed", () => {
+    const first = { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true };
+    const second = { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-b", enabled: true };
+    storedRules = [first, second];
+    render();
+
+    rowButton("bot-row-bot-a", text("botsList.pause")).click();
+    expect(setBotEnabled).toHaveBeenCalledWith("bot-a", false);
+    expect(setBotEnabled).not.toHaveBeenCalledWith("bot-b", false);
+
+    rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    expect(deleteBot).toHaveBeenCalledWith("bot-a");
+    expect(deleteBot).not.toHaveBeenCalledWith("bot-b");
+  });
+
+  it("keeps grid draft fields while switching bot panels", () => {
+    localStorage.clear();
+    render();
+    showBotView("grids");
+    button(text("settings.automation.grid.createButton")).click();
+    flushSync();
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-name")!, "Draft grid");
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "41000");
+
+    showBotView("signals");
+    showBotView("grids");
+
+    expect(host.querySelector<HTMLInputElement>("#grid-create-name")?.value).toBe("Draft grid");
+    expect(host.querySelector<HTMLInputElement>("#grid-create-lower")?.value).toBe("41000");
+  });
+
+  it("keeps start guidance visible when tooltips are disabled", () => {
+    const previousTooltips = settingsState.showTooltips;
+    settingsState.showTooltips = false;
+    paperState.setEnabled(true);
+    localStorage.clear();
+    try {
+      render();
+      showBotView("grids");
+      button(text("settings.automation.grid.createButton")).click();
+      flushSync();
+      setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
+      setInput(host.querySelector<HTMLInputElement>("#grid-create-upper")!, "44000");
+      setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+      setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+      setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
+      const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]');
+      expect(dialog).not.toBeNull();
+      if (typeof dialog!.showModal !== "function") {
+        Object.defineProperty(dialog!, "showModal", {
+          configurable: true,
+          value: () => dialog!.setAttribute("open", ""),
+        });
+      }
+      if (typeof dialog!.close !== "function") {
+        Object.defineProperty(dialog!, "close", {
+          configurable: true,
+          value: () => dialog!.removeAttribute("open"),
+        });
+      }
+
+      host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+      flushSync();
+
+      expect(dialog!.open).toBe(true);
+      expect(dialog!.textContent).toContain(text("settings.automation.grid.trendFilterHint"));
+      expect(dialog!.textContent).toContain(text("settings.automation.grid.stopOutHint"));
+      expect(dialog!.querySelector(".info-tip")).toBeNull();
+    } finally {
+      settingsState.showTooltips = previousTooltips;
+      paperState.setEnabled(false);
+    }
   });
 });
 
@@ -513,15 +777,32 @@ describe("FEAT-0840 — grid control-panel help", () => {
     const grids = host.querySelector<HTMLButtonElement>('[id$="-grids"]');
     expect(signals).not.toBeNull();
     expect(grids).not.toBeNull();
-    expect(signals!.getAttribute("aria-selected")).toBe("true");
+    const signalsPanel = host.querySelector<HTMLElement>(`[aria-labelledby="${signals!.id}"]`);
+    const gridsPanel = host.querySelector<HTMLElement>(`[aria-labelledby="${grids!.id}"]`);
 
     signals!.focus();
     signals!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     flushSync();
 
     expect(grids!.getAttribute("aria-selected")).toBe("true");
+    expect(grids!.tabIndex).toBe(0);
+    expect(signals!.getAttribute("aria-selected")).toBe("false");
+    expect(signals!.tabIndex).toBe(-1);
     expect(document.activeElement).toBe(grids);
-    expect(host.querySelector('[data-testid="bots-grid-section"]')).not.toBeNull();
+    expect(gridsPanel?.hasAttribute("hidden")).toBe(false);
+    expect(signalsPanel?.hasAttribute("hidden")).toBe(true);
+
+    grids!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    flushSync();
+    expect(signals!.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(signals);
+    expect(signalsPanel?.hasAttribute("hidden")).toBe(false);
+    expect(gridsPanel?.hasAttribute("hidden")).toBe(true);
+
+    signals!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    flushSync();
+    expect(grids!.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(grids);
   });
 });
 
@@ -655,7 +936,7 @@ describe("FEAT-0820 — grid position policy", () => {
     expect(paperState.config.allowManualAddsToGridPositions).toBe(false);
   });
 
-  it("names the grid share in the stop confirmation and cancels without stopping", () => {
+  it("names the grid share in the stop confirmation and cancels without stopping", async () => {
     localStorage.clear();
     paperState.reloadFromStorage();
     paperState.setEnabled(true);
@@ -722,6 +1003,7 @@ describe("FEAT-0820 — grid position policy", () => {
       '[data-testid="control-grid-stop-confirm-grid-test"]',
     );
     expect(dialog).not.toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(dialog!.querySelector("button")));
     expect(dialog!.textContent).toContain("1 BTCUSDT");
     expect(dialog!.textContent).not.toContain("2 BTCUSDT");
     expect(dialog!.textContent).toContain("Any manual add stays open");
@@ -795,8 +1077,16 @@ describe("FEAT-0811 — direct bot creation", () => {
 
     expect(mocks.validateGrid).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
-    expect(host.textContent).toContain("ETH Ladder");
-    expect(host.textContent).toContain("MTM");
+    const createdGrid = readGrids().find((entry) => entry.name === "ETH Ladder");
+    expect(createdGrid).toBeDefined();
+    const id = createdGrid!.id;
+    expect(host.querySelector(`[data-testid="grid-realized-${id}"]`)?.textContent?.trim()).toBe("0.00");
+    expect(host.querySelector(`[data-testid="grid-unrealized-${id}"]`)?.textContent?.trim()).toMatch(
+      /^(—|-?\d+\.\d{2})$/,
+    );
+    expect(host.querySelector(`[data-testid="grid-mtm-${id}"]`)?.textContent?.trim()).toMatch(
+      /^(—|-?\d+\.\d{2})$/,
+    );
 
     // Turning paper trading off shows the frozen ladder + stop-out account_unavailable notice
     paperState.setEnabled(false);

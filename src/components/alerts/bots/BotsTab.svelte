@@ -31,7 +31,7 @@
 -->
 
 <script lang="ts">
-    import { onDestroy } from "svelte";
+    import { onDestroy, tick } from "svelte";
     import Button from "../../shared/Button.svelte";
     import { _, locale } from "../../../locales/i18n";
     import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
@@ -72,6 +72,7 @@
     import { marketState } from "../../../stores/market.svelte";
     import { settingsState } from "../../../stores/settings.svelte";
     import { journalState } from "../../../stores/journal.svelte";
+    import { uiState } from "../../../stores/ui.svelte";
     import { normalizeSymbol } from "../../../utils/symbolUtils";
     import { formatDynamicDecimal } from "../../../utils/utils";
 
@@ -122,11 +123,18 @@
     let promotePopover = $state<HTMLElement | null>(null);
     let gridSettingsButton = $state<HTMLButtonElement | null>(null);
     let gridSettingsPopover = $state<HTMLElement | null>(null);
+    let promoteOpen = $state(false);
+    let gridSettingsOpen = $state(false);
     const popoverCleanups = new Map<HTMLElement, () => void>();
 
     function placePopover(popover: HTMLElement | null, anchor: HTMLButtonElement | null): void {
         if (!popover || !anchor || !popover.matches(":popover-open")) return;
         const anchorRect = anchor.getBoundingClientRect();
+        if (anchorRect.bottom <= 0 || anchorRect.top >= window.innerHeight) {
+            if (typeof popover.hidePopover === "function") popover.hidePopover();
+            else popover.removeAttribute("open");
+            return;
+        }
         const margin = 8;
         const width = popover.offsetWidth;
         const height = popover.offsetHeight;
@@ -134,10 +142,12 @@
             Math.max(margin, anchorRect.right - width),
             Math.max(margin, window.innerWidth - width - margin),
         );
+        const maxTop = Math.max(margin, window.innerHeight - height - margin);
         const preferredTop = anchorRect.bottom + margin;
-        const top = preferredTop + height + margin <= window.innerHeight
-            ? preferredTop
-            : Math.max(margin, anchorRect.top - height - margin);
+        const top = Math.min(
+            maxTop,
+            preferredTop <= maxTop ? preferredTop : Math.max(margin, anchorRect.top - height - margin),
+        );
         popover.style.left = `${left}px`;
         popover.style.top = `${top}px`;
         popover.style.right = "auto";
@@ -282,6 +292,13 @@
         alertState.rulesVersion += 1;
     }
 
+    function storageFailureKey(error: unknown): TranslationKey {
+        const key = (error as { translationKey?: unknown }).translationKey;
+        return typeof key === "string"
+            ? key as TranslationKey
+            : "dashboard.alerts.panel.storeWriteFailed";
+    }
+
     /**
      * The rule as one sentence, in the active locale.
      *
@@ -309,13 +326,25 @@
     }
 
     function toggleBot(bot: RuleDocument, enabled: boolean) {
-        setBotEnabled(bot.id, enabled);
-        notifyChanged();
+        try {
+            const updated = setBotEnabled(bot.id, enabled);
+            if (!updated) return;
+            notifyChanged();
+        } catch (e) {
+            logger.error("alerts", "[Automation] Changing a bot failed", e);
+            uiState.showToast($_(storageFailureKey(e)), "error");
+        }
     }
 
     function removeBot(bot: RuleDocument) {
-        deleteBot(bot.id);
-        notifyChanged();
+        try {
+            const removed = deleteBot(bot.id);
+            if (!removed) return;
+            notifyChanged();
+        } catch (e) {
+            logger.error("alerts", "[Automation] Deleting a bot failed", e);
+            uiState.showToast($_(storageFailureKey(e)), "error");
+        }
     }
 
     function promote() {
@@ -364,6 +393,7 @@
 
     function beginEdit(bot: RuleDocument) {
         if (!bot.action.order || bot.action.order.reduce_only) return;
+        creatingBot = false;
         editingBotId = bot.id;
         editingBotSnapshot = bot;
     }
@@ -421,6 +451,14 @@
                         ? keyed
                         : "dashboard.alerts.panel.storeUnreadable",
             };
+        }
+    });
+
+    $effect(() => {
+        const id = editingGridId;
+        if (id !== null && !gridRead.grids.some((grid) => grid.id === id)) {
+            editingGridId = null;
+            editingGridSnapshot = null;
         }
     });
 
@@ -645,9 +683,29 @@
         }
     }
 
+    async function requestGridStop(gridId: string): Promise<void> {
+        gridStopConfirmId = gridId;
+        await tick();
+        const confirmation = document.querySelector<HTMLElement>(
+            `[data-testid="control-grid-stop-confirm-${gridId}"]`,
+        );
+        confirmation?.scrollIntoView?.({ block: "nearest" });
+        confirmation?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    }
+
     function removeGrid(gridId: string): void {
-        deleteGrid(gridId);
-        alertState.gridsVersion += 1;
+        try {
+            const removed = deleteGrid(gridId);
+            if (!removed) return;
+            if (editingGridId === gridId) {
+                editingGridId = null;
+                editingGridSnapshot = null;
+            }
+            alertState.gridsVersion += 1;
+        } catch (e) {
+            logger.error("alerts", "[Automation] Deleting a grid failed", e);
+            uiState.showToast($_(storageFailureKey(e)), "error");
+        }
     }
 
     function onBotViewKeydown(event: KeyboardEvent): void {
@@ -714,7 +772,11 @@
                     </Button>
                 {/if}
                 {#if !creatingBot}
-                    <Button variant="outline-accent" size="xs" onClick={() => (creatingBot = true)}>
+                    <Button variant="outline-accent" size="xs" onClick={() => {
+                        editingBotId = null;
+                        editingBotSnapshot = null;
+                        creatingBot = true;
+                    }}>
                         {$_("settings.automation.editor.createButton")}
                     </Button>
                 {/if}
@@ -724,23 +786,33 @@
                         type="button"
                         class="toolbar-button"
                         popovertarget="promote-{instanceId}"
+                        aria-expanded={promoteOpen}
+                        aria-controls={`promote-${instanceId}`}
+                        aria-describedby={alerts.length === 0 ? `promote-no-alerts-${instanceId}` : undefined}
                         disabled={alerts.length === 0}
                     >
                         {$_("settings.automation.promoteTitle")}
                     </button>
+                    {#if alerts.length === 0}
+                        <span id={`promote-no-alerts-${instanceId}`} class="toolbar-hint">
+                            {$_("settings.automation.noAlerts")}
+                        </span>
+                    {/if}
                     <div
                         bind:this={promotePopover}
                         id="promote-{instanceId}"
                         class="panel-popover promote-popover"
                         popover="auto"
+                        aria-labelledby={`promote-title-${instanceId}`}
                         data-testid="promote-popover"
                         ontoggle={(event) => {
-                            if (event.newState === "open") watchPopover(promotePopover, promoteButton);
+                            promoteOpen = event.newState === "open";
+                            if (promoteOpen) watchPopover(promotePopover, promoteButton);
                             else unwatchPopover(promotePopover);
                         }}
                     >
                         <div class="popover-title">
-                            <h2>{$_("settings.automation.promoteTitle")}</h2>
+                            <h2 id={`promote-title-${instanceId}`}>{$_("settings.automation.promoteTitle")}</h2>
                             <InfoTip text={$_("settings.automation.promoteHint")} />
                         </div>
                         <label class="field">
@@ -826,6 +898,8 @@
                         class="toolbar-button toolbar-icon"
                         popovertarget="grid-settings-{instanceId}"
                         aria-label={$_("settings.automation.botToolbar.gridSettings")}
+                        aria-expanded={gridSettingsOpen}
+                        aria-controls={`grid-settings-${instanceId}`}
                         title={$_("settings.automation.botToolbar.gridSettings")}
                     >
                         ⚙
@@ -835,13 +909,15 @@
                         id="grid-settings-{instanceId}"
                         class="panel-popover grid-settings-popover"
                         popover="auto"
+                        aria-labelledby={`grid-settings-title-${instanceId}`}
                         data-testid="grid-settings-popover"
                         ontoggle={(event) => {
-                            if (event.newState === "open") watchPopover(gridSettingsPopover, gridSettingsButton);
+                            gridSettingsOpen = event.newState === "open";
+                            if (gridSettingsOpen) watchPopover(gridSettingsPopover, gridSettingsButton);
                             else unwatchPopover(gridSettingsPopover);
                         }}
                     >
-                        <h2>{$_("settings.automation.botToolbar.gridSettings")}</h2>
+                        <h2 id={`grid-settings-title-${instanceId}`}>{$_("settings.automation.botToolbar.gridSettings")}</h2>
                         <div class="setting-row" data-testid="grid-manual-adds-policy">
                             <div>
                                 <div class="setting-label">
@@ -893,19 +969,24 @@
                     onsaved={finishCreate}
                     oncancel={cancelCreate}
                 />
-            {/if}
-            {#if editingBotId && editingBotSnapshot}
-                <BotEditor
-                    bot={editingBotSnapshot}
-                    onsaved={finishEdit}
-                    oncancel={cancelEdit}
-                />
+            {:else if editingBotId && editingBotSnapshot}
+                {#key editingBotId}
+                    <BotEditor
+                        bot={editingBotSnapshot}
+                        onsaved={finishEdit}
+                        oncancel={cancelEdit}
+                    />
+                {/key}
             {/if}
 
             {#if bots.length === 0 && hiddenBotCount === 0}
                 <div class="empty-row">
                     <span>{$_("settings.automation.noBots")}</span>
-                    <Button variant="outline-accent" size="xs" onClick={() => (creatingBot = true)}>
+                    <Button variant="outline-accent" size="xs" onClick={() => {
+                        editingBotId = null;
+                        editingBotSnapshot = null;
+                        creatingBot = true;
+                    }}>
                         {$_("settings.automation.editor.createButton")}
                     </Button>
                 </div>
@@ -916,10 +997,10 @@
                             <th scope="col">{$_("settings.automation.editor.createName")}</th>
                             <th scope="col">{$_("settings.automation.editor.createSymbol")}</th>
                             <th scope="col">{$_("settings.automation.side")}</th>
-                            <th scope="col">{$_("botsList.state.active")}</th>
+                            <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
                             <th scope="col">{$_("settings.automation.stopDistance")}</th>
                             <th scope="col">{$_("settings.automation.editor.createEntry")}</th>
-                            <th scope="col">{$_("settings.automation.edit")}</th>
+                            <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1048,21 +1129,22 @@
                     onsaveandstart={paperState.enabled ? persistAndStartGridDraft : undefined}
                     oncancel={() => (creatingGrid = false)}
                 />
-            {/if}
-            {#if editingGridId && editingGridSnapshot}
-                <GridBotEditor
-                    grid={editingGridSnapshot}
-                    feeRate={paperFeeRate}
-                    accountEquity={paperEquity}
-                    candlesFor={gridCandlesFor}
-                    stepsFor={gridStepsFor}
-                    t={gridTranslator()}
-                    onsave={persistGridDraft}
-                    oncancel={() => {
-                        editingGridId = null;
-                        editingGridSnapshot = null;
-                    }}
-                />
+            {:else if editingGridId && editingGridSnapshot}
+                {#key editingGridId}
+                    <GridBotEditor
+                        grid={editingGridSnapshot}
+                        feeRate={paperFeeRate}
+                        accountEquity={paperEquity}
+                        candlesFor={gridCandlesFor}
+                        stepsFor={gridStepsFor}
+                        t={gridTranslator()}
+                        onsave={persistGridDraft}
+                        oncancel={() => {
+                            editingGridId = null;
+                            editingGridSnapshot = null;
+                        }}
+                    />
+                {/key}
             {/if}
 
             {#if !paperState.enabled && gridViews.some((v) => v.status === "account_unavailable")}
@@ -1145,7 +1227,7 @@
                             <th scope="col">{$_("settings.automation.editor.createName")}</th>
                             <th scope="col">{$_("settings.automation.editor.createSymbol")}</th>
                             <th scope="col">{$_("settings.automation.side")}</th>
-                            <th scope="col">{$_("botsList.state.active")}</th>
+                            <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
                             <th scope="col">{$_("botsList.grid.rangeLabel")}</th>
                             <th scope="col">{$_("botsList.grid.progressLabel")}</th>
                             <th scope="col">
@@ -1156,7 +1238,7 @@
                             </th>
                             <th scope="col">{$_("settings.automation.grid.unrealizedLabel")}</th>
                             <th scope="col">{$_("settings.automation.grid.mtmLabel")}</th>
-                            <th scope="col">{$_("settings.automation.edit")}</th>
+                            <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1179,13 +1261,13 @@
                                         {$_(GRID_STATE_KEY[view.status])}
                                     </span>
                                 </td>
-                                <td
-                                    class="control-table-mono"
-                                    title={g.spacing === "geometric"
-                                        ? $_("botsList.grid.spacingGeometric")
-                                        : $_("botsList.grid.spacingArithmetic")}
-                                >
-                                    {g.lower_price} – {g.upper_price}
+                                <td class="grid-range-cell">
+                                    <span class="control-table-mono">{g.lower_price} – {g.upper_price}</span>
+                                    <span class="grid-spacing-label">
+                                        {g.spacing === "geometric"
+                                            ? $_("botsList.grid.spacingGeometric")
+                                            : $_("botsList.grid.spacingArithmetic")}
+                                    </span>
                                 </td>
                                 <td class="control-table-mono" data-testid={`control-grid-progress-${g.id}`}>
                                     {view.filledCount} / {g.level_count}
@@ -1265,7 +1347,7 @@
                                                 <Button
                                                     variant="ghost-danger"
                                                     size="xs"
-                                                    onClick={() => (gridStopConfirmId = g.id)}
+                                                    onClick={() => void requestGridStop(g.id)}
                                                     disabled={pendingGridIds.has(g.id)}
                                                 >
                                                     {$_("botsList.stop")}
@@ -1373,6 +1455,13 @@
         cursor: not-allowed;
     }
 
+    .toolbar-hint {
+        max-inline-size: 18rem;
+        color: var(--text-secondary);
+        font-size: 0.7rem;
+        line-height: 1.35;
+    }
+
     .toolbar-icon {
         min-inline-size: 1.75rem;
         padding: 0;
@@ -1381,6 +1470,17 @@
 
     .popover-anchor {
         position: relative;
+    }
+
+    .grid-range-cell {
+        white-space: normal;
+    }
+
+    .grid-spacing-label {
+        display: block;
+        margin-block-start: 0.15rem;
+        color: var(--text-secondary);
+        font-size: 0.66rem;
     }
 
     .panel-popover {
@@ -1395,7 +1495,7 @@
         border-radius: var(--radius-sm);
         background: var(--bg-secondary);
         color: var(--text-primary);
-        box-shadow: 0 18px 42px rgb(0 0 0 / 0.35);
+        box-shadow: var(--shadow-popover);
     }
 
     .panel-popover h2 {

@@ -57,7 +57,14 @@
         if (!win?.isFocused) return;
         // Native dialogs and popovers own Escape while they are open. Closing
         // the desk underneath them would discard the trader's current work.
-        if (document.querySelector("dialog[open], :popover-open")) return;
+        if (document.querySelector("dialog[open]")) return;
+        try {
+            if (document.querySelector(":popover-open")) return;
+        } catch {
+            // Older engines do not know `:popover-open`, but may still expose
+            // the Popover API. Its open attribute is the safe fallback.
+            if (document.querySelector("[popover][open]")) return;
+        }
         event.preventDefault();
         windowManager.close(win.id);
     }

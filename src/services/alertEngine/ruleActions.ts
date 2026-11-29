@@ -47,6 +47,7 @@ import {
   readRuleStore,
   removeRule,
   RuleConflictError,
+  RuleStoreWriteError,
 } from "./armRule";
 import { isBot } from "./botStore";
 import {
@@ -133,6 +134,7 @@ export function setRuleEnabled(
     armRule(updated, rule);
   } catch (e) {
     if (e instanceof RuleConflictError) return { ok: false, reason: "conflict" };
+    if (e instanceof RuleStoreWriteError) return { ok: false, reason: "write-failed" };
     logger.warn("alerts", "rule could not be paused/resumed", e);
     return { ok: false, reason: "unreadable" };
   }

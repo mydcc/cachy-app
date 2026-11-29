@@ -380,15 +380,41 @@ describe("the exits section (FEAT-0811 AC 2, 3, 6, 8)", () => {
         expect("exits" in document).toBe(false);
     });
 
-    it("labels the section for the side the bot takes, in both locales (AC 6)", () => {
-        render(storedBot({ action: { ...storedBot().action } }));
+    it("keeps the editor open and reports a failed rule-store write", () => {
+        render(storedBot());
+        mocks.armRule.mockImplementationOnce(() => {
+            throw Object.assign(new Error("write failed"), {
+                translationKey: "dashboard.alerts.panel.storeWriteFailed",
+            });
+        });
+
+        save();
+
+        expect(host.querySelector("#bot-edit-side-bot-1")).not.toBeNull();
+        expect(refusalText()).toContain(
+            String(lookup(en, "dashboard.alerts.panel.storeWriteFailed")),
+        );
+    });
+
+    it.each([
+        { side: "buy" as const, titleKey: "settings.automation.editor.exitsTitleLong" },
+        { side: "sell" as const, titleKey: "settings.automation.editor.exitsTitleShort" },
+    ])("labels the exits group for a $side bot (AC 6)", ({ side, titleKey }) => {
+        const base = storedBot();
+        render(storedBot({
+            action: {
+                ...base.action,
+                order: { ...base.action.order!, side },
+            },
+        }));
 
         // The compact visible legend stays short; the fieldset's accessible
         // name remains side-aware for screen-reader users.
-        const exits = host.querySelector<HTMLFieldSetElement>("fieldset[aria-label]");
-        expect(exits?.getAttribute("aria-label")).toBe(
-            lookup(en, "settings.automation.editor.exitsTitleLong"),
+        const exits = [...host.querySelectorAll<HTMLFieldSetElement>("fieldset[aria-label]")].find(
+            (fieldset) => fieldset.getAttribute("aria-label") === lookup(en, titleKey),
         );
+        expect(exits).toBeDefined();
+        expect(exits!.querySelector("#bot-edit-exit-0-close")).not.toBeNull();
         expect(host.textContent).toContain(lookup(en, "settings.automation.editor.groupExits"));
         expect(lookup(de, "settings.automation.editor.exitsTitleLong")).toContain("Long");
         expect(lookup(de, "settings.automation.editor.exitsTitleShort")).toContain("Short");
