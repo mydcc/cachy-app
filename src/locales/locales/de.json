@@ -174,7 +174,8 @@
       "description": "Scharf gestellte Alerts, ihr Auslöse-Log und die Bots, die daraus handeln.",
       "unreadAria": "{label}, {count} ungelesen",
       "tabBots": "Bots",
-      "newAlert": "Neuer Alarm"
+      "newAlert": "Neuer Alarm",
+      "summary": "{alerts} Alarme · {bots} Bots aktiv"
     },
     "presetLoad": "Preset laden...",
     "savePresetTitle": "Aktuelle Eingaben als Preset speichern",

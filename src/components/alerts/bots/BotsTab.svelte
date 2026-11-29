@@ -116,6 +116,12 @@
     let size = $state("1");
     let stopDistance = $state("");
 
+    /**
+     * Reports how many bots are live (armed signal bots plus active grids), so
+     * the Alerts & Bots header can say it without the bots tab being open.
+     */
+    let { onactive }: { onactive?: (count: number) => void } = $props();
+
     const instanceId = $props.id();
     let botView = $state<"signals" | "grids">("signals");
 
@@ -556,6 +562,9 @@
     let activeGridCount = $derived(
         gridViews.filter((view) => view.status === "active").length,
     );
+    $effect(() => {
+        onactive?.(activeBotCount + activeGridCount);
+    });
     let stoppingGrid = $derived(gridViews.find((view) => view.grid.id === gridStopConfirmId) ?? null);
 
     const GRID_STATE_KEY: Record<GridLifeStatus, TranslationKey> = {

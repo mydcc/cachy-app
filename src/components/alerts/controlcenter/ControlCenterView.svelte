@@ -49,7 +49,8 @@
     type Tab = (typeof TABS)[number];
 
     let tab = $state<Tab>("alerts");
-    let counts = $state({ alerts: 0, log: 0 });
+    let counts = $state({ alerts: 0, log: 0, total: 0 });
+    let activeBots = $state(0);
     const instanceId = $props.id();
 
     function onKeydown(event: KeyboardEvent) {
@@ -122,10 +123,15 @@
                 <h1>{$_("dashboard.controlCenter.automationTitle")}</h1>
                 <span class="cc-paper-badge">{$_("dashboard.controlCenter.paperBadge")}</span>
             </div>
-            <div class="cc-summary">
-                <span>{$_("dashboard.alerts.manageList.tabAlerts", { values: { count: counts.alerts } })}</span>
-                <span aria-hidden="true">·</span>
-                <span>{$_("dashboard.alerts.manageList.tabLog", { values: { count: counts.log } })}</span>
+            <!--
+              The tabs already carry the filtered counts. The header answers
+              the other question: everything there is, and how much of it can
+              act right now. Repeating the tab labels said neither.
+            -->
+            <div class="cc-summary" data-testid="cc-summary">
+                {$_("dashboard.controlCenter.summary", {
+                    values: { alerts: counts.total, bots: activeBots },
+                })}
             </div>
         </div>
 
@@ -181,7 +187,6 @@
         role="tabpanel"
         id="cc-panel-{instanceId}"
         aria-labelledby="cc-tab-{instanceId}-{tab}"
-        tabindex="0"
     >
         <!--
           Both halves stay mounted: the alert/log counts are derived inside
@@ -196,7 +201,7 @@
             />
         </div>
         <div class="cc-bots" hidden={tab !== "bots"}>
-            <BotsTab />
+            <BotsTab onactive={(count) => (activeBots = count)} />
         </div>
     </div>
 </div>

@@ -87,7 +87,7 @@
         oncounts,
     }: {
         view: "alerts" | "log";
-        oncounts?: (counts: { alerts: number; log: number }) => void;
+        oncounts?: (counts: { alerts: number; log: number; total: number }) => void;
     } = $props();
     let query = $state("");
     let filters = $state<ManageFilters>(NO_FILTERS);
@@ -211,7 +211,13 @@
     // The shells own their tab labels; the counts come from the one place that
     // derives them, so a filtered list and its label cannot disagree.
     $effect(() => {
-        oncounts?.({ alerts: visibleRows.length, log: logEntries.length });
+        // `total` is every alert regardless of filters, for a header that
+        // answers "how many are there" rather than "how many does this view show".
+        oncounts?.({
+            alerts: visibleRows.length,
+            log: logEntries.length,
+            total: baseRows.length,
+        });
     });
 
     /*
