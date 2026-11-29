@@ -47,13 +47,27 @@ function setInput(input: HTMLInputElement, value: string): void {
     flushSync();
 }
 
-function visible(element: HTMLElement | null, message: string): HTMLElement {
-    expect(element, message).not.toBeNull();
-    expect(element!.closest('[hidden], [aria-hidden="true"]'), message).toBeNull();
-    const style = getComputedStyle(element!);
-    expect(style.display, message).not.toBe("none");
-    expect(style.visibility, message).not.toBe("hidden");
-    return element!;
+function ensureDialogMethods(dialog: HTMLDialogElement): void {
+    if (typeof dialog.showModal !== "function") {
+        Object.defineProperty(dialog, "showModal", {
+            configurable: true,
+            value: () => dialog.setAttribute("open", ""),
+        });
+    }
+    if (typeof dialog.close !== "function") {
+        Object.defineProperty(dialog, "close", {
+            configurable: true,
+            value: () => dialog.removeAttribute("open"),
+        });
+    }
+}
+
+function fillCreateGrid(host: HTMLElement): void {
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-upper")!, "44000");
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
 }
 
 describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
@@ -102,8 +116,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         { mode: "create", grid: null },
         { mode: "edit", grid: editableGrid },
     ])(
-        "omits the section-level grid explanation while keeping behavior hints visible in $mode mode",
+        "groups fields and keeps behavior hints in the start confirmation in $mode mode",
         ({ grid }) => {
+            const onsaveandstart = vi.fn(async () => null);
             component = mount(GridBotEditor, {
                 target: host,
                 props: {
@@ -112,41 +127,121 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
                     accountEquity: new Decimal("10000"),
                     t: makeTranslator(en as Record<string, unknown>),
                     onsave: vi.fn(() => null),
+                    onsaveandstart,
                     oncancel: vi.fn(),
                 },
             });
             flushSync();
 
-            expect(host.textContent).not.toContain(
-                lookup(en as Record<string, unknown>, "settings.automation.grid.hint"),
-            );
-            expect(host.querySelector(".info-tip")).toBeNull();
+            expect(host.querySelector('[data-testid="grid-paper-only"]')).toBeNull();
+            expect(host.querySelector('[data-testid="grid-trend-filter-hint"]')).toBeNull();
+            expect(host.querySelector('[data-testid="grid-stop-out-hint"]')).toBeNull();
+            const legends = [...host.querySelectorAll("legend")].map((legend) => legend.textContent?.trim());
+            expect(legends).toEqual([
+                lookup(en as Record<string, unknown>, "settings.automation.grid.groupMarket"),
+                lookup(en as Record<string, unknown>, "settings.automation.grid.groupLadder"),
+                lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterTitle"),
+                lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutTitle"),
+            ]);
+            const fieldsets = [...host.querySelectorAll("fieldset")];
+            const prefix = grid === null ? "grid-create" : `grid-edit-${grid.id}`;
+            expect(fieldsets[0].contains(host.querySelector(`#${prefix}-name`))).toBe(true);
+            expect(fieldsets[1].contains(host.querySelector(`#${prefix}-lower`))).toBe(true);
+            expect(fieldsets[2].querySelector('[data-testid="grid-trend-add"]')).not.toBeNull();
+            expect(fieldsets[3].contains(host.querySelector(`#${prefix}-stopout-0-value`))).toBe(true);
 
-            const paperOnly = visible(
-                host.querySelector<HTMLElement>('[data-testid="grid-paper-only"]'),
-                "the paper-only guarantee is gone",
-            );
-            expect(paperOnly.textContent).toContain(
-                lookup(en as Record<string, unknown>, "settings.automation.grid.paperOnlyShort"),
-            );
+            if (grid === null) {
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-upper")!, "44000");
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
+            }
 
-            const trendHint = visible(
-                host.querySelector<HTMLElement>('[data-testid="grid-trend-filter-hint"]'),
-                "the trend-filter behavior is gone",
-            );
-            expect(trendHint.textContent).toContain(
+            const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]');
+            expect(dialog, "the start confirmation is missing").not.toBeNull();
+            ensureDialogMethods(dialog!);
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+            flushSync();
+            expect(dialog!.open).toBe(true);
+            expect(dialog!.getAttribute("data-open")).toBe("true");
+            expect(dialog.textContent).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
             );
-
-            const stopOutHint = visible(
-                host.querySelector<HTMLElement>('[data-testid="grid-stop-out-hint"]'),
-                "the stop-out behavior is gone",
-            );
-            expect(stopOutHint.textContent).toContain(
+            expect(dialog.textContent).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutHint"),
             );
+
+            dialog!.dispatchEvent(new Event("cancel", { cancelable: true }));
+            flushSync();
+            expect(dialog!.open).toBe(false);
+            expect(dialog!.getAttribute("data-open")).toBe("false");
+            expect(onsaveandstart).not.toHaveBeenCalled();
         },
     );
+
+    it("keeps the start confirmation open and reports a rejected start", async () => {
+        const onsaveandstart = vi.fn().mockRejectedValue(new Error("start failed"));
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                onsaveandstart,
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+        fillCreateGrid(host);
+        const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]');
+        ensureDialogMethods(dialog!);
+
+        host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+        flushSync();
+        host.querySelector<HTMLButtonElement>("#grid-create-start-confirm-execute")!.click();
+
+        await vi.waitFor(() => expect(host.textContent).toContain(
+            lookup(en as Record<string, unknown>, "settings.automation.grid.startFailed"),
+        ));
+        expect(onsaveandstart).toHaveBeenCalledTimes(1);
+        expect(dialog!.open).toBe(true);
+        // The refusal has to sit inside the modal: everything outside it is
+        // inert and behind the backdrop while the dialog is open.
+        expect(dialog!.querySelector('[data-testid="grid-start-refusal"]')).not.toBeNull();
+        expect(host.querySelector('[data-testid="grid-editor-refusal"]')).toBeNull();
+    });
+
+    it("fails visibly instead of opening a non-modal start confirmation", () => {
+        const onsaveandstart = vi.fn(async () => null);
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                onsaveandstart,
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+        fillCreateGrid(host);
+        const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]');
+        Object.defineProperty(dialog!, "showModal", { configurable: true, value: undefined });
+
+        host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+        flushSync();
+
+        expect(onsaveandstart).not.toHaveBeenCalled();
+        expect(dialog!.open).toBe(false);
+        expect(host.textContent).toContain(
+            lookup(en as Record<string, unknown>, "settings.automation.grid.startFailed"),
+        );
+    });
 
     it("reuses the generated grid id when create-and-start is retried", async () => {
         const onsaveandstart = vi
@@ -175,10 +270,17 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
 
         const start = host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!;
-        start.click();
+        const confirm = () => {
+            const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]');
+            ensureDialogMethods(dialog!);
+            start.click();
+            flushSync();
+            host.querySelector<HTMLButtonElement>("#grid-create-start-confirm-execute")!.click();
+        };
+        confirm();
         await vi.waitFor(() => expect(host.textContent).toContain("start refused"));
         flushSync();
-        start.click();
+        confirm();
         await vi.waitFor(() => expect(onsaveandstart).toHaveBeenCalledTimes(2));
         flushSync();
 

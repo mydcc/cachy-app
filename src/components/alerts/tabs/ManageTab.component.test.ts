@@ -41,6 +41,7 @@ import { notificationService } from "../../../services/notificationService.svelt
 import { readRuleState } from "../../../services/alertEngine/ruleStateStore";
 import { notificationPolicyStore } from "../../../stores/notifications.svelte";
 import type { Condition, RuleDocument } from "../../../lib/rules/types";
+import { safeLocalStorage } from "../../../utils/storageWrapper";
 
 // The cutover notice reads localStorage behind a promise and is FEAT-0388's
 // concern, not this tab's list behaviour. Answering "no" keeps its banner out
@@ -198,6 +199,33 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     expect(rows[0].querySelector(".status-armed")?.textContent?.trim()).toBe(
       en.dashboard.alerts.manageList.status.armed,
     );
+  });
+
+  it("renders the alert list as a semantic dense table", () => {
+    seedRules([rule({ conditions: PRICE_CROSS })]);
+
+    const el = render();
+    const table = el.querySelector(".control-table-wrap table");
+    const headers = [...(table?.querySelectorAll("thead th") ?? [])];
+    const rowHeader = table?.querySelector("tbody th");
+    const detailCell = table?.querySelector("td[colspan='8']");
+
+    expect(table).not.toBeNull();
+    expect(headers).toHaveLength(8);
+    expect(headers.every((header) => header.getAttribute("scope") === "col")).toBe(true);
+    expect(rowHeader?.getAttribute("scope")).toBe("row");
+    expect(detailCell?.getAttribute("colspan")).toBe("8");
+  });
+
+  it("keeps the full condition available in the keyboard disclosure", () => {
+    seedRules([rule({ conditions: PRICE_CROSS })]);
+
+    const el = render();
+    const row = el.querySelector(".alert-item");
+    const details = expandFirstRow(el);
+
+    expect(row?.textContent).toContain("70000");
+    expect(details.querySelector(".condition-full")?.textContent).toContain("70000");
   });
 
   it("counts the visible alerts in the tab label", () => {
@@ -550,12 +578,12 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
       }),
     ]);
 
-    const details = expandFirstRow(render());
+    const el = render();
+    const details = expandFirstRow(el);
     const pairs = detailPairs(details);
 
-    // The flat header could only print a compare's constant, with price
-    // words; it never named the indicator. The detail reads the stored rule.
-    expect(details.textContent).toContain("RSI(14)");
+    // The condition lives in the table row; the disclosure carries metadata.
+    expect(el.querySelector(".sentence")?.textContent).toContain("RSI(14)");
     expect(pairs.Timeframe).toBe("1m");
     expect(pairs.Evaluation).toBe(
       en.dashboard.alerts.panel.evaluationModeOption.close,
@@ -609,7 +637,9 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     };
     seedRules([rule({ conditions: { kind: "group", op: "all", of: [rsi, ema] } })]);
 
-    const text = expandFirstRow(render()).textContent ?? "";
+    const el = render();
+    const text = el.querySelector(".sentence")?.textContent ?? "";
+    const full = expandFirstRow(el).querySelector(".condition-full")?.textContent ?? "";
 
     expect(text).toContain("RSI(14)");
     expect(text).toContain("EMA(9)");
@@ -617,6 +647,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     // Not just "and" somewhere in the prose: the two legs must be joined by
     // the same word the footer sentence uses.
     expect(text).toMatch(/RSI\(14\).*and.*EMA\(9\)/s);
+    expect(full).toMatch(/RSI\(14\).*and.*EMA\(9\)/s);
   });
 
   it("FEAT-0543: shows a candlestick pattern by its name", () => {
@@ -624,9 +655,12 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
       rule({ conditions: { kind: "pattern", pattern: "hammer", timeframe: "1m" } }),
     ]);
 
-    const text = expandFirstRow(render()).textContent ?? "";
+    const el = render();
+    const text = el.querySelector(".sentence")?.textContent ?? "";
+    const full = expandFirstRow(el).querySelector(".condition-full")?.textContent ?? "";
 
     expect(text).toContain("Hammer");
+    expect(full).toContain("Hammer");
   });
 
   it("FEAT-0543: omits optional fields instead of printing placeholders", () => {
@@ -662,15 +696,12 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     const el = render();
     const all = [...el.querySelectorAll<HTMLDetailsElement>(".row-details")];
     expect(all).toHaveLength(2);
-    const ethRow = [...el.querySelectorAll(".alert-item")].find((r) =>
-      r.textContent?.includes("ETHUSDT"),
-    );
-    const ethDetails = ethRow?.querySelector<HTMLDetailsElement>(".row-details");
+    const ethDetails = el.querySelector<HTMLDetailsElement>('[data-testid="alert-details-eth"]');
     (ethDetails?.querySelector("summary") as HTMLElement).click();
     flushSync();
 
     expect(ethDetails?.open).toBe(true);
-    expect(ethDetails?.textContent).toContain("4200");
+    expect(ethDetails?.querySelector(".condition-full")?.textContent).toContain("4200");
     expect(all[0].open).toBe(false);
   });
 
@@ -765,10 +796,14 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     delete legacy.action;
     seedRules([legacy]);
 
-    const text = expandFirstRow(render()).textContent ?? "";
+    const el = render();
+    const text = el.querySelector(".sentence")?.textContent ?? "";
+    const full = expandFirstRow(el).querySelector(".condition-full")?.textContent ?? "";
 
     expect(text).toContain("70000");
     expect(text).toContain("1m");
+    expect(full).toContain("70000");
+    expect(full).toContain("1m");
   });
 
   it("BUG-0755: marks a rule suspended for a deleted drawing", () => {
@@ -1043,6 +1078,25 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     expect(entry?.textContent).toContain(en.dashboard.alerts.manageList.logDeletedRule);
   });
 
+  it("keeps the rule and reports a failed delete instead of pretending it succeeded", () => {
+    seedRules([rule({ id: "rule-1" })]);
+    const write = vi.spyOn(safeLocalStorage, "setItem").mockReturnValue(false);
+    const toast = vi.spyOn(uiState, "showToast");
+    const before = alertState.rulesVersion;
+
+    const el = render();
+    (el.querySelector(".delete-btn") as HTMLButtonElement).click();
+    flushSync();
+
+    expect(toast).toHaveBeenCalledWith(
+      en.dashboard.alerts.panel.storeWriteFailed,
+      "error",
+    );
+    expect(alertState.rulesVersion).toBe(before);
+    expect(JSON.parse(localStorage.getItem(RULES_KEY) ?? "[]")).toHaveLength(1);
+    write.mockRestore();
+  });
+
   it("FEAT-0747: adds a state-only entry for a fired rule the ledger never saw", () => {
     seedRules([rule({ id: "rule-1", frequency: "every_time" })], {
       "rule-1": 1,
@@ -1061,11 +1115,27 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     listTabs(el)[1].click();
     flushSync();
 
-    const entry = el.querySelector(".log-item");
+    const entry = el.querySelector<HTMLElement>('[data-testid="log-row-rule-1-0"]');
     expect(entry?.textContent).toContain("BTCUSDT");
-    expect(entry?.textContent).toContain(en.dashboard.alerts.manageList.logAnchorOnly);
-    // No wall clock was invented, so the "candle" meta must be absent.
-    expect(entry?.querySelector(".log-times .meta")).toBeNull();
+    expect(entry?.querySelector("td")?.textContent).toContain(
+      en.dashboard.alerts.manageList.logAnchorOnly,
+    );
+    // No wall clock was invented, so the candle cell stays explicitly empty.
+    expect(entry?.querySelector("td:last-child")?.textContent?.trim()).toBe("—");
+  });
+
+  it("FEAT-0747: names the veto clause on a suppressed log entry", () => {
+    seedRules([rule({ id: "rule-1", veto: PRICE_CROSS })]);
+    seedLedger([firingRecord({ source: "veto", verdict: null })]);
+
+    const el = render();
+    listTabs(el)[1].click();
+    flushSync();
+    const entry = el.querySelector<HTMLElement>('[data-testid="log-row-rule-1-0"]');
+
+    expect(entry?.getAttribute("data-suppressed")).toBe("true");
+    expect(entry?.textContent).toContain(en.dashboard.alerts.manageList.logSuppressed);
+    expect(entry?.querySelector('[data-testid="veto-clause"]')?.textContent).toContain("70000");
   });
 
   it("FEAT-0747: says the log is empty rather than rendering nothing", () => {
@@ -1238,7 +1308,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     const el = render();
     const line = el.querySelector(".row-channels")?.textContent ?? "";
 
-    expect(line).toContain("Goes to In-app, Sound");
+    expect(line).toContain("In-app, Sound");
   });
 
   it("sends a labelled test from the row without spending the rule", () => {

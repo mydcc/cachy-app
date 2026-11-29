@@ -21,8 +21,8 @@
   The row answers the question the old one could not: what is this alarm? A
   type, the symbol, the rule's own name, a plain-language sentence, a status
   with text, and the lifecycle at a glance. The `<details>` block keeps
-  FEAT-0543's full configuration one click away; the sentence is not repeated
-  inside it.
+  FEAT-0543's full configuration one click away and repeats the full sentence
+  there so complex conditions remain readable without the table truncation.
 
   Presentational only: every action is a callback, so the row has no opinion
   about the store and the tab keeps the toasts and the version bumps.
@@ -110,58 +110,23 @@
     );
 </script>
 
-<div class="alert-item" class:spent-item={row.status === "fired"}>
-    <div class="row-main">
-        <div class="alert-info">
-            <div class="row-title">
-                <span class="kind-chip">{kindLabel}</span>
-                <strong>{row.symbol}</strong>
-                {#if row.rule.name}
-                    <span class="rule-name">{row.rule.name}</span>
-                {/if}
-                <span class="status-badge status-{row.status}">{statusLabel}</span>
-                {#if row.hasVeto}
-                    <!-- FEAT-0814: the sentence already says "unless ..."; the badge only flags it. -->
-                    <span class="kind-chip veto-chip" data-testid="veto-badge">{$_("dashboard.alerts.manageList.vetoBadge")}</span>
-                {/if}
-                {#if firedTimes}
-                    <span class="fired-count">{firedTimes}</span>
-                {/if}
-            </div>
-
-            {#if row.sentence}
-                <p class="sentence">{row.sentence}</p>
-            {/if}
-
-            <div class="row-meta">
-                {#if row.timeframe}
-                    <span>{row.timeframe}</span>
-                {/if}
-                <span>{evaluationLabel}</span>
-                <span>{frequencyLabel}</span>
-                {#if validUntil}
-                    <span>{$_("dashboard.alerts.manageList.validUntil", { values: { date: validUntil } })}</span>
-                {/if}
-                {#if lastFired}
-                    <span>{$_("dashboard.alerts.manageList.lastFired", { values: { date: lastFired } })}</span>
-                {/if}
-                <span class="row-channels">
-                    {#if silent}
-                        {$_("dashboard.alerts.panel.lifecycle.effectiveNone")}
-                    {:else}
-                        {$_("dashboard.alerts.panel.lifecycle.effective", {
-                            values: { channels },
-                        })}
-                    {/if}
+<tr class="alert-item" data-testid={`alert-row-${row.id}`} class:spent-item={row.status === "fired"}>
+    <th scope="row">
+        <span class="kind-chip">{kindLabel}</span>
+        <span class="rule-name">{row.rule.name || row.symbol}</span>
+    </th>
+    <td class="control-table-mono"><strong>{row.symbol}</strong></td>
+    <td>
+        <div class="status-stack">
+            <span class="status-badge status-{row.status}">{statusLabel}</span>
+            {#if row.hasVeto}
+                <span class="kind-chip veto-chip" data-testid="veto-badge">
+                    {$_("dashboard.alerts.manageList.vetoBadge")}
                 </span>
-            </div>
-
-            <!--
-              BUG-0485 — a rule that cannot fire belongs next to the rule, not
-              in a separate report. The badge text is localised; the title
-              carries the developer-facing reason (indicator, drawing,
-              timeframe) as the detail.
-            -->
+            {/if}
+            {#if firedTimes}
+                <span class="fired-count">{firedTimes}</span>
+            {/if}
             {#if row.status === "suspended"}
                 <span
                     class="suspended-badge"
@@ -178,12 +143,44 @@
                 </span>
             {/if}
         </div>
-
-        <div class="row-actions">
+    </td>
+    <td
+        class="control-table-condition sentence"
+        title={row.sentence ?? ""}
+        data-testid={`alert-condition-${row.id}`}
+    >
+        {row.sentence ?? "—"}
+    </td>
+    <td class="control-table-muted">
+        <span>{row.timeframe || "—"}</span>
+        <span class="meta-divider">·</span>
+        <span>{evaluationLabel}</span>
+        <span class="meta-divider">·</span>
+        <span>{frequencyLabel}</span>
+    </td>
+    <td class="control-table-muted">
+        {#if lastFired}
+            <span>{lastFired}</span>
+        {:else}
+            <span>—</span>
+        {/if}
+        {#if validUntil}
+            <span class="valid-until">
+                {$_("dashboard.alerts.manageList.validUntil", { values: { date: validUntil } })}
+            </span>
+        {/if}
+    </td>
+    <td class="control-table-muted row-channels">
+        {silent
+            ? $_("dashboard.alerts.panel.lifecycle.effectiveNone")
+            : channels}
+    </td>
+    <td>
+        <div class="control-table-actions row-actions">
             {#if row.enabled || row.status !== "fired"}
                 <button
                     type="button"
-                    class="pause-btn"
+                    class="row-icon-button pause-btn"
                     aria-label={row.enabled
                         ? $_("dashboard.alerts.pauseAlert")
                         : $_("dashboard.alerts.resumeAlert")}
@@ -197,7 +194,7 @@
             {/if}
             <button
                 type="button"
-                class="test-btn"
+                class="row-icon-button test-btn"
                 aria-label={$_("dashboard.alerts.panel.lifecycle.sendTest")}
                 title={$_("dashboard.alerts.panel.lifecycle.sendTest")}
                 disabled={silent}
@@ -207,43 +204,45 @@
             </button>
             <button
                 type="button"
-                class="duplicate-btn"
+                class="row-icon-button duplicate-btn"
                 aria-label={$_("dashboard.alerts.duplicateAlert")}
+                title={$_("dashboard.alerts.duplicateAlert")}
                 onclick={() => onDuplicate(row)}
             >
                 ⧉
             </button>
             <button
                 type="button"
-                class="edit-btn"
+                class="row-icon-button edit-btn"
                 aria-label={$_("dashboard.alerts.editAlert")}
+                title={$_("dashboard.alerts.editAlert")}
                 onclick={() => onEdit(row.id)}
             >
                 ✎
             </button>
             <button
                 type="button"
-                class="delete-btn"
+                class="row-icon-button danger delete-btn"
                 aria-label={$_("dashboard.alerts.deleteAlert")}
+                title={$_("dashboard.alerts.deleteAlert")}
                 onclick={() => onDelete(row.id)}
             >
                 ×
             </button>
         </div>
-    </div>
-
-    {#if row.sentence !== null}
-        <!--
-          FEAT-0543 — native details for the keyboard contract and the
-          disclosure semantics; the content is prepared, not mapped in the
-          template.
-        -->
-        <details class="row-details">
+    </td>
+</tr>
+{#if row.sentence !== null}
+<tr class="details-row">
+    <td colspan="8">
+        <details class="row-details" data-testid={`alert-details-${row.id}`}>
             <summary aria-label={`${row.symbol}: ${$_("dashboard.alerts.configuration")}`}>
                 {$_("dashboard.alerts.configuration")}
             </summary>
             {#if row.sentence}
-                <p class="detail-sentence">{row.sentence}</p>
+                <p class="condition-full" data-testid={`alert-condition-full-${row.id}`}>
+                    {row.sentence}
+                </p>
             {/if}
             <dl class="detail-grid">
                 {#if row.timeframe}
@@ -266,174 +265,152 @@
                 {/if}
             </dl>
         </details>
-    {/if}
-</div>
+    </td>
+</tr>
+{/if}
 
 <style>
-    .alert-item {
-        display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        gap: var(--space-2);
-        padding: var(--space-3);
-        background: var(--bg-secondary);
+    .spent-item th,
+    .spent-item td {
+        opacity: 0.72;
+    }
+
+    .kind-chip,
+    .status-badge,
+    .broken-badge {
+        display: inline-flex;
+        align-items: center;
+        min-block-size: 1.25rem;
+        padding: 0 var(--space-2);
+        border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
-        border-left: 3px solid var(--accent-color);
+        font-size: 0.62rem;
+        font-weight: 650;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
     }
-    .spent-item {
-        border-left-color: var(--text-secondary);
-        opacity: 0.85;
+
+    .kind-chip {
+        color: var(--text-secondary);
     }
-    .row-main {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: var(--space-2);
-    }
-    .alert-info {
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-        min-width: 0;
-    }
-    .row-title {
-        display: flex;
-        align-items: baseline;
-        flex-wrap: wrap;
-        gap: var(--space-2);
-    }
+
     .veto-chip {
         border-color: var(--warning-color);
         color: var(--warning-color);
     }
-    .kind-chip {
-        padding: 0 var(--space-1);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm);
-        color: var(--text-secondary);
-        font-size: 0.65rem;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-    }
+
     .rule-name {
-        color: var(--text-secondary);
-        font-size: 0.8rem;
-    }
-    .sentence {
-        margin: 0;
         color: var(--text-primary);
-        font-size: 0.85rem;
-        line-height: 1.4;
+        font-size: 0.78rem;
+        font-weight: 600;
     }
-    .row-meta {
+
+    .status-stack {
         display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2);
-        color: var(--text-secondary);
-        font-size: 0.75rem;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--space-1);
     }
-    /* Text, not colour alone: the word is the state. */
+
     .status-badge {
-        padding: 0 var(--space-2);
-        border-radius: var(--radius-sm);
         background: var(--bg-tertiary, var(--bg-secondary));
-        font-size: 0.7rem;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
     }
+
     .status-armed {
         color: var(--accent-color);
     }
+
     .status-expired {
         color: var(--text-secondary);
     }
+
     .status-suspended {
         color: var(--warning-color, var(--text-secondary));
     }
+
     .status-fired {
         color: var(--success-color);
     }
-    .fired-count {
+
+    .fired-count,
+    .suspended-reason,
+    .valid-until {
+        display: block;
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: 0.68rem;
     }
+
     .broken-badge {
-        align-self: flex-start;
-        padding: 0 var(--space-2);
-        border-radius: var(--radius-sm);
-        background: var(--bg-tertiary, var(--bg-secondary));
         color: var(--danger-color);
-        font-size: 0.7rem;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
     }
+
     .suspended-badge {
-        align-self: flex-start;
         color: var(--warning-color, var(--text-secondary));
-        font-size: 0.75rem;
+        font-size: 0.68rem;
     }
-    .suspended-reason {
-        color: var(--text-secondary);
-        font-size: 0.75rem;
+
+    .meta-divider {
+        margin-inline: var(--space-1);
+        color: var(--border-color);
     }
-    .row-actions {
-        display: flex;
+
+    .row-icon-button {
+        display: inline-flex;
         align-items: center;
-        gap: var(--space-1);
-        flex-shrink: 0;
-    }
-    .pause-btn,
-    .test-btn,
-    .duplicate-btn,
-    .edit-btn {
-        background: none;
+        justify-content: center;
+        min-inline-size: 1.5rem;
+        min-block-size: 1.5rem;
+        padding: 0;
         border: none;
+        background: transparent;
         color: var(--text-secondary);
-        font-size: var(--text-xl);
         cursor: pointer;
+        font-size: 0.9rem;
     }
-    .pause-btn:hover,
-    .test-btn:hover,
-    .duplicate-btn:hover,
-    .edit-btn:hover {
+
+    .row-icon-button:hover {
         color: var(--accent-color);
     }
-    .test-btn:disabled {
-        opacity: 0.5;
+
+    .row-icon-button.danger:hover {
+        color: var(--danger-color);
+    }
+
+    .row-icon-button:disabled {
+        opacity: 0.4;
         cursor: not-allowed;
     }
-    .delete-btn {
-        background: none;
-        border: none;
-        color: var(--danger-color);
-        font-size: var(--text-2xl);
-        cursor: pointer;
+
+    .details-row td {
+        padding-block: var(--space-1);
     }
-    .row-details {
-        border-top: 1px solid var(--border-color);
-        padding-top: var(--space-2);
-    }
-    .row-details summary {
+
+    .details-row summary {
         color: var(--text-secondary);
         cursor: pointer;
-        font-size: 0.8rem;
+        font-size: 0.72rem;
     }
-    .detail-sentence {
+
+    .condition-full {
         margin: var(--space-2) 0 0;
         color: var(--text-primary);
-        font-size: 0.8rem;
-        line-height: 1.5;
+        font-size: 0.75rem;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
+
     .detail-grid {
         display: grid;
         grid-template-columns: max-content 1fr;
-        gap: 0.25rem var(--space-3);
+        gap: var(--space-1) var(--space-3);
         margin: var(--space-2) 0 0;
-        font-size: 0.8rem;
+        font-size: 0.75rem;
     }
+
     .detail-grid dt {
         color: var(--text-secondary);
     }
+
     .detail-grid dd {
         margin: 0;
         color: var(--text-primary);

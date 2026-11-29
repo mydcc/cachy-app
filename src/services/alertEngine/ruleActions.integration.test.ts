@@ -327,7 +327,9 @@ describe("duplicateRule — FEAT-0746", () => {
 
     const result = duplicateRule("rule-1");
 
-    expect(result).toMatchObject({ ok: false, reason: "unreadable" });
+    // A quota failure is a write failure, not an unreadable store: the two
+    // used to be the same reason because `armRule` swallowed the `false`.
+    expect(result).toMatchObject({ ok: false, reason: "write-failed" });
     expect(readRuleStore()).toHaveLength(1);
     setItem.mockRestore();
   });

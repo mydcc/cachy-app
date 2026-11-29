@@ -55,6 +55,16 @@
     function onKeydown(event: KeyboardEvent) {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (!win?.isFocused) return;
+        // Native dialogs and popovers own Escape while they are open. Closing
+        // the desk underneath them would discard the trader's current work.
+        if (document.querySelector("dialog[open]")) return;
+        try {
+            if (document.querySelector(":popover-open")) return;
+        } catch {
+            // Older engines do not know `:popover-open`, but may still expose
+            // the Popover API. Its open attribute is the safe fallback.
+            if (document.querySelector("[popover][open]")) return;
+        }
         event.preventDefault();
         windowManager.close(win.id);
     }
@@ -107,7 +117,19 @@
 
 <div class="control-center">
     <div class="cc-header">
-        <div class="cc-tabs" role="tablist" aria-label={$_("dashboard.controlCenter.title")}>
+        <div class="cc-title-block">
+            <div class="cc-title-row">
+                <h1>{$_("dashboard.controlCenter.automationTitle")}</h1>
+                <span class="cc-paper-badge">{$_("dashboard.controlCenter.paperBadge")}</span>
+            </div>
+            <div class="cc-summary">
+                <span>{$_("dashboard.alerts.manageList.tabAlerts", { values: { count: counts.alerts } })}</span>
+                <span aria-hidden="true">·</span>
+                <span>{$_("dashboard.alerts.manageList.tabLog", { values: { count: counts.log } })}</span>
+            </div>
+        </div>
+
+        <div class="cc-tabs" role="tablist" aria-label={$_("dashboard.controlCenter.automationTitle")}>
             <button
                 type="button"
                 role="tab"
@@ -190,26 +212,74 @@
     }
     .cc-header {
         display: flex;
-        align-items: center;
+        align-items: flex-end;
         justify-content: space-between;
-        gap: var(--space-3);
+        gap: var(--space-4);
+        padding: var(--space-3) var(--space-4);
         border-bottom: 1px solid var(--border-color);
         flex-shrink: 0;
     }
+    .cc-title-block {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+    }
+    .cc-title-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+    }
+    .cc-title-row h1 {
+        margin: 0;
+        color: var(--text-primary);
+        font-size: 1.05rem;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+    }
+    .cc-paper-badge {
+        display: inline-flex;
+        align-items: center;
+        min-block-size: 1.25rem;
+        padding: 0 var(--space-2);
+        border: 1px solid var(--warning-color);
+        border-radius: var(--radius-sm);
+        color: var(--warning-color);
+        font-size: 0.62rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+    }
+    .cc-summary {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        color: var(--text-secondary);
+        font-size: 0.72rem;
+        font-variant-numeric: tabular-nums;
+    }
     .cc-tabs {
         display: flex;
+        align-items: center;
         gap: var(--space-2);
     }
     .cc-tabs button {
+        position: relative;
+        min-block-size: 2rem;
         background: none;
         border: none;
-        padding: var(--space-2) var(--space-3);
+        padding: 0 var(--space-2);
         color: var(--text-secondary);
         cursor: pointer;
+        font-size: 0.78rem;
     }
     .cc-tabs button.active {
         color: var(--text-primary);
-        border-bottom: 2px solid var(--accent-color);
+        font-weight: 650;
+    }
+    .cc-tabs button.active::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 -1px;
+        border-block-end: 2px solid var(--accent-color);
     }
     .cc-new {
         background: none;

@@ -31,6 +31,7 @@
 -->
 
 <script lang="ts">
+    import { onDestroy, tick } from "svelte";
     import Button from "../../shared/Button.svelte";
     import { _, locale } from "../../../locales/i18n";
     import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
@@ -71,6 +72,7 @@
     import { marketState } from "../../../stores/market.svelte";
     import { settingsState } from "../../../stores/settings.svelte";
     import { journalState } from "../../../stores/journal.svelte";
+    import { uiState } from "../../../stores/ui.svelte";
     import { normalizeSymbol } from "../../../utils/symbolUtils";
     import { formatDynamicDecimal } from "../../../utils/utils";
 
@@ -93,6 +95,7 @@
     import InfoTip from "../../shared/InfoTip.svelte";
     import BotEditor from "./BotEditor.svelte";
     import GridBotEditor from "./GridBotEditor.svelte";
+    import ControlTable from "../controlcenter/ControlTable.svelte";
     import { gridRefusalKey } from "../../shared/gridRefusalKey";
     import { gridOwnedAmount, gridUnrealizedPnl } from "../../../lib/gridPositionShare";
 
@@ -112,6 +115,76 @@
     let sizeBasis = $state<SizeBasis>("percent_of_equity");
     let size = $state("1");
     let stopDistance = $state("");
+
+    const instanceId = $props.id();
+    let botView = $state<"signals" | "grids">("signals");
+
+    let promoteButton = $state<HTMLButtonElement | null>(null);
+    let promotePopover = $state<HTMLElement | null>(null);
+    let gridSettingsButton = $state<HTMLButtonElement | null>(null);
+    let gridSettingsPopover = $state<HTMLElement | null>(null);
+    let promoteOpen = $state(false);
+    let gridSettingsOpen = $state(false);
+    let stopConfirmEl = $state<HTMLElement | null>(null);
+    const popoverCleanups = new Map<HTMLElement, () => void>();
+
+    function placePopover(popover: HTMLElement | null, anchor: HTMLButtonElement | null): void {
+        if (!popover || !anchor || !popover.matches(":popover-open")) return;
+        const anchorRect = anchor.getBoundingClientRect();
+        if (anchorRect.bottom <= 0 || anchorRect.top >= window.innerHeight) {
+            if (typeof popover.hidePopover === "function") popover.hidePopover();
+            else popover.removeAttribute("open");
+            return;
+        }
+        const margin = 8;
+        const width = popover.offsetWidth;
+        const height = popover.offsetHeight;
+        const left = Math.min(
+            Math.max(margin, anchorRect.right - width),
+            Math.max(margin, window.innerWidth - width - margin),
+        );
+        const maxTop = Math.max(margin, window.innerHeight - height - margin);
+        const preferredTop = anchorRect.bottom + margin;
+        const top = Math.min(
+            maxTop,
+            preferredTop <= maxTop ? preferredTop : Math.max(margin, anchorRect.top - height - margin),
+        );
+        popover.style.left = `${left}px`;
+        popover.style.top = `${top}px`;
+        popover.style.right = "auto";
+        popover.style.bottom = "auto";
+    }
+
+    function watchPopover(popover: HTMLElement | null, anchor: HTMLButtonElement | null): void {
+        if (!popover) return;
+        popoverCleanups.get(popover)?.();
+        popoverCleanups.delete(popover);
+        if (!anchor || !popover.matches(":popover-open")) return;
+
+        const update = () => placePopover(popover, anchor);
+        update();
+        const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+        observer?.observe(popover);
+        observer?.observe(anchor);
+        window.addEventListener("resize", update);
+        window.addEventListener("scroll", update, true);
+        popoverCleanups.set(popover, () => {
+            observer?.disconnect();
+            window.removeEventListener("resize", update);
+            window.removeEventListener("scroll", update, true);
+        });
+    }
+
+    function unwatchPopover(popover: HTMLElement | null): void {
+        if (!popover) return;
+        popoverCleanups.get(popover)?.();
+        popoverCleanups.delete(popover);
+    }
+
+    onDestroy(() => {
+        for (const cleanup of popoverCleanups.values()) cleanup();
+        popoverCleanups.clear();
+    });
 
     /** The bot whose intent the open editor is editing, if any. */
     let editingBotId = $state<string | null>(null);
@@ -169,6 +242,7 @@
     let bots = $derived(allBots.filter((bot) => isBotAccountExecuting(bot, executingAccount)));
     let hiddenBotCount = $derived(allBots.length - bots.length);
     let alerts = $derived(read.rules.filter((rule) => !isBot(rule)));
+    let activeBotCount = $derived(bots.filter((bot) => bot.enabled !== false).length);
 
     /**
      * FEAT-0822 — one bot's guard history, newest first. Read through the
@@ -219,6 +293,16 @@
         alertState.rulesVersion += 1;
     }
 
+    function storageFailureKey(error: unknown): TranslationKey {
+        const key =
+            error !== null && typeof error === "object"
+                ? (error as { translationKey?: unknown }).translationKey
+                : undefined;
+        return typeof key === "string"
+            ? key as TranslationKey
+            : "dashboard.alerts.panel.storeWriteFailed";
+    }
+
     /**
      * The rule as one sentence, in the active locale.
      *
@@ -246,13 +330,25 @@
     }
 
     function toggleBot(bot: RuleDocument, enabled: boolean) {
-        setBotEnabled(bot.id, enabled);
-        notifyChanged();
+        try {
+            const updated = setBotEnabled(bot.id, enabled);
+            if (!updated) return;
+            notifyChanged();
+        } catch (e) {
+            logger.error("alerts", "[Automation] Changing a bot failed", e);
+            uiState.showToast($_(storageFailureKey(e)), "error");
+        }
     }
 
     function removeBot(bot: RuleDocument) {
-        deleteBot(bot.id);
-        notifyChanged();
+        try {
+            const removed = deleteBot(bot.id);
+            if (!removed) return;
+            notifyChanged();
+        } catch (e) {
+            logger.error("alerts", "[Automation] Deleting a bot failed", e);
+            uiState.showToast($_(storageFailureKey(e)), "error");
+        }
     }
 
     function promote() {
@@ -301,6 +397,7 @@
 
     function beginEdit(bot: RuleDocument) {
         if (!bot.action.order || bot.action.order.reduce_only) return;
+        creatingBot = false;
         editingBotId = bot.id;
         editingBotSnapshot = bot;
     }
@@ -358,6 +455,22 @@
                         ? keyed
                         : "dashboard.alerts.panel.storeUnreadable",
             };
+        }
+    });
+
+    $effect(() => {
+        const id = editingGridId;
+        if (id !== null && !gridRead.grids.some((grid) => grid.id === id)) {
+            editingGridId = null;
+            editingGridSnapshot = null;
+        }
+    });
+
+    $effect(() => {
+        const id = editingBotId;
+        if (id !== null && !bots.some((bot) => bot.id === id)) {
+            editingBotId = null;
+            editingBotSnapshot = null;
         }
     });
 
@@ -440,6 +553,10 @@
             };
         }),
     );
+    let activeGridCount = $derived(
+        gridViews.filter((view) => view.status === "active").length,
+    );
+    let stoppingGrid = $derived(gridViews.find((view) => view.grid.id === gridStopConfirmId) ?? null);
 
     const GRID_STATE_KEY: Record<GridLifeStatus, TranslationKey> = {
         armed: "botsList.state.armed",
@@ -578,9 +695,36 @@
         }
     }
 
+    async function requestGridStop(gridId: string): Promise<void> {
+        gridStopConfirmId = gridId;
+        await tick();
+        // Focus the confirmation container, never its first button: that one
+        // is the danger action, and a keyboard user's Enter would stop a live
+        // grid without reading the sentence.
+        stopConfirmEl?.scrollIntoView?.({ block: "nearest" });
+        stopConfirmEl?.focus({ preventScroll: true });
+    }
+
     function removeGrid(gridId: string): void {
-        deleteGrid(gridId);
-        alertState.gridsVersion += 1;
+        try {
+            const removed = deleteGrid(gridId);
+            if (!removed) return;
+            if (editingGridId === gridId) {
+                editingGridId = null;
+                editingGridSnapshot = null;
+            }
+            alertState.gridsVersion += 1;
+        } catch (e) {
+            logger.error("alerts", "[Automation] Deleting a grid failed", e);
+            uiState.showToast($_(storageFailureKey(e)), "error");
+        }
+    }
+
+    function onBotViewKeydown(event: KeyboardEvent): void {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        botView = botView === "signals" ? "grids" : "signals";
+        document.getElementById(`bot-view-${instanceId}-${botView}`)?.focus();
     }
 </script>
 
@@ -591,611 +735,1033 @@
         </p>
     {/if}
 
-    <header class="flex flex-col gap-2">
-        <div class="text-sm text-[var(--text-secondary)] max-w-2xl" data-testid="bots-intro">
-            {$_("settings.automation.introShort")}
-            <InfoTip text={$_("settings.automation.intro")} />
-        </div>
-        <!--
-            The simulated-only fact stays as a sentence, not behind the marker:
-            it is the one line a trader must read before trusting anything on
-            this page. Only its explanation moves behind the marker.
-        -->
-        <div class="text-sm text-[var(--text-secondary)] max-w-2xl" data-testid="bots-simulate-only">
-            {$_("settings.automation.simulateOnlyShort")}
-            <InfoTip text={$_("settings.automation.simulateOnly")} />
-        </div>
-    </header>
-
-    <section class="flex flex-col gap-3">
-        <div class="flex items-center justify-between gap-3 flex-wrap">
-            <h3 class="text-sm font-semibold text-[var(--text-primary)]">
-                {$_("settings.automation.yourBots")}
-            </h3>
-            {#if bots.length > 0}
-                <!-- FEAT-0822 — the fleet variant of the kill switch: one
-                     click stops every bot's entries, the same one-field
-                     write each row's pause makes. Closing positions stays
-                     a per-bot decision with its own confirmation — a
-                     fleet-wide close is the open question this tab's
-                     proposal records, and it will not ship by side effect. -->
-                <Button
-                    variant="ghost-danger"
-                    size="sm"
-                    onClick={() => {
-                        stopAllBots();
-                        alertState.rulesVersion += 1;
-                    }}
-                >
-                    {$_("settings.automation.stopAll")}
-                </Button>
-            {/if}
-        </div>
-
-        {#if hiddenBotCount > 0}
-            <p
-                class="text-sm text-[var(--warning-color)] rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"
-                role="status"
-                data-testid="bots-account-inactive"
+    <div class="bots-toolbar">
+        <div
+            class="bot-switcher"
+            role="tablist"
+            aria-label={$_("settings.automation.botView.label")}
+        >
+            <button
+                type="button"
+                role="tab"
+                id="bot-view-{instanceId}-signals"
+                aria-selected={botView === "signals"}
+                tabindex={botView === "signals" ? 0 : -1}
+                class="bot-view-tab"
+                onclick={() => (botView = "signals")}
+                onkeydown={onBotViewKeydown}
             >
-                {$_("settings.automation.accountInactive", { values: { count: hiddenBotCount } })}
-            </p>
-        {:else if bots.length === 0}
-            <p class="text-sm text-[var(--text-secondary)] rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4">
-                {$_("settings.automation.noBots")}
-            </p>
-        {:else}
-            <ul class="flex flex-col gap-2">
-                {#each bots as bot (bot.id)}
-                    <li
-                        class="flex flex-col gap-2 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"
-                        class:opacity-60={bot.enabled === false}
+                {$_("settings.automation.botView.signals")}
+                <span class="tab-count">{activeBotCount}/{bots.length}</span>
+            </button>
+            <button
+                type="button"
+                role="tab"
+                id="bot-view-{instanceId}-grids"
+                aria-selected={botView === "grids"}
+                tabindex={botView === "grids" ? 0 : -1}
+                class="bot-view-tab"
+                onclick={() => (botView = "grids")}
+                onkeydown={onBotViewKeydown}
+            >
+                {$_("settings.automation.botView.grids")}
+                <span class="tab-count">{activeGridCount}/{gridViews.length}</span>
+            </button>
+        </div>
+
+        <div class="toolbar-actions">
+            {#if botView === "signals"}
+                {#if bots.length > 0}
+                    <Button
+                        variant="ghost-danger"
+                        size="xs"
+                        onClick={() => {
+                            stopAllBots();
+                            alertState.rulesVersion += 1;
+                        }}
                     >
-                        <div class="flex items-center justify-between gap-3 flex-wrap">
-                            <div class="flex items-center gap-2 min-w-0">
-                                <span class="font-semibold text-[var(--text-primary)] truncate">
-                                    {bot.name}
-                                </span>
-                                <span class="text-xs text-[var(--text-secondary)]">{bot.symbol}</span>
-                                <!-- Shown as disabled, never hidden: a bot that
-                                     vanished when switched off would read as
-                                     deleted, and one a trader cannot see is one
-                                     they cannot switch back on. -->
-                                {#if bot.enabled === false}
-                                    <span class="rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide border border-[var(--border-color)] text-[var(--text-secondary)]">
-                                        {$_("settings.automation.disabled")}
-                                    </span>
-                                {/if}
-                            </div>
-                            <div class="flex items-center gap-3">
-                                <Toggle
-                                    checked={bot.enabled !== false}
-                                    onchange={(e) =>
-                                        toggleBot(
-                                            bot,
-                                            (e.currentTarget as HTMLInputElement).checked,
-                                        )}
-                                />
-                                {#if !bot.action.order?.reduce_only}
-                                    <Button variant="ghost" size="sm" onClick={() => beginEdit(bot)}>
-                                        {$_("settings.automation.edit")}
-                                    </Button>
-                                {/if}
-                                <Button variant="ghost-danger" size="sm" onClick={() => removeBot(bot)}>
-                                    {$_("settings.automation.delete")}
-                                </Button>
-                            </div>
+                        {$_("settings.automation.stopAll")}
+                    </Button>
+                {/if}
+                {#if !creatingBot}
+                    <Button variant="outline-accent" size="xs" onClick={() => {
+                        editingBotId = null;
+                        editingBotSnapshot = null;
+                        creatingBot = true;
+                    }}>
+                        {$_("settings.automation.editor.createButton")}
+                    </Button>
+                {/if}
+                <div class="popover-anchor">
+                    <button
+                        bind:this={promoteButton}
+                        type="button"
+                        class="toolbar-button"
+                        popovertarget="promote-{instanceId}"
+                        aria-expanded={promoteOpen}
+                        aria-controls={`promote-${instanceId}`}
+                        aria-describedby={alerts.length === 0 ? `promote-no-alerts-${instanceId}` : undefined}
+                        disabled={alerts.length === 0}
+                    >
+                        {$_("settings.automation.promoteTitle")}
+                    </button>
+                    {#if alerts.length === 0}
+                        <span id={`promote-no-alerts-${instanceId}`} class="toolbar-hint">
+                            {$_("settings.automation.noAlerts")}
+                        </span>
+                    {/if}
+                    <div
+                        bind:this={promotePopover}
+                        id="promote-{instanceId}"
+                        class="panel-popover promote-popover"
+                        popover="auto"
+                        aria-labelledby={`promote-title-${instanceId}`}
+                        data-testid="promote-popover"
+                        ontoggle={(event) => {
+                            promoteOpen = event.newState === "open";
+                            if (promoteOpen) watchPopover(promotePopover, promoteButton);
+                            else unwatchPopover(promotePopover);
+                        }}
+                    >
+                        <div class="popover-title">
+                            <h2 id={`promote-title-${instanceId}`}>{$_("settings.automation.promoteTitle")}</h2>
+                            <InfoTip text={$_("settings.automation.promoteHint")} />
                         </div>
-
-                        <p class="text-sm text-[var(--text-secondary)]">{sentenceOf(bot)}</p>
-
-                        {#if !bot.action.order?.stop}
-                            <p
-                                id={`bot-no-stop-${bot.id}`}
-                                class="text-xs text-[var(--danger-color)]"
-                                role="status"
-                            >
-                                {$_("settings.automation.noStop")}
-                            </p>
-                        {/if}
-
-                        {#if editingBotId === bot.id && editingBotSnapshot}
-                            <BotEditor
-                                bot={editingBotSnapshot}
-                                onsaved={finishEdit}
-                                oncancel={cancelEdit}
-                            />
-                        {/if}
-
-                        {#if bot.provenance.derived_from_hash}
-                            <p class="text-xs text-[var(--text-secondary)] font-mono">
-                                {$_("settings.automation.derivedFrom", {
-                                    values: {
-                                        hash: bot.provenance.derived_from_hash.slice(0, 12),
-                                    },
-                                })}
-                            </p>
-                        {/if}
-
-                        {#if guardRowsOf(bot.id).length > 0}
-                            <!-- FEAT-0822 — the bot's guard history, newest
-                                 first, one row per reason with the count of
-                                 repeats. Collapsed by default: the history
-                                 is a diagnostic, not the row's headline.
-                                 The version counter below is what makes it
-                                 fresh — the ledger is localStorage. -->
-                            <details data-testid="bot-guard-history-{bot.id}">
-                                <summary class="text-xs text-[var(--text-secondary)] cursor-pointer">
-                                    {$_("settings.automation.guardHistory", {
-                                        values: { count: guardRowsOf(bot.id).length },
-                                    })}
-                                </summary>
-                                <ul class="flex flex-col gap-1 mt-1">
-                                    <!-- Keyed by index, on purpose: the ledger
-                                         opens a second row when a reason
-                                         recurs after another intervened,
-                                         and rows opened in the same
-                                         millisecond share their reason AND
-                                         their firstAtMs — no field of the
-                                         record is unique. A synthetic key
-                                         would throw `each_key_duplicate` on
-                                         exactly the busy history this view
-                                         exists for; the list is capped at
-                                         twenty static rows, so index-keyed
-                                         reconciliation costs nothing. -->
-                                    {#each guardRowsOf(bot.id) as guard, i (i)}
-                                        <li
-                                            class="text-xs text-[var(--text-secondary)] flex justify-between gap-2"
-                                        >
-                                            <span>{guardLabel(guard.reason)}</span>
-                                            <span class="font-mono">
-                                                ×{guard.count} · {formatAt(guard.lastAtMs)}
-                                            </span>
-                                        </li>
+                        <label class="field">
+                            <span>{$_("settings.automation.sourceAlert")}</span>
+                            <select bind:value={sourceId}>
+                                {#each alerts as alert (alert.id)}
+                                    <option value={alert.id}>
+                                        {alert.name} — {alert.symbol} — {conditionOf(alert)}
+                                    </option>
+                                {/each}
+                            </select>
+                        </label>
+                        <div class="field-grid">
+                            <label class="field">
+                                <span>{$_("settings.automation.side")}</span>
+                                <select bind:value={side}>
+                                    <option value="buy">{$_("rules.sentence.orderSide.buy")}</option>
+                                    <option value="sell">{$_("rules.sentence.orderSide.sell")}</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>{$_("settings.automation.sizeBasis")}</span>
+                                <select bind:value={sizeBasis}>
+                                    {#each sizeBases as basis (basis)}
+                                        <option value={basis}>
+                                            {$_(`rules.sentence.basis.${basis}`)}
+                                        </option>
                                     {/each}
-                                </ul>
-                            </details>
-                        {/if}
-                    </li>
-                {/each}
-            </ul>
-        {/if}
-    </section>
-
-    <section class="flex flex-col gap-3" data-testid="bots-grid-section">
-        <div class="flex items-center justify-between gap-3 flex-wrap" data-testid="bots-grid-help">
-            <div class="flex items-center gap-1">
-                <h3 class="text-sm font-semibold text-[var(--text-primary)]">
-                    {$_("settings.automation.grid.sectionTitle")}
-                </h3>
-                <InfoTip text={$_("settings.automation.grid.hint")} />
-            </div>
-            {#if !creatingGrid}
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                        editingGridId = null;
-                        editingGridSnapshot = null;
-                        creatingGrid = true;
-                    }}
-                >
-                    {$_("settings.automation.grid.createButton")}
-                </Button>
-            {/if}
-        </div>
-
-        <div class="flex items-start justify-between gap-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3">
-            <div class="flex flex-col gap-0.5" data-testid="grid-manual-adds-policy">
-                <div class="flex items-center gap-1">
-                    <label for="grid-allow-manual-adds" class="text-sm text-[var(--text-primary)]">
-                        {$_("botsList.grid.allowManualAdds")}
-                    </label>
-                    <InfoTip text={$_("botsList.grid.allowManualAddsDesc")} />
-                </div>
-                <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-manual-adds-state">
-                    {$_(paperState.config.allowManualAddsToGridPositions
-                        ? "botsList.grid.allowManualAddsStateOn"
-                        : "botsList.grid.allowManualAddsStateOff")}
-                </p>
-            </div>
-            <Toggle
-                id="grid-allow-manual-adds"
-                checked={paperState.config.allowManualAddsToGridPositions}
-                onchange={(e) => {
-                    const target = e.currentTarget as HTMLInputElement;
-                    paperState.setConfig("allowManualAddsToGridPositions", target.checked);
-                }}
-            />
-        </div>
-
-        {#if gridRead.failure}
-            <p class="text-sm text-[var(--danger-color)]" role="alert">
-                {$_(gridRead.failure as TranslationKey)}
-            </p>
-        {/if}
-
-        {#if creatingGrid}
-            <GridBotEditor
-                grid={null}
-                feeRate={paperFeeRate}
-                accountEquity={paperEquity}
-                candlesFor={gridCandlesFor}
-                stepsFor={gridStepsFor}
-                t={gridTranslator()}
-                onsave={persistGridDraft}
-                onsaveandstart={paperState.enabled ? persistAndStartGridDraft : undefined}
-                oncancel={() => (creatingGrid = false)}
-            />
-        {/if}
-
-        {#if !paperState.enabled && gridViews.some((v) => v.status === "account_unavailable")}
-            <p
-                class="text-sm text-[var(--warning-color)] rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"
-                role="status"
-                data-testid="grids-account-unavailable"
-            >
-                {$_("settings.automation.grid.accountUnavailableBanner", {
-                    values: {
-                        count: gridViews.filter((v) => v.status === "account_unavailable").length,
-                    },
-                })}
-            </p>
-        {/if}
-
-        {#if gridViews.length === 0}
-            <p class="text-sm text-[var(--text-secondary)] rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4">
-                {$_("settings.automation.grid.noGrids")}
-            </p>
-        {:else}
-            <ul class="flex flex-col gap-2">
-                {#each gridViews as view (view.grid.id)}
-                    {@const g = view.grid}
-                    <li
-                        class="flex flex-col gap-2 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"
-                        data-testid={`control-grid-row-${g.id}`}
-                    >
-                        <div class="flex items-center justify-between gap-3 flex-wrap">
-                            <div class="flex items-center gap-2 min-w-0 flex-wrap">
-                                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-accent-paired">
-                                    {$_("botsList.grid.badge")}
-                                </span>
-                                <span class="font-semibold text-[var(--text-primary)] truncate">
-                                    {g.name}
-                                </span>
-                                <span class="text-xs text-[var(--text-secondary)]">
-                                    {g.symbol} · {g.side.toUpperCase()}
-                                </span>
-                                <span
-                                    class="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border border-[var(--border-color)]"
-                                    class:bg-success-paired={view.status === "active"}
-                                    class:bg-warning-paired={view.status === "stopping"}
-                                    class:bg-accent-paired={view.status === "armed"}
-                                    class:bg-danger-paired={view.status === "account_unavailable"}
-                                    class:text-[var(--text-secondary)]={view.status === "paused" || view.status === "closed"}
-                                    data-testid={`control-grid-state-${g.id}`}
-                                >
-                                    {$_(GRID_STATE_KEY[view.status])}
-                                </span>
-                            </div>
-
-                            <div class="flex items-center gap-2 flex-wrap">
-                                {#if view.status === "armed" || view.status === "closed"}
-                                    <Button
-                                        variant="accent"
-                                        size="sm"
-                                        onClick={() => void runGridStart(g.id)}
-                                        disabled={pendingGridIds.has(g.id)}
-                                    >
-                                        {$_("botsList.grid.start")}
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => {
-                                            creatingGrid = false;
-                                            editingGridId = g.id;
-                                            editingGridSnapshot = g;
-                                        }}
-                                        disabled={pendingGridIds.has(g.id)}
-                                    >
-                                        {$_("settings.automation.edit")}
-                                    </Button>
-                                    {#if view.restingOrderCount === 0 && !view.position}
-                                        <Button
-                                            variant="ghost-danger"
-                                            size="sm"
-                                            onClick={() => removeGrid(g.id)}
-                                            disabled={pendingGridIds.has(g.id)}
-                                        >
-                                            {$_("settings.automation.delete")}
-                                        </Button>
-                                    {/if}
-                                {/if}
-                                {#if view.status === "active" || view.status === "paused"}
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => void runGridPauseToggle(view)}
-                                        disabled={pendingGridIds.has(g.id)}
-                                    >
-                                        {view.status === "paused"
-                                            ? $_("botsList.resume")
-                                            : $_("botsList.pause")}
-                                    </Button>
-                                {/if}
-                                {#if view.status === "active" || view.status === "paused" || view.restingOrderCount > 0 || view.position !== null}
-                                    {#if view.status !== "account_unavailable"}
-                                        <Button
-                                            variant="ghost-danger"
-                                            size="sm"
-                                            onClick={() => (gridStopConfirmId = g.id)}
-                                            disabled={pendingGridIds.has(g.id)}
-                                        >
-                                            {$_("botsList.stop")}
-                                        </Button>
-                                    {/if}
-                                {/if}
-                            </div>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span>{$_("settings.automation.size")}</span>
+                                <input type="text" inputmode="decimal" bind:value={size} />
+                            </label>
+                            <label class="field" for="promote-stop-distance">
+                                <span>{$_("settings.automation.stopDistance")}</span>
+                                <input
+                                    id="promote-stop-distance"
+                                    type="text"
+                                    inputmode="decimal"
+                                    bind:value={stopDistance}
+                                    aria-invalid={refusal?.field === "promoteStopDistance" ? "true" : "false"}
+                                    aria-describedby={refusal?.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
+                                />
+                            </label>
                         </div>
-
-                        <div class="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)] flex-wrap">
-                            <span>
-                                {$_("botsList.grid.range", {
-                                    values: {
-                                        lower: g.lower_price,
-                                        upper: g.upper_price,
-                                        spacing:
-                                            g.spacing === "geometric"
-                                                ? $_("botsList.grid.spacingGeometric")
-                                                : $_("botsList.grid.spacingArithmetic"),
-                                    },
-                                })}
-                            </span>
-                            <span class="font-mono text-[var(--text-primary)]" data-testid={`control-grid-progress-${g.id}`}>
-                                {$_("botsList.grid.progress", {
-                                    values: { filled: view.filledCount, total: g.level_count },
-                                })}
-                            </span>
-                        </div>
-
-                        <p class="text-xs text-[var(--text-secondary)] font-mono" data-testid={`grid-mtm-summary-${g.id}`}>
-                            {#if view.mtmPnl !== null && view.unrealizedPnl !== null}
-                                {$_("settings.automation.grid.mtmSummary", {
-                                    values: {
-                                        realized: view.realizedPnl.toFixed(2),
-                                        unrealized: view.unrealizedPnl.toFixed(2),
-                                        mtm: view.mtmPnl.toFixed(2),
-                                    },
-                                })}
-                            {:else}
-                                {$_("settings.automation.grid.mtmUnpriced", {
-                                    values: { realized: view.realizedPnl.toFixed(2) },
-                                })}
-                            {/if}
-                        </p>
-
-                        {#if view.status === "account_unavailable"}
+                        {#if refusal}
                             <p
-                                class="text-xs text-[var(--warning-color)]"
-                                role="status"
-                                data-testid={`control-grid-unavailable-${g.id}`}
-                            >
-                                {$_("botsList.grid.accountUnavailable")}
-                            </p>
-                        {/if}
-
-                        {#if gridStopConfirmId === g.id}
-                            <div
-                                class="flex items-center gap-2 flex-wrap text-xs text-[var(--warning-color)] rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-2"
+                                id={refusal.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
+                                class="text-sm text-[var(--danger-color)]"
                                 role="alert"
-                                data-testid={`control-grid-stop-confirm-${g.id}`}
                             >
-                                <span>
-                                    {#if view.position}
-                                        {$_("botsList.grid.stopConfirmWithPosition", {
-                                            values: {
-                                                orders: view.restingOrderCount,
-                                                side: view.position.side.toUpperCase(),
-                                                amount: formatDynamicDecimal(gridOwnedAmount(view.position).toString()),
-                                                symbol: g.symbol,
-                                            },
-                                        })}
-                                    {:else}
-                                        {$_("botsList.grid.stopConfirmOrdersOnly", {
-                                            values: {
-                                                orders: view.restingOrderCount,
-                                                symbol: g.symbol,
-                                            },
-                                        })}
-                                    {/if}
-                                </span>
-                                <Button
-                                    variant="danger"
-                                    size="sm"
-                                    onClick={() => void confirmControlGridStop(g.id)}
-                                    disabled={pendingGridIds.has(g.id)}
-                                >
-                                    {$_("botsList.grid.stopConfirmExecute")}
-                                </Button>
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => (gridStopConfirmId = null)}
-                                >
-                                    {$_("botsList.grid.stopConfirmCancel")}
-                                </Button>
-                            </div>
-                        {/if}
-
-                        {#if gridActionError[g.id]}
-                            <p class="text-xs text-[var(--danger-color)]" role="alert">
-                                {gridActionError[g.id]}
+                                {$_(refusal.key as TranslationKey, {
+                                    values: { field: refusal.field },
+                                })}
                             </p>
                         {/if}
-
-                        {#if editingGridId === g.id && editingGridSnapshot}
-                            <GridBotEditor
-                                grid={editingGridSnapshot}
-                                feeRate={paperFeeRate}
-                                accountEquity={paperEquity}
-                                candlesFor={gridCandlesFor}
-                                stepsFor={gridStepsFor}
-                                t={gridTranslator()}
-                                onsave={persistGridDraft}
-                                oncancel={() => {
-                                    editingGridId = null;
-                                    editingGridSnapshot = null;
+                        <div class="popover-actions">
+                            <Button variant="accent" size="xs" onClick={promote} disabled={!sourceId}>
+                                {$_("settings.automation.promote")}
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            {:else}
+                {#if !creatingGrid}
+                    <Button
+                        variant="outline-accent"
+                        size="xs"
+                        onClick={() => {
+                            editingGridId = null;
+                            editingGridSnapshot = null;
+                            creatingGrid = true;
+                        }}
+                    >
+                        {$_("settings.automation.grid.createButton")}
+                    </Button>
+                {/if}
+                <div class="popover-anchor">
+                    <button
+                        bind:this={gridSettingsButton}
+                        type="button"
+                        class="toolbar-button toolbar-icon"
+                        popovertarget="grid-settings-{instanceId}"
+                        aria-label={$_("settings.automation.botToolbar.gridSettings")}
+                        aria-expanded={gridSettingsOpen}
+                        aria-controls={`grid-settings-${instanceId}`}
+                        title={$_("settings.automation.botToolbar.gridSettings")}
+                    >
+                        ⚙
+                    </button>
+                    <div
+                        bind:this={gridSettingsPopover}
+                        id="grid-settings-{instanceId}"
+                        class="panel-popover grid-settings-popover"
+                        popover="auto"
+                        aria-labelledby={`grid-settings-title-${instanceId}`}
+                        data-testid="grid-settings-popover"
+                        ontoggle={(event) => {
+                            gridSettingsOpen = event.newState === "open";
+                            if (gridSettingsOpen) watchPopover(gridSettingsPopover, gridSettingsButton);
+                            else unwatchPopover(gridSettingsPopover);
+                        }}
+                    >
+                        <h2 id={`grid-settings-title-${instanceId}`}>{$_("settings.automation.botToolbar.gridSettings")}</h2>
+                        <div class="setting-row" data-testid="grid-manual-adds-policy">
+                            <div>
+                                <div class="setting-label">
+                                    <label for="grid-allow-manual-adds">
+                                        {$_("botsList.grid.allowManualAdds")}
+                                    </label>
+                                    <InfoTip text={$_("botsList.grid.allowManualAddsDesc")} />
+                                </div>
+                                <p class="setting-state" data-testid="grid-manual-adds-state">
+                                    {$_(paperState.config.allowManualAddsToGridPositions
+                                        ? "botsList.grid.allowManualAddsStateOn"
+                                        : "botsList.grid.allowManualAddsStateOff")}
+                                </p>
+                            </div>
+                            <Toggle
+                                id="grid-allow-manual-adds"
+                                checked={paperState.config.allowManualAddsToGridPositions}
+                                onchange={(e) => {
+                                    const target = e.currentTarget as HTMLInputElement;
+                                    paperState.setConfig("allowManualAddsToGridPositions", target.checked);
                                 }}
                             />
-                        {/if}
-                    </li>
-                {/each}
-            </ul>
-        {/if}
-    </section>
-
-    <section class="flex flex-col gap-3">
-        <div class="flex items-center justify-between gap-3 flex-wrap">
-            <h3 class="text-sm font-semibold text-[var(--text-primary)]">
-                {$_("settings.automation.promoteTitle")}
-            </h3>
-            {#if !creatingBot}
-                <!-- FEAT-0811 — the direct path (AC 1): a bot needs no alert to
-                     exist. Promotion stays below as the pre-fill shortcut it
-                     always was; this button is the from-scratch answer. -->
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => (creatingBot = true)}
-                >
-                    {$_("settings.automation.editor.createButton")}
-                </Button>
+                        </div>
+                    </div>
+                </div>
             {/if}
         </div>
-        {#if creatingBot}
-            <!-- The direct path's form (AC 1): the answers are the whole
-                 document, and the draft lands unarmed. -->
-            <BotEditor
-                bot={null}
-                onsaved={finishCreate}
-                oncancel={cancelCreate}
-            />
-        {/if}
-        <div class="text-sm text-[var(--text-secondary)] max-w-2xl" data-testid="promote-hint">
-            {$_("settings.automation.promoteHintShort")}
-            <InfoTip text={$_("settings.automation.promoteHint")} />
+    </div>
+
+    {#if hiddenBotCount > 0}
+        <p
+            class="status-banner warning"
+            role="status"
+            data-testid="bots-account-inactive"
+        >
+            {$_("settings.automation.accountInactive", { values: { count: hiddenBotCount } })}
+        </p>
+    {/if}
+
+    <div
+        class="bot-view-panel"
+        role="tabpanel"
+        aria-labelledby="bot-view-{instanceId}-signals"
+        hidden={botView !== "signals"}
+    >
+            {#if creatingBot}
+                <BotEditor
+                    bot={null}
+                    onsaved={finishCreate}
+                    oncancel={cancelCreate}
+                />
+            {:else if editingBotId && editingBotSnapshot}
+                {#key editingBotId}
+                    <BotEditor
+                        bot={editingBotSnapshot}
+                        onsaved={finishEdit}
+                        oncancel={cancelEdit}
+                    />
+                {/key}
+            {/if}
+
+            {#if bots.length === 0 && hiddenBotCount === 0}
+                <div class="empty-row">
+                    <span>{$_("settings.automation.noBots")}</span>
+                    <Button variant="outline-accent" size="xs" onClick={() => {
+                        editingBotId = null;
+                        editingBotSnapshot = null;
+                        creatingBot = true;
+                    }}>
+                        {$_("settings.automation.editor.createButton")}
+                    </Button>
+                </div>
+            {:else}
+                <ControlTable label={$_("settings.automation.botView.signals")}>
+                    <thead>
+                        <tr>
+                            <th scope="col">{$_("settings.automation.editor.createName")}</th>
+                            <th scope="col">{$_("settings.automation.editor.createSymbol")}</th>
+                            <th scope="col">{$_("settings.automation.side")}</th>
+                            <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
+                            <th scope="col">{$_("settings.automation.stopDistance")}</th>
+                            <th scope="col">{$_("settings.automation.editor.createEntry")}</th>
+                            <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {#each bots as bot (bot.id)}
+                            <tr data-testid={`bot-row-${bot.id}`} class:disabled-row={bot.enabled === false}>
+                                <th scope="row">{bot.name}</th>
+                                <td>{bot.symbol}</td>
+                                <td>{$_(`rules.sentence.orderSide.${bot.action.order?.side ?? "buy"}`)}</td>
+                                <td>
+                                    <span
+                                        class="status-badge"
+                                        class:active={bot.enabled !== false}
+                                        class:off={bot.enabled === false}
+                                    >
+                                        {bot.enabled !== false
+                                            ? $_("botsList.state.active")
+                                            : $_("settings.automation.disabled")}
+                                    </span>
+                                </td>
+                                <td>
+                                    {#if bot.action.order?.stop}
+                                        <span class="control-table-mono">
+                                            {bot.action.order.stop.distance}{bot.action.order.stop.basis === "percent_of_entry" ? "%" : ""}
+                                        </span>
+                                    {:else}
+                                        <span class="risk-badge" id={`bot-no-stop-${bot.id}`} role="status">
+                                            {$_("settings.automation.noStop")}
+                                        </span>
+                                    {/if}
+                                </td>
+                                <td
+                                    class="control-table-condition control-table-muted"
+                                    title={sentenceOf(bot)}
+                                    data-testid={`bot-condition-${bot.id}`}
+                                >
+                                    {sentenceOf(bot)}
+                                </td>
+                                <td>
+                                    <div class="control-table-actions">
+                                        <Button
+                                            variant="ghost"
+                                            size="xs"
+                                            onClick={() => toggleBot(bot, bot.enabled === false)}
+                                        >
+                                            {bot.enabled === false
+                                                ? $_("botsList.resume")
+                                                : $_("botsList.pause")}
+                                        </Button>
+                                        {#if !bot.action.order?.reduce_only}
+                                            <Button variant="ghost" size="xs" onClick={() => beginEdit(bot)}>
+                                                {$_("settings.automation.edit")}
+                                            </Button>
+                                        {/if}
+                                        <Button variant="ghost-danger" size="xs" onClick={() => removeBot(bot)}>
+                                            {$_("settings.automation.delete")}
+                                        </Button>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr class="details-row">
+                                <td colspan="7">
+                                    <details data-testid={`bot-details-${bot.id}`}>
+                                        <summary>{$_("dashboard.alerts.configuration")}</summary>
+                                        <div class="details-content">
+                                            <p>{sentenceOf(bot)}</p>
+                                            {#if bot.provenance.derived_from_hash}
+                                                <p class="control-table-mono control-table-muted">
+                                                    {$_("settings.automation.derivedFrom", {
+                                                        values: {
+                                                            hash: bot.provenance.derived_from_hash.slice(0, 12),
+                                                        },
+                                                    })}
+                                                </p>
+                                            {/if}
+                                            {#if guardRowsOf(bot.id).length > 0}
+                                                <details data-testid="bot-guard-history-{bot.id}">
+                                                    <summary>
+                                                        {$_("settings.automation.guardHistory", {
+                                                            values: { count: guardRowsOf(bot.id).length },
+                                                        })}
+                                                    </summary>
+                                                    <ul>
+                                                        {#each guardRowsOf(bot.id) as guard, i (i)}
+                                                            <li>
+                                                                <span>{guardLabel(guard.reason)}</span>
+                                                                <span class="control-table-mono">
+                                                                    ×{guard.count} · {formatAt(guard.lastAtMs)}
+                                                                </span>
+                                                            </li>
+                                                        {/each}
+                                                    </ul>
+                                                </details>
+                                            {/if}
+                                        </div>
+                                    </details>
+                                </td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </ControlTable>
+            {/if}
         </div>
 
-        {#if alerts.length === 0}
-            <p class="text-sm text-[var(--text-secondary)] rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4">
-                {$_("settings.automation.noAlerts")}
-            </p>
-        {:else}
-            <div class="flex flex-col gap-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4">
-                <label class="flex flex-col gap-1 text-sm">
-                    <span class="text-[var(--text-secondary)]">
-                        {$_("settings.automation.sourceAlert")}
+    <div
+        class="bot-view-panel"
+        role="tabpanel"
+        aria-labelledby="bot-view-{instanceId}-grids"
+        data-testid="bots-grid-section"
+        hidden={botView !== "grids"}
+    >
+            {#if gridRead.failure}
+                <p class="text-sm text-[var(--danger-color)]" role="alert">
+                    {$_(gridRead.failure as TranslationKey)}
+                </p>
+            {/if}
+
+            {#if creatingGrid}
+                <GridBotEditor
+                    grid={null}
+                    feeRate={paperFeeRate}
+                    accountEquity={paperEquity}
+                    candlesFor={gridCandlesFor}
+                    stepsFor={gridStepsFor}
+                    t={gridTranslator()}
+                    onsave={persistGridDraft}
+                    onsaveandstart={paperState.enabled ? persistAndStartGridDraft : undefined}
+                    oncancel={() => (creatingGrid = false)}
+                />
+            {:else if editingGridId && editingGridSnapshot}
+                {#key editingGridId}
+                    <GridBotEditor
+                        grid={editingGridSnapshot}
+                        feeRate={paperFeeRate}
+                        accountEquity={paperEquity}
+                        candlesFor={gridCandlesFor}
+                        stepsFor={gridStepsFor}
+                        t={gridTranslator()}
+                        onsave={persistGridDraft}
+                        oncancel={() => {
+                            editingGridId = null;
+                            editingGridSnapshot = null;
+                        }}
+                    />
+                {/key}
+            {/if}
+
+            {#if !paperState.enabled && gridViews.some((v) => v.status === "account_unavailable")}
+                <p
+                    class="status-banner warning"
+                    role="status"
+                    data-testid="grids-account-unavailable"
+                >
+                    {$_("settings.automation.grid.accountUnavailableBanner", {
+                        values: {
+                            count: gridViews.filter((v) => v.status === "account_unavailable").length,
+                        },
+                    })}
+                </p>
+            {/if}
+
+            {#if stoppingGrid}
+                {@const g = stoppingGrid.grid}
+                <div
+                    class="inline-confirm"
+                    role="alert"
+                    tabindex="-1"
+                    bind:this={stopConfirmEl}
+                    data-testid={`control-grid-stop-confirm-${g.id}`}
+                >
+                    <span>
+                        {#if stoppingGrid.position}
+                            {$_("botsList.grid.stopConfirmWithPosition", {
+                                values: {
+                                    orders: stoppingGrid.restingOrderCount,
+                                    side: stoppingGrid.position.side.toUpperCase(),
+                                    amount: formatDynamicDecimal(gridOwnedAmount(stoppingGrid.position).toString()),
+                                    symbol: g.symbol,
+                                },
+                            })}
+                        {:else}
+                            {$_("botsList.grid.stopConfirmOrdersOnly", {
+                                values: {
+                                    orders: stoppingGrid.restingOrderCount,
+                                    symbol: g.symbol,
+                                },
+                            })}
+                        {/if}
                     </span>
-                    <select
-                        bind:value={sourceId}
-                        class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                    <Button
+                        variant="danger"
+                        size="xs"
+                        onClick={() => void confirmControlGridStop(g.id)}
+                        disabled={pendingGridIds.has(g.id)}
                     >
-                        {#each alerts as alert (alert.id)}
-                            <option value={alert.id}>
-                                {alert.name} — {alert.symbol} — {conditionOf(alert)}
-                            </option>
-                        {/each}
-                    </select>
-                </label>
-
-                <div class="flex flex-wrap gap-3">
-                    <label class="flex flex-col gap-1 text-sm">
-                        <span class="text-[var(--text-secondary)]">
-                            {$_("settings.automation.side")}
-                        </span>
-                        <select
-                            bind:value={side}
-                            class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        >
-                            <option value="buy">{$_("rules.sentence.orderSide.buy")}</option>
-                            <option value="sell">{$_("rules.sentence.orderSide.sell")}</option>
-                        </select>
-                    </label>
-
-                    <label class="flex flex-col gap-1 text-sm">
-                        <span class="text-[var(--text-secondary)]">
-                            {$_("settings.automation.sizeBasis")}
-                        </span>
-                        <select
-                            bind:value={sizeBasis}
-                            class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        >
-                            {#each sizeBases as basis (basis)}
-                                <option value={basis}>
-                                    {$_(`rules.sentence.basis.${basis}`)}
-                                </option>
-                            {/each}
-                        </select>
-                    </label>
-
-                    <label class="flex flex-col gap-1 text-sm">
-                        <span class="text-[var(--text-secondary)]">
-                            {$_("settings.automation.size")}
-                        </span>
-                        <input
-                            type="text"
-                            inputmode="decimal"
-                            bind:value={size}
-                            class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        />
-                    </label>
-
-                    <label class="flex flex-col gap-1 text-sm" for="promote-stop-distance">
-                        <span class="text-[var(--text-secondary)]">
-                            {$_("settings.automation.stopDistance")}
-                        </span>
-                        <input
-                            id="promote-stop-distance"
-                            type="text"
-                            inputmode="decimal"
-                            bind:value={stopDistance}
-                            aria-invalid={refusal?.field === "promoteStopDistance" ? "true" : "false"}
-                            aria-describedby={refusal?.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
-                            class="w-36 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        />
-                    </label>
-                </div>
-
-                {#if refusal}
-                    <p
-                        id={refusal.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
-                        class="text-sm text-[var(--danger-color)]"
-                        role="alert"
-                    >
-                        {$_(refusal.key as TranslationKey, {
-                            values: { field: refusal.field },
-                        })}
-                    </p>
-                {/if}
-
-                <div class="flex items-center gap-3">
-                    <Button variant="accent" size="sm" onClick={promote} disabled={!sourceId}>
-                        {$_("settings.automation.promote")}
+                        {$_("botsList.grid.stopConfirmExecute")}
                     </Button>
-                    <span class="text-xs text-[var(--text-secondary)]">
-                        {$_("settings.automation.startsDisabled")}
-                    </span>
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => (gridStopConfirmId = null)}
+                    >
+                        {$_("botsList.grid.stopConfirmCancel")}
+                    </Button>
                 </div>
-            </div>
-        {/if}
-    </section>
+            {/if}
+
+            {#if gridViews.length === 0}
+                <div class="empty-row">
+                    <span>{$_("settings.automation.grid.empty")}</span>
+                    <Button
+                        variant="outline-accent"
+                        size="xs"
+                        onClick={() => {
+                            editingGridId = null;
+                            editingGridSnapshot = null;
+                            creatingGrid = true;
+                        }}
+                    >
+                        {$_("settings.automation.grid.createButton")}
+                    </Button>
+                </div>
+            {:else}
+                <ControlTable label={$_("settings.automation.botView.grids")} wide>
+                    <thead>
+                        <tr>
+                            <th scope="col">{$_("settings.automation.editor.createName")}</th>
+                            <th scope="col">{$_("settings.automation.editor.createSymbol")}</th>
+                            <th scope="col">{$_("settings.automation.side")}</th>
+                            <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
+                            <th scope="col">{$_("botsList.grid.rangeLabel")}</th>
+                            <th scope="col">{$_("botsList.grid.progressLabel")}</th>
+                            <th scope="col">
+                                <span class="column-with-help">
+                                    {$_("settings.automation.grid.realizedLabel")}
+                                    <InfoTip text={$_("settings.automation.grid.pnlHelp")} />
+                                </span>
+                            </th>
+                            <th scope="col">{$_("settings.automation.grid.unrealizedLabel")}</th>
+                            <th scope="col">{$_("settings.automation.grid.mtmLabel")}</th>
+                            <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {#each gridViews as view (view.grid.id)}
+                            {@const g = view.grid}
+                            <tr data-testid={`control-grid-row-${g.id}`}>
+                                <th scope="row">{g.name}</th>
+                                <td>{g.symbol}</td>
+                                <td>{g.side === "long" ? $_("settings.automation.grid.sideLong") : $_("settings.automation.grid.sideShort")}</td>
+                                <td>
+                                    <span
+                                        class="status-badge"
+                                        class:active={view.status === "active"}
+                                        class:warning={view.status === "stopping"}
+                                        class:armed={view.status === "armed"}
+                                        class:danger={view.status === "account_unavailable"}
+                                        class:off={view.status === "paused" || view.status === "closed"}
+                                        data-testid={`control-grid-state-${g.id}`}
+                                    >
+                                        {$_(GRID_STATE_KEY[view.status])}
+                                    </span>
+                                </td>
+                                <td class="grid-range-cell">
+                                    <span class="control-table-mono">{g.lower_price} – {g.upper_price}</span>
+                                    <span class="grid-spacing-label">
+                                        {g.spacing === "geometric"
+                                            ? $_("botsList.grid.spacingGeometric")
+                                            : $_("botsList.grid.spacingArithmetic")}
+                                    </span>
+                                </td>
+                                <td class="control-table-mono" data-testid={`control-grid-progress-${g.id}`}>
+                                    {view.filledCount} / {g.level_count}
+                                </td>
+                                <td
+                                    class="control-table-mono"
+                                    class:positive={!view.realizedPnl.isNegative()}
+                                    class:negative={view.realizedPnl.isNegative()}
+                                    data-testid={`grid-realized-${g.id}`}
+                                >
+                                    {view.realizedPnl.toFixed(2)}
+                                </td>
+                                <td
+                                    class="control-table-mono"
+                                    class:positive={view.unrealizedPnl !== null && !view.unrealizedPnl.isNegative()}
+                                    class:negative={view.unrealizedPnl !== null && view.unrealizedPnl.isNegative()}
+                                    data-testid={`grid-unrealized-${g.id}`}
+                                >
+                                    {view.unrealizedPnl?.toFixed(2) ?? "—"}
+                                </td>
+                                <td
+                                    class="control-table-mono"
+                                    class:positive={view.mtmPnl !== null && !view.mtmPnl.isNegative()}
+                                    class:negative={view.mtmPnl !== null && view.mtmPnl.isNegative()}
+                                    data-testid={`grid-mtm-${g.id}`}
+                                >
+                                    {view.mtmPnl?.toFixed(2) ?? "—"}
+                                </td>
+                                <td>
+                                    <div class="control-table-actions">
+                                        {#if view.status === "armed" || view.status === "closed"}
+                                            <Button
+                                                variant="accent"
+                                                size="xs"
+                                                onClick={() => void runGridStart(g.id)}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
+                                                {$_("botsList.grid.start")}
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="xs"
+                                                onClick={() => {
+                                                    creatingGrid = false;
+                                                    editingGridId = g.id;
+                                                    editingGridSnapshot = g;
+                                                }}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
+                                                {$_("settings.automation.edit")}
+                                            </Button>
+                                            {#if view.restingOrderCount === 0 && !view.position}
+                                                <Button
+                                                    variant="ghost-danger"
+                                                    size="xs"
+                                                    onClick={() => removeGrid(g.id)}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    {$_("settings.automation.delete")}
+                                                </Button>
+                                            {/if}
+                                        {/if}
+                                        {#if view.status === "active" || view.status === "paused"}
+                                            <Button
+                                                variant="ghost"
+                                                size="xs"
+                                                onClick={() => void runGridPauseToggle(view)}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
+                                                {view.status === "paused"
+                                                    ? $_("botsList.resume")
+                                                    : $_("botsList.pause")}
+                                            </Button>
+                                        {/if}
+                                        {#if view.status === "active" || view.status === "paused" || view.restingOrderCount > 0 || view.position !== null}
+                                            {#if view.status !== "account_unavailable"}
+                                                <Button
+                                                    variant="ghost-danger"
+                                                    size="xs"
+                                                    onClick={() => void requestGridStop(g.id)}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    {$_("botsList.stop")}
+                                                </Button>
+                                            {/if}
+                                        {/if}
+                                    </div>
+                                </td>
+                            </tr>
+                            {#if gridActionError[g.id]}
+                                <tr class="error-row">
+                                    <td colspan="10">
+                                        <p class="text-xs text-[var(--danger-color)]" role="alert">
+                                            {gridActionError[g.id]}
+                                        </p>
+                                    </td>
+                                </tr>
+                            {/if}
+                        {/each}
+                    </tbody>
+                </ControlTable>
+            {/if}
+        </div>
+
 </div>
 
 <style>
     .bots-tab {
         display: flex;
         flex-direction: column;
-        gap: var(--space-8);
+        gap: var(--space-3);
+    }
+
+    .bots-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        flex-wrap: wrap;
+    }
+
+    .bot-switcher {
+        display: flex;
+        align-items: center;
+        gap: var(--space-1);
+    }
+
+    .bot-view-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-block-size: 2rem;
+        padding: 0 var(--space-3);
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-secondary);
+        cursor: pointer;
+        font-size: 0.78rem;
+    }
+
+    .bot-view-tab[aria-selected="true"] {
+        border-color: var(--border-color);
+        background: var(--bg-tertiary);
+        color: var(--text-primary);
+        font-weight: 650;
+    }
+
+    .tab-count {
+        color: var(--text-secondary);
+        font-size: 0.7rem;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .toolbar-actions,
+    .control-table-actions {
+        flex-wrap: wrap;
+    }
+
+    .toolbar-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: var(--space-2);
+    }
+
+    .toolbar-button {
+        min-block-size: 1.75rem;
+        padding: 0 var(--space-3);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        cursor: pointer;
+        font-size: 0.75rem;
+    }
+
+    .toolbar-button:hover {
+        border-color: var(--accent-color);
+    }
+
+    .toolbar-button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
+
+    .toolbar-hint {
+        max-inline-size: 18rem;
+        color: var(--text-secondary);
+        font-size: 0.7rem;
+        line-height: 1.35;
+    }
+
+    .toolbar-icon {
+        min-inline-size: 1.75rem;
+        padding: 0;
+        font-size: 1rem;
+    }
+
+    .popover-anchor {
+        position: relative;
+    }
+
+    .grid-range-cell {
+        white-space: normal;
+    }
+
+    .grid-spacing-label {
+        display: block;
+        margin-block-start: 0.15rem;
+        color: var(--text-secondary);
+        font-size: 0.66rem;
+    }
+
+    .panel-popover {
+        position: fixed;
+        inset: auto;
+        z-index: 20;
+        margin: 0;
+        padding: var(--space-4);
+        max-block-size: calc(100vh - 1rem);
+        overflow: auto;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        box-shadow: var(--shadow-popover);
+    }
+
+    .panel-popover h2 {
+        margin: 0 0 var(--space-3);
+        font-size: 0.85rem;
+        font-weight: 650;
+    }
+
+    .promote-popover {
+        inline-size: min(420px, calc(100vw - 2rem));
+    }
+
+    .grid-settings-popover {
+        inline-size: min(340px, calc(100vw - 2rem));
+    }
+
+    .popover-title,
+    .setting-label,
+    .setting-row,
+    .popover-actions {
+        display: flex;
+        align-items: center;
+    }
+
+    .popover-title,
+    .setting-label {
+        gap: var(--space-2);
+    }
+
+    .popover-title {
+        justify-content: space-between;
+        margin-block-end: var(--space-3);
+    }
+
+    .popover-title h2 {
+        margin: 0;
+    }
+
+    .field-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-3);
+    }
+
+    .field {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        min-inline-size: 0;
+        color: var(--text-secondary);
+        font-size: 0.75rem;
+    }
+
+    .field input,
+    .field select {
+        min-block-size: 1.9rem;
+        min-inline-size: 0;
+        padding: 0 var(--space-2);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-primary);
+        color: var(--text-primary);
+    }
+
+    .popover-actions {
+        justify-content: flex-end;
+        margin-block-start: var(--space-3);
+    }
+
+    .setting-row {
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-4);
+    }
+
+    .setting-row label {
+        color: var(--text-primary);
+        font-size: 0.8rem;
+        font-weight: 600;
+    }
+
+    .setting-state {
+        margin: var(--space-1) 0 0;
+        color: var(--text-secondary);
+        font-size: 0.72rem;
+        line-height: 1.45;
+    }
+
+    .status-banner {
+        margin: 0;
+        padding: var(--space-2) var(--space-3);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-secondary);
+        font-size: 0.78rem;
+    }
+
+    .status-banner.warning {
+        border-inline-start: 3px solid var(--warning-color);
+        color: var(--warning-color);
+    }
+
+    .bot-view-panel {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        min-inline-size: 0;
+    }
+
+    .bot-view-panel[hidden] {
+        display: none;
+    }
+
+    .empty-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        min-block-size: 3rem;
+        padding: var(--space-3);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-secondary);
+        color: var(--text-secondary);
+        font-size: 0.78rem;
+    }
+
+    .status-badge,
+    .risk-badge {
+        display: inline-flex;
+        align-items: center;
+        min-block-size: 1.25rem;
+        padding: 0 var(--space-2);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        font-size: 0.62rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+    }
+
+    .status-badge.active {
+        border-color: var(--success-color);
+        color: var(--success-color);
+    }
+
+    .status-badge.armed {
+        border-color: var(--accent-color);
+        color: var(--accent-color);
+    }
+
+    .status-badge.warning {
+        border-color: var(--warning-color);
+        color: var(--warning-color);
+    }
+
+    .status-badge.danger,
+    .risk-badge {
+        border-color: var(--danger-color);
+        color: var(--danger-color);
+    }
+
+    .status-badge.off {
+        color: var(--text-secondary);
+    }
+
+    .disabled-row th,
+    .disabled-row td {
+        opacity: 0.62;
+    }
+
+    .positive {
+        color: var(--success-color);
+    }
+
+    .negative {
+        color: var(--danger-color);
+    }
+
+    .column-with-help {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+    }
+
+    .error-row td {
+        white-space: normal;
+    }
+
+    .inline-confirm {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        flex-wrap: wrap;
+        padding: var(--space-2);
+        border: 1px solid var(--warning-color);
+        border-radius: var(--radius-sm);
+        color: var(--warning-color);
+        font-size: 0.75rem;
+    }
+
+    .details-row td {
+        padding-block: var(--space-1);
+    }
+
+    .details-row summary {
+        color: var(--text-secondary);
+        cursor: pointer;
+        font-size: 0.72rem;
+    }
+
+    .details-content {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        padding-block: var(--space-2);
+    }
+
+    .details-content p {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 0.75rem;
+    }
+
+    .details-content ul {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        margin: var(--space-2) 0 0;
+        padding-inline-start: var(--space-4);
+        color: var(--text-secondary);
+        font-size: 0.72rem;
+    }
+
+    .details-content li {
+        display: flex;
+        justify-content: space-between;
+        gap: var(--space-3);
+    }
+
+    @media (max-width: 720px) {
+        .bots-toolbar {
+            align-items: flex-start;
+            flex-direction: column;
+        }
+
+        .toolbar-actions {
+            justify-content: flex-start;
+        }
+
+        .field-grid {
+            grid-template-columns: 1fr;
+        }
     }
 </style>

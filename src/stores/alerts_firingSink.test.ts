@@ -78,6 +78,7 @@ vi.mock("../lib/rules/ruleSchema", () => ({
 import type { RuleDocument } from "../lib/rules/types";
 import { firingMessage, isSpentAfterFiring, notifyingRuleSink } from "./alerts.svelte";
 import { readRuleState } from "../services/alertEngine/ruleStateStore";
+import { toastService } from "../services/toastService.svelte";
 
 const ANCHOR = 1_800_000_000_000;
 
@@ -206,6 +207,21 @@ describe("a failure in one step does not take the alarm down", () => {
     });
     fire(ruleDoc({ frequency: "once" }));
     expect(mockNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the trader the rule could not be disarmed, because it stays armed", () => {
+    const error = vi.spyOn(toastService, "error").mockImplementation(() => {});
+    mockDisarmRule.mockImplementationOnce(() => {
+      throw new Error("quota");
+    });
+
+    fire(ruleDoc({ frequency: "once" }));
+
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toBe(
+      "dashboard.alerts.panel.storeWriteFailed",
+    );
+    error.mockRestore();
   });
 });
 

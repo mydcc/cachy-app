@@ -47,6 +47,7 @@ import {
   readRuleStore,
   removeRule,
   RuleConflictError,
+  RuleStoreWriteError,
 } from "./armRule";
 import { isBot } from "./botStore";
 import {
@@ -71,6 +72,7 @@ export type DuplicateRefusal =
   | "unknown"
   | "bot"
   | "unreadable"
+  | "write-failed"
   | "anchor-failed"
   | "invalid"
   | "core-unavailable";
@@ -133,6 +135,7 @@ export function setRuleEnabled(
     armRule(updated, rule);
   } catch (e) {
     if (e instanceof RuleConflictError) return { ok: false, reason: "conflict" };
+    if (e instanceof RuleStoreWriteError) return { ok: false, reason: "write-failed" };
     logger.warn("alerts", "rule could not be paused/resumed", e);
     return { ok: false, reason: "unreadable" };
   }
@@ -227,16 +230,20 @@ export function duplicateRule(
   try {
     armRule(copy);
   } catch (e) {
+    if (e instanceof RuleStoreWriteError) {
+      logger.warn("alerts", "duplicated rule could not be written", e);
+      return { ok: false, reason: "write-failed" };
+    }
     logger.warn("alerts", "duplicated rule could not be stored", e);
     return { ok: false, reason: "unreadable" };
   }
 
-  // `armRule` does not report a failed `setItem`. Verify before touching the
-  // anchor ledger, or a quota failure would leave a binding for a rule that
-  // does not exist.
+  // `armRule` now throws on a failed `setItem`; this read-back is the second
+  // line of defence, before touching the anchor ledger — otherwise a quota
+  // failure would leave a binding for a rule that does not exist.
   try {
     if (!findRule(readRuleStore(), copy.id)) {
-      return { ok: false, reason: "unreadable" };
+      return { ok: false, reason: "write-failed" };
     }
   } catch (e) {
     logger.warn("alerts", "duplicated rule could not be verified", e);
