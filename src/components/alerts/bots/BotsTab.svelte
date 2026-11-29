@@ -1029,7 +1029,7 @@
                                     >
                                         {bot.enabled !== false
                                             ? $_("botsList.state.active")
-                                            : $_("settings.automation.disabled")}
+                                            : $_("botsList.state.paused")}
                                     </span>
                                 </td>
                                 <td>
