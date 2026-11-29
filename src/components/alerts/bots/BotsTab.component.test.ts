@@ -94,6 +94,7 @@ import BotsTab from "./BotsTab.svelte";
 import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
 import { alertState } from "../../../stores/alerts.svelte";
+import { uiState } from "../../../stores/ui.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
 import { readGrids, saveGrid } from "../../../services/alertEngine/gridStore";
@@ -358,6 +359,24 @@ describe("BotsTab order intent", () => {
       size: "1",
       stop: { basis: "percent_of_entry", distance: "2" },
     });
+  });
+
+  it("closes the form and says the bot is paused once it is promoted", () => {
+    mocks.promoteAlertToBot.mockReturnValue({ bot: { ...bot(), name: "Breakout bot" }, rules: [] });
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    const popover = openPopover("promote-popover");
+    setInput(host.querySelector("#promote-stop-distance") as HTMLInputElement, "2");
+    button(translation(en as Record<string, unknown>, "settings.automation.promote")).click();
+    flushSync();
+
+    expect(toast).toHaveBeenCalledWith(
+      translation(en, "settings.automation.promoted").replace("{name}", "Breakout bot"),
+      "success",
+    );
+    // Open and silent, the form invites a second press and a second bot.
+    expect(popoverIsOpen(popover)).toBe(false);
+    toast.mockRestore();
   });
 
   it("shows the source alert condition in the promote dropdown", () => {

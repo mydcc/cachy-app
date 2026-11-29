@@ -407,8 +407,19 @@
             stop: { basis: "percent_of_entry", distance: stopDistance.trim() },
         };
         try {
-            promoteAlertToBot(sourceId, order);
+            const promotion = promoteAlertToBot(sourceId, order);
             notifyChanged();
+            // Said, and the form closed: a popover that stays open and silent
+            // invites a second press, which writes a second bot. The bot
+            // comes back paused, and the message says how to arm it.
+            promotePopover?.hidePopover?.();
+            uiState.showToast(
+                $_("settings.automation.promoted", {
+                    // The bot inherits the alert's name, which may be empty.
+                    values: { name: promotion?.bot?.name || promotion?.bot?.symbol || "" },
+                }),
+                "success",
+            );
         } catch (e) {
             // The core reports an i18n key per refusal, each naming the field a
             // trader has to change; the first is the one to act on.
