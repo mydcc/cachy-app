@@ -577,6 +577,8 @@
         "percentLabel": "Percent",
         "priceLabel": "Price",
         "seriesHint": "Which price series to monitor",
+        "lastPriceHint": "Last price: {price}",
+        "lastPriceDistance": "Last price: {price} · threshold {distance} % away",
         "seriesLabel": "Price Series",
         "risesAbove": "Rises Above",
         "fallsBelow": "Falls Below",

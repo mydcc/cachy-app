@@ -31,20 +31,30 @@ import en from "../../../locales/locales/en.json";
 import PriceTab from "./PriceTab.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import type { Condition } from "../../../lib/rules/types";
+import { marketState } from "../../../stores/market.svelte";
+import { Decimal } from "decimal.js";
 
 const dictionary = en as Record<string, unknown>;
 
-function getNestedTranslation(path: string): string {
+function getNestedTranslation(
+  path: string,
+  options?: { values?: Record<string, unknown> },
+): string {
   let current: unknown = dictionary;
   for (const part of path.split(".")) {
     if (!current || typeof current !== "object") return path;
     current = (current as Record<string, unknown>)[part];
   }
-  return typeof current === "string" ? current : path;
+  if (typeof current !== "string") return path;
+  return Object.entries(options?.values ?? {}).reduce(
+    (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+    current,
+  );
 }
 
 vi.mock("../../../locales/i18n", () => {
-  const translate = (key: string) => getNestedTranslation(key);
+  const translate = (key: string, options?: { values?: Record<string, unknown> }) =>
+    getNestedTranslation(key, options);
   return {
     _: {
       subscribe: (fn: (val: typeof translate) => void) => {
@@ -399,5 +409,45 @@ describe("FEAT-0390: PriceTab", () => {
 
     chooseKind(el, "rise_reaches");
     expect(el.querySelector('input[type="number"]')).not.toBeNull();
+  });
+  describe("the last price beside the threshold", () => {
+    function quote(price: string, ageMs = 0) {
+      const data = marketState.getOrCreateSymbol("BTCUSDT");
+      data.lastPrice = new Decimal(price);
+      data.lastPriceUpdatedAt = Date.now() - ageMs;
+    }
+
+    afterEach(() => {
+      const data = marketState.getOrCreateSymbol("BTCUSDT");
+      data.lastPrice = null;
+      data.lastPriceUpdatedAt = undefined;
+    });
+
+    it("shows the last price and how far the typed level sits from it", () => {
+      quote("50000");
+      const el = render();
+
+      const hint = el.querySelector('[data-testid="price-tab-last-price"]');
+      expect(hint?.textContent?.trim()).toBe("Last price: 50000");
+      // The example is the market, not a fixed Bitcoin-sized number.
+      expect(
+        el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.placeholder,
+      ).toBe("50000");
+
+      typeThreshold(el, "51000");
+      expect(hint?.textContent?.trim()).toBe("Last price: 50000 · threshold +2.00 % away");
+      typeThreshold(el, "49500");
+      expect(hint?.textContent?.trim()).toBe("Last price: 50000 · threshold -1.00 % away");
+    });
+
+    it("leaves out a quote that is not provably fresh", () => {
+      quote("50000", 10 * 60 * 1000);
+      const el = render();
+
+      expect(el.querySelector('[data-testid="price-tab-last-price"]')).toBeNull();
+      expect(
+        el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.placeholder,
+      ).toBe("");
+    });
   });
 });
