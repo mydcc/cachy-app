@@ -205,6 +205,18 @@ function rowButton(testId: string, label: string): HTMLButtonElement {
   return match as HTMLButtonElement;
 }
 
+/** Answers the question a bot or grid delete asks, with the delete button. */
+function confirmDelete(kind: "bot" | "grid", id: string): void {
+  const confirm = host.querySelector<HTMLElement>(`[data-testid="${kind}-delete-confirm-${id}"]`);
+  expect(confirm, `${kind} ${id} deleted without asking`).not.toBeNull();
+  const execute = [...confirm!.querySelectorAll("button")].find(
+    (element) => element.textContent?.trim() === translation(en, "common.delete"),
+  );
+  expect(execute, "the confirmation has no delete button").toBeDefined();
+  execute!.click();
+  flushSync();
+}
+
 function visible(element: HTMLElement | null, message: string): HTMLElement {
   expect(element, message).not.toBeNull();
   expect(element!.closest('[hidden], [aria-hidden="true"]'), message).toBeNull();
@@ -600,6 +612,8 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).not.toBeNull();
     rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
     flushSync();
+    expect(readGrids().some((entry) => entry.id === "grid-a"), "deleted before the answer").toBe(true);
+    confirmDelete("grid", "grid-a");
 
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
     expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
@@ -640,8 +654,32 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(setBotEnabled).not.toHaveBeenCalledWith("bot-b", false);
 
     rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    flushSync();
+    expect(deleteBot).not.toHaveBeenCalled();
+    confirmDelete("bot", "bot-a");
     expect(deleteBot).toHaveBeenCalledWith("bot-a");
     expect(deleteBot).not.toHaveBeenCalledWith("bot-b");
+  });
+
+  it("asks before deleting a bot, focuses the question and cancels on Escape", () => {
+    storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true }];
+    render();
+
+    rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    flushSync();
+
+    const confirm = host.querySelector<HTMLElement>('[data-testid="bot-delete-confirm-bot-a"]');
+    expect(confirm).not.toBeNull();
+    expect(confirm!.textContent).toContain("Breakout bot");
+    expect(document.activeElement).toBe(confirm);
+
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    confirm!.dispatchEvent(escape);
+    flushSync();
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(host.querySelector('[data-testid="bot-delete-confirm-bot-a"]')).toBeNull();
+    expect(deleteBot).not.toHaveBeenCalled();
   });
 
   it("keeps grid draft fields while switching bot panels", () => {

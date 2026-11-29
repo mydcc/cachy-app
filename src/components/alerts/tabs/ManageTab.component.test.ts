@@ -359,19 +359,58 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     );
   });
 
+  /** Presses a row's delete button and answers the question it asks. */
+  function deleteAndConfirm(el: HTMLElement, id: string): void {
+    const row = el.querySelector(`[data-testid="alert-row-${id}"]`);
+    expect(row, `row ${id} is missing`).not.toBeNull();
+    (row!.querySelector(".delete-btn") as HTMLButtonElement).click();
+    flushSync();
+    const confirm = el.querySelector(`[data-testid="alert-delete-confirm-${id}"]`);
+    expect(confirm, `row ${id} deleted without asking`).not.toBeNull();
+    const execute = [...confirm!.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === en.common.delete,
+    );
+    expect(execute, "the confirmation has no delete button").toBeDefined();
+    execute!.click();
+    flushSync();
+  }
+
   it("deletes the alarm its row names, not the first one in the list", () => {
     seedRules([rule({ id: "keep", symbol: "BTCUSDT" }), rule({ id: "drop", symbol: "ETHUSDT" })]);
 
     const el = render();
-    const rows = Array.from(el.querySelectorAll(".alert-item"));
-    const ethRow = rows.find((r) => r.textContent?.includes("ETHUSDT"));
-
-    (ethRow?.querySelector(".delete-btn") as HTMLButtonElement).click();
-    flushSync();
+    deleteAndConfirm(el, "drop");
 
     expect(JSON.parse(localStorage.getItem(RULES_KEY)!).map((r: { id: string }) => r.id)).toEqual([
       "keep",
     ]);
+  });
+
+  it("asks before deleting and keeps the alarm when the question is cancelled", async () => {
+    seedRules([rule({ id: "rule-1", name: "Breakout" })]);
+
+    const el = render();
+    (el.querySelector(".delete-btn") as HTMLButtonElement).click();
+    flushSync();
+    await Promise.resolve();
+    flushSync();
+
+    const confirm = el.querySelector<HTMLElement>('[data-testid="alert-delete-confirm-rule-1"]');
+    expect(confirm).not.toBeNull();
+    // The question names the alarm and takes focus; the delete button does
+    // not, so an Enter meant for the row cannot remove it unread.
+    expect(confirm!.textContent).toContain("Breakout");
+    expect(document.activeElement).toBe(confirm);
+    expect(JSON.parse(localStorage.getItem(RULES_KEY)!)).toHaveLength(1);
+
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    confirm!.dispatchEvent(escape);
+    flushSync();
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(el.querySelector('[data-testid="alert-delete-confirm-rule-1"]')).toBeNull();
+    expect(document.activeElement).toBe(el.querySelector(".delete-btn"));
+    expect(JSON.parse(localStorage.getItem(RULES_KEY)!)).toHaveLength(1);
   });
 
   it("FEAT-0029: reports drawing alerts disabled for a deleted drawing", () => {
@@ -1066,8 +1105,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     seedLedger([firingRecord()]);
 
     const el = render();
-    (el.querySelector(".delete-btn") as HTMLButtonElement).click();
-    flushSync();
+    deleteAndConfirm(el, "rule-1");
 
     const [, logTab] = listTabs(el);
     logTab.click();
@@ -1085,8 +1123,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     const before = alertState.rulesVersion;
 
     const el = render();
-    (el.querySelector(".delete-btn") as HTMLButtonElement).click();
-    flushSync();
+    deleteAndConfirm(el, "rule-1");
 
     expect(toast).toHaveBeenCalledWith(
       en.dashboard.alerts.panel.storeWriteFailed,

@@ -196,6 +196,13 @@
     let editingGridId = $state<string | null>(null);
     let editingGridSnapshot = $state<GridDocument | null>(null);
     let gridStopConfirmId = $state<string | null>(null);
+    /**
+     * A delete waiting for its answer. Deleting a bot or a grid throws its
+     * settings away, so it asks first, the way the grid stop does: the
+     * question takes focus, never the danger button.
+     */
+    let pendingDelete = $state<{ kind: "bot" | "grid"; id: string; name: string } | null>(null);
+    let deleteConfirmEl = $state<HTMLElement | null>(null);
     let gridActionError = $state<Record<string, string>>({});
     let pendingGridIds = $state(new Set<string>());
 
@@ -338,6 +345,42 @@
             logger.error("alerts", "[Automation] Changing a bot failed", e);
             uiState.showToast($_(storageFailureKey(e)), "error");
         }
+    }
+
+    function requestDelete(kind: "bot" | "grid", id: string, name: string): void {
+        gridStopConfirmId = null;
+        pendingDelete = { kind, id, name };
+    }
+
+    // The question takes focus the moment it exists; nothing to clean up.
+    $effect(() => {
+        if (!deleteConfirmEl) return;
+        deleteConfirmEl.scrollIntoView?.({ block: "nearest" });
+        deleteConfirmEl.focus({ preventScroll: true });
+    });
+
+    function cancelDelete(): void {
+        pendingDelete = null;
+    }
+
+    function confirmDelete(): void {
+        const pending = pendingDelete;
+        pendingDelete = null;
+        if (!pending) return;
+        if (pending.kind === "grid") {
+            removeGrid(pending.id);
+            return;
+        }
+        const target = bots.find((candidate) => candidate.id === pending.id);
+        if (target) removeBot(target);
+    }
+
+    function onDeleteConfirmKeydown(event: KeyboardEvent): void {
+        if (event.key !== "Escape") return;
+        // Escape answers the question; it must not also close the window.
+        event.preventDefault();
+        event.stopPropagation();
+        cancelDelete();
     }
 
     function removeBot(bot: RuleDocument) {
@@ -696,6 +739,8 @@
     }
 
     async function requestGridStop(gridId: string): Promise<void> {
+        // One open question at a time, so the answer cannot go to the wrong one.
+        pendingDelete = null;
         gridStopConfirmId = gridId;
         await tick();
         // Focus the confirmation container, never its first button: that one
@@ -959,6 +1004,34 @@
         </div>
     </div>
 
+    {#snippet deleteConfirm(kind: "bot" | "grid")}
+        {#if pendingDelete?.kind === kind}
+            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+            <div
+                class="inline-confirm"
+                role="alert"
+                tabindex="-1"
+                bind:this={deleteConfirmEl}
+                onkeydown={onDeleteConfirmKeydown}
+                data-testid={`${kind}-delete-confirm-${pendingDelete.id}`}
+            >
+                <span>
+                    {$_(kind === "bot"
+                        ? "settings.automation.deleteBotConfirm"
+                        : "settings.automation.deleteGridConfirm", {
+                        values: { name: pendingDelete.name },
+                    })}
+                </span>
+                <Button variant="danger" size="xs" onClick={confirmDelete}>
+                    {$_("common.delete")}
+                </Button>
+                <Button variant="ghost" size="xs" onClick={cancelDelete}>
+                    {$_("common.cancel")}
+                </Button>
+            </div>
+        {/if}
+    {/snippet}
+
     {#if hiddenBotCount > 0}
         <p
             class="status-banner warning"
@@ -990,6 +1063,8 @@
                     />
                 {/key}
             {/if}
+
+            {@render deleteConfirm("bot")}
 
             {#if bots.length === 0 && hiddenBotCount === 0}
                 <div class="empty-row">
@@ -1066,7 +1141,7 @@
                                                 {$_("settings.automation.edit")}
                                             </Button>
                                         {/if}
-                                        <Button variant="ghost-danger" size="xs" onClick={() => removeBot(bot)}>
+                                        <Button variant="ghost-danger" size="xs" onClick={() => requestDelete("bot", bot.id, bot.name)}>
                                             {$_("settings.automation.delete")}
                                         </Button>
                                     </div>
@@ -1219,6 +1294,8 @@
                 </div>
             {/if}
 
+            {@render deleteConfirm("grid")}
+
             {#if gridViews.length === 0}
                 <div class="empty-row">
                     <span>{$_("settings.automation.grid.empty")}</span>
@@ -1337,7 +1414,7 @@
                                                 <Button
                                                     variant="ghost-danger"
                                                     size="xs"
-                                                    onClick={() => removeGrid(g.id)}
+                                                    onClick={() => requestDelete("grid", g.id, g.name)}
                                                     disabled={pendingGridIds.has(g.id)}
                                                 >
                                                     {$_("settings.automation.delete")}
