@@ -194,13 +194,13 @@
             {/if}
             <button
                 type="button"
-                class="row-icon-button test-btn"
-                aria-label={$_("dashboard.alerts.panel.lifecycle.sendTest")}
+                class="row-icon-button row-text-button test-btn"
                 title={$_("dashboard.alerts.panel.lifecycle.sendTest")}
                 disabled={silent}
                 onclick={() => onTest(row)}
             >
-                ✓
+                <!-- Words, not a tick: a tick reads as "confirm" or "active". -->
+                {$_("dashboard.alerts.panel.lifecycle.sendTest")}
             </button>
             <button
                 type="button"
@@ -370,6 +370,18 @@
 
     .row-icon-button:hover {
         color: var(--accent-color);
+    }
+
+    /* Borderless and unpadded, these had no visible focus of their own. */
+    .row-icon-button:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 1px;
+        border-radius: var(--radius-sm);
+    }
+
+    .row-text-button {
+        padding-inline: var(--space-1);
+        font-size: 0.72rem;
     }
 
     .row-icon-button.danger:hover {
