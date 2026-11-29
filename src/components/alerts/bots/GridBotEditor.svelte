@@ -372,9 +372,6 @@
     <h4 class="text-sm font-semibold text-[var(--text-primary)]">
         {t(creating ? "settings.automation.grid.createTitle" : "settings.automation.grid.editTitle")}
     </h4>
-    <p class="text-xs text-[var(--text-secondary)]">
-        {t("settings.automation.grid.hint")}
-    </p>
 
     <div class="flex flex-wrap gap-3">
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-name`}>

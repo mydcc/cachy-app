@@ -978,6 +978,8 @@ export type TranslationKey =
   | "botsList.grid.accountUnavailable"
   | "botsList.grid.allowManualAdds"
   | "botsList.grid.allowManualAddsDesc"
+  | "botsList.grid.allowManualAddsStateOn"
+  | "botsList.grid.allowManualAddsStateOff"
   | "botsList.grid.stopConfirmWithPosition"
   | "botsList.grid.stopConfirmOrdersOnly"
   | "botsList.grid.stopConfirmExecute"

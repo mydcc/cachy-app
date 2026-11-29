@@ -763,10 +763,13 @@
     </section>
 
     <section class="flex flex-col gap-3" data-testid="bots-grid-section">
-        <div class="flex items-center justify-between gap-3 flex-wrap">
-            <h3 class="text-sm font-semibold text-[var(--text-primary)]">
-                {$_("settings.automation.grid.sectionTitle")}
-            </h3>
+        <div class="flex items-center justify-between gap-3 flex-wrap" data-testid="bots-grid-help">
+            <div class="flex items-center gap-1">
+                <h3 class="text-sm font-semibold text-[var(--text-primary)]">
+                    {$_("settings.automation.grid.sectionTitle")}
+                </h3>
+                <InfoTip text={$_("settings.automation.grid.hint")} />
+            </div>
             {#if !creatingGrid}
                 <Button
                     variant="ghost"
@@ -783,12 +786,17 @@
         </div>
 
         <div class="flex items-start justify-between gap-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3">
-            <div class="flex flex-col gap-0.5">
-                <label for="grid-allow-manual-adds" class="text-sm text-[var(--text-primary)]">
-                    {$_("botsList.grid.allowManualAdds")}
-                </label>
+            <div class="flex flex-col gap-0.5" data-testid="grid-manual-adds-policy">
+                <div class="flex items-center gap-1">
+                    <label for="grid-allow-manual-adds" class="text-sm text-[var(--text-primary)]">
+                        {$_("botsList.grid.allowManualAdds")}
+                    </label>
+                    <InfoTip text={$_("botsList.grid.allowManualAddsDesc")} />
+                </div>
                 <p class="text-xs text-[var(--text-secondary)]">
-                    {$_("botsList.grid.allowManualAddsDesc")}
+                    {$_(paperState.config.allowManualAddsToGridPositions
+                        ? "botsList.grid.allowManualAddsStateOn"
+                        : "botsList.grid.allowManualAddsStateOff")}
                 </p>
             </div>
             <Toggle

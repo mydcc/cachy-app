@@ -62,6 +62,30 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         host.remove();
     });
 
+    it("keeps the section-level grid explanation in the host panel", () => {
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        expect(host.textContent).not.toContain(lookup(en as Record<string, unknown>, "settings.automation.grid.hint"));
+        expect(host.querySelector(".info-tip")).toBeNull();
+        expect(host.textContent).toContain(
+            lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
+        );
+        expect(host.textContent).toContain(
+            lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutHint"),
+        );
+    });
+
     it("reuses the generated grid id when create-and-start is retried", async () => {
         const onsaveandstart = vi
             .fn()

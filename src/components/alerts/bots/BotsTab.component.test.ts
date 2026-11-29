@@ -164,6 +164,19 @@ function button(label: string): HTMLButtonElement {
   return match as HTMLButtonElement;
 }
 
+/** The keyboard path: focus the marker and read what it reveals. */
+function revealedHelp(testId: string): string {
+  const line = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  expect(line, testId).not.toBeNull();
+  const trigger = line!.querySelector<HTMLElement>(".tooltip-container");
+  expect(trigger, `${testId} has no focusable help trigger`).not.toBeNull();
+  trigger!.focus();
+  flushSync();
+  const tooltip = line!.querySelector<HTMLElement>('[role="tooltip"]');
+  expect(tooltip, `${testId} revealed nothing on focus`).not.toBeNull();
+  return (tooltip!.textContent ?? "").trim();
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   storedRules = [alert];
@@ -362,19 +375,6 @@ describe("BotsTab order intent", () => {
 describe("FEAT-0804 — the tab leads with sentences, not paragraphs", () => {
   const text = (key: string) => translation(en as Record<string, unknown>, key);
 
-  /** The keyboard path: focus the marker and read what it reveals. */
-  function revealedHelp(testId: string): string {
-    const line = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-    expect(line, testId).not.toBeNull();
-    const trigger = line!.querySelector<HTMLElement>(".tooltip-container");
-    expect(trigger, `${testId} has no focusable help trigger`).not.toBeNull();
-    trigger!.focus();
-    flushSync();
-    const tooltip = line!.querySelector<HTMLElement>('[role="tooltip"]');
-    expect(tooltip, `${testId} revealed nothing on focus`).not.toBeNull();
-    return (tooltip!.textContent ?? "").trim();
-  }
-
   it("keeps the simulated-only fact visible and its explanation behind the marker", () => {
     render();
 
@@ -415,6 +415,67 @@ describe("FEAT-0804 — the tab leads with sentences, not paragraphs", () => {
       expect(line, "the simulated-only line disappears without tooltips").not.toBeNull();
       expect(line!.textContent).toContain(text("settings.automation.simulateOnlyShort"));
       expect(host.querySelector(".info-tip")).toBeNull();
+    } finally {
+      settingsState.showTooltips = previous;
+    }
+  });
+});
+
+describe("FEAT-0840 — grid control-panel help", () => {
+  const text = (key: string) => translation(en as Record<string, unknown>, key);
+
+  it("moves the grid mechanics explanation behind the section marker", () => {
+    render();
+
+    expect(host.textContent).not.toContain(text("settings.automation.grid.hint"));
+    expect(revealedHelp("bots-grid-help")).toContain(text("settings.automation.grid.hint"));
+  });
+
+  it("keeps the manual-add state visible and its full explanation behind the marker", () => {
+    localStorage.clear();
+    paperState.reloadFromStorage();
+    paperState.setEnabled(true);
+    paperState.setConfig("allowManualAddsToGridPositions", true);
+    render();
+
+    const policy = host.querySelector<HTMLElement>('[data-testid="grid-manual-adds-policy"]');
+    expect(policy, "the manual-add policy is gone").not.toBeNull();
+    expect(policy!.textContent).toContain(
+      "Manual adds stay allowed. Grid PnL and stop cover only the grid-owned share.",
+    );
+    expect(host.textContent).not.toContain(text("botsList.grid.allowManualAddsDesc"));
+    expect(revealedHelp("grid-manual-adds-policy")).toContain(
+      text("botsList.grid.allowManualAddsDesc"),
+    );
+
+    paperState.setConfig("allowManualAddsToGridPositions", false);
+    flushSync();
+
+    expect(policy!.textContent).toContain(
+      "Same-direction adds are blocked while the grid holds the slot. Grid PnL and stop cover only the grid-owned share.",
+    );
+  });
+
+  it("keeps safety and behavior copy visible when tooltips are off", () => {
+    const previous = settingsState.showTooltips;
+    settingsState.showTooltips = false;
+    try {
+      localStorage.clear();
+      paperState.reloadFromStorage();
+      paperState.setEnabled(true);
+      paperState.setConfig("allowManualAddsToGridPositions", true);
+      render();
+      button(text("settings.automation.grid.createButton")).click();
+      flushSync();
+
+      expect(host.querySelector(".info-tip")).toBeNull();
+      expect(host.textContent).toContain(text("settings.automation.simulateOnlyShort"));
+      expect(
+        host.querySelector<HTMLElement>('[data-testid="grid-manual-adds-policy"]')!.textContent,
+      ).toContain("Manual adds stay allowed. Grid PnL and stop cover only the grid-owned share.");
+      expect(host.textContent).toContain(text("settings.automation.grid.trendFilterHint"));
+      expect(host.textContent).toContain(text("settings.automation.grid.stopOutHint"));
+      expect(host.textContent).not.toContain(text("settings.automation.grid.hint"));
     } finally {
       settingsState.showTooltips = previous;
     }

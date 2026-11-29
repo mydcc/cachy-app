@@ -1122,6 +1122,8 @@
       "accountUnavailable": "Paper-Trading ist ausgeschaltet: Die Leiter dieses Grids und sein Stop-out sind zusammen mit dem Paper-Orderbuch eingefroren.",
       "allowManualAdds": "Manuelle Zukäufe zu Grid-Positionen",
       "allowManualAddsDesc": "An: Zukäufe bleiben erlaubt; Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil. Aus: Zukäufe in dieselbe Richtung werden blockiert, solange das Grid den Slot hält.",
+      "allowManualAddsStateOn": "Manuelle Zukäufe bleiben erlaubt. Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil.",
+      "allowManualAddsStateOff": "Zukäufe in dieselbe Richtung werden blockiert, solange das Grid den Slot hält. Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil.",
       "stopConfirmWithPosition": "{orders} ruhende Order(s) stornieren und den {side}-Anteil des Grids ({amount} {symbol}) schließen? Manuelle Zukäufe bleiben offen.",
       "stopConfirmOrdersOnly": "{orders} ruhende Order(s) auf {symbol} stornieren? Keine offene Position zu schließen.",
       "stopConfirmExecute": "Grid stoppen",
