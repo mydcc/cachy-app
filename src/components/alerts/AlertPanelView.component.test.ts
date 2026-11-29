@@ -248,6 +248,9 @@ describe("FEAT-0389: AlertPanelView shell", () => {
       .mockReturnValue(alertPanelState.draft);
 
     const before = Date.now();
+    // Read before the press: a successful arm hands the draft a new id.
+    const armedId = alertPanelState.draft.id;
+    const armedTimeframe = alertPanelState.draft.trigger_timeframe;
     clickArm();
 
     // The drawing branch must not fall through to the plain rule path.
@@ -268,9 +271,9 @@ describe("FEAT-0389: AlertPanelView shell", () => {
       };
     };
     expect(request.drawing).toMatchObject({ id: drawing.id });
-    expect(request.id).toBe(alertPanelState.draft.id);
+    expect(request.id).toBe(armedId);
     expect(request.currentPrice.toString()).toBe("69000");
-    expect(request.timeframe).toBe(alertPanelState.draft.trigger_timeframe);
+    expect(request.timeframe).toBe(armedTimeframe);
     expect(request.nowMs).toBeGreaterThanOrEqual(before);
     expect(request.nowMs).toBeLessThanOrEqual(Date.now());
     // FEAT-0542: a drawing rule loaded for editing keeps the mode and the
@@ -544,6 +547,105 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(el.querySelector(".footer-heading")?.textContent?.trim()).toBe(
       en.dashboard.alerts.panel.newAlert,
     );
+  });
+
+  /** A price condition on the draft, so the arm button is enabled. */
+  function draftWithCondition(): void {
+    alertPanelState.setSingleCondition({
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gte",
+      right: { kind: "constant", value: "60000" },
+      timeframe: "1h",
+    });
+  }
+
+  /** Accepts whatever the draft is at the moment of the press, as the core would. */
+  function acceptDraftAsIs() {
+    return vi
+      .spyOn(alertPanelState, "validateDraft")
+      .mockImplementation(() => JSON.parse(JSON.stringify(alertPanelState.draft)));
+  }
+
+  it("arms a second new alert beside the first instead of overwriting it", () => {
+    draftWithCondition();
+    const validate = acceptDraftAsIs();
+    const el = render();
+    const armButton = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+
+    armButton.click();
+    flushSync();
+    // The trader moves the level for the next rung of a ladder and arms again.
+    alertPanelState.draft.name = "second rung";
+    armButton.click();
+    flushSync();
+
+    expect(armRuleSpy).toHaveBeenCalledTimes(2);
+    const [first] = armRuleSpy.mock.calls[0] as [{ id: string }];
+    const [second] = armRuleSpy.mock.calls[1] as [{ id: string }];
+    expect(second.id).not.toBe(first.id);
+    // The footer still says what the next press does: create a new alert.
+    expect(el.querySelector(".footer-heading")?.textContent?.trim()).toBe(
+      en.dashboard.alerts.panel.newAlert,
+    );
+    validate.mockRestore();
+  });
+
+  it("keeps updating the same rule when the draft is an edit", () => {
+    localStorage.setItem(
+      RULES_STORAGE_KEY,
+      JSON.stringify([
+        {
+          schema_version: 2,
+          id: "edited",
+          name: "edited alert",
+          symbol: "BTCUSDT",
+          trigger_timeframe: "1h",
+          conditions: {
+            kind: "cross",
+            left: { kind: "price", field: "close" },
+            direction: "above",
+            right: { kind: "constant", value: "70000" },
+            timeframe: "1h",
+          },
+          action: { consequence_level: "notify" },
+          enabled: true,
+          provenance: { source: "human", created_at_ms: 1 },
+          frequency: "once",
+        },
+      ]),
+    );
+    expect(alertPanelState.loadForEdit("edited")).toBe("loaded");
+    const validate = acceptDraftAsIs();
+    const el = render();
+    const armButton = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+
+    armButton.click();
+    flushSync();
+    armButton.click();
+    flushSync();
+
+    const ids = armRuleSpy.mock.calls.map(([doc]) => (doc as { id: string }).id);
+    expect(ids).toEqual(["edited", "edited"]);
+    validate.mockRestore();
+  });
+
+  it("arms a second drawing alert under its own id — FEAT-0752", () => {
+    seedDrawing("RUNGUSDT");
+    quote("RUNGUSDT", "65000");
+    const validate = acceptDraftAsIs();
+
+    clickArm();
+    flushSync();
+    (target.querySelector(".arm-btn") as HTMLButtonElement).click();
+    flushSync();
+
+    expect(armDrawingAlertSpy).toHaveBeenCalledTimes(2);
+    const ids = armDrawingAlertSpy.mock.calls.map(
+      (call) => ((call as unknown[])[0] as { id: string }).id,
+    );
+    expect(ids[1]).not.toBe(ids[0]);
+    validate.mockRestore();
   });
 
   it("FEAT-0542: re-arming a fired one-shot rule clears its fire state", () => {

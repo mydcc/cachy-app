@@ -309,6 +309,24 @@ class AlertPanelStore {
     this.panelMounted = false;
   }
 
+  /**
+   * A new draft was just armed: it is now stored under `draft.id`.
+   *
+   * The next press must not write over it. The footer still says "New alert"
+   * and the store replaces by id, so keeping the id would silently turn a
+   * second alarm into an edit of the first, while the success toast confirms
+   * it. The values stay, so the next rung of a ladder is one edit away.
+   *
+   * An edit keeps its id: the footer says "Editing", and pressing Arm again
+   * means "save this rule again", not "add another".
+   */
+  continueAfterArm() {
+    if (this.isEditing) return;
+    this.draft.id = generateId();
+    this.draft.provenance = { ...this.draft.provenance, created_at_ms: Date.now() };
+    this.rearmedFromDisarmed = false;
+  }
+
   /** Starts a fresh draft, e.g. when the panel opens on a new symbol. */
   reset(symbol: string) {
     this.draft = blankDraft(symbol);
