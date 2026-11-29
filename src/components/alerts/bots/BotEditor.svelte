@@ -579,6 +579,17 @@
         </p>
     {/if}
 
+    <!--
+      Saving an active bot rewrites the rule it trades on, with no separate
+      arm step (unlike a new bot, which stays paused). Said before the press,
+      so "Save" cannot be read as "keep as a draft".
+    -->
+    {#if !creating && bot?.enabled !== false}
+        <p class="text-xs text-[var(--warning-color)]" data-testid="bot-editor-saves-live">
+            {$_("settings.automation.editor.savesLive")}
+        </p>
+    {/if}
+
     <div class="flex items-center gap-3">
         <Button variant="accent" size="sm" onClick={save}>
             {$_("settings.automation.save")}

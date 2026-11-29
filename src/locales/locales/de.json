@@ -3193,6 +3193,7 @@
       "orderRefusedBookUnreadable": "Das Positions-Buch ließ sich nicht lesen, daher können die Limits von {name} nicht greifen — es wurde nichts eröffnet.",
       "stopAllDone": "{count} Regel-Bots gestoppt: keine neuen Entries, bis du einen fortsetzt. Grids bleiben unverändert.",
       "editor": {
+        "savesLive": "Dieser Bot ist aktiv: Was du speicherst, gilt sofort.",
         "createButton": "Bot erstellen",
         "createTitle": "Bot erstellen",
         "groupMarket": "Markt & Signal",

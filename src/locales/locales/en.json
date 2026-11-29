@@ -3193,6 +3193,7 @@
       "orderRefusedBookUnreadable": "The position book could not be read, so the limits {name} set on itself cannot bind — nothing was entered.",
       "stopAllDone": "Stopped {count} rule bots: no new entries until you resume one. Grids are unaffected.",
       "editor": {
+        "savesLive": "This bot is active: what you save takes effect immediately.",
         "createButton": "Create a bot",
         "createTitle": "Create a bot",
         "groupMarket": "Market & signal",

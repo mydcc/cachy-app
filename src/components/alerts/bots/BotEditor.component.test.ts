@@ -285,6 +285,22 @@ describe("create mode (FEAT-0811 AC 1)", () => {
     });
 });
 
+describe("saving an active bot", () => {
+    it("says before the press that an active bot takes the change at once", () => {
+        render(storedBot({ enabled: true }));
+        const notice = host.querySelector('[data-testid="bot-editor-saves-live"]');
+        expect(notice?.textContent?.trim()).toBe(lookup(en, "settings.automation.editor.savesLive"));
+    });
+
+    it("stays quiet for a paused bot and for a new one", () => {
+        render(storedBot({ enabled: false }));
+        expect(host.querySelector('[data-testid="bot-editor-saves-live"]')).toBeNull();
+        if (component) unmount(component);
+        render(null);
+        expect(host.querySelector('[data-testid="bot-editor-saves-live"]')).toBeNull();
+    });
+});
+
 describe("the exits section (FEAT-0811 AC 2, 3, 6, 8)", () => {
     it("renders each stored exit with its live sentence", () => {
         render(storedBot());
