@@ -3338,7 +3338,10 @@ input:focus,
 select:focus,
 textarea:focus {
   outline: none;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 30%, transparent);
+  /* The full accent, not a 30 % tint: a focus ring has to stand out from the
+     field around it (WCAG 1.4.11), and a tint of the accent over a dark panel
+     barely does. Still a token, so every theme keeps its own colour. */
+  box-shadow: 0 0 0 2px var(--accent-color);
   transition: box-shadow var(--transition-fast);
 }
 
