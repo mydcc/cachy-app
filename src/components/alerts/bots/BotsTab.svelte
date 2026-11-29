@@ -413,9 +413,9 @@
             // invites a second press, which writes a second bot. The bot
             // comes back paused, and the message says how to arm it.
             promotePopover?.hidePopover?.();
+            // The bot inherits the alert's name, which may be empty.
             uiState.showToast(
                 $_("settings.automation.promoted", {
-                    // The bot inherits the alert's name, which may be empty.
                     values: { name: promotion?.bot?.name || promotion?.bot?.symbol || "" },
                 }),
                 "success",
