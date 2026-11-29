@@ -104,24 +104,49 @@ if (tree === null) {
     );
     process.exit(1);
 }
-const itemFile = findItemFile(tree.split("\n"), itemId);
-if (itemFile === null) {
-    console.error(
-        `❌ [backlog-flip] #${declared} links to backlog item ${itemId}, but no ` +
-        `docs/backlog/**/${itemId}-*.md exists on ${base}.`,
+const baseItemFile = findItemFile(tree.split("\n"), itemId);
+let itemFile = baseItemFile;
+let baseStatus: string | null = null;
+
+if (baseItemFile === null) {
+    const added = withRetry(() =>
+        git(["diff", "--name-status", "--diff-filter=A", `${base}...HEAD`, "--", "docs/backlog"]),
     );
-    process.exit(1);
+    if (added === null) {
+        console.error(
+            `❌ [backlog-flip] cannot list added backlog items after ${LOOKUP_ATTEMPTS} attempts; ` +
+            `re-run the check (infrastructure failure, not a rule violation).`,
+        );
+        process.exit(1);
+    }
+    const addedFiles = added.split("\n").flatMap((line) => {
+        const [status, path] = line.split("\t");
+        return status === "A" && path ? [path] : [];
+    });
+    itemFile = findItemFile(addedFiles, itemId);
+    if (itemFile === null) {
+        console.error(
+            `❌ [backlog-flip] #${declared} links to backlog item ${itemId}, but no ` +
+            `docs/backlog/**/${itemId}-*.md exists on ${base} or is added in this PR.`,
+        );
+        process.exit(1);
+    }
+} else {
+    const baseContent = withRetry(() => git(["show", `${base}:${baseItemFile}`]));
+    if (baseContent === null) {
+        console.error(
+            `❌ [backlog-flip] cannot read ${baseItemFile} on ${base} after ${LOOKUP_ATTEMPTS} attempts; ` +
+            `re-run the check (infrastructure failure, not a rule violation).`,
+        );
+        process.exit(1);
+    }
+    baseStatus = readStatus(baseContent);
 }
 
-const baseContent = withRetry(() => git(["show", `${base}:${itemFile}`]));
-if (baseContent === null) {
-    console.error(
-        `❌ [backlog-flip] cannot read ${itemFile} on ${base} after ${LOOKUP_ATTEMPTS} attempts; ` +
-        `re-run the check (infrastructure failure, not a rule violation).`,
-    );
+if (itemFile === null) {
+    console.error(`❌ [backlog-flip] cannot resolve the backlog item file for ${itemId}.`);
     process.exit(1);
 }
-const baseStatus = readStatus(baseContent);
 
 const fileDiff = withRetry(() => git(["diff", `${base}...HEAD`, "--", itemFile]));
 if (fileDiff === null) {

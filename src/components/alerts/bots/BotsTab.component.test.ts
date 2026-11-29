@@ -145,6 +145,7 @@ function translation(bundle: Record<string, unknown>, key: string): string {
 let host: HTMLElement;
 let component: ReturnType<typeof mount> | null = null;
 let storedRules: RuleDocument[] = [];
+let previousManualAdds = false;
 
 function render() {
   component = mount(BotsTab, { target: host });
@@ -164,8 +165,40 @@ function button(label: string): HTMLButtonElement {
   return match as HTMLButtonElement;
 }
 
+function visible(element: HTMLElement | null, message: string): HTMLElement {
+  expect(element, message).not.toBeNull();
+  expect(element!.closest('[hidden], [aria-hidden="true"]'), message).toBeNull();
+  const style = getComputedStyle(element!);
+  expect(style.display, message).not.toBe("none");
+  expect(style.visibility, message).not.toBe("hidden");
+  return element!;
+}
+
+/** The keyboard path: focus the marker and read what it reveals. */
+function revealedHelp(testId: string): string {
+  const line = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  expect(line, testId).not.toBeNull();
+  expect(line!.querySelector('[role="tooltip"]'), `${testId} starts with an open tooltip`).toBeNull();
+  const trigger = line!.querySelector<HTMLElement>(".tooltip-container");
+  expect(trigger, `${testId} has no focusable help trigger`).not.toBeNull();
+  expect(trigger!.tabIndex, `${testId} marker is not in the tab order`).toBe(0);
+  trigger!.focus();
+  flushSync();
+  expect(document.activeElement, `${testId} marker did not receive focus`).toBe(trigger);
+  const tooltip = visible(
+    line!.querySelector<HTMLElement>('[role="tooltip"]'),
+    `${testId} revealed nothing on focus`,
+  );
+  expect(tooltip.id, `${testId} tooltip has no id`).not.toBe("");
+  expect(trigger!.getAttribute("aria-describedby"), `${testId} marker is not linked to its tooltip`).toBe(
+    tooltip.id,
+  );
+  return (tooltip.textContent ?? "").trim();
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  previousManualAdds = paperState.config.allowManualAddsToGridPositions;
   storedRules = [alert];
   mocks.readRuleStore.mockImplementation(() => storedRules);
   mocks.validate.mockImplementation((document: RuleDocument) => document);
@@ -185,6 +218,7 @@ afterEach(() => {
   if (component) unmount(component);
   component = null;
   host.remove();
+  paperState.setConfig("allowManualAddsToGridPositions", previousManualAdds);
   paperState.setEnabled(false);
 });
 
@@ -362,19 +396,6 @@ describe("BotsTab order intent", () => {
 describe("FEAT-0804 — the tab leads with sentences, not paragraphs", () => {
   const text = (key: string) => translation(en as Record<string, unknown>, key);
 
-  /** The keyboard path: focus the marker and read what it reveals. */
-  function revealedHelp(testId: string): string {
-    const line = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-    expect(line, testId).not.toBeNull();
-    const trigger = line!.querySelector<HTMLElement>(".tooltip-container");
-    expect(trigger, `${testId} has no focusable help trigger`).not.toBeNull();
-    trigger!.focus();
-    flushSync();
-    const tooltip = line!.querySelector<HTMLElement>('[role="tooltip"]');
-    expect(tooltip, `${testId} revealed nothing on focus`).not.toBeNull();
-    return (tooltip!.textContent ?? "").trim();
-  }
-
   it("keeps the simulated-only fact visible and its explanation behind the marker", () => {
     render();
 
@@ -415,6 +436,109 @@ describe("FEAT-0804 — the tab leads with sentences, not paragraphs", () => {
       expect(line, "the simulated-only line disappears without tooltips").not.toBeNull();
       expect(line!.textContent).toContain(text("settings.automation.simulateOnlyShort"));
       expect(host.querySelector(".info-tip")).toBeNull();
+    } finally {
+      settingsState.showTooltips = previous;
+    }
+  });
+});
+
+describe("FEAT-0840 — grid control-panel help", () => {
+  const text = (key: string) => translation(en as Record<string, unknown>, key);
+
+  it("moves the grid mechanics explanation behind the section marker", () => {
+    render();
+
+    expect(host.textContent).not.toContain(text("settings.automation.grid.hint"));
+    expect(revealedHelp("bots-grid-help")).toContain(text("settings.automation.grid.hint"));
+  });
+
+  it.each([
+    {
+      tooltips: true,
+      manualAdds: true,
+      stateKey: "botsList.grid.allowManualAddsStateOn",
+    },
+    {
+      tooltips: true,
+      manualAdds: false,
+      stateKey: "botsList.grid.allowManualAddsStateOff",
+    },
+    {
+      tooltips: false,
+      manualAdds: true,
+      stateKey: "botsList.grid.allowManualAddsStateOn",
+    },
+    {
+      tooltips: false,
+      manualAdds: false,
+      stateKey: "botsList.grid.allowManualAddsStateOff",
+    },
+  ])(
+    "keeps the manual-add policy visible with tooltips=$tooltips and manualAdds=$manualAdds",
+    ({ tooltips, manualAdds, stateKey }) => {
+      const previousTooltips = settingsState.showTooltips;
+      settingsState.showTooltips = tooltips;
+      paperState.setConfig("allowManualAddsToGridPositions", manualAdds);
+      try {
+        render();
+
+        const policy = visible(
+          host.querySelector<HTMLElement>('[data-testid="grid-manual-adds-policy"]'),
+          "the manual-add policy is gone",
+        );
+        const state = visible(
+          policy.querySelector<HTMLElement>('[data-testid="grid-manual-adds-state"]'),
+          "the manual-add state is gone",
+        );
+        expect(state.textContent).toContain(text(stateKey));
+        expect(host.textContent).not.toContain(text("botsList.grid.allowManualAddsDesc"));
+
+        if (tooltips) {
+          expect(revealedHelp("grid-manual-adds-policy")).toContain(
+            text("botsList.grid.allowManualAddsDesc"),
+          );
+        } else {
+          expect(host.querySelector(".info-tip")).toBeNull();
+        }
+      } finally {
+        settingsState.showTooltips = previousTooltips;
+      }
+    },
+  );
+
+  it("keeps safety and behavior copy visible when tooltips are off", () => {
+    const previous = settingsState.showTooltips;
+    settingsState.showTooltips = false;
+    try {
+      render();
+      button(text("settings.automation.grid.createButton")).click();
+      flushSync();
+
+      expect(host.querySelector(".info-tip")).toBeNull();
+      const simulatedOnly = visible(
+        host.querySelector<HTMLElement>('[data-testid="bots-simulate-only"]'),
+        "the simulated-only guarantee is gone",
+      );
+      expect(simulatedOnly.textContent).toContain(text("settings.automation.simulateOnlyShort"));
+
+      const paperOnly = visible(
+        host.querySelector<HTMLElement>('[data-testid="grid-paper-only"]'),
+        "the grid editor paper-only guarantee is gone",
+      );
+      expect(paperOnly.textContent).toContain(text("settings.automation.grid.paperOnlyShort"));
+
+      const trendHint = visible(
+        host.querySelector<HTMLElement>('[data-testid="grid-trend-filter-hint"]'),
+        "the trend-filter behavior is gone",
+      );
+      expect(trendHint.textContent).toContain(text("settings.automation.grid.trendFilterHint"));
+
+      const stopOutHint = visible(
+        host.querySelector<HTMLElement>('[data-testid="grid-stop-out-hint"]'),
+        "the stop-out behavior is gone",
+      );
+      expect(stopOutHint.textContent).toContain(text("settings.automation.grid.stopOutHint"));
+      expect(host.textContent).not.toContain(text("settings.automation.grid.hint"));
     } finally {
       settingsState.showTooltips = previous;
     }
