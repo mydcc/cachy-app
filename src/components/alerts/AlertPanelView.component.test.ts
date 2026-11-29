@@ -462,6 +462,24 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(first.getAttribute("aria-selected")).toBe("false");
   });
 
+  it("gives Manage the height: no builder footer there, but the banners stay", () => {
+    alertPanelState.activeTab = "price";
+    const el = render();
+    expect(el.querySelector(".arm-btn")).not.toBeNull();
+    expect(el.querySelector(".footer-heading")).not.toBeNull();
+
+    alertPanelState.activeTab = "manage";
+    alertPanelState.coreUnavailable = true;
+    flushSync();
+
+    expect(el.querySelector(".arm-btn")).toBeNull();
+    expect(el.querySelector(".footer-heading")).toBeNull();
+    expect(el.querySelector(".sentence")).toBeNull();
+    // A missing core must not vanish because the trader went to their list.
+    expect(el.textContent).toContain(en.dashboard.alerts.panel.coreUnavailable);
+    alertPanelState.coreUnavailable = false;
+  });
+
   it("FEAT-0543: labels the footer as the new alert, not the selected row", () => {
     const el = render();
 
@@ -544,24 +562,6 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(el.querySelector(".footer-heading")?.textContent?.trim()).toBe(
       en.dashboard.alerts.panel.newAlert,
     );
-  });
-
-  it("gives Manage the height: no builder footer there, but the banners stay", () => {
-    alertPanelState.activeTab = "price";
-    const el = render();
-    expect(el.querySelector(".arm-btn")).not.toBeNull();
-    expect(el.querySelector(".footer-heading")).not.toBeNull();
-
-    alertPanelState.activeTab = "manage";
-    alertPanelState.coreUnavailable = true;
-    flushSync();
-
-    expect(el.querySelector(".arm-btn")).toBeNull();
-    expect(el.querySelector(".footer-heading")).toBeNull();
-    expect(el.querySelector(".sentence")).toBeNull();
-    // A missing core must not vanish because the trader went to their list.
-    expect(el.textContent).toContain(en.dashboard.alerts.panel.coreUnavailable);
-    alertPanelState.coreUnavailable = false;
   });
 
   it("FEAT-0542: re-arming a fired one-shot rule clears its fire state", () => {
