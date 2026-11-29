@@ -801,6 +801,18 @@
         </h5>
         <p>{t("settings.automation.grid.trendFilterHint")}</p>
         <p>{t("settings.automation.grid.stopOutHint")}</p>
+        {#if refusalMessage}
+            <!-- Inside the modal: while it is open everything outside is inert
+                 and behind the backdrop, so a refusal rendered down there reads
+                 as a dialog that does nothing. -->
+            <p
+                class="text-sm text-[var(--danger-color)]"
+                role="alert"
+                data-testid="grid-start-refusal"
+            >
+                {refusalMessage}
+            </p>
+        {/if}
         <div class="start-dialog-actions">
             <Button id={`${idPrefix}-start-confirm-cancel`} variant="ghost" size="sm" onClick={cancelStart}>
                 {t("settings.automation.cancel")}
@@ -811,7 +823,7 @@
         </div>
     </dialog>
 
-    {#if refusalMessage}
+    {#if refusalMessage && !pendingStartDoc}
         <p
             class="text-sm text-[var(--danger-color)]"
             role="alert"

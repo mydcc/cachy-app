@@ -1003,7 +1003,10 @@ describe("FEAT-0820 — grid position policy", () => {
       '[data-testid="control-grid-stop-confirm-grid-test"]',
     );
     expect(dialog).not.toBeNull();
-    await vi.waitFor(() => expect(document.activeElement).toBe(dialog!.querySelector("button")));
+    // Focus lands on the confirmation itself, never on its first button: that
+    // one stops a live grid, and Enter would take it without reading the sum.
+    expect(dialog!.getAttribute("tabindex")).toBe("-1");
+    await vi.waitFor(() => expect(document.activeElement).toBe(dialog));
     expect(dialog!.textContent).toContain("1 BTCUSDT");
     expect(dialog!.textContent).not.toContain("2 BTCUSDT");
     expect(dialog!.textContent).toContain("Any manual add stays open");

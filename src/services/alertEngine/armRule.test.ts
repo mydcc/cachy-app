@@ -242,6 +242,19 @@ describe("forget wiring (BUG-0486)", () => {
         expect(readBotAnchors("a")).toEqual({ ...SNAPSHOT });
     });
 
+    it("throws when a spent rule cannot be disarmed, instead of leaving it armed", () => {
+        armRule(rule("a", "70000"));
+        const write = vi.spyOn(safeLocalStorage, "setItem").mockReturnValue(false);
+        try {
+            expect(() => disarmRule("a")).toThrow(RuleStoreWriteError);
+            // Still armed in storage: the caller must say so, because the
+            // rule will fire — and for a bot, order — again on the next close.
+            expect(stored()[0].enabled).toBe(true);
+        } finally {
+            write.mockRestore();
+        }
+    });
+
     it("forgets maps and stored anchors on deleteBot", () => {
         armRule(bot("bot-1"));
         saveBotAnchors("bot-1", { ...SNAPSHOT });

@@ -208,6 +208,10 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         ));
         expect(onsaveandstart).toHaveBeenCalledTimes(1);
         expect(dialog!.open).toBe(true);
+        // The refusal has to sit inside the modal: everything outside it is
+        // inert and behind the backdrop while the dialog is open.
+        expect(dialog!.querySelector('[data-testid="grid-start-refusal"]')).not.toBeNull();
+        expect(host.querySelector('[data-testid="grid-editor-refusal"]')).toBeNull();
     });
 
     it("fails visibly instead of opening a non-modal start confirmation", () => {

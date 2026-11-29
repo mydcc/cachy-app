@@ -125,6 +125,7 @@
     let gridSettingsPopover = $state<HTMLElement | null>(null);
     let promoteOpen = $state(false);
     let gridSettingsOpen = $state(false);
+    let stopConfirmEl = $state<HTMLElement | null>(null);
     const popoverCleanups = new Map<HTMLElement, () => void>();
 
     function placePopover(popover: HTMLElement | null, anchor: HTMLButtonElement | null): void {
@@ -293,7 +294,10 @@
     }
 
     function storageFailureKey(error: unknown): TranslationKey {
-        const key = (error as { translationKey?: unknown }).translationKey;
+        const key =
+            error !== null && typeof error === "object"
+                ? (error as { translationKey?: unknown }).translationKey
+                : undefined;
         return typeof key === "string"
             ? key as TranslationKey
             : "dashboard.alerts.panel.storeWriteFailed";
@@ -459,6 +463,14 @@
         if (id !== null && !gridRead.grids.some((grid) => grid.id === id)) {
             editingGridId = null;
             editingGridSnapshot = null;
+        }
+    });
+
+    $effect(() => {
+        const id = editingBotId;
+        if (id !== null && !bots.some((bot) => bot.id === id)) {
+            editingBotId = null;
+            editingBotSnapshot = null;
         }
     });
 
@@ -686,11 +698,11 @@
     async function requestGridStop(gridId: string): Promise<void> {
         gridStopConfirmId = gridId;
         await tick();
-        const confirmation = document.querySelector<HTMLElement>(
-            `[data-testid="control-grid-stop-confirm-${gridId}"]`,
-        );
-        confirmation?.scrollIntoView?.({ block: "nearest" });
-        confirmation?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+        // Focus the confirmation container, never its first button: that one
+        // is the danger action, and a keyboard user's Enter would stop a live
+        // grid without reading the sentence.
+        stopConfirmEl?.scrollIntoView?.({ block: "nearest" });
+        stopConfirmEl?.focus({ preventScroll: true });
     }
 
     function removeGrid(gridId: string): void {
@@ -1166,6 +1178,8 @@
                 <div
                     class="inline-confirm"
                     role="alert"
+                    tabindex="-1"
+                    bind:this={stopConfirmEl}
                     data-testid={`control-grid-stop-confirm-${g.id}`}
                 >
                     <span>

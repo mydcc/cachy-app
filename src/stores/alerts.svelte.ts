@@ -898,8 +898,21 @@ export const notifyingRuleSink: FiringSink = ({ rule, verdict, anchorMs }) => {
         // the rule also had to be flagged inactive, or the migration re-armed
         // the rule from it on the next start. The migration no longer reads
         // back from that store, so the rule is now the only thing to disarm.
-        disarmRule(rule.id);
-        alertState.rulesVersion += 1;
+        try {
+            disarmRule(rule.id);
+            alertState.rulesVersion += 1;
+        } catch (e) {
+            // The alarm fired and was announced; only the disarm is missing.
+            // The rule therefore stays armed and fires again on the next
+            // candle close — a repeated order for an order bot — so the
+            // failure is shown, not merely logged.
+            logger.error(
+                "alerts",
+                `[Cutover] One-shot rule ${rule.id} could not be disarmed and may fire again`,
+                e,
+            );
+            toastService.error(get(_)("dashboard.alerts.panel.storeWriteFailed"));
+        }
     } catch (e) {
         logger.error("alerts", `[Cutover] Handling a rule firing failed for ${rule.id}`, e);
     }

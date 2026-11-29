@@ -113,6 +113,7 @@
         unknown: "dashboard.alerts.editMissing",
         bot: "dashboard.alerts.duplicateBot",
         unreadable: "dashboard.alerts.duplicateUnreadable",
+        "write-failed": "dashboard.alerts.panel.storeWriteFailed",
         "anchor-failed": "dashboard.alerts.duplicateAnchorFailed",
         invalid: "dashboard.alerts.duplicateInvalid",
         "core-unavailable": "dashboard.alerts.duplicateUnavailable",
@@ -270,7 +271,10 @@
             alertState.rulesVersion += 1;
         } catch (e) {
             logger.error("alerts", "[Automation] Deleting a rule failed", e);
-            const key = (e as { translationKey?: unknown }).translationKey;
+            const key =
+                e !== null && typeof e === "object"
+                    ? (e as { translationKey?: unknown }).translationKey
+                    : undefined;
             uiState.showToast(
                 $_(typeof key === "string" ? key as TranslationKey : "dashboard.alerts.panel.storeWriteFailed"),
                 "error",

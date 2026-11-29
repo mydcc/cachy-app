@@ -231,7 +231,10 @@ export function removeRule(ruleId: string): RuleDocument[] {
  *
  * Used when a rule has fired: the rule engine is one-shot, and the disarm has
  * to reach storage rather than memory, because the loop re-reads the rule set
- * on every candle close.
+ * on every candle close. A failed write throws `RuleStoreWriteError` instead
+ * of returning `false`, because "nothing to change" and "the rule is still
+ * armed" are not the same answer: the second one fires again on the next
+ * candle close.
  *
  * Moved here from `ruleCoverage.ts` by FEAT-0399 — that module existed to
  * split alerts between two engines, and there is only one engine now. Reads
@@ -257,13 +260,17 @@ export function disarmRule(ruleId: string): boolean {
     });
     if (!changed) return false;
 
-    safeLocalStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(updated));
+    writeRuleStore(updated);
     // BUG-0485: a disarmed rule is not evaluated at all, so a stale "can
     // never fire" entry about it would be a verdict on nothing. Re-enabling
     // re-arms through `armRule`, which forgets again above.
     ruleEvaluationLoop.forgetUnevaluableRule(ruleId);
     return true;
   } catch (e) {
+    if (e instanceof RuleStoreWriteError) {
+      logger.error("alerts", `Could not write the disarmed rule ${ruleId}`, e);
+      throw e;
+    }
     logger.error("alerts", `Could not disarm rule ${ruleId}`, e);
     return false;
   }
