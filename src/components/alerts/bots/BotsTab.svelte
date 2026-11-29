@@ -793,7 +793,7 @@
                     </label>
                     <InfoTip text={$_("botsList.grid.allowManualAddsDesc")} />
                 </div>
-                <p class="text-xs text-[var(--text-secondary)]">
+                <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-manual-adds-state">
                     {$_(paperState.config.allowManualAddsToGridPositions
                         ? "botsList.grid.allowManualAddsStateOn"
                         : "botsList.grid.allowManualAddsStateOff")}

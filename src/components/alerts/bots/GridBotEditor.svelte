@@ -372,6 +372,9 @@
     <h4 class="text-sm font-semibold text-[var(--text-primary)]">
         {t(creating ? "settings.automation.grid.createTitle" : "settings.automation.grid.editTitle")}
     </h4>
+    <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-paper-only">
+        {t("settings.automation.grid.paperOnlyShort")}
+    </p>
 
     <div class="flex flex-wrap gap-3">
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-name`}>
@@ -571,7 +574,7 @@
                 </button>
             {/if}
         </div>
-        <p class="text-xs text-[var(--text-secondary)]">
+        <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-trend-filter-hint">
             {t("settings.automation.grid.trendFilterHint")}
         </p>
         {#if trendRow !== null}
@@ -642,7 +645,7 @@
                 {t("settings.automation.grid.stopOutAdd")}
             </button>
         </div>
-        <p class="text-xs text-[var(--text-secondary)]">
+        <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-stop-out-hint">
             {t("settings.automation.grid.stopOutHint")}
         </p>
 

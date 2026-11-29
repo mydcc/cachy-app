@@ -2817,6 +2817,7 @@ export type TranslationKey =
   | "settings.automation.grid.createTitle"
   | "settings.automation.grid.editTitle"
   | "settings.automation.grid.hint"
+  | "settings.automation.grid.paperOnlyShort"
   | "settings.automation.grid.noGrids"
   | "settings.automation.grid.name"
   | "settings.automation.grid.symbol"

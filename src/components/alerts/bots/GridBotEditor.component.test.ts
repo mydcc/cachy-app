@@ -47,6 +47,15 @@ function setInput(input: HTMLInputElement, value: string): void {
     flushSync();
 }
 
+function visible(element: HTMLElement | null, message: string): HTMLElement {
+    expect(element, message).not.toBeNull();
+    expect(element!.closest('[hidden], [aria-hidden="true"]'), message).toBeNull();
+    const style = getComputedStyle(element!);
+    expect(style.display, message).not.toBe("none");
+    expect(style.visibility, message).not.toBe("hidden");
+    return element!;
+}
+
 describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
     let host: HTMLElement;
     let component: ReturnType<typeof mount> | null = null;
@@ -62,29 +71,82 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         host.remove();
     });
 
-    it("keeps the section-level grid explanation in the host panel", () => {
-        component = mount(GridBotEditor, {
-            target: host,
-            props: {
-                grid: null,
-                feeRate: new Decimal("0.0006"),
-                accountEquity: new Decimal("10000"),
-                t: makeTranslator(en as Record<string, unknown>),
-                onsave: vi.fn(() => null),
-                oncancel: vi.fn(),
+    const editableGrid: GridDocument = {
+        kind: "grid",
+        schema_version: 1,
+        id: "grid-edit",
+        name: "Editable grid",
+        symbol: "BTCUSDT",
+        side: "long",
+        evaluation_timeframe: "1h",
+        lower_price: "40000",
+        upper_price: "44000",
+        level_count: 4,
+        spacing: "arithmetic",
+        sizing: { basis: "quote_budget", amount: "4000" },
+        stop_out: [
+            {
+                kind: "compare",
+                left: { kind: "price", field: "close" },
+                op: "lt",
+                right: { kind: "constant", value: "38000" },
+                timeframe: "1h",
             },
-        });
-        flushSync();
+        ],
+        consequence_level: "simulate",
+        enabled: true,
+        provenance: { source: "human", created_at_ms: 1 },
+    };
 
-        expect(host.textContent).not.toContain(lookup(en as Record<string, unknown>, "settings.automation.grid.hint"));
-        expect(host.querySelector(".info-tip")).toBeNull();
-        expect(host.textContent).toContain(
-            lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
-        );
-        expect(host.textContent).toContain(
-            lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutHint"),
-        );
-    });
+    it.each([
+        { mode: "create", grid: null },
+        { mode: "edit", grid: editableGrid },
+    ])(
+        "omits the section-level grid explanation while keeping behavior hints visible in $mode mode",
+        ({ grid }) => {
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave: vi.fn(() => null),
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+
+            expect(host.textContent).not.toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.hint"),
+            );
+            expect(host.querySelector(".info-tip")).toBeNull();
+
+            const paperOnly = visible(
+                host.querySelector<HTMLElement>('[data-testid="grid-paper-only"]'),
+                "the paper-only guarantee is gone",
+            );
+            expect(paperOnly.textContent).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.paperOnlyShort"),
+            );
+
+            const trendHint = visible(
+                host.querySelector<HTMLElement>('[data-testid="grid-trend-filter-hint"]'),
+                "the trend-filter behavior is gone",
+            );
+            expect(trendHint.textContent).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
+            );
+
+            const stopOutHint = visible(
+                host.querySelector<HTMLElement>('[data-testid="grid-stop-out-hint"]'),
+                "the stop-out behavior is gone",
+            );
+            expect(stopOutHint.textContent).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutHint"),
+            );
+        },
+    );
 
     it("reuses the generated grid id when create-and-start is retried", async () => {
         const onsaveandstart = vi

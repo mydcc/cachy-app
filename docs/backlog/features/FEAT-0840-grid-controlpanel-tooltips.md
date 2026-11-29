@@ -32,6 +32,8 @@ the page already carries a visible simulated-only guarantee.
   grid section heading in `BotsTab.svelte`.
 - Remove the repeated paragraph from the store-free `GridBotEditor.svelte`
   without adding a settings-store or tooltip dependency to that component.
+- Keep a short paper-only guarantee visible in the grid editor in both create
+  and edit modes, including when tooltips are disabled.
 - Keep a short, state-specific manual-add policy visible and move the full
   `botsList.grid.allowManualAddsDesc` explanation behind an `InfoTip` next to the
   field label.
@@ -41,12 +43,16 @@ the page already carries a visible simulated-only guarantee.
 
 ## Acceptance criteria
 
-- [x] The grid mechanics paragraph is absent from the default view and appears
-      when the section help marker receives keyboard focus.
+- [x] With tooltips enabled, the grid mechanics paragraph is absent from the
+      default view and appears when the section help marker receives keyboard
+      focus.
 - [x] `GridBotEditor.svelte` no longer renders the section-level grid hint and
       remains store-free.
+- [x] A short paper-only guarantee remains visible in both create and edit
+      modes, including when tooltips are disabled.
 - [x] The manual-add policy shows the correct short statement for both on and
-      off states, while the full explanation is available through the marker.
+      off states, while the full explanation is available through the marker
+      when tooltips are enabled.
 - [x] With `showTooltips: false`, the simulated-only guarantee, manual-add state,
       trend-filter behavior, and stop-out behavior remain visible.
 - [x] DE/EN locale keys and `src/locales/schema.d.ts` stay in parity.

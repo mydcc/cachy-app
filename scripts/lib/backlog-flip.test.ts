@@ -89,6 +89,26 @@ describe("checkBacklogFlip", () => {
         ).toBe("pass");
     });
 
+    it("passes when a newly added item is already done", () => {
+        const addedDiff =
+            "--- /dev/null\n" +
+            "+++ b/docs/backlog/features/FEAT-0840-grid-controlpanel-tooltips.md\n" +
+            "@@ -0,0 +1,6 @@\n" +
+            "+---\n" +
+            "+id: FEAT-0840\n" +
+            "+status: done\n" +
+            "+---\n";
+
+        expect(
+            checkBacklogFlip({
+                body: "Fixes #4632",
+                issueLabels: ["backlog-id:FEAT-0840"],
+                baseStatus: null,
+                fileDiff: addedDiff,
+            }).outcome,
+        ).toBe("pass");
+    });
+
     it("fails when the linked item is not flipped", () => {
         const verdict = checkBacklogFlip({
             body: "Fixes #2793",
