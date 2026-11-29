@@ -477,7 +477,9 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(el.querySelector(".sentence")).toBeNull();
     // A missing core must not vanish because the trader went to their list.
     expect(el.textContent).toContain(en.dashboard.alerts.panel.coreUnavailable);
+    // reset() leaves the tab alone, so the next case must not inherit Manage.
     alertPanelState.coreUnavailable = false;
+    alertPanelState.activeTab = "price";
   });
 
   it("FEAT-0543: labels the footer as the new alert, not the selected row", () => {
