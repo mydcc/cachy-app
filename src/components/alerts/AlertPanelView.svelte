@@ -248,6 +248,15 @@ let rootElement: HTMLElement | null = null;
         ),
     );
 
+    /*
+     * Manage is a list, not a builder: the heading, the lifecycle fields, the
+     * veto, the sentence and the arm button describe a draft that tab does not
+     * show, and they took the height the list needs. The banners stay -- a
+     * refusal or a missing core must not vanish because the trader went to
+     * check their list (BUG-0382).
+     */
+    let builderFooter = $derived(alertPanelState.activeTab !== "manage");
+
     function selectTab(tab: AlertPanelTab) {
         alertPanelState.activeTab = tab;
     }
@@ -603,7 +612,8 @@ let rootElement: HTMLElement | null = null;
         {/if}
     </div>
 
-    <footer class="panel-footer">
+    <footer class="panel-footer" class:panel-footer--banners-only={!builderFooter}>
+        {#if builderFooter}
         <h3 class="footer-heading">
             {$_(
                 alertPanelState.isEditing
@@ -645,6 +655,7 @@ let rootElement: HTMLElement | null = null;
                 <p class="sentence-text">{sentence}</p>
             {/if}
         </div>
+        {/if}
 
         {#if alertPanelState.coreUnavailable}
             <div class="banner banner--warning" role="alert">
@@ -668,6 +679,7 @@ let rootElement: HTMLElement | null = null;
             </div>
         {/if}
 
+        {#if builderFooter}
         <button
             class="arm-btn"
             type="button"
@@ -681,6 +693,7 @@ let rootElement: HTMLElement | null = null;
         >
             {$_("dashboard.alerts.panel.arm")}
         </button>
+        {/if}
     </footer>
 </div>
 
@@ -789,6 +802,11 @@ let rootElement: HTMLElement | null = null;
         gap: var(--space-2);
         border-top: 1px solid var(--border-color);
         padding-top: var(--space-3);
+    }
+    /* Only banners left: no rule above an empty footer. */
+    .panel-footer--banners-only {
+        border-top: none;
+        padding-top: 0;
     }
     .footer-heading {
         margin: 0;

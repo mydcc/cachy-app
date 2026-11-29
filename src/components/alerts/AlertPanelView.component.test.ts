@@ -546,6 +546,24 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     );
   });
 
+  it("gives Manage the height: no builder footer there, but the banners stay", () => {
+    alertPanelState.activeTab = "price";
+    const el = render();
+    expect(el.querySelector(".arm-btn")).not.toBeNull();
+    expect(el.querySelector(".footer-heading")).not.toBeNull();
+
+    alertPanelState.activeTab = "manage";
+    alertPanelState.coreUnavailable = true;
+    flushSync();
+
+    expect(el.querySelector(".arm-btn")).toBeNull();
+    expect(el.querySelector(".footer-heading")).toBeNull();
+    expect(el.querySelector(".sentence")).toBeNull();
+    // A missing core must not vanish because the trader went to their list.
+    expect(el.textContent).toContain(en.dashboard.alerts.panel.coreUnavailable);
+    alertPanelState.coreUnavailable = false;
+  });
+
   it("FEAT-0542: re-arming a fired one-shot rule clears its fire state", () => {
     localStorage.setItem(
       RULES_STORAGE_KEY,

@@ -158,8 +158,15 @@ function blankDraft(symbol: string): RuleDocument {
 }
 
 class AlertPanelStore {
-  /** Which builder is on screen. Drives the lazy import in the shell. */
-  activeTab = $state<AlertPanelTab>("manage");
+  /**
+   * Which builder is on screen. Drives the lazy import in the shell.
+   *
+   * Opens on Price: the panel is where an alert is *made*, and the commonest
+   * one is a price level. Starting on Manage put a list in the trader's way
+   * first — and a list the 420 px panel cannot show, which the Alerts & Bots
+   * window does. Later opens keep the last tab (see AlertPanelView).
+   */
+  activeTab = $state<AlertPanelTab>("price");
 
   /**
    * FEAT-0752 — the drawing the open draft arms, when the chart seeded one.
