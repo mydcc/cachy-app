@@ -383,8 +383,13 @@ describe("the exits section (FEAT-0811 AC 2, 3, 6, 8)", () => {
     it("labels the section for the side the bot takes, in both locales (AC 6)", () => {
         render(storedBot({ action: { ...storedBot().action } }));
 
-        // A long's exits read one way; the short's the mirrored way.
-        expect(host.textContent).toContain(lookup(en, "settings.automation.editor.exitsTitleLong"));
+        // The compact visible legend stays short; the fieldset's accessible
+        // name remains side-aware for screen-reader users.
+        const exits = host.querySelector<HTMLFieldSetElement>("fieldset[aria-label]");
+        expect(exits?.getAttribute("aria-label")).toBe(
+            lookup(en, "settings.automation.editor.exitsTitleLong"),
+        );
+        expect(host.textContent).toContain(lookup(en, "settings.automation.editor.groupExits"));
         expect(lookup(de, "settings.automation.editor.exitsTitleLong")).toContain("Long");
         expect(lookup(de, "settings.automation.editor.exitsTitleShort")).toContain("Short");
         // The side-aware target hint, mirrored in both bundles.

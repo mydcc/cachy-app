@@ -370,10 +370,9 @@
         <h4 class="text-sm font-semibold text-[var(--text-primary)]">
             {$_("settings.automation.editor.createTitle")}
         </h4>
-        <p class="text-xs text-[var(--text-secondary)]">
-            {$_("settings.automation.editor.createHint")}
-        </p>
-        <div class="flex flex-wrap gap-3">
+        <fieldset class="editor-fieldset">
+            <legend>{$_("settings.automation.editor.groupMarket")}</legend>
+            <div class="editor-field-grid">
             <label class="flex flex-col gap-1 text-sm" for="bot-create-name">
                 <span class="text-[var(--text-secondary)]">
                     {$_("settings.automation.editor.createName")}
@@ -459,10 +458,13 @@
                     class:border-[var(--danger-color)]={refusal?.field === "bot-create-entry-value"}
                 />
             </label>
-        </div>
+            </div>
+        </fieldset>
     {/if}
 
-    <div class="flex flex-wrap gap-3">
+    <fieldset class="editor-fieldset">
+        <legend>{$_("settings.automation.editor.groupOrder")}</legend>
+        <div class="editor-field-grid">
         <label class="flex flex-col gap-1 text-sm" for={`${mode}-side${idSuffix}`}>
             <span class="text-[var(--text-secondary)]">
                 {$_("settings.automation.side")}
@@ -538,7 +540,8 @@
                     === `${mode}-stop-distance${idSuffix}`}
             />
         </label>
-    </div>
+        </div>
+    </fieldset>
 
     <BotExitsEditor
         exits={draftExits ?? []}
@@ -585,3 +588,30 @@
         </Button>
     </div>
 </div>
+
+<style>
+    .editor-fieldset {
+        display: flex;
+        min-inline-size: 0;
+        flex-direction: column;
+        gap: var(--space-3);
+        padding: var(--space-3);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+    }
+
+    .editor-fieldset legend {
+        padding-inline: var(--space-2);
+        color: var(--text-secondary);
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+
+    .editor-field-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: var(--space-3);
+    }
+</style>

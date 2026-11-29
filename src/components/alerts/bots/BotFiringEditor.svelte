@@ -154,10 +154,10 @@
     ] as const;
 </script>
 
-<section class="flex flex-col gap-2">
-    <h4 class="text-sm font-semibold text-[var(--text-primary)]">
-        {$_("settings.automation.editor.firingTitle")}
-    </h4>
+<fieldset class="flex min-w-0 flex-col gap-2 rounded-md border border-[var(--border-color)] p-3">
+    <legend class="px-1 text-sm font-semibold text-[var(--text-primary)]">
+        {$_("settings.automation.editor.groupLimits")}
+    </legend>
 
     <div class="flex flex-wrap items-start gap-3">
         <label class="flex flex-col gap-1 text-xs" for={`${anchor}-firing-policy`}>
@@ -228,10 +228,6 @@
         </label>
     </div>
 
-    <p class="text-xs text-[var(--text-secondary)]">
-        {$_("settings.automation.editor.firingHint")}
-    </p>
-
     {#if entryTrigger === "confirmation"}
         <!-- FEAT-0823 AC 7's sentence, delivered by the only surface that
              could: the control that sets the mode states the trade-off. -->
@@ -243,4 +239,4 @@
     <p class="text-xs text-[var(--text-secondary)]" data-testid="firing-readback">
         {readback}
     </p>
-</section>
+</fieldset>

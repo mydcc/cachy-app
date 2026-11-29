@@ -61,6 +61,7 @@
     import AlertFilters from "../manage/AlertFilters.svelte";
     import AlertRow from "../manage/AlertRow.svelte";
     import FiringLog from "../manage/FiringLog.svelte";
+    import ControlTable from "../controlcenter/ControlTable.svelte";
     import {
         buildFiringLog,
         buildManageRows,
@@ -457,31 +458,45 @@
         timeframes={timeframeChoices}
     />
 
-    <div class="alert-list">
-        {#if baseRows.length === 0}
-            <div class="empty-state">
-                {$_("dashboard.alerts.manageList.emptyAlerts")}
-            </div>
-        {:else if visibleRows.length === 0}
-            <div class="empty-state">
-                {$_("dashboard.alerts.manageList.noMatches")}
-            </div>
-        {:else}
-            {#each visibleRows as row (row.id)}
-                <AlertRow
-                    {row}
-                    broken={brokenById.get(row.id)}
-                    suspendedReason={suspendedReason(row.id)}
-                    {dateFormatter}
-                    onToggle={toggleRow}
-                    onEdit={editRow}
-                    onDuplicate={duplicateRow}
-                    onDelete={deleteRow}
-                    onTest={testRow}
-                />
-            {/each}
-        {/if}
-    </div>
+    {#if baseRows.length === 0}
+        <div class="empty-state">
+            {$_("dashboard.alerts.manageList.emptyAlerts")}
+        </div>
+    {:else if visibleRows.length === 0}
+        <div class="empty-state">
+            {$_("dashboard.alerts.manageList.noMatches")}
+        </div>
+    {:else}
+        <ControlTable label={$_("dashboard.alerts.manageList.tabAlerts", { values: { count: visibleRows.length } })} wide>
+            <thead>
+                <tr>
+                    <th scope="col">{$_("dashboard.alerts.manageList.colName")}</th>
+                    <th scope="col">{$_("dashboard.alerts.manageList.colSymbol")}</th>
+                    <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
+                    <th scope="col">{$_("dashboard.alerts.manageList.colCondition")}</th>
+                    <th scope="col">{$_("dashboard.alerts.manageList.colTiming")}</th>
+                    <th scope="col">{$_("dashboard.alerts.manageList.colLastFired")}</th>
+                    <th scope="col">{$_("common.channels")}</th>
+                    <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {#each visibleRows as row (row.id)}
+                    <AlertRow
+                        {row}
+                        broken={brokenById.get(row.id)}
+                        suspendedReason={suspendedReason(row.id)}
+                        {dateFormatter}
+                        onToggle={toggleRow}
+                        onEdit={editRow}
+                        onDuplicate={duplicateRow}
+                        onDelete={deleteRow}
+                        onTest={testRow}
+                    />
+                {/each}
+            </tbody>
+        </ControlTable>
+    {/if}
     </div>
 {:else}
     <div class="panel-body">
@@ -556,11 +571,6 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-2);
-    }
-    .alert-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
     }
     .empty-state {
         text-align: center;

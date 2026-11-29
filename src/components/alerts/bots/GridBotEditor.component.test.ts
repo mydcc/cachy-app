@@ -47,15 +47,6 @@ function setInput(input: HTMLInputElement, value: string): void {
     flushSync();
 }
 
-function visible(element: HTMLElement | null, message: string): HTMLElement {
-    expect(element, message).not.toBeNull();
-    expect(element!.closest('[hidden], [aria-hidden="true"]'), message).toBeNull();
-    const style = getComputedStyle(element!);
-    expect(style.display, message).not.toBe("none");
-    expect(style.visibility, message).not.toBe("hidden");
-    return element!;
-}
-
 describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
     let host: HTMLElement;
     let component: ReturnType<typeof mount> | null = null;
@@ -102,7 +93,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         { mode: "create", grid: null },
         { mode: "edit", grid: editableGrid },
     ])(
-        "omits the section-level grid explanation while keeping behavior hints visible in $mode mode",
+        "groups fields and keeps behavior hints in the start confirmation in $mode mode",
         ({ grid }) => {
             component = mount(GridBotEditor, {
                 target: host,
@@ -112,39 +103,41 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
                     accountEquity: new Decimal("10000"),
                     t: makeTranslator(en as Record<string, unknown>),
                     onsave: vi.fn(() => null),
+                    onsaveandstart: vi.fn(async () => null),
                     oncancel: vi.fn(),
                 },
             });
             flushSync();
 
-            expect(host.textContent).not.toContain(
-                lookup(en as Record<string, unknown>, "settings.automation.grid.hint"),
-            );
-            expect(host.querySelector(".info-tip")).toBeNull();
+            expect(host.querySelector('[data-testid="grid-paper-only"]')).toBeNull();
+            expect(host.querySelector('[data-testid="grid-trend-filter-hint"]')).toBeNull();
+            expect(host.querySelector('[data-testid="grid-stop-out-hint"]')).toBeNull();
+            expect(host.querySelectorAll("fieldset")).toHaveLength(4);
+            expect(host.querySelectorAll("legend")).toHaveLength(4);
 
-            const paperOnly = visible(
-                host.querySelector<HTMLElement>('[data-testid="grid-paper-only"]'),
-                "the paper-only guarantee is gone",
-            );
-            expect(paperOnly.textContent).toContain(
-                lookup(en as Record<string, unknown>, "settings.automation.grid.paperOnlyShort"),
-            );
+            if (grid === null) {
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-upper")!, "44000");
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+                setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
+            }
 
-            const trendHint = visible(
-                host.querySelector<HTMLElement>('[data-testid="grid-trend-filter-hint"]'),
-                "the trend-filter behavior is gone",
-            );
-            expect(trendHint.textContent).toContain(
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+            flushSync();
+            const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]');
+            expect(dialog, "the start confirmation is missing").not.toBeNull();
+            expect(dialog!.getAttribute("data-open")).toBe("true");
+            expect(dialog.textContent).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
             );
-
-            const stopOutHint = visible(
-                host.querySelector<HTMLElement>('[data-testid="grid-stop-out-hint"]'),
-                "the stop-out behavior is gone",
-            );
-            expect(stopOutHint.textContent).toContain(
+            expect(dialog.textContent).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutHint"),
             );
+
+            dialog.dispatchEvent(new Event("cancel"));
+            flushSync();
+            expect(dialog.getAttribute("data-open")).toBe("false");
         },
     );
 
@@ -175,10 +168,15 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
 
         const start = host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!;
-        start.click();
+        const confirm = () => {
+            start.click();
+            flushSync();
+            host.querySelector<HTMLButtonElement>("#grid-create-start-confirm-execute")!.click();
+        };
+        confirm();
         await vi.waitFor(() => expect(host.textContent).toContain("start refused"));
         flushSync();
-        start.click();
+        confirm();
         await vi.waitFor(() => expect(onsaveandstart).toHaveBeenCalledTimes(2));
         flushSync();
 

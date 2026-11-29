@@ -200,6 +200,17 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     );
   });
 
+  it("keeps the full condition available in the keyboard disclosure", () => {
+    seedRules([rule({ conditions: PRICE_CROSS })]);
+
+    const el = render();
+    const row = el.querySelector(".alert-item");
+    const details = el.querySelector(".row-details");
+
+    expect(row?.textContent).toContain("70000");
+    expect(details?.querySelector(".condition-full")?.textContent).toContain("70000");
+  });
+
   it("counts the visible alerts in the tab label", () => {
     seedRules([rule({ id: "one" }), rule({ id: "two", symbol: "ETHUSDT" })]);
 
@@ -550,12 +561,12 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
       }),
     ]);
 
-    const details = expandFirstRow(render());
+    const el = render();
+    const details = expandFirstRow(el);
     const pairs = detailPairs(details);
 
-    // The flat header could only print a compare's constant, with price
-    // words; it never named the indicator. The detail reads the stored rule.
-    expect(details.textContent).toContain("RSI(14)");
+    // The condition lives in the table row; the disclosure carries metadata.
+    expect(el.querySelector(".sentence")?.textContent).toContain("RSI(14)");
     expect(pairs.Timeframe).toBe("1m");
     expect(pairs.Evaluation).toBe(
       en.dashboard.alerts.panel.evaluationModeOption.close,
@@ -609,7 +620,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     };
     seedRules([rule({ conditions: { kind: "group", op: "all", of: [rsi, ema] } })]);
 
-    const text = expandFirstRow(render()).textContent ?? "";
+    const text = render().querySelector(".sentence")?.textContent ?? "";
 
     expect(text).toContain("RSI(14)");
     expect(text).toContain("EMA(9)");
@@ -624,7 +635,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
       rule({ conditions: { kind: "pattern", pattern: "hammer", timeframe: "1m" } }),
     ]);
 
-    const text = expandFirstRow(render()).textContent ?? "";
+    const text = render().querySelector(".sentence")?.textContent ?? "";
 
     expect(text).toContain("Hammer");
   });
@@ -662,15 +673,12 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     const el = render();
     const all = [...el.querySelectorAll<HTMLDetailsElement>(".row-details")];
     expect(all).toHaveLength(2);
-    const ethRow = [...el.querySelectorAll(".alert-item")].find((r) =>
-      r.textContent?.includes("ETHUSDT"),
-    );
-    const ethDetails = ethRow?.querySelector<HTMLDetailsElement>(".row-details");
+    const ethDetails = el.querySelector<HTMLDetailsElement>('[data-testid="alert-details-eth"]');
     (ethDetails?.querySelector("summary") as HTMLElement).click();
     flushSync();
 
     expect(ethDetails?.open).toBe(true);
-    expect(ethDetails?.textContent).toContain("4200");
+    expect(el.querySelector('[data-testid="alert-condition-eth"]')?.textContent).toContain("4200");
     expect(all[0].open).toBe(false);
   });
 
@@ -765,7 +773,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     delete legacy.action;
     seedRules([legacy]);
 
-    const text = expandFirstRow(render()).textContent ?? "";
+    const text = render().querySelector(".sentence")?.textContent ?? "";
 
     expect(text).toContain("70000");
     expect(text).toContain("1m");
@@ -1238,7 +1246,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     const el = render();
     const line = el.querySelector(".row-channels")?.textContent ?? "";
 
-    expect(line).toContain("Goes to In-app, Sound");
+    expect(line).toContain("In-app, Sound");
   });
 
   it("sends a labelled test from the row without spending the rule", () => {

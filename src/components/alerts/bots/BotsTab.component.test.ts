@@ -196,6 +196,22 @@ function revealedHelp(testId: string): string {
   return (tooltip.textContent ?? "").trim();
 }
 
+function showBotView(view: "signals" | "grids"): void {
+  const tab = host.querySelector<HTMLButtonElement>(`[id$="-${view}"]`);
+  expect(tab, `${view} tab is missing`).not.toBeNull();
+  tab!.click();
+  flushSync();
+}
+
+function openPopover(testId: string): HTMLElement {
+  const popover = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  expect(popover, `${testId} is missing`).not.toBeNull();
+  if (typeof popover!.showPopover === "function") popover!.showPopover();
+  else popover!.setAttribute("open", "");
+  flushSync();
+  return popover!;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   previousManualAdds = paperState.config.allowManualAddsToGridPositions;
@@ -248,6 +264,7 @@ describe("FEAT-0825 — the desk shows only the executing account's bots", () =>
 describe("BotsTab order intent", () => {
   it("refuses promotion without a stop before writing a bot", () => {
     render();
+    openPopover("promote-popover");
     const stop = host.querySelector("#promote-stop-distance") as HTMLInputElement;
     setInput(stop, "");
     button(translation(en as Record<string, unknown>, "settings.automation.promote")).click();
@@ -262,6 +279,7 @@ describe("BotsTab order intent", () => {
 
   it("passes a stop distance with the promoted order", () => {
     render();
+    openPopover("promote-popover");
     setInput(host.querySelector("#promote-stop-distance") as HTMLInputElement, "2");
     button(translation(en as Record<string, unknown>, "settings.automation.promote")).click();
 
@@ -275,6 +293,7 @@ describe("BotsTab order intent", () => {
 
   it("shows the source alert condition in the promote dropdown", () => {
     render();
+    openPopover("promote-popover");
     const option = host.querySelector('option[value="alert-1"]') as HTMLOptionElement;
     expect(option.textContent).toContain("50000");
   });
@@ -310,6 +329,7 @@ describe("BotsTab order intent", () => {
     render();
     button(translation(en as Record<string, unknown>, "settings.automation.edit")).click();
     flushSync();
+    expect(host.querySelector("#bot-edit-size-bot-1")).not.toBeNull();
     storedRules = [];
     button(translation(en as Record<string, unknown>, "settings.automation.save")).click();
     flushSync();
@@ -388,68 +408,47 @@ describe("BotsTab order intent", () => {
   });
 });
 
-/*
- * FEAT-0804 — the tab opened with three paragraphs of help above the first
- * control. The one line a trader must read before trusting the page stays a
- * sentence; the explanations moved behind the marker.
- */
-describe("FEAT-0804 — the tab leads with sentences, not paragraphs", () => {
+describe("FEAT-0841 — compact automation desk", () => {
   const text = (key: string) => translation(en as Record<string, unknown>, key);
 
-  it("keeps the simulated-only fact visible and its explanation behind the marker", () => {
+  it("does not spend the first screen on introductory paragraphs", () => {
     render();
 
-    const line = host.querySelector<HTMLElement>('[data-testid="bots-simulate-only"]');
-    expect(line, "the simulated-only line is gone").not.toBeNull();
-    expect(line!.textContent).toContain(text("settings.automation.simulateOnlyShort"));
-    // The paragraph itself is not on the page until the marker is opened.
-    expect(host.textContent).not.toContain(text("settings.automation.simulateOnly"));
-    expect(revealedHelp("bots-simulate-only")).toContain(text("settings.automation.simulateOnly"));
+    expect(host.querySelector('[data-testid="bots-intro"]')).toBeNull();
+    expect(host.querySelector('[data-testid="bots-simulate-only"]')).toBeNull();
   });
 
-  it("moves the intro and the promotion semantics behind the marker", () => {
+  it("keeps editor drafts when switching between signal and grid bots", () => {
     render();
+    button(text("settings.automation.editor.createButton")).click();
+    flushSync();
+    const name = host.querySelector<HTMLInputElement>("#bot-create-name");
+    expect(name).not.toBeNull();
+    setInput(name!, "Draft bot");
 
-    const cases = [
-      ["bots-intro", "settings.automation.intro", "settings.automation.introShort"],
-      ["promote-hint", "settings.automation.promoteHint", "settings.automation.promoteHintShort"],
-    ] as const;
+    showBotView("grids");
+    showBotView("signals");
 
-    for (const [testId, fullKey, shortKey] of cases) {
-      const line = host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-      expect(line, testId).not.toBeNull();
-      expect(line!.textContent).toContain(text(shortKey));
-      expect(host.textContent).not.toContain(text(fullKey));
-      expect(revealedHelp(testId)).toContain(text(fullKey));
-    }
+    expect(host.querySelector<HTMLInputElement>("#bot-create-name")?.value).toBe("Draft bot");
   });
 
-  it("keeps the simulated-only sentence when help is switched off", () => {
-    // `InfoTip` renders nothing without tooltips, by design. The safety claim is
-    // a plain sentence for exactly that reason, and this is what notices if
-    // someone folds it into the marker later.
-    const previous = settingsState.showTooltips;
-    settingsState.showTooltips = false;
-    try {
-      render();
-      const line = host.querySelector<HTMLElement>('[data-testid="bots-simulate-only"]');
-      expect(line, "the simulated-only line disappears without tooltips").not.toBeNull();
-      expect(line!.textContent).toContain(text("settings.automation.simulateOnlyShort"));
-      expect(host.querySelector(".info-tip")).toBeNull();
-    } finally {
-      settingsState.showTooltips = previous;
-    }
+  it("keeps promotion semantics in the popover help", () => {
+    render();
+    openPopover("promote-popover");
+
+    expect(revealedHelp("promote-popover")).toContain(text("settings.automation.promoteHint"));
   });
 });
 
 describe("FEAT-0840 — grid control-panel help", () => {
   const text = (key: string) => translation(en as Record<string, unknown>, key);
 
-  it("moves the grid mechanics explanation behind the section marker", () => {
+  it("keeps grid mechanics out of the permanent panel copy", () => {
     render();
+    showBotView("grids");
 
-    expect(host.textContent).not.toContain(text("settings.automation.grid.hint"));
-    expect(revealedHelp("bots-grid-help")).toContain(text("settings.automation.grid.hint"));
+    expect(host.querySelector('[data-testid="bots-grid-help"]')).toBeNull();
+    expect(host.querySelector('[data-testid="bots-grid-section"]')).not.toBeNull();
   });
 
   it.each([
@@ -481,6 +480,8 @@ describe("FEAT-0840 — grid control-panel help", () => {
       paperState.setConfig("allowManualAddsToGridPositions", manualAdds);
       try {
         render();
+        showBotView("grids");
+        openPopover("grid-settings-popover");
 
         const policy = visible(
           host.querySelector<HTMLElement>('[data-testid="grid-manual-adds-policy"]'),
@@ -506,42 +507,21 @@ describe("FEAT-0840 — grid control-panel help", () => {
     },
   );
 
-  it("keeps safety and behavior copy visible when tooltips are off", () => {
-    const previous = settingsState.showTooltips;
-    settingsState.showTooltips = false;
-    try {
-      render();
-      button(text("settings.automation.grid.createButton")).click();
-      flushSync();
+  it("switches between signal and grid views from the keyboard", () => {
+    render();
+    const signals = host.querySelector<HTMLButtonElement>('[id$="-signals"]');
+    const grids = host.querySelector<HTMLButtonElement>('[id$="-grids"]');
+    expect(signals).not.toBeNull();
+    expect(grids).not.toBeNull();
+    expect(signals!.getAttribute("aria-selected")).toBe("true");
 
-      expect(host.querySelector(".info-tip")).toBeNull();
-      const simulatedOnly = visible(
-        host.querySelector<HTMLElement>('[data-testid="bots-simulate-only"]'),
-        "the simulated-only guarantee is gone",
-      );
-      expect(simulatedOnly.textContent).toContain(text("settings.automation.simulateOnlyShort"));
+    signals!.focus();
+    signals!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    flushSync();
 
-      const paperOnly = visible(
-        host.querySelector<HTMLElement>('[data-testid="grid-paper-only"]'),
-        "the grid editor paper-only guarantee is gone",
-      );
-      expect(paperOnly.textContent).toContain(text("settings.automation.grid.paperOnlyShort"));
-
-      const trendHint = visible(
-        host.querySelector<HTMLElement>('[data-testid="grid-trend-filter-hint"]'),
-        "the trend-filter behavior is gone",
-      );
-      expect(trendHint.textContent).toContain(text("settings.automation.grid.trendFilterHint"));
-
-      const stopOutHint = visible(
-        host.querySelector<HTMLElement>('[data-testid="grid-stop-out-hint"]'),
-        "the stop-out behavior is gone",
-      );
-      expect(stopOutHint.textContent).toContain(text("settings.automation.grid.stopOutHint"));
-      expect(host.textContent).not.toContain(text("settings.automation.grid.hint"));
-    } finally {
-      settingsState.showTooltips = previous;
-    }
+    expect(grids!.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(grids);
+    expect(host.querySelector('[data-testid="bots-grid-section"]')).not.toBeNull();
   });
 });
 
@@ -659,6 +639,8 @@ describe("FEAT-0820 — grid position policy", () => {
     paperState.setEnabled(true);
     paperState.setConfig("allowManualAddsToGridPositions", true);
     render();
+    showBotView("grids");
+    openPopover("grid-settings-popover");
 
     const toggle = host.querySelector<HTMLInputElement>("#grid-allow-manual-adds");
     expect(toggle).not.toBeNull();
@@ -725,6 +707,7 @@ describe("FEAT-0820 — grid position policy", () => {
     ]);
     alertState.gridsVersion += 1;
     render();
+    showBotView("grids");
 
     const row = host.querySelector<HTMLElement>('[data-testid="control-grid-row-grid-test"]');
     expect(row).not.toBeNull();
@@ -794,6 +777,7 @@ describe("FEAT-0811 — direct bot creation", () => {
     localStorage.clear();
     paperState.setEnabled(true);
     render();
+    showBotView("grids");
 
     button(translation(en as Record<string, unknown>, "settings.automation.grid.createButton")).click();
     flushSync();
@@ -812,7 +796,7 @@ describe("FEAT-0811 — direct bot creation", () => {
     expect(mocks.validateGrid).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
     expect(host.textContent).toContain("ETH Ladder");
-    expect(host.textContent).toContain("Mark-to-market:");
+    expect(host.textContent).toContain("MTM");
 
     // Turning paper trading off shows the frozen ladder + stop-out account_unavailable notice
     paperState.setEnabled(false);

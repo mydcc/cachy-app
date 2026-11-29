@@ -26,6 +26,7 @@
 <script lang="ts">
     import { untrack } from "svelte";
     import { Decimal } from "decimal.js";
+    import Button from "../../shared/Button.svelte";
     import {
         computeGridPreview,
         DEFAULT_GRID_ATR_PERIOD,
@@ -161,6 +162,8 @@
     let refusalMessage = $state<string | null>(null);
     let refusalField = $state<string | null>(null);
     let startingBusy = $state(false);
+    let startDialog: HTMLDialogElement | null = null;
+    let pendingStartDoc = $state<GridDocument | null>(null);
     // A create-and-start retry must upsert the same grid, not create a second one.
     let newGridId: string | null = null;
 
@@ -349,10 +352,8 @@
         }
     }
 
-    async function handleSaveAndStart(): Promise<void> {
+    async function performSaveAndStart(doc: GridDocument): Promise<void> {
         if (!onsaveandstart || startingBusy) return;
-        const doc = assembleAndValidate();
-        if (!doc) return;
         startingBusy = true;
         try {
             const err = await onsaveandstart(doc);
@@ -363,6 +364,27 @@
             startingBusy = false;
         }
     }
+
+    function requestSaveAndStart(): void {
+        if (!onsaveandstart || startingBusy) return;
+        const doc = assembleAndValidate();
+        if (!doc) return;
+        pendingStartDoc = doc;
+        if (typeof startDialog?.showModal === "function") startDialog.showModal();
+        else startDialog?.setAttribute("open", "");
+    }
+
+    function confirmStart(): void {
+        const doc = pendingStartDoc;
+        pendingStartDoc = null;
+        startDialog?.close();
+        if (doc) void performSaveAndStart(doc);
+    }
+
+    function cancelStart(): void {
+        pendingStartDoc = null;
+        startDialog?.close();
+    }
 </script>
 
 <div
@@ -372,11 +394,9 @@
     <h4 class="text-sm font-semibold text-[var(--text-primary)]">
         {t(creating ? "settings.automation.grid.createTitle" : "settings.automation.grid.editTitle")}
     </h4>
-    <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-paper-only">
-        {t("settings.automation.grid.paperOnlyShort")}
-    </p>
-
-    <div class="flex flex-wrap gap-3">
+    <fieldset class="editor-fieldset">
+        <legend>{t("settings.automation.grid.groupMarket")}</legend>
+        <div class="editor-field-grid">
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-name`}>
             <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.name")}</span>
             <input
@@ -429,9 +449,12 @@
                 {/each}
             </select>
         </label>
-    </div>
+        </div>
+    </fieldset>
 
-    <div class="flex flex-wrap gap-3">
+    <fieldset class="editor-fieldset">
+        <legend>{t("settings.automation.grid.groupLadder")}</legend>
+        <div class="editor-field-grid">
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-lower`}>
             <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.lowerPrice")}</span>
             <input
@@ -496,7 +519,8 @@
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-budget`}
             />
         </label>
-    </div>
+        </div>
+    </fieldset>
 
     {#if atrSuggestion}
         <div
@@ -549,11 +573,9 @@
     {/if}
 
     <!-- Optional Trend Filter -->
-    <section class="flex flex-col gap-2">
+    <fieldset class="editor-fieldset">
+        <legend>{t("settings.automation.grid.trendFilterTitle")}</legend>
         <div class="flex items-center justify-between gap-2">
-            <h5 class="text-xs font-semibold text-[var(--text-primary)]">
-                {t("settings.automation.grid.trendFilterTitle")}
-            </h5>
             {#if trendRow === null}
                 <button
                     type="button"
@@ -574,9 +596,6 @@
                 </button>
             {/if}
         </div>
-        <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-trend-filter-hint">
-            {t("settings.automation.grid.trendFilterHint")}
-        </p>
         {#if trendRow !== null}
             <div class="flex flex-col gap-1 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-2">
                 {#if trendRow.original === undefined}
@@ -628,14 +647,12 @@
                 <p class="text-xs text-[var(--text-secondary)]">{conditionSentence(trendRow)}</p>
             </div>
         {/if}
-    </section>
+    </fieldset>
 
     <!-- Mandatory Stop-Out Rules -->
-    <section class="flex flex-col gap-2" id={`${idPrefix}-stopout`}>
+    <fieldset class="editor-fieldset" id={`${idPrefix}-stopout`}>
+        <legend>{t("settings.automation.grid.stopOutTitle")}</legend>
         <div class="flex items-center justify-between gap-2">
-            <h5 class="text-xs font-semibold text-[var(--text-primary)]">
-                {t("settings.automation.grid.stopOutTitle")}
-            </h5>
             <button
                 type="button"
                 data-testid="grid-stopout-add"
@@ -645,9 +662,6 @@
                 {t("settings.automation.grid.stopOutAdd")}
             </button>
         </div>
-        <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-stop-out-hint">
-            {t("settings.automation.grid.stopOutHint")}
-        </p>
 
         {#each stopOutRows as row, idx (idx)}
             <div class="flex flex-col gap-1 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-2">
@@ -707,7 +721,7 @@
                 <p class="text-xs text-[var(--text-secondary)]">{conditionSentence(row)}</p>
             </div>
         {/each}
-    </section>
+    </fieldset>
 
     {#if preview.ok}
         <div
@@ -746,6 +760,29 @@
         </div>
     {/if}
 
+    <dialog
+        bind:this={startDialog}
+        class="start-dialog"
+        aria-labelledby={`${idPrefix}-start-confirm-title`}
+        data-open={pendingStartDoc !== null}
+        data-testid="grid-start-confirm"
+        oncancel={() => (pendingStartDoc = null)}
+    >
+        <h5 id={`${idPrefix}-start-confirm-title`}>
+            {t("settings.automation.grid.startConfirmTitle")}
+        </h5>
+        <p>{t("settings.automation.grid.trendFilterHint")}</p>
+        <p>{t("settings.automation.grid.stopOutHint")}</p>
+        <div class="start-dialog-actions">
+            <Button id={`${idPrefix}-start-confirm-cancel`} variant="ghost" size="sm" onClick={cancelStart}>
+                {t("settings.automation.cancel")}
+            </Button>
+            <Button id={`${idPrefix}-start-confirm-execute`} variant="accent" size="sm" onClick={confirmStart} disabled={startingBusy}>
+                {t("settings.automation.grid.saveAndStart")}
+            </Button>
+        </div>
+    </dialog>
+
     {#if refusalMessage}
         <p
             class="text-sm text-[var(--danger-color)]"
@@ -771,7 +808,7 @@
                 data-testid="grid-editor-save-start"
                 disabled={startingBusy}
                 class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors disabled:opacity-50"
-                onclick={handleSaveAndStart}
+                onclick={requestSaveAndStart}
             >
                 {t("settings.automation.grid.saveAndStart")}
             </button>
@@ -786,3 +823,63 @@
         </button>
     </div>
 </div>
+
+<style>
+    .editor-fieldset {
+        display: flex;
+        min-inline-size: 0;
+        flex-direction: column;
+        gap: var(--space-3);
+        padding: var(--space-3);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+    }
+
+    .editor-fieldset legend {
+        padding-inline: var(--space-2);
+        color: var(--text-secondary);
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+
+    .editor-field-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: var(--space-3);
+    }
+
+    .start-dialog {
+        inline-size: min(460px, calc(100vw - 2rem));
+        padding: var(--space-4);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+    }
+
+    .start-dialog::backdrop {
+        background: rgb(0 0 0 / 0.55);
+    }
+
+    .start-dialog h5 {
+        margin: 0 0 var(--space-3);
+        font-size: 0.9rem;
+        font-weight: 650;
+    }
+
+    .start-dialog p {
+        margin: 0 0 var(--space-2);
+        color: var(--text-secondary);
+        font-size: 0.78rem;
+        line-height: 1.5;
+    }
+
+    .start-dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--space-2);
+        margin-block-start: var(--space-4);
+    }
+</style>

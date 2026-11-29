@@ -90,11 +90,20 @@ describe("FEAT-0749: ControlCenterView", () => {
     it("renders the alerts, log and bots tabs", () => {
         render();
 
-        const tabs = target.querySelectorAll<HTMLButtonElement>("[role='tab']");
+        const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
         expect(tabs).toHaveLength(3);
         expect(tabs[0].textContent).toContain("Alerts");
         expect(tabs[1].textContent).toContain("Log");
         expect(tabs[2].textContent).toContain("Bots");
+    });
+
+    it("keeps one persistent paper badge in the header", () => {
+        render();
+
+        const badges = target.querySelectorAll(".cc-paper-badge");
+        expect(badges).toHaveLength(1);
+        expect(badges[0].textContent).toContain("Paper");
+        expect(target.querySelector('[data-testid="bots-simulate-only"]')).toBeNull();
     });
 
     it("focuses the alerts tab when it opens", () => {
@@ -105,7 +114,7 @@ describe("FEAT-0749: ControlCenterView", () => {
 
     it("moves between tabs with the arrow keys", () => {
         render();
-        const alerts = target.querySelector<HTMLButtonElement>("[role='tab']")!;
+        const alerts = target.querySelector<HTMLButtonElement>(".cc-tabs [role='tab']")!;
 
         alerts.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
         flushSync();
@@ -123,6 +132,18 @@ describe("FEAT-0749: ControlCenterView", () => {
         expect(close).toHaveBeenCalledWith(win.id);
     });
 
+    it("leaves Escape to an open dialog instead of closing the desk", () => {
+        const close = vi.spyOn(windowManager, "close");
+        render();
+        const dialog = document.createElement("dialog");
+        dialog.setAttribute("open", "");
+        target.appendChild(dialog);
+
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+        expect(close).not.toHaveBeenCalled();
+    });
+
     it("leaves Escape to the app when another window is focused", () => {
         const close = vi.spyOn(windowManager, "close");
         win.isFocused = false;
@@ -138,7 +159,7 @@ describe("FEAT-0749: ControlCenterView", () => {
         const bots = target.querySelector<HTMLDivElement>(".cc-bots")!;
         expect(bots.hasAttribute("hidden")).toBe(true);
 
-        tab(target.querySelectorAll<HTMLButtonElement>("[role='tab']")[2].id)!.click();
+        tab(target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']")[2].id)!.click();
         flushSync();
 
         expect(bots.hasAttribute("hidden")).toBe(false);
@@ -149,7 +170,7 @@ describe("FEAT-0749: ControlCenterView", () => {
 
     it("moves on from the bots tab to the alerts tab", () => {
         render();
-        const tabs = target.querySelectorAll<HTMLButtonElement>("[role='tab']");
+        const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
         tabs[2].click();
         flushSync();
 

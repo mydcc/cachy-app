@@ -24,6 +24,7 @@
 -->
 <script lang="ts">
     import { _ } from "../../../locales/i18n";
+    import ControlTable from "../controlcenter/ControlTable.svelte";
     import { SHADOW_LEDGER_MAX_RECORDS } from "../../../services/alertEngine/shadowLedger";
     import type { FiringEntry } from "./manageView";
     import type { TranslationKey } from "../../../locales/schema";
@@ -53,164 +54,182 @@
     }
 </script>
 
-<p class="log-cap">
-    {$_("dashboard.alerts.manageList.logCap", { values: { count: SHADOW_LEDGER_MAX_RECORDS } })}
-</p>
+<div class="log-toolbar">
+    <label class="log-filter">
+        <span>{$_("dashboard.alerts.manageList.logFilter")}</span>
+        <select bind:value={filter} data-testid="log-filter">
+            {#each LOG_FILTERS as option (option)}
+                <option value={option}>
+                    {$_(`dashboard.alerts.manageList.logFilterOption.${option}` as TranslationKey)}
+                </option>
+            {/each}
+        </select>
+    </label>
+    <span class="log-cap">
+        {$_("dashboard.alerts.manageList.logCap", { values: { count: SHADOW_LEDGER_MAX_RECORDS } })}
+    </span>
+</div>
 
-<label class="log-filter">
-    <span>{$_("dashboard.alerts.manageList.logFilter")}</span>
-    <select bind:value={filter} data-testid="log-filter">
-        {#each LOG_FILTERS as option (option)}
-            <option value={option}>{$_(`dashboard.alerts.manageList.logFilterOption.${option}` as TranslationKey)}</option>
-        {/each}
-    </select>
-</label>
 {#if shown.length === 0}
     <div class="empty-state">{$_("dashboard.alerts.manageList.logEmpty")}</div>
 {:else}
-    <div class="log-list">
-        {#each shown as entry, index (`${entry.ruleId}:${entry.recordedAtMs}:${entry.anchorMs}:${index}`)}
-            {@const anchor = format(entry.anchorMs)}
-            <div class="log-item" class:suppressed={entry.suppressed} data-suppressed={entry.suppressed}>
-                <div class="log-main">
-                    <strong>{entry.symbol}</strong>
-                    {#if entry.ruleIsBot}
-                        <span class="bot-rule">
-                            {$_("dashboard.alerts.manageList.logBotRule")}
-                        </span>
-                    {:else if entry.ruleExists}
-                        <button
-                            type="button"
-                            class="rule-link"
-                            aria-label={$_("dashboard.alerts.manageList.openRule", {
-                                values: { name: entry.ruleName ?? entry.ruleId },
-                            })}
-                            onclick={() => onOpenRule(entry.ruleId)}
-                        >
-                            {entry.ruleName ?? entry.ruleId}
-                        </button>
-                    {:else}
-                        <span class="deleted-rule">
-                            {$_("dashboard.alerts.manageList.logDeletedRule")}
-                        </span>
-                    {/if}
-                    {#if entry.timeframe}
-                        <span class="meta">{entry.timeframe}</span>
-                    {/if}
-                    {#if entry.suppressed}
-                        <span class="veto-badge">{$_("dashboard.alerts.manageList.logSuppressed")}</span>
-                    {:else if entry.verdict}
-                        <span class="meta">{entry.verdict}</span>
-                    {/if}
-                    {#if entry.suppressed && entry.vetoClause}
-                        <span class="veto-clause" data-testid="veto-clause">
-                            {$_("dashboard.alerts.manageList.logVetoClause", { values: { clause: entry.vetoClause } })}
-                        </span>
-                    {/if}
-                </div>
-
-                <div class="log-times">
-                    {#if entry.recordedAtMs !== null}
-                        <span>{format(entry.recordedAtMs)}</span>
-                    {:else}
-                        <!--
-                          A fire the ledger never saw (pre-ledger state, or a
-                          failed write) still gets an entry from the rule's own
-                          anchor — but it must not pretend to have a wall clock.
-                        -->
-                        <span
-                            class="anchor-time"
-                            title={$_("dashboard.alerts.manageList.logAnchorOnly")}
-                        >
-                            {$_("dashboard.alerts.manageList.logAnchorOnly")} {anchor}
-                        </span>
-                    {/if}
-                    {#if anchor && entry.recordedAtMs !== null}
-                        <span class="meta">
-                            {$_("dashboard.alerts.manageList.logCandle", { values: { time: anchor } })}
-                        </span>
-                    {/if}
-                </div>
-            </div>
-        {/each}
-    </div>
+    <ControlTable label={$_("dashboard.alerts.manageList.tabLog", { values: { count: shown.length } })} wide>
+        <thead>
+            <tr>
+                <th scope="col">{$_("dashboard.alerts.manageList.colSymbol")}</th>
+                <th scope="col">{$_("dashboard.alerts.manageList.colTime")}</th>
+                <th scope="col">{$_("dashboard.alerts.manageList.colRule")}</th>
+                <th scope="col">{$_("dashboard.alerts.manageList.colTimeframe")}</th>
+                <th scope="col">{$_("dashboard.alerts.manageList.colResult")}</th>
+                <th scope="col">{$_("dashboard.alerts.manageList.colCandle")}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {#each shown as entry, index (`${entry.ruleId}:${entry.recordedAtMs}:${entry.anchorMs}:${index}`)}
+                {@const anchor = format(entry.anchorMs)}
+                <tr class="log-item" data-suppressed={entry.suppressed} data-testid={`log-row-${entry.ruleId}-${index}`}>
+                    <th scope="row">{entry.symbol}</th>
+                    <td class="control-table-muted">
+                        {#if entry.recordedAtMs !== null}
+                            {format(entry.recordedAtMs)}
+                        {:else}
+                            <span
+                                class="anchor-time"
+                                title={$_("dashboard.alerts.manageList.logAnchorOnly")}
+                            >
+                                {$_("dashboard.alerts.manageList.logAnchorOnly")} {anchor}
+                            </span>
+                        {/if}
+                    </td>
+                    <td>
+                        {#if entry.ruleIsBot}
+                            <span class="bot-rule">
+                                {$_("dashboard.alerts.manageList.logBotRule")}
+                            </span>
+                        {:else if entry.ruleExists}
+                            <button
+                                type="button"
+                                class="rule-link"
+                                aria-label={$_("dashboard.alerts.manageList.openRule", {
+                                    values: { name: entry.ruleName ?? entry.ruleId },
+                                })}
+                                onclick={() => onOpenRule(entry.ruleId)}
+                            >
+                                {entry.ruleName ?? entry.ruleId}
+                            </button>
+                        {:else}
+                            <span class="deleted-rule">
+                                {$_("dashboard.alerts.manageList.logDeletedRule")}
+                            </span>
+                        {/if}
+                    </td>
+                    <td class="control-table-muted">{entry.timeframe || "—"}</td>
+                    <td>
+                        <div class="result-stack">
+                            {#if entry.suppressed}
+                                <span class="veto-badge">
+                                    {$_("dashboard.alerts.manageList.logSuppressed")}
+                                </span>
+                            {:else if entry.verdict}
+                                <span>{entry.verdict}</span>
+                            {/if}
+                            {#if entry.suppressed && entry.vetoClause}
+                                <span class="veto-clause" data-testid="veto-clause">
+                                    {$_("dashboard.alerts.manageList.logVetoClause", { values: { clause: entry.vetoClause } })}
+                                </span>
+                            {/if}
+                        </div>
+                    </td>
+                    <td class="control-table-muted">
+                        {#if anchor && entry.recordedAtMs !== null}
+                            {anchor}
+                        {:else}
+                            —
+                        {/if}
+                    </td>
+                </tr>
+            {/each}
+        </tbody>
+    </ControlTable>
 {/if}
 
 <style>
-    .log-cap {
-        margin: 0 0 var(--space-2);
-        color: var(--text-secondary);
-        font-size: 0.75rem;
+    .log-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        flex-wrap: wrap;
     }
+
     .log-filter {
         display: inline-flex;
         align-items: center;
         gap: var(--space-2);
-        margin: 0 0 var(--space-2);
         color: var(--text-secondary);
         font-size: 0.75rem;
     }
-    .veto-badge {
+
+    .log-filter select {
+        min-block-size: 1.75rem;
         padding: 0 var(--space-2);
+        border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
-        border: 1px solid var(--warning-color);
-        color: var(--warning-color);
-        font-size: 0.7rem;
+        background: var(--bg-primary);
+        color: var(--text-primary);
     }
-    .veto-clause {
-        flex-basis: 100%;
+
+    .log-cap {
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: 0.68rem;
     }
-    .log-item.suppressed {
-        border-left: 2px solid var(--warning-color);
-    }
-    .log-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-    }
-    .log-item {
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        gap: var(--space-2);
-        padding: var(--space-2) var(--space-3);
-        background: var(--bg-secondary);
+
+    .veto-badge {
+        display: inline-flex;
+        align-items: center;
+        min-block-size: 1.25rem;
+        padding: 0 var(--space-2);
+        border: 1px solid var(--warning-color);
         border-radius: var(--radius-sm);
-        border-left: 3px solid var(--success-color);
+        color: var(--warning-color);
+        font-size: 0.62rem;
+        font-weight: 650;
+        text-transform: uppercase;
     }
-    .log-main,
-    .log-times {
+
+    .result-stack {
         display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: var(--space-2);
-        min-width: 0;
-    }
-    .log-times {
         flex-direction: column;
-        align-items: flex-end;
-        flex-shrink: 0;
-        font-size: 0.75rem;
+        gap: var(--space-1);
     }
+
+    .veto-clause {
+        max-inline-size: 360px;
+        color: var(--text-secondary);
+        font-size: 0.68rem;
+        white-space: normal;
+    }
+
     .rule-link {
-        background: none;
-        border: none;
         padding: 0;
+        border: none;
+        background: none;
         color: var(--accent-color);
-        font-size: 0.8rem;
         cursor: pointer;
+        font-size: 0.75rem;
         text-decoration: underline;
     }
+
     .deleted-rule,
-    .meta {
+    .bot-rule,
+    .anchor-time {
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: 0.72rem;
     }
+
     .empty-state {
-        text-align: center;
-        color: var(--text-secondary);
         padding: var(--space-6);
+        color: var(--text-secondary);
+        text-align: center;
     }
 </style>

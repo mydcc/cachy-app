@@ -208,17 +208,15 @@
     }
 </script>
 
-<section class="flex flex-col gap-2">
-    <h4 class="text-sm font-semibold text-[var(--text-primary)]">
-        {$_(
-            side === "buy"
-                ? "settings.automation.editor.exitsTitleLong"
-                : "settings.automation.editor.exitsTitleShort",
-        )}
-    </h4>
-    <p class="text-xs text-[var(--text-secondary)]">
-        {$_("settings.automation.editor.exitsHint")}
-    </p>
+<fieldset
+    class="flex min-w-0 flex-col gap-2 rounded-md border border-[var(--border-color)] p-3"
+    aria-label={$_(side === "buy"
+        ? "settings.automation.editor.exitsTitleLong"
+        : "settings.automation.editor.exitsTitleShort")}
+>
+    <legend class="px-1 text-sm font-semibold text-[var(--text-primary)]">
+        {$_("settings.automation.editor.groupExits")}
+    </legend>
 
     {#each rows as row, i (targetId(i))}
         <div class="flex flex-col gap-1 rounded border border-[var(--border-color)] p-2">
@@ -379,4 +377,4 @@
             })}
         </p>
     {/if}
-</section>
+</fieldset>
