@@ -50,6 +50,7 @@ interface Calculator {
     baseMetrics: BaseMetrics,
     values: TradeValues,
     index: number,
+    tradeType?: string,
   ) => IndividualTpResult;
   calculateTotalMetrics: (
     targets: Array<{ price: Decimal; percent: Decimal }>,
@@ -350,9 +351,9 @@ export class CalculatorService {
     newResults.liquidationPrice = values.leverage.gt(1)
       ? formatDynamicDecimal(baseMetrics.liquidationPrice)
       : "N/A";
-    newResults.breakEvenPrice = formatDynamicDecimal(
-      baseMetrics.breakEvenPrice,
-    );
+    newResults.breakEvenPrice = baseMetrics.breakEvenPrice.isFinite()
+      ? formatDynamicDecimal(baseMetrics.breakEvenPrice)
+      : "N/A";
     newResults.entryFee = formatDynamicDecimal(baseMetrics.entryFee, 4);
 
     // --- TP Details ---
@@ -365,6 +366,7 @@ export class CalculatorService {
           baseMetrics!, // asserted non-null
           values,
           index,
+          currentTradeState.tradeType,
         );
         if (
           (currentTradeState.tradeType === "long" &&

@@ -111,9 +111,22 @@ export function calculateBreakEvenPrice(
 ): Decimal {
   const entryFactor = feePercent.div(100);
   const exitFactor = (exitFeePercent ?? feePercent).div(100);
-  return tradeType === CONSTANTS.TRADE_TYPE_LONG
-    ? entryPrice.times(entryFactor.plus(1)).div(new Decimal(1).minus(exitFactor))
-    : entryPrice.times(new Decimal(1).minus(entryFactor)).div(exitFactor.plus(1));
+  if (tradeType === CONSTANTS.TRADE_TYPE_LONG) {
+    // When exitFee >= 100%, no finite positive exit price can ever break even;
+    // dividing by (1 - exitFactor) <= 0 would yield Division-by-Zero or a negative price.
+    if (exitFactor.gte(1)) return new Decimal(Infinity);
+    return Decimal.max(
+      0,
+      entryPrice.times(entryFactor.plus(1)).div(new Decimal(1).minus(exitFactor)),
+    );
+  }
+  // When exitFee <= -100% (extreme maker rebate), (1 + exitFactor) <= 0 would
+  // divide by zero (Infinity/NaN) or invert the sign.
+  if (exitFactor.lte(-1)) return new Decimal(0);
+  return Decimal.max(
+    0,
+    entryPrice.times(new Decimal(1).minus(entryFactor)).div(exitFactor.plus(1)),
+  );
 }
 
 /**
@@ -196,14 +209,27 @@ export function calculateBaseMetrics(
 
   const mmr = values.maintenanceMarginRate || new Decimal(0);
 
+  // Clamp liquidation price to valid domain boundaries:
+  // - Long: [0, entryPrice] (mmr >= 1/leverage implies immediate liquidation at entry)
+  // - Short: >= entryPrice (and never negative)
   const liquidationPrice = values.leverage.gt(0)
     ? tradeType === CONSTANTS.TRADE_TYPE_LONG
-      ? values.entryPrice.times(
-        new Decimal(1).minus(new Decimal(1).div(values.leverage)).plus(mmr),
-      )
-      : values.entryPrice.times(
-        new Decimal(1).plus(new Decimal(1).div(values.leverage)).minus(mmr),
-      )
+      ? Decimal.max(
+          0,
+          Decimal.min(
+            values.entryPrice,
+            values.entryPrice.times(
+              new Decimal(1).minus(new Decimal(1).div(values.leverage)).plus(mmr),
+            ),
+          ),
+        )
+      : Decimal.max(
+          0,
+          values.entryPrice,
+          values.entryPrice.times(
+            new Decimal(1).plus(new Decimal(1).div(values.leverage)).minus(mmr),
+          ),
+        )
     : new Decimal(0);
 
   return {
@@ -223,9 +249,20 @@ export function calculateIndividualTp(
   baseMetrics: BaseMetrics,
   values: TradeValues,
   index: number,
+  tradeType?: string,
 ): IndividualTpResult {
   const { positionSize, requiredMargin, riskAmount } = baseMetrics;
-  const gainPerUnit = tpPrice.minus(values.entryPrice).abs();
+  // Use signed directional PnL instead of `.abs()` so an inverted TP
+  // (e.g. Long with tpPrice < entryPrice) reports a loss rather than a fake gain.
+  const resolvedTradeType =
+    tradeType ||
+    (values.stopLossPrice.lt(values.entryPrice)
+      ? CONSTANTS.TRADE_TYPE_LONG
+      : CONSTANTS.TRADE_TYPE_SHORT);
+  const gainPerUnit =
+    resolvedTradeType === CONSTANTS.TRADE_TYPE_LONG
+      ? tpPrice.minus(values.entryPrice)
+      : values.entryPrice.minus(tpPrice);
   const positionPart = positionSize.times(currentTpPercent.div(100));
   const grossProfitPart = gainPerUnit.times(positionPart);
   // FEAT-0253: each leg at its own rate. A take-profit is out of scope for
@@ -283,6 +320,7 @@ export function calculateTotalMetrics(
         baseMetrics,
         values,
         index,
+        tradeType,
       );
       totalNetProfit = totalNetProfit.plus(netProfit);
       const entryFeePart = positionSize
@@ -309,7 +347,10 @@ export function calculateTotalMetrics(
       tradeType === CONSTANTS.TRADE_TYPE_LONG
         ? Decimal.max(...validTpPrices)
         : Decimal.min(...validTpPrices);
-    const gainPerUnitFull = bestTpPrice.minus(values.entryPrice).abs();
+    const gainPerUnitFull =
+      tradeType === CONSTANTS.TRADE_TYPE_LONG
+        ? bestTpPrice.minus(values.entryPrice)
+        : values.entryPrice.minus(bestTpPrice);
     const grossProfitFull = gainPerUnitFull.times(positionSize);
     const exitFeeFull = positionSize
       .times(bestTpPrice)

@@ -208,3 +208,14 @@ describe("BUG-0559 — an unreadable direction fails closed", () => {
         expect(showError()).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("non-finite break-even formatting", () => {
+    it("renders N/A instead of Infinity when a Long trade has exitFee >= 100%", () => {
+        seedMeta("BTCUSDT");
+        seedTrade({ tradeType: "long", fees: "100" });
+        app.calculateAndDisplay();
+
+        expect(resultsState.breakEvenPrice).toBe("N/A");
+        expect(showError()).not.toHaveBeenCalled();
+    });
+});
