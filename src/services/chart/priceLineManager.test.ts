@@ -117,6 +117,25 @@ describe("PriceLineManager — rendering", () => {
         expect(beLine?.price).toBe(101);
     });
 
+    it("omits and removes the Break-Even line when breakEvenPrice is non-finite", () => {
+        const { series, lines } = makeFakeSeries();
+        const manager = new PriceLineManager(series);
+
+        manager.update(baseInput());
+        expect([...lines.values()].some((l) => l.title === "B/E")).toBe(true);
+
+        const base = baseInput();
+        manager.update(
+            baseInput({
+                position: {
+                    ...base.position!,
+                    breakEvenPrice: new Decimal(Infinity),
+                },
+            }),
+        );
+        expect([...lines.values()].some((l) => l.title === "B/E")).toBe(false);
+    });
+
     it("titles the position lines from the labels the host passes, not from hardcoded English", () => {
         const { series, lines } = makeFakeSeries();
         const manager = new PriceLineManager(series);

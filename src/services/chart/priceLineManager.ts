@@ -452,7 +452,7 @@ export class PriceLineManager {
         color: string,
     ): void {
         const existing = this[field];
-        if (!target) {
+        if (!target || !target.price.isFinite()) {
             if (existing) {
                 this.series.removePriceLine(existing);
                 this[field] = null;

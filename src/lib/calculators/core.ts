@@ -115,8 +115,14 @@ export function calculateBreakEvenPrice(
     // When exitFee >= 100%, no finite positive exit price can ever break even;
     // dividing by (1 - exitFactor) <= 0 would yield Division-by-Zero or a negative price.
     if (exitFactor.gte(1)) return new Decimal(Infinity);
-    return entryPrice.times(entryFactor.plus(1)).div(new Decimal(1).minus(exitFactor));
+    return Decimal.max(
+      0,
+      entryPrice.times(entryFactor.plus(1)).div(new Decimal(1).minus(exitFactor)),
+    );
   }
+  // When exitFee <= -100% (extreme maker rebate), (1 + exitFactor) <= 0 would
+  // divide by zero (Infinity/NaN) or invert the sign.
+  if (exitFactor.lte(-1)) return new Decimal(0);
   return Decimal.max(
     0,
     entryPrice.times(new Decimal(1).minus(entryFactor)).div(exitFactor.plus(1)),
@@ -218,6 +224,7 @@ export function calculateBaseMetrics(
           ),
         )
       : Decimal.max(
+          0,
           values.entryPrice,
           values.entryPrice.times(
             new Decimal(1).plus(new Decimal(1).div(values.leverage)).minus(mmr),
@@ -248,7 +255,7 @@ export function calculateIndividualTp(
   // Use signed directional PnL instead of `.abs()` so an inverted TP
   // (e.g. Long with tpPrice < entryPrice) reports a loss rather than a fake gain.
   const resolvedTradeType =
-    tradeType ??
+    tradeType ||
     (values.stopLossPrice.lt(values.entryPrice)
       ? CONSTANTS.TRADE_TYPE_LONG
       : CONSTANTS.TRADE_TYPE_SHORT);

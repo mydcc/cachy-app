@@ -156,12 +156,21 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
     stopLossPrice: new Decimal(49_000),
     leverage: new Decimal(10),
     fees: new Decimal("0.06"),
+    symbol: "BTCUSDT",
+    useAtrSl: false,
+    atrValue: new Decimal(0),
+    atrMultiplier: new Decimal(1),
+    targets: [],
     totalPercentSold: new Decimal(100),
     maintenanceMarginRate: new Decimal("0.005"),
   };
 
-  it("reports a negative netProfit (not a fake gain) when a Long TP sits below entryPrice", () => {
+  it("reports exact negative netProfit (not a fake gain) when a Long TP sits below entryPrice", () => {
     const base = calculateBaseMetrics(longValues, CONSTANTS.TRADE_TYPE_LONG)!;
+    // positionSize = 0.1, gross = (48000 - 50000) * 0.1 = -200, entryFee = 3, exitFee = 2.88
+    const expectedNet = new Decimal("-205.88");
+    const expectedRR = new Decimal("-2.0588");
+
     const invertedTp = calculateIndividualTp(
       new Decimal(48_000),
       new Decimal(100),
@@ -170,10 +179,10 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
       0,
       CONSTANTS.TRADE_TYPE_LONG,
     );
-    expect(invertedTp.netProfit.lt(0)).toBe(true);
-    expect(invertedTp.riskRewardRatio.lt(0)).toBe(true);
+    expect(invertedTp.netProfit.eq(expectedNet)).toBe(true);
+    expect(invertedTp.riskRewardRatio.eq(expectedRR)).toBe(true);
 
-    // Also holds when tradeType is omitted (inferred from entry vs. stopLoss)
+    // Also holds when tradeType is omitted or empty string (inferred from entry vs. stopLoss)
     const inferredTp = calculateIndividualTp(
       new Decimal(48_000),
       new Decimal(100),
@@ -181,7 +190,17 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
       longValues,
       0,
     );
-    expect(inferredTp.netProfit.lt(0)).toBe(true);
+    expect(inferredTp.netProfit.eq(expectedNet)).toBe(true);
+
+    const emptyTypeTp = calculateIndividualTp(
+      new Decimal(48_000),
+      new Decimal(100),
+      base,
+      longValues,
+      0,
+      "",
+    );
+    expect(emptyTypeTp.netProfit.eq(expectedNet)).toBe(true);
 
     // And calculateTotalMetrics propagates the loss rather than adding a fake profit
     const totals = calculateTotalMetrics(
@@ -190,16 +209,19 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
       longValues,
       CONSTANTS.TRADE_TYPE_LONG,
     );
-    expect(totals.totalNetProfit.lt(0)).toBe(true);
-    expect(totals.maxPotentialProfit.lt(0)).toBe(true);
+    expect(totals.totalNetProfit.eq(expectedNet)).toBe(true);
+    expect(totals.maxPotentialProfit.eq(expectedNet)).toBe(true);
   });
 
-  it("reports a negative netProfit when a Short TP sits above entryPrice", () => {
+  it("reports exact negative netProfit when a Short TP sits above entryPrice (explicit, omitted, and total metrics)", () => {
     const shortValues: TradeValues = {
       ...longValues,
       stopLossPrice: new Decimal(51_000),
     };
     const base = calculateBaseMetrics(shortValues, CONSTANTS.TRADE_TYPE_SHORT)!;
+    // positionSize = 0.1, gross = (50000 - 52000) * 0.1 = -200, entryFee = 3, exitFee = 3.12
+    const expectedNet = new Decimal("-206.12");
+
     const invertedTp = calculateIndividualTp(
       new Decimal(52_000),
       new Decimal(100),
@@ -208,10 +230,36 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
       0,
       CONSTANTS.TRADE_TYPE_SHORT,
     );
-    expect(invertedTp.netProfit.lt(0)).toBe(true);
+    expect(invertedTp.netProfit.eq(expectedNet)).toBe(true);
+
+    const inferredShortTp = calculateIndividualTp(
+      new Decimal(52_000),
+      new Decimal(100),
+      base,
+      shortValues,
+      0,
+    );
+    expect(inferredShortTp.netProfit.eq(expectedNet)).toBe(true);
+
+    const totals = calculateTotalMetrics(
+      [{ price: new Decimal(52_000), percent: new Decimal(100) }],
+      base,
+      shortValues,
+      CONSTANTS.TRADE_TYPE_SHORT,
+    );
+    expect(totals.totalNetProfit.eq(expectedNet)).toBe(true);
+    expect(totals.maxPotentialProfit.eq(expectedNet)).toBe(true);
   });
 
-  it("clamps Long liquidationPrice to [0, entryPrice] even when mmr > 1/leverage, and keeps Short >= entryPrice", () => {
+  it("returns null from calculateBaseMetrics when entryPrice === stopLossPrice", () => {
+    const zeroRisk = calculateBaseMetrics(
+      { ...longValues, stopLossPrice: longValues.entryPrice },
+      CONSTANTS.TRADE_TYPE_LONG,
+    );
+    expect(zeroRisk).toBeNull();
+  });
+
+  it("clamps Long liquidationPrice to [0, entryPrice] and keeps Short >= max(0, entryPrice)", () => {
     const extremeLong = calculateBaseMetrics(
       {
         ...longValues,
@@ -230,7 +278,7 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
       },
       CONSTANTS.TRADE_TYPE_LONG,
     )!;
-    expect(lowLevLong.liquidationPrice.gte(0)).toBe(true);
+    expect(lowLevLong.liquidationPrice.eq(0)).toBe(true);
 
     const extremeShort = calculateBaseMetrics(
       {
@@ -241,10 +289,20 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
       },
       CONSTANTS.TRADE_TYPE_SHORT,
     )!;
-    expect(extremeShort.liquidationPrice.gte(longValues.entryPrice)).toBe(true);
+    expect(extremeShort.liquidationPrice.eq(longValues.entryPrice)).toBe(true);
+
+    const negativeEntryShort = calculateBaseMetrics(
+      {
+        ...longValues,
+        entryPrice: new Decimal(-100),
+        stopLossPrice: new Decimal(100),
+      },
+      CONSTANTS.TRADE_TYPE_SHORT,
+    )!;
+    expect(negativeEntryShort.liquidationPrice.eq(0)).toBe(true);
   });
 
-  it("never returns a negative break-even price when exitFeePercent >= 100 or entryFeePercent >= 100", () => {
+  it("guards break-even price for extreme positive and negative (rebate) fees", () => {
     const longInf = calculateBreakEvenPrice(
       new Decimal(100),
       new Decimal(0),
@@ -260,7 +318,16 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
       CONSTANTS.TRADE_TYPE_LONG,
       new Decimal(150),
     );
+    expect(longOver.isFinite()).toBe(false);
     expect(longOver.gt(0)).toBe(true);
+
+    const longExtremeRebate = calculateBreakEvenPrice(
+      new Decimal(100),
+      new Decimal(-150),
+      CONSTANTS.TRADE_TYPE_LONG,
+      new Decimal(0),
+    );
+    expect(longExtremeRebate.eq(0)).toBe(true);
 
     const shortZero = calculateBreakEvenPrice(
       new Decimal(100),
@@ -269,5 +336,23 @@ describe("Z3 counterexample guards — directional TP, liquidation bounds, extre
       new Decimal(0),
     );
     expect(shortZero.eq(0)).toBe(true);
+
+    // Short exitFee === -100% with entryFee === 100% would produce 0/0 (NaN) without guard
+    const shortZeroOverZero = calculateBreakEvenPrice(
+      new Decimal(100),
+      new Decimal(100),
+      CONSTANTS.TRADE_TYPE_SHORT,
+      new Decimal(-100),
+    );
+    expect(shortZeroOverZero.isNaN()).toBe(false);
+    expect(shortZeroOverZero.eq(0)).toBe(true);
+
+    const shortDeepRebate = calculateBreakEvenPrice(
+      new Decimal(100),
+      new Decimal(0),
+      CONSTANTS.TRADE_TYPE_SHORT,
+      new Decimal(-150),
+    );
+    expect(shortDeepRebate.eq(0)).toBe(true);
   });
 });
