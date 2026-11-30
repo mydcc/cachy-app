@@ -152,19 +152,36 @@ export function redactString(input: string): string {
     );
 
     // 4. Unquoted key=value / key: value / key="value" in query strings & logs
-    // Bounded quantifiers + leading delimiter anchor prevent polynomial ReDoS.
-    out = out.replace(
-        /(?:^|(?<=[\s?&{,;([]))((?:api\s+key|private\s+key|[A-Za-z0-9_-]{1,64}))(\s*[=:]\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s&,;"'}\])]+)/gi,
-        (match, key: string, sep: string) => {
-            if (!isSensitiveTextKey(key)) return match;
-            const trimmedSep = sep.trim();
-            if ((trimmedSep === "=" || trimmedSep === ":") && (match.endsWith('"') || match.endsWith("'"))) {
-                const vq = match[match.length - 1];
-                return `${key}${sep}${vq}${REDACTED}${vq}`;
-            }
-            return `${key}=${REDACTED}`;
-        },
-    );
+    // Match key+separator first so non-sensitive prefixes (e.g. "failed: apiKey=...")
+    // cannot swallow a sensitive key=value inside their value; sticky match keeps O(n).
+    const keySepRe =
+        /(?:^|(?<=[\s?&{,;([]))((?:api\s+key|private\s+key|[A-Za-z0-9_-]{1,64}))(\s*[=:]\s*)/gi;
+    const valueRe = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s&,;"'}\])]+/y;
+    let rebuilt = "";
+    let cursor = 0;
+    let m: RegExpExecArray | null;
+    while ((m = keySepRe.exec(out)) !== null) {
+        const key = m[1];
+        if (!isSensitiveTextKey(key)) continue;
+        const valStart = m.index + m[0].length;
+        valueRe.lastIndex = valStart;
+        const vm = valueRe.exec(out);
+        if (!vm) continue;
+        const sep = m[2];
+        const rawVal = vm[0];
+        rebuilt += out.slice(cursor, m.index);
+        if (rawVal.startsWith('"') || rawVal.startsWith("'")) {
+            const vq = rawVal[0];
+            rebuilt += `${key}${sep}${vq}${REDACTED}${vq}`;
+        } else {
+            rebuilt += `${key}=${REDACTED}`;
+        }
+        cursor = valStart + rawVal.length;
+        keySepRe.lastIndex = cursor;
+    }
+    if (cursor > 0) {
+        out = rebuilt + out.slice(cursor);
+    }
 
     // 5. Credentials embedded in a URL's authority section
     out = out.replace(/(\/\/[^/\s:@]+):([^/\s@]+)@/g, `$1:${REDACTED}@`);
