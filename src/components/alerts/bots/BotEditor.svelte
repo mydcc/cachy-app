@@ -44,7 +44,6 @@
         CompareOp,
         Condition,
         ExitRule,
-        OrderIntent,
         PriceField,
         RuleDocument,
         SizeBasis,
@@ -52,7 +51,15 @@
     } from "../../../lib/rules/types";
     import { armRule, readRuleStore, RuleConflictError } from "../../../services/alertEngine/armRule";
     import { createBotDraft } from "../../../services/alertEngine/promoteAlert";
-    import { frequencyFor } from "./botFrequency";
+    import { TRADE_LAYER_KEYS } from "../../../services/alertEngine/botTradeLayer";
+    import {
+        orderOf,
+        tradeFieldOf,
+        tradeFormViolation,
+        tradeLayerOf,
+        type BotTradeForm,
+        type TradeField,
+    } from "./botTradeForm";
     import { logger } from "../../../services/logger";
     import BotExitsEditor from "./BotExitsEditor.svelte";
     import BotFiringEditor from "./BotFiringEditor.svelte";
@@ -130,82 +137,18 @@
         return `${mode}-refusal-general`;
     }
 
+    /** The DOM id a form field carries in this editor. Size and stop keep
+     * the ids the control center's tests anchor to. */
+    function domIdOf(field: TradeField): string {
+        if (field === "size") return `${mode}-size${idSuffix}`;
+        if (field === "stop") return `${mode}-stop-distance${idSuffix}`;
+        return `${mode}-${field}`;
+    }
+
     /** Map the core's field path to the DOM anchor the trader can see. */
     function anchorFor(field: string): string {
-        if (field === "action.order.size") return `${mode}-size${idSuffix}`;
-        if (field.startsWith("action.order.stop")) {
-            return `${mode}-stop-distance${idSuffix}`;
-        }
-        const fraction = /^exits\[(\d+)\]\.fraction$/.exec(field);
-        if (fraction) return `${mode}-exit-${fraction[1]}-fraction`;
-        if (field === "take_profit" || field.startsWith("take_profit.")) {
-            return `${mode}-take-profit`;
-        }
-        if (field === "max_positions") return `${mode}-maxPositions`;
-        if (field === "max_entries_per_day") return `${mode}-maxEntriesPerDay`;
-        if (field === "max_risk_per_position") return `${mode}-maxRiskPerPosition`;
-        if (field === "budget_cap") return `${mode}-budgetCap`;
-        if (field === "entry_trigger") return `${mode}-entry-trigger`;
-        return "";
-    }
-
-    /** The fraction pre-save check (AC 3): an empty fraction on a partial
-     * row is refused before the core ever sees it, anchored to the row. */
-    function fractionViolation(): string | null {
-        const exits = draftExits ?? [];
-        for (const [i, exit] of exits.entries()) {
-            if (exit.close === "partial" && !(exit.fraction ?? "").trim()) {
-                return `${mode}-exit-${i}-fraction`;
-            }
-        }
-        return null;
-    }
-
-    /** A count the core stores as an unsigned integer. */
-    const WHOLE_NUMBER = /^\d+$/;
-
-    /**
-     * The limits pre-check (AC 5): a count that is not a whole number is
-     * refused here, before anything coerces it.
-     *
-     * Numeric coercion is total where typing is not: `"abc"` coerces to
-     * `NaN`, `JSON.stringify` writes `NaN` as `null`, and the core reads
-     * `null` for an optional count as *absent* — which for
-     * `max_entries_per_day` means "unbounded by day", the loosest setting
-     * there is. A limit the trader typed would vanish rather than be
-     * refused. `"1e2"`, `"0x10"` and `" 5 "` are the same class of
-     * surprise: accepted as something other than what was typed.
-     */
-    function countViolation(): string | null {
-        const counts: [string, string][] = [
-            [draftFiring.maxPositions, `${mode}-maxPositions`],
-            [draftFiring.maxEntriesPerDay, `${mode}-maxEntriesPerDay`],
-        ];
-        for (const [raw, anchor] of counts) {
-            const typed = raw.trim();
-            if (typed !== "" && !WHOLE_NUMBER.test(typed)) return anchor;
-        }
-        return null;
-    }
-
-    /**
-     * Every constant the trader typed carries a value (AC 1, 2).
-     *
-     * The core does refuse an empty one — but with an empty `field`, so
-     * `anchorFor` cannot place it and the trader reads a general message
-     * with nothing highlighted. The form owns this one, exactly as it
-     * already owns the empty symbol and the empty stop.
-     */
-    function emptyValueViolation(): string | null {
-        if (creating && !entryValue.trim()) return "bot-create-entry-value";
-        for (const [i, exit] of (draftExits ?? []).entries()) {
-            if (exit.when.kind !== "compare") continue;
-            const right = exit.when.right;
-            if (right.kind === "constant" && !right.value.trim()) {
-                return `${mode}-exit-${i}-value`;
-            }
-        }
-        return null;
+        const visible = tradeFieldOf(field);
+        return visible === null ? "" : domIdOf(visible);
     }
 
     function save() {
@@ -219,40 +162,38 @@
             };
             return;
         }
-        if (!stopDistance.trim()) {
+        // The checks this form shares with the composer's section ③
+        // (FEAT-0845). The stop is read first and the entry value next, as
+        // the trader reads the form; the rest follow in field order.
+        const form: BotTradeForm = {
+            side,
+            sizeBasis,
+            size,
+            stopDistance,
+            target: draftTarget,
+            exits: draftExits,
+            firing: draftFiring,
+        };
+        const violation = tradeFormViolation(form);
+        if (violation?.field === "stop") {
+            refusal = { key: violation.key, field: domIdOf(violation.field) };
+            return;
+        }
+        // The core does refuse an empty constant — but with an empty `field`,
+        // so nothing could be highlighted. The form owns this one.
+        if (creating && !entryValue.trim()) {
             refusal = {
-                key: "settings.automation.stopRequired",
-                field: `${mode}-stop-distance${idSuffix}`,
+                key: "settings.automation.editor.valueRequired",
+                field: "bot-create-entry-value",
             };
             return;
         }
-        const missingValue = emptyValueViolation();
-        if (missingValue !== null) {
-            refusal = { key: "settings.automation.editor.valueRequired", field: missingValue };
-            return;
-        }
-        const missingFraction = fractionViolation();
-        if (missingFraction !== null) {
-            refusal = { key: "settings.automation.editor.fractionRequired", field: missingFraction };
-            return;
-        }
-        const badCount = countViolation();
-        if (badCount !== null) {
-            refusal = { key: "settings.automation.editor.countWholeNumber", field: badCount };
+        if (violation !== null) {
+            refusal = { key: violation.key, field: domIdOf(violation.field) };
             return;
         }
 
-        const intent: OrderIntent = {
-            side,
-            size_basis: sizeBasis,
-            size,
-            stop: { basis: "percent_of_entry", distance: stopDistance.trim() },
-        };
-        const targetDistance = draftTarget.trim();
-        // The announcement gate the chosen policy needs behind it — a `multi`
-        // bot left on the one-shot default is disarmed by its first
-        // announcement, so the policy would be advertised and unreachable.
-        const newFrequency = frequencyFor(draftFiring.policy, undefined);
+        const intent = orderOf(form);
 
         try {
             if (creating) {
@@ -272,29 +213,9 @@
                     trigger_timeframe: timeframe,
                     conditions: entry,
                     order: intent,
-                    ...(draftExits !== undefined ? { exits: draftExits } : {}),
-                    ...(targetDistance !== ""
-                        ? { take_profit: { basis: "percent_of_entry", distance: targetDistance } }
-                        : {}),
-                    ...(draftFiring.policy !== undefined
-                        ? { firing_policy: draftFiring.policy }
-                        : {}),
-                    ...(draftFiring.maxPositions.trim() !== ""
-                        ? { max_positions: Number(draftFiring.maxPositions.trim()) } // audit: safe — a count, not money (core: u32); countViolation() proved the digits
-                        : {}),
-                    ...(draftFiring.maxEntriesPerDay.trim() !== ""
-                        ? { max_entries_per_day: Number(draftFiring.maxEntriesPerDay.trim()) } // audit: safe — a count, not money (core: u32); countViolation() proved the digits
-                        : {}),
-                    ...(draftFiring.maxRiskPerPosition.trim() !== ""
-                        ? { max_risk_per_position: draftFiring.maxRiskPerPosition.trim() }
-                        : {}),
-                    ...(draftFiring.budgetCap.trim() !== ""
-                        ? { budget_cap: draftFiring.budgetCap.trim() }
-                        : {}),
-                    ...(draftFiring.entryTrigger !== undefined
-                        ? { entry_trigger: draftFiring.entryTrigger }
-                        : {}),
-                    ...(newFrequency !== undefined ? { frequency: newFrequency } : {}),
+                    // A new bot has no gate yet; a `multi` policy opens one, so
+                    // the policy is not advertised and then unreachable.
+                    ...tradeLayerOf(form, undefined),
                 });
                 onsaved();
                 return;
@@ -314,30 +235,17 @@
                 ...current,
                 action: { ...current.action, order: intent },
             };
-            // The sections' word is the whole word: undefined deletes the key
-            // (the document's "no exits" is absence, never an empty array),
-            // a value sets it.
-            if (draftExits === undefined) delete updated.exits;
-            else updated.exits = draftExits;
-            if (targetDistance === "") delete updated.take_profit;
-            else updated.take_profit = { basis: "percent_of_entry", distance: targetDistance };
-            if (draftFiring.policy === undefined) delete updated.firing_policy;
-            else updated.firing_policy = draftFiring.policy;
-            if (draftFiring.maxPositions.trim() === "") delete updated.max_positions;
-            else updated.max_positions = Number(draftFiring.maxPositions.trim()); // audit: safe — a count, not money (core: u32); countViolation() proved the digits
-            if (draftFiring.maxEntriesPerDay.trim() === "") delete updated.max_entries_per_day;
-            else updated.max_entries_per_day = Number(draftFiring.maxEntriesPerDay.trim()); // audit: safe — a count, not money (core: u32); countViolation() proved the digits
-            if (draftFiring.maxRiskPerPosition.trim() === "") delete updated.max_risk_per_position;
-            else updated.max_risk_per_position = draftFiring.maxRiskPerPosition.trim();
-            if (draftFiring.budgetCap.trim() === "") delete updated.budget_cap;
-            else updated.budget_cap = draftFiring.budgetCap.trim();
-            if (draftFiring.entryTrigger === undefined) delete updated.entry_trigger;
-            else updated.entry_trigger = draftFiring.entryTrigger;
-            // Computed from the freshly re-read document, not the snapshot:
-            // the gate may have been opened in another tab since this opened.
-            const frequency = frequencyFor(draftFiring.policy, current.frequency);
-            if (frequency === undefined) delete updated.frequency;
-            else updated.frequency = frequency;
+            // The form's word is the whole word: an absent field deletes the
+            // key (the document's "no exits" is absence, never an empty
+            // array), a value sets it. The gate is computed from the freshly
+            // re-read document, not the snapshot: it may have been opened in
+            // another tab since this editor opened.
+            const layer = tradeLayerOf(form, current.frequency);
+            const fields = updated as unknown as Record<string, unknown>;
+            for (const key of TRADE_LAYER_KEYS) {
+                if (layer[key] === undefined) delete fields[key];
+                else fields[key] = layer[key];
+            }
 
             const validated = ruleSchema.validate(updated);
             armRule(validated, bot);

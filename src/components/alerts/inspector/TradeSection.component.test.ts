@@ -17,12 +17,12 @@
  */
 
 /**
- * FEAT-0844 — section ③ on an alert, through the DOM.
+ * FEAT-0844 / FEAT-0845 — section ③, through the DOM.
  *
- * The press reads the store, not the form, so the cases that matter are the
- * ones where the two differ: a draft never stored, a stored alert edited on
- * screen, a drawing alert whose line a bot would lose. Each must say so
- * instead of promoting something the trader is not looking at.
+ * Two presses, chosen by what the draft is. Promotion reads the store, so it
+ * is offered only while the draft is the stored alert; anything else — a new
+ * draft, a stored alert edited on screen — is created from the rule on screen
+ * instead, and says so. A drawing alert gets neither.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,12 +35,17 @@ import { uiState } from "../../../stores/ui.svelte";
 import { draftFingerprint } from "../../../lib/alerts/draftFingerprint";
 import { RuleRefusedError } from "../../../lib/rules/ruleSchema";
 import { AlertNotFoundError } from "../../../services/alertEngine/promoteAlert";
-import type { RuleDocument } from "../../../lib/rules/types";
+import type { Condition, RuleDocument } from "../../../lib/rules/types";
 
 const promoteSpy = vi.hoisted(() => vi.fn());
+const createSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../../services/alertEngine/promoteAlert", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../services/alertEngine/promoteAlert")>();
-  return { ...actual, promoteAlertToBot: (...args: unknown[]) => promoteSpy(...args) };
+  return {
+    ...actual,
+    promoteAlertToBot: (...args: unknown[]) => promoteSpy(...args),
+    createBotDraft: (...args: unknown[]) => createSpy(...args),
+  };
 });
 
 const openDeskSpy = vi.hoisted(() => vi.fn());
@@ -77,7 +82,32 @@ vi.mock("../../../locales/i18n", async () => {
 
 const trade = en.dashboard.alerts.inspector.trade;
 
-describe("FEAT-0844: the Trade section turns the open alert into a bot", () => {
+const ENTRY: Condition = {
+  kind: "group",
+  op: "all",
+  of: [
+    {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gt",
+      right: { kind: "constant", value: "100" },
+    },
+    {
+      kind: "compare",
+      left: { kind: "price", field: "high" },
+      op: "lt",
+      right: { kind: "constant", value: "120" },
+    },
+  ],
+};
+const VETO: Condition = {
+  kind: "compare",
+  left: { kind: "price", field: "low" },
+  op: "lt",
+  right: { kind: "constant", value: "90" },
+};
+
+describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rule", () => {
   let target: HTMLElement;
   let component: ReturnType<typeof mount> | null = null;
 
@@ -85,7 +115,10 @@ describe("FEAT-0844: the Trade section turns the open alert into a bot", () => {
     target = document.createElement("div");
     document.body.appendChild(target);
     alertPanelState.reset("BTCUSDT");
+    alertPanelState.incompleteConditions = false;
+    alertPanelState.incompleteVeto = false;
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterEach(() => {
@@ -109,141 +142,366 @@ describe("FEAT-0844: the Trade section turns the open alert into a bot", () => {
     };
   }
 
+  /** The signal the core accepts for a create press — the draft, as validated. */
+  function acceptSignal(): RuleDocument {
+    const signal: RuleDocument = {
+      ...(JSON.parse(JSON.stringify(alertPanelState.draft)) as RuleDocument),
+      name: "  Range break  ",
+      evaluation_mode: "intrabar",
+      conditions: ENTRY,
+      veto: VETO,
+      frequency: "once",
+      trigger_methods: ["browser"],
+      valid_until_ms: 1_900_000_000_000,
+      note: "range high",
+    };
+    vi.spyOn(alertPanelState, "validateDraft").mockReturnValue(signal);
+    return signal;
+  }
+
   function byTestId<T extends HTMLElement = HTMLElement>(el: HTMLElement, id: string): T {
     const found = el.querySelector<T>(`[data-testid="${id}"]`);
     if (!found) throw new Error(`no [data-testid="${id}"]`);
     return found;
   }
 
-  function type(input: HTMLInputElement, value: string): void {
-    input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+  function input(el: HTMLElement, id: string): HTMLInputElement {
+    const found = el.querySelector<HTMLInputElement>(`#${id}`);
+    if (!found) throw new Error(`no #${id}`);
+    return found;
+  }
+
+  function type(field: HTMLInputElement, value: string): void {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
     flushSync();
   }
 
-  it("asks a draft that was never stored to be armed first, and offers no order", () => {
-    const el = render();
-
-    expect(byTestId(el, "trade-blocked").dataset.block).toBe("new");
-    expect(byTestId(el, "trade-blocked").textContent?.trim()).toBe(trade.blockedNew);
-    expect(el.querySelector('[data-testid="trade-promote"]')).toBeNull();
-  });
-
-  it("refuses an alert edited on screen, which would be promoted as last armed", () => {
-    storeDraftAs("alert-1");
-    const el = render();
-    expect(el.querySelector('[data-testid="trade-promote"]')).not.toBeNull();
-
-    alertPanelState.draft.name = "changed on screen";
+  function choose(el: HTMLElement, id: string, value: string): void {
+    const select = el.querySelector<HTMLSelectElement>(`#${id}`);
+    if (!select) throw new Error(`no #${id}`);
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
     flushSync();
+  }
 
-    expect(byTestId(el, "trade-blocked").dataset.block).toBe("edited");
-    expect(el.querySelector('[data-testid="trade-promote"]')).toBeNull();
-  });
-
-  it("accepts a changed id and provenance, which an arm press moves on without changing the rule", () => {
-    storeDraftAs("alert-1");
-    alertPanelState.draft.provenance = { source: "human", created_at_ms: 99 };
-    const el = render();
-
-    expect(el.querySelector('[data-testid="trade-blocked"]')).toBeNull();
-  });
-
-  it("offers nothing on a drawing alert, whose line a bot would lose", () => {
-    storeDraftAs("alert-1");
-    alertPanelState.drawingDraft = { id: "drawing-1", symbol: "BTCUSDT" };
-    const el = render();
-
-    expect(byTestId(el, "trade-blocked").dataset.block).toBe("drawing");
-    expect(el.querySelector('[data-testid="trade-promote"]')).toBeNull();
-  });
-
-  it("requires a stop before it writes anything", () => {
-    storeDraftAs("alert-1");
-    const el = render();
-
-    byTestId(el, "trade-promote").click();
+  function press(el: HTMLElement): void {
+    byTestId(el, "trade-make").click();
     flushSync();
+  }
 
-    expect(promoteSpy).not.toHaveBeenCalled();
-    expect(byTestId(el, "trade-refusal").textContent?.trim()).toBe(
-      en.settings.automation.stopRequired,
-    );
-    expect(el.querySelector("#trade-stop")?.getAttribute("aria-invalid")).toBe("true");
-  });
+  describe("which press the draft gets", () => {
+    it("creates from a draft that was never stored, and says no alert is armed", () => {
+      const el = render();
 
-  it("promotes the stored alert with the order on screen, then says it is done", () => {
-    storeDraftAs("alert-1");
-    promoteSpy.mockReturnValue({ bot: { name: "Breakout", symbol: "BTCUSDT" }, rules: [] });
-    const toast = vi.spyOn(uiState, "showToast");
-    const version = alertState.rulesVersion;
-    const el = render();
-
-    byTestId(el, "trade-side").querySelector<HTMLButtonElement>('[data-value="sell"]')!.click();
-    const basis = byTestId(el, "trade-order").querySelector<HTMLSelectElement>("#trade-size-basis")!;
-    basis.value = "percent_risk";
-    basis.dispatchEvent(new Event("change", { bubbles: true }));
-    flushSync();
-    type(el.querySelector<HTMLInputElement>("#trade-size")!, " 0.5 ");
-    type(el.querySelector<HTMLInputElement>("#trade-stop")!, "2");
-    byTestId(el, "trade-promote").click();
-    flushSync();
-
-    expect(promoteSpy).toHaveBeenCalledTimes(1);
-    expect(promoteSpy).toHaveBeenCalledWith("alert-1", {
-      side: "sell",
-      size_basis: "percent_risk",
-      size: "0.5",
-      stop: { basis: "percent_of_entry", distance: "2" },
+      expect(byTestId(el, "trade-path").dataset.path).toBe("create-new");
+      expect(byTestId(el, "trade-path").textContent?.trim()).toBe(trade.createNoteNew);
+      expect(byTestId(el, "trade-make").textContent?.trim()).toBe(trade.create);
     });
-    expect(alertState.rulesVersion).toBe(version + 1);
-    expect(toast).toHaveBeenCalledWith(
-      lookup("settings.automation.promoted", { name: "Breakout" }),
-      "success",
-    );
-    // A second press would write a second bot.
-    expect(byTestId(el, "trade-done").textContent?.trim()).toBe(trade.promotedBody);
-    expect(el.querySelector('[data-testid="trade-promote"]')).toBeNull();
-    toast.mockRestore();
+
+    it("promotes a stored, unchanged alert", () => {
+      storeDraftAs("alert-1");
+      const el = render();
+
+      expect(byTestId(el, "trade-make").dataset.path).toBe("promote");
+      expect(byTestId(el, "trade-make").textContent?.trim()).toBe(trade.promote);
+      expect(el.querySelector('[data-testid="trade-path"]')).toBeNull();
+    });
+
+    it("creates from an alert edited on screen, which promotion would take as last armed", () => {
+      storeDraftAs("alert-1");
+      const el = render();
+
+      alertPanelState.draft.name = "changed on screen";
+      flushSync();
+
+      expect(byTestId(el, "trade-make").dataset.path).toBe("create-edited");
+      expect(byTestId(el, "trade-path").textContent?.trim()).toBe(trade.createNoteEdited);
+    });
+
+    it("keeps promoting across a changed id and provenance, which an arm press moves on", () => {
+      storeDraftAs("alert-1");
+      alertPanelState.draft.provenance = { source: "human", created_at_ms: 99 };
+      const el = render();
+
+      expect(byTestId(el, "trade-make").dataset.path).toBe("promote");
+    });
+
+    it("offers nothing on a drawing alert, whose line a bot would lose", () => {
+      storeDraftAs("alert-1");
+      alertPanelState.drawingDraft = { id: "drawing-1", symbol: "BTCUSDT" };
+      const el = render();
+
+      expect(byTestId(el, "trade-blocked").dataset.block).toBe("drawing");
+      expect(el.querySelector('[data-testid="trade-make"]')).toBeNull();
+    });
   });
 
-  it("names the field the core refused", () => {
-    storeDraftAs("alert-1");
-    promoteSpy.mockImplementation(() => {
-      throw new RuleRefusedError([
-        {
-          code: "size_out_of_range",
-          field: "action.order.size",
-          i18n_key: "rules.refusal.unknownField",
-          detail: "size too large",
+  describe("what the form refuses before anything is written", () => {
+    it("requires a stop", () => {
+      storeDraftAs("alert-1");
+      const el = render();
+
+      press(el);
+
+      expect(promoteSpy).not.toHaveBeenCalled();
+      expect(byTestId(el, "trade-refusal").textContent?.trim()).toBe(
+        en.settings.automation.stopRequired,
+      );
+      expect(input(el, "trade-stop").getAttribute("aria-invalid")).toBe("true");
+    });
+
+    it("refuses a size the core could not parse, anchored to the size field", () => {
+      const el = render();
+      type(input(el, "trade-size"), "1,5");
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(byTestId(el, "trade-refusal").textContent?.trim()).toBe(
+        en.settings.automation.editor.sizeDecimal,
+      );
+      expect(input(el, "trade-size").getAttribute("aria-invalid")).toBe("true");
+      expect(input(el, "trade-size").getAttribute("aria-describedby")).toBe("trade-refusal");
+    });
+
+    it("takes the shorthands the core's parser normalises, such as `.5`", () => {
+      acceptSignal();
+      createSpy.mockReturnValue({ bot: { name: "x", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+      type(input(el, "trade-size"), ".5");
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(el.querySelector('[data-testid="trade-refusal"]')).toBeNull();
+      expect(createSpy.mock.calls[0][0].order).toEqual({
+        side: "buy",
+        size_basis: "percent_of_equity",
+        size: ".5",
+        stop: { basis: "percent_of_entry", distance: "2" },
+      });
+    });
+
+    it("refuses a limit that is not a whole number, anchored to the limit", () => {
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+      type(input(el, "trade-maxPositions"), "1.5");
+
+      press(el);
+
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(input(el, "trade-maxPositions").getAttribute("aria-invalid")).toBe("true");
+    });
+
+    it("does not make a bot from an unfinished signal", () => {
+      alertPanelState.incompleteConditions = true;
+      const validate = vi.spyOn(alertPanelState, "validateDraft");
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(validate).not.toHaveBeenCalled();
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(byTestId(el, "trade-refusal").textContent?.trim()).toBe(trade.signalFirst);
+    });
+
+    it("does not make a bot from a signal the core refused", () => {
+      vi.spyOn(alertPanelState, "validateDraft").mockReturnValue(null);
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(byTestId(el, "trade-refusal").textContent?.trim()).toBe(trade.signalFirst);
+    });
+  });
+
+  describe("promoting a stored alert", () => {
+    it("writes the order on screen and no trade layer nobody typed, then says it is done", () => {
+      storeDraftAs("alert-1");
+      promoteSpy.mockReturnValue({ bot: { name: "Breakout", symbol: "BTCUSDT" }, rules: [] });
+      const toast = vi.spyOn(uiState, "showToast");
+      const version = alertState.rulesVersion;
+      const el = render();
+
+      byTestId(el, "trade-side").querySelector<HTMLButtonElement>('[data-value="sell"]')!.click();
+      choose(el, "trade-size-basis", "percent_risk");
+      type(input(el, "trade-size"), " 0.5 ");
+      type(input(el, "trade-stop"), "2");
+      press(el);
+
+      expect(promoteSpy).toHaveBeenCalledTimes(1);
+      const [id, order, , layer] = promoteSpy.mock.calls[0];
+      expect(id).toBe("alert-1");
+      expect(order).toEqual({
+        side: "sell",
+        size_basis: "percent_risk",
+        size: "0.5",
+        stop: { basis: "percent_of_entry", distance: "2" },
+      });
+      // Only the alert's own gate comes back; nothing the trader left empty.
+      expect(layer).toEqual({ frequency: "once" });
+      expect(alertState.rulesVersion).toBe(version + 1);
+      expect(toast).toHaveBeenCalledWith(
+        lookup("settings.automation.promoted", { name: "Breakout" }),
+        "success",
+      );
+      // A second press would write a second bot.
+      expect(byTestId(el, "trade-done").textContent?.trim()).toBe(trade.madeBody);
+      expect(el.querySelector('[data-testid="trade-make"]')).toBeNull();
+    });
+
+    it("carries the target, the firing policy and the limits, and opens the gate for `multi`", () => {
+      storeDraftAs("alert-1");
+      promoteSpy.mockReturnValue({ bot: { name: "", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+
+      type(input(el, "trade-stop"), "2");
+      type(input(el, "trade-take-profit"), "5");
+      choose(el, "trade-firing-policy", "multi");
+      type(input(el, "trade-maxPositions"), "2");
+      type(input(el, "trade-budgetCap"), "500");
+      press(el);
+
+      expect(promoteSpy.mock.calls[0][3]).toEqual({
+        take_profit: { basis: "percent_of_entry", distance: "5" },
+        firing_policy: "multi",
+        frequency: "once_per_candle_close",
+        max_positions: 2,
+        budget_cap: "500",
+      });
+    });
+
+    it("names the field the core refused", () => {
+      storeDraftAs("alert-1");
+      promoteSpy.mockImplementation(() => {
+        throw new RuleRefusedError([
+          {
+            code: "size_out_of_range",
+            field: "action.order.size",
+            i18n_key: "rules.refusal.unknownField",
+            detail: "size too large",
+          },
+        ]);
+      });
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(byTestId(el, "trade-refusal").textContent).toContain("action.order.size");
+      expect(input(el, "trade-size").getAttribute("aria-invalid")).toBe("true");
+      expect(el.querySelector('[data-testid="trade-done"]')).toBeNull();
+    });
+
+    it("says the alert is gone when it was deleted in the meantime", () => {
+      storeDraftAs("alert-1");
+      promoteSpy.mockImplementation(() => {
+        throw new AlertNotFoundError("alert-1");
+      });
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(byTestId(el, "trade-refusal").textContent?.trim()).toBe(
+        en.dashboard.alerts.panel.alertNotFound,
+      );
+    });
+  });
+
+  describe("creating from the rule on screen", () => {
+    it("carries the whole signal — tree, veto, instant, notify settings — and the trade layer", () => {
+      const signal = acceptSignal();
+      createSpy.mockReturnValue({ bot: { name: "Range break", symbol: "BTCUSDT" }, rules: [] });
+      const version = alertState.rulesVersion;
+      const el = render();
+
+      type(input(el, "trade-stop"), "1.5");
+      type(input(el, "trade-take-profit"), "4");
+      press(el);
+
+      expect(promoteSpy).not.toHaveBeenCalled();
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy.mock.calls[0][0]).toEqual({
+        name: "Range break",
+        symbol: signal.symbol,
+        trigger_timeframe: signal.trigger_timeframe,
+        evaluation_mode: "intrabar",
+        conditions: ENTRY,
+        veto: VETO,
+        order: {
+          side: "buy",
+          size_basis: "percent_of_equity",
+          size: "1",
+          stop: { basis: "percent_of_entry", distance: "1.5" },
         },
-      ]);
+        trigger_methods: ["browser"],
+        valid_until_ms: 1_900_000_000_000,
+        note: "range high",
+        take_profit: { basis: "percent_of_entry", distance: "4" },
+        frequency: "once",
+      });
+      expect(alertState.rulesVersion).toBe(version + 1);
+      expect(byTestId(el, "trade-done").textContent?.trim()).toBe(trade.madeBody);
     });
-    const el = render();
-    type(el.querySelector<HTMLInputElement>("#trade-stop")!, "2");
 
-    byTestId(el, "trade-promote").click();
-    flushSync();
+    it("stores the market the way the evaluation loop matches it, though the field shows it uppercase", () => {
+      acceptSignal().symbol = " btcusdt ";
+      createSpy.mockReturnValue({ bot: { name: "x", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+      type(input(el, "trade-stop"), "2");
 
-    expect(byTestId(el, "trade-refusal").textContent).toContain("action.order.size");
-    expect(el.querySelector("#trade-size")?.getAttribute("aria-invalid")).toBe("true");
-    expect(el.querySelector('[data-testid="trade-done"]')).toBeNull();
-  });
+      press(el);
 
-  it("says the alert is gone when it was deleted in the meantime", () => {
-    storeDraftAs("alert-1");
-    promoteSpy.mockImplementation(() => {
-      throw new AlertNotFoundError("alert-1");
+      expect(createSpy.mock.calls[0][0].symbol).toBe("BTCUSDT");
     });
-    const el = render();
-    type(el.querySelector<HTMLInputElement>("#trade-stop")!, "2");
 
-    byTestId(el, "trade-promote").click();
-    flushSync();
+    it("stays done when the rule is armed, which stores it without changing the signal", () => {
+      acceptSignal();
+      createSpy.mockReturnValue({ bot: { name: "x", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+      press(el);
+      expect(el.querySelector('[data-testid="trade-make"]')).toBeNull();
 
-    expect(byTestId(el, "trade-refusal").textContent?.trim()).toBe(
-      en.dashboard.alerts.panel.alertNotFound,
-    );
+      // Arming records the draft under its id and moves the draft on; the
+      // signal on screen is the same one a bot was just made from.
+      alertPanelState.continueAfterArm();
+      flushSync();
+
+      expect(el.querySelector('[data-testid="trade-make"]')).toBeNull();
+      expect(el.querySelector('[data-testid="trade-done"]')).not.toBeNull();
+    });
+
+    it("leaves an unnamed bot to the service, which names it after the market", () => {
+      acceptSignal().name = "   ";
+      createSpy.mockReturnValue({ bot: { name: "BTCUSDT", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(createSpy.mock.calls[0][0]).not.toHaveProperty("name");
+    });
+
+    it("offers the press again once the rule on screen changes", () => {
+      acceptSignal();
+      createSpy.mockReturnValue({ bot: { name: "x", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+      press(el);
+      expect(el.querySelector('[data-testid="trade-make"]')).toBeNull();
+
+      alertPanelState.draft.name = "another rule";
+      flushSync();
+
+      expect(el.querySelector('[data-testid="trade-make"]')).not.toBeNull();
+    });
   });
 
   it("still leads to the Automation desk in every state", () => {
