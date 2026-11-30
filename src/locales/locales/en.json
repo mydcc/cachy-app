@@ -3151,6 +3151,7 @@
       "disabled": "Disabled",
       "delete": "Delete",
       "deleteBotConfirm": "Delete bot “{name}”? Its settings are lost and this cannot be undone.",
+      "deleteBotExposure": "Bot “{name}” cannot be deleted now: the position book is unreadable, or positions or orders still exist. Close or cancel them first.",
       "deleteGridConfirm": "Delete grid “{name}”? Its settings are lost and this cannot be undone.",
       "deleteGridRefused": "Grid “{name}” cannot be deleted now: it is running or still holds positions or orders. Stop or close it first.",
       "deleteGridChanged": "This grid changed or was deleted in another tab. Reload the list.",

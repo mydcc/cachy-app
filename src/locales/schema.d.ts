@@ -2744,6 +2744,7 @@ export type TranslationKey =
   | "settings.automation.disabled"
   | "settings.automation.delete"
   | "settings.automation.deleteBotConfirm"
+  | "settings.automation.deleteBotExposure"
   | "settings.automation.deleteGridConfirm"
   | "settings.automation.deleteGridRefused"
   | "settings.automation.deleteGridChanged"

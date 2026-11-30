@@ -754,6 +754,47 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(deleteBot).not.toHaveBeenCalled();
   });
 
+  it("blocks deleting a bot while it still owns a position", () => {
+    const target = { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true };
+    storedRules = [target];
+    const previousPositions = paperState.positions.map((position) => ({ ...position }));
+    try {
+      paperState.setPositions([
+        {
+          positionId: "paper-pos-bot-a",
+          symbol: "BTCUSDT",
+          side: "long",
+          amount: "2",
+          entryPrice: "55000",
+          leverage: "10",
+          marginMode: "cross",
+          realizedPnl: "0",
+          openedAt: Date.now(),
+          origin: "bot",
+          botId: target.id,
+          ruleId: target.id,
+          strategyHash: "hash-1",
+        },
+      ]);
+      render();
+      rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+      flushSync();
+
+      const confirm = host.querySelector<HTMLElement>('[data-testid="bot-delete-confirm-bot-a"]');
+      expect(confirm).not.toBeNull();
+      expect(confirm!.querySelector('[data-testid="bot-delete-blocked"]')?.textContent).toContain(
+        "cannot be deleted now",
+      );
+      const execute = [...confirm!.querySelectorAll("button")].find(
+        (element) => element.textContent?.trim() === translation(en, "common.delete"),
+      );
+      expect(execute?.disabled).toBe(true);
+      expect(deleteBot).not.toHaveBeenCalled();
+    } finally {
+      paperState.setPositions(previousPositions);
+    }
+  });
+
   it("keeps grid draft fields while switching bot panels", () => {
     localStorage.clear();
     render();

@@ -252,6 +252,30 @@
     let activeBotCount = $derived(bots.filter((bot) => bot.enabled !== false).length);
 
     /**
+     * A bot with a position or any bot-owned order still has runtime exposure.
+     * Deleting its rule would remove the exits that manage that exposure, so
+     * the delete question says so and its final button stays disabled.
+     */
+    let botExposureIds = $derived.by<ReadonlySet<string>>(() => {
+        const ids = new Set<string>();
+        for (const position of paperState.positions) {
+            if (position.origin === "bot") ids.add(position.botId);
+        }
+        for (const order of paperState.orders) {
+            if (order.origin === "bot") ids.add(order.botId);
+        }
+        return ids;
+    });
+    let pendingBot = $derived(
+        pendingDelete?.kind === "bot"
+            ? (allBots.find((bot) => bot.id === pendingDelete.id) ?? null)
+            : null,
+    );
+    let pendingBotDeleteBlocked = $derived(
+        pendingBot !== null && (paperState.bookUnreadable || botExposureIds.has(pendingBot.id)),
+    );
+
+    /**
      * FEAT-0822 — one bot's guard history, newest first. Read through the
      * version counter so the history is as fresh as the log writes: the
      * ledger itself is localStorage and deliberately not a rune.
@@ -395,8 +419,17 @@
             if (removeGrid(pending.id)) pendingDelete = null;
             return;
         }
-        pendingDelete = null;
         const target = bots.find((candidate) => candidate.id === pending.id);
+        if (target && (paperState.bookUnreadable || botExposureIds.has(target.id))) {
+            uiState.showToast(
+                $_("settings.automation.deleteBotExposure", {
+                    values: { name: target.name || target.symbol },
+                }),
+                "error",
+            );
+            return;
+        }
+        pendingDelete = null;
         if (target) removeBot(target);
     }
 
@@ -1060,7 +1093,19 @@
                         values: { name: pendingDelete.name },
                     })}
                 </span>
-                <Button variant="danger" size="xs" onClick={confirmDelete}>
+                {#if kind === "bot" && pendingBotDeleteBlocked}
+                    <span class="risk-badge" role="status" data-testid="bot-delete-blocked">
+                        {$_("settings.automation.deleteBotExposure", {
+                            values: { name: pendingDelete.name || pendingBot?.symbol || "" },
+                        })}
+                    </span>
+                {/if}
+                <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={kind === "bot" && pendingBotDeleteBlocked}
+                    onClick={confirmDelete}
+                >
                     {$_("common.delete")}
                 </Button>
                 <Button variant="ghost" size="xs" onClick={cancelDelete}>
