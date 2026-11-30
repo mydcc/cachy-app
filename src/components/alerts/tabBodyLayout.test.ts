@@ -18,14 +18,15 @@
 /**
  * FEAT-0393 -- the lifecycle footer must not squeeze the builder off screen.
  *
- * The regression is a layout one: with `.tab-body { min-height: 0 }` the body was
- * the first thing the flex column sacrificed, so the footer growing collapsed the
+ * The regression is a layout one: with `min-height: 0` on the body (`.tab-body`
+ * then, `.inspector-body` since FEAT-0843) it was the first thing the flex column
+ * sacrificed, so the footer growing collapsed the
  * builder — and the Arm button — to zero height. The fix is an `8rem` floor.
  *
  * A DOM component test cannot reach it. happy-dom applies no component CSS, so
  * `getComputedStyle` sees no floor, and no headless DOM simulates flex
  * distribution; an assertion that the button is "visible" there would be
- * theatre. What *is* checkable is the property that decides it: the `.tab-body`
+ * theatre. What *is* checkable is the property that decides it: the body's
  * rule keeps a non-zero `min-height`. Reverting to zero fails this test by name
  * instead of silently hiding the button until somebody opens the panel by hand.
  */
@@ -43,13 +44,13 @@ const css = readFileSync(resolve(here, "AlertPanelView.svelte"), "utf8").replace
     "",
 );
 
-describe("FEAT-0393: builder body floor", () => {
-    it("keeps a non-zero min-height, so a grown footer cannot collapse the builder", () => {
-        const rule = css.match(/\.tab-body\s*\{([^}]*)\}/);
-        expect(rule, "`.tab-body` must still be a rule in AlertPanelView.svelte").toBeTruthy();
+describe("FEAT-0393: inspector body floor", () => {
+    it("keeps a non-zero min-height, so a grown footer cannot collapse the sections", () => {
+        const rule = css.match(/\.inspector-body\s*\{([^}]*)\}/);
+        expect(rule, "`.inspector-body` must still be a rule in AlertPanelView.svelte").toBeTruthy();
 
         const minHeight = rule![1].match(/min-height:\s*([^;]+);/);
-        expect(minHeight, "`.tab-body` must declare a min-height").toBeTruthy();
+        expect(minHeight, "`.inspector-body` must declare a min-height").toBeTruthy();
         expect(minHeight![1].trim()).not.toMatch(/^0(px|rem|em|%)?$/);
     });
 });

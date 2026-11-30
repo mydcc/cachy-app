@@ -20,10 +20,11 @@
  * FEAT-0389 -- the shell's own acceptance criteria, exercised through the DOM.
  *
  * Three of them are here because nothing else can check them: a banner that
- * survives a tab switch, a sentence that tracks the document, and a refusal
- * that lands against its field instead of in one generic message. The builder
- * tabs are stubs today, so this suite deliberately drives the document
- * directly rather than through a form that does not exist yet.
+ * survives opening a starter, a sentence that tracks the document, and a
+ * refusal that lands against its field instead of in one generic message.
+ * FEAT-0843 rebuilt the shell as the rule inspector — a header, three layered
+ * sections and a footer — so the builders' own forms are covered by their
+ * component tests and this suite drives the document directly.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -128,6 +129,9 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     localStorage.clear();
     alertPanelState.closePanel();
     alertPanelState.reset("BTCUSDT");
+    // reset() leaves the mode alone, so a case that opened a starter must not
+    // hand it to the next one.
+    alertPanelState.mode = "build";
     alertState.engineStatus = "idle";
     vi.clearAllMocks();
   });
@@ -146,36 +150,54 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     return target;
   }
 
-  /** Waits for the active tab's dynamic import to resolve and paint. */
-  async function settleTab() {
+  /** Waits for the open starter's dynamic import to resolve and paint. */
+  async function settleStarter() {
     await Promise.resolve();
     await Promise.resolve();
     flushSync();
   }
 
-  it("renders every tab in the strip as a tab", () => {
+  it("lays the rule out in layers, with the starters beside it instead of builder tabs — FEAT-0843", () => {
     const el = render();
-    const tabs = [...el.querySelectorAll('[role="tab"]')].map((t) => t.textContent?.trim());
-    expect(tabs).toEqual([
-      "Templates",
-      // FEAT-0817. An on-ramp, not a builder: a trader arrives with a
-      // description and leaves towards Combo, which is where `adopt` sends
-      // them — so it sits beside Templates rather than among the builders.
-      "AI draft",
-      "Combo",
-      "Price",
-      "Indicators",
-      "Candlesticks",
-      "Manage",
+    // No builder tab strip any more: what a rule watches is one section.
+    expect(el.querySelectorAll('[role="tab"]')).toHaveLength(0);
+
+    const sections = [...el.querySelectorAll<HTMLElement>("details[data-scope]")].map((s) => [
+      s.dataset.testid,
+      s.dataset.scope,
     ]);
+    expect(sections).toEqual([
+      ["section-signal", "shared"],
+      ["section-notify", "shared"],
+      // A bot's half of the rule: shown on an alert, folded and muted, so the
+      // trader can see what an alert does not do.
+      ["section-trade", "bot"],
+    ]);
+    expect(el.querySelector('[data-testid="section-trade"]')?.hasAttribute("open")).toBe(false);
+    expect(el.querySelector('[data-testid="rule-level"]')?.textContent?.trim()).toBe(
+      en.dashboard.alerts.inspector.level.alert,
+    );
+
+    const starters = [...el.querySelectorAll('[data-testid^="starter-"]')].map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(starters).toEqual(["Templates", "AI draft"]);
   });
+
+  /** The segment a header control currently has checked. */
+  function checked(el: HTMLElement, testid: string): string | null {
+    return (
+      el
+        .querySelector(`[data-testid="${testid}"] [aria-checked="true"]`)
+        ?.getAttribute("data-value") ?? null
+    );
+  }
 
   /** Seeds a drawing draft on a symbol of its own, so tests cannot share price state. */
   function seedDrawing(symbol: string) {
     const drawing = drawingStore.addHorizontal(symbol, "70000");
     alertPanelState.seed({
       symbol,
-      tab: "drawing",
       condition: drawingCondition,
       drawing: { id: drawing.id, symbol },
     });
@@ -196,42 +218,37 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     armButton!.click();
   }
 
-  it("shows the drawing tab and Manage, with the header fixed — FEAT-0752", () => {
+  it("shows the drawing in the Signal section, with the header fixed — FEAT-0752", () => {
     seedDrawing("TABUSDT");
     alertPanelState.setTimeframe("30m");
 
     const el = render();
-    const tabs = [...el.querySelectorAll('[role="tab"]')].map((t) =>
-      t.textContent?.trim(),
-    );
+    const signal = el.querySelector('[data-testid="section-signal"]') as HTMLElement;
+    expect(signal.querySelector(".drawing-summary")).not.toBeNull();
+    // The condition list is the drawing's line; offering a second editor
+    // beside it would edit a snapshot the arm press throws away.
+    expect(signal.querySelector('[data-testid="signal-add"]')).toBeNull();
 
-    expect(tabs).toEqual(["Drawing", "Manage"]);
+    // The market is the line's; the evaluation mode is not read by a drawing
+    // rule, so neither pretends to be editable. The timeframe is the anchor.
+    expect(el.querySelector<HTMLInputElement>("#alert-symbol")?.disabled).toBe(true);
     expect(
-      el.querySelector("#alert-tab-drawing")?.getAttribute("aria-selected"),
+      el.querySelector('[data-testid="timeframe"]')?.getAttribute("aria-disabled"),
+    ).toBeNull();
+    expect(
+      el.querySelector('[data-testid="evaluation-mode"]')?.getAttribute("aria-disabled"),
     ).toBe("true");
-    expect(
-      el.querySelector("#alert-tab-manage")?.getAttribute("aria-selected"),
-    ).toBe("false");
-    expect(
-      el.querySelector('[role="tabpanel"]')?.getAttribute("aria-labelledby"),
-    ).toBe("alert-tab-drawing");
+    // A starter would replace the drawing's document with an unrelated one.
+    for (const starter of el.querySelectorAll<HTMLButtonElement>('[data-testid^="starter-"]')) {
+      expect(starter.disabled).toBe(true);
+    }
 
-    // The market is the line's; price source and evaluation mode are not read
-    // by a drawing rule, so they must not pretend to be editable.
-    const symbol = el.querySelector<HTMLInputElement>('header input[type="text"]');
-    expect(symbol?.disabled).toBe(true);
-    const selects = [...el.querySelectorAll<HTMLSelectElement>("header select")];
-    expect(selects[0]?.disabled).toBe(true); // price source
-    expect(selects[1]?.disabled).toBe(false); // timeframe is the rule's anchor
-    expect(selects[2]?.disabled).toBe(true); // evaluation mode
-
-    // A chart timeframe the panel does not list still renders in the select.
-    const options = [...selects[1].options].map((o) => o.textContent?.trim());
-    expect(options).toContain("30m");
+    // A chart timeframe the panel does not list is still offered, and checked.
+    expect(checked(el, "timeframe")).toBe("30m");
 
     // The footer is the editable half; the snapshot sentence is deliberately
     // hidden for a drawing draft.
-    expect(el.querySelector(".panel-footer")).not.toBeNull();
+    expect(el.querySelector(".arm-btn")).not.toBeNull();
     expect(el.querySelector(".sentence-text")).toBeNull();
   });
 
@@ -303,7 +320,6 @@ describe("FEAT-0389: AlertPanelView shell", () => {
   it("says the drawing is gone instead of arming — FEAT-0752", () => {
     alertPanelState.seed({
       symbol: "GONEUSDT",
-      tab: "drawing",
       condition: drawingCondition,
       drawing: { id: "deleted-drawing", symbol: "GONEUSDT" },
     });
@@ -365,17 +381,18 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     toast.mockRestore();
   });
 
-  it("keeps the engine-failed banner visible across a tab switch", async () => {
+  it("keeps the engine-failed banner visible while a starter is open", async () => {
     alertState.engineStatus = "failed";
     const el = render();
     const warning = en.dashboard.alerts.engineUnavailableHint;
     expect(el.textContent).toContain(warning);
 
-    (el.querySelector("#alert-tab-price") as HTMLButtonElement).click();
-    await settleTab();
+    (el.querySelector('[data-testid="starter-templates"]') as HTMLButtonElement).click();
+    await settleStarter();
 
-    // BUG-0382: a banner that only lived on the Manage tab would let a trader
-    // build an alarm in the Price tab with no sign that nothing evaluates it.
+    // BUG-0382: a banner that lived in one view only would let a trader pick
+    // a template with no sign that nothing evaluates it.
+    expect(el.querySelector('[data-testid="starter-body"]')).not.toBeNull();
     expect(el.textContent).toContain(warning);
   });
 
@@ -413,7 +430,7 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     const anchored = el.querySelector("#alert-refusal-symbol");
     expect(anchored?.textContent?.trim()).not.toBe("");
 
-    const symbolInput = el.querySelector('input[type="text"]') as HTMLInputElement;
+    const symbolInput = el.querySelector("#alert-symbol") as HTMLInputElement;
     expect(symbolInput.getAttribute("aria-invalid")).toBe("true");
     expect(symbolInput.getAttribute("aria-describedby")).toBe("alert-refusal-symbol");
 
@@ -444,81 +461,74 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(arm.disabled).toBe(true);
   });
 
-  it("moves the selection with the arrow keys, as its tablist role promises", async () => {
+  it("moves the timeframe with the arrow keys, as its radiogroup role promises", () => {
     const el = render();
-    const strip = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    const firstIndex = strip.findIndex((t) => t.id === "alert-tab-templates");
-    expect(firstIndex).toBeGreaterThan(-1);
-    // The promise is "the next tab", not a particular pair. Reading the id out
-    // of the strip keeps this test pinned to the tablist contract, so adding a
-    // tab changes the strip test above and leaves this one alone.
-    const nextId = strip[firstIndex + 1].id;
-    const first = strip[firstIndex];
-    first.click();
-    await settleTab();
-    expect(first.getAttribute("aria-selected")).toBe("true");
+    const group = el.querySelector('[data-testid="timeframe"]') as HTMLElement;
+    expect(group.getAttribute("role")).toBe("radiogroup");
+    const segments = [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    const start = segments.findIndex((s) => s.getAttribute("aria-checked") === "true");
+    expect(start).toBeGreaterThan(-1);
+    // The promise is "the next option", not a particular pair, so the expected
+    // value is read out of the group rather than written down here.
+    const next = segments[(start + 1) % segments.length].dataset.value;
 
-    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    await settleTab();
+    segments[start].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    flushSync();
 
-    expect(el.querySelector(`#${nextId}`)?.getAttribute("aria-selected")).toBe("true");
-    expect(first.getAttribute("aria-selected")).toBe("false");
+    expect(alertPanelState.draft.trigger_timeframe).toBe(next);
+    expect(checked(el, "timeframe")).toBe(next);
   });
 
-  it("gives Manage the height: no builder footer there, but the banners stay", () => {
-    alertPanelState.activeTab = "price";
+  it("gives a starter the body: no arm row there, but the banners stay", () => {
     const el = render();
     expect(el.querySelector(".arm-btn")).not.toBeNull();
-    expect(el.querySelector(".footer-heading")).not.toBeNull();
 
-    alertPanelState.activeTab = "manage";
-    flushSync();
-    expect(el.querySelector(".panel-footer")?.classList.contains("panel-footer--hidden")).toBe(true);
-
+    alertPanelState.mode = "templates";
     alertPanelState.coreUnavailable = true;
     flushSync();
 
-    expect(el.querySelector(".panel-footer")?.classList.contains("panel-footer--hidden")).toBe(false);
+    expect(el.querySelector('[data-testid="starter-body"]')).not.toBeNull();
     expect(el.querySelector(".arm-btn")).toBeNull();
-    expect(el.querySelector(".footer-heading")).toBeNull();
     expect(el.querySelector(".sentence")).toBeNull();
-    // A missing core must not vanish because the trader went to their list.
+    // A missing core must not vanish because the trader went to look at a
+    // template.
     expect(el.textContent).toContain(en.dashboard.alerts.panel.coreUnavailable);
-    // reset() leaves the tab alone, so the next case must not inherit Manage.
+
+    alertPanelState.mode = "build";
+    flushSync();
+    expect(el.querySelector('[data-testid="starter-body"]')).toBeNull();
+    expect(el.querySelector(".arm-btn")).not.toBeNull();
     alertPanelState.coreUnavailable = false;
-    alertPanelState.activeTab = "price";
   });
 
-  it("keeps an unfinished veto mounted and arm-blocking across Manage", () => {
-    alertPanelState.activeTab = "price";
+  it("keeps an unfinished veto mounted and arm-blocking while a starter is open", () => {
     const el = render();
     const add = el.querySelector<HTMLButtonElement>('[data-testid="veto-add"]');
     expect(add, "no veto add button").not.toBeNull();
     add!.click();
     flushSync();
-    const kind = el.querySelector<HTMLSelectElement>('[data-testid="combo-leaf"] select');
-    expect(kind, "no veto leaf kind").not.toBeNull();
-    kind!.value = "feed";
-    kind!.dispatchEvent(new Event("change", { bubbles: true }));
+    const feed = el.querySelector<HTMLButtonElement>('[data-testid="veto-add-menu"] [data-item="feed"]');
+    expect(feed, "no feed entry in the veto menu").not.toBeNull();
+    feed!.click();
     flushSync();
     expect(alertPanelState.incompleteVeto).toBe(true);
 
-    alertPanelState.activeTab = "manage";
+    alertPanelState.mode = "templates";
     flushSync();
-    expect(alertPanelState.incompleteVeto, "Manage cleared the arming guard").toBe(true);
+    expect(alertPanelState.incompleteVeto, "the starter cleared the arming guard").toBe(true);
     const incomplete = el.querySelector('[data-testid="veto-incomplete"]');
     expect(incomplete, "the veto editor was unmounted").not.toBeNull();
-    expect(incomplete!.closest("[hidden]"), "the veto editor stayed visible on Manage").not.toBeNull();
+    expect(incomplete!.closest("[hidden]"), "the veto editor stayed visible under the starter").not.toBeNull();
 
-    alertPanelState.activeTab = "price";
+    alertPanelState.mode = "build";
     flushSync();
-    const returnedKind = el.querySelector<HTMLSelectElement>('[data-testid="combo-leaf"] select');
-    expect(returnedKind?.value).toBe("feed");
+    expect(
+      el.querySelector('[data-testid="combo-leaf"]')?.getAttribute("data-leaf-kind"),
+    ).toBe("feed");
     expect(alertPanelState.incompleteVeto).toBe(true);
   });
 
-  it("shows veto refusals in the Manage banner while the veto editor is hidden", () => {
-    alertPanelState.activeTab = "price";
+  it("shows veto refusals in the footer banner while the veto editor is hidden", () => {
     const el = render();
     alertPanelState.refusals = [
       {
@@ -528,24 +538,26 @@ describe("FEAT-0389: AlertPanelView shell", () => {
         detail: "veto has no left operand",
       },
     ];
-    alertPanelState.activeTab = "manage";
+    alertPanelState.mode = "templates";
     flushSync();
 
-    const banner = [...el.querySelectorAll(".panel-footer .banner--warning")].find((node) =>
+    const banner = [...el.querySelectorAll(".inspector-foot .banner--warning")].find((node) =>
       node.textContent?.includes(en.dashboard.alerts.panel.otherRefusals),
     );
     expect(banner, "the hidden veto's refusal disappeared with its editor").toBeDefined();
     expect(banner!.textContent).toContain("veto.of.0.left");
     alertPanelState.refusals = [];
-    alertPanelState.activeTab = "price";
+    alertPanelState.mode = "build";
   });
 
-  it("FEAT-0543: labels the footer as the new alert, not the selected row", () => {
+  it("FEAT-0543: labels the draft as the new alert, not the selected row", () => {
     const el = render();
 
-    expect(el.querySelector(".footer-heading")?.textContent?.trim()).toBe(
+    expect(el.querySelector('[data-testid="draft-state"]')?.textContent?.trim()).toBe(
       en.dashboard.alerts.panel.newAlert,
     );
+    // Nothing to leave yet, so no way back to a fresh draft either.
+    expect(el.querySelector('[data-testid="start-new"]')).toBeNull();
   });
 
   it("FEAT-0542: loads a stored rule into the builders and the footer", async () => {
@@ -580,46 +592,37 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(alertPanelState.loadForEdit("edit-rule")).toBe("loaded");
 
     const el = render();
-    // The tab is loaded through a dynamic import; wait for the chunk instead
-    // of assuming a fixed number of microtasks is enough on a slow runner.
-    await vi.waitFor(
-      () => expect(el.querySelector(".price-tab")).not.toBeNull(),
-      { timeout: 10_000 },
-    );
     flushSync();
 
-    const symbol = el.querySelector<HTMLInputElement>('header input[type="text"]');
-    expect(symbol?.value).toBe("ETHUSDT");
+    expect(el.querySelector<HTMLInputElement>("#alert-symbol")?.value).toBe("ETHUSDT");
+    expect(checked(el, "timeframe")).toBe("4h");
+    expect(checked(el, "evaluation-mode")).toBe("intrabar");
 
-    const selects = [...el.querySelectorAll<HTMLSelectElement>("header select")];
-    expect(selects[0]?.value).toBe("close");
-    expect(selects[1]?.value).toBe("4h");
-    expect(selects[2]?.value).toBe("intrabar");
-
-    const threshold = el.querySelector<HTMLInputElement>(
-      '.price-tab input[inputmode="decimal"]',
+    // The condition comes back into the Signal section's list, its threshold
+    // and its mark/last series with it.
+    const leaf = el.querySelector('[data-testid="section-signal"] [data-testid="combo-leaf"]');
+    expect(leaf, "the stored condition did not reach the condition list").not.toBeNull();
+    expect(leaf!.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.value).toBe("4200");
+    expect(leaf!.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-value")).toBe(
+      "mark",
     );
-    expect(threshold?.value).toBe("4200");
-    // The mark/last series lives in the builder, and it has to come back too.
-    expect(el.querySelector<HTMLSelectElement>(".price-tab select")?.value).toBe("mark");
 
-    const footer = el.querySelector(".panel-footer") as HTMLElement;
-    expect(el.querySelector(".footer-heading")?.textContent?.trim()).toBe(
+    const notify = el.querySelector('[data-testid="section-notify"]') as HTMLElement;
+    expect(el.querySelector('[data-testid="draft-state"]')?.textContent?.trim()).toBe(
       en.dashboard.alerts.panel.editingAlert,
     );
-    expect(footer.querySelector<HTMLSelectElement>("select")?.value).toBe("every_time");
-    const validUntil = footer.querySelector<HTMLInputElement>(
-      'input[type="datetime-local"]',
-    );
+    expect(checked(notify, "frequency")).toBe("every_time");
+    const validUntil = notify.querySelector<HTMLInputElement>('input[type="datetime-local"]');
     expect(validUntil).not.toBeNull();
     expect(validUntil!.value).not.toBe("");
-    expect(footer.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("watch it");
+    expect(notify.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("watch it");
+    expect(el.querySelector('[data-testid="start-new"]')).not.toBeNull();
 
     // The label must go back when the trader starts a fresh draft, not only
     // flip to Editing once.
     alertPanelState.reset("BTCUSDT");
     flushSync();
-    expect(el.querySelector(".footer-heading")?.textContent?.trim()).toBe(
+    expect(el.querySelector('[data-testid="draft-state"]')?.textContent?.trim()).toBe(
       en.dashboard.alerts.panel.newAlert,
     );
   });
@@ -659,8 +662,8 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     const [first] = armRuleSpy.mock.calls[0] as [{ id: string }];
     const [second] = armRuleSpy.mock.calls[1] as [{ id: string }];
     expect(second.id).not.toBe(first.id);
-    // The footer still says what the next press does: create a new alert.
-    expect(el.querySelector(".footer-heading")?.textContent?.trim()).toBe(
+    // The header still says what the next press does: create a new alert.
+    expect(el.querySelector('[data-testid="draft-state"]')?.textContent?.trim()).toBe(
       en.dashboard.alerts.panel.newAlert,
     );
     validate.mockRestore();
@@ -800,8 +803,8 @@ describe("FEAT-0389: AlertPanelView keyboard containment", () => {
   async function render() {
     component = mount(AlertPanelView, { target, props: {} });
     flushSync();
-    // Let the active tab's dynamic import resolve, so the trap sees the
-    // controls inside the tab body and not just the shell's own.
+    // Let any pending import settle, so the trap sees the controls inside
+    // the sections and not just the shell's own.
     await Promise.resolve();
     await Promise.resolve();
     flushSync();
@@ -890,10 +893,10 @@ describe("FEAT-0389: AlertPanelView keyboard containment", () => {
 /**
  * FEAT-0477 -- the header control that says when the trigger candle is read.
  *
- * That it lives in the header and not in the lifecycle footer is asserted below
+ * That it lives in the header and not in the Notify section is asserted below
  * rather than left to a comment: the mode is inside the document's content
  * hash, and every field `RuleLifecycleFields` owns is deliberately outside it.
- * A control that drifted into the footer would sit among fields that change
+ * A control that drifted into Notify would sit among fields that change
  * without changing the rule's identity.
  */
 describe("FEAT-0477: choosing when the trigger candle is read", () => {
@@ -920,30 +923,36 @@ describe("FEAT-0477: choosing when the trigger candle is read", () => {
   }
 
   /**
-   * Found by its label rather than by position: a `select:nth-of-type` would
-   * follow whichever control someone adds to the header next.
+   * The mode's cell in the header grid: the segmented control, its refusal
+   * anchor and its hint. Found by test id rather than by position, which
+   * would follow whichever control someone adds to the header next.
    */
   function modeField(el: HTMLElement): HTMLElement {
-    const field = [...el.querySelectorAll<HTMLElement>("label.field")].find(
-      (label) =>
-        label.querySelector(".field-label")?.textContent?.trim() ===
-        en.dashboard.alerts.panel.evaluationMode,
-    );
+    const field = el.querySelector('[data-testid="evaluation-mode"]')?.parentElement;
     if (!field) throw new Error("no evaluation-mode field in the header");
     return field;
   }
 
+  function modeControl(el: HTMLElement): HTMLElement {
+    return modeField(el).querySelector('[data-testid="evaluation-mode"]') as HTMLElement;
+  }
+
   function choose(el: HTMLElement, value: string) {
-    const select = modeField(el).querySelector("select") as HTMLSelectElement;
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    const segment = modeControl(el).querySelector<HTMLButtonElement>(`[data-value="${value}"]`);
+    if (!segment) throw new Error(`no ${value} segment`);
+    segment.click();
     flushSync();
   }
 
   it("offers both instants and starts on the closed candle", () => {
     const el = render();
-    const select = modeField(el).querySelector("select") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.textContent?.trim())).toEqual([
+    const segments = [...modeControl(el).querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(segments.map((o) => o.textContent?.trim())).toEqual([
+      en.dashboard.alerts.inspector.evaluation.close,
+      en.dashboard.alerts.inspector.evaluation.intrabar,
+    ]);
+    // The short label fits the grid; the full wording stays one hover away.
+    expect(segments.map((o) => o.title)).toEqual([
       en.dashboard.alerts.panel.evaluationModeOption.close,
       en.dashboard.alerts.panel.evaluationModeOption.intrabar,
     ]);
@@ -951,7 +960,9 @@ describe("FEAT-0477: choosing when the trigger candle is read", () => {
     // A fresh draft carries no mode at all, and the control still has to show
     // the instant that document will actually be evaluated at.
     expect(alertPanelState.draft.evaluation_mode).toBeUndefined();
-    expect(select.value).toBe("close");
+    expect(
+      modeControl(el).querySelector('[aria-checked="true"]')?.getAttribute("data-value"),
+    ).toBe("close");
   });
 
   it("stores the closed candle as an absent field, not as the string", () => {
@@ -983,8 +994,9 @@ describe("FEAT-0477: choosing when the trigger candle is read", () => {
 
   it("sits in the header, beside the other fields inside the content hash", () => {
     const el = render();
-    expect(el.querySelector("header.panel-header")?.contains(modeField(el))).toBe(true);
-    expect(el.querySelector(".panel-footer")?.contains(modeField(el))).toBe(false);
+    expect(el.querySelector("header.inspector-head")?.contains(modeField(el))).toBe(true);
+    expect(el.querySelector('[data-testid="section-notify"]')?.contains(modeField(el))).toBe(false);
+    expect(el.querySelector(".inspector-foot")?.contains(modeField(el))).toBe(false);
   });
 
   it("anchors a refusal against the evaluation mode instead of the catch-all", () => {
@@ -1002,9 +1014,9 @@ describe("FEAT-0477: choosing when the trigger candle is read", () => {
     const anchored = modeField(el).querySelector("#alert-refusal-evaluation-mode");
     expect(anchored?.textContent?.trim()).not.toBe("");
 
-    const select = modeField(el).querySelector("select") as HTMLSelectElement;
-    expect(select.getAttribute("aria-invalid")).toBe("true");
-    expect(select.getAttribute("aria-describedby")).toBe("alert-refusal-evaluation-mode");
+    const control = modeControl(el);
+    expect(control.getAttribute("aria-invalid")).toBe("true");
+    expect(control.getAttribute("aria-describedby")).toBe("alert-refusal-evaluation-mode");
 
     // Claimed by a rendered control, so it must not *also* appear in the
     // catch-all block -- a refusal shown twice reads as two problems.
@@ -1096,7 +1108,7 @@ describe("every header control anchors its refusals where it says it does", () =
 
   /** The header controls that claim their messages live somewhere else. */
   function describedControls(el: HTMLElement): HTMLElement[] {
-    const header = el.querySelector("header.panel-header") as HTMLElement;
+    const header = el.querySelector("header.inspector-head") as HTMLElement;
     return [...header.querySelectorAll<HTMLElement>("[aria-describedby]")];
   }
 

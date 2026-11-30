@@ -37,7 +37,14 @@ import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ALERT_PANEL_TABS } from "../../stores/alertPanel.svelte";
+import { ALERT_PANEL_MODES } from "../../stores/alertPanel.svelte";
+
+/**
+ * FEAT-0843 — the builders are sections of the inspector now and render
+ * eagerly; only the two starters (template library, AI draft) still load
+ * on demand, and they are what this guard keeps splittable.
+ */
+const STARTERS = ALERT_PANEL_MODES.filter((mode) => mode !== "build");
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, "AlertPanelView.svelte"), "utf8");
@@ -47,21 +54,19 @@ function moduleNameFor(tab: string): string {
   return `${tab.charAt(0).toUpperCase()}${tab.slice(1)}Tab`;
 }
 
-describe("FEAT-0389: the panel's tab loaders stay splittable", () => {
-  it("covers every tab in the strip", () => {
-    // Guards the guard: a ninth tab added to ALERT_PANEL_TABS without a
-    // loader would otherwise sail past the assertions below. FEAT-0817 added
-    // the eighth (`authoring`) and this count is what caught it, which is the
-    // guard doing its job rather than a number to keep quiet.
-    expect(ALERT_PANEL_TABS.length).toBe(8);
+describe("FEAT-0389: the panel's starter loaders stay splittable", () => {
+  it("covers every starter", () => {
+    // Guards the guard: a third starter added to ALERT_PANEL_MODES without a
+    // loader would otherwise sail past the assertions below.
+    expect(STARTERS).toEqual(["templates", "authoring"]);
   });
 
-  it.each([...ALERT_PANEL_TABS])("reaches %s through its own literal import", (tab) => {
+  it.each([...STARTERS])("reaches %s through its own literal import", (tab) => {
     const specifier = `import("./tabs/${moduleNameFor(tab)}.svelte")`;
     expect(source).toContain(specifier);
   });
 
-  it.each([...ALERT_PANEL_TABS])("has a real module behind %s", (tab) => {
+  it.each([...STARTERS])("has a real module behind %s", (tab) => {
     expect(existsSync(resolve(here, "tabs", `${moduleNameFor(tab)}.svelte`))).toBe(true);
   });
 
@@ -71,9 +76,15 @@ describe("FEAT-0389: the panel's tab loaders stay splittable", () => {
     expect(source).not.toMatch(/import\(\s*`/);
   });
 
-  it("never imports a tab statically, which would defeat the split entirely", () => {
-    // A static `import X from "./tabs/XTab.svelte"` pulls the builder into
+  it.each([...STARTERS])("never imports %s statically, which would defeat the split entirely", (starter) => {
+    // A static `import X from "./tabs/XTab.svelte"` pulls the starter into
     // the shell's own chunk no matter how clean the dynamic map looks.
-    expect(source).not.toMatch(/^\s*import\s+.*from\s+["']\.\/tabs\//m);
+    // Scoped to the starters: the drawing summary is part of the Signal
+    // section since FEAT-0843 and is imported statically on purpose.
+    const staticImport = new RegExp(
+      `^\\s*import\\s+.*from\\s+["']\\./tabs/${moduleNameFor(starter)}\\.svelte["']`,
+      "m",
+    );
+    expect(source).not.toMatch(staticImport);
   });
 });
