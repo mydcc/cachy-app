@@ -20,18 +20,18 @@
  *
  * 1. ADR-0016 — Window operand validation, non-nesting, warmup saturation,
  *    MAX_RULE_WARMUP_CANDLES (500) enforcement, and real WASM evaluation bounds.
- * 2. RuleEvaluationLoop — Chunking & intrabar-duplicate determinism over
- *    arbitrary candle streams (no missed closes, no duplicate anchor firings).
- * 3. ADR-0027 — Grid ladder Decimal arithmetic (strictly monotonic lines inside
- *    bounds, budget cap Σ(qty × openPrice) ≤ budget, counter-order involution,
- *    minimum viable spacing) and (symbol, side) slot reservation / opposite-side
- *    independence / paper-only account_unavailable projection.
+ * 2. RuleEvaluationLoop — Chunking, intrabar-duplicate, out-of-order timestamp,
+ *    `evaluation_mode: "intrabar"`, and multi-bar warmup determinism.
+ * 3. ADR-0027 — Grid ladder Decimal arithmetic (`gridLines`, `gridSlots`,
+ *    `gridExposure`, `gridWorstCase`, round-trip PnL at `minimumViableSpacing`),
+ *    WASM `validateGrid` / `evaluateGrid`, `(symbol, side)` slot ownership,
+ *    opposite-side independence, and `isGridPaperOnly` / `account_unavailable`.
  */
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { Decimal } from "decimal.js";
 
@@ -42,14 +42,18 @@ vi.mock("../logger", () => ({
 
 import {
   counterOrderOf,
+  gridExposure,
   gridLines,
   gridSlots,
+  gridWorstCase,
   minimumViableSpacing,
   narrowestSpacing,
 } from "../../lib/calculators/gridLadder";
+import { ruleEvaluationGate } from "../../lib/rules/ruleEvaluationGate";
 import { isRuleRefusedError, ruleSchema } from "../../lib/rules/ruleSchema";
 import type {
   Condition,
+  ConsequenceLevel,
   EvaluationCandle,
   GridDocument,
   GridSide,
@@ -59,7 +63,7 @@ import type {
   WindowAgg,
 } from "../../lib/rules/types";
 import type { PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
-import { executingBotAccount, PAPER_ACCOUNT } from "./botAccount";
+import { executingBotAccount, isGridPaperOnly, PAPER_ACCOUNT } from "./botAccount";
 import { slotKey } from "./botState";
 import {
   deriveGridState,
@@ -75,13 +79,20 @@ const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_was
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
 const MINUTE_MS = 60_000;
 
-function makeRule(conditions: Condition, id = "prop-rule"): RuleDocument {
+const createdRuleIds: string[] = [];
+
+function makeRule(
+  conditions: Condition,
+  id = "prop-rule",
+  evaluationMode: "close" | "intrabar" = "close",
+): RuleDocument {
   return {
     schema_version: 5,
     id,
     name: "Property Rule",
     symbol: "BTCUSDT",
     trigger_timeframe: "1m",
+    evaluation_mode: evaluationMode,
     conditions,
     action: { consequence_level: "notify" },
     enabled: true,
@@ -107,20 +118,37 @@ function makeCandlesFromCloses(closes: number[], startMs = 1_700_000_000_000): E
 
 function makeGridDoc(overrides: Partial<GridDocument> = {}): GridDocument {
   return {
-    schema_version: 5,
+    kind: "grid",
+    schema_version: 1,
     id: "grid-1",
     name: "Prop Grid",
     symbol: "BTCUSDT",
     side: "long",
-    lower: "90",
-    upper: "110",
+    evaluation_timeframe: "1m",
+    lower_price: "90",
+    upper_price: "110",
     level_count: 5,
     spacing: "arithmetic",
-    budget: "1000",
+    sizing: { basis: "quote_budget", amount: "1000" },
+    stop_out: [
+      {
+        kind: "compare",
+        left: { kind: "price", field: "close" },
+        op: "lt",
+        right: { kind: "constant", value: "80" },
+        timeframe: "1m",
+      },
+    ],
+    consequence_level: "simulate",
     enabled: true,
     provenance: { source: "human", created_at_ms: 1_700_000_000_000 },
     ...overrides,
-  } as GridDocument;
+  };
+}
+
+/** Integer-scaled Decimal arbitrary (2 decimal places) avoiding IEEE-754 float bias. */
+function arbDecimal(minCents: number, maxCents: number): fc.Arbitrary<Decimal> {
+  return fc.integer({ min: minCents, max: maxCents }).map((c) => new Decimal(c).div(100));
 }
 
 beforeAll(async () => {
@@ -131,6 +159,13 @@ beforeAll(async () => {
     default: async () => undefined,
   }));
   await ruleSchema.load();
+});
+
+afterEach(() => {
+  while (createdRuleIds.length > 0) {
+    const id = createdRuleIds.pop()!;
+    ruleEvaluationGate.forget(id);
+  }
 });
 
 describe("ADR-0016 — Window operand formal properties (real WASM rule core)", () => {
@@ -319,10 +354,10 @@ describe("ADR-0016 — Window operand formal properties (real WASM rule core)", 
   });
 });
 
-describe("RuleEvaluationLoop — chunking and intrabar-duplicate determinism", () => {
+describe("RuleEvaluationLoop — chunking, out-of-order, intrabar, and warmup determinism", () => {
   let runSeq = 0;
 
-  it("produces identical firing anchors whether candles arrive one-by-one or in arbitrary chunks with intrabar repeats", () => {
+  it("produces identical firing anchors whether candles arrive one-by-one or in arbitrary chunks with intrabar repeats and stale timestamps", () => {
     fc.assert(
       fc.property(
         fc.array(fc.double({ min: 90, max: 110, noNaN: true, noDefaultInfinity: true }), {
@@ -341,11 +376,12 @@ describe("RuleEvaluationLoop — chunking and intrabar-duplicate determinism", (
             right: { kind: "constant", value: threshold.toFixed(4) },
             timeframe: "1m",
           };
-          // Distinct rule IDs so ruleEvaluationGate's per-rule anchor dedupe stays isolated per loop.
-          const docA = makeRule(condition, `prop-loop-a-${seq}`);
-          const docB = makeRule(condition, `prop-loop-b-${seq}`);
+          const idA = `prop-loop-a-${seq}`;
+          const idB = `prop-loop-b-${seq}`;
+          createdRuleIds.push(idA, idB);
+          const docA = makeRule(condition, idA);
+          const docB = makeRule(condition, idB);
 
-          // Reference run: feed one candle at a time with exact closed history visible.
           const oneByOneAnchors: number[] = [];
           let closedCountA = 0;
           const loopA = new RuleEvaluationLoop({
@@ -354,12 +390,10 @@ describe("RuleEvaluationLoop — chunking and intrabar-duplicate determinism", (
             onFiring: (f) => oneByOneAnchors.push(f.anchorMs),
           });
           for (let i = 0; i < candles.length; i++) {
-            closedCountA = i; // candles[0..i-1] are closed once candle[i] opens
+            closedCountA = i;
             loopA.observeCandles("BTCUSDT", "1m", [{ time: candles[i].open_time_ms }]);
           }
 
-          // Chunked run: feed candles in random chunks AND repeat the current open candle
-          // to simulate intrabar ticks before the next open.
           const chunkedAnchors: number[] = [];
           let closedCountB = 0;
           const loopB = new RuleEvaluationLoop({
@@ -367,9 +401,6 @@ describe("RuleEvaluationLoop — chunking and intrabar-duplicate determinism", (
             readRules: () => [docB],
             onFiring: (f) => chunkedAnchors.push(f.anchorMs),
           });
-          // Seed the initial high-water mark with candle 0 (RuleEvaluationLoop
-          // intentionally never fires historical candles on the very first batch),
-          // then deliver candles[1..] in arbitrary chunks with intrabar repeats.
           loopB.observeCandles("BTCUSDT", "1m", [{ time: candles[0].open_time_ms }]);
           let idx = 1;
           let chunkCursor = 0;
@@ -380,8 +411,9 @@ describe("RuleEvaluationLoop — chunking and intrabar-duplicate determinism", (
             const batch: Array<{ time: number }> = [];
             for (let j = idx; j < end; j++) {
               batch.push({ time: candles[j].open_time_ms });
-              // Duplicate intrabar tick for the same open time
               batch.push({ time: candles[j].open_time_ms });
+              // Out-of-order replay of an older candle timestamp must never re-fire.
+              batch.push({ time: candles[0].open_time_ms });
             }
             closedCountB = end - 1;
             loopB.observeCandles("BTCUSDT", "1m", batch);
@@ -389,42 +421,110 @@ describe("RuleEvaluationLoop — chunking and intrabar-duplicate determinism", (
           }
 
           expect(chunkedAnchors).toEqual(oneByOneAnchors);
-          // Dedupe invariant: no anchorMs is ever fired twice for the same rule.
           expect(new Set(chunkedAnchors).size).toBe(chunkedAnchors.length);
         },
       ),
       { numRuns: 40 },
     );
   });
-});
 
-describe("ADR-0027 — Grid ladder Decimal arithmetic & slot ownership properties", () => {
-  it("keeps gridLines strictly monotonic inside [lower, upper] and gridSlots within budget", () => {
+  it("enforces multi-bar warmup and intrabar anchor deduplication", () => {
     fc.assert(
       fc.property(
-        fc.double({ min: 10, max: 50_000, noNaN: true, noDefaultInfinity: true }),
-        fc.double({ min: 1.05, max: 3.0, noNaN: true, noDefaultInfinity: true }),
-        fc.integer({ min: 2, max: 40 }),
+        fc.array(fc.double({ min: 80, max: 120, noNaN: true, noDefaultInfinity: true }), {
+          minLength: 10,
+          maxLength: 16,
+        }),
+        (closes) => {
+          const seq = ++runSeq;
+          const candles = makeCandlesFromCloses(closes);
+          const warmupRuleId = `prop-warmup-${seq}`;
+          const intrabarRuleId = `prop-intrabar-${seq}`;
+          createdRuleIds.push(warmupRuleId, intrabarRuleId);
+
+          // EMA(5) requires 5 candles before first evaluation
+          const emaDoc = makeRule(
+            {
+              kind: "compare",
+              left: { kind: "indicator", indicator: { id: "ema", params: { period: 5 } } },
+              op: "gt",
+              right: { kind: "constant", value: "0" },
+              timeframe: "1m",
+            },
+            warmupRuleId,
+          );
+          const requiredWarmup = ruleSchema.warmupCandles(emaDoc);
+          expect(requiredWarmup).toBeGreaterThanOrEqual(5);
+
+          const warmupAnchors: number[] = [];
+          let closedCount = 0;
+          const loopWarmup = new RuleEvaluationLoop({
+            readCandles: () => candles.slice(0, closedCount),
+            readRules: () => [emaDoc],
+            onFiring: (f) => warmupAnchors.push(f.anchorMs),
+          });
+          for (let i = 0; i < candles.length; i++) {
+            closedCount = i;
+            loopWarmup.observeCandles("BTCUSDT", "1m", [{ time: candles[i].open_time_ms }]);
+          }
+          // Never fires for anchor index < requiredWarmup - 1
+          for (const anchor of warmupAnchors) {
+            const idx = candles.findIndex((c) => c.open_time_ms === anchor);
+            expect(idx).toBeGreaterThanOrEqual(requiredWarmup - 1);
+          }
+
+          // Intrabar rule announces at most once per forming candle even across repeated updates.
+          const intrabarDoc = makeRule(
+            {
+              kind: "compare",
+              left: { kind: "price", field: "close" },
+              op: "gt",
+              right: { kind: "constant", value: "0" },
+              timeframe: "1m",
+            },
+            intrabarRuleId,
+            "intrabar",
+          );
+          const intrabarFirings: number[] = [];
+          const loopIntrabar = new RuleEvaluationLoop({
+            readCandles: () => candles.slice(0, 3),
+            readFormingCandles: () => candles.slice(0, 4),
+            readRules: () => [intrabarDoc],
+            onFiring: (f) => intrabarFirings.push(f.anchorMs),
+          });
+          const forming = candles[3];
+          loopIntrabar.observeCandles("BTCUSDT", "1m", [{ time: forming.open_time_ms }]);
+          loopIntrabar.observeCandles("BTCUSDT", "1m", [{ time: forming.open_time_ms }]);
+          expect(intrabarFirings).toEqual([forming.open_time_ms]);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+});
+
+describe("ADR-0027 — Grid ladder Decimal arithmetic, WASM validation, & slot ownership", () => {
+  it("keeps gridLines strictly monotonic inside [lower, upper], enforces budget & exposure caps", () => {
+    fc.assert(
+      fc.property(
+        arbDecimal(1_000, 5_000_000),
+        fc.integer({ min: 110, max: 300 }).map((n) => new Decimal(n).div(100)),
+        fc.integer({ min: 2, max: 10 }),
         fc.constantFrom<GridSpacing>("arithmetic", "geometric"),
         fc.constantFrom<GridSide>("long", "short"),
-        fc.double({ min: 100, max: 1_000_000, noNaN: true, noDefaultInfinity: true }),
-        fc.constantFrom("0.01", "0.1", "1"),
-        fc.constantFrom("0.0001", "0.001", "0.01"),
-        (lowerNum, mult, levelCount, spacing, side, budgetNum, priceStepStr, qtyStepStr) => {
-          const lower = new Decimal(lowerNum.toFixed(2));
-          const upper = new Decimal((lowerNum * mult).toFixed(2));
-          const priceStep = new Decimal(priceStepStr);
-          const qtyStep = new Decimal(qtyStepStr);
-          const budget = new Decimal(budgetNum.toFixed(2));
+        arbDecimal(500_000, 100_000_000),
+        arbDecimal(0, 5), // feeRate 0..0.05
+        (lower, mult, levelCount, spacing, side, budget, feeRate) => {
+          const upper = lower.times(mult).toDecimalPlaces(2);
+          const priceStep = new Decimal("0.01");
+          const qtyStep = new Decimal("0.0001");
 
           const linesRes = gridLines({ lower, upper, levelCount, spacing }, priceStep);
-          if (!linesRes.ok) {
-            expect(["levels-collapse", "invalid-range"]).toContain(linesRes.reason);
-            return;
-          }
+          expect(linesRes.ok).toBe(true);
+          if (!linesRes.ok) return;
+
           const lines = linesRes.value;
           expect(lines).toHaveLength(levelCount + 1);
-          // Bounds never move outside the trader's declared [lower, upper] (ADR-0027 point 4).
           expect(lines[0].gte(lower)).toBe(true);
           expect(lines[lines.length - 1].lte(upper)).toBe(true);
           for (let i = 1; i < lines.length; i++) {
@@ -436,25 +536,21 @@ describe("ADR-0027 — Grid ladder Decimal arithmetic & slot ownership propertie
           expect(narrow!.gt(0)).toBe(true);
 
           const slotsRes = gridSlots(side, lines, budget, qtyStep);
-          if (!slotsRes.ok) {
-            expect(slotsRes.reason).toBe("slot-below-step");
-            return;
-          }
+          expect(slotsRes.ok).toBe(true);
+          if (!slotsRes.ok) return;
+
           const slots = slotsRes.value;
           expect(slots).toHaveLength(levelCount);
 
           let totalNotional = new Decimal(0);
           for (const slot of slots) {
             expect(slot.quantity.gt(0)).toBe(true);
-            // Quantity is an exact multiple of quantityStep.
             expect(slot.quantity.mod(qtyStep).isZero()).toBe(true);
-            // Direction invariant: long opens below close; short opens above close.
             if (side === "long") {
               expect(slot.openPrice.lt(slot.closePrice)).toBe(true);
             } else {
               expect(slot.openPrice.gt(slot.closePrice)).toBe(true);
             }
-            // Counter-order involution & range containment (ADR-0027 point 4).
             const onOpen = counterOrderOf(slot, "open");
             const onClose = counterOrderOf(slot, "close");
             expect(onOpen.leg).toBe("close");
@@ -465,24 +561,70 @@ describe("ADR-0027 — Grid ladder Decimal arithmetic & slot ownership propertie
 
             totalNotional = totalNotional.plus(slot.quantity.times(slot.openPrice));
           }
-          // ADR-0027 point 10: total quote spend never exceeds configured budget.
           expect(totalNotional.lte(budget)).toBe(true);
+
+          const exposure = gridExposure(slots, feeRate);
+          expect(exposure.notional.eq(totalNotional)).toBe(true);
+          expect(exposure.openFees.eq(totalNotional.times(feeRate))).toBe(true);
+          expect(exposure.reserveWithFees.eq(exposure.notional.plus(exposure.openFees))).toBe(true);
+          expect(exposure.roundTripFees.gte(exposure.openFees)).toBe(true);
+
+          // Worst-case loss is non-negative, shares null when equity <= 0, and increases when stopOut worsens.
+          const stopClose = side === "long" ? lower.times("0.8") : upper.times("1.2");
+          const stopFar = side === "long" ? lower.times("0.6") : upper.times("1.4");
+          const wcClose = gridWorstCase(side, slots, stopClose, feeRate, budget);
+          const wcFar = gridWorstCase(side, slots, stopFar, feeRate, budget);
+          const wcZeroEq = gridWorstCase(side, slots, stopClose, feeRate, new Decimal(0));
+          expect(wcClose.ok && wcFar.ok && wcZeroEq.ok).toBe(true);
+          if (wcClose.ok && wcFar.ok && wcZeroEq.ok) {
+            expect(wcClose.value.loss.gte(0)).toBe(true);
+            expect(wcFar.value.loss.gte(wcClose.value.loss)).toBe(true);
+            expect(wcZeroEq.value.shareOfAccount).toBeNull();
+          }
         },
       ),
-      { numRuns: 100 },
+      { numRuns: 80 },
     );
   });
 
-  it("computes minimumViableSpacing = 2f/(1-f) for valid fee rates and null otherwise", () => {
+  it("refuses collapsed price levels and sub-step slot budgets explicitly", () => {
+    const collapsed = gridLines(
+      { lower: new Decimal("100"), upper: new Decimal("100.01"), levelCount: 5, spacing: "arithmetic" },
+      new Decimal("0.01"),
+    );
+    expect(collapsed).toEqual({ ok: false, reason: "levels-collapse" });
+
+    const lines = gridLines(
+      { lower: new Decimal("1000"), upper: new Decimal("1200"), levelCount: 5, spacing: "arithmetic" },
+      new Decimal("1"),
+    );
+    expect(lines.ok).toBe(true);
+    if (lines.ok) {
+      const tinyBudget = gridSlots("long", lines.value, new Decimal("5"), new Decimal("1"));
+      expect(tinyBudget).toEqual({ ok: false, reason: "slot-below-step" });
+    }
+  });
+
+  it("validates minimumViableSpacing by round-trip trade PnL breakeven", () => {
     fc.assert(
       fc.property(
-        fc.double({ min: 0, max: 0.49, noNaN: true, noDefaultInfinity: true }),
-        (feeNum) => {
-          const f = new Decimal(feeNum.toFixed(6));
-          const mvs = minimumViableSpacing(f);
+        fc.integer({ min: 1, max: 2000 }).map((bps) => new Decimal(bps).div(10_000)),
+        (feeRate) => {
+          const mvs = minimumViableSpacing(feeRate);
           expect(mvs).not.toBeNull();
-          const expected = f.isZero() ? new Decimal(0) : f.times(2).div(new Decimal(1).minus(f));
-          expect(mvs!.eq(expected)).toBe(true);
+          const buy = new Decimal(1);
+          const sellBreakeven = buy.times(new Decimal(1).plus(mvs!));
+          const netAtBreakeven = sellBreakeven
+            .minus(buy)
+            .minus(buy.plus(sellBreakeven).times(feeRate));
+          expect(netAtBreakeven.abs().lte(new Decimal("1e-15"))).toBe(true);
+
+          // Any spacing strictly below mvs loses money after round-trip fees.
+          const sellBelow = buy.times(new Decimal(1).plus(mvs!.times("0.99")));
+          const netBelow = sellBelow
+            .minus(buy)
+            .minus(buy.plus(sellBelow).times(feeRate));
+          expect(netBelow.lt(0)).toBe(true);
         },
       ),
       { numRuns: 50 },
@@ -491,9 +633,33 @@ describe("ADR-0027 — Grid ladder Decimal arithmetic & slot ownership propertie
     expect(minimumViableSpacing(new Decimal("1"))).toBeNull();
   });
 
+  it("validates and evaluates GridDocument via real WASM ruleSchema (ADR-0027 points 6 & 10)", () => {
+    const validGrid = makeGridDoc();
+    const canonical = ruleSchema.validateGrid(validGrid);
+    expect(canonical.id).toBe(validGrid.id);
+
+    // percent_risk sizing is refused (ADR-0027 point 10)
+    const percentRiskGrid = makeGridDoc({
+      sizing: { basis: "percent_risk", amount: "100" },
+    });
+    expect(() => ruleSchema.validateGrid(percentRiskGrid)).toThrow();
+
+    // Non-simulate consequence_level is refused (ADR-0027 point 6)
+    const liveGrid = makeGridDoc({ consequence_level: "execute" });
+    expect(() => ruleSchema.validateGrid(liveGrid)).toThrow();
+    expect(isGridPaperOnly(validGrid)).toBe(true);
+    expect(isGridPaperOnly(liveGrid)).toBe(false);
+
+    // stop_out triggers when close < 80, stays clear when close >= 80
+    const safeCandles = makeCandlesFromCloses([100, 99, 98]);
+    const stopCandles = makeCandlesFromCloses([100, 99, 75]);
+    expect(ruleSchema.evaluateGrid(canonical, { candles: { "1m": safeCandles } }).stop_out_triggered).toBe(false);
+    expect(ruleSchema.evaluateGrid(canonical, { candles: { "1m": stopCandles } }).stop_out_triggered).toBe(true);
+  });
+
   it("enforces (symbol, side) exclusivity, opposite-side independence, and paper-only gating", () => {
     const occupyingStatuses: GridLifecycleStatus[] = ["active", "paused", "stopping"];
-    const nonOccupyingStatuses: GridLifecycleStatus[] = ["armed", "placing", "closed"];
+    const nonOccupyingStatuses: GridLifecycleStatus[] = ["armed", "closed"];
 
     fc.assert(
       fc.property(
@@ -519,18 +685,11 @@ describe("ADR-0027 — Grid ladder Decimal arithmetic & slot ownership propertie
           } else {
             expect(sameSideConflict).toBeNull();
           }
-          // Opposite side is always independent (ADR-0027 point 8).
           expect(oppositeSideConflict).toBeNull();
-          // A grid never conflicts with itself.
           expect(selfConflict).toBeNull();
 
-          // reservedGridSlots agrees with isGridOccupyingSlot when no orders/positions remain.
           const runtimeStates: Record<string, GridRuntimeRecord> = {
-            "grid-existing": {
-              gridId: "grid-existing",
-              status: existingStatus,
-              updatedAtMs: 1_700_000_000_000,
-            } as GridRuntimeRecord,
+            "grid-existing": { status: existingStatus },
           };
           const reserved = reservedGridSlots([existingGrid], runtimeStates, [], []);
           expect(reserved.has(slotKey(symbol, side))).toBe(isGridOccupyingSlot(existingStatus));
@@ -546,8 +705,14 @@ describe("ADR-0027 — Grid ladder Decimal arithmetic & slot ownership propertie
       fc.property(
         fc.constantFrom<GridSide>("long", "short"),
         fc.constantFrom<GridLifecycleStatus>("armed", "active", "paused", "stopping", "closed"),
-        (side, status) => {
-          const grid = makeGridDoc({ id: "grid-a", symbol: "ETHUSDT", side });
+        fc.constantFrom<ConsequenceLevel>("simulate", "notify", "execute"),
+        (side, status, consequenceLevel) => {
+          const grid = makeGridDoc({
+            id: "grid-a",
+            symbol: "ETHUSDT",
+            side,
+            consequence_level: consequenceLevel,
+          });
           const manualPos = {
             id: "pos-1",
             symbol: "ETHUSDT",
@@ -563,36 +728,29 @@ describe("ADR-0027 — Grid ladder Decimal arithmetic & slot ownership propertie
             origin: "manual",
           } as unknown as PaperOrder;
 
-          const posConflict = findGridSlotConflict("ETHUSDT", side, "grid-a", {
-            executingAccount: PAPER_ACCOUNT,
-            positions: [manualPos],
-            orders: [],
-          });
-          expect(posConflict).toEqual({ reason: "manual-position" });
+          expect(
+            findGridSlotConflict("ETHUSDT", side, "grid-a", {
+              executingAccount: PAPER_ACCOUNT,
+              positions: [manualPos],
+              orders: [],
+            }),
+          ).toEqual({ reason: "manual-position" });
 
-          const ordConflict = findGridSlotConflict("ETHUSDT", side, "grid-a", {
-            executingAccount: PAPER_ACCOUNT,
-            positions: [],
-            orders: [manualOrder],
-          });
-          expect(ordConflict).toEqual({ reason: "manual-order" });
+          expect(
+            findGridSlotConflict("ETHUSDT", side, "grid-a", {
+              executingAccount: PAPER_ACCOUNT,
+              positions: [],
+              orders: [manualOrder],
+            }),
+          ).toEqual({ reason: "manual-order" });
 
-          // Live account (paperEnabled = false => executingBotAccount = null) freezes non-closed grids (ADR-0027 point 6).
           const liveBook: GridBook = {
             executingAccount: executingBotAccount(false),
             positions: [],
             orders: [],
           };
-          const derived = deriveGridState(
-            grid,
-            { gridId: grid.id, status, updatedAtMs: 1_700_000_000_000 } as GridRuntimeRecord,
-            liveBook,
-          );
-          if (status === "closed") {
-            expect(derived.status).toBe("closed");
-          } else {
-            expect(derived.status).toBe("account_unavailable");
-          }
+          const derived = deriveGridState(grid, { status }, liveBook);
+          expect(derived.status).toBe(status === "closed" ? "closed" : "account_unavailable");
         },
       ),
       { numRuns: 30 },

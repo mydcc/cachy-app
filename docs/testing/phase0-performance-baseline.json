@@ -4,121 +4,125 @@
   "baseCommit": "26a1bf391",
   "nodeVersion": "v26.13.1",
   "runner": "scripts/run-lowpri.sh (CPU clamped to <=50% cores, nice 19, ionice -c 3)",
+  "notes": [
+    "All 6 test:perf suites (15 tests) passed cleanly.",
+    "43 unit benchmark rows captured from vitest bench; storage.bench.ts is excluded because its beforeAll StorageService import hangs >120s under headless Node."
+  ],
   "perfTests": [
+    {
+      "file": "tests/benchmarks/syncService_perf.test.ts",
+      "status": "passed",
+      "durationMs": 100.11,
+      "tests": [
+        {
+          "title": "fetchBatchedKlines Performance measures execution time for multiple scattered trades",
+          "status": "passed",
+          "durationMs": 100.11
+        }
+      ]
+    },
     {
       "file": "src/benchmarks/marketWatcher_backfill.test.ts",
       "status": "passed",
-      "durationMs": 491.89,
+      "durationMs": 473.3,
       "tests": [
         {
           "title": "MarketWatcher Backfill Performance measures sequential vs parallel backfill",
           "status": "passed",
-          "durationMs": 491.8891100000037
+          "durationMs": 473.3
         }
       ]
     },
     {
       "file": "src/services/engineBenchmark.test.ts",
-      "status": "failed",
-      "durationMs": 25625.89,
+      "status": "passed",
+      "durationMs": 2236.2,
       "tests": [
         {
           "title": "engineBenchmark benchmarkEngine should calculate technicals using TS engine without throwing",
-          "status": "failed",
-          "durationMs": 20541.373273999998
+          "status": "passed",
+          "durationMs": 2104.24
         },
         {
           "title": "engineBenchmark benchmarkEngine should return empty array if WASM engine throws an error",
           "status": "passed",
-          "durationMs": 4819.028049999997
+          "durationMs": 30.9
         },
         {
           "title": "engineBenchmark benchmarkEngine should return empty array if WASM is not available",
           "status": "passed",
-          "durationMs": 10.266858999999386
+          "durationMs": 12.78
         },
         {
           "title": "engineBenchmark benchmarkEngine should calculate technicals using WASM engine when successful",
           "status": "passed",
-          "durationMs": 11.931241999998747
+          "durationMs": 4.36
         },
         {
           "title": "engineBenchmark benchmarkEngine should return empty array if GPU engine throws an error",
           "status": "passed",
-          "durationMs": 16.303744999997434
+          "durationMs": 6.17
         },
         {
           "title": "engineBenchmark benchmarkEngine should return empty array if GPU is not supported",
           "status": "passed",
-          "durationMs": 81.86844800000108
+          "durationMs": 13.14
         },
         {
           "title": "engineBenchmark benchmarkEngine should calculate technicals using GPU engine when successful",
           "status": "passed",
-          "durationMs": 39.19720199999938
+          "durationMs": 4.3
         },
         {
           "title": "engineBenchmark benchmarkEngine should return empty array for an unknown engine type",
           "status": "passed",
-          "durationMs": 6.418484999998327
+          "durationMs": 3.56
         },
         {
           "title": "engineBenchmark runBenchmark should run benchmark, record metrics, and skip unavailable engines",
           "status": "passed",
-          "durationMs": 31.89032600000064
-        }
-      ]
-    },
-    {
-      "file": "tests/benchmarks/syncService_perf.test.ts",
-      "status": "passed",
-      "durationMs": 63.18,
-      "tests": [
-        {
-          "title": "fetchBatchedKlines Performance measures execution time for multiple scattered trades",
-          "status": "passed",
-          "durationMs": 63.17941500000006
+          "durationMs": 49.2
         }
       ]
     },
     {
       "file": "src/tests/performance/dataRepairService_benchmark.test.ts",
       "status": "passed",
-      "durationMs": 86.78,
+      "durationMs": 78.53,
       "tests": [
         {
           "title": "DataRepairService fetchSmartKlines Concurrency Benchmark should fetch candidates concurrently",
           "status": "passed",
-          "durationMs": 86.77601000000004
+          "durationMs": 78.53
         }
       ]
     },
     {
       "file": "src/tests/performance/memory_profiling.test.ts",
       "status": "passed",
-      "durationMs": 6188.94,
+      "durationMs": 9250.38,
       "tests": [
         {
           "title": "Memory Profiling does not leak memory over repeated calculations",
           "status": "passed",
-          "durationMs": 3961.79051
+          "durationMs": 4493.31
         },
         {
           "title": "Memory Profiling buffer pool releases buffers correctly",
           "status": "passed",
-          "durationMs": 2224.942132
+          "durationMs": 4754.38
         }
       ]
     },
     {
       "file": "src/tests/performance/startup_benchmark.test.ts",
       "status": "passed",
-      "durationMs": 1357.34,
+      "durationMs": 1375.26,
       "tests": [
         {
           "title": "App Startup Performance Benchmark measures startup time and request count",
           "status": "passed",
-          "durationMs": 1357.341134000002
+          "durationMs": 1375.26
         }
       ]
     }
@@ -642,11 +646,11 @@
     }
   ],
   "highlights": {
-    "startupTimeToFirstPriceMs": 185.03,
-    "startupTimeToFirstAnalysisMs": 1333.64,
-    "startupTotalHttpRequests": 15,
-    "syncService20SymbolsMs": 54.71,
-    "engineBenchmarkTsSoloMs": 782,
+    "startupSuiteDurationMs": 1375.26,
+    "syncServiceSuiteDurationMs": 100.11,
+    "engineBenchmarkSuiteDurationMs": 2236.2,
+    "calculateAllIndicators2kMeanMs": 29.3064,
+    "technicalsPrep10kMeanMs": 220.06,
     "rollingStats5kTradesMeanMs": 779.75
   }
 }
