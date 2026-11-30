@@ -69,6 +69,7 @@
     "eslint": "^10.14.0",
     "eslint-plugin-svelte": "^3.23.1",
     "fake-indexeddb": "^6.2.7",
+    "fast-check": "^4.11.0",
     "globals": "^17.14.0",
     "happy-dom": "^21.0.4",
     "puppeteer": "^25.16.0",
@@ -77,7 +78,8 @@
     "svelte-eslint-parser": "^1.10.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "z3-solver": "^5.4.1"
   },
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
