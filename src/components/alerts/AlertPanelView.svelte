@@ -24,8 +24,9 @@
   ① Signal  -- what the rule watches: the market and candle in the header,
                the condition list and the veto in the section.
   ② Notify  -- how it reports: channels, frequency, expiry, note.
-  ③ Trade   -- what a bot adds to the same signal. An alert never trades,
-               so the section is folded and says where a bot is made.
+  ③ Trade   -- what a bot adds to the same signal. An alert never trades;
+               the section turns the stored alert into a paused bot
+               beside it (FEAT-0844).
 
   The header's level badge and each section's scope chip answer, at all
   times, whether the open rule only notifies or also trades, and which
@@ -618,7 +619,16 @@
 
             <RuleLifecycleFields />
 
-            <TradeSection />
+            <!--
+              Keyed the same way, for the same reason: the order typed for one
+              alert, and a refusal about it, must not stay on screen when the
+              desk loads another one in place — the next press would write it
+              into that alert's bot. An arm press keeps the object (it only
+              moves the id on), so a just-made bot still reads as done.
+            -->
+            {#key alertPanelState.draft}
+                <TradeSection />
+            {/key}
         </div>
     </div>
 
