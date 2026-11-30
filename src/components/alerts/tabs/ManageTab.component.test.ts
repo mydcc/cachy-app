@@ -1362,6 +1362,8 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     const el = render();
     const button = el.querySelector<HTMLButtonElement>(".test-btn");
     if (!button) throw new Error("no test button");
+    // Said in words: a bare tick reads as "confirm", not "send a test".
+    expect(button.textContent?.trim()).toBe(en.dashboard.alerts.panel.lifecycle.sendTest);
     button.click();
     flushSync();
 

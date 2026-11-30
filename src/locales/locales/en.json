@@ -169,7 +169,7 @@
   "dashboard": {
     "controlCenter": {
       "title": "Alerts & Bots",
-      "automationTitle": "Automation",
+      "automationTitle": "Alerts & Bots",
       "paperBadge": "Paper",
       "description": "Armed alerts, their firing log, and the bots that act on them.",
       "unreadAria": "{label}, {count} unread",
@@ -474,7 +474,7 @@
         "drawingMissing": "The drawing no longer exists.",
         "priceStale": "The last price is too old to place the alert safely.",
         "symbol": "Symbol",
-        "priceSource": "Price source",
+        "priceSource": "Candle value",
         "timeframe": "Timeframe",
         "evaluationMode": "Evaluation",
         "evaluationModeOption": {
@@ -873,8 +873,8 @@
         "kind": {
           "price": "Price",
           "indicator": "Indicator",
-          "pattern": "Candlestick",
-          "combo": "Combination",
+          "pattern": "Candlesticks",
+          "combo": "Combo",
           "position": "Position",
           "account": "Account",
           "drawing": "Drawing",

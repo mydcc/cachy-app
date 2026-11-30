@@ -168,8 +168,8 @@
   },
   "dashboard": {
     "controlCenter": {
-      "title": "Alerts & Bots",
-      "automationTitle": "Automation",
+      "title": "Alarme & Bots",
+      "automationTitle": "Alarme & Bots",
       "paperBadge": "Paper",
       "description": "Scharf gestellte Alerts, ihr Auslöse-Log und die Bots, die daraus handeln.",
       "unreadAria": "{label}, {count} ungelesen",
@@ -420,7 +420,7 @@
           "combo": "Kombi",
           "price": "Preis",
           "indicators": "Indikatoren",
-          "candlesticks": "Candlesticks",
+          "candlesticks": "Kerzenmuster",
           "drawing": "Zeichnung",
           "manage": "Verwalten"
         },
@@ -474,7 +474,7 @@
         "drawingMissing": "Die Zeichnung existiert nicht mehr.",
         "priceStale": "Der letzte Preis ist zu alt, um den Alarm sicher zu setzen.",
         "symbol": "Symbol",
-        "priceSource": "Preisquelle",
+        "priceSource": "Kerzenwert",
         "timeframe": "Zeiteinheit",
         "evaluationMode": "Auswertung",
         "evaluationModeOption": {
@@ -874,7 +874,7 @@
           "price": "Preis",
           "indicator": "Indikator",
           "pattern": "Kerzenmuster",
-          "combo": "Kombination",
+          "combo": "Kombi",
           "position": "Position",
           "account": "Konto",
           "drawing": "Zeichnung",
