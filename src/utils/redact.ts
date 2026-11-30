@@ -108,37 +108,82 @@ export function redactDeep(value: unknown, depth = 0, seen = new WeakSet<object>
 }
 
 /**
+ * Normalizes a candidate key captured from free text (e.g. `"API Key"`,
+ * `"private key"`) before passing it to `isSensitiveKey` so `SAFE_KEYS` and
+ * `SENSITIVE_PATTERNS` govern string redaction consistently without regex
+ * duplication or ReDoS risk.
+ */
+function isSensitiveTextKey(rawKey: string): boolean {
+    const trimmed = rawKey.trim();
+    if (!trimmed) return false;
+    return isSensitiveKey(trimmed) || isSensitiveKey(trimmed.replace(/\s+/g, "_"));
+}
+
+/**
  * Redacts credentials that appear inside a free-text string — an error
  * message quoting a request URL, for instance. Conservative by design: it
- * only rewrites recognisable `key=value` and `"key": "value"` shapes rather
- * than guessing at bare tokens.
+ * only rewrites recognisable `key=value`, `key: value`, `"key": "value"`,
+ * `Authorization: Bearer ...`, PEM private key blocks, and URL authority
+ * credentials rather than guessing at bare tokens.
  */
 export function redactString(input: string): string {
     let out = input;
 
-    // key=value / key: value in query strings and log lines
-    // `\s*` inside the key name, not just around the separator: an exchange
-    // error reads "Invalid API Key: <the key>" — the space is what used to let
-    // the value through, and an api key in a log line is the Class A transfer
-    // FEAT-0405 exists to stop. Same for the `"key": "value"` rule below.
+    // 1. PEM private key blocks
     out = out.replace(
-        /\b([\w-]*(?:passw(?:or)?d|passphrase|secret|token|api\s*[-_]?\s*key|signature|authorization|bearer)[\w-]*|sign)\s*[=:]\s*([^\s&,;"'}]+)/gi,
-        (_match, key: string) => `${key}=${REDACTED}`,
+        /(-{5}BEGIN [A-Z ]+ PRIVATE KEY-{5})[\s\S]*?(-{5}END [A-Z ]+ PRIVATE KEY-{5})/g,
+        `$1\n${REDACTED}\n$2`,
     );
 
-    // "key": "value" in embedded JSON
-    // BUG-0528 — the `sign` alternative is segment-bounded, not a whole-key
-    // literal: `"x-api-sign"`, `"ACCESS-SIGN"` and `"api-sign"` redact while
-    // `"signal"`, `"assigned"` and `"designation"` pass through. The
-    // `key=value` shape above already redacts the prefixed spellings via its
-    // word boundary and is deliberately left alone.
+    // 2. Unquoted Authorization headers (e.g. "Authorization: Bearer <token>")
     out = out.replace(
-        /(["'])([\w-]*(?:passw(?:or)?d|passphrase|secret|token|api\s*[-_]?\s*key|signature|authorization|bearer)[\w-]*|(?:[\w-]*[-_])?sign(?:[-_][\w-]*)?)\1(\s*:\s*)(["'])(?:[^"'\\]|\\.)*\4/gi,
-        (_match, q: string, key: string, sep: string, vq: string) =>
-            `${q}${key}${q}${sep}${vq}${REDACTED}${vq}`,
+        /\b(Authorization\s*:\s*(?:Bearer|Basic|Token)\s+)([^\s&,;"'}\r\n]+)/gi,
+        (_match, prefix: string) => `${prefix}${REDACTED}`,
     );
 
-    // Credentials embedded in a URL's authority section
+    // 3. Quoted "key": "value" / 'key': 'value' in embedded JSON or object logs
+    out = out.replace(
+        /(["'])([A-Za-z0-9_ -]{1,64})\1(\s*:\s*)(?:("(?:[^"\\]|\\.)*")|('(?:[^'\\]|\\.)*'))/g,
+        (match, q: string, key: string, sep: string, dqVal?: string) => {
+            if (!isSensitiveTextKey(key)) return match;
+            const vq = dqVal !== undefined ? '"' : "'";
+            return `${q}${key}${q}${sep}${vq}${REDACTED}${vq}`;
+        },
+    );
+
+    // 4. Unquoted key=value / key: value / key="value" in query strings & logs
+    // Match key+separator first so non-sensitive prefixes (e.g. "failed: apiKey=...")
+    // cannot swallow a sensitive key=value inside their value; sticky match keeps O(n).
+    const keySepRe =
+        /(?:^|(?<=[\s?&{,;([]))((?:api\s+key|private\s+key|[A-Za-z0-9_-]{1,64}))(\s*[=:]\s*)/gi;
+    const valueRe = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s&,;"'}\])]+/y;
+    let rebuilt = "";
+    let cursor = 0;
+    let m: RegExpExecArray | null;
+    while ((m = keySepRe.exec(out)) !== null) {
+        const key = m[1];
+        if (!isSensitiveTextKey(key)) continue;
+        const valStart = m.index + m[0].length;
+        valueRe.lastIndex = valStart;
+        const vm = valueRe.exec(out);
+        if (!vm) continue;
+        const sep = m[2];
+        const rawVal = vm[0];
+        rebuilt += out.slice(cursor, m.index);
+        if (rawVal.startsWith('"') || rawVal.startsWith("'")) {
+            const vq = rawVal[0];
+            rebuilt += `${key}${sep}${vq}${REDACTED}${vq}`;
+        } else {
+            rebuilt += `${key}=${REDACTED}`;
+        }
+        cursor = valStart + rawVal.length;
+        keySepRe.lastIndex = cursor;
+    }
+    if (cursor > 0) {
+        out = rebuilt + out.slice(cursor);
+    }
+
+    // 5. Credentials embedded in a URL's authority section
     out = out.replace(/(\/\/[^/\s:@]+):([^/\s@]+)@/g, `$1:${REDACTED}@`);
 
     return out;
