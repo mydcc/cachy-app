@@ -252,7 +252,7 @@
         border: 1px solid var(--border-color);
         border-radius: var(--radius-md);
         background: var(--bg-secondary);
-        box-shadow: 0 10px 28px rgb(0 0 0 / 0.45);
+        box-shadow: var(--shadow-popover);
     }
     .search {
         margin: var(--space-2);
