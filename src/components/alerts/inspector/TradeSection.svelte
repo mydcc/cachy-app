@@ -26,7 +26,7 @@
   the source is the alert on screen.
 
   Promotion reads the *store*, not the form. It is therefore only offered
-  while the draft is the stored alert (`storedAs` and its fingerprint): a new
+  while the draft is the stored alert, as `storedAs` and its fingerprint say: a new
   draft has nothing stored, an edited one would be promoted as last armed,
   and a drawing alert would lose its line — the bot gets a new id the drawing
   ledger does not know. Each of those says why in visible text instead of a
