@@ -36,7 +36,7 @@ import type {
   TriggerFrequency,
 } from "../../../lib/rules/types";
 import type { TranslationKey } from "../../../locales/schema";
-import type { BotTradeLayer } from "../../../services/alertEngine/promoteAlert";
+import type { BotTradeLayer } from "../../../services/alertEngine/botTradeLayer";
 import type { BotFiringState } from "./botEditorTypes";
 import { frequencyFor } from "./botFrequency";
 

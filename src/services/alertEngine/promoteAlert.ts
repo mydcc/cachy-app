@@ -40,20 +40,17 @@
 import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type {
   Condition,
-  DecimalString,
-  EntryTriggerMode,
   EvaluationMode,
-  ExitRule,
-  FiringPolicy,
   OrderIntent,
   RuleDocument,
-  StopDistance,
   TimeframeString,
-  TriggerFrequency,
   TriggerMethod,
 } from "../../lib/rules/types";
 import { armRule, readRuleStore } from "./armRule";
 import { freeRuleId } from "./ruleIdentity";
+import { TRADE_LAYER_KEYS, withTradeLayer, type BotTradeLayer } from "./botTradeLayer";
+
+export type { BotTradeLayer } from "./botTradeLayer";
 
 /**
  * Raised when the alert a promotion names is not in the store.
@@ -68,53 +65,6 @@ export class AlertNotFoundError extends Error {
     super(`no stored rule has id ${alertId}`);
     this.name = "AlertNotFoundError";
   }
-}
-
-/**
- * What a bot adds to its signal beyond the order (FEAT-0845): exits, target,
- * firing policy and limits. Every field is optional-shaped exactly as the
- * document's own is — absent means the default, and absent stays absent.
- */
-export interface BotTradeLayer {
-  /** Absent means no exits beyond the resting stop (never an empty array). */
-  exits?: ExitRule[];
-  take_profit?: StopDistance;
-  firing_policy?: FiringPolicy;
-  /** The announcement gate behind the policy — see `frequencyFor`. Absent
-   * means the document's own default (or, on a promotion, the alert's). */
-  frequency?: TriggerFrequency;
-  max_positions?: number;
-  max_entries_per_day?: number;
-  max_risk_per_position?: DecimalString;
-  budget_cap?: DecimalString;
-  entry_trigger?: EntryTriggerMode;
-}
-
-/** Every key `BotTradeLayer` owns on the document. */
-export const TRADE_LAYER_KEYS = [
-  "exits",
-  "take_profit",
-  "firing_policy",
-  "frequency",
-  "max_positions",
-  "max_entries_per_day",
-  "max_risk_per_position",
-  "budget_cap",
-  "entry_trigger",
-] as const satisfies readonly (keyof BotTradeLayer)[];
-
-/**
- * `document` with every field `layer` sets, and nothing else touched. A field
- * the layer leaves `undefined` is not written, so it never appears as an
- * explicit `undefined` and never overrides what the document already carries.
- */
-function withTradeLayer(document: RuleDocument, layer: BotTradeLayer): RuleDocument {
-  const next: RuleDocument = { ...document };
-  for (const key of TRADE_LAYER_KEYS) {
-    const value = layer[key];
-    if (value !== undefined) (next as unknown as Record<string, unknown>)[key] = value;
-  }
-  return next;
 }
 
 /** The new bot, and the rule set as it now stands. */

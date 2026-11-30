@@ -34,7 +34,7 @@ vi.mock("$app/env", () => ({ browser: true, dev: false }));
 import { isRuleRefusedError, ruleSchema } from "../../lib/rules/ruleSchema";
 import type { ExitRule, RuleDocument } from "../../lib/rules/types";
 import { RULES_STORAGE_KEY } from "./migrateAlertsToRules";
-import { createBotDraft, type BotDraftFields } from "./promoteAlert";
+import { createBotDraft, promoteAlertToBot, type BotDraftFields } from "./promoteAlert";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
@@ -277,5 +277,84 @@ describe("a recurring bot's gate is a document the core accepts (FEAT-0811)", ()
     expect(stored()[0]?.frequency).toBe("once_per_candle_close");
     // Still an unarmed draft: opening the announcement gate arms nothing.
     expect(bot.enabled).toBe(false);
+  });
+});
+
+describe("the inspector's whole trade layer (FEAT-0845)", () => {
+  const veto = {
+    kind: "compare",
+    left: { kind: "price", field: "low" },
+    op: "lt",
+    right: { kind: "constant", value: "40000" },
+    timeframe: "1h",
+  } as const;
+
+  it("creates a bot carrying the composer's veto, instant and notify settings", () => {
+    const { bot } = createBotDraft(
+      fields({
+        evaluation_mode: "intrabar",
+        veto,
+        trigger_methods: ["browser"],
+        valid_until_ms: 1_900_000_000_000,
+        note: "range high",
+      }),
+      CREATED_AT_MS,
+    );
+
+    const [written] = stored();
+    expect(written.id).toBe(bot.id);
+    expect(written.evaluation_mode).toBe("intrabar");
+    expect(written.veto).toEqual(veto);
+    expect(written.trigger_methods).toEqual(["browser"]);
+    expect(written.valid_until_ms).toBe(1_900_000_000_000);
+    expect(written.note).toBe("range high");
+    expect(written.enabled).toBe(false);
+  });
+
+  it("leaves every field the composer did not set absent", () => {
+    createBotDraft(fields(), CREATED_AT_MS);
+
+    const [written] = stored();
+    for (const key of ["evaluation_mode", "veto", "trigger_methods", "valid_until_ms", "note"]) {
+      expect(written).not.toHaveProperty(key);
+    }
+  });
+
+  it("lays the trade layer over a promoted bot and leaves the alert untouched", () => {
+    localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify([seededAlert()]));
+
+    const { bot } = promoteAlertToBot(
+      "alert-1",
+      fields().order,
+      CREATED_AT_MS,
+      {
+        take_profit: { basis: "percent_of_entry", distance: "5" },
+        firing_policy: "multi",
+        frequency: "once_per_candle_close",
+        max_positions: 2,
+        budget_cap: "500",
+      },
+    );
+
+    const rules = stored();
+    expect(rules).toHaveLength(2);
+    expect(rules[0]).toEqual(seededAlert());
+    const written = rules.find((r) => r.id === bot.id)!;
+    expect(written.action.consequence_level).toBe("simulate");
+    expect(written.take_profit).toEqual({ basis: "percent_of_entry", distance: "5" });
+    expect(written.firing_policy).toBe("multi");
+    expect(written.frequency).toBe("once_per_candle_close");
+    expect(written.max_positions).toBe(2);
+    expect(written.budget_cap).toBe("500");
+    expect(written.enabled).toBe(false);
+  });
+
+  it("refuses a promoted bot whose trade layer the core refuses, and writes nothing", () => {
+    localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify([seededAlert()]));
+
+    expect(() =>
+      promoteAlertToBot("alert-1", fields().order, CREATED_AT_MS, { exits: [] }),
+    ).toThrow(expect.objectContaining({ name: "RuleRefusedError" }));
+    expect(stored()).toHaveLength(1);
   });
 });

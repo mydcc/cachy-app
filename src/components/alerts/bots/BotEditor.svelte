@@ -50,10 +50,8 @@
         TimeframeString,
     } from "../../../lib/rules/types";
     import { armRule, readRuleStore, RuleConflictError } from "../../../services/alertEngine/armRule";
-    import {
-        createBotDraft,
-        TRADE_LAYER_KEYS,
-    } from "../../../services/alertEngine/promoteAlert";
+    import { createBotDraft } from "../../../services/alertEngine/promoteAlert";
+    import { TRADE_LAYER_KEYS } from "../../../services/alertEngine/botTradeLayer";
     import {
         orderOf,
         tradeFieldOf,

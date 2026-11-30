@@ -602,7 +602,7 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     size().value = "7";
     size().dispatchEvent(new Event("input", { bubbles: true }));
     // No stop: the press is refused in the form, which marks the stop field.
-    trade().querySelector<HTMLButtonElement>('[data-testid="trade-promote"]')!.click();
+    trade().querySelector<HTMLButtonElement>('[data-testid="trade-make"]')!.click();
     flushSync();
     expect(trade().querySelector('[data-testid="trade-refusal"]')).not.toBeNull();
 
