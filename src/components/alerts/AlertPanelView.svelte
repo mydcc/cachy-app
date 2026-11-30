@@ -239,23 +239,28 @@ let rootElement: HTMLElement | null = null;
         }
     });
 
-    // `veto` is claimed while the veto section is on screen -- it renders its
-    // own refusals, anchored to the leaf -- and falls back here otherwise.
+    /*
+     * Manage is a list, not a builder: the heading, the lifecycle fields, the
+     * sentence and the arm button describe a draft that tab does not show, and
+     * they took the height the list needs. The banners stay -- a refusal or a
+     * missing core must not vanish because the trader went to check the list.
+     *
+     * The veto editor itself stays mounted, only hidden: its local form and
+     * `incompleteVeto` are arming state, not presentation. Unmounting it on a
+     * tab switch silently discarded an unfinished suppression condition.
+     */
+    let builderFooter = $derived(alertPanelState.activeTab !== "manage");
+
+    // `veto` is claimed only while its editor is visible. On Manage it is
+    // hidden, so its refusals must fall back to the banner instead of vanishing.
     let otherRefusals = $derived(
         unclaimedRefusals(
             alertPanelState.refusals,
-            alertPanelState.drawingDraft ? SHELL_FIELDS : [...SHELL_FIELDS, "veto"],
+            alertPanelState.drawingDraft || !builderFooter
+                ? SHELL_FIELDS
+                : [...SHELL_FIELDS, "veto"],
         ),
     );
-
-    /*
-     * Manage is a list, not a builder: the heading, the lifecycle fields, the
-     * veto, the sentence and the arm button describe a draft that tab does not
-     * show, and they took the height the list needs. The banners stay -- a
-     * refusal or a missing core must not vanish because the trader went to
-     * check their list (BUG-0382).
-     */
-    let builderFooter = $derived(alertPanelState.activeTab !== "manage");
 
     function selectTab(tab: AlertPanelTab) {
         alertPanelState.activeTab = tab;
@@ -627,19 +632,27 @@ let rootElement: HTMLElement | null = null;
           regardless of which tab wrote the condition.
         -->
         <RuleLifecycleFields />
+        {/if}
 
         <!--
           FEAT-0814 -- the veto belongs to the rule, not to one builder, so it
           sits in the shared footer. Keyed on the draft object: a reset or a
           rule loaded for editing replaces the draft, and the section must
           read the new one instead of writing its old form over it.
+
+          Hidden, not unmounted, on Manage: the local form and
+          `incompleteVeto` are arming state. A tab change must not discard an
+          unfinished suppression condition and make the rule armable again.
         -->
         {#if !alertPanelState.drawingDraft}
-            {#key alertPanelState.draft}
-                <VetoSection {translate} />
-            {/key}
+            <div class="veto-mount" hidden={!builderFooter}>
+                {#key alertPanelState.draft}
+                    <VetoSection {translate} />
+                {/key}
+            </div>
         {/if}
 
+        {#if builderFooter}
         <!--
           The rule in words, above the arm button and never behind a toggle.
           For every builder except a drawing draft this is what a trader arms
@@ -807,6 +820,9 @@ let rootElement: HTMLElement | null = null;
     .panel-footer--banners-only {
         border-top: none;
         padding-top: 0;
+    }
+    .veto-mount[hidden] {
+        display: none;
     }
     .footer-heading {
         margin: 0;
