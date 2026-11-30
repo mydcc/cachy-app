@@ -125,6 +125,18 @@
     let { onactive }: { onactive?: (counts: { active: number; available: boolean }) => void } = $props();
 
     const instanceId = $props.id();
+
+    /*
+     * The lifecycle projection answers "as of the last tick". The sidebar's
+     * bots tab ticks it only while that tab is mounted, so this desk ticks it
+     * too; otherwise a bot whose deadline passes would stay counted as active.
+     */
+    const BOT_CLOCK_TICK_MS = 30_000;
+    $effect(() => {
+        botsState.now = Date.now();
+        const handle = setInterval(() => (botsState.now = Date.now()), BOT_CLOCK_TICK_MS);
+        return () => clearInterval(handle);
+    });
     let botView = $state<"signals" | "grids">("signals");
 
     let promoteButton = $state<HTMLButtonElement | null>(null);

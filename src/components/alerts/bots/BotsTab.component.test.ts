@@ -657,6 +657,32 @@ describe("FEAT-0841 — compact automation desk", () => {
     );
   });
 
+  it("turns a bot expired when its deadline passes with nothing else changing", async () => {
+    vi.useFakeTimers();
+    try {
+      storedRules = [
+        {
+          ...bot({ basis: "percent_of_entry", distance: "2" }),
+          id: "bot-a",
+          enabled: true,
+          valid_until_ms: Date.now() + 10_000,
+        },
+      ];
+      alertState.rulesVersion += 1;
+      render();
+      const badge = () =>
+        host.querySelector('[data-testid="bot-row-bot-a"] .status-badge')?.textContent?.trim();
+      expect(badge()).not.toBe(translation(en, "botsList.state.expired"));
+
+      await vi.advanceTimersByTimeAsync(31_000);
+      flushSync();
+
+      expect(badge()).toBe(translation(en, "botsList.state.expired"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts only bots whose lifecycle can still act", () => {
     storedRules = [
       { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-active", enabled: true },
