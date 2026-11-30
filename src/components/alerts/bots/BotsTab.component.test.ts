@@ -644,6 +644,17 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(deleteBot).not.toHaveBeenCalledWith("bot-b");
   });
 
+  it("calls a paused bot paused, the word its own button used", () => {
+    storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: false }];
+    alertState.rulesVersion += 1;
+    render();
+
+    const row = host.querySelector('[data-testid="bot-row-bot-a"]');
+    expect(row?.querySelector(".status-badge")?.textContent?.trim()).toBe(
+      translation(en, "botsList.state.paused"),
+    );
+  });
+
   it("shows an expired bot as expired instead of active", () => {
     storedRules = [
       { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true, valid_until_ms: 1 },
