@@ -63,7 +63,7 @@
     import { clearRuleState } from "../../services/alertEngine/ruleStateStore";
     import type { Condition, EvaluationMode, TimeframeString } from "../../lib/rules/types";
     import type { TranslationKey } from "../../locales/schema";
-    import { openAutomationDesk } from "../../lib/alerts/openAlertPanel";
+    import { openAutomationDesk } from "../../lib/alerts/openAutomationDesk";
     import { uiState } from "../../stores/ui.svelte";
     import { logger } from "../../services/logger";
     import RuleLifecycleFields from "./RuleLifecycleFields.svelte";

@@ -42,7 +42,7 @@ import { Decimal } from "decimal.js";
 import type { Condition } from "../../lib/rules/types";
 
 const openDeskSpy = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/alerts/openAlertPanel", () => ({
+vi.mock("../../lib/alerts/openAutomationDesk", () => ({
   openAutomationDesk: openDeskSpy,
 }));
 

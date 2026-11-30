@@ -39,15 +39,15 @@
         symbol,
         threshold,
         id,
-        shown = $bindable(false),
+        onshown,
     }: {
         symbol: string;
         /** The threshold as typed; the distance shows once it parses. */
         threshold: string;
         /** For the input's `aria-describedby`. */
         id?: string;
-        /** Whether the hint is on screen, so nothing points at an absent id. */
-        shown?: boolean;
+        /** Told whether the hint is on screen, so nothing points at an absent id. */
+        onshown?: (shown: boolean) => void;
     } = $props();
 
     /** A quiet market writes no ticker, so freshness is re-read on a clock. */
@@ -67,7 +67,7 @@
                 Date.now(),
             );
             lastPrice = quote.price && !quote.stale ? quote.price : null;
-            shown = quote.price !== null && !quote.stale;
+            onshown?.(lastPrice !== null);
         };
         refresh();
         const timer = setInterval(refresh, QUOTE_REFRESH_MS);

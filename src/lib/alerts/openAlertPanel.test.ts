@@ -37,7 +37,8 @@ vi.mock("../windows/WindowManager.svelte", () => ({
 vi.mock("../navigation/entry-points", () => ({ ENTRY_POINTS: [{ id: "alerts" }] }));
 vi.mock("../navigation/open-entry", () => ({ openEntry: mocks.openEntry }));
 
-import { openAlertPanelForEdit, openAutomationDesk } from "./openAlertPanel";
+import { openAlertPanelForEdit } from "./openAlertPanel";
+import { openAutomationDesk } from "./openAutomationDesk";
 
 describe("openAlertPanelForEdit", () => {
   beforeEach(() => {

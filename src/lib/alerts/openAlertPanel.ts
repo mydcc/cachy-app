@@ -35,8 +35,6 @@ import {
 import { tick } from "svelte";
 import { uiState } from "../../stores/ui.svelte";
 import { windowManager } from "../windows/WindowManager.svelte";
-import { ENTRY_POINTS } from "../navigation/entry-points";
-import { openEntry } from "../navigation/open-entry";
 
 /**
  * Opens the alert composer with the seeded draft filled in.
@@ -80,17 +78,4 @@ function surfaceOpenComposer(): void {
   if (composer.isMinimized) composer.restore();
   windowManager.bringToFront(composer.id);
   void tick().then(() => document.getElementById("alert-inspector-body")?.focus());
-}
-
-/**
- * FEAT-0843 — open the Automation desk, where a bot is made from an alert.
- *
- * Through the rail's own entry, so the composer opens the desk exactly the
- * way the bell does (and clears its unread badge the same way) instead of
- * keeping a second opener that could drift from it.
- */
-export function openAutomationDesk(): void {
-  const entry = ENTRY_POINTS.find((candidate) => candidate.id === "alerts");
-  if (!entry) throw new Error("the Automation desk has no registered entry point");
-  openEntry(entry);
 }

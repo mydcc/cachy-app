@@ -110,7 +110,7 @@
     </label>
     <!-- Outside the label, or the hint becomes part of the input's name. -->
     {#if !isPercent && symbol}
-        <LastPriceHint {symbol} threshold={leaf.reading.form.threshold} id={hintId} bind:shown={hintShown} />
+        <LastPriceHint {symbol} threshold={leaf.reading.form.threshold} id={hintId} onshown={(shown) => (hintShown = shown)} />
     {/if}
 </div>
 
