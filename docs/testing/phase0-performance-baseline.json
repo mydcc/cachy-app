@@ -1,0 +1,656 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-11-30",
+  "baseCommit": "26a1bf391",
+  "nodeVersion": "v26.13.1",
+  "runner": "scripts/run-lowpri.sh (CPU clamped to <=50% cores, nice 19, ionice -c 3)",
+  "notes": [
+    "All 6 test:perf suites (15 tests) passed cleanly.",
+    "43 unit benchmark rows captured from vitest bench; storage.bench.ts is excluded because its beforeAll StorageService import hangs >120s under headless Node."
+  ],
+  "perfTests": [
+    {
+      "file": "tests/benchmarks/syncService_perf.test.ts",
+      "status": "passed",
+      "durationMs": 100.11,
+      "tests": [
+        {
+          "title": "fetchBatchedKlines Performance measures execution time for multiple scattered trades",
+          "status": "passed",
+          "durationMs": 100.11
+        }
+      ]
+    },
+    {
+      "file": "src/benchmarks/marketWatcher_backfill.test.ts",
+      "status": "passed",
+      "durationMs": 473.3,
+      "tests": [
+        {
+          "title": "MarketWatcher Backfill Performance measures sequential vs parallel backfill",
+          "status": "passed",
+          "durationMs": 473.3
+        }
+      ]
+    },
+    {
+      "file": "src/services/engineBenchmark.test.ts",
+      "status": "passed",
+      "durationMs": 2236.2,
+      "tests": [
+        {
+          "title": "engineBenchmark benchmarkEngine should calculate technicals using TS engine without throwing",
+          "status": "passed",
+          "durationMs": 2104.24
+        },
+        {
+          "title": "engineBenchmark benchmarkEngine should return empty array if WASM engine throws an error",
+          "status": "passed",
+          "durationMs": 30.9
+        },
+        {
+          "title": "engineBenchmark benchmarkEngine should return empty array if WASM is not available",
+          "status": "passed",
+          "durationMs": 12.78
+        },
+        {
+          "title": "engineBenchmark benchmarkEngine should calculate technicals using WASM engine when successful",
+          "status": "passed",
+          "durationMs": 4.36
+        },
+        {
+          "title": "engineBenchmark benchmarkEngine should return empty array if GPU engine throws an error",
+          "status": "passed",
+          "durationMs": 6.17
+        },
+        {
+          "title": "engineBenchmark benchmarkEngine should return empty array if GPU is not supported",
+          "status": "passed",
+          "durationMs": 13.14
+        },
+        {
+          "title": "engineBenchmark benchmarkEngine should calculate technicals using GPU engine when successful",
+          "status": "passed",
+          "durationMs": 4.3
+        },
+        {
+          "title": "engineBenchmark benchmarkEngine should return empty array for an unknown engine type",
+          "status": "passed",
+          "durationMs": 3.56
+        },
+        {
+          "title": "engineBenchmark runBenchmark should run benchmark, record metrics, and skip unavailable engines",
+          "status": "passed",
+          "durationMs": 49.2
+        }
+      ]
+    },
+    {
+      "file": "src/tests/performance/dataRepairService_benchmark.test.ts",
+      "status": "passed",
+      "durationMs": 78.53,
+      "tests": [
+        {
+          "title": "DataRepairService fetchSmartKlines Concurrency Benchmark should fetch candidates concurrently",
+          "status": "passed",
+          "durationMs": 78.53
+        }
+      ]
+    },
+    {
+      "file": "src/tests/performance/memory_profiling.test.ts",
+      "status": "passed",
+      "durationMs": 9250.38,
+      "tests": [
+        {
+          "title": "Memory Profiling does not leak memory over repeated calculations",
+          "status": "passed",
+          "durationMs": 4493.31
+        },
+        {
+          "title": "Memory Profiling buffer pool releases buffers correctly",
+          "status": "passed",
+          "durationMs": 4754.38
+        }
+      ]
+    },
+    {
+      "file": "src/tests/performance/startup_benchmark.test.ts",
+      "status": "passed",
+      "durationMs": 1375.26,
+      "tests": [
+        {
+          "title": "App Startup Performance Benchmark measures startup time and request count",
+          "status": "passed",
+          "durationMs": 1375.26
+        }
+      ]
+    }
+  ],
+  "unitBenchmarks": [
+    {
+      "file": "tests/benchmarks/wasm_parity.bench.ts",
+      "name": "initialize + update (500 candles)",
+      "hz": 149.77,
+      "minMs": 4.2523,
+      "maxMs": 13.9991,
+      "meanMs": 7.1439,
+      "p75Ms": 8.1768,
+      "p99Ms": 13.5726,
+      "rme": "±4.69%",
+      "samples": 141
+    },
+    {
+      "file": "tests/benchmarks/wasm_parity.bench.ts",
+      "name": "initialize + update (2000 candles)",
+      "hz": 37.2952,
+      "minMs": 19.0351,
+      "maxMs": 52.1057,
+      "meanMs": 28.2579,
+      "p75Ms": 31.2134,
+      "p99Ms": 50.6343,
+      "rme": "±6.34%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/wasm_parity.bench.ts",
+      "name": "calculateAllIndicators (500 candles)",
+      "hz": 144.24,
+      "minMs": 4.4875,
+      "maxMs": 18.1306,
+      "meanMs": 7.4639,
+      "p75Ms": 8.6886,
+      "p99Ms": 13.6432,
+      "rme": "±5.17%",
+      "samples": 134
+    },
+    {
+      "file": "tests/benchmarks/wasm_parity.bench.ts",
+      "name": "calculateAllIndicators (2000 candles)",
+      "hz": 35.3096,
+      "minMs": 19.3581,
+      "maxMs": 44.5107,
+      "meanMs": 29.3064,
+      "p75Ms": 33.4691,
+      "p99Ms": 43.0282,
+      "rme": "±4.66%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/marketWatcher_fillGaps.bench.ts",
+      "name": "Original - No Gaps",
+      "hz": 50799.4,
+      "minMs": 0.0145,
+      "maxMs": 4.3433,
+      "meanMs": 0.0253,
+      "p75Ms": 0.0254,
+      "p99Ms": 0.134,
+      "rme": "±2.01%",
+      "samples": 39471
+    },
+    {
+      "file": "tests/benchmarks/marketWatcher_fillGaps.bench.ts",
+      "name": "Optimized - No Gaps",
+      "hz": 131218.37,
+      "minMs": 0.0054,
+      "maxMs": 6.5464,
+      "meanMs": 0.0117,
+      "p75Ms": 0.0098,
+      "p99Ms": 0.0568,
+      "rme": "±3.63%",
+      "samples": 85471
+    },
+    {
+      "file": "tests/benchmarks/marketWatcher_fillGaps.bench.ts",
+      "name": "Original - With Gaps",
+      "hz": 39483.19,
+      "minMs": 0.0175,
+      "maxMs": 3.8198,
+      "meanMs": 0.0338,
+      "p75Ms": 0.0336,
+      "p99Ms": 0.2011,
+      "rme": "±2.39%",
+      "samples": 29570
+    },
+    {
+      "file": "tests/benchmarks/marketWatcher_fillGaps.bench.ts",
+      "name": "Optimized - With Gaps",
+      "hz": 41668.64,
+      "minMs": 0.0176,
+      "maxMs": 2.3835,
+      "meanMs": 0.0298,
+      "p75Ms": 0.0302,
+      "p99Ms": 0.1332,
+      "rme": "±1.81%",
+      "samples": 33514
+    },
+    {
+      "file": "tests/benchmarks/technicals_prep.bench.ts",
+      "name": "Current Prep (1k items)",
+      "hz": 96.2476,
+      "minMs": 6.9223,
+      "maxMs": 45.9114,
+      "meanMs": 11.3503,
+      "p75Ms": 12.8761,
+      "p99Ms": 21.0613,
+      "rme": "±8.64%",
+      "samples": 89
+    },
+    {
+      "file": "tests/benchmarks/technicals_prep.bench.ts",
+      "name": "Optimized Prep (1k items)",
+      "hz": 74.4122,
+      "minMs": 6.6199,
+      "maxMs": 94.0267,
+      "meanMs": 18.8348,
+      "p75Ms": 19.4268,
+      "p99Ms": 79.9539,
+      "rme": "±21.07%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/technicals_prep.bench.ts",
+      "name": "Cached Copy (1k items)",
+      "hz": 47961.78,
+      "minMs": 0.0096,
+      "maxMs": 30.8108,
+      "meanMs": 0.0602,
+      "p75Ms": 0.0247,
+      "p99Ms": 0.6067,
+      "rme": "±11.84%",
+      "samples": 16619
+    },
+    {
+      "file": "tests/benchmarks/technicals_prep.bench.ts",
+      "name": "Current Prep (10k items)",
+      "hz": 5.5183,
+      "minMs": 91.0903,
+      "maxMs": 589.31,
+      "meanMs": 220.06,
+      "p75Ms": 265.55,
+      "p99Ms": 565.76,
+      "rme": "±12.25%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/technicals_prep.bench.ts",
+      "name": "Optimized Prep (10k items)",
+      "hz": 11.1534,
+      "minMs": 65.0023,
+      "maxMs": 717.07,
+      "meanMs": 103.78,
+      "p75Ms": 100.51,
+      "p99Ms": 401.37,
+      "rme": "±19.98%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/technicals_prep.bench.ts",
+      "name": "Cached Copy (10k items)",
+      "hz": 9155.45,
+      "minMs": 0.0737,
+      "maxMs": 18.737,
+      "meanMs": 0.2205,
+      "p75Ms": 0.1235,
+      "p99Ms": 2.8231,
+      "rme": "±8.46%",
+      "samples": 4545
+    },
+    {
+      "file": "src/tests/performance/technicals_cache.bench.ts",
+      "name": "calculateTechnicals (Fresh Settings Object)",
+      "hz": 7774.29,
+      "minMs": 0.0664,
+      "maxMs": 7.1924,
+      "meanMs": 0.1943,
+      "p75Ms": 0.1919,
+      "p99Ms": 1.2065,
+      "rme": "±3.89%",
+      "samples": 5147
+    },
+    {
+      "file": "src/tests/performance/technicals_cache.bench.ts",
+      "name": "calculateTechnicals (Optimized Settings Object)",
+      "hz": 9718.51,
+      "minMs": 0.0585,
+      "maxMs": 3.4661,
+      "meanMs": 0.1477,
+      "p75Ms": 0.1483,
+      "p99Ms": 0.8678,
+      "rme": "±2.90%",
+      "samples": 6770
+    },
+    {
+      "file": "src/tests/performance/technicals_cache.bench.ts",
+      "name": "structuredClone Only",
+      "hz": 9959.38,
+      "minMs": 0.0544,
+      "maxMs": 3.0703,
+      "meanMs": 0.1432,
+      "p75Ms": 0.1431,
+      "p99Ms": 0.7589,
+      "rme": "±2.73%",
+      "samples": 6985
+    },
+    {
+      "file": "tests/benchmarks/toNumFast.bench.ts",
+      "name": "Current - Numbers",
+      "hz": 826127.58,
+      "minMs": 0.0009,
+      "maxMs": 26.2539,
+      "meanMs": 0.0019,
+      "p75Ms": 0.0016,
+      "p99Ms": 0.0037,
+      "rme": "±6.74%",
+      "samples": 525609
+    },
+    {
+      "file": "tests/benchmarks/toNumFast.bench.ts",
+      "name": "Optimized (Imported) - Numbers",
+      "hz": 14426.33,
+      "minMs": 0.0488,
+      "maxMs": 2.6828,
+      "meanMs": 0.0823,
+      "p75Ms": 0.0928,
+      "p99Ms": 0.2919,
+      "rme": "±1.42%",
+      "samples": 12159
+    },
+    {
+      "file": "tests/benchmarks/toNumFast.bench.ts",
+      "name": "Current - Strings",
+      "hz": 6382.71,
+      "minMs": 0.1077,
+      "maxMs": 3.3162,
+      "meanMs": 0.1833,
+      "p75Ms": 0.2045,
+      "p99Ms": 0.6334,
+      "rme": "±1.86%",
+      "samples": 5455
+    },
+    {
+      "file": "tests/benchmarks/toNumFast.bench.ts",
+      "name": "Optimized (Imported) - Strings",
+      "hz": 3856.17,
+      "minMs": 0.1613,
+      "maxMs": 7.5644,
+      "meanMs": 0.3256,
+      "p75Ms": 0.3819,
+      "p99Ms": 1.3039,
+      "rme": "±2.74%",
+      "samples": 3079
+    },
+    {
+      "file": "tests/benchmarks/toNumFast.bench.ts",
+      "name": "Current - Decimals",
+      "hz": 882.13,
+      "minMs": 0.6817,
+      "maxMs": 9.7796,
+      "meanMs": 1.3987,
+      "p75Ms": 1.6478,
+      "p99Ms": 4.6742,
+      "rme": "±4.59%",
+      "samples": 715
+    },
+    {
+      "file": "tests/benchmarks/toNumFast.bench.ts",
+      "name": "Optimized (Imported) - Decimals",
+      "hz": 487.64,
+      "minMs": 0.6806,
+      "maxMs": 14.8189,
+      "meanMs": 3.209,
+      "p75Ms": 3.5254,
+      "p99Ms": 13.1434,
+      "rme": "±9.36%",
+      "samples": 312
+    },
+    {
+      "file": "tests/benchmarks/toNumFast.bench.ts",
+      "name": "Current - DecimalLikes (Method)",
+      "hz": 1279.35,
+      "minMs": 0.3045,
+      "maxMs": 10.4968,
+      "meanMs": 1.1102,
+      "p75Ms": 1.273,
+      "p99Ms": 4.6931,
+      "rme": "±5.56%",
+      "samples": 901
+    },
+    {
+      "file": "tests/benchmarks/toNumFast.bench.ts",
+      "name": "Optimized (Imported) - DecimalLikes (Method)",
+      "hz": 6082.3,
+      "minMs": 0.0894,
+      "maxMs": 5.3815,
+      "meanMs": 0.2332,
+      "p75Ms": 0.2417,
+      "p99Ms": 1.2267,
+      "rme": "±3.32%",
+      "samples": 4288
+    },
+    {
+      "file": "src/benchmarks/daily_perf_technicals.bench.ts",
+      "name": "Full Calculation (Current)",
+      "hz": 47.4334,
+      "minMs": 10.9581,
+      "maxMs": 83.9842,
+      "meanMs": 24.3885,
+      "p75Ms": 28.244,
+      "p99Ms": 64.3905,
+      "rme": "±11.96%",
+      "samples": 64
+    },
+    {
+      "file": "src/benchmarks/daily_perf_technicals.bench.ts",
+      "name": "Cache Key Generation",
+      "hz": 107222.78,
+      "minMs": 0.0061,
+      "maxMs": 3.5822,
+      "meanMs": 0.0137,
+      "p75Ms": 0.0118,
+      "p99Ms": 0.0883,
+      "rme": "±2.56%",
+      "samples": 73200
+    },
+    {
+      "file": "tests/benchmarks/stats_calc.bench.ts",
+      "name": "Current (O(N log N) date parse)",
+      "hz": 21.9776,
+      "minMs": 22.8296,
+      "maxMs": 1282.65,
+      "meanMs": 73.9163,
+      "p75Ms": 73.513,
+      "p99Ms": 591.59,
+      "rme": "±52.88%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/stats_calc.bench.ts",
+      "name": "Optimized (Schwartzian transform)",
+      "hz": 39.1218,
+      "minMs": 16.7094,
+      "maxMs": 44.9396,
+      "meanMs": 26.9764,
+      "p75Ms": 30.6652,
+      "p99Ms": 44.3538,
+      "rme": "±6.25%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/stats_calc.bench.ts",
+      "name": "calculatePerformanceStats (10k trades)",
+      "hz": 4.6938,
+      "minMs": 135.66,
+      "maxMs": 542.81,
+      "meanMs": 230.46,
+      "p75Ms": 269.44,
+      "p99Ms": 505.85,
+      "rme": "±8.13%",
+      "samples": 64
+    },
+    {
+      "file": "src/services/marketWatcher.bench.ts",
+      "name": "fillGaps with fixed gaps",
+      "hz": 558.53,
+      "minMs": 0.8275,
+      "maxMs": 11.7162,
+      "meanMs": 2.1224,
+      "p75Ms": 2.4322,
+      "p99Ms": 5.9969,
+      "rme": "±4.80%",
+      "samples": 472
+    },
+    {
+      "file": "src/benchmarks/indicator_perf.bench.ts",
+      "name": "calculateAllIndicators (1000 candles)",
+      "hz": 48.2444,
+      "minMs": 10.2564,
+      "maxMs": 50.4814,
+      "meanMs": 22.4875,
+      "p75Ms": 25.3742,
+      "p99Ms": 44.0496,
+      "rme": "±7.75%",
+      "samples": 64
+    },
+    {
+      "file": "src/benchmarks/indicator_perf.bench.ts",
+      "name": "calculateAllIndicators (20000 candles)",
+      "hz": 2.125,
+      "minMs": 206.79,
+      "maxMs": 1493.34,
+      "meanMs": 610.25,
+      "p75Ms": 780.93,
+      "p99Ms": 1478.3,
+      "rme": "±13.41%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/market_dedup.bench.ts",
+      "name": "applySymbolKlines (1000 updates, same candle)",
+      "hz": 9282.45,
+      "minMs": 0.0568,
+      "maxMs": 34.5191,
+      "meanMs": 0.177,
+      "p75Ms": 0.155,
+      "p99Ms": 1.1977,
+      "rme": "±8.61%",
+      "samples": 5649
+    },
+    {
+      "file": "tests/benchmarks/market_dedup.bench.ts",
+      "name": "applySymbolKlines (1000 unique candles)",
+      "hz": 68.1256,
+      "minMs": 4.6409,
+      "maxMs": 229.79,
+      "meanMs": 26.7561,
+      "p75Ms": 29.1835,
+      "p99Ms": 190.25,
+      "rme": "±32.36%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/market_updates.bench.ts",
+      "name": "updateKline (High Frequency - Buffered)",
+      "hz": 15757.16,
+      "minMs": 0.0428,
+      "maxMs": 3.516,
+      "meanMs": 0.0783,
+      "p75Ms": 0.0882,
+      "p99Ms": 0.3132,
+      "rme": "±1.86%",
+      "samples": 12777
+    },
+    {
+      "file": "tests/benchmarks/market_updates.bench.ts",
+      "name": "updateTicker (Buffered)",
+      "hz": 22294.79,
+      "minMs": 0.0275,
+      "maxMs": 36.3669,
+      "meanMs": 0.0736,
+      "p75Ms": 0.0672,
+      "p99Ms": 0.5043,
+      "rme": "±8.65%",
+      "samples": 13583
+    },
+    {
+      "file": "tests/benchmarks/saveJournal.bench.ts",
+      "name": "JSON.stringify (blocking)",
+      "hz": 10.0019,
+      "minMs": 62.9721,
+      "maxMs": 747.55,
+      "meanMs": 119.93,
+      "p75Ms": 122.9,
+      "p99Ms": 481.01,
+      "rme": "±19.20%",
+      "samples": 64
+    },
+    {
+      "file": "tests/benchmarks/saveJournal.bench.ts",
+      "name": "stringifyAsync (non-blocking)",
+      "hz": 8.1827,
+      "minMs": 85.0048,
+      "maxMs": 270.9,
+      "meanMs": 132.23,
+      "p75Ms": 153.29,
+      "p99Ms": 263.89,
+      "rme": "±7.96%",
+      "samples": 64
+    },
+    {
+      "file": "src/benchmarks/indicator_clone.bench.ts",
+      "name": "toJSON()",
+      "hz": 2113.9,
+      "minMs": 0.2266,
+      "maxMs": 19.5022,
+      "meanMs": 0.6558,
+      "p75Ms": 0.7031,
+      "p99Ms": 2.795,
+      "rme": "±5.41%",
+      "samples": 1525
+    },
+    {
+      "file": "src/benchmarks/indicator_clone.bench.ts",
+      "name": "JSON.stringify(state)",
+      "hz": 24773.48,
+      "minMs": 0.0272,
+      "maxMs": 7.2278,
+      "meanMs": 0.0495,
+      "p75Ms": 0.0475,
+      "p99Ms": 0.2317,
+      "rme": "±2.39%",
+      "samples": 20214
+    },
+    {
+      "file": "src/benchmarks/indicator_clone.bench.ts",
+      "name": "structuredClone(state)",
+      "hz": 6576.16,
+      "minMs": 0.0812,
+      "maxMs": 40.1422,
+      "meanMs": 0.2354,
+      "p75Ms": 0.2203,
+      "p99Ms": 1.102,
+      "rme": "±10.51%",
+      "samples": 4249
+    },
+    {
+      "file": "tests/benchmarks/rolling_stats.bench.ts",
+      "name": "getRollingData (5k trades, window=20)",
+      "hz": 1.3547,
+      "minMs": 504.48,
+      "maxMs": 1510.19,
+      "meanMs": 779.75,
+      "p75Ms": 836.59,
+      "p99Ms": 1424.32,
+      "rme": "±6.43%",
+      "samples": 64
+    }
+  ],
+  "highlights": {
+    "startupSuiteDurationMs": 1375.26,
+    "syncServiceSuiteDurationMs": 100.11,
+    "engineBenchmarkSuiteDurationMs": 2236.2,
+    "calculateAllIndicators2kMeanMs": 29.3064,
+    "technicalsPrep10kMeanMs": 220.06,
+    "rollingStats5kTradesMeanMs": 779.75
+  }
+}

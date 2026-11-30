@@ -3385,5 +3385,7 @@ mod tests {
 pub mod alert_engine;
 pub mod alert_engine_tests;
 pub mod alert_exports;
+#[cfg(test)]
+mod prop_tests;
 pub mod rule;
 mod utils;
