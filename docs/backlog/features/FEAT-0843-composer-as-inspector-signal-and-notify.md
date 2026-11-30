@@ -2,7 +2,8 @@
 id: FEAT-0843
 title: Turn the alert composer into the inspector with Signal and Notify sections
 type: feature
-status: in-progress
+status: done
+shipped: unreleased
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -46,18 +47,21 @@ not on screen).
 
 ## Acceptance criteria
 
-- [ ] The composer has no tab strip; its body is the Signal and Notify
+- [x] The composer has no tab strip; its body is the Signal and Notify
       sections, each with a scope chip and a one-line summary.
-- [ ] Price, indicator, candle-pattern, regime and session conditions are
+- [x] Price, indicator, candle-pattern, regime and session conditions are
       added from one menu into one visible list with an explicit ALL/ANY.
-- [ ] A price condition can read close/open/high/low/hl2/hlc3 and last/mark;
+- [x] A price condition can read close/open/high/low/hl2/hlc3 and last/mark;
       an indicator condition can choose its price where it has one.
-- [ ] A seeded draft (chart, indicator card, drawing) and a stored rule
+- [x] A seeded draft (chart, indicator card, drawing) and a stored rule
       opened for editing appear in the Signal list unchanged.
-- [ ] "Edit" in the desk opens the composer on that rule.
+- [x] "Edit" in the desk opens the composer on that rule.
 - [ ] Templates and the AI draft are reachable from the header menu and hand
       their draft back to the inspector.
-- [ ] DE/EN locale parity; targeted component tests cover the new shell.
+- [x] DE/EN locale parity; targeted component tests cover the new shell.
+
+Unticked: both are reachable from the header and hand their draft back, but
+as two header buttons rather than one "New" menu.
 
 ## Out of scope
 
