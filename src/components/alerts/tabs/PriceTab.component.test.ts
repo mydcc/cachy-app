@@ -33,6 +33,7 @@ import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import type { Condition } from "../../../lib/rules/types";
 import { marketState } from "../../../stores/market.svelte";
 import { Decimal } from "decimal.js";
+import { MAX_MARK_PRICE_AGE_MS } from "../../../services/priceResolution";
 
 const dictionary = en as Record<string, unknown>;
 
@@ -87,8 +88,8 @@ describe("FEAT-0390: PriceTab", () => {
     target.remove();
   });
 
-  function render() {
-    component = mount(PriceTab, { target, props: { symbol: "BTCUSDT" } });
+  function render(symbol = "BTCUSDT") {
+    component = mount(PriceTab, { target, props: { symbol } });
     flushSync();
     return target;
   }
@@ -438,6 +439,55 @@ describe("FEAT-0390: PriceTab", () => {
       expect(hint?.textContent?.trim()).toBe("Last price: 50000 · threshold +2.00 % away");
       typeThreshold(el, "49500");
       expect(hint?.textContent?.trim()).toBe("Last price: 50000 · threshold -1.00 % away");
+    });
+
+    it("drops a quote that ages out without a new market tick", async () => {
+      vi.useFakeTimers();
+      try {
+        quote("50000");
+        const el = render();
+        expect(el.querySelector('[data-testid="price-tab-last-price"]')).not.toBeNull();
+        expect(vi.getTimerCount(), "the freshness clock was not scheduled").toBeGreaterThan(0);
+
+        const before = Date.now();
+        await vi.advanceTimersByTimeAsync(MAX_MARK_PRICE_AGE_MS + 1_001);
+        expect(Date.now(), "fake time did not advance").toBeGreaterThan(before);
+        flushSync();
+
+        expect(el.querySelector('[data-testid="price-tab-last-price"]')).toBeNull();
+        expect(
+          el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.placeholder,
+        ).toBe("");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("marks zero and negative thresholds invalid instead of showing a distance", () => {
+      quote("50000");
+      const el = render();
+      const input = el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
+
+      typeThreshold(el, "0");
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
+        "Last price: 50000",
+      );
+
+      typeThreshold(el, "-1");
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
+        "Last price: 50000",
+      );
+    });
+
+    it("finds the quote for a raw lowercase or short symbol", () => {
+      quote("50000");
+      const el = render("btc");
+
+      expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
+        "Last price: 50000",
+      );
     });
 
     it("leaves out a quote that is not provably fresh", () => {
