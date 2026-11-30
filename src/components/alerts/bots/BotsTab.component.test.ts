@@ -644,6 +644,22 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(deleteBot).not.toHaveBeenCalledWith("bot-b");
   });
 
+  it("keeps grid draft fields while switching bot panels", () => {
+    localStorage.clear();
+    render();
+    showBotView("grids");
+    button(text("settings.automation.grid.createButton")).click();
+    flushSync();
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-name")!, "Draft grid");
+    setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "41000");
+
+    showBotView("signals");
+    showBotView("grids");
+
+    expect(host.querySelector<HTMLInputElement>("#grid-create-name")?.value).toBe("Draft grid");
+    expect(host.querySelector<HTMLInputElement>("#grid-create-lower")?.value).toBe("41000");
+  });
+
   it("calls a paused bot paused, the word its own button used", () => {
     storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: false }];
     alertState.rulesVersion += 1;
@@ -714,22 +730,6 @@ describe("FEAT-0841 — compact automation desk", () => {
     render(onactive);
 
     expect(onactive).toHaveBeenLastCalledWith({ active: 0, available: false });
-  });
-
-  it("keeps grid draft fields while switching bot panels", () => {
-    localStorage.clear();
-    render();
-    showBotView("grids");
-    button(text("settings.automation.grid.createButton")).click();
-    flushSync();
-    setInput(host.querySelector<HTMLInputElement>("#grid-create-name")!, "Draft grid");
-    setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "41000");
-
-    showBotView("signals");
-    showBotView("grids");
-
-    expect(host.querySelector<HTMLInputElement>("#grid-create-name")?.value).toBe("Draft grid");
-    expect(host.querySelector<HTMLInputElement>("#grid-create-lower")?.value).toBe("41000");
   });
 
   it("keeps start guidance visible when tooltips are disabled", () => {
