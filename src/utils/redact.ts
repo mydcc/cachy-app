@@ -122,7 +122,7 @@ export function redactString(input: string): string {
     // the value through, and an api key in a log line is the Class A transfer
     // FEAT-0405 exists to stop. Same for the `"key": "value"` rule below.
     out = out.replace(
-        /\b([\w-]*(?:passw(?:or)?d|passphrase|secret|token|api\s*[-_]?\s*key|signature|authorization|bearer)[\w-]*|sign)\s*[=:]\s*([^\s&,;"'}]+)/gi,
+        /\b([\w-]*(?:passw(?:or)?d|passphrase|secret|token|api\s*[-_]?\s*key|private\s*[-_]?\s*key|signature|authorization|bearer)[\w-]*|sign)\s*[=:]\s*([^\s&,;"'}]+)/gi,
         (_match, key: string) => `${key}=${REDACTED}`,
     );
 
@@ -133,7 +133,7 @@ export function redactString(input: string): string {
     // `key=value` shape above already redacts the prefixed spellings via its
     // word boundary and is deliberately left alone.
     out = out.replace(
-        /(["'])([\w-]*(?:passw(?:or)?d|passphrase|secret|token|api\s*[-_]?\s*key|signature|authorization|bearer)[\w-]*|(?:[\w-]*[-_])?sign(?:[-_][\w-]*)?)\1(\s*:\s*)(["'])(?:[^"'\\]|\\.)*\4/gi,
+        /(["'])([\w-]*(?:passw(?:or)?d|passphrase|secret|token|api\s*[-_]?\s*key|private\s*[-_]?\s*key|signature|authorization|bearer)[\w-]*|(?:[\w-]*[-_])?sign(?:[-_][\w-]*)?)\1(\s*:\s*)(["'])(?:[^"'\\]|\\.)*\4/gi,
         (_match, q: string, key: string, sep: string, vq: string) =>
             `${q}${key}${q}${sep}${vq}${REDACTED}${vq}`,
     );
