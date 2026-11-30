@@ -288,6 +288,7 @@ beforeEach(() => {
   storedRules = [alert];
   mocks.readRuleStore.mockImplementation(() => storedRules);
   mocks.validate.mockImplementation((document: RuleDocument) => document);
+  mocks.promoteAlertToBot.mockReturnValue({ bot: { ...bot(), name: "Breakout bot" }, rules: [] });
   mocks.armRule.mockImplementation((document: RuleDocument) => {
     storedRules = storedRules.map((rule) => (rule.id === document.id ? document : rule));
     return storedRules;
@@ -376,6 +377,36 @@ describe("BotsTab order intent", () => {
     );
     // Open and silent, the form invites a second press and a second bot.
     expect(popoverIsOpen(popover)).toBe(false);
+    toast.mockRestore();
+  });
+
+  it("keeps a successful promotion successful when closing the popover fails", () => {
+    mocks.promoteAlertToBot.mockReturnValue({ bot: { ...bot(), name: "Breakout bot" }, rules: [] });
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    const popover = openPopover("promote-popover");
+    Object.defineProperty(popover, "hidePopover", {
+      configurable: true,
+      value: () => {
+        throw new Error("popover close failed");
+      },
+    });
+    setInput(host.querySelector("#promote-stop-distance") as HTMLInputElement, "2");
+    const promoteButton = button(translation(en as Record<string, unknown>, "settings.automation.promote"));
+    promoteButton.click();
+    flushSync();
+
+    expect(mocks.promoteAlertToBot).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      translation(en, "settings.automation.promoted").replace("{name}", "Breakout bot"),
+      "success",
+    );
+    expect(toast).not.toHaveBeenCalledWith(translation(en, "settings.automation.promoteFailed"), "error");
+    // The form may still be visible after a DOM failure; another press must
+    // not write a second bot.
+    expect(promoteButton.disabled).toBe(true);
+    promoteButton.click();
+    expect(mocks.promoteAlertToBot).toHaveBeenCalledTimes(1);
     toast.mockRestore();
   });
 

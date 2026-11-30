@@ -124,6 +124,7 @@
     let gridSettingsButton = $state<HTMLButtonElement | null>(null);
     let gridSettingsPopover = $state<HTMLElement | null>(null);
     let promoteOpen = $state(false);
+    let promotionComplete = $state(false);
     let gridSettingsOpen = $state(false);
     let stopConfirmEl = $state<HTMLElement | null>(null);
     const popoverCleanups = new Map<HTMLElement, () => void>();
@@ -479,8 +480,26 @@
         cancelDelete();
     }
 
+    function closePromotePopover(): void {
+        try {
+            if (typeof promotePopover?.hidePopover === "function") {
+                promotePopover.hidePopover();
+            } else {
+                // Older engines expose neither the method nor the top-layer
+                // behaviour; removing the attribute is the best available close.
+                promotePopover?.removeAttribute("open");
+            }
+        } catch (e) {
+            // The bot has already been written. A DOM close failure must not
+            // turn that success into a promotion error or invite a retry.
+            logger.warn("alerts", "[Automation] Closing the promote popover failed", e);
+        }
+        promoteOpen = false;
+    }
+
     function promote() {
         refusal = null;
+        if (promotionComplete) return;
         if (!stopDistance.trim()) {
             refusal = { key: "settings.automation.stopRequired", field: "promoteStopDistance" };
             return;
@@ -491,20 +510,9 @@
             size,
             stop: { basis: "percent_of_entry", distance: stopDistance.trim() },
         };
+        let promotion: ReturnType<typeof promoteAlertToBot>;
         try {
-            const promotion = promoteAlertToBot(sourceId, order);
-            notifyChanged();
-            // Said, and the form closed: a popover that stays open and silent
-            // invites a second press, which writes a second bot. The bot
-            // comes back paused, and the message says how to arm it.
-            promotePopover?.hidePopover?.();
-            // The bot inherits the alert's name, which may be empty.
-            uiState.showToast(
-                $_("settings.automation.promoted", {
-                    values: { name: promotion?.bot?.name || promotion?.bot?.symbol || "" },
-                }),
-                "success",
-            );
+            promotion = promoteAlertToBot(sourceId, order);
         } catch (e) {
             // The core reports an i18n key per refusal, each naming the field a
             // trader has to change; the first is the one to act on.
@@ -531,7 +539,23 @@
             // not a fault.
             refusal = { key: "settings.automation.promoteFailed", field: "" };
             logger.error("alerts", "[Automation] Promoting an alert failed", e);
+            return;
         }
+
+        notifyChanged();
+        // Said, and the form closed: a popover that stays open and silent
+        // invites a second press, which writes a second bot. The bot comes
+        // back paused, and the message says how to arm it. UI work is outside
+        // the transactional catch above, so it cannot misreport the write.
+        promotionComplete = true;
+        closePromotePopover();
+        // The bot inherits the alert's name, which may be empty.
+        uiState.showToast(
+            $_("settings.automation.promoted", {
+                values: { name: promotion.bot.name || promotion.bot.symbol || "" },
+            }),
+            "success",
+        );
     }
 
     function beginEdit(bot: RuleDocument) {
@@ -962,8 +986,10 @@
                         data-testid="promote-popover"
                         ontoggle={(event) => {
                             promoteOpen = event.newState === "open";
-                            if (promoteOpen) watchPopover(promotePopover, promoteButton);
-                            else unwatchPopover(promotePopover);
+                            if (promoteOpen) {
+                                promotionComplete = false;
+                                watchPopover(promotePopover, promoteButton);
+                            } else unwatchPopover(promotePopover);
                         }}
                     >
                         <div class="popover-title">
@@ -1026,7 +1052,7 @@
                             </p>
                         {/if}
                         <div class="popover-actions">
-                            <Button variant="accent" size="xs" onClick={promote} disabled={!sourceId}>
+                            <Button variant="accent" size="xs" onClick={promote} disabled={!sourceId || promotionComplete}>
                                 {$_("settings.automation.promote")}
                             </Button>
                         </div>
