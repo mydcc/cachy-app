@@ -429,16 +429,26 @@ describe("FEAT-0390: PriceTab", () => {
       const el = render();
 
       const hint = el.querySelector('[data-testid="price-tab-last-price"]');
-      expect(hint?.textContent?.trim()).toBe("Last price: 50000");
+      expect(hint?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceHint", { values: { price: "50000" } }),
+      );
       // The example is the market, not a fixed Bitcoin-sized number.
       expect(
         el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.placeholder,
       ).toBe("50000");
 
       typeThreshold(el, "51000");
-      expect(hint?.textContent?.trim()).toBe("Last price: 50000 · threshold +2.00 % away");
+      expect(hint?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceDistance", {
+          values: { price: "50000", distance: "+2.00" },
+        }),
+      );
       typeThreshold(el, "49500");
-      expect(hint?.textContent?.trim()).toBe("Last price: 50000 · threshold -1.00 % away");
+      expect(hint?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceDistance", {
+          values: { price: "50000", distance: "-1.00" },
+        }),
+      );
     });
 
     it("drops a quote that ages out without a new market tick", async () => {
@@ -471,13 +481,13 @@ describe("FEAT-0390: PriceTab", () => {
       typeThreshold(el, "0");
       expect(input.getAttribute("aria-invalid")).toBe("true");
       expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
-        "Last price: 50000",
+        getNestedTranslation("dashboard.alerts.price.lastPriceHint", { values: { price: "50000" } }),
       );
 
       typeThreshold(el, "-1");
       expect(input.getAttribute("aria-invalid")).toBe("true");
       expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
-        "Last price: 50000",
+        getNestedTranslation("dashboard.alerts.price.lastPriceHint", { values: { price: "50000" } }),
       );
     });
 
@@ -486,7 +496,7 @@ describe("FEAT-0390: PriceTab", () => {
       const el = render("btc");
 
       expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
-        "Last price: 50000",
+        getNestedTranslation("dashboard.alerts.price.lastPriceHint", { values: { price: "50000" } }),
       );
     });
 
