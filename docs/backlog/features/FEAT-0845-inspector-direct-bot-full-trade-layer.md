@@ -2,7 +2,8 @@
 id: FEAT-0845
 title: Create a bot in the inspector with the full condition tree and trade layer
 type: feature
-status: in-progress
+status: done
+shipped: unreleased
 priority: P1
 milestone: none
 editions: [community, pro, private]
