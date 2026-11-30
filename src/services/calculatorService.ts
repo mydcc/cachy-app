@@ -50,6 +50,7 @@ interface Calculator {
     baseMetrics: BaseMetrics,
     values: TradeValues,
     index: number,
+    tradeType?: string,
   ) => IndividualTpResult;
   calculateTotalMetrics: (
     targets: Array<{ price: Decimal; percent: Decimal }>,
@@ -365,6 +366,7 @@ export class CalculatorService {
           baseMetrics!, // asserted non-null
           values,
           index,
+          currentTradeState.tradeType,
         );
         if (
           (currentTradeState.tradeType === "long" &&

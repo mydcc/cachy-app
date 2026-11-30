@@ -18,7 +18,14 @@
 
 import { describe, it, expect } from "vitest";
 import { Decimal } from "decimal.js";
-import { calculateBreakEvenPrice, calculateBaseMetrics, deriveMoneyMetrics, getTradePnL } from "./core";
+import {
+  calculateBreakEvenPrice,
+  calculateBaseMetrics,
+  calculateIndividualTp,
+  calculateTotalMetrics,
+  deriveMoneyMetrics,
+  getTradePnL,
+} from "./core";
 import { CONSTANTS } from "../constants";
 import type { JournalEntry, TradeValues } from "../../stores/types";
 
@@ -138,5 +145,129 @@ describe("getTradePnL — BUG-0499 (statistics must not invent losses)", () => {
       totalNetProfit: new Decimal(-50),
     } as unknown as JournalEntry;
     expect(getTradePnL(entry).toString()).toBe("-50");
+  });
+});
+
+describe("Z3 counterexample guards — directional TP, liquidation bounds, extreme fees", () => {
+  const longValues: TradeValues = {
+    accountSize: new Decimal(10_000),
+    riskPercentage: new Decimal(1),
+    entryPrice: new Decimal(50_000),
+    stopLossPrice: new Decimal(49_000),
+    leverage: new Decimal(10),
+    fees: new Decimal("0.06"),
+    totalPercentSold: new Decimal(100),
+    maintenanceMarginRate: new Decimal("0.005"),
+  };
+
+  it("reports a negative netProfit (not a fake gain) when a Long TP sits below entryPrice", () => {
+    const base = calculateBaseMetrics(longValues, CONSTANTS.TRADE_TYPE_LONG)!;
+    const invertedTp = calculateIndividualTp(
+      new Decimal(48_000),
+      new Decimal(100),
+      base,
+      longValues,
+      0,
+      CONSTANTS.TRADE_TYPE_LONG,
+    );
+    expect(invertedTp.netProfit.lt(0)).toBe(true);
+    expect(invertedTp.riskRewardRatio.lt(0)).toBe(true);
+
+    // Also holds when tradeType is omitted (inferred from entry vs. stopLoss)
+    const inferredTp = calculateIndividualTp(
+      new Decimal(48_000),
+      new Decimal(100),
+      base,
+      longValues,
+      0,
+    );
+    expect(inferredTp.netProfit.lt(0)).toBe(true);
+
+    // And calculateTotalMetrics propagates the loss rather than adding a fake profit
+    const totals = calculateTotalMetrics(
+      [{ price: new Decimal(48_000), percent: new Decimal(100) }],
+      base,
+      longValues,
+      CONSTANTS.TRADE_TYPE_LONG,
+    );
+    expect(totals.totalNetProfit.lt(0)).toBe(true);
+    expect(totals.maxPotentialProfit.lt(0)).toBe(true);
+  });
+
+  it("reports a negative netProfit when a Short TP sits above entryPrice", () => {
+    const shortValues: TradeValues = {
+      ...longValues,
+      stopLossPrice: new Decimal(51_000),
+    };
+    const base = calculateBaseMetrics(shortValues, CONSTANTS.TRADE_TYPE_SHORT)!;
+    const invertedTp = calculateIndividualTp(
+      new Decimal(52_000),
+      new Decimal(100),
+      base,
+      shortValues,
+      0,
+      CONSTANTS.TRADE_TYPE_SHORT,
+    );
+    expect(invertedTp.netProfit.lt(0)).toBe(true);
+  });
+
+  it("clamps Long liquidationPrice to [0, entryPrice] even when mmr > 1/leverage, and keeps Short >= entryPrice", () => {
+    const extremeLong = calculateBaseMetrics(
+      {
+        ...longValues,
+        leverage: new Decimal(100),
+        maintenanceMarginRate: new Decimal("0.05"), // 5% > 1% initial margin
+      },
+      CONSTANTS.TRADE_TYPE_LONG,
+    )!;
+    expect(extremeLong.liquidationPrice.eq(longValues.entryPrice)).toBe(true);
+
+    const lowLevLong = calculateBaseMetrics(
+      {
+        ...longValues,
+        leverage: new Decimal("0.5"),
+        maintenanceMarginRate: new Decimal("0.005"),
+      },
+      CONSTANTS.TRADE_TYPE_LONG,
+    )!;
+    expect(lowLevLong.liquidationPrice.gte(0)).toBe(true);
+
+    const extremeShort = calculateBaseMetrics(
+      {
+        ...longValues,
+        stopLossPrice: new Decimal(51_000),
+        leverage: new Decimal(100),
+        maintenanceMarginRate: new Decimal("0.05"),
+      },
+      CONSTANTS.TRADE_TYPE_SHORT,
+    )!;
+    expect(extremeShort.liquidationPrice.gte(longValues.entryPrice)).toBe(true);
+  });
+
+  it("never returns a negative break-even price when exitFeePercent >= 100 or entryFeePercent >= 100", () => {
+    const longInf = calculateBreakEvenPrice(
+      new Decimal(100),
+      new Decimal(0),
+      CONSTANTS.TRADE_TYPE_LONG,
+      new Decimal(100),
+    );
+    expect(longInf.isFinite()).toBe(false);
+    expect(longInf.gt(0)).toBe(true);
+
+    const longOver = calculateBreakEvenPrice(
+      new Decimal(100),
+      new Decimal(0),
+      CONSTANTS.TRADE_TYPE_LONG,
+      new Decimal(150),
+    );
+    expect(longOver.gt(0)).toBe(true);
+
+    const shortZero = calculateBreakEvenPrice(
+      new Decimal(100),
+      new Decimal(150),
+      CONSTANTS.TRADE_TYPE_SHORT,
+      new Decimal(0),
+    );
+    expect(shortZero.eq(0)).toBe(true);
   });
 });
