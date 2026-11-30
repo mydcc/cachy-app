@@ -37,6 +37,11 @@ const mocks = vi.hoisted(() => ({
   readRuleStore: vi.fn(),
   validate: vi.fn(),
   validateGrid: vi.fn((doc: unknown) => doc),
+  openAlertPanelForEdit: vi.fn(),
+}));
+
+vi.mock("../../../lib/alerts/openAlertPanel", () => ({
+  openAlertPanelForEdit: mocks.openAlertPanelForEdit,
 }));
 
 vi.mock("../../../services/alertEngine/armRule", () => ({
@@ -441,6 +446,32 @@ describe("BotsTab order intent", () => {
         (element) => element.textContent?.trim() === translation(en as Record<string, unknown>, "settings.automation.edit"),
       ),
     ).toBe(false);
+  });
+
+  it("opens the bot's signal in the inspector — FEAT-0846", () => {
+    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
+    mocks.openAlertPanelForEdit.mockReturnValue("loaded");
+    render();
+
+    host.querySelector<HTMLButtonElement>("#bot-edit-signal-bot-1")!.click();
+    flushSync();
+
+    expect(mocks.openAlertPanelForEdit).toHaveBeenCalledWith("bot-1");
+  });
+
+  it("says why the inspector did not open — FEAT-0846", () => {
+    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
+    mocks.openAlertPanelForEdit.mockReturnValue("missing");
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+
+    host.querySelector<HTMLButtonElement>("#bot-edit-signal-bot-1")!.click();
+    flushSync();
+
+    expect(toast).toHaveBeenCalledWith(
+      translation(en as Record<string, unknown>, "dashboard.alerts.editMissing"),
+      "error",
+    );
   });
 
   it("does not recreate a bot deleted in another tab", () => {

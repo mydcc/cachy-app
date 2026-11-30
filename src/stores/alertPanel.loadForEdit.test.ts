@@ -248,13 +248,14 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
         expect(alertPanelState.draft.action).toEqual({ consequence_level: "notify" });
     });
 
-    it("refuses a bot and leaves the draft alone", () => {
+    it("refuses a bot without an order and leaves the draft alone", () => {
         seed([rule({ action: { consequence_level: "simulate" } })]);
         const before = alertPanelState.draft.id;
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("bot");
         expect(alertPanelState.draft.id).toBe(before);
         expect(alertPanelState.mode).toBe("templates");
+        expect(alertPanelState.editingBot).toBe(false);
     });
 
     it("refuses a send rule rather than loading it as a notification alert", () => {
@@ -421,5 +422,75 @@ describe("FEAT-0844: which stored alert the draft is", () => {
 
         expect(alertPanelState.storedAs?.id).toBe(armedId);
         expect(alertPanelState.draft.id).not.toBe(armedId);
+    });
+});
+
+describe("FEAT-0846: a stored bot opens in the inspector", () => {
+    const ORDER = {
+        side: "buy" as const,
+        size_basis: "percent_of_equity" as const,
+        size: "1",
+        stop: { basis: "percent_of_entry" as const, distance: "2" },
+    };
+
+    function bot(overrides: Partial<RuleDocument> = {}): RuleDocument {
+        return rule({
+            id: "bot-1",
+            action: { consequence_level: "simulate", order: ORDER },
+            enabled: false,
+            ...overrides,
+        });
+    }
+
+    it("loads the bot whole, as a bot, without arming it", () => {
+        seed([bot()]);
+
+        expect(alertPanelState.loadForEdit("bot-1")).toBe("loaded");
+
+        expect(alertPanelState.editingBot).toBe(true);
+        expect(alertPanelState.isEditing).toBe(true);
+        expect(alertPanelState.draft.action).toEqual({ consequence_level: "simulate", order: ORDER });
+        // A bot is saved, not armed: a paused bot stays paused.
+        expect(alertPanelState.draft.enabled).toBe(false);
+        expect(alertPanelState.rearmedFromDisarmed).toBe(false);
+        expect(alertPanelState.botSnapshot).toEqual(bot());
+    });
+
+    it("keeps the snapshot apart from the draft the sections edit", () => {
+        seed([bot()]);
+        alertPanelState.loadForEdit("bot-1");
+
+        alertPanelState.draft.name = "edited";
+
+        expect(alertPanelState.botSnapshot?.name).toBe("BTC breakout");
+    });
+
+    it("refuses a bot bound to a drawing, which no bot is made from", () => {
+        seed([bot()]);
+        recordDrawingAnchor("bot-1", { drawingId: "draw-1", symbol: "BTCUSDT", createdAtMs: 1 });
+
+        expect(alertPanelState.loadForEdit("bot-1")).toBe("bot");
+        expect(alertPanelState.editingBot).toBe(false);
+    });
+
+    it("stops being a bot when a new draft, a template or a model's draft replaces it", () => {
+        seed([bot()]);
+        alertPanelState.loadForEdit("bot-1");
+        alertPanelState.reset("BTCUSDT");
+        expect(alertPanelState.editingBot).toBe(false);
+
+        alertPanelState.loadForEdit("bot-1");
+        alertPanelState.adoptModelDraft(rule({ id: "model-1" }));
+        expect(alertPanelState.editingBot).toBe(false);
+    });
+
+    it("loads an alert as an alert after a bot", () => {
+        seed([bot(), rule()]);
+        alertPanelState.loadForEdit("bot-1");
+
+        alertPanelState.loadForEdit("rule-1");
+
+        expect(alertPanelState.editingBot).toBe(false);
+        expect(alertPanelState.draft.enabled).toBe(true);
     });
 });
