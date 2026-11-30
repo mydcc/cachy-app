@@ -16,27 +16,32 @@
 -->
 
 <!--
-  FEAT-0389 -- the Super-Alert side panel shell.
+  FEAT-0389 -- the alert composer's shell.
+  FEAT-0843 -- rebuilt as the rule inspector (FEAT-0842).
 
-  Owns four things no builder tab owns: the header that fixes the symbol and
-  the evaluation anchor for the whole rule (price source and evaluation mode
-  apply only where a condition reads them — a drawing rule reads neither); the
-  tab strip and its lazy loader; the plain-language sentence; and the
-  engine-failed banner. Each builder tab (FEAT-0028, FEAT-0030, FEAT-0390,
-  FEAT-0391, FEAT-0394) edits `alertPanelState.draft` and lands into this shell
-  without changing it. The drawing tab is the exception (FEAT-0752): it renders
-  the seeded line read-only and leaves the draft alone.
+  A rule is shown in layers rather than in builder tabs:
 
-  Dragging, resizing and viewport clamping are not implemented here:
-  this component is the body of an `AlertPanelWindow`, and WindowFrame
-  provides all of that once (ADR-0006).
+  ① Signal  -- what the rule watches: the market and candle in the header,
+               the condition list and the veto in the section.
+  ② Notify  -- how it reports: channels, frequency, expiry, note.
+  ③ Trade   -- what a bot adds to the same signal. An alert never trades,
+               so the section is folded and says where a bot is made.
 
-  Escape and Tab-focus containment ARE implemented here, because WindowFrame
-  does not provide either centrally yet: Escape-close is wired through
-  WindowManager's own global handler (this panel is named there explicitly
-  since it's `closeOnBlur: false`), and the Tab-trap below has no shared
-  home to live in instead. Both should move out once WindowFrame grows the
-  capability -- see the ADR-0006 gap noted in review on PR #2727.
+  The header's level badge and each section's scope chip answer, at all
+  times, whether the open rule only notifies or also trades, and which
+  settings act on which (ADR-0020: a bot is the same document with an order
+  attached). The header fixes the evaluation anchor for the whole rule --
+  timeframe and evaluation instant are inside the content hash, which is why
+  they sit there and not among the lifecycle fields.
+
+  Templates and the AI draft are ways to start a draft: they take the body
+  over and hand a document back. The sections stay mounted while they do, so
+  an unfinished condition or veto is not lost by looking at a template.
+
+  Dragging, resizing and viewport clamping are not implemented here: this
+  component is the body of an `AlertPanelWindow`, and WindowFrame provides all
+  of that once (ADR-0006). Escape-close is wired through WindowManager's global
+  handler; the Tab-trap below has no shared home yet.
 -->
 
 <script lang="ts">
@@ -44,11 +49,10 @@
     import { _ } from "../../locales/i18n";
     import { alertState } from "../../stores/alerts.svelte";
     import {
-        DEFAULT_ALERT_PANEL_TABS,
         alertPanelState,
         refusalsForField,
         unclaimedRefusals,
-        type AlertPanelTab,
+        type AlertPanelMode,
     } from "../../stores/alertPanel.svelte";
     import { drawingStore } from "../../stores/drawings.svelte";
     import { marketState } from "../../stores/market.svelte";
@@ -57,101 +61,80 @@
     import { renderRuleSentence, type SentenceTranslator } from "../../lib/rules/ruleSentence";
     import { armRule, RuleStoreUnreadableError } from "../../services/alertEngine/armRule";
     import { clearRuleState } from "../../services/alertEngine/ruleStateStore";
-    import type { EvaluationMode, PriceField, TimeframeString } from "../../lib/rules/types";
+    import type { Condition, EvaluationMode, TimeframeString } from "../../lib/rules/types";
     import type { TranslationKey } from "../../locales/schema";
+    import { openAutomationDesk } from "../../lib/alerts/openAutomationDesk";
     import { uiState } from "../../stores/ui.svelte";
     import { logger } from "../../services/logger";
     import RuleLifecycleFields from "./RuleLifecycleFields.svelte";
     import VetoSection from "./veto/VetoSection.svelte";
+    import InspectorSection from "./inspector/InspectorSection.svelte";
+    import Segmented from "./inspector/Segmented.svelte";
+    import SignalConditions from "./inspector/SignalConditions.svelte";
+    import DrawingTab from "./tabs/DrawingTab.svelte";
 
-let rootElement: HTMLElement | null = null;
+    type StarterMode = Exclude<AlertPanelMode, "build">;
+
+    let rootElement: HTMLElement | null = null;
 
     /**
-     * One dynamic import per tab, so opening the panel pulls in the Manage tab
-     * and nothing else. Written as a literal map rather than a computed
-     * `import(\`./tabs/${tab}.svelte\`)`: Vite can only split what it can see
+     * One dynamic import per starter, so opening the composer pulls in
+     * neither the template library nor the AI draft until it is asked for.
+     * Written as a literal map rather than a computed
+     * a computed `import()` of `./tabs/${name}.svelte`: Vite can only split what it can see
      * statically, and a template-literal import silently bundles the whole
-     * directory into one chunk -- the acceptance criterion would then pass by
-     * inspection and fail in the build.
+     * directory into one chunk.
      */
-    const TAB_LOADERS: Record<AlertPanelTab, () => Promise<{ default: Component<{ symbol: string }> }>> = {
+    const STARTER_LOADERS: Record<StarterMode, () => Promise<{ default: Component<{ symbol: string }> }>> = {
         templates: () => import("./tabs/TemplatesTab.svelte"),
         authoring: () => import("./tabs/AuthoringTab.svelte"),
-        combo: () => import("./tabs/ComboTab.svelte"),
-        price: () => import("./tabs/PriceTab.svelte"),
-        indicators: () => import("./tabs/IndicatorsTab.svelte"),
-        candlesticks: () => import("./tabs/CandlesticksTab.svelte"),
-        drawing: () => import("./tabs/DrawingTab.svelte"),
-        manage: () => import("./tabs/ManageTab.svelte"),
     };
 
-    /**
-     * Explicit key maps rather than `$_(\`rules.sentence.price.${field}\`)`: the
-     * generated `TranslationKey` union is what catches a locale entry someone
-     * deleted, and a computed key silently opts out of it.
-     */
-    const PRICE_FIELD_KEYS: Record<PriceField, TranslationKey> = {
-        close: "rules.sentence.price.close",
-        open: "rules.sentence.price.open",
-        high: "rules.sentence.price.high",
-        low: "rules.sentence.price.low",
-        hl2: "rules.sentence.price.hl2",
-        hlc3: "rules.sentence.price.hlc3",
-    };
+    const STARTERS: readonly StarterMode[] = ["templates", "authoring"];
 
-    const TAB_LABEL_KEYS: Record<AlertPanelTab, TranslationKey> = {
+    const STARTER_LABEL_KEYS: Record<StarterMode, TranslationKey> = {
         templates: "dashboard.alerts.panel.tab.templates",
         authoring: "dashboard.alerts.panel.tab.authoring",
-        combo: "dashboard.alerts.panel.tab.combo",
-        price: "dashboard.alerts.panel.tab.price",
-        indicators: "dashboard.alerts.panel.tab.indicators",
-        candlesticks: "dashboard.alerts.panel.tab.candlesticks",
-        drawing: "dashboard.alerts.panel.tab.drawing",
-        manage: "dashboard.alerts.panel.tab.manage",
     };
 
-    const PRICE_FIELDS: PriceField[] = ["close", "open", "high", "low", "hl2", "hlc3"];
     const TIMEFRAMES: TimeframeString[] = ["1m", "5m", "15m", "1h", "4h", "1d", "1w"];
 
     /**
-     * FEAT-0477 — when the trigger candle is read.
-     *
-     * The same axis `TIMEFRAMES` sits on: the timeframe says *which* candle,
-     * the mode says *when inside it*. Both are inside the document's content
-     * hash, which is why this control belongs in the header beside them and not
-     * in the lifecycle footer, where every field is deliberately unhashed.
+     * FEAT-0477 — when the trigger candle is read. The timeframe says *which*
+     * candle, the mode says *when inside it*; both are inside the document's
+     * content hash, which is why this control belongs in the header beside
+     * the timeframe and not among the lifecycle fields.
      */
     const EVALUATION_MODES: EvaluationMode[] = ["close", "intrabar"];
 
-    /** Explicit, for the same reason as `PRICE_FIELD_KEYS` above. */
+    /**
+     * Explicit key maps rather than a key composed from `mode`: the generated
+     * `TranslationKey` union is what catches a locale entry someone deleted,
+     * and a computed key silently opts out of it.
+     */
     const EVALUATION_MODE_KEYS: Record<EvaluationMode, TranslationKey> = {
+        close: "dashboard.alerts.inspector.evaluation.close",
+        intrabar: "dashboard.alerts.inspector.evaluation.intrabar",
+    };
+    const EVALUATION_MODE_TITLE_KEYS: Record<EvaluationMode, TranslationKey> = {
         close: "dashboard.alerts.panel.evaluationModeOption.close",
         intrabar: "dashboard.alerts.panel.evaluationModeOption.intrabar",
     };
 
-    /** Fields the shell renders a control for, and can therefore anchor a
+    /** Fields the header renders a control for, and can therefore anchor a
      *  refusal against -- each mapped to the id its messages live at.
      *
      *  One entry is the whole registration. `SHELL_FIELDS`, every control's aria
      *  wiring and the `fieldRefusals` snippet all read this map, and each of them
      *  takes a `ShellField`, so a header control for a field nobody registered
-     *  does not compile.
+     *  does not compile. The id is not derivable (`trigger_timeframe` anchors at
+     *  `alert-refusal-timeframe`), so a typo in `aria-describedby` would leave a
+     *  dangling IDREF a screen reader follows into nothing.
      *
-     *  It is a map and not a list because FEAT-0477 shipped the evaluation-mode
-     *  select with the control but without the registration: its refusal showed
-     *  up only in the catch-all below, and the select never went `aria-invalid`.
-     *  Three loose literals per field made that possible -- the field name twice
-     *  and a freely chosen id. The id is the dangerous one, because it is not
-     *  derivable (`trigger_timeframe` anchors at `alert-refusal-timeframe`), so a
-     *  typo in `aria-describedby` leaves a dangling IDREF: no type error, no
-     *  failing test, no console warning, and the association a screen reader
-     *  follows is simply gone.
-     *
-     *  `conditions` is deliberately NOT here, even though FEAT-0390's Price tab
-     *  now anchors those refusals inline. A builder tab only renders while it is
-     *  the open one -- a trader sitting on Manage with a refused condition would
-     *  otherwise see nothing at all, which is the BUG-0382 shape this catch-all
-     *  exists to prevent. Showing it in both places is the cheaper mistake. */
+     *  `conditions` is deliberately NOT here. The condition list can be locked
+     *  on a document it cannot show, and a refusal there must still reach the
+     *  trader through the catch-all; showing it twice is the cheaper mistake
+     *  (BUG-0382). */
     const SHELL_REFUSAL_IDS = {
         symbol: "alert-refusal-symbol",
         trigger_timeframe: "alert-refusal-timeframe",
@@ -163,35 +146,36 @@ let rootElement: HTMLElement | null = null;
     const SHELL_FIELDS = Object.keys(SHELL_REFUSAL_IDS) as readonly ShellField[];
 
     /** Whether a registered field currently carries a refusal, for the control's
-     *  `aria-invalid`. Typed on `ShellField` rather than `string`, so the field a
-     *  control claims is checked against the registry. */
+     *  `aria-invalid`. Typed on `ShellField`, so the field a control claims is
+     *  checked against the registry. */
     function hasRefusal(field: ShellField): boolean {
         return refusalsForField(alertPanelState.refusals, field).length > 0;
     }
 
-    let TabComponent = $state<Component<{ symbol: string }> | null>(null);
-    let tabLoadFailed = $state(false);
+    let StarterComponent = $state<Component<{ symbol: string }> | null>(null);
+    let starterLoadFailed = $state(false);
 
     /**
-     * Loads the active tab's chunk. `token` guards the race a fast tab switch
+     * Loads the open starter's chunk. `token` guards the race a fast switch
      * creates: two imports are then in flight, and without the check the
-     * slower one wins and shows a tab the trader already left.
+     * slower one wins and shows a starter the trader already left.
      */
     let loadToken = 0;
     $effect(() => {
-        const tab = alertPanelState.activeTab;
+        const mode = alertPanelState.mode;
         const token = ++loadToken;
-        TabComponent = null;
-        tabLoadFailed = false;
-        TAB_LOADERS[tab]()
+        StarterComponent = null;
+        starterLoadFailed = false;
+        if (mode === "build") return;
+        STARTER_LOADERS[mode]()
             .then((module) => {
                 if (token !== loadToken) return;
-                TabComponent = module.default;
+                StarterComponent = module.default;
             })
             .catch((error) => {
                 if (token !== loadToken) return;
-                logger.error("alerts", `failed to load alert panel tab: ${tab}`, error);
-                tabLoadFailed = true;
+                logger.error("alerts", `failed to load alert panel starter: ${mode}`, error);
+                starterLoadFailed = true;
             });
     });
 
@@ -204,6 +188,9 @@ let rootElement: HTMLElement | null = null;
 
     let sentence = $derived(renderRuleSentence(alertPanelState.draft, translate));
 
+    let building = $derived(alertPanelState.mode === "build");
+    let drawing = $derived(alertPanelState.drawingDraft !== null);
+
     let hasCondition = $derived(
         !alertPanelState.incompleteConditions &&
             !alertPanelState.incompleteVeto &&
@@ -211,76 +198,58 @@ let rootElement: HTMLElement | null = null;
                 alertPanelState.draft.conditions.of.length > 0),
     );
 
-    /**
-     * FEAT-0752 — a drawing draft hides the other builders.
-     *
-     * Leaving them visible would let a trader edit a price condition while the
-     * arm button still built the drawing rule, which is the kind of
-     * two-drafts-one-button confusion the footer exists to avoid. Manage stays
-     * (FEAT-0542): it is a list, not a builder, and it is the way back to the
-     * rules a trader came from.
-     */
-    let visibleTabs = $derived<readonly AlertPanelTab[]>(
-        alertPanelState.drawingDraft
-            ? ["drawing", "manage"]
-            : DEFAULT_ALERT_PANEL_TABS,
-    );
+    /** Leaves in the condition tree, for the Signal section's summary. */
+    function leafCount(condition: Condition | undefined): number {
+        if (!condition) return 0;
+        return condition.kind === "group"
+            ? condition.of.reduce((sum, child) => sum + leafCount(child), 0)
+            : 1;
+    }
 
-    // A remembered tab can stop existing: the panel keeps its last tab across
-    // closes, and the drawing tab disappears with the seed. Fall back rather
-    // than rendering a builder with nothing in it.
-    $effect(() => {
-        if (!visibleTabs.includes(alertPanelState.activeTab)) {
-            // A drawing draft's strip holds Drawing and Manage; falling back
-            // to a tab outside the strip would leave nothing selected.
-            alertPanelState.activeTab = visibleTabs.includes("manage")
-                ? "manage"
-                : (visibleTabs[0] ?? "manage");
+    let signalSummary = $derived.by(() => {
+        if (drawing) return $_("dashboard.alerts.inspector.summary.drawing");
+        const conditions = alertPanelState.draft.conditions;
+        const count = leafCount(conditions);
+        const parts = [
+            count === 0
+                ? $_("dashboard.alerts.inspector.summary.noCondition")
+                : $_("dashboard.alerts.inspector.summary.conditions", { values: { count } }),
+        ];
+        if (count > 1 && conditions.kind === "group") {
+            parts.push($_(`dashboard.alerts.inspector.op.${conditions.op}` as TranslationKey));
         }
+        if (alertPanelState.draft.veto) parts.push($_("dashboard.alerts.inspector.summary.veto"));
+        return parts.join(" · ");
+    });
+
+    // Open by default; folding is the trader's choice. A refused arm opens
+    // the section the refusal points into, so the reason is on screen.
+    let signalOpen = $state(true);
+    $effect(() => {
+        const refused = alertPanelState.refusals.some(
+            (r) => r.field.startsWith("conditions") || r.field.startsWith("veto"),
+        );
+        if (refused) signalOpen = true;
     });
 
     /*
-     * Manage is a list, not a builder: the heading, the lifecycle fields, the
-     * sentence and the arm button describe a draft that tab does not show, and
-     * they took the height the list needs. The banners stay -- a refusal or a
-     * missing core must not vanish because the trader went to check the list.
-     *
-     * The veto editor itself stays mounted, only hidden: its local form and
-     * `incompleteVeto` are arming state, not presentation. Unmounting it on a
-     * tab switch silently discarded an unfinished suppression condition.
+     * The veto is claimed only while its editor is on screen: in a starter
+     * mode or on a drawing draft it is hidden or absent, and its refusals must
+     * fall back to the banner instead of vanishing.
      */
-    let builderFooter = $derived(alertPanelState.activeTab !== "manage");
-
-    // `veto` is claimed only while its editor is visible. On Manage it is
-    // hidden, so its refusals must fall back to the banner instead of vanishing.
     let otherRefusals = $derived(
         unclaimedRefusals(
             alertPanelState.refusals,
-            alertPanelState.drawingDraft || !builderFooter
-                ? SHELL_FIELDS
-                : [...SHELL_FIELDS, "veto"],
+            drawing || !building ? SHELL_FIELDS : [...SHELL_FIELDS, "veto"],
         ),
     );
-    let hasFooterBanners = $derived(
-        alertPanelState.coreUnavailable || otherRefusals.length > 0,
-    );
 
-    function selectTab(tab: AlertPanelTab) {
-        alertPanelState.activeTab = tab;
+    function openStarter(mode: StarterMode) {
+        alertPanelState.mode = alertPanelState.mode === mode ? "build" : mode;
     }
 
-    /**
-     * Arrow-key movement across the tab strip, which is what `role="tablist"`
-     * promises a screen-reader user. Without it the strip announces itself as
-     * a tablist and then behaves like seven unrelated buttons.
-     */
-    function onTabKeydown(event: KeyboardEvent, index: number) {
-        const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-        if (delta === 0) return;
-        event.preventDefault();
-        const next = (index + delta + visibleTabs.length) % visibleTabs.length;
-        selectTab(visibleTabs[next]);
-        document.getElementById(`alert-tab-${visibleTabs[next]}`)?.focus();
+    function startNew() {
+        alertPanelState.reset(alertPanelState.draft.symbol);
     }
 
     /**
@@ -440,11 +409,10 @@ let rootElement: HTMLElement | null = null;
 </script>
 
 <!--
-  role/aria-label are not decoration: the Tab-trap below hangs off this
-  element's keydown, and a container that handles keys without a role is a
-  thing a screen reader cannot announce or reach (a11y_no_static_element_
-  interactions). `region` rather than `dialog` -- WindowFrame owns the
-  window's own role, and this panel is deliberately not modal.
+  role/aria-label are not decoration: the Tab-trap hangs off this element's
+  keydown, and a container that handles keys without a role is a thing a
+  screen reader cannot announce or reach. `region` rather than `dialog` --
+  WindowFrame owns the window's own role, and this panel is not modal.
 -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
@@ -456,8 +424,7 @@ let rootElement: HTMLElement | null = null;
 >
     <!--
       BUG-0382: while the engine failed to load, rules are stored but nothing
-      evaluates them. In the shell rather than in a tab, so it stays on screen
-      whichever builder the trader is in.
+      evaluates them. In the shell, so it stays on screen whatever is open.
     -->
     {#if alertState.engineStatus === "failed"}
         <div class="banner banner--warning" role="alert">
@@ -467,15 +434,9 @@ let rootElement: HTMLElement | null = null;
 
     <!--
       One field's refusal messages, at exactly the id `SHELL_REFUSAL_IDS` gives
-      it. A snippet rather than three near-identical blocks: the element's `id`
-      and the refusals listed inside it then come from the same lookup the
-      control's `aria-describedby` reads, so the association a screen reader
-      follows cannot go stale on one side only.
-
-      Declared outside `<header>` although all three call sites are inside it:
-      the header is a grid whose first cell spans the row via
-      `.field:first-child`, and a declaration that renders nothing still has no
-      business sitting among the cells that rule counts.
+      it. The element's `id` and the refusals inside it come from the same
+      lookup the control's `aria-describedby` reads, so the association cannot
+      go stale on one side only.
     -->
     {#snippet fieldRefusals(field: ShellField)}
         <div class="field-refusals" id={SHELL_REFUSAL_IDS[field]}>
@@ -485,199 +446,209 @@ let rootElement: HTMLElement | null = null;
         </div>
     {/snippet}
 
-    <header class="panel-header">
-        <label class="field">
-            <span class="field-label">{$_("dashboard.alerts.panel.symbol")}</span>
-            <input
-                class="field-input"
-                type="text"
-                value={alertPanelState.draft.symbol}
-                oninput={(e) => alertPanelState.setSymbol(e.currentTarget.value)}
-                disabled={alertPanelState.drawingDraft !== null}
-                title={alertPanelState.drawingDraft
-                    ? $_("dashboard.alerts.panel.drawing.symbolFixed")
-                    : undefined}
-                aria-invalid={hasRefusal("symbol")}
-                aria-describedby={SHELL_REFUSAL_IDS.symbol}
-            />
-            {@render fieldRefusals("symbol")}
-            {#if alertPanelState.drawingDraft}
-                <!--
-                  A disabled control is skipped by keyboard and its `title` is
-                  not reliably announced, so the reason is visible text too.
-                -->
-                <span class="field-hint">
-                    {$_("dashboard.alerts.panel.drawing.symbolFixed")}
-                </span>
-            {/if}
-        </label>
-
-        <label class="field">
-            <span class="field-label">{$_("dashboard.alerts.panel.priceSource")}</span>
-            <select
-                class="field-input"
-                bind:value={alertPanelState.priceField}
-                disabled={alertPanelState.drawingDraft !== null}
-                title={alertPanelState.drawingDraft
-                    ? $_("dashboard.alerts.panel.drawing.symbolFixed")
-                    : undefined}
-            >
-                {#each PRICE_FIELDS as field (field)}
-                    <option value={field}>{$_(PRICE_FIELD_KEYS[field])}</option>
-                {/each}
-            </select>
-        </label>
-
-        <label class="field">
-            <span class="field-label">{$_("dashboard.alerts.panel.timeframe")}</span>
-            <select
-                class="field-input"
-                value={alertPanelState.draft.trigger_timeframe}
-                onchange={(e) => alertPanelState.setTimeframe(e.currentTarget.value)}
-                aria-invalid={hasRefusal("trigger_timeframe")}
-                aria-describedby={SHELL_REFUSAL_IDS.trigger_timeframe}
-            >
-                {#each TIMEFRAMES as tf (tf)}
-                    <option value={tf}>{tf}</option>
-                {/each}
-                {#if !TIMEFRAMES.includes(alertPanelState.draft.trigger_timeframe)}
-                    <!-- A chart timeframe the panel does not list (30m, 6h, …)
-                         still has to render, or the select looks empty while
-                         the rule arms on that value. -->
-                    <option value={alertPanelState.draft.trigger_timeframe}>
-                        {alertPanelState.draft.trigger_timeframe}
-                    </option>
-                {/if}
-            </select>
-            {@render fieldRefusals("trigger_timeframe")}
-        </label>
-
-        <label class="field field--wide">
-            <span class="field-label">{$_("dashboard.alerts.panel.evaluationMode")}</span>
-            <select
-                class="field-input"
-                value={alertPanelState.draft.evaluation_mode ?? "close"}
-                onchange={(e) =>
-                    alertPanelState.setEvaluationMode(e.currentTarget.value as EvaluationMode)}
-                disabled={alertPanelState.drawingDraft !== null}
-                title={alertPanelState.drawingDraft
-                    ? $_("dashboard.alerts.panel.drawing.symbolFixed")
-                    : undefined}
-                aria-invalid={hasRefusal("evaluation_mode")}
-                aria-describedby={SHELL_REFUSAL_IDS.evaluation_mode}
-            >
-                {#each EVALUATION_MODES as mode (mode)}
-                    <option value={mode}>{$_(EVALUATION_MODE_KEYS[mode])}</option>
-                {/each}
-            </select>
-            {@render fieldRefusals("evaluation_mode")}
+    <header class="inspector-head" data-testid="inspector-head">
+        <div class="head-row">
             <!--
-              Shown only for `intrabar`, and not as a refusal: nothing is wrong
-              with the choice, but a trader has to know *before* arming that
-              this alarm can fire on a value the candle later takes back
-              (FEAT-0477 AC5). Attaching it to the closed-candle default too
-              would train the eye to skip it, which is how a warning stops
-              being one.
+              The level of the rule, always in view. An alert announces and
+              nothing else: it cannot read the account and cannot place an
+              order (ADR-0020). A bot is the same signal with an order added,
+              made in the Automation desk.
             -->
-            {#if alertPanelState.draft.evaluation_mode === "intrabar"}
-                <span class="field-hint">
-                    {$_("dashboard.alerts.panel.evaluationModeHint")}
-                </span>
+            <span
+                class="level level--alert"
+                data-testid="rule-level"
+                title={$_("dashboard.alerts.inspector.level.alertHint")}
+            >
+                {$_("dashboard.alerts.inspector.level.alert")}
+            </span>
+            <input
+                class="name-input"
+                type="text"
+                maxlength="80"
+                value={alertPanelState.draft.name}
+                placeholder={$_("dashboard.alerts.inspector.namePlaceholder")}
+                aria-label={$_("dashboard.alerts.inspector.name")}
+                oninput={(e) => (alertPanelState.draft.name = e.currentTarget.value)}
+            />
+            <span class="draft-state" data-testid="draft-state">
+                {$_(
+                    alertPanelState.isEditing
+                        ? "dashboard.alerts.panel.editingAlert"
+                        : "dashboard.alerts.panel.newAlert",
+                )}
+            </span>
+        </div>
+
+        <div class="head-row head-row--tools">
+            {#if alertPanelState.isEditing}
+                <button type="button" class="tool" data-testid="start-new" onclick={startNew}>
+                    {$_("dashboard.alerts.inspector.startNew")}
+                </button>
             {/if}
-        </label>
+            {#each STARTERS as starter (starter)}
+                <button
+                    type="button"
+                    class="tool"
+                    aria-pressed={alertPanelState.mode === starter}
+                    data-testid="starter-{starter}"
+                    disabled={drawing}
+                    onclick={() => openStarter(starter)}
+                >
+                    {$_(STARTER_LABEL_KEYS[starter])}
+                </button>
+            {/each}
+        </div>
+
+        <div class="props">
+            <label class="prop-label" for="alert-symbol">{$_("dashboard.alerts.panel.symbol")}</label>
+            <div class="prop-value">
+                <input
+                    id="alert-symbol"
+                    class="symbol-input"
+                    type="text"
+                    value={alertPanelState.draft.symbol}
+                    oninput={(e) => alertPanelState.setSymbol(e.currentTarget.value)}
+                    disabled={drawing}
+                    title={drawing ? $_("dashboard.alerts.panel.drawing.symbolFixed") : undefined}
+                    aria-invalid={hasRefusal("symbol")}
+                    aria-describedby={SHELL_REFUSAL_IDS.symbol}
+                />
+                {@render fieldRefusals("symbol")}
+                {#if drawing}
+                    <!-- A disabled control is skipped by keyboard and its
+                         `title` is not reliably announced, so the reason is
+                         visible text too. -->
+                    <span class="field-hint">{$_("dashboard.alerts.panel.drawing.symbolFixed")}</span>
+                {/if}
+            </div>
+
+            <span class="prop-label" id="alert-timeframe-label">{$_("dashboard.alerts.panel.timeframe")}</span>
+            <div class="prop-value">
+                <Segmented
+                    label={$_("dashboard.alerts.panel.timeframe")}
+                    options={(TIMEFRAMES.includes(alertPanelState.draft.trigger_timeframe)
+                        ? TIMEFRAMES
+                        : [...TIMEFRAMES, alertPanelState.draft.trigger_timeframe]
+                    ).map((tf) => ({ value: tf, label: tf }))}
+                    value={alertPanelState.draft.trigger_timeframe}
+                    onchange={(tf) => alertPanelState.setTimeframe(tf)}
+                    invalid={hasRefusal("trigger_timeframe")}
+                    describedby={SHELL_REFUSAL_IDS.trigger_timeframe}
+                    testid="timeframe"
+                />
+                {@render fieldRefusals("trigger_timeframe")}
+            </div>
+
+            <span class="prop-label">{$_("dashboard.alerts.panel.evaluationMode")}</span>
+            <div class="prop-value">
+                <Segmented
+                    label={$_("dashboard.alerts.panel.evaluationMode")}
+                    options={EVALUATION_MODES.map((mode) => ({
+                        value: mode,
+                        label: $_(EVALUATION_MODE_KEYS[mode]),
+                        title: $_(EVALUATION_MODE_TITLE_KEYS[mode]),
+                    }))}
+                    value={alertPanelState.draft.evaluation_mode ?? "close"}
+                    onchange={(mode) => alertPanelState.setEvaluationMode(mode)}
+                    disabled={drawing}
+                    invalid={hasRefusal("evaluation_mode")}
+                    describedby={SHELL_REFUSAL_IDS.evaluation_mode}
+                    testid="evaluation-mode"
+                />
+                {@render fieldRefusals("evaluation_mode")}
+                <!--
+                  Shown only for `intrabar`, and not as a refusal: nothing is
+                  wrong with the choice, but a trader has to know *before*
+                  arming that this alert can fire on a value the candle later
+                  takes back (FEAT-0477 AC5).
+                -->
+                {#if alertPanelState.draft.evaluation_mode === "intrabar"}
+                    <span class="field-hint field-hint--warn">{$_("dashboard.alerts.panel.evaluationModeHint")}</span>
+                {/if}
+            </div>
+        </div>
     </header>
 
-    <div class="tab-strip" role="tablist" aria-label={$_("dashboard.alerts.panel.tabs")}>
-        {#each visibleTabs as tab, index (tab)}
-            <button
-                id="alert-tab-{tab}"
-                role="tab"
-                type="button"
-                aria-selected={alertPanelState.activeTab === tab}
-                aria-controls="alert-tab-panel"
-                tabindex={alertPanelState.activeTab === tab ? 0 : -1}
-                class:active={alertPanelState.activeTab === tab}
-                onclick={() => selectTab(tab)}
-                onkeydown={(e) => onTabKeydown(e, index)}
+    <div class="inspector-body" id="alert-inspector-body" tabindex="-1">
+        {#if !building}
+            <div class="starter" data-testid="starter-body">
+                <div class="starter-bar">
+                    <button type="button" class="tool" data-testid="starter-back" onclick={() => (alertPanelState.mode = "build")}>
+                        ← {$_("dashboard.alerts.inspector.backToRule")}
+                    </button>
+                    <span class="starter-title">{$_(STARTER_LABEL_KEYS[alertPanelState.mode as StarterMode])}</span>
+                </div>
+                {#if starterLoadFailed}
+                    <div class="banner banner--warning" role="alert">
+                        {$_("dashboard.alerts.panel.tabLoadFailed")}
+                    </div>
+                {:else if StarterComponent}
+                    <StarterComponent symbol={alertPanelState.draft.symbol} />
+                {:else}
+                    <div class="loading" role="status">{$_("dashboard.alerts.panel.loading")}</div>
+                {/if}
+            </div>
+        {/if}
+
+        <!--
+          The sections stay mounted while a starter is open: the condition
+          list's unfinished rows and the veto's form are arming state, and
+          looking at a template must not discard them. Keyed on the draft
+          object, so a draft replaced from outside (a seed, a template, a rule
+          loaded for editing) is read again instead of written over.
+        -->
+        <div class="sections" hidden={!building}>
+            <InspectorSection
+                step={1}
+                title={$_("dashboard.alerts.inspector.section.signal")}
+                scope="shared"
+                summary={signalSummary}
+                bind:open={signalOpen}
+                testid="section-signal"
             >
-                {$_(TAB_LABEL_KEYS[tab])}
-            </button>
-        {/each}
-    </div>
-
-    <div
-        class="tab-body"
-        id="alert-tab-panel"
-        role="tabpanel"
-        tabindex="-1"
-        aria-labelledby="alert-tab-{alertPanelState.activeTab}"
-    >
-        {#if tabLoadFailed}
-            <div class="banner banner--warning" role="alert">
-                {$_("dashboard.alerts.panel.tabLoadFailed")}
-            </div>
-        {:else if TabComponent}
-            <TabComponent symbol={alertPanelState.draft.symbol} />
-        {:else}
-            <div class="loading" role="status">{$_("dashboard.alerts.panel.loading")}</div>
-        {/if}
-    </div>
-
-    <footer
-        class="panel-footer"
-        class:panel-footer--banners-only={!builderFooter}
-        class:panel-footer--hidden={!builderFooter && !hasFooterBanners}
-    >
-        {#if builderFooter}
-        <h3 class="footer-heading">
-            {$_(
-                alertPanelState.isEditing
-                    ? "dashboard.alerts.panel.editingAlert"
-                    : "dashboard.alerts.panel.newAlert",
-            )}
-        </h3>
-        <!--
-          The lifecycle fields sit above the sentence, in the one footer every
-          builder tab shares: frequency, expiry, channels and note are per-rule
-          regardless of which tab wrote the condition.
-        -->
-        <RuleLifecycleFields />
-        {/if}
-
-        <!--
-          FEAT-0814 -- the veto belongs to the rule, not to one builder, so it
-          sits in the shared footer. Keyed on the draft object: a reset or a
-          rule loaded for editing replaces the draft, and the section must
-          read the new one instead of writing its old form over it.
-
-          Hidden, not unmounted, on Manage: the local form and
-          `incompleteVeto` are arming state. A tab change must not discard an
-          unfinished suppression condition and make the rule armable again.
-        -->
-        {#if !alertPanelState.drawingDraft}
-            <div class="veto-mount" hidden={!builderFooter}>
                 {#key alertPanelState.draft}
-                    <VetoSection {translate} />
+                    {#if drawing}
+                        <DrawingTab symbol={alertPanelState.draft.symbol} />
+                    {:else}
+                        <SignalConditions symbol={alertPanelState.draft.symbol} />
+                        <VetoSection {translate} />
+                    {/if}
                 {/key}
-            </div>
-        {/if}
+            </InspectorSection>
 
-        {#if builderFooter}
+            <RuleLifecycleFields />
+
+            <InspectorSection
+                step={3}
+                title={$_("dashboard.alerts.inspector.section.trade")}
+                scope="bot"
+                summary={$_("dashboard.alerts.inspector.trade.summaryAlert")}
+                open={false}
+                muted
+                testid="section-trade"
+            >
+                <p class="trade-note">{$_("dashboard.alerts.inspector.trade.alertBody")}</p>
+                <button type="button" class="tool tool--link" data-testid="open-desk" onclick={openAutomationDesk}>
+                    {$_("dashboard.alerts.inspector.trade.openDesk")}
+                </button>
+            </InspectorSection>
+        </div>
+    </div>
+
+    <footer class="inspector-foot">
         <!--
-          The rule in words, above the arm button and never behind a toggle.
-          For every builder except a drawing draft this is what a trader arms
-          from: the sentence is rendered from the document the core will be
-          handed, so the two cannot drift apart. A drawing draft hides it
-          deliberately — its seeded condition is a snapshot while the arm press
-          rebuilds the rule from the live line (FEAT-0752) — and the Drawing
-          tab's own text is the readable form.
+          The rule in words, above the arm button and never behind a toggle:
+          it is rendered from the document the core will be handed, so the
+          two cannot drift apart. A drawing draft hides it deliberately — its
+          seeded condition is a snapshot while the arm press rebuilds the rule
+          from the live line (FEAT-0752) — and the line's own text is the
+          readable form.
         -->
-        <div class="sentence" aria-live="polite">
-            {#if !alertPanelState.drawingDraft}
+        {#if building && !drawing}
+            <div class="sentence" aria-live="polite">
                 <span class="sentence-label">{$_("dashboard.alerts.panel.sentenceLabel")}</span>
                 <p class="sentence-text">{sentence}</p>
-            {/if}
-        </div>
+            </div>
         {/if}
 
         {#if alertPanelState.coreUnavailable}
@@ -687,9 +658,8 @@ let rootElement: HTMLElement | null = null;
         {/if}
 
         <!--
-          Refusals no header control claimed -- typically against a field a
-          builder tab owns. Shown rather than dropped: a refused arm with
-          nothing on screen explaining it is the shape of BUG-0382.
+          Refusals no header control claimed. Shown rather than dropped: a
+          refused arm with nothing on screen explaining it is BUG-0382.
         -->
         {#if otherRefusals.length > 0}
             <div class="banner banner--warning" role="alert">
@@ -702,76 +672,184 @@ let rootElement: HTMLElement | null = null;
             </div>
         {/if}
 
-        {#if builderFooter}
-        <button
-            class="arm-btn"
-            type="button"
-            onclick={arm}
-            disabled={!hasCondition}
-            title={hasCondition
-                ? undefined
-                : alertPanelState.incompleteConditions || alertPanelState.incompleteVeto
-                  ? $_("dashboard.alerts.panel.armIncomplete")
-                  : $_("dashboard.alerts.panel.armDisabled")}
-        >
-            {$_("dashboard.alerts.panel.arm")}
-        </button>
+        {#if building}
+            <div class="arm-row">
+                <span class="arm-status" data-testid="arm-status">
+                    {hasCondition
+                        ? $_("dashboard.alerts.inspector.status.ready")
+                        : alertPanelState.incompleteConditions || alertPanelState.incompleteVeto
+                          ? $_("dashboard.alerts.panel.armIncomplete")
+                          : $_("dashboard.alerts.panel.armDisabled")}
+                </span>
+                <button
+                    class="arm-btn"
+                    type="button"
+                    onclick={arm}
+                    disabled={!hasCondition}
+                    title={hasCondition
+                        ? undefined
+                        : alertPanelState.incompleteConditions || alertPanelState.incompleteVeto
+                          ? $_("dashboard.alerts.panel.armIncomplete")
+                          : $_("dashboard.alerts.panel.armDisabled")}
+                >
+                    {$_("dashboard.alerts.panel.arm")}
+                </button>
+            </div>
         {/if}
     </footer>
 </div>
 
 <style>
     .alert-panel {
+        container: inspector / inline-size;
         display: flex;
         flex-direction: column;
         height: 100%;
         min-height: 0;
-        gap: var(--space-3);
-        padding: var(--space-3);
         color: var(--text-primary);
+        font-size: var(--text-sm);
     }
     .banner {
-        padding: var(--space-3);
+        margin: var(--space-2);
+        padding: var(--space-2) var(--space-3);
         background: var(--bg-secondary);
         border-radius: var(--radius-sm);
-        font-size: 0.85rem;
+        font-size: var(--text-xs);
         line-height: 1.5;
     }
     .banner--warning {
         border-left: 3px solid var(--warning-color, var(--border-color));
     }
     .banner ul {
-        margin: var(--space-2) 0 0 0;
+        margin: var(--space-1) 0 0 0;
         padding-left: var(--space-4);
     }
-    .panel-header {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: var(--space-2);
-    }
-    .field {
+
+    /* ---- header: identity of the rule and its evaluation anchor ---- */
+    .inspector-head {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-2);
+        padding: var(--space-2) var(--space-3);
+        border-bottom: 1px solid var(--border-color);
+        background: var(--bg-secondary);
+    }
+    .head-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
         min-width: 0;
     }
-    .field:first-child {
-        grid-column: 1 / -1;
+    .head-row--tools {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: var(--space-1);
     }
-    .field-label {
-        font-size: 0.75rem;
-        color: var(--text-secondary);
-    }
-    .field-input {
-        width: 100%;
-        min-width: 0;
-        background: var(--bg-primary);
-        border: 1px solid var(--border-color);
-        color: var(--text-primary);
-        padding: var(--space-2);
+    .level {
+        flex: none;
+        padding: 0.1rem 0.45rem;
         border-radius: var(--radius-sm);
+        font-size: 0.65rem;
+        font-weight: var(--font-bold);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
     }
-    .field-input[aria-invalid="true"] {
+    .level--alert {
+        border: 1px solid var(--accent-color);
+        color: var(--accent-color);
+    }
+    .name-input {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 0.15rem 0.3rem;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-primary);
+        font-size: var(--text-sm);
+        font-weight: var(--font-semibold, 600);
+    }
+    .name-input:hover,
+    .name-input:focus {
+        border-color: var(--border-color);
+        background: var(--bg-primary);
+    }
+    .draft-state {
+        flex: none;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        white-space: nowrap;
+    }
+    .tool {
+        padding: 0.15rem 0.5rem;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        cursor: pointer;
+    }
+    .tool:hover:not(:disabled),
+    .tool[aria-pressed="true"] {
+        border-color: var(--accent-color);
+        color: var(--text-primary);
+    }
+    .tool:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+    .tool:focus-visible,
+    .name-input:focus-visible,
+    .symbol-input:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 1px;
+    }
+    .tool--link {
+        align-self: flex-start;
+        border-color: var(--accent-color);
+        color: var(--accent-color);
+    }
+
+    /*
+      The property grid: label | control, one row per property. A label column
+      sized to its longest label keeps every control on one vertical line,
+      which is what makes a panel scannable. Under 22rem of panel width the
+      labels go above their controls instead of squeezing them.
+    */
+    .props {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        align-items: center;
+        gap: var(--space-1) var(--space-3);
+    }
+    .prop-label {
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+    }
+    .prop-value {
+        display: flex;
+        flex-direction: column;
+        gap: 0.15rem;
+        min-width: 0;
+    }
+    @container inspector (max-width: 22rem) {
+        .props {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+    .symbol-input {
+        width: 9rem;
+        max-width: 100%;
+        padding: 0.2rem 0.4rem;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-primary);
+        color: var(--text-primary);
+        font-size: var(--text-sm);
+        font-weight: var(--font-semibold, 600);
+        text-transform: uppercase;
+    }
+    .symbol-input[aria-invalid="true"] {
         border-color: var(--danger-color);
     }
     .field-refusals:empty {
@@ -780,97 +858,118 @@ let rootElement: HTMLElement | null = null;
     .refusal {
         display: block;
         color: var(--danger-color);
-        font-size: 0.75rem;
+        font-size: var(--text-xs);
         line-height: 1.4;
     }
-    .tab-strip {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.25rem;
-        border-bottom: 1px solid var(--border-color);
-    }
-    .tab-strip button {
-        background: none;
-        border: none;
-        border-bottom: 2px solid transparent;
-        padding: var(--space-2);
+    .field-hint {
         color: var(--text-secondary);
-        cursor: pointer;
-        font-size: 0.8rem;
+        font-size: var(--text-xs);
+        line-height: 1.4;
     }
-    .tab-strip button.active {
-        color: var(--text-primary);
-        border-bottom-color: var(--accent-color);
+    .field-hint--warn {
+        color: var(--warning-color);
     }
-    .tab-body {
+
+    /* ---- body: the sections, or a starter ---- */
+    .inspector-body {
         flex: 1 1 auto;
         /*
-          A floor, not `min-height: 0`. With zero the body is the first thing the
-          flex column sacrifices, so a footer that grows squeezes the builder off
-          screen entirely rather than scrolling it — which is what happened when
-          the FEAT-0393 lifecycle fields landed.
+          A floor, not zero. With zero the body is the first thing the flex
+          column sacrifices, so a footer that grows squeezes the sections off
+          screen entirely rather than scrolling them (FEAT-0393).
         */
         min-height: 8rem;
         overflow-y: auto;
+        padding: 0 var(--space-3);
+    }
+    .inspector-body:focus {
+        outline: none;
+    }
+    .sections[hidden] {
+        display: none;
+    }
+    .starter {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        padding: var(--space-2) 0;
+    }
+    .starter-bar {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+    }
+    .starter-title {
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        font-weight: var(--font-bold);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
     }
     .loading {
         padding: var(--space-6);
         text-align: center;
         color: var(--text-secondary);
-        font-size: 0.85rem;
+        font-size: var(--text-xs);
     }
-    .panel-footer {
+    .trade-note {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        line-height: 1.5;
+    }
+
+    /* ---- footer: the rule in words, its state, the one action ---- */
+    .inspector-foot {
         display: flex;
         flex-direction: column;
         gap: var(--space-2);
+        padding: var(--space-2) var(--space-3);
         border-top: 1px solid var(--border-color);
-        padding-top: var(--space-3);
+        background: var(--bg-secondary);
     }
-    /* Only banners left: no rule above an empty footer. */
-    .panel-footer--banners-only {
-        border-top: none;
-        padding-top: 0;
-    }
-    /* No builder and no banner: remove the flex item and its parent gap.
-       The hidden veto stays mounted inside it, so no arming state is lost. */
-    .panel-footer--hidden {
-        display: none;
-    }
-    .veto-mount[hidden] {
-        display: none;
-    }
-    .footer-heading {
+    .inspector-foot .banner {
         margin: 0;
-        color: var(--text-secondary);
-        font-size: 0.75rem;
-        font-weight: var(--font-bold);
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
     }
     .sentence {
-        background: var(--bg-secondary);
-        border-radius: var(--radius-sm);
-        padding: var(--space-3);
+        max-height: 6.5rem;
+        overflow-y: auto;
     }
     .sentence-label {
-        font-size: 0.7rem;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
         color: var(--text-secondary);
+        font-size: 0.65rem;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
     }
     .sentence-text {
-        margin: var(--space-1) 0 0 0;
-        font-size: 0.9rem;
-        line-height: 1.5;
+        margin: 0.1rem 0 0 0;
+        font-size: var(--text-sm);
+        line-height: 1.45;
+    }
+    .arm-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+    }
+    .arm-status {
+        flex: 1 1 auto;
+        min-width: 0;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
     }
     .arm-btn {
+        flex: none;
+        padding: 0.4rem 0.9rem;
+        border: none;
+        border-radius: var(--radius-sm);
         background: var(--accent-color);
         color: var(--bg-primary);
-        border: none;
-        padding: var(--space-3);
-        border-radius: var(--radius-sm);
-        cursor: pointer;
         font-weight: var(--font-bold);
+        cursor: pointer;
+    }
+    .arm-btn:focus-visible {
+        outline: 2px solid var(--text-primary);
+        outline-offset: 2px;
     }
     .arm-btn:disabled {
         opacity: 0.5;

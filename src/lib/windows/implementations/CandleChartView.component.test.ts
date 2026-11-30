@@ -1682,7 +1682,7 @@ describe("FEAT-0395 — creating an alert from the chart", () => {
         await settle();
 
         expect(uiState.showAlertsModal).toBe(true);
-        expect(alertPanelState.activeTab).toBe("price");
+        expect(alertPanelState.mode).toBe("build");
         expect(alertPanelState.draft.symbol).toBe("BTCUSDT");
         expect(alertPanelState.draft.conditions).toMatchObject({
             of: [

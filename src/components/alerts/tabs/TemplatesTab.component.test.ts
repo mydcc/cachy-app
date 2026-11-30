@@ -78,7 +78,7 @@ describe("FEAT-0391: TemplatesTab", () => {
     target = document.createElement("div");
     document.body.appendChild(target);
     alertPanelState.reset("ETHUSDT");
-    alertPanelState.activeTab = "templates";
+    alertPanelState.mode = "templates";
   });
 
   afterEach(() => {
@@ -129,7 +129,7 @@ describe("FEAT-0391: TemplatesTab", () => {
       const el = render();
       click(action(el, entry.id, "load"));
 
-      expect(alertPanelState.activeTab).toBe("combo");
+      expect(alertPanelState.mode).toBe("build");
       expect(alertPanelState.draft.conditions).toEqual(entry.conditions);
       expect(alertPanelState.draft.trigger_timeframe).toBe(entry.timeframe);
       expect(alertPanelState.draft.name).toBe(
@@ -147,7 +147,7 @@ describe("FEAT-0391: TemplatesTab", () => {
 
       click(action(el, entry.id, "load"));
       expect(alertPanelState.draft.conditions).toEqual({ kind: "group", op: "all", of: [buildingRule] });
-      expect(alertPanelState.activeTab).toBe("templates");
+      expect(alertPanelState.mode).toBe("templates");
 
       click(action(el, entry.id, "cancel"));
       expect(action(el, entry.id, "replace")).toBeNull();
@@ -163,7 +163,7 @@ describe("FEAT-0391: TemplatesTab", () => {
       click(action(el, entry.id, "replace"));
 
       expect(alertPanelState.draft.conditions).toEqual(entry.conditions);
-      expect(alertPanelState.activeTab).toBe("combo");
+      expect(alertPanelState.mode).toBe("build");
     });
   });
 });

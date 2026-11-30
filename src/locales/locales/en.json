@@ -839,7 +839,8 @@
           "asia": "Asia, {from}–{to} UTC",
           "europe": "Europe, {from}–{to} UTC",
           "us": "US, {from}–{to} UTC"
-        }
+        },
+        "priceFieldLabel": "Candle value"
       },
       "manageList": {
         "tabAlerts": "Alerts ({count})",
@@ -915,6 +916,72 @@
         "opLabel": "Comparison",
         "valueLabel": "Threshold",
         "feedUnwired": "No source delivers this feed. While it is missing the rule is evaluated without this veto, and you are told."
+      },
+      "inspector": {
+        "addCondition": "Condition",
+        "addGroup": "Group",
+        "backToRule": "Back to the rule",
+        "delivers": "Delivers",
+        "emptyConditions": "No condition yet. Add one: a price level, an indicator, a candle pattern or market context.",
+        "evaluation": {
+          "close": "On close",
+          "intrabar": "Intrabar"
+        },
+        "join": {
+          "all": "and",
+          "any": "or"
+        },
+        "level": {
+          "alert": "Alert",
+          "alertHint": "Notifies only. An alert cannot read your account and never places an order. A bot adds an order to the same signal."
+        },
+        "menu": {
+          "title": "Add a condition",
+          "search": "Search conditions",
+          "noMatch": "Nothing matches.",
+          "market": "Market context",
+          "priceItem": "Price level or move",
+          "priceHint": "Crosses a level, or moves by a percentage",
+          "patternGroup": {
+            "single": "Patterns · one candle",
+            "multiple": "Patterns · two candles",
+            "structural": "Patterns · three candles"
+          },
+          "regimeHint": "How volatile the market is against its recent past (ATR rank)",
+          "sessionHint": "Only within a daily time window (UTC)",
+          "feedHint": "A third-party value such as funding, read at the close"
+        },
+        "name": "Rule name",
+        "namePlaceholder": "Unnamed rule",
+        "op": {
+          "all": "All",
+          "any": "Any"
+        },
+        "scope": {
+          "shared": "Alert + Bot",
+          "bot": "Bot only"
+        },
+        "section": {
+          "signal": "Signal",
+          "notify": "Notify",
+          "trade": "Trade"
+        },
+        "startNew": "New rule",
+        "status": {
+          "ready": "Ready to arm."
+        },
+        "summary": {
+          "conditions": "{count, plural, one {# condition} other {# conditions}}",
+          "noCondition": "No condition",
+          "veto": "with veto",
+          "drawing": "On a chart drawing"
+        },
+        "trade": {
+          "summaryAlert": "Not used by an alert",
+          "alertBody": "This alert only notifies. A bot is this same signal with an order added (paper trading). Create one from this alert in the Automation desk.",
+          "openDesk": "Open the Automation desk"
+        },
+        "triggerWhen": "Fires when"
       }
     },
     "generalInputs": {

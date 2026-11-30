@@ -18,17 +18,18 @@
 /**
  * FEAT-0389 — the Super-Alert panel's draft state.
  *
- * The shell owns one draft `RuleDocument`; every builder tab (FEAT-0028,
- * FEAT-0030, FEAT-0390, FEAT-0391, FEAT-0394) edits that same document rather
- * than keeping a private form model it converts on arm. Two reasons this is a
- * store and not component state:
+ * The shell owns one draft `RuleDocument`; every section of the inspector
+ * (FEAT-0843) and every way to start a draft (templates, the AI draft, a seed
+ * from the chart) edits that same document rather than keeping a private form
+ * model it converts on arm. Two reasons this is a store and not component
+ * state:
  *
  * 1. The plain-language sentence and the arm button read the *document*, so
  *    what a trader reads is what the core will be handed — not a projection of
  *    a form that may have drifted from it.
- * 2. Tabs are code-split (they mount and unmount as the trader switches), so
- *    component-local state would silently discard half a built rule on a tab
- *    change.
+ * 2. The body is code-split (templates and the AI draft mount in place of
+ *    the sections), so component-local state would silently discard half a
+ *    built rule when the trader looks at a template.
  *
  * Class A (ADR-0001, ADR-0012 decision 6): a draft rule is strategy. It stays
  * in memory on the device and is never sent anywhere — not to telemetry, not
@@ -43,65 +44,41 @@ import {
 import type {
   Condition,
   EvaluationMode,
-  PriceField,
-  PriceSource,
   RuleDocument,
   RuleRefusal,
   TimeframeString,
 } from "../lib/rules/types";
-import { untrack } from "svelte";
-
-import {
-  conditionMembers,
-  slotIndices,
-  slotOf,
-  type BuilderSlot,
-} from "../lib/alerts/conditionSlots";
 import { templateDocument, type AlertTemplate } from "../lib/alerts/templateLibrary";
 import { readRuleStore } from "../services/alertEngine/armRule";
 import { readDrawingAnchorLedger } from "../services/alertEngine/drawingAnchors";
 import { logger } from "../services/logger";
 import { generateId } from "../utils/utils";
 
-/** Tabs in strip order; `manage` stays last. */
-export const ALERT_PANEL_TABS = [
-  "templates",
-  // FEAT-0817. Beside Templates because both are entry points that hand a
-  // starting document to the Combo builder rather than building one leg.
-  "authoring",
-  "combo",
-  "price",
-  "indicators",
-  "candlesticks",
-  "drawing",
-  "manage",
-] as const;
-
 /**
- * The tabs a trader can reach without a seeded drawing — FEAT-0752.
+ * FEAT-0843 — what the composer shows in place of the rule's sections.
  *
- * The drawing tab exists only for a draft the chart handed over: without a
- * drawing there is nothing in it to show, and a builder that opens onto an
- * empty "drawing" would be a dead tab.
+ * `build` is the inspector itself (FEAT-0842): the Signal and Notify
+ * sections over the one draft. Templates and the AI draft are ways to *start*
+ * a draft, not parts of one, so they take the body over until they hand a
+ * document back and return to `build`. A drawing draft is still `build` — the
+ * Signal section shows the line instead of the condition list.
  */
-export const DEFAULT_ALERT_PANEL_TABS = ALERT_PANEL_TABS.filter(
-  (tab) => tab !== "drawing",
-);
+export const ALERT_PANEL_MODES = ["build", "templates", "authoring"] as const;
 
-export type AlertPanelTab = (typeof ALERT_PANEL_TABS)[number];
+export type AlertPanelMode = (typeof ALERT_PANEL_MODES)[number];
 
 /**
  * A draft handed to the panel from outside it — a right-click on the chart, an
  * action on an indicator card (FEAT-0395), or the bell on a selected drawing
  * (FEAT-0752).
  *
- * `condition` may be `null`: an entry point that knows the symbol and the tab
- * but not yet a usable condition still opens the panel on the right builder
- * rather than making the trader find it.
+ * `condition` may be `null`: an entry point that knows the symbol but not yet
+ * a usable condition still opens the panel on that market, with the condition
+ * list empty and the add menu one click away. There is no builder to choose
+ * any more (FEAT-0843): every condition kind lands in the same list.
  */
 export interface AlertPanelSeed {
   symbol: string;
-  tab: AlertPanelTab;
   condition: Condition | null;
   /** The anchor the condition was built on. Defaults to a fresh draft's. */
   timeframe?: TimeframeString;
@@ -159,14 +136,11 @@ function blankDraft(symbol: string): RuleDocument {
 
 class AlertPanelStore {
   /**
-   * Which builder is on screen. Drives the lazy import in the shell.
-   *
-   * Opens on Price: the panel is where an alert is *made*, and the commonest
-   * one is a price level. Starting on Manage put a list in the trader's way
-   * first — and a list the 420 px panel cannot show, which the Alerts & Bots
-   * window does. Later opens keep the last tab (see AlertPanelView).
+   * What the body shows (FEAT-0843): the inspector, or one of the two ways to
+   * start a draft. Opens on the inspector — the panel is where a rule is
+   * *made*, and every condition kind is added from the Signal section.
    */
-  activeTab = $state<AlertPanelTab>("price");
+  mode = $state<AlertPanelMode>("build");
 
   /**
    * FEAT-0752 — the drawing the open draft arms, when the chart seeded one.
@@ -199,25 +173,9 @@ class AlertPanelStore {
    */
   isEditing = $state(false);
 
-  /** The rule under construction. Every tab writes into this one document. */
+  /** The rule under construction. Every section writes into this one document. */
   draft = $state<RuleDocument>(blankDraft("BTCUSDT"));
 
-  /**
-   * Which OHLC value of a candle new conditions read, chosen in the panel
-   * header. Panel state rather than document state: it is a default the
-   * builders apply, and each condition carries its own copy once written.
-   */
-  priceField = $state<PriceField>("close");
-
-  /**
-   * Which price series new conditions read (FEAT-0390).
-   *
-   * Kept beside `priceField` and not inside the draft for the same reason —
-   * and separate *from* it because the two answer different questions: `close`
-   * versus `high` is which number in the candle, `last` versus `mark` is which
-   * candle series it came from.
-   */
-  priceSeries = $state<PriceSource>("last");
 
   /**
    * What the core refused, from the last `validate()`. Empty means either
@@ -275,16 +233,16 @@ class AlertPanelStore {
    * binding, which is not document content but names the line the rule has to
    * be rebuilt from. That is the whole contract of this store: what the footer
    * sentence reads back and what the core is handed are the same object,
-   * whether a trader typed it or clicked it on the chart. Every other builder
-   * tab needs no seeding channel of its own — it hydrates from the document it
-   * was handed.
+   * whether a trader typed it or clicked it on the chart. The inspector needs
+   * no seeding channel of its own — it hydrates from the document it was
+   * handed.
    */
-  seed({ symbol, tab, condition, timeframe, drawing }: AlertPanelSeed) {
+  seed({ symbol, condition, timeframe, drawing }: AlertPanelSeed) {
     this.reset(symbol);
     if (timeframe) this.setTimeframe(timeframe);
     this.setSingleCondition(condition);
     this.drawingDraft = drawing ?? null;
-    this.activeTab = tab;
+    this.mode = "build";
     // A seed has to survive only the mount that follows it. Landing one while
     // the panel is open applies it live; `seedPending` must not stay set, or
     // the next open would keep this draft instead of starting blank.
@@ -302,6 +260,8 @@ class AlertPanelStore {
       this.seedPending = false;
       return;
     }
+    // A starter left open at the last close must not greet the next open.
+    this.mode = "build";
     this.reset(symbol);
   }
 
@@ -340,8 +300,6 @@ class AlertPanelStore {
     this.drawingDraft = null;
     this.rearmedFromDisarmed = false;
     this.isEditing = false;
-    this.priceField = "close";
-    this.priceSeries = "last";
     this.refusals = [];
     this.hasValidated = false;
     this.coreUnavailable = false;
@@ -354,13 +312,14 @@ class AlertPanelStore {
    *
    * Only for paths that own the whole draft: an entry point outside the panel
    * (FEAT-0395) seeds straight after `reset()`, so there is nothing else in the
-   * group to lose. A builder tab must never call this — it would throw away
-   * another tab's work on mount (BUG-0443). Builders call
-   * `setSlotCondition()`.
+   * group to lose. The condition list never calls this — it would throw away
+   * the trader's other conditions (BUG-0443); it writes the whole group
+   * through `setConditionGroup()`.
    *
    * Wrapped in an `all` group rather than assigned to `conditions` directly:
-   * the shape stays the one the Combo tab (FEAT-0030) extends, so moving from
-   * one condition to several is adding a member rather than rewriting the tree.
+   * the shape stays the one the condition list (FEAT-0030) extends, so moving
+   * from one condition to several is adding a member rather than rewriting
+   * the tree.
    */
   setSingleCondition(condition: Condition | null) {
     this.draft.conditions = {
@@ -368,63 +327,6 @@ class AlertPanelStore {
       op: "all",
       of: condition ? [condition] : [],
     };
-  }
-
-  /**
-   * Write what one builder produced into that builder's own slot (BUG-0443).
-   *
-   * Replaces the slot's existing member in place, appends when the slot is
-   * empty, and removes it when `condition` is `null`. Three consequences, each
-   * load-bearing:
-   *
-   * - Another tab's condition is never touched, so switching tabs cannot
-   *   discard a rule the trader is still building.
-   * - Replacing in place rather than removing and appending keeps the group's
-   *   order stable, so the plain-language sentence does not reshuffle itself
-   *   while the trader types.
-   * - `null` still empties this slot, which is what disables the arm button
-   *   when a trader clears their own condition. A deliberate clear is not a
-   *   wipe, and the arm button must keep reading the difference.
-   */
-  setSlotCondition(slot: BuilderSlot, condition: Condition | null) {
-    if (condition && slotOf(condition) !== slot) {
-      // Not fatal: the write still lands, and the panel stays up. But a builder
-      // emitting a shape its own slot does not claim means `slotOf` and that
-      // builder disagree, and the next tab switch will drop the condition.
-      logger.error(
-        "alerts",
-        `builder slot "${slot}" produced a condition it does not own; see slotOf()`,
-      );
-    }
-
-    // `untrack` because this read is bookkeeping, not a subscription. Builders
-    // call this from a write-through `$effect`, so a tracked read of the group
-    // they are about to write would make that effect depend on its own output
-    // and loop until Svelte gives up (`effect_update_depth_exceeded`). The
-    // effect should depend on the form fields it reads and nothing else; every
-    // *reader* of `draft.conditions` — the sentence, the arm button — still
-    // updates, because untracking affects this read, not the write.
-    const members = untrack(() => [...conditionMembers(this.draft.conditions)]);
-    const claimed = slotIndices({ kind: "group", op: "all", of: members }, slot);
-
-    // An ambiguous slot is not this builder's to write. More than one member
-    // claiming it means a combo (FEAT-0030) that a single-condition builder
-    // cannot represent; it hydrated blank for exactly that reason, so letting
-    // its mount-time write land would drop a leg the trader still has.
-    if (claimed.length > 1) return;
-
-    const at = claimed.length === 1 ? claimed[0] : -1;
-
-    if (condition === null) {
-      if (at === -1) return;
-      members.splice(at, 1);
-    } else if (at === -1) {
-      members.push(condition);
-    } else {
-      members[at] = condition;
-    }
-
-    this.draft.conditions = { kind: "group", op: "all", of: members };
   }
 
   /**
@@ -459,12 +361,12 @@ class AlertPanelStore {
   }
 
   /**
-   * Replace the draft with a template and open it in the Combo tab for editing
-   * (FEAT-0391).
+   * Replace the draft with a template and open it in the inspector for
+   * editing (FEAT-0391).
    *
    * Starts from a fresh draft on the current symbol, so nothing from the rule
    * the trader abandoned -- a veto, a note, an expiry -- rides along into what
-   * reads as the template. The Combo tab rather than arming: a template is a
+   * reads as the template. The inspector rather than arming: a template is a
    * starting point, and the trader sees every value before it can fire.
    *
    * `name` is the template's name in the trader's language. Not hashed, so
@@ -478,7 +380,7 @@ class AlertPanelStore {
       $state.snapshot(this.draft) as RuleDocument,
       name,
     );
-    this.activeTab = "combo";
+    this.mode = "build";
   }
 
   /**
@@ -488,24 +390,24 @@ class AlertPanelStore {
    * id — rather than leaving a duplicate beside it. The draft also carries the
    * stored `provenance`; the drawing arm path keeps it too (FEAT-0542).
    *
-   * The tab follows the condition's own shape (`slotOf`): a builder that
-   * cannot render a condition would hydrate blank, and its mount-time write
-   * would delete the leg. More than one leg, or a shape no single builder
-   * claims, opens Combo — it either renders the legs or locks itself
-   * read-only, and the footer still edits the lifecycle either way.
+   * Every condition opens in the one condition list (FEAT-0843). A shape it
+   * cannot represent — a `none` join, a third level, more than sixteen
+   * leaves — locks the list read-only instead of rewriting it, and the Notify
+   * section still edits the lifecycle either way.
    *
-   * A drawing-bound rule has no condition slot. Its binding lives in the
-   * anchor ledger, so it opens the Drawing tab with `drawingDraft` set,
+   * A drawing-bound rule has no editable condition. Its binding lives in the
+   * anchor ledger, so it opens on the line with `drawingDraft` set,
    * exactly as the chart's bell does. When that ledger cannot be read,
    * editing is refused: the rule might be drawing-bound, and showing it as a
    * fixed price alert would let a trader edit a threshold the evaluator
    * overwrites from the line.
    *
-   * Called from Manage, while the panel is mounted; `seedPending` is left
-   * alone on purpose. An entry point that ever calls this while the panel is
-   * closed would need the same treatment `seed()` gives its draft.
+   * Called from the desk's list, usually while the composer is closed
+   * (FEAT-0843). The loaded draft is therefore kept for the mount that
+   * follows, exactly as `seed()` keeps its draft; `openAlertPanelForEdit`
+   * opens the window.
    *
-   * Returns what it found so Manage can say why nothing opened.
+   * Returns what it found so the list can say why nothing opened.
    */
   loadForEdit(ruleId: string): LoadForEditOutcome {
     let stored: RuleDocument[];
@@ -564,30 +466,16 @@ class AlertPanelStore {
     // `enabled` is the legacy default and not evidence of a spent rule.
     this.rearmedFromDisarmed = rule.enabled === false;
     this.isEditing = true;
-    this.priceField = "close";
-    this.priceSeries = "last";
     this.refusals = [];
     this.hasValidated = false;
     this.coreUnavailable = false;
-    this.activeTab = anchor ? "drawing" : this.tabForConditions(draft);
+    this.incompleteConditions = false;
+    this.incompleteVeto = false;
+    this.mode = "build";
+    // The desk loads a rule *before* it opens the composer (FEAT-0843), and
+    // the composer's mount would otherwise blank the draft it was opened for.
+    this.seedPending = !this.panelMounted;
     return "loaded";
-  }
-
-  /** The builder that owns the loaded condition, or Combo when none does. */
-  private tabForConditions(rule: RuleDocument): AlertPanelTab {
-    const members = conditionMembers(rule.conditions);
-    if (members.length === 1) {
-      const member = members[0];
-      // Every single-condition builder rewrites its leg with the rule's
-      // timeframe. A stored leg anchored elsewhere would be moved by that
-      // mount-time write, so Combo locks the document instead of changing it.
-      if ("timeframe" in member && member.timeframe !== rule.trigger_timeframe) {
-        return "combo";
-      }
-      const slot = slotOf(member);
-      if (slot) return slot;
-    }
-    return "combo";
   }
 
   /**
@@ -624,7 +512,7 @@ class AlertPanelStore {
     // verdict about this one.
     this.refusals = [];
     this.hasValidated = false;
-    this.activeTab = "combo";
+    this.mode = "build";
   }
 
   setSymbol(symbol: string) {
@@ -695,7 +583,7 @@ export const alertPanelState = new AlertPanelStore();
  * The refusals that belong against one field of the form.
  *
  * Prefix-matched on dotted path segments, not substring-matched: the core
- * names `conditions.of.0.left`, and the Combo tab renders a control for
+ * names `conditions.of.0.left`, and the condition list renders a control for
  * `conditions`. Segment-wise matching lets a parent control show what its
  * children were refused for without `condition` also swallowing
  * `conditions_extra`, which a naive `startsWith` would.

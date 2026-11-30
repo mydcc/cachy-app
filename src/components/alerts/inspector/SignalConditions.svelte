@@ -18,9 +18,11 @@
 <!--
   FEAT-0030 -- combine several conditions into one rule.
   FEAT-0813 -- up to sixteen of them, mixed kinds, one level of groups.
+  FEAT-0843 -- the one condition list of the inspector's Signal section; it
+  replaced the Combo, Price, Indicators and Candlesticks tabs.
 
   The plain-language read-back is not rendered here: AlertPanelView already
-  derives it from the whole draft, so this tab's job is to write a correct
+  derives it from the whole draft, so this list's job is to write a correct
   document and let the sentence follow. Groups are cards rather than an
   indented list: the sentence is the read-back, the cards are the edit
   surface.
@@ -40,27 +42,31 @@
         readComboForm,
         refusalPath,
         type ComboForm,
+        vetoAsGroup,
     } from "../../../lib/alerts/comboConditionForm";
     import type { RuleRefusal } from "../../../lib/rules/types";
     import type { TranslationKey } from "../../../locales/schema";
-    import ConditionTree from "./combo/ConditionTree.svelte";
+    import ConditionTree from "../tabs/combo/ConditionTree.svelte";
 
-    let { symbol: _symbol }: { symbol: string } = $props();
+    let { symbol }: { symbol: string } = $props();
 
-    // Read once at init, like every other builder in this panel.
-    const initial = readComboForm(
-        alertPanelState.draft.conditions,
-        alertPanelState.draft.trigger_timeframe,
-    );
+    // Read once at init. The inspector re-creates this list whenever the
+    // draft object itself is replaced (a seed, a template, a rule loaded for
+    // editing), so a later document is read again rather than written over.
+    //
+    // A bare leaf — a stored rule whose conditions are one condition rather
+    // than a group — opens as a one-member `all` group, the shape every
+    // builder writes; the veto editor reads its document the same way.
+    const opened = vetoAsGroup(alertPanelState.draft.conditions);
+    const initial = readComboForm(opened, alertPanelState.draft.trigger_timeframe);
 
-    // A document this builder cannot represent -- a third level of groups, a
-    // `none` join, more than sixteen conditions -- leaves the tab locked. The
-    // write-through effect below never runs in that state, so opening this
-    // tab on a rule it does not understand cannot erase it.
+    // A document this list cannot represent -- a third level of groups, a
+    // `none` join, more than sixteen conditions -- leaves it locked. The
+    // write-through effect below never runs in that state, so opening a rule
+    // it does not understand cannot erase it.
     const lockReason =
         initial === null
-            ? (comboLockReason(alertPanelState.draft.conditions, alertPanelState.draft.trigger_timeframe) ??
-              "unsupported")
+            ? (comboLockReason(opened, alertPanelState.draft.trigger_timeframe) ?? "unsupported")
             : null;
     const locked = lockReason !== null;
 
@@ -102,7 +108,7 @@
     // Every leaf that builds goes into the draft; an unfinished one is left
     // out and flagged, which keeps arming off. Writing nothing (or an empty
     // group) instead would let one blank price threshold wipe every other
-    // condition the moment the trader switches tabs (BUG-0443 class).
+    // condition the moment it is rewritten (BUG-0443 class).
     let built = $derived(buildComboDraft(form, alertPanelState.draft.trigger_timeframe));
 
     $effect(() => {
@@ -111,8 +117,8 @@
         alertPanelState.incompleteConditions = built.incomplete;
     });
 
-    // Leaving the tab drops the unfinished leaf with the form; what stays in
-    // the draft is complete, so the flag must not outlive the tab.
+    // Unmounting drops the unfinished leaf with the form; what stays in the
+    // draft is complete, so the flag must not outlive the list.
     $effect(() => () => {
         alertPanelState.incompleteConditions = false;
     });
@@ -139,12 +145,7 @@
     </div>
 {:else}
     <div class="builder">
-        <ConditionTree
-            {form}
-            onchange={(next) => (form = next)}
-            {refusalsAt}
-            leafDefaults={{ field: alertPanelState.priceField, source: alertPanelState.priceSeries }}
-        />
+        <ConditionTree {form} onchange={(next) => (form = next)} {refusalsAt} {symbol} testid="signal" />
 
         {#if built.incomplete}
             <p class="hint" role="status" data-testid="combo-incomplete">
@@ -172,18 +173,18 @@
     .builder {
         display: flex;
         flex-direction: column;
-        gap: var(--space-4);
+        gap: var(--space-2);
     }
     .hint {
         margin: 0;
         color: var(--text-secondary);
-        font-size: 0.85rem;
+        font-size: var(--text-xs);
         line-height: 1.5;
     }
     .refusal {
         margin: 0;
         color: var(--danger-color);
-        font-size: 0.85rem;
+        font-size: var(--text-xs);
     }
     .locked {
         padding: var(--space-6) var(--space-4);

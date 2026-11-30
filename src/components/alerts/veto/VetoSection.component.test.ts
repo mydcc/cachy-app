@@ -106,11 +106,13 @@ describe("FEAT-0814: the veto section", () => {
     return found;
   }
 
-  function chooseKind(el: HTMLElement, kind: string): void {
-    const select = testid(el, "combo-leaf").querySelector<HTMLSelectElement>("select");
-    if (!select) throw new Error("no kind select");
-    select.value = kind;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+  /** FEAT-0843 — a veto starts from the add menu, already on the picked kind. */
+  function addVetoOf(el: HTMLElement, item: string): void {
+    testid(el, "veto-add").click();
+    flushSync();
+    const entry = testid(el, "veto-add-menu").querySelector<HTMLButtonElement>(`[data-item="${item}"]`);
+    if (!entry) throw new Error(`no menu item ${item}`);
+    entry.click();
     flushSync();
   }
 
@@ -122,11 +124,8 @@ describe("FEAT-0814: the veto section", () => {
 
   it("adds a veto, edits it into a feed, and writes an external_feed condition", () => {
     const el = open();
-    testid(el, "veto-add").click();
-    flushSync();
-    expect(alertPanelState.draft.veto?.kind).toBe("group");
-
-    chooseKind(el, "feed");
+    addVetoOf(el, "feed");
+    expect(testid(el, "combo-leaf")).toBeTruthy();
     // FEAT-0816 — the feed is wired now, so the leaf states its unit instead
     // of warning that no source delivers it. A trader who reads "0.0005 is
     // 0.05%" writes a funding threshold that can actually hold.

@@ -98,10 +98,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     // FEAT-0395 -- creating an alert from the chart.
     import { conditionFromChartClick, ruleTimeframeFor } from "../../alerts/chartAlertSeed";
     import { openAlertPanelWith } from "../../alerts/openAlertPanel";
-    import {
-        alertPanelState,
-        DEFAULT_RULE_TIMEFRAME,
-    } from "../../../stores/alertPanel.svelte";
+    import { DEFAULT_RULE_TIMEFRAME } from "../../../stores/alertPanel.svelte";
 
     interface Props {
         symbol: string;
@@ -296,13 +293,15 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             lastPrice: lastChartPrice(),
             decimals: priceDecimals(),
             timeframe: tf,
-            field: alertPanelState.priceField,
-            source: alertPanelState.priceSeries,
+            // The candle close of the last-price series: what a level on
+            // the chart reads. The trader changes either in the price
+            // condition the composer opens on (FEAT-0843).
+            field: "close",
+            source: "last",
         });
         closeAlertMenu();
         openAlertPanelWith({
             symbol: normalizeSymbol(symbol, "bitunix"),
-            tab: "price",
             condition,
             timeframe: tf,
         });
@@ -809,7 +808,6 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
         openAlertPanelWith({
             symbol: drawing.symbol,
-            tab: "drawing",
             condition: built.rule.conditions,
             timeframe: tf,
             drawing: { id: drawing.id, symbol: drawing.symbol },

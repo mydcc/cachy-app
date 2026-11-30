@@ -20,17 +20,41 @@
   reading the Price tab writes, through the same `buildPriceCondition`, so a
   price leaf built here and one built there are one document.
 
-  The price field and series stay what the reading already carries: a leaf
-  read from a rule over the mark price keeps reading the mark price.
+  The price field and series are the leaf's own (FEAT-0843): a rule may watch
+  the high of one candle series and the close of another, so the choice sits
+  on the condition rather than in a panel-wide default. A leaf read from a
+  rule over the mark price keeps reading the mark price.
 -->
 
 <script lang="ts">
     import { _ } from "../../../../locales/i18n";
     import type { ComboLeafPatch, PriceLeaf } from "../../../../lib/alerts/comboConditionForm";
     import type { PriceConditionKind } from "../../../../lib/alerts/priceFormLeaf";
+    import type { PriceField, PriceSource } from "../../../../lib/rules/types";
     import type { TranslationKey } from "../../../../locales/schema";
+    import { generateId } from "../../../../utils/utils";
+    import LastPriceHint from "../../inspector/LastPriceHint.svelte";
+    import Segmented from "../../inspector/Segmented.svelte";
 
-    let { leaf, onpatch }: { leaf: PriceLeaf; onpatch: (patch: ComboLeafPatch) => void } = $props();
+    let {
+        leaf,
+        onpatch,
+        symbol,
+    }: {
+        leaf: PriceLeaf;
+        onpatch: (patch: ComboLeafPatch) => void;
+        /** The rule's market, for the last-price hint; none, no hint. */
+        symbol?: string;
+    } = $props();
+
+    const FIELDS: readonly PriceField[] = ["close", "open", "high", "low", "hl2", "hlc3"];
+    const SERIES: readonly PriceSource[] = ["last", "mark"];
+    const SERIES_KEYS: Record<PriceSource, TranslationKey> = {
+        last: "dashboard.alerts.price.seriesLast",
+        mark: "dashboard.alerts.price.seriesMark",
+    };
+    const hintId = `price-leaf-hint-${generateId()}`;
+    let hintShown = $state(false);
 
     const KINDS: readonly PriceConditionKind[] = ["rises_above", "falls_below", "rise_reaches", "fall_reaches"];
     const KIND_KEYS: Record<PriceConditionKind, TranslationKey> = {
@@ -46,6 +70,10 @@
 
     function setForm(next: Partial<PriceLeaf["reading"]["form"]>): void {
         onpatch({ reading: { ...leaf.reading, form: { ...leaf.reading.form, ...next } } });
+    }
+
+    function setReading(next: { field?: PriceField; source?: PriceSource }): void {
+        onpatch({ reading: { ...leaf.reading, ...next } });
     }
 
     function setLookback(raw: string): void {
@@ -65,19 +93,48 @@
     </select>
 </label>
 
+<div class="field narrow">
+    <label class="field">
+        <span>
+            {isPercent ? $_("dashboard.alerts.price.percentLabel") : $_("dashboard.alerts.price.priceLabel")}
+        </span>
+        <!-- Text, not number: the threshold stays the string the trader typed
+             until buildPriceCondition parses it with decimal.js. -->
+        <input
+            type="text"
+            inputmode="decimal"
+            value={leaf.reading.form.threshold}
+            oninput={(e) => setForm({ threshold: e.currentTarget.value })}
+            aria-describedby={!isPercent && symbol && hintShown ? hintId : undefined}
+        />
+    </label>
+    <!-- Outside the label, or the hint becomes part of the input's name. -->
+    {#if !isPercent && symbol}
+        <LastPriceHint {symbol} threshold={leaf.reading.form.threshold} id={hintId} onshown={(shown) => (hintShown = shown)} />
+    {/if}
+</div>
+
 <label class="field narrow">
-    <span>
-        {isPercent ? $_("dashboard.alerts.price.percentLabel") : $_("dashboard.alerts.price.priceLabel")}
-    </span>
-    <!-- Text, not number: the threshold stays the string the trader typed
-         until buildPriceCondition parses it with decimal.js. -->
-    <input
-        type="text"
-        inputmode="decimal"
-        value={leaf.reading.form.threshold}
-        oninput={(e) => setForm({ threshold: e.currentTarget.value })}
-    />
+    <span>{$_("dashboard.alerts.combo.priceFieldLabel")}</span>
+    <select
+        value={leaf.reading.field}
+        onchange={(e) => setReading({ field: e.currentTarget.value as PriceField })}
+    >
+        {#each FIELDS as field (field)}
+            <option value={field}>{$_(`dashboard.alerts.combo.priceField.${field}` as TranslationKey)}</option>
+        {/each}
+    </select>
 </label>
+
+<div class="field narrow">
+    <span>{$_("dashboard.alerts.price.seriesLabel")}</span>
+    <Segmented
+        label={$_("dashboard.alerts.price.seriesLabel")}
+        options={SERIES.map((series) => ({ value: series, label: $_(SERIES_KEYS[series]) }))}
+        value={leaf.reading.source}
+        onchange={(source) => setReading({ source })}
+    />
+</div>
 
 {#if isPercent}
     <label class="field narrow">
@@ -97,12 +154,6 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-1);
-        min-width: 10rem;
-        flex: 1 1 10rem;
-    }
-    .field.narrow {
-        min-width: 6rem;
-        flex: 0 1 8rem;
     }
     .field span {
         color: var(--text-secondary);

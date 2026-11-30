@@ -289,9 +289,8 @@ describe("a card that cannot supply a parameter", () => {
 describe("the seed the entry point hands to the panel", () => {
     const card = { length: 21 };
 
-    it("opens the Indicators tab on the clicked symbol", () => {
+    it("opens the composer on the clicked symbol", () => {
         const seed = seedFromIndicatorSettings("rsi", card, "ETHUSDT")!;
-        expect(seed.tab).toBe("indicators");
         expect(seed.symbol).toBe("ETHUSDT");
     });
 

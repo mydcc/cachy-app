@@ -53,7 +53,7 @@
     import { logger } from "../../../services/logger";
     import { sendTestAnnouncement } from "../../../stores/alertDelivery";
     import { channelsLabel } from "../../../lib/alerts/lifecycleLabels";
-    import { alertPanelState } from "../../../stores/alertPanel.svelte";
+    import { openAlertPanelForEdit } from "../../../lib/alerts/openAlertPanel";
     import { uiState } from "../../../stores/ui.svelte";
     import { renderVetoSentence, type SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { RuleDocument } from "../../../lib/rules/types";
@@ -78,9 +78,9 @@
 
     /**
      * FEAT-0749 — the body of the Manage surface, without a tab strip of its
-     * own. `ManageTab` keeps the in-panel switch; the control center renders
-     * the same component under its own three tabs. One list implementation,
-     * two shells.
+     * own. The control center renders it under its own tabs; since FEAT-0843
+     * the composer no longer carries a Manage tab — the desk owns the list,
+     * and "Edit" opens the composer on the row's rule.
      */
     let {
         view,
@@ -307,7 +307,8 @@
     }
 
     /**
-     * FEAT-0542 — load the row's rule into the builder that owns it.
+     * FEAT-0542 — open the row's rule in the composer (FEAT-0843: the
+     * composer opens with it, wherever the list is shown).
      *
      * The button only exists for rows `alarmRows()` returned, so a failure
      * here is a race (the rule vanished), a non-notification rule promoted
@@ -316,13 +317,9 @@
      * otherwise indistinguishable from a broken button.
      */
     function editRow(id: string) {
-        const outcome = alertPanelState.loadForEdit(id);
+        const outcome = openAlertPanelForEdit(id);
         switch (outcome) {
             case "loaded":
-                // The button that had focus belongs to the tab that just
-                // unmounted. Move focus into the panel so its Tab trap keeps
-                // the keyboard user inside it instead of dropping to <body>.
-                document.getElementById("alert-tab-panel")?.focus();
                 return;
             case "unreadable":
                 uiState.showToast($_("dashboard.alerts.editUnreadable"), "error");

@@ -31,7 +31,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
-import ManageTab from "./ManageTab.svelte";
+import ManagePanel from "./ManagePanel.svelte";
 import { alertState, notifyingRuleSink } from "../../../stores/alerts.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { uiState } from "../../../stores/ui.svelte";
@@ -138,7 +138,7 @@ function seedRules(rules: unknown[], firedCounts: Record<string, number> = {}) {
   alertState.rulesVersion += 1;
 }
 
-describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
+describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
   let target: HTMLElement;
   let component: ReturnType<typeof mount> | null = null;
 
@@ -153,7 +153,6 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     alertState.seriesGapReport = [];
     alertPanelState.closePanel();
     alertPanelState.reset("BTCUSDT");
-    alertPanelState.activeTab = "manage";
     vi.restoreAllMocks();
   });
 
@@ -165,15 +164,27 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     vi.restoreAllMocks();
   });
 
-  function render() {
-    component = mount(ManageTab, { target, props: { symbol: "BTCUSDT" } });
+  /** What the panel last reported to its host for the list tabs' labels. */
+  let counts = { alerts: -1, log: -1 };
+
+  /**
+   * Mounts the list as a host shows it (FEAT-0843: the desk is the only host
+   * now; the composer no longer carries a Manage tab). Switching to the log is
+   * a remount on the other view, which is what the host's tab does.
+   */
+  function render(view: "alerts" | "log" = "alerts") {
+    if (component) unmount(component);
+    component = mount(ManagePanel, {
+      target,
+      props: {
+        view,
+        oncounts: (next: { alerts: number; log: number }) => {
+          counts = { alerts: next.alerts, log: next.log };
+        },
+      },
+    });
     flushSync();
     return target;
-  }
-
-  /** The tab strip's two buttons, in render order: Alerts, then Log. */
-  function listTabs(el: HTMLElement) {
-    return Array.from(el.querySelectorAll<HTMLButtonElement>("[role='tab']"));
   }
 
   it("lists an armed alert under Alerts with its symbol and sentence", () => {
@@ -231,12 +242,9 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
   it("counts the visible alerts in the tab label", () => {
     seedRules([rule({ id: "one" }), rule({ id: "two", symbol: "ETHUSDT" })]);
 
-    const el = render();
-    const [alertsTab] = listTabs(el);
+    render();
 
-    expect(alertsTab.textContent?.trim()).toBe(
-      en.dashboard.alerts.manageList.tabAlerts.replace("{count}", "2"),
-    );
+    expect(counts.alerts).toBe(2);
   });
 
   it("keeps a once rule that fired visible with its Fired status", () => {
@@ -264,9 +272,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
 
     expect(el.querySelectorAll(".alert-item")).toHaveLength(1);
     expect(el.textContent).toContain("ETHUSDT");
-    expect(listTabs(el)[0].textContent?.trim()).toBe(
-      en.dashboard.alerts.manageList.tabAlerts.replace("{count}", "1"),
-    );
+    expect(counts.alerts).toBe(1);
 
     search!.value = "solana";
     search!.dispatchEvent(new Event("input", { bubbles: true }));
@@ -485,7 +491,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     expect(el.querySelector(".engine-info")?.getAttribute("role")).toBe("status");
   });
 
-  it("FEAT-0542: the pencil loads that row's rule, keeps focus in the panel and toasts nothing", () => {
+  it("FEAT-0542/FEAT-0843: the pencil opens the composer on that row's rule and toasts nothing", () => {
     seedRules([
       rule({
         id: "keep",
@@ -511,11 +517,8 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
       }),
     ]);
 
+    uiState.toggleAlertsModal(false);
     const el = render();
-    const panel = document.createElement("div");
-    panel.id = "alert-tab-panel";
-    panel.tabIndex = -1;
-    target.appendChild(panel);
 
     const rows = [...el.querySelectorAll(".alert-item")];
     const ethRow = rows.find((r) => r.textContent?.includes("ETHUSDT"));
@@ -535,8 +538,10 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     // The ETH row, not the first row: a pencil hoisted above the {#each}
     // would load "keep" and pass a single-row test.
     expect(alertPanelState.draft.id).toBe("drop");
-    expect(alertPanelState.activeTab).toBe("price");
-    expect(document.activeElement).toBe(panel);
+    expect(alertPanelState.isEditing).toBe(true);
+    // FEAT-0843: the desk is usually open without the composer; loading the
+    // draft into a closed composer was a click that changed nothing.
+    expect(uiState.showAlertsModal).toBe(true);
     expect(toast).not.toHaveBeenCalled();
   });
 
@@ -1088,15 +1093,10 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     seedRules([rule({ id: "rule-1", name: "Breakout" })]);
     seedLedger([firingRecord()]);
 
-    const el = render();
-    const [, logTab] = listTabs(el);
+    render();
+    expect(counts.log).toBe(1);
 
-    expect(logTab.textContent?.trim()).toBe(
-      en.dashboard.alerts.manageList.tabLog.replace("{count}", "1"),
-    );
-
-    logTab.click();
-    flushSync();
+    const el = render("log");
 
     const entry = el.querySelector(".log-item");
     expect(entry?.textContent).toContain("BTCUSDT");
@@ -1112,9 +1112,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     const el = render();
     deleteAndConfirm(el, "rule-1");
 
-    const [, logTab] = listTabs(el);
-    logTab.click();
-    flushSync();
+    render("log");
 
     const entry = el.querySelector(".log-item");
     expect(entry?.textContent).toContain("BTCUSDT");
@@ -1153,9 +1151,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     );
     alertState.rulesVersion += 1;
 
-    const el = render();
-    listTabs(el)[1].click();
-    flushSync();
+    const el = render("log");
 
     const entry = el.querySelector<HTMLElement>('[data-testid="log-row-rule-1-0"]');
     expect(entry?.textContent).toContain("BTCUSDT");
@@ -1170,9 +1166,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     seedRules([rule({ id: "rule-1", veto: PRICE_CROSS })]);
     seedLedger([firingRecord({ source: "veto", verdict: null })]);
 
-    const el = render();
-    listTabs(el)[1].click();
-    flushSync();
+    const el = render("log");
     const entry = el.querySelector<HTMLElement>('[data-testid="log-row-rule-1-0"]');
 
     expect(entry?.getAttribute("data-suppressed")).toBe("true");
@@ -1183,9 +1177,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
   it("FEAT-0747: says the log is empty rather than rendering nothing", () => {
     seedRules([rule()]);
 
-    const el = render();
-    listTabs(el)[1].click();
-    flushSync();
+    const el = render("log");
 
     expect(el.querySelector(".empty-state")?.textContent?.trim()).toBe(
       en.dashboard.alerts.manageList.logEmpty,
@@ -1196,11 +1188,8 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
   it("FEAT-0747: the firing sink is what makes the log re-read", () => {
     seedRules([rule({ id: "rule-1", frequency: "every_time" })]);
 
-    const el = render();
-    const [, logTab] = listTabs(el);
-    expect(logTab.textContent?.trim()).toBe(
-      en.dashboard.alerts.manageList.tabLog.replace("{count}", "0"),
-    );
+    render();
+    expect(counts.log).toBe(0);
 
     const before = alertState.firingsVersion;
     notifyingRuleSink({
@@ -1211,19 +1200,14 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     flushSync();
 
     expect(alertState.firingsVersion).toBe(before + 1);
-    const [, refreshedLogTab] = listTabs(el);
-    expect(refreshedLogTab.textContent?.trim()).toBe(
-      en.dashboard.alerts.manageList.tabLog.replace("{count}", "1"),
-    );
+    expect(counts.log).toBe(1);
   });
 
   it("FEAT-0747: opens a rule from its log entry", () => {
     seedRules([rule({ id: "rule-1", name: "Breakout" })]);
     seedLedger([firingRecord()]);
 
-    const el = render();
-    listTabs(el)[1].click();
-    flushSync();
+    const el = render("log");
 
     const link = el.querySelector<HTMLButtonElement>(".rule-link");
     if (!link) throw new Error("no rule link");
@@ -1237,9 +1221,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     seedRules([rule({ id: "rule-1", name: "" })]);
     seedLedger([firingRecord()]);
 
-    const el = render();
-    listTabs(el)[1].click();
-    flushSync();
+    const el = render("log");
 
     const entry = el.querySelector(".log-item");
     expect(entry?.textContent).not.toContain(en.dashboard.alerts.manageList.logDeletedRule);
@@ -1260,9 +1242,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     ]);
     seedLedger([firingRecord({ id: "bot-1" })]);
 
-    const el = render();
-    listTabs(el)[1].click();
-    flushSync();
+    const el = render("log");
 
     const entry = el.querySelector(".log-item");
     expect(entry?.textContent).toContain(en.dashboard.alerts.manageList.logBotRule);
@@ -1285,9 +1265,7 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
       ),
     );
 
-    const el = render();
-    listTabs(el)[1].click();
-    flushSync();
+    const el = render("log");
 
     expect(el.querySelectorAll(".log-item")).toHaveLength(501);
     expect(el.querySelector(".log-cap")?.textContent?.trim()).toBe(
@@ -1302,45 +1280,9 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     seedRules([rule({ id: "rule-1" })]);
     seedLedger([firingRecord(), firingRecord()]);
 
-    const el = render();
-    listTabs(el)[1].click();
-    flushSync();
+    const el = render("log");
 
     expect(el.querySelectorAll(".log-item")).toHaveLength(2);
-  });
-
-  it("FEAT-0747: gives each mounted panel its own tab ids", () => {
-    seedRules([rule()]);
-    const el = render();
-    const second = document.createElement("div");
-    document.body.appendChild(second);
-    const other = mount(ManageTab, { target: second, props: { symbol: "BTCUSDT" } });
-    flushSync();
-    try {
-      const firstTab = el.querySelector("[role='tab']") as HTMLElement;
-      const secondTab = second.querySelector("[role='tab']") as HTMLElement;
-      expect(firstTab.id).not.toBe(secondTab.id);
-
-      const firstPanelId = firstTab.getAttribute("aria-controls");
-      expect(firstPanelId).not.toBeNull();
-      expect(el.querySelector(`#${firstPanelId}`)).not.toBeNull();
-      expect(second.querySelector(`#${firstPanelId}`)).toBeNull();
-    } finally {
-      unmount(other);
-      second.remove();
-    }
-  });
-
-  it("FEAT-0747: moves between tabs with the arrow keys", () => {
-    seedRules([rule()]);
-    const el = render();
-    const [alertsTab, logTab] = listTabs(el);
-
-    alertsTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    flushSync();
-
-    expect(logTab.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement?.id).toBe(logTab.id);
   });
 
   it("names the channels the row will actually use", () => {

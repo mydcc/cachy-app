@@ -110,18 +110,19 @@ describe("FEAT-0393: RuleLifecycleFields", () => {
 
   it("starts on the frequency a rule had before the field existed", () => {
     render();
-    const select = target.querySelector("select");
-    expect(select?.value).toBe("once");
+    const checked = target.querySelector('[data-testid="frequency"] [aria-checked="true"]');
+    expect(checked?.getAttribute("data-value")).toBe("once");
     expect(alertPanelState.draft.frequency).toBe("once");
   });
 
   it("writes the chosen frequency into the draft", () => {
     render();
-    const select = target.querySelector("select");
-    if (!select) throw new Error("no frequency select");
+    const segment = target.querySelector<HTMLButtonElement>(
+      '[data-testid="frequency"] [data-value="once_per_candle_close"]',
+    );
+    if (!segment) throw new Error("no frequency segment");
 
-    select.value = "once_per_candle_close";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    segment.click();
     flushSync();
 
     expect(alertPanelState.draft.frequency).toBe("once_per_candle_close");
@@ -210,7 +211,7 @@ describe("FEAT-0393: RuleLifecycleFields", () => {
   it("names the effective set in the collapsed summary", () => {
     render();
 
-    expect(target.querySelector(".summary-value")?.textContent).toContain("In-app");
+    expect(target.querySelector('[data-testid="section-summary"]')?.textContent).toContain("In-app");
   });
 
   it("says so when nothing would be announced", () => {
@@ -220,7 +221,7 @@ describe("FEAT-0393: RuleLifecycleFields", () => {
     expect(target.querySelector(".effective-label")?.textContent).toContain(
       "No channel is active",
     );
-    expect(target.querySelector(".summary-value")?.textContent).toContain(
+    expect(target.querySelector('[data-testid="section-summary"]')?.textContent).toContain(
       "no active channel",
     );
     expect(target.querySelector<HTMLButtonElement>(".test-btn")?.disabled).toBe(true);

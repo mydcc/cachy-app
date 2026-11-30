@@ -97,11 +97,11 @@ beforeEach(() => {
     localStorage.clear();
     alertPanelState.closePanel();
     alertPanelState.reset("BTCUSDT");
-    alertPanelState.activeTab = "manage";
+    alertPanelState.mode = "templates";
 });
 
 describe("FEAT-0542: loading a stored rule for editing", () => {
-    it("loads the document complete, keeps its id and opens the price tab", () => {
+    it("loads the document complete, keeps its id and opens the inspector", () => {
         seed([rule()]);
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
@@ -118,7 +118,7 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
         expect(alertPanelState.draft.valid_until_ms).toBe(9_999_999_999_999);
         expect(alertPanelState.draft.trigger_methods).toEqual(["sound"]);
         expect(alertPanelState.draft.note).toBe("watch the line");
-        expect(alertPanelState.activeTab).toBe("price");
+        expect(alertPanelState.mode).toBe("build");
         expect(alertPanelState.drawingDraft).toBeNull();
         expect(alertPanelState.isEditing).toBe(true);
 
@@ -143,21 +143,21 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
         expect(readRuleStore()[0].veto).toEqual(veto);
     });
 
-    it("opens the indicators tab for a single indicator condition", () => {
+    it("opens a single indicator condition in the inspector", () => {
         seed([rule({ conditions: INDICATOR_CONDITION })]);
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
-        expect(alertPanelState.activeTab).toBe("indicators");
+        expect(alertPanelState.mode).toBe("build");
     });
 
-    it("opens the candlesticks tab for a pattern condition", () => {
+    it("opens a pattern condition in the inspector", () => {
         seed([rule({ conditions: PATTERN_CONDITION })]);
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
-        expect(alertPanelState.activeTab).toBe("candlesticks");
+        expect(alertPanelState.mode).toBe("build");
     });
 
-    it("opens the combo tab when the rule has more than one leg", () => {
+    it("opens a rule with more than one leg in the inspector", () => {
         seed([
             rule({
                 conditions: {
@@ -169,10 +169,10 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
         ]);
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
-        expect(alertPanelState.activeTab).toBe("combo");
+        expect(alertPanelState.mode).toBe("build");
     });
 
-    it("opens combo for a single condition no builder can render", () => {
+    it("opens a condition the list cannot render, for the list to lock", () => {
         seed([
             rule({
                 conditions: {
@@ -184,12 +184,12 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
         ]);
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
-        expect(alertPanelState.activeTab).toBe("combo");
+        expect(alertPanelState.mode).toBe("build");
     });
 
-    it("opens combo when a single leg is anchored to another timeframe", () => {
-        // Each single-condition builder rewrites its leg with the rule's
-        // timeframe; claiming this one would silently move it on mount.
+    it("opens a leg anchored to another timeframe without moving it", () => {
+        // The condition list keeps a leg's own timeframe (FEAT-0843); the
+        // single-condition tabs that rewrote it are gone.
         seed([
             rule({
                 trigger_timeframe: "4h",
@@ -198,7 +198,7 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
         ]);
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
-        expect(alertPanelState.activeTab).toBe("combo");
+        expect(alertPanelState.mode).toBe("build");
     });
 
     it("re-arms the same rule instead of leaving a duplicate", () => {
@@ -253,7 +253,7 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("bot");
         expect(alertPanelState.draft.id).toBe(before);
-        expect(alertPanelState.activeTab).toBe("manage");
+        expect(alertPanelState.mode).toBe("templates");
     });
 
     it("refuses a send rule rather than loading it as a notification alert", () => {
@@ -266,12 +266,12 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
 
     it("reports a missing rule instead of opening a blank builder, and keeps the draft", () => {
         alertPanelState.draft.name = "half-built";
-        alertPanelState.activeTab = "price";
+        alertPanelState.mode = "authoring";
 
         expect(alertPanelState.loadForEdit("never-armed")).toBe("missing");
 
         expect(alertPanelState.draft.name).toBe("half-built");
-        expect(alertPanelState.activeTab).toBe("price");
+        expect(alertPanelState.mode).toBe("authoring");
     });
 
     it("reports an unreadable rule store rather than guessing, and keeps the draft", () => {
@@ -323,7 +323,7 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
         });
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
-        expect(alertPanelState.activeTab).toBe("drawing");
+        expect(alertPanelState.mode).toBe("build");
         expect(alertPanelState.drawingDraft).toEqual({
             id: "draw-1",
             symbol: "BTCUSDT",
@@ -353,6 +353,48 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
         alertPanelState.loadForEdit("plain-rule");
 
         expect(alertPanelState.drawingDraft).toBeNull();
-        expect(alertPanelState.activeTab).toBe("indicators");
+        expect(alertPanelState.mode).toBe("build");
+    });
+});
+
+describe("FEAT-0843: editing from the desk while the composer is closed", () => {
+    it("keeps the loaded rule through the composer's own mount", () => {
+        seed([rule()]);
+
+        expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
+        // The composer mounts after the desk asked for it; its mount must not
+        // blank the draft it was opened for.
+        alertPanelState.openFor("ETHUSDT");
+
+        expect(alertPanelState.draft.id).toBe("rule-1");
+        expect(alertPanelState.isEditing).toBe(true);
+        alertPanelState.closePanel();
+    });
+
+    it("applies a load live when the composer is already open", () => {
+        seed([rule()]);
+        alertPanelState.openFor("BTCUSDT");
+
+        expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
+        alertPanelState.closePanel();
+        // The next open without a load starts blank again.
+        alertPanelState.openFor("ETHUSDT");
+
+        expect(alertPanelState.isEditing).toBe(false);
+        expect(alertPanelState.draft.symbol).toBe("ETHUSDT");
+        alertPanelState.closePanel();
+    });
+});
+
+describe("FEAT-0843: the composer reopens on the inspector", () => {
+    it("drops a starter that was still open at the last close", () => {
+        alertPanelState.openFor("BTCUSDT");
+        alertPanelState.mode = "templates";
+        alertPanelState.closePanel();
+
+        alertPanelState.openFor("BTCUSDT");
+
+        expect(alertPanelState.mode).toBe("build");
+        alertPanelState.closePanel();
     });
 });

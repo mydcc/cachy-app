@@ -1,6 +1,9 @@
 <!--
-  FEAT-0393 — the lifecycle footer: how often a rule announces, until when, on
+  FEAT-0393 — the lifecycle fields: how often a rule announces, until when, on
   which channels, and the note saying why it was armed.
+
+  FEAT-0843 — section ② "Notify" of the rule inspector, as a label | control
+  grid. Shared by alerts and bots: a bot announces through the same fields.
 
   A component of its own rather than more lines in AlertPanelView, which is
   already 500 lines and owns the header, the tab strip and the arm button. These
@@ -13,6 +16,8 @@
 -->
 <script lang="ts">
     import { _, locale } from "../../locales/i18n";
+    import InspectorSection from "./inspector/InspectorSection.svelte";
+    import Segmented from "./inspector/Segmented.svelte";
     import { intlTagFor } from "../../lib/i18n/intlTag";
     import { alertPanelState } from "../../stores/alertPanel.svelte";
     import {
@@ -193,243 +198,228 @@
     });
 </script>
 
-<details class="lifecycle">
-    <summary class="lifecycle-summary">
-        <span class="summary-label">{$_("dashboard.alerts.panel.lifecycle.legend")}</span>
-        <span class="summary-value">{summary}</span>
-    </summary>
+<InspectorSection
+    step={2}
+    title={$_("dashboard.alerts.inspector.section.notify")}
+    scope="shared"
+    {summary}
+    open={false}
+    testid="section-notify"
+>
+    <div class="props">
+        <span class="prop-label">{$_("dashboard.alerts.panel.lifecycle.frequency")}</span>
+        <Segmented
+            label={$_("dashboard.alerts.panel.lifecycle.frequency")}
+            options={FREQUENCIES.map((frequency) => ({ value: frequency, label: $_(FREQUENCY_KEYS[frequency]) }))}
+            value={draft.frequency ?? "once"}
+            onchange={(frequency) => (draft.frequency = frequency)}
+            testid="frequency"
+        />
 
-    <div class="row">
-        <label class="field">
-            <span class="field-label">{$_("dashboard.alerts.panel.lifecycle.frequency")}</span>
-            <select
-                class="field-input"
-                value={draft.frequency ?? "once"}
-                onchange={(e) => (draft.frequency = e.currentTarget.value as TriggerFrequency)}
+        <span class="prop-label">{$_("dashboard.alerts.panel.lifecycle.triggerMethod")}</span>
+        <div class="methods" role="group" aria-label={$_("dashboard.alerts.panel.lifecycle.triggerMethod")}>
+            {#each [...LOCAL_METHODS, ...externalMethods] as method (method)}
+                {@const state = methodState(method)}
+                <label class="method" class:unavailable={state !== "ok"}>
+                    <input
+                        type="checkbox"
+                        checked={(draft.trigger_methods ?? []).includes(method)}
+                        onchange={(e) => toggleMethod(method, e.currentTarget.checked)}
+                    />
+                    <span>{$_(METHOD_KEYS[method])}</span>
+                    {#if state !== "ok"}
+                        <span class="method-hint">
+                            {state === "paused"
+                                ? $_("dashboard.alerts.panel.lifecycle.methodPaused")
+                                : $_("dashboard.alerts.panel.lifecycle.methodNeedsSetup")}
+                        </span>
+                    {/if}
+                </label>
+            {/each}
+        </div>
+
+        <span class="prop-label">{$_("dashboard.alerts.inspector.delivers")}</span>
+        <div class="effective">
+            <span class="effective-label">
+                {#if isSilentSet(effective)}
+                    {$_("dashboard.alerts.panel.lifecycle.effectiveNone")}
+                {:else}
+                    {$_("dashboard.alerts.panel.lifecycle.effective", {
+                        values: { channels: effectiveLabel },
+                    })}
+                {/if}
+            </span>
+            <button
+                type="button"
+                class="test-btn"
+                onclick={sendTest}
+                disabled={isSilentSet(effective)}
             >
-                {#each FREQUENCIES as frequency (frequency)}
-                    <option value={frequency}>
-                        {$_(FREQUENCY_KEYS[frequency])}
-                    </option>
-                {/each}
-            </select>
-        </label>
+                {$_("dashboard.alerts.panel.lifecycle.sendTest")}
+            </button>
+            <!-- Always rendered: a live region inserted together with its text is
+                 not announced by every screen reader. -->
+            <span class="test-status" aria-live="polite">
+                {isSilentSet(effective) || testStatus?.draftId !== draft.id
+                    ? ""
+                    : testStatus.text}
+            </span>
+            <span class="help">{$_("dashboard.alerts.panel.lifecycle.triggerMethodHint")}</span>
+        </div>
 
-        <label class="field">
-            <span class="field-label">{$_("dashboard.alerts.panel.lifecycle.validUntil")}</span>
+        <label class="prop-label" for="rule-valid-until">{$_("dashboard.alerts.panel.lifecycle.validUntil")}</label>
+        <div class="expiry">
             <input
+                id="rule-valid-until"
                 class="field-input"
                 type="datetime-local"
                 value={validUntilLocal}
                 oninput={(e) => setValidUntil(e.currentTarget.value)}
+                aria-describedby="rule-valid-until-help"
             />
-            <span class="field-hint">
-                {$_("dashboard.alerts.panel.lifecycle.validUntilHint")}
+            <span class="help" id="rule-valid-until-help">{$_("dashboard.alerts.panel.lifecycle.validUntilHint")}</span>
+        </div>
+
+        <label class="prop-label" for="rule-note">{$_("dashboard.alerts.panel.lifecycle.note")}</label>
+        <div class="note">
+            <textarea
+                id="rule-note"
+                class="field-input note-input"
+                rows="2"
+                maxlength={NOTE_MAX_CHARS}
+                value={draft.note ?? ""}
+                placeholder={$_("dashboard.alerts.panel.lifecycle.notePlaceholder")}
+                oninput={(e) => setNote(e.currentTarget.value)}
+            ></textarea>
+            <span class="field-hint" class:over={noteTooLong}>
+                {noteLength} / {NOTE_MAX_CHARS}
             </span>
-        </label>
+        </div>
     </div>
-
-    <fieldset class="methods">
-        <legend class="field-label">
-            {$_("dashboard.alerts.panel.lifecycle.triggerMethod")}
-        </legend>
-        {#each [...LOCAL_METHODS, ...externalMethods] as method (method)}
-            {@const state = methodState(method)}
-            <label class="method" class:unavailable={state !== "ok"}>
-                <input
-                    type="checkbox"
-                    checked={(draft.trigger_methods ?? []).includes(method)}
-                    onchange={(e) => toggleMethod(method, e.currentTarget.checked)}
-                />
-                <span>{$_(METHOD_KEYS[method])}</span>
-                {#if state !== "ok"}
-                    <span class="method-hint">
-                        {state === "paused"
-                            ? $_("dashboard.alerts.panel.lifecycle.methodPaused")
-                            : $_("dashboard.alerts.panel.lifecycle.methodNeedsSetup")}
-                    </span>
-                {/if}
-            </label>
-        {/each}
-        <p class="field-hint">
-            {$_("dashboard.alerts.panel.lifecycle.triggerMethodHint")}
-        </p>
-    </fieldset>
-
-    <div class="effective">
-        <span class="field-hint effective-label">
-            {#if isSilentSet(effective)}
-                {$_("dashboard.alerts.panel.lifecycle.effectiveNone")}
-            {:else}
-                {$_("dashboard.alerts.panel.lifecycle.effective", {
-                    values: { channels: effectiveLabel },
-                })}
-            {/if}
-        </span>
-        <button
-            type="button"
-            class="test-btn"
-            onclick={sendTest}
-            disabled={isSilentSet(effective)}
-        >
-            {$_("dashboard.alerts.panel.lifecycle.sendTest")}
-        </button>
-        <!-- Always rendered: a live region inserted together with its text is
-             not announced by every screen reader. -->
-        <span class="test-status" aria-live="polite">
-            {isSilentSet(effective) || testStatus?.draftId !== draft.id
-                ? ""
-                : testStatus.text}
-        </span>
-    </div>
-
-    <label class="field">
-        <span class="field-label">{$_("dashboard.alerts.panel.lifecycle.note")}</span>
-        <textarea
-            class="field-input note-input"
-            rows="2"
-            maxlength={NOTE_MAX_CHARS}
-            value={draft.note ?? ""}
-            placeholder={$_("dashboard.alerts.panel.lifecycle.notePlaceholder")}
-            oninput={(e) => setNote(e.currentTarget.value)}
-        ></textarea>
-        <span class="field-hint" class:over={noteTooLong}>
-            {noteLength} / {NOTE_MAX_CHARS}
-        </span>
-    </label>
-</details>
+</InspectorSection>
 
 <style>
-    .lifecycle {
-        display: flex;
-        flex-direction: column;
-        gap: var(--spacing-sm, 0.5rem);
+    /* Label | control, one property per row; stacked in a narrow panel. */
+    .props {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        align-items: center;
+        gap: var(--space-2) var(--space-3);
     }
-
-    .lifecycle-summary {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.4rem;
-        align-items: baseline;
-        cursor: pointer;
-        font-size: var(--font-size-xs, 0.75rem);
+    @container inspector (max-width: 20rem) {
+        .props {
+            grid-template-columns: minmax(0, 1fr);
+        }
     }
-
-    .summary-label {
+    .prop-label {
         color: var(--text-secondary);
+        font-size: var(--text-xs);
     }
-
-    .summary-value {
+    .field-input {
+        width: 100%;
+        min-width: 0;
+        padding: 0.25rem 0.4rem;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-primary);
         color: var(--text-primary);
+        font-size: var(--text-sm);
     }
-
-    .row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--spacing-sm, 0.5rem);
+    input[type="datetime-local"].field-input {
+        max-width: 14rem;
     }
-
-    .field {
+    .note {
         display: flex;
-        flex: 1 1 12rem;
         flex-direction: column;
         gap: 0.15rem;
         min-width: 0;
     }
-
-    .field-label {
-        color: var(--text-secondary);
-        font-size: var(--font-size-xs, 0.75rem);
-    }
-
-    .field-input {
-        width: 100%;
-        padding: 0.35rem 0.5rem;
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm, 0.25rem);
-        background: var(--bg-primary);
-        color: var(--text-primary);
-        font-size: var(--font-size-sm, 0.875rem);
-    }
-
     .note-input {
         resize: vertical;
         font-family: inherit;
     }
-
+    .expiry {
+        display: flex;
+        flex-direction: column;
+        gap: 0.15rem;
+        min-width: 0;
+    }
+    .help {
+        flex-basis: 100%;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        line-height: 1.4;
+    }
     .field-hint {
         align-self: flex-end;
         color: var(--text-secondary);
-        font-size: var(--font-size-xs, 0.75rem);
+        font-size: var(--text-xs);
+        font-variant-numeric: tabular-nums;
     }
-
     .field-hint.over {
         color: var(--danger-color);
     }
-
+    /* Channels as toggle chips: the checkbox stays the control. */
     .methods {
         display: flex;
         flex-wrap: wrap;
-        align-items: center;
-        gap: var(--spacing-sm, 0.5rem);
-        margin: 0;
-        padding: 0;
-        border: 0;
+        gap: var(--space-1);
     }
-
     .method {
-        display: flex;
+        display: inline-flex;
         align-items: center;
         gap: 0.3rem;
+        padding: 0.15rem 0.5rem;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-full);
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        cursor: pointer;
+    }
+    .method:has(input:checked) {
+        border-color: var(--accent-color);
         color: var(--text-primary);
-        font-size: var(--font-size-sm, 0.875rem);
     }
-
-    .methods .field-hint {
-        flex-basis: 100%;
-        align-self: flex-start;
+    .method input {
+        margin: 0;
+        accent-color: var(--accent-color);
     }
-
+    .method.unavailable {
+        border-style: dashed;
+    }
+    .method-hint {
+        color: var(--warning-color);
+    }
     .effective {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        justify-content: space-between;
-        gap: var(--spacing-sm, 0.5rem);
+        gap: var(--space-2);
+        min-width: 0;
     }
-
     .effective-label {
-        flex: 1 1 12rem;
-        align-self: flex-start;
-    }
-
-    .test-btn {
-        padding: 0.25rem 0.6rem;
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm, 0.25rem);
-        background: var(--bg-secondary);
         color: var(--text-primary);
-        font-size: var(--font-size-xs, 0.75rem);
+        font-size: var(--text-xs);
+    }
+    .test-btn {
+        padding: 0.1rem 0.5rem;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
         cursor: pointer;
     }
-
+    .test-btn:hover:not(:disabled) {
+        border-color: var(--accent-color);
+        color: var(--text-primary);
+    }
     .test-btn:disabled {
+        opacity: 0.5;
         cursor: not-allowed;
-        opacity: 0.6;
     }
-
-    .method.unavailable {
-        color: var(--text-secondary);
-        font-style: italic;
-    }
-
-    .method-hint {
-        font-size: var(--font-size-xs, 0.75rem);
-    }
-
     .test-status {
-        flex-basis: 100%;
         color: var(--text-secondary);
-        font-size: var(--font-size-xs, 0.75rem);
+        font-size: var(--text-xs);
     }
 </style>

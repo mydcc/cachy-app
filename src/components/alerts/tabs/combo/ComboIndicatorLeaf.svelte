@@ -17,20 +17,28 @@
 
 <!--
   One indicator comparison in the Combo builder (FEAT-0030, moved out of
-  ComboTab by FEAT-0813). Reports every edit as a patch; the tab owns the form.
+  ComboTab by FEAT-0813). Reports every edit as a patch; the list owns the form.
 -->
 
 <script lang="ts">
     import { _ } from "../../../../locales/i18n";
     import {
         INDICATOR_CATALOGUE,
+        INDICATOR_GROUP_ORDER,
         catalogueEntry,
         defaultRef,
         dimensionOf,
+        groupKey,
+        indicatorsInGroup,
         nameKey,
         outputKey,
         paramKey,
     } from "../../../../lib/alerts/indicatorCatalogue";
+    import {
+        PRICE_FIELDS as SOURCE_FIELDS,
+        defaultFieldOf,
+        referenceFieldFor,
+    } from "../../../../lib/rules/alertPathIndicators";
     import {
         CROSS_DIRECTIONS,
         MAX_WINDOW_LOOKBACK,
@@ -61,6 +69,8 @@
     let compareOps = $derived(compareOpsFor(leaf.form.reference));
     let referenceKinds = $derived(entry ? referenceKindsFor(entry, dimension) : []);
     let referenceCandidates = $derived(compatibleIndicators(dimension, INDICATOR_CATALOGUE));
+    /** The price the indicator is computed over by default, or null when it takes none. */
+    let defaultField = $derived(entry ? defaultFieldOf(entry.id) : null);
 
     function setForm(form: IndicatorForm): void {
         onpatch({ form });
@@ -81,6 +91,18 @@
             ? leaf.form.reference
             : ({ kind: "constant", value: "0" } as Reference);
         setForm({ ...leaf.form, subject: { ...leaf.form.subject, output }, reference });
+    }
+
+    /**
+     * The price the indicator is computed over (FEAT-0454), spelled as the
+     * core stores it: choosing the default back removes the field, so the
+     * rule keeps the hash it had before the choice existed.
+     */
+    function chooseSource(next: PriceField): void {
+        if (!entry) return;
+        const field = referenceFieldFor(entry.id, next);
+        const { field: _previous, ...rest } = leaf.form.subject;
+        setForm({ ...leaf.form, subject: field === undefined ? rest : { ...rest, field } });
     }
 
     function setParam(name: string, raw: string, kind: "period" | "factor"): void {
@@ -139,11 +161,29 @@
 <label class="field">
     <span>{$_("dashboard.alerts.combo.indicatorLabel")}</span>
     <select value={leaf.form.subject.id} onchange={(e) => chooseIndicator(e.currentTarget.value)}>
-        {#each INDICATOR_CATALOGUE as candidate (candidate.id)}
-            <option value={candidate.id}>{$_(key(nameKey(candidate.id)))}</option>
+        {#each INDICATOR_GROUP_ORDER as group (group)}
+            <optgroup label={$_(key(groupKey(group)))}>
+                {#each indicatorsInGroup(group) as candidate (candidate.id)}
+                    <option value={candidate.id}>{$_(key(nameKey(candidate.id)))}</option>
+                {/each}
+            </optgroup>
         {/each}
     </select>
 </label>
+
+{#if defaultField !== null}
+    <label class="field narrow">
+        <span>{$_("dashboard.alerts.indicators.priceSourceLabel")}</span>
+        <select
+            value={leaf.form.subject.field ?? defaultField}
+            onchange={(e) => chooseSource(e.currentTarget.value as PriceField)}
+        >
+            {#each SOURCE_FIELDS as price (price)}
+                <option value={price}>{$_(key(`dashboard.alerts.indicators.priceSource.${price}`))}</option>
+            {/each}
+        </select>
+    </label>
+{/if}
 
 {#if entry && entry.outputs.length > 1}
     <label class="field">
@@ -297,12 +337,6 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-1);
-        min-width: 10rem;
-        flex: 1 1 10rem;
-    }
-    .field.narrow {
-        min-width: 6rem;
-        flex: 0 1 8rem;
     }
     .field span {
         color: var(--text-secondary);
