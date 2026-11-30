@@ -143,8 +143,10 @@ export function parseDecimal(
     return new Decimal(0);
   }
 
-  if (value instanceof Decimal) return value;
-  if (typeof value === "number") return new Decimal(value);
+  if (Decimal.isDecimal(value)) return value.isFinite() ? value : new Decimal(0);
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? new Decimal(value) : new Decimal(0);
+  }
 
   let str = String(value).trim();
   if (str === "") return new Decimal(0);
@@ -185,21 +187,22 @@ export function parseDecimal(
   }
 
   try {
-    return new Decimal(str);
+    const d = new Decimal(str);
+    return d.isFinite() ? d : new Decimal(0);
   } catch {
     return new Decimal(0);
   }
 }
 
 /**
- * Robust wrapper for new Decimal() that handles null/undefined/NaN by returning 0.
+ * Robust wrapper for new Decimal() that handles null/undefined/NaN/Infinity by returning 0.
  * Prefer this over direct 'new Decimal()' for unsafe inputs.
  */
 export function safeDecimal(value: string | number | Decimal | null | undefined): Decimal {
     if (value === null || value === undefined) return new Decimal(0);
     try {
         const d = new Decimal(value);
-        return d.isNaN() ? new Decimal(0) : d;
+        return d.isFinite() ? d : new Decimal(0);
     } catch {
         return new Decimal(0);
     }
@@ -208,6 +211,8 @@ export function safeDecimal(value: string | number | Decimal | null | undefined)
 /**
  * Formats a number for API payloads, ensuring no scientific notation (e.g. 1e-7) is used.
  * Uses high precision (20 decimals) and trims trailing zeros.
+ * Returns "" for non-finite values (NaN, Infinity, -Infinity) so callers never
+ * serialize non-finite tokens into signed exchange payloads.
  *
  * The overloads keep the caller's nullability: a required value never comes
  * back as `string | undefined` (BUG-0777 review).
@@ -221,13 +226,17 @@ export function formatApiNum(
   val: string | number | undefined | null | Decimal,
 ): string | undefined {
   if (val === undefined || val === null) return undefined;
+  const normalized = typeof val === "string" ? val.trim() : val;
+  if (normalized === "") return "";
   try {
     // Use Decimal to ensure we get a full string representation (no 1e-7)
     // toFixed(20) ensures high precision, then we strip trailing zeros
-    const d = val instanceof Decimal ? val : new Decimal(val);
-    return d.toFixed(20).replace(/\.?0+$/, "");
+    const d = Decimal.isDecimal(normalized) ? normalized : new Decimal(normalized);
+    if (!d.isFinite()) return "";
+    const stripped = d.toFixed(20).replace(/\.?0+$/, "");
+    return stripped === "-0" ? "0" : stripped;
   } catch {
-    return String(val);
+    return "";
   }
 }
 

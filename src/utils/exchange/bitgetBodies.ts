@@ -27,11 +27,9 @@
  * Browser-safe: no `node:*` imports, no server-only SvelteKit modules. Both
  * `src/utils/server/venues/bitget.ts` and the trading client may import it.
  */
-import { Decimal } from "decimal.js";
 import type { BitgetOrderPayload } from "../../types/bitget";
 import type { PlaceOrderPayload } from "../../types/orderSchemas";
-import { formatApiNum } from "../utils";
-import { ORDER_ERRORS, cleanPayload } from "./orderErrors";
+import { ORDER_ERRORS, cleanPayload, requirePositiveApiNum } from "./orderErrors";
 
 /**
  * Validates and formats a place-order payload into the exact object the
@@ -53,9 +51,7 @@ import { ORDER_ERRORS, cleanPayload } from "./orderErrors";
 export function buildBitgetPlaceOrderBody(
   order: BitgetOrderPayload & { marginCoin?: string },
 ): Record<string, unknown> {
-  const safeSize = formatApiNum(order.size);
-  if (!safeSize || new Decimal(safeSize).lte(0))
-    throw new Error(ORDER_ERRORS.INVALID_QTY);
+  const safeSize = requirePositiveApiNum(order.size, ORDER_ERRORS.INVALID_QTY);
 
   const orderType = String(order.orderType).toLowerCase();
   if (orderType !== "limit" && orderType !== "market")
@@ -67,10 +63,7 @@ export function buildBitgetPlaceOrderBody(
 
   let price: string | undefined;
   if (orderType === "limit") {
-    const safePrice = formatApiNum(order.price);
-    if (!safePrice || new Decimal(safePrice).lte(0))
-      throw new Error(ORDER_ERRORS.INVALID_PRICE);
-    price = safePrice;
+    price = requirePositiveApiNum(order.price, ORDER_ERRORS.INVALID_PRICE);
   }
 
   // Hedge-only vs one-way-only: the venue documents `posSide` as required in
@@ -187,9 +180,7 @@ function buildPresetLeg(
   if (leg.price === undefined)
     throw new Error(ORDER_ERRORS.VALIDATION_ERROR);
 
-  const take = formatApiNum(leg.price);
-  if (!take || new Decimal(take).lte(0))
-    throw new Error(ORDER_ERRORS.INVALID_PRICE);
+  const take = requirePositiveApiNum(leg.price, ORDER_ERRORS.INVALID_PRICE);
 
   let triggerBy: string | undefined;
   if (leg.stopType !== undefined) {
@@ -206,11 +197,8 @@ function buildPresetLeg(
     if (presetOrderType === "LIMIT") {
       if (leg.orderPrice === undefined)
         throw new Error(ORDER_ERRORS.INVALID_PRICE);
-      const safe = formatApiNum(leg.orderPrice);
-      if (!safe || new Decimal(safe).lte(0))
-        throw new Error(ORDER_ERRORS.INVALID_PRICE);
       type = "limit";
-      limitPrice = safe;
+      limitPrice = requirePositiveApiNum(leg.orderPrice, ORDER_ERRORS.INVALID_PRICE);
     } else if (presetOrderType === "MARKET") {
       if (leg.orderPrice !== undefined)
         throw new Error(ORDER_ERRORS.VALIDATION_ERROR);
@@ -443,18 +431,12 @@ export function buildBitgetModifyOrderBody(payload: {
 
   let qty: string | undefined;
   if (payload.qty !== undefined) {
-    const safeQty = formatApiNum(payload.qty);
-    if (!safeQty || new Decimal(safeQty).lte(0))
-      throw new Error(ORDER_ERRORS.INVALID_QTY);
-    qty = safeQty;
+    qty = requirePositiveApiNum(payload.qty, ORDER_ERRORS.INVALID_QTY);
   }
 
   let price: string | undefined;
   if (payload.price !== undefined) {
-    const safePrice = formatApiNum(payload.price);
-    if (!safePrice || new Decimal(safePrice).lte(0))
-      throw new Error(ORDER_ERRORS.INVALID_PRICE);
-    price = safePrice;
+    price = requirePositiveApiNum(payload.price, ORDER_ERRORS.INVALID_PRICE);
   }
 
   return cleanPayload({

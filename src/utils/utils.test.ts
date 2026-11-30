@@ -18,7 +18,7 @@
 
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
-import { parseDateString, parseTimestamp, escapeHtml, parseAiValue, parseDecimal, formatDynamicDecimal, unwrapApiEnvelope, deriveTickSizeFromPrice, generateId } from "./utils";
+import { parseDateString, parseTimestamp, escapeHtml, parseAiValue, parseDecimal, safeDecimal, formatApiNum, formatDynamicDecimal, unwrapApiEnvelope, deriveTickSizeFromPrice, generateId } from "./utils";
 
 // Regression (BUG-0060): PositionsSidebar.svelte read `data.positions`/
 // `data.error` straight off the response of /api/positions and /api/account,
@@ -268,6 +268,97 @@ describe("parseDecimal", () => {
     expect(parseDecimal("MARKET").toNumber()).toBe(0);
     expect(parseDecimal("LIMIT").toNumber()).toBe(0);
     expect(parseDecimal("abc").toNumber()).toBe(0);
+  });
+
+  it("should return Decimal(0) for non-finite strings, numbers, and Decimals", () => {
+    for (const bad of [
+      "NaN",
+      "Infinity",
+      "-Infinity",
+      NaN,
+      Infinity,
+      -Infinity,
+      new Decimal(NaN),
+      new Decimal(Infinity),
+      new Decimal(-Infinity),
+    ]) {
+      const result = parseDecimal(bad);
+      expect(result.isFinite()).toBe(true);
+      expect(result.isZero()).toBe(true);
+    }
+  });
+});
+
+describe("safeDecimal", () => {
+  it("parses finite strings, numbers, and Decimals and defaults null/undefined to 0", () => {
+    expect(safeDecimal("123.45").toString()).toBe("123.45");
+    expect(safeDecimal(42).toString()).toBe("42");
+    expect(safeDecimal(new Decimal("0.001")).toString()).toBe("0.001");
+    expect(safeDecimal(null).isZero()).toBe(true);
+    expect(safeDecimal(undefined).isZero()).toBe(true);
+  });
+
+  it("returns Decimal(0) for non-finite values", () => {
+    for (const bad of [
+      "NaN",
+      "Infinity",
+      "-Infinity",
+      NaN,
+      Infinity,
+      -Infinity,
+      new Decimal(NaN),
+      new Decimal(Infinity),
+      new Decimal(-Infinity),
+    ]) {
+      const result = safeDecimal(bad);
+      expect(result.isFinite()).toBe(true);
+      expect(result.isZero()).toBe(true);
+    }
+  });
+});
+
+describe("formatApiNum", () => {
+  it("preserves undefined for null and undefined inputs", () => {
+    expect(formatApiNum(undefined)).toBeUndefined();
+    expect(formatApiNum(null)).toBeUndefined();
+  });
+
+  it("returns empty string for non-finite, empty, whitespace, or unparseable inputs", () => {
+    for (const bad of [
+      "NaN",
+      "nan",
+      "Infinity",
+      "infinity",
+      "-Infinity",
+      "  Infinity  ",
+      " -Infinity ",
+      "",
+      "   ",
+      "abc",
+      "1e100000000000000000",
+      NaN,
+      Infinity,
+      -Infinity,
+      new Decimal(NaN),
+      new Decimal(Infinity),
+      new Decimal(-Infinity),
+    ]) {
+      expect(formatApiNum(bad)).toBe("");
+    }
+  });
+
+  it("normalizes zeros and sub-precision negative values without emitting -0", () => {
+    expect(formatApiNum("0")).toBe("0");
+    expect(formatApiNum("-0")).toBe("0");
+    expect(formatApiNum(-0)).toBe("0");
+    expect(formatApiNum("-1e-21")).toBe("0");
+  });
+
+  it("trims whitespace and trailing zeros and avoids scientific notation", () => {
+    expect(formatApiNum("  1.2500  ")).toBe("1.25");
+    expect(formatApiNum("100.0000")).toBe("100");
+    expect(formatApiNum("1e-9")).toBe("0.000000001");
+    expect(formatApiNum(1e-7)).toBe("0.0000001");
   });
 });
 

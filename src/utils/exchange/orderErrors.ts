@@ -15,6 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { Decimal } from "decimal.js";
+import { formatApiNum } from "../utils";
+
 // Centralized Error Messages for i18n/consistency
 export const ORDER_ERRORS = {
   INVALID_JSON: "bitunixErrors.INVALID_JSON",
@@ -75,4 +78,28 @@ export function cleanPayload<T extends object>(payload: T): T {
     }
   });
   return cleaned as T;
+}
+
+/**
+ * Formats and validates a strictly positive, finite numeric wire field.
+ *
+ * Guards against non-finite tokens ("NaN", "Infinity", "-Infinity") and
+ * unparseable strings: `new Decimal("Infinity").lte(0)` and
+ * `new Decimal("NaN").lte(0)` are both `false`, so a bare `.lte(0)` check
+ * would let non-finite values slip into signed exchange payloads.
+ */
+export function requirePositiveApiNum(
+  val: string | number | undefined | null | Decimal,
+  errorCode: string,
+): string {
+  const safe = formatApiNum(val);
+  if (!safe) throw new Error(errorCode);
+  let parsed: Decimal;
+  try {
+    parsed = new Decimal(safe);
+  } catch {
+    throw new Error(errorCode);
+  }
+  if (!parsed.isFinite() || parsed.lte(0)) throw new Error(errorCode);
+  return safe;
 }

@@ -24,13 +24,16 @@
  * wire format, not a preference: changing one changes the signature.
  */
 import { describe, it, expect } from "vitest";
+import { Decimal } from "decimal.js";
 import {
   buildBitunixClosePositionPayload,
   buildBitunixModifyOrderBody,
   buildBitunixOrderPayload,
   buildBitunixPlaceOrderBody,
 } from "./bitunixBodies";
-import { ORDER_ERRORS, cleanPayload } from "./orderErrors";
+import { buildBitgetPlaceOrderBody, buildBitgetModifyOrderBody } from "./bitgetBodies";
+import { buildVenueBody } from "./venueBodies";
+import { ORDER_ERRORS, cleanPayload, requirePositiveApiNum } from "./orderErrors";
 import type { PlaceOrderPayload } from "../../types/orderSchemas";
 
 const asRequest = (value: Record<string, unknown>): PlaceOrderPayload =>
@@ -388,5 +391,197 @@ describe("buildBitunixModifyOrderBody", () => {
         tpOrderType: "LIMIT",
       }),
     ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+  });
+});
+
+describe("requirePositiveApiNum and non-finite/unparseable wire guards", () => {
+  const invalidValues: Array<string | number | Decimal | null | undefined> = [
+    "NaN",
+    "nan",
+    "Infinity",
+    "infinity",
+    "-Infinity",
+    "  Infinity  ",
+    "abc",
+    "",
+    "   ",
+    "0",
+    "-0",
+    -1,
+    0,
+    null,
+    undefined,
+    NaN,
+    Infinity,
+    -Infinity,
+    new Decimal(NaN),
+    new Decimal(Infinity),
+  ];
+
+  it("requirePositiveApiNum rejects all non-positive, non-finite, and unparseable values and trims valid strings", () => {
+    for (const bad of invalidValues) {
+      expect(() => requirePositiveApiNum(bad, ORDER_ERRORS.INVALID_QTY)).toThrow(
+        ORDER_ERRORS.INVALID_QTY,
+      );
+    }
+    expect(requirePositiveApiNum("  1.5000  ", ORDER_ERRORS.INVALID_QTY)).toBe("1.5");
+    expect(requirePositiveApiNum(new Decimal("1e-9"), ORDER_ERRORS.INVALID_QTY)).toBe("0.000000001");
+  });
+
+  it("Bitunix place-order rejects non-finite/invalid qty, price, triggerPrice, and TP/SL fields, and strips price on MARKET", () => {
+    const marketWithPrice = buildBitunixPlaceOrderBody({
+      symbol: "BTCUSDT",
+      side: "BUY",
+      orderType: "MARKET",
+      qty: "1",
+      price: "Infinity",
+    });
+    expect(marketWithPrice).not.toHaveProperty("price");
+
+    for (const bad of ["NaN", "Infinity", "-Infinity", "abc", "", "0"]) {
+      expect(() =>
+        buildBitunixPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "BUY",
+          orderType: "MARKET",
+          qty: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_QTY);
+
+      for (const orderType of ["LIMIT", "STOP_LIMIT", "TAKE_PROFIT_LIMIT"] as const) {
+        expect(() =>
+          buildBitunixPlaceOrderBody({
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType,
+            qty: "1",
+            price: bad,
+          }),
+        ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+      }
+
+      expect(() =>
+        buildBitunixPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "BUY",
+          orderType: "MARKET",
+          qty: "1",
+          triggerPrice: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_TRIGGER);
+
+      for (const field of ["tpPrice", "tpOrderPrice", "slPrice", "slOrderPrice"] as const) {
+        expect(() =>
+          buildBitunixPlaceOrderBody({
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "1",
+            [field]: bad,
+          }),
+        ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+      }
+    }
+  });
+
+  it("Bitunix modify-order rejects non-finite/invalid qty, price, and TP/SL fields", () => {
+    for (const bad of ["NaN", "Infinity", "-Infinity", "abc", "", "0"]) {
+      expect(() =>
+        buildBitunixModifyOrderBody({
+          orderId: "42",
+          symbol: "BTCUSDT",
+          qty: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_QTY);
+
+      for (const field of ["price", "tpPrice", "tpOrderPrice", "slPrice", "slOrderPrice"] as const) {
+        expect(() =>
+          buildBitunixModifyOrderBody({
+            orderId: "42",
+            symbol: "BTCUSDT",
+            [field]: bad,
+          }),
+        ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+      }
+    }
+  });
+
+  it("Bitget place-order, preset TP/SL legs, modify-order, and close-position reject non-finite/invalid fields", () => {
+    for (const bad of ["NaN", "Infinity", "-Infinity", "abc", "", "0"]) {
+      expect(() =>
+        buildBitgetPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "buy",
+          orderType: "market",
+          size: bad,
+          marginMode: "crossed",
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_QTY);
+
+      expect(() =>
+        buildBitgetPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "buy",
+          orderType: "limit",
+          size: "1",
+          price: bad,
+          marginMode: "crossed",
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+
+      expect(() =>
+        buildBitgetPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "buy",
+          orderType: "market",
+          size: "1",
+          marginMode: "crossed",
+          tpPrice: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+
+      expect(() =>
+        buildBitgetPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "buy",
+          orderType: "market",
+          size: "1",
+          marginMode: "crossed",
+          slPrice: "100",
+          slOrderType: "LIMIT",
+          slOrderPrice: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+
+      expect(() =>
+        buildBitgetModifyOrderBody({
+          orderId: "42",
+          symbol: "BTCUSDT",
+          qty: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_QTY);
+
+      expect(() =>
+        buildBitgetModifyOrderBody({
+          orderId: "42",
+          symbol: "BTCUSDT",
+          price: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+
+      for (const venue of ["bitunix", "bitget"] as const) {
+        expect(() =>
+          buildVenueBody(venue, {
+            exchange: venue,
+            type: "close-position",
+            symbol: "BTCUSDT",
+            side: "sell",
+            amount: bad,
+            posSide: "long",
+            marginMode: "crossed",
+          } as never),
+        ).toThrow(ORDER_ERRORS.INVALID_AMOUNT);
+      }
+    }
   });
 });
