@@ -174,7 +174,9 @@
       "description": "Armed alerts, their firing log, and the bots that act on them.",
       "unreadAria": "{label}, {count} unread",
       "tabBots": "Bots",
-      "newAlert": "New alert"
+      "newAlert": "New alert",
+      "summary": "{alerts} alerts · {bots} bots active",
+      "summaryUnavailable": "Automation status unavailable"
     },
     "presetLoad": "Load Preset...",
     "savePresetTitle": "Save current inputs as preset",
@@ -578,6 +580,8 @@
         "percentLabel": "Percent",
         "priceLabel": "Price",
         "seriesHint": "Which price series to monitor",
+        "lastPriceHint": "Last price: {price}",
+        "lastPriceDistance": "Last price: {price} · threshold {distance} % away",
         "seriesLabel": "Price Series",
         "risesAbove": "Rises Above",
         "fallsBelow": "Falls Below",

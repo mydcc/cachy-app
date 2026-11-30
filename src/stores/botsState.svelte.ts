@@ -37,20 +37,17 @@
  */
 
 import type { GridDocument, RuleDocument } from "../lib/rules/types";
-import { Decimal } from "decimal.js";
 import { readBots } from "../services/alertEngine/botStore";
 import { readGrids, readGridStates } from "../services/alertEngine/gridStore";
 import { deriveGridState, type GridLifeState } from "../services/alertEngine/gridState";
+import { projectBotStates } from "../services/alertEngine/botProjection";
 import { readRuleStates } from "../services/alertEngine/ruleStateStore";
-import { localDayKey, openRiskOfRow, type OwnedRowLite } from "../services/alertEngine/botGuards";
 import {
     setBotClosingListener,
     setBotSubmissionsListener,
 } from "../services/alertEngine/botSubmissionBus";
 import {
-    deriveBotState,
     ownedSlots,
-    type BotBook,
     type BotLifeState,
 } from "../services/alertEngine/botState";
 import { executingBotAccount } from "../services/alertEngine/botAccount";
@@ -127,74 +124,6 @@ class BotsStateManager {
         this.submittingIds = new Set(ids);
     }
 
-    private buildBook(): BotBook {
-        // One read of the fire-state ledger for every consumer it feeds:
-        // `firedCounts`, and the per-bot entry counters below. Parsing the
-        // whole blob once per bot per recompute — a projection that ticks
-        // with the clock — was the accidental cost this map removes.
-        const ruleStates = readRuleStates();
-        const firedCounts = new Map<string, number>();
-        const activityByBot = new Map<string, { total: number; today: number }>();
-        for (const [ruleId, state] of Object.entries(ruleStates)) {
-            firedCounts.set(ruleId, state.fired_count ?? 0);
-            const entries = state.bot_entries;
-            if (entries === undefined) continue;
-            // The same day-rollover `botEntryActivity` answers with: a
-            // stored `today` from another day reads as zero here too, so
-            // the chip and the lane can never disagree about the day.
-            activityByBot.set(ruleId, {
-                total: entries.total,
-                today: entries.day === localDayKey() ? entries.today : 0,
-            });
-        }
-        // FEAT-0822 — the standing limits' consumption, read per bot from the
-        // same durable counter the enforcement lane refuses with and the
-        // same resting-stop risk it prices budgets with. The single-truth
-        // rule that made the guard decisions pure: both halves read one
-        // function, so a chip that says `limit reached` and an engine that
-        // refuses can never disagree about whether a limit binds.
-        const entriesToday = new Map<string, number>();
-        const budgetUsed = new Map<string, Decimal | null>();
-        const orders = paperState.orders;
-        for (const bot of readBotsOrRefusal().bots) {
-            if (typeof bot.id !== "string") continue;
-            entriesToday.set(bot.id, activityByBot.get(bot.id)?.today ?? 0);
-            const risks = paperState.positions
-                .filter((p) => p.origin === "bot" && p.botId === bot.id)
-                .map((row) => openRiskOfRow(row as OwnedRowLite, orders));
-            // `null` (a row whose stop does not answer, or one on the wrong
-            // side of its entry) makes the whole budget unmeasurable, never
-            // zero: the standing chip treats it as reached, mirroring the
-            // lane's fail-closed refusal — unknown risk is never free.
-            budgetUsed.set(
-                bot.id,
-                risks.some((risk) => risk === null)
-                    ? null
-                    : risks.reduce<Decimal>(
-                          (sum, risk) => sum.plus(risk ?? 0),
-                          new Decimal(0),
-                      ),
-            );
-        }
-        return {
-            // FEAT-0825 / ADR-0028 — read through the rune, so turning paper
-            // trading off turns every bot's chip on the same render.
-            executingAccount: this.executingAccount,
-            positions: paperState.positions,
-            submitting: this.submittingIds,
-            closing: this.closingIds,
-            unevaluable: new Set(alertState.unevaluableReport.map((rule) => rule.ruleId)),
-            // FEAT-0823 — the loop's awaiting report, the same in-memory
-            // mirror discipline the unevaluable set above uses: re-derived
-            // on every close, honest about a reload's gap, and never a
-            // second persisted truth.
-            awaiting: new Set(alertState.awaitingReport.map((entry) => entry.ruleId)),
-            firedCounts,
-            entriesToday,
-            budgetUsed,
-        };
-    }
-
     /**
      * Every live bot's state, keyed by bot id. A deleted bot has no entry;
      * the position it left behind stays answerable through `slots`.
@@ -210,34 +139,31 @@ class BotsStateManager {
         void alertState.firingsVersion;
         void alertState.awaitingReport;
 
-        const book = this.buildBook();
         const { bots, unreadable } = readBotsOrRefusal();
-        const states = new Map<string, BotLifeState>();
 
         // The rule store is the input that could not be read: nothing can
         // be listed, and `degraded.rules` carries the notice.
-        if (unreadable) return states;
+        if (unreadable) return new Map<string, BotLifeState>();
 
-        if (paperState.bookUnreadable) {
-            // The book is one of the two inputs, and it could not be read.
-            // "Armed" over an unseen book would promise a trader their bot
-            // is waiting on positions the app cannot see; "blocked" with a
-            // degraded flag is the honest answer (FEAT-0807's degradation).
-            for (const bot of bots) {
-                if (typeof bot.id !== "string") continue;
-                states.set(bot.id, { state: "blocked", hasPosition: false });
-            }
-            return states;
-        }
-
-        for (const bot of bots) {
-            // A malformed document without a string id would key a phantom
-            // row — and, worse, match a bot-stamped row that carries no
-            // botId. The listing readers skip it, and so does the projection.
-            if (typeof bot.id !== "string") continue;
-            states.set(bot.id, deriveBotState(bot, book, this.now));
-        }
-        return states;
+        return projectBotStates(
+            {
+                bots,
+                ruleStates: readRuleStates(),
+                positions: paperState.positions,
+                orders: paperState.orders,
+                // FEAT-0825 / ADR-0028 — read through the rune, so turning
+                // paper trading off turns every bot's chip on the same render.
+                executingAccount: this.executingAccount,
+                submitting: this.submittingIds,
+                closing: this.closingIds,
+                unevaluable: new Set(alertState.unevaluableReport.map((rule) => rule.ruleId)),
+                // FEAT-0823 — the loop's awaiting report: re-derived on every
+                // close, never a second persisted truth.
+                awaiting: new Set(alertState.awaitingReport.map((entry) => entry.ruleId)),
+                bookUnreadable: paperState.bookUnreadable,
+            },
+            this.now,
+        );
     });
 
     /**

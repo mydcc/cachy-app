@@ -69,6 +69,9 @@
         isBotAccountExecuting,
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
+    import { projectBotStates } from "../../../services/alertEngine/botProjection";
+    import { readRuleStates } from "../../../services/alertEngine/ruleStateStore";
+    import type { BotLifeState, BotState } from "../../../services/alertEngine/botState";
     import { marketState } from "../../../stores/market.svelte";
     import { settingsState } from "../../../stores/settings.svelte";
     import { journalState } from "../../../stores/journal.svelte";
@@ -116,7 +119,25 @@
     let size = $state("1");
     let stopDistance = $state("");
 
+    /**
+     * Reports how many bots are live (armed signal bots plus active grids), so
+     * the Alerts & Bots header can say it without the bots tab being open.
+     */
+    let { onactive }: { onactive?: (counts: { active: number; available: boolean }) => void } = $props();
+
     const instanceId = $props.id();
+
+    /*
+     * The lifecycle projection answers "as of the last tick". Without this
+     * tick a bot whose deadline passes would stay counted as active.
+     */
+    const BOT_CLOCK_TICK_MS = 30_000;
+    let botClock = $state(Date.now());
+    $effect(() => {
+        botClock = Date.now();
+        const handle = setInterval(() => (botClock = Date.now()), BOT_CLOCK_TICK_MS);
+        return () => clearInterval(handle);
+    });
     let botView = $state<"signals" | "grids">("signals");
 
     let promoteButton = $state<HTMLButtonElement | null>(null);
@@ -251,7 +272,64 @@
     let bots = $derived(allBots.filter((bot) => isBotAccountExecuting(bot, executingAccount)));
     let hiddenBotCount = $derived(allBots.length - bots.length);
     let alerts = $derived(read.rules.filter((rule) => !isBot(rule)));
-    let activeBotCount = $derived(bots.filter((bot) => bot.enabled !== false).length);
+
+    const BOT_STATE_KEY: Record<BotState, TranslationKey> = {
+        armed: "botsList.state.armed",
+        submitting: "botsList.state.submitting",
+        in_position: "botsList.state.in_position",
+        closing: "botsList.state.closing",
+        closed: "botsList.state.closed",
+        paused: "botsList.state.paused",
+        account_unavailable: "botsList.state.account_unavailable",
+        blocked: "botsList.state.blocked",
+        expired: "botsList.state.expired",
+        limit_reached: "botsList.state.limit_reached",
+        awaiting_confirmation: "botsList.state.awaiting_confirmation",
+    };
+    const BOT_ACTING_STATES: ReadonlySet<BotState> = new Set([
+        "armed",
+        "submitting",
+        "in_position",
+        "closing",
+        "awaiting_confirmation",
+    ]);
+
+    /*
+     * The same projection the sidebar's store uses. The two in-flight sets are
+     * left empty: they live in that store, last milliseconds, and both states
+     * they would add (`submitting`, `closing`) count as acting either way.
+     */
+    let botStates = $derived.by(() => {
+        void alertState.firingsVersion;
+        return projectBotStates(
+            {
+                bots: allBots,
+                ruleStates: readRuleStates(),
+                positions: paperState.positions,
+                orders: paperState.orders,
+                executingAccount,
+                submitting: new Set<string>(),
+                closing: new Set<string>(),
+                unevaluable: new Set(alertState.unevaluableReport.map((rule) => rule.ruleId)),
+                awaiting: new Set(alertState.awaitingReport.map((entry) => entry.ruleId)),
+                bookUnreadable: paperState.bookUnreadable,
+            },
+            botClock,
+        );
+    });
+
+    function botLifeOf(bot: RuleDocument): BotLifeState {
+        return botStates.get(bot.id) ?? {
+            state: bot.enabled === false ? "paused" : "armed",
+            hasPosition: false,
+        };
+    }
+
+    function isBotLifeActing(life: BotLifeState): boolean {
+        return BOT_ACTING_STATES.has(life.state) || (life.state === "paused" && life.hasPosition);
+    }
+
+    let activeBotCount = $derived(bots.filter((bot) => isBotLifeActing(botLifeOf(bot))).length);
 
     /**
      * A bot with a position or any bot-owned order still has runtime exposure.
@@ -717,8 +795,17 @@
         }),
     );
     let activeGridCount = $derived(
-        gridViews.filter((view) => view.status === "active").length,
+        gridViews.filter(
+            (view) =>
+                view.status === "active" ||
+                view.status === "stopping" ||
+                (view.status === "paused" && (view.position !== null || view.restingOrderCount > 0)),
+        ).length,
     );
+    let countsAvailable = $derived(!read.failure && !gridRead.failure && !paperState.bookUnreadable);
+    $effect(() => {
+        onactive?.({ active: activeBotCount + activeGridCount, available: countsAvailable });
+    });
     let stoppingGrid = $derived(gridViews.find((view) => view.grid.id === gridStopConfirmId) ?? null);
 
     const GRID_STATE_KEY: Record<GridLifeStatus, TranslationKey> = {
@@ -1228,6 +1315,7 @@
                     </thead>
                     <tbody>
                         {#each bots as bot (bot.id)}
+                            {@const life = botLifeOf(bot)}
                             <tr data-testid={`bot-row-${bot.id}`} class:disabled-row={bot.enabled === false}>
                                 <th scope="row">{bot.name}</th>
                                 <td>{bot.symbol}</td>
@@ -1235,12 +1323,10 @@
                                 <td>
                                     <span
                                         class="status-badge"
-                                        class:active={bot.enabled !== false}
-                                        class:off={bot.enabled === false}
+                                        class:active={isBotLifeActing(life)}
+                                        class:off={!isBotLifeActing(life)}
                                     >
-                                        {bot.enabled !== false
-                                            ? $_("botsList.state.active")
-                                            : $_("settings.automation.disabled")}
+                                        {$_(BOT_STATE_KEY[life.state])}
                                     </span>
                                 </td>
                                 <td>

@@ -47,6 +47,7 @@
         refusalsForField,
     } from "../../../stores/alertPanel.svelte";
     import type { Condition, PriceSource } from "../../../lib/rules/types";
+    import type { Decimal } from "decimal.js";
     import {
         BLANK_PRICE_FORM,
         readPriceReading,
@@ -57,8 +58,13 @@
         parsePriceThreshold,
     } from "../../../lib/alerts/priceFormLeaf";
     import type { TranslationKey } from "../../../locales/schema";
+    import { marketState } from "../../../stores/market.svelte";
+    import { settingsState } from "../../../stores/settings.svelte";
+    import { resolveMarketQuote } from "../../../services/priceResolution";
+    import { formatApiNum } from "../../../utils/utils";
+    import { normalizeSymbol } from "../../../utils/symbolUtils";
 
-    let { symbol: _symbol }: { symbol: string } = $props();
+    let { symbol }: { symbol: string } = $props();
 
     const KIND_KEYS: Record<PriceConditionKind, TranslationKey> = {
         rises_above: "dashboard.alerts.price.risesAbove",
@@ -79,6 +85,34 @@
         "fall_reaches",
     ];
     const SERIES: PriceSource[] = ["last", "mark"];
+    const QUOTE_REFRESH_MS = 1_000;
+
+    /*
+     * Freshness is a clock question, not only a market-data question. A quiet
+     * market produces no new ticker write, so the callback re-resolves the
+     * quote on a timer. One second is well below the resolver's ten-second
+     * freshness window. The effect tracks market-data changes and restarts the
+     * timer; the callback writes the result directly.
+     */
+    let lastPrice = $state<Decimal | null>(null);
+    $effect(() => {
+        const refresh = () => {
+            const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
+            const data = marketState.data[key];
+            const quote = resolveMarketQuote(
+                {
+                    lastPrice: data?.lastPrice,
+                    lastPriceUpdatedAt: data?.lastPriceUpdatedAt,
+                    lastPriceSource: data?.lastPriceSource,
+                },
+                Date.now(),
+            );
+            lastPrice = quote.price && !quote.stale ? quote.price : null;
+        };
+        refresh();
+        const timer = setInterval(refresh, QUOTE_REFRESH_MS);
+        return () => clearInterval(timer);
+    });
 
     /*
      * The form starts from the draft rather than from blank (FEAT-0395).
@@ -137,6 +171,23 @@
         alertPanelState.setSlotCondition("price", buildCondition());
     });
 
+    /*
+     * The reference a threshold is typed against. Without it the trader types
+     * a level blind, and the only example on screen was a fixed "60000" — a
+     * typo by orders of magnitude on any coin that is not Bitcoin. The ticker,
+     * because it is the one price every surface shares; a quote that is not
+     * provably fresh is left out rather than shown as the market.
+     */
+    let hasValidThreshold = $derived(parsedThreshold !== null && parsedThreshold.gt(0));
+
+    /** How far the typed level sits from the last price, signed, in percent. */
+    let distancePercent = $derived.by(() => {
+        if (isPercent || !lastPrice || !parsedThreshold || !hasValidThreshold || lastPrice.isZero()) return null;
+        const distance = parsedThreshold.minus(lastPrice).div(lastPrice).times(100);
+        const fixed = distance.toFixed(2);
+        return distance.isPositive() && !distance.isZero() ? `+${fixed}` : fixed;
+    });
+
     let conditionRefusals = $derived(
         refusalsForField(alertPanelState.refusals, "conditions"),
     );
@@ -164,9 +215,21 @@
             type="text"
             inputmode="decimal"
             bind:value={threshold}
-            placeholder={isPercent ? "5" : "60000"}
-            aria-invalid={threshold.trim() !== "" && parsedThreshold === null}
+            placeholder={isPercent ? "5" : lastPrice ? formatApiNum(lastPrice) : ""}
+            aria-invalid={threshold.trim() !== "" && !hasValidThreshold}
+            aria-describedby={!isPercent && lastPrice ? "price-tab-last-price" : undefined}
         />
+        {#if !isPercent && lastPrice}
+            <span class="hint" id="price-tab-last-price" data-testid="price-tab-last-price">
+                {distancePercent === null
+                    ? $_("dashboard.alerts.price.lastPriceHint", {
+                          values: { price: formatApiNum(lastPrice) },
+                      })
+                    : $_("dashboard.alerts.price.lastPriceDistance", {
+                          values: { price: formatApiNum(lastPrice), distance: distancePercent },
+                      })}
+            </span>
+        {/if}
     </label>
 
     {#if isPercent}

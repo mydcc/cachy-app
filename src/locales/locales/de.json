@@ -174,7 +174,9 @@
       "description": "Scharf gestellte Alerts, ihr Auslöse-Log und die Bots, die daraus handeln.",
       "unreadAria": "{label}, {count} ungelesen",
       "tabBots": "Bots",
-      "newAlert": "Neuer Alarm"
+      "newAlert": "Neuer Alarm",
+      "summary": "{alerts} Alarme · {bots} Bots aktiv",
+      "summaryUnavailable": "Automation-Status nicht verfügbar"
     },
     "presetLoad": "Preset laden...",
     "savePresetTitle": "Aktuelle Eingaben als Preset speichern",
@@ -578,6 +580,8 @@
         "percentLabel": "Prozent",
         "priceLabel": "Preis",
         "seriesHint": "Welche Preisserie überwachen",
+        "lastPriceHint": "Letzter Preis: {price}",
+        "lastPriceDistance": "Letzter Preis: {price} · Schwelle {distance} % entfernt",
         "seriesLabel": "Preisserie",
         "risesAbove": "Steigt über",
         "fallsBelow": "Fällt unter",

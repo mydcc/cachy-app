@@ -31,20 +31,31 @@ import en from "../../../locales/locales/en.json";
 import PriceTab from "./PriceTab.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import type { Condition } from "../../../lib/rules/types";
+import { marketState } from "../../../stores/market.svelte";
+import { Decimal } from "decimal.js";
+import { MAX_MARK_PRICE_AGE_MS } from "../../../services/priceResolution";
 
 const dictionary = en as Record<string, unknown>;
 
-function getNestedTranslation(path: string): string {
+function getNestedTranslation(
+  path: string,
+  options?: { values?: Record<string, unknown> },
+): string {
   let current: unknown = dictionary;
   for (const part of path.split(".")) {
     if (!current || typeof current !== "object") return path;
     current = (current as Record<string, unknown>)[part];
   }
-  return typeof current === "string" ? current : path;
+  if (typeof current !== "string") return path;
+  return Object.entries(options?.values ?? {}).reduce(
+    (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+    current,
+  );
 }
 
 vi.mock("../../../locales/i18n", () => {
-  const translate = (key: string) => getNestedTranslation(key);
+  const translate = (key: string, options?: { values?: Record<string, unknown> }) =>
+    getNestedTranslation(key, options);
   return {
     _: {
       subscribe: (fn: (val: typeof translate) => void) => {
@@ -77,8 +88,8 @@ describe("FEAT-0390: PriceTab", () => {
     target.remove();
   });
 
-  function render() {
-    component = mount(PriceTab, { target, props: { symbol: "BTCUSDT" } });
+  function render(symbol = "BTCUSDT") {
+    component = mount(PriceTab, { target, props: { symbol } });
     flushSync();
     return target;
   }
@@ -399,5 +410,104 @@ describe("FEAT-0390: PriceTab", () => {
 
     chooseKind(el, "rise_reaches");
     expect(el.querySelector('input[type="number"]')).not.toBeNull();
+  });
+  describe("the last price beside the threshold", () => {
+    function quote(price: string, ageMs = 0) {
+      const data = marketState.getOrCreateSymbol("BTCUSDT");
+      data.lastPrice = new Decimal(price);
+      data.lastPriceUpdatedAt = Date.now() - ageMs;
+    }
+
+    afterEach(() => {
+      const data = marketState.getOrCreateSymbol("BTCUSDT");
+      data.lastPrice = null;
+      data.lastPriceUpdatedAt = undefined;
+    });
+
+    it("shows the last price and how far the typed level sits from it", () => {
+      quote("50000");
+      const el = render();
+
+      const hint = el.querySelector('[data-testid="price-tab-last-price"]');
+      expect(hint?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceHint", { values: { price: "50000" } }),
+      );
+      // The example is the market, not a fixed Bitcoin-sized number.
+      expect(
+        el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.placeholder,
+      ).toBe("50000");
+
+      typeThreshold(el, "51000");
+      expect(hint?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceDistance", {
+          values: { price: "50000", distance: "+2.00" },
+        }),
+      );
+      typeThreshold(el, "49500");
+      expect(hint?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceDistance", {
+          values: { price: "50000", distance: "-1.00" },
+        }),
+      );
+    });
+
+    it("drops a quote that ages out without a new market tick", async () => {
+      vi.useFakeTimers();
+      try {
+        quote("50000");
+        const el = render();
+        expect(el.querySelector('[data-testid="price-tab-last-price"]')).not.toBeNull();
+        expect(vi.getTimerCount(), "the freshness clock was not scheduled").toBeGreaterThan(0);
+
+        const before = Date.now();
+        await vi.advanceTimersByTimeAsync(MAX_MARK_PRICE_AGE_MS + 1_001);
+        expect(Date.now(), "fake time did not advance").toBeGreaterThan(before);
+        flushSync();
+
+        expect(el.querySelector('[data-testid="price-tab-last-price"]')).toBeNull();
+        expect(
+          el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.placeholder,
+        ).toBe("");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("marks zero and negative thresholds invalid instead of showing a distance", () => {
+      quote("50000");
+      const el = render();
+      const input = el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
+
+      typeThreshold(el, "0");
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceHint", { values: { price: "50000" } }),
+      );
+
+      typeThreshold(el, "-1");
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceHint", { values: { price: "50000" } }),
+      );
+    });
+
+    it("finds the quote for a raw lowercase or short symbol", () => {
+      quote("50000");
+      const el = render("btc");
+
+      expect(el.querySelector('[data-testid="price-tab-last-price"]')?.textContent?.trim()).toBe(
+        getNestedTranslation("dashboard.alerts.price.lastPriceHint", { values: { price: "50000" } }),
+      );
+    });
+
+    it("leaves out a quote that is not provably fresh", () => {
+      quote("50000", 10 * 60 * 1000);
+      const el = render();
+
+      expect(el.querySelector('[data-testid="price-tab-last-price"]')).toBeNull();
+      expect(
+        el.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.placeholder,
+      ).toBe("");
+    });
   });
 });

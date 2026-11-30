@@ -143,7 +143,107 @@ describe("FEAT-0749: ControlCenterView", () => {
         expect(tabs[2].textContent).toContain("Bots");
     });
 
-    it("keeps one persistent paper badge in the header across every tab", () => {
+    it("states every alert in the header, not the filtered count the tab shows", () => {
+        const notify = (id: string, symbol: string) => ({
+            schema_version: 2,
+            id,
+            name: id,
+            symbol,
+            trigger_timeframe: "1h",
+            enabled: true,
+            conditions: {
+                kind: "compare",
+                left: { kind: "price", field: "close" },
+                op: "gte",
+                right: { kind: "constant", value: "70000" },
+                timeframe: "1h",
+            },
+            action: { consequence_level: "notify" },
+            provenance: { source: "human", created_at_ms: 1 },
+        });
+        localStorage.setItem(
+            "cachy_rules_v1",
+            JSON.stringify([notify("a", "BTCUSDT"), notify("b", "ETHUSDT")]),
+        );
+        try {
+            render();
+            const search = target.querySelector<HTMLInputElement>('input[type="search"]');
+            expect(search, "no search field to filter with").not.toBeNull();
+            search!.value = "ETH";
+            search!.dispatchEvent(new Event("input", { bubbles: true }));
+            flushSync();
+
+            const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
+            expect(tabs[0].textContent).toContain("(1)");
+            expect(target.querySelector('[data-testid="cc-summary"]')?.textContent?.trim()).toBe(
+                translate("dashboard.controlCenter.summary", { values: { alerts: 2, bots: 0 } }),
+            );
+        } finally {
+            localStorage.removeItem("cachy_rules_v1");
+        }
+    });
+
+    it("puts no empty tab stop between the tabs and the first control", () => {
+        render();
+        expect(target.querySelector('[role="tabpanel"]')?.hasAttribute("tabindex")).toBe(false);
+    });
+
+    it("counts an armed paper bot in the header", () => {
+    paperState.setEnabled(true);
+    localStorage.setItem(
+      "cachy_rules_v1",
+      JSON.stringify([
+        {
+          schema_version: 2,
+          id: "bot-active",
+          name: "Active bot",
+          symbol: "BTCUSDT",
+          trigger_timeframe: "1h",
+          enabled: true,
+          conditions: {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gte",
+            right: { kind: "constant", value: "70000" },
+            timeframe: "1h",
+          },
+          action: {
+            consequence_level: "simulate",
+            order: {
+              side: "buy",
+              size_basis: "percent_of_equity",
+              size: "1",
+              stop: { basis: "percent_of_entry", distance: "2" },
+            },
+          },
+          provenance: { source: "human", created_at_ms: 1 },
+        },
+      ]),
+    );
+    try {
+      render();
+      expect(target.querySelector('[data-testid="cc-summary"]')?.textContent?.trim()).toBe(
+        translate("dashboard.controlCenter.summary", { values: { alerts: 0, bots: 1 } }),
+      );
+    } finally {
+      localStorage.removeItem("cachy_rules_v1");
+      paperState.setEnabled(false);
+    }
+  });
+
+  it("does not present an unreadable rule store as zero alerts and bots", () => {
+    localStorage.setItem("cachy_rules_v1", "{not-json");
+    try {
+      render();
+      expect(target.querySelector('[data-testid="cc-summary"]')?.textContent?.trim()).toBe(
+        translate("dashboard.controlCenter.summaryUnavailable"),
+      );
+    } finally {
+      localStorage.removeItem("cachy_rules_v1");
+    }
+  });
+
+  it("keeps one persistent paper badge in the header across every tab", () => {
         render();
 
         const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");

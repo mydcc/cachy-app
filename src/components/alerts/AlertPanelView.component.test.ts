@@ -465,6 +465,81 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(first.getAttribute("aria-selected")).toBe("false");
   });
 
+  it("gives Manage the height: no builder footer there, but the banners stay", () => {
+    alertPanelState.activeTab = "price";
+    const el = render();
+    expect(el.querySelector(".arm-btn")).not.toBeNull();
+    expect(el.querySelector(".footer-heading")).not.toBeNull();
+
+    alertPanelState.activeTab = "manage";
+    flushSync();
+    expect(el.querySelector(".panel-footer")?.classList.contains("panel-footer--hidden")).toBe(true);
+
+    alertPanelState.coreUnavailable = true;
+    flushSync();
+
+    expect(el.querySelector(".panel-footer")?.classList.contains("panel-footer--hidden")).toBe(false);
+    expect(el.querySelector(".arm-btn")).toBeNull();
+    expect(el.querySelector(".footer-heading")).toBeNull();
+    expect(el.querySelector(".sentence")).toBeNull();
+    // A missing core must not vanish because the trader went to their list.
+    expect(el.textContent).toContain(en.dashboard.alerts.panel.coreUnavailable);
+    // reset() leaves the tab alone, so the next case must not inherit Manage.
+    alertPanelState.coreUnavailable = false;
+    alertPanelState.activeTab = "price";
+  });
+
+  it("keeps an unfinished veto mounted and arm-blocking across Manage", () => {
+    alertPanelState.activeTab = "price";
+    const el = render();
+    const add = el.querySelector<HTMLButtonElement>('[data-testid="veto-add"]');
+    expect(add, "no veto add button").not.toBeNull();
+    add!.click();
+    flushSync();
+    const kind = el.querySelector<HTMLSelectElement>('[data-testid="combo-leaf"] select');
+    expect(kind, "no veto leaf kind").not.toBeNull();
+    kind!.value = "feed";
+    kind!.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(alertPanelState.incompleteVeto).toBe(true);
+
+    alertPanelState.activeTab = "manage";
+    flushSync();
+    expect(alertPanelState.incompleteVeto, "Manage cleared the arming guard").toBe(true);
+    const incomplete = el.querySelector('[data-testid="veto-incomplete"]');
+    expect(incomplete, "the veto editor was unmounted").not.toBeNull();
+    expect(incomplete!.closest("[hidden]"), "the veto editor stayed visible on Manage").not.toBeNull();
+
+    alertPanelState.activeTab = "price";
+    flushSync();
+    const returnedKind = el.querySelector<HTMLSelectElement>('[data-testid="combo-leaf"] select');
+    expect(returnedKind?.value).toBe("feed");
+    expect(alertPanelState.incompleteVeto).toBe(true);
+  });
+
+  it("shows veto refusals in the Manage banner while the veto editor is hidden", () => {
+    alertPanelState.activeTab = "price";
+    const el = render();
+    alertPanelState.refusals = [
+      {
+        code: "veto_left_missing",
+        field: "veto.of.0.left",
+        i18n_key: "rules.refusal.unknownField",
+        detail: "veto has no left operand",
+      },
+    ];
+    alertPanelState.activeTab = "manage";
+    flushSync();
+
+    const banner = [...el.querySelectorAll(".panel-footer .banner--warning")].find((node) =>
+      node.textContent?.includes(en.dashboard.alerts.panel.otherRefusals),
+    );
+    expect(banner, "the hidden veto's refusal disappeared with its editor").toBeDefined();
+    expect(banner!.textContent).toContain("veto.of.0.left");
+    alertPanelState.refusals = [];
+    alertPanelState.activeTab = "price";
+  });
+
   it("FEAT-0543: labels the footer as the new alert, not the selected row", () => {
     const el = render();
 

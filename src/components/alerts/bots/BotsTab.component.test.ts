@@ -178,8 +178,8 @@ let component: ReturnType<typeof mount> | null = null;
 let storedRules: RuleDocument[] = [];
 let previousManualAdds = false;
 
-function render() {
-  component = mount(BotsTab, { target: host });
+function render(onactive?: (counts: { active: number; available: boolean }) => void) {
+  component = mount(BotsTab, { target: host, props: { onactive } });
   flushSync();
 }
 
@@ -896,6 +896,78 @@ describe("FEAT-0841 — compact automation desk", () => {
 
     expect(host.querySelector<HTMLInputElement>("#grid-create-name")?.value).toBe("Draft grid");
     expect(host.querySelector<HTMLInputElement>("#grid-create-lower")?.value).toBe("41000");
+  });
+
+  it("calls a paused bot paused, the word its own button used", () => {
+    storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: false }];
+    alertState.rulesVersion += 1;
+    render();
+
+    const row = host.querySelector('[data-testid="bot-row-bot-a"]');
+    expect(row?.querySelector(".status-badge")?.textContent?.trim()).toBe(
+      translation(en, "botsList.state.paused"),
+    );
+  });
+
+  it("shows an expired bot as expired instead of active", () => {
+    storedRules = [
+      { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true, valid_until_ms: 1 },
+    ];
+    alertState.rulesVersion += 1;
+    render();
+
+    const row = host.querySelector('[data-testid="bot-row-bot-a"]');
+    expect(row?.querySelector(".status-badge")?.textContent?.trim()).toBe(
+      translation(en, "botsList.state.expired"),
+    );
+  });
+
+  it("turns a bot expired when its deadline passes with nothing else changing", async () => {
+    vi.useFakeTimers();
+    try {
+      storedRules = [
+        {
+          ...bot({ basis: "percent_of_entry", distance: "2" }),
+          id: "bot-a",
+          enabled: true,
+          valid_until_ms: Date.now() + 10_000,
+        },
+      ];
+      alertState.rulesVersion += 1;
+      render();
+      const badge = () =>
+        host.querySelector('[data-testid="bot-row-bot-a"] .status-badge')?.textContent?.trim();
+      expect(badge()).not.toBe(translation(en, "botsList.state.expired"));
+
+      await vi.advanceTimersByTimeAsync(31_000);
+      flushSync();
+
+      expect(badge()).toBe(translation(en, "botsList.state.expired"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts only bots whose lifecycle can still act", () => {
+    storedRules = [
+      { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-active", enabled: true },
+      { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-expired", enabled: true, valid_until_ms: 1 },
+    ];
+    alertState.rulesVersion += 1;
+    const onactive = vi.fn();
+    render(onactive);
+
+    expect(onactive).toHaveBeenLastCalledWith({ active: 1, available: true });
+  });
+
+  it("reports bot counts unavailable when the rule store cannot be read", () => {
+    mocks.readRuleStore.mockImplementation(() => {
+      throw new Error("unreadable rule store");
+    });
+    const onactive = vi.fn();
+    render(onactive);
+
+    expect(onactive).toHaveBeenLastCalledWith({ active: 0, available: false });
   });
 
   it("keeps start guidance visible when tooltips are disabled", () => {
