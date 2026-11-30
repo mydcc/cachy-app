@@ -33,10 +33,8 @@
  *
  * Browser-safe, like the two builders it dispatches to.
  */
-import { Decimal } from "decimal.js";
 import type { AccountSettingsPayload } from "../../types/accountSettingsSchemas";
 import type { OrderRequestPayload } from "../../types/orderSchemas";
-import { formatApiNum } from "../utils";
 import {
   buildBitgetCancelOrderBody,
   buildBitgetClosePositionPayload,
@@ -55,7 +53,7 @@ import {
   buildBitunixOrderPayload,
   buildBitunixPlaceOrderBody,
 } from "./bitunixBodies";
-import { ORDER_ERRORS } from "./orderErrors";
+import { ORDER_ERRORS, requirePositiveApiNum } from "./orderErrors";
 import type { Venue } from "./restSigningPlan";
 
 /**
@@ -93,13 +91,8 @@ function venueBody(
         : buildBitgetPlaceOrderBody(buildBitgetOrderPayload(payload));
 
     case "close-position": {
-      const safeAmount = formatApiNum(payload.amount);
+      const safeAmount = requirePositiveApiNum(payload.amount, ORDER_ERRORS.INVALID_AMOUNT);
       if (venue === "bitunix") {
-        // Bitunix rejects a zero close, so it is caught here rather than
-        // travelling as a request the exchange answers with an error.
-        if (!safeAmount || new Decimal(safeAmount).lte(0)) {
-          throw new Error(ORDER_ERRORS.INVALID_AMOUNT);
-        }
         return buildBitunixPlaceOrderBody(
           buildBitunixClosePositionPayload({
             symbol: payload.symbol,
@@ -107,11 +100,6 @@ function venueBody(
             qty: safeAmount,
           }),
         );
-      }
-      // Same zero-close guard as the Bitunix branch above: a close that
-      // carries no quantity is not a close.
-      if (!safeAmount || new Decimal(safeAmount).lte(0)) {
-        throw new Error(ORDER_ERRORS.INVALID_AMOUNT);
       }
       // UTA hedge closes name their side: without `posSide` this body would
       // open instead of close, so the route refuses it rather than the venue.

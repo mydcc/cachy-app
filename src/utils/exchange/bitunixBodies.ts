@@ -82,7 +82,7 @@ export function buildBitunixOrderPayload(payload: PlaceOrderPayload): BitunixOrd
     qty: payload.qty,
     price: payload.price,
     reduceOnly: Boolean(payload.reduceOnly),
-    triggerPrice: payload.triggerPrice || payload.stopPrice,
+    triggerPrice: payload.triggerPrice || payload.stopPrice || undefined,
     tradeSide: payload.tradeSide,
     positionId: payload.positionId,
     effect: payload.orderType === "MARKET" ? undefined : payload.effect,
@@ -141,9 +141,11 @@ export function buildBitunixPlaceOrderBody(orderData: BitunixOrderPayload): Reco
   const type = payload.orderType;
   if (type === "LIMIT" || type === "STOP_LIMIT" || type === "TAKE_PROFIT_LIMIT") {
     payload.price = requirePositiveApiNum(orderData.price, ORDER_ERRORS.INVALID_PRICE);
+  } else if (type === "MARKET") {
+    payload.price = undefined;
   }
 
-  if (orderData.triggerPrice) {
+  if (orderData.triggerPrice !== undefined) {
     payload.triggerPrice = requirePositiveApiNum(
       orderData.triggerPrice as string | number | undefined,
       ORDER_ERRORS.INVALID_TRIGGER,

@@ -143,7 +143,7 @@ export function parseDecimal(
     return new Decimal(0);
   }
 
-  if (value instanceof Decimal) return value.isFinite() ? value : new Decimal(0);
+  if (Decimal.isDecimal(value)) return value.isFinite() ? value : new Decimal(0);
   if (typeof value === "number") {
     return Number.isFinite(value) ? new Decimal(value) : new Decimal(0);
   }
@@ -226,14 +226,17 @@ export function formatApiNum(
   val: string | number | undefined | null | Decimal,
 ): string | undefined {
   if (val === undefined || val === null) return undefined;
+  const normalized = typeof val === "string" ? val.trim() : val;
+  if (normalized === "") return "";
   try {
     // Use Decimal to ensure we get a full string representation (no 1e-7)
     // toFixed(20) ensures high precision, then we strip trailing zeros
-    const d = val instanceof Decimal ? val : new Decimal(val);
+    const d = Decimal.isDecimal(normalized) ? normalized : new Decimal(normalized);
     if (!d.isFinite()) return "";
-    return d.toFixed(20).replace(/\.?0+$/, "");
+    const stripped = d.toFixed(20).replace(/\.?0+$/, "");
+    return stripped === "-0" ? "0" : stripped;
   } catch {
-    return String(val);
+    return "";
   }
 }
 
