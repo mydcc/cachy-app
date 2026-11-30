@@ -419,8 +419,16 @@
             if (removeGrid(pending.id)) pendingDelete = null;
             return;
         }
-        const target = bots.find((candidate) => candidate.id === pending.id);
-        if (target && (paperState.bookUnreadable || botExposureIds.has(target.id))) {
+        const target = allBots.find((candidate) => candidate.id === pending.id);
+        if (!target) {
+            // The row can vanish while the question is open. Say so instead of
+            // letting the confirmation disappear as if the delete succeeded.
+            pendingDelete = null;
+            notifyChanged();
+            uiState.showToast($_("settings.automation.botChanged"), "error");
+            return;
+        }
+        if (paperState.bookUnreadable || botExposureIds.has(target.id)) {
             uiState.showToast(
                 $_("settings.automation.deleteBotExposure", {
                     values: { name: target.name || target.symbol },
@@ -429,8 +437,21 @@
             );
             return;
         }
-        pendingDelete = null;
-        if (target) removeBot(target);
+        try {
+            const removed = deleteBot(target.id);
+            if (!removed) {
+                // Keep the question open: the trader can cancel or retry after
+                // the list refresh, but must not read silence as success.
+                notifyChanged();
+                uiState.showToast($_("settings.automation.botChanged"), "error");
+                return;
+            }
+            pendingDelete = null;
+            notifyChanged();
+        } catch (e) {
+            logger.error("alerts", "[Automation] Deleting a bot failed", e);
+            uiState.showToast($_(storageFailureKey(e)), "error");
+        }
     }
 
     function onDeleteConfirmKeydown(event: KeyboardEvent): void {
@@ -439,17 +460,6 @@
         event.preventDefault();
         event.stopPropagation();
         cancelDelete();
-    }
-
-    function removeBot(bot: RuleDocument) {
-        try {
-            const removed = deleteBot(bot.id);
-            if (!removed) return;
-            notifyChanged();
-        } catch (e) {
-            logger.error("alerts", "[Automation] Deleting a bot failed", e);
-            uiState.showToast($_(storageFailureKey(e)), "error");
-        }
     }
 
     function promote() {

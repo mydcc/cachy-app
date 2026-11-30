@@ -795,6 +795,35 @@ describe("FEAT-0841 — compact automation desk", () => {
     }
   });
 
+  it("still deletes the named bot when the executing account changes mid-question", () => {
+    storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true }];
+    render();
+    rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    flushSync();
+
+    // The row disappears from the executing-account view, but the bot still
+    // exists and the question still names it.
+    paperState.setEnabled(false);
+    flushSync();
+    confirmDelete("bot", "bot-a");
+
+    expect(deleteBot).toHaveBeenCalledWith("bot-a");
+  });
+
+  it("keeps the question open and reports a failed bot delete", () => {
+    storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true }];
+    vi.mocked(deleteBot).mockReturnValueOnce(false);
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    flushSync();
+    confirmDelete("bot", "bot-a");
+
+    expect(toast).toHaveBeenCalledWith(translation(en, "settings.automation.botChanged"), "error");
+    expect(host.querySelector('[data-testid="bot-delete-confirm-bot-a"]')).not.toBeNull();
+    toast.mockRestore();
+  });
+
   it("keeps grid draft fields while switching bot panels", () => {
     localStorage.clear();
     render();
