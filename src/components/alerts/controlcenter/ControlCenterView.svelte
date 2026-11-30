@@ -49,8 +49,8 @@
     type Tab = (typeof TABS)[number];
 
     let tab = $state<Tab>("alerts");
-    let counts = $state({ alerts: 0, log: 0, total: 0 });
-    let activeBots = $state(0);
+    let counts = $state({ alerts: 0, log: 0, total: 0, available: false });
+    let botCounts = $state({ active: 0, available: false });
     const instanceId = $props.id();
 
     function onKeydown(event: KeyboardEvent) {
@@ -125,13 +125,17 @@
             </div>
             <!--
               The tabs already carry the filtered counts. The header answers
-              the other question: everything there is, and how much of it can
-              act right now. Repeating the tab labels said neither.
+              the other question: everything there is, and how many are active
+              right now. If either store cannot be read, unknown is not zero.
             -->
             <div class="cc-summary" data-testid="cc-summary">
-                {$_("dashboard.controlCenter.summary", {
-                    values: { alerts: counts.total, bots: activeBots },
-                })}
+                {#if counts.available && botCounts.available}
+                    {$_("dashboard.controlCenter.summary", {
+                        values: { alerts: counts.total, bots: botCounts.active },
+                    })}
+                {:else}
+                    {$_("dashboard.controlCenter.summaryUnavailable")}
+                {/if}
             </div>
         </div>
 
@@ -201,7 +205,7 @@
             />
         </div>
         <div class="cc-bots" hidden={tab !== "bots"}>
-            <BotsTab onactive={(count) => (activeBots = count)} />
+            <BotsTab onactive={(next) => (botCounts = next)} />
         </div>
     </div>
 </div>

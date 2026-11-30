@@ -177,8 +177,8 @@ let component: ReturnType<typeof mount> | null = null;
 let storedRules: RuleDocument[] = [];
 let previousManualAdds = false;
 
-function render() {
-  component = mount(BotsTab, { target: host });
+function render(onactive?: (counts: { active: number; available: boolean }) => void) {
+  component = mount(BotsTab, { target: host, props: { onactive } });
   flushSync();
 }
 
@@ -642,6 +642,41 @@ describe("FEAT-0841 — compact automation desk", () => {
     rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
     expect(deleteBot).toHaveBeenCalledWith("bot-a");
     expect(deleteBot).not.toHaveBeenCalledWith("bot-b");
+  });
+
+  it("shows an expired bot as expired instead of active", () => {
+    storedRules = [
+      { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true, valid_until_ms: 1 },
+    ];
+    alertState.rulesVersion += 1;
+    render();
+
+    const row = host.querySelector('[data-testid="bot-row-bot-a"]');
+    expect(row?.querySelector(".status-badge")?.textContent?.trim()).toBe(
+      translation(en, "botsList.state.expired"),
+    );
+  });
+
+  it("counts only bots whose lifecycle can still act", () => {
+    storedRules = [
+      { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-active", enabled: true },
+      { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-expired", enabled: true, valid_until_ms: 1 },
+    ];
+    alertState.rulesVersion += 1;
+    const onactive = vi.fn();
+    render(onactive);
+
+    expect(onactive).toHaveBeenLastCalledWith({ active: 1, available: true });
+  });
+
+  it("reports bot counts unavailable when the rule store cannot be read", () => {
+    mocks.readRuleStore.mockImplementation(() => {
+      throw new Error("unreadable rule store");
+    });
+    const onactive = vi.fn();
+    render(onactive);
+
+    expect(onactive).toHaveBeenLastCalledWith({ active: 0, available: false });
   });
 
   it("keeps grid draft fields while switching bot panels", () => {

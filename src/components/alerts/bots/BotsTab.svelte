@@ -69,6 +69,8 @@
         isBotAccountExecuting,
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
+    import { botsState } from "../../../stores/botsState.svelte";
+    import type { BotLifeState, BotState } from "../../../services/alertEngine/botState";
     import { marketState } from "../../../stores/market.svelte";
     import { settingsState } from "../../../stores/settings.svelte";
     import { journalState } from "../../../stores/journal.svelte";
@@ -120,7 +122,7 @@
      * Reports how many bots are live (armed signal bots plus active grids), so
      * the Alerts & Bots header can say it without the bots tab being open.
      */
-    let { onactive }: { onactive?: (count: number) => void } = $props();
+    let { onactive }: { onactive?: (counts: { active: number; available: boolean }) => void } = $props();
 
     const instanceId = $props.id();
     let botView = $state<"signals" | "grids">("signals");
@@ -248,7 +250,40 @@
     let bots = $derived(allBots.filter((bot) => isBotAccountExecuting(bot, executingAccount)));
     let hiddenBotCount = $derived(allBots.length - bots.length);
     let alerts = $derived(read.rules.filter((rule) => !isBot(rule)));
-    let activeBotCount = $derived(bots.filter((bot) => bot.enabled !== false).length);
+
+    const BOT_STATE_KEY: Record<BotState, TranslationKey> = {
+        armed: "botsList.state.armed",
+        submitting: "botsList.state.submitting",
+        in_position: "botsList.state.in_position",
+        closing: "botsList.state.closing",
+        closed: "botsList.state.closed",
+        paused: "botsList.state.paused",
+        account_unavailable: "botsList.state.account_unavailable",
+        blocked: "botsList.state.blocked",
+        expired: "botsList.state.expired",
+        limit_reached: "botsList.state.limit_reached",
+        awaiting_confirmation: "botsList.state.awaiting_confirmation",
+    };
+    const BOT_ACTING_STATES: ReadonlySet<BotState> = new Set([
+        "armed",
+        "submitting",
+        "in_position",
+        "closing",
+        "awaiting_confirmation",
+    ]);
+
+    function botLifeOf(bot: RuleDocument): BotLifeState {
+        return botsState.states.get(bot.id) ?? {
+            state: bot.enabled === false ? "paused" : "armed",
+            hasPosition: false,
+        };
+    }
+
+    function isBotLifeActing(life: BotLifeState): boolean {
+        return BOT_ACTING_STATES.has(life.state) || (life.state === "paused" && life.hasPosition);
+    }
+
+    let activeBotCount = $derived(bots.filter((bot) => isBotLifeActing(botLifeOf(bot))).length);
 
     /**
      * FEAT-0822 — one bot's guard history, newest first. Read through the
@@ -560,10 +595,16 @@
         }),
     );
     let activeGridCount = $derived(
-        gridViews.filter((view) => view.status === "active").length,
+        gridViews.filter(
+            (view) =>
+                view.status === "active" ||
+                view.status === "stopping" ||
+                (view.status === "paused" && (view.position !== null || view.restingOrderCount > 0)),
+        ).length,
     );
+    let countsAvailable = $derived(!read.failure && !gridRead.failure && !paperState.bookUnreadable);
     $effect(() => {
-        onactive?.(activeBotCount + activeGridCount);
+        onactive?.({ active: activeBotCount + activeGridCount, available: countsAvailable });
     });
     let stoppingGrid = $derived(gridViews.find((view) => view.grid.id === gridStopConfirmId) ?? null);
 
@@ -1026,6 +1067,7 @@
                     </thead>
                     <tbody>
                         {#each bots as bot (bot.id)}
+                            {@const life = botLifeOf(bot)}
                             <tr data-testid={`bot-row-${bot.id}`} class:disabled-row={bot.enabled === false}>
                                 <th scope="row">{bot.name}</th>
                                 <td>{bot.symbol}</td>
@@ -1033,12 +1075,10 @@
                                 <td>
                                     <span
                                         class="status-badge"
-                                        class:active={bot.enabled !== false}
-                                        class:off={bot.enabled === false}
+                                        class:active={isBotLifeActing(life)}
+                                        class:off={!isBotLifeActing(life)}
                                     >
-                                        {bot.enabled !== false
-                                            ? $_("botsList.state.active")
-                                            : $_("settings.automation.disabled")}
+                                        {$_(BOT_STATE_KEY[life.state])}
                                     </span>
                                 </td>
                                 <td>

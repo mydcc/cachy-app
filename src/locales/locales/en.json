@@ -175,7 +175,8 @@
       "unreadAria": "{label}, {count} unread",
       "tabBots": "Bots",
       "newAlert": "New alert",
-      "summary": "{alerts} alerts · {bots} bots active"
+      "summary": "{alerts} alerts · {bots} bots active",
+      "summaryUnavailable": "Automation status unavailable"
     },
     "presetLoad": "Load Preset...",
     "savePresetTitle": "Save current inputs as preset",

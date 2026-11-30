@@ -175,7 +175,8 @@
       "unreadAria": "{label}, {count} ungelesen",
       "tabBots": "Bots",
       "newAlert": "Neuer Alarm",
-      "summary": "{alerts} Alarme · {bots} Bots aktiv"
+      "summary": "{alerts} Alarme · {bots} Bots aktiv",
+      "summaryUnavailable": "Automation-Status nicht verfügbar"
     },
     "presetLoad": "Preset laden...",
     "savePresetTitle": "Aktuelle Eingaben als Preset speichern",

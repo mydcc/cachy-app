@@ -40,7 +40,7 @@
         shouldShowCutoverNotice,
     } from "../../../services/alertEngine/cutoverNotice";
     import { alarmRows } from "../../../services/alertEngine/ruleLifecycleView";
-    import { removeRule } from "../../../services/alertEngine/armRule";
+    import { readRuleStore, removeRule } from "../../../services/alertEngine/armRule";
     import {
         duplicateRule,
         setRuleEnabled,
@@ -87,7 +87,12 @@
         oncounts,
     }: {
         view: "alerts" | "log";
-        oncounts?: (counts: { alerts: number; log: number; total: number }) => void;
+        oncounts?: (counts: {
+            alerts: number;
+            log: number;
+            total: number;
+            available: boolean;
+        }) => void;
     } = $props();
     let query = $state("");
     let filters = $state<ManageFilters>(NO_FILTERS);
@@ -208,6 +213,18 @@
     let logEntries = $derived(buildFiringLog(records, baseRows, botRows, vetoClauseOf));
     let timeframeChoices = $derived(timeframeOptions(baseRows));
 
+    // `alarmRows` degrades an unreadable rule store to an empty list. The
+    // header must not turn that unknown into the definitive number zero.
+    let rulesAvailable = $derived.by(() => {
+        void alertState.rulesVersion;
+        try {
+            readRuleStore();
+            return true;
+        } catch {
+            return false;
+        }
+    });
+
     // The shells own their tab labels; the counts come from the one place that
     // derives them, so a filtered list and its label cannot disagree.
     $effect(() => {
@@ -217,6 +234,7 @@
             alerts: visibleRows.length,
             log: logEntries.length,
             total: baseRows.length,
+            available: rulesAvailable,
         });
     });
 

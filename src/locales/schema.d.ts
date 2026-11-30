@@ -172,6 +172,7 @@ export type TranslationKey =
   | "dashboard.controlCenter.tabBots"
   | "dashboard.controlCenter.newAlert"
   | "dashboard.controlCenter.summary"
+  | "dashboard.controlCenter.summaryUnavailable"
   | "dashboard.presetLoad"
   | "dashboard.savePresetTitle"
   | "dashboard.savePresetAriaLabel"
