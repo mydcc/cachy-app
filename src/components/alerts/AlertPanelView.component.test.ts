@@ -837,6 +837,109 @@ describe("FEAT-0389: AlertPanelView shell", () => {
  * dismissal as a confirmation. The trap is the panel's own, because
  * WindowFrame has no shared one yet.
  */
+describe("FEAT-0846: a stored bot in the inspector", () => {
+  let target: HTMLElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  const BOT = {
+    schema_version: 2,
+    id: "bot-1",
+    name: "breakout",
+    symbol: "BTCUSDT",
+    trigger_timeframe: "1h",
+    conditions: {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gte",
+      right: { kind: "constant", value: "100" },
+      timeframe: "1h",
+    },
+    action: {
+      consequence_level: "simulate",
+      order: {
+        side: "buy",
+        size_basis: "percent_of_equity",
+        size: "1",
+        stop: { basis: "percent_of_entry", distance: "2" },
+      },
+    },
+    enabled: false,
+    provenance: { source: "human", created_at_ms: 1 },
+  };
+
+  beforeEach(() => {
+    target = document.createElement("div");
+    document.body.appendChild(target);
+    localStorage.clear();
+    alertPanelState.closePanel();
+    alertPanelState.reset("BTCUSDT");
+    alertPanelState.mode = "build";
+    vi.clearAllMocks();
+    localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify([BOT]));
+  });
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = null;
+    target.remove();
+    alertPanelState.reset("BTCUSDT");
+  });
+
+  function render() {
+    component = mount(AlertPanelView, { target, props: {} });
+    flushSync();
+    return target;
+  }
+
+  it("says it is a paper bot, in the badge and the header", () => {
+    expect(alertPanelState.loadForEdit("bot-1")).toBe("loaded");
+    const el = render();
+
+    const level = el.querySelector<HTMLElement>('[data-testid="rule-level"]')!;
+    expect(level.dataset.level).toBe("bot");
+    expect(level.textContent?.trim()).toBe(en.dashboard.alerts.inspector.level.bot);
+    expect(el.querySelector('[data-testid="draft-state"]')?.textContent?.trim()).toBe(
+      en.dashboard.alerts.panel.editingBot,
+    );
+  });
+
+  it("saves through section ③ instead of arming the draft", () => {
+    alertPanelState.loadForEdit("bot-1");
+    const el = render();
+    const save = vi.fn();
+    alertPanelState.saveBot = save;
+
+    const button = el.querySelector<HTMLButtonElement>('[data-testid="arm-btn"]')!;
+    expect(button.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveBot);
+    button.click();
+    flushSync();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(armRuleSpy).not.toHaveBeenCalled();
+  });
+
+  it("says it is ready to save, not ready to arm", () => {
+    alertPanelState.loadForEdit("bot-1");
+    const el = render();
+
+    const status = el.querySelector<HTMLElement>('[data-testid="arm-status"]')!;
+    expect(status.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveBotReady);
+  });
+
+  it("goes back to an alert when a new draft starts", () => {
+    alertPanelState.loadForEdit("bot-1");
+    const el = render();
+
+    el.querySelector<HTMLButtonElement>('[data-testid="start-new"]')!.click();
+    flushSync();
+
+    expect(el.querySelector<HTMLElement>('[data-testid="rule-level"]')!.dataset.level).toBe("alert");
+    expect(el.querySelector<HTMLButtonElement>('[data-testid="arm-btn"]')!.textContent?.trim()).toBe(
+      en.dashboard.alerts.panel.arm,
+    );
+  });
+});
+
 describe("FEAT-0389: AlertPanelView keyboard containment", () => {
   let target: HTMLElement;
   let component: ReturnType<typeof mount> | null = null;

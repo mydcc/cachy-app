@@ -38,6 +38,12 @@
     does not know, and lose its line. That is said in visible text.
 
   Either press writes a disarmed bot. Arming it is a separate act.
+
+  FEAT-0846 — a stored bot opened for editing fills the form from the bot,
+  and the footer's press saves it (`saveBotEdit`): in place, or — when the
+  signal changed while the bot holds a position or an order — as a derived,
+  paused version beside it. The section registers that press with the store,
+  because the footer cannot reach the form it reads.
 -->
 
 <script lang="ts">
@@ -47,6 +53,9 @@
     import { uiState } from "../../../stores/ui.svelte";
     import { logger } from "../../../services/logger";
     import { createBotDraft, promoteAlertToBot } from "../../../services/alertEngine/promoteAlert";
+    import { saveBotEdit } from "../../../services/alertEngine/editBot";
+    import { botExposureIds } from "../../../services/alertEngine/botExposure";
+    import { paperState } from "../../../stores/paperTrading.svelte";
     import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
     import { draftFingerprint } from "../../../lib/alerts/draftFingerprint";
     import { openAutomationDesk } from "../../../lib/alerts/openAutomationDesk";
@@ -62,6 +71,7 @@
         orderOf,
         tradeFieldOf,
         tradeFormViolation,
+        tradeFormOf,
         tradeLayerOf,
         type TradeField,
     } from "../bots/botTradeForm";
@@ -77,10 +87,15 @@
     const ANCHOR = "trade";
     const REFUSAL_ID = "trade-refusal";
 
-    /** How the open draft becomes a bot, or that it cannot. */
-    type Path = "promote" | "create-new" | "create-edited" | "drawing";
+    /** How the open draft becomes a bot, that it cannot, or that it is one. */
+    type Path = "promote" | "create-new" | "create-edited" | "drawing" | "bot";
 
-    const initial = emptyTradeForm();
+    /**
+     * The stored bot this section edits, read once: the section is keyed on
+     * the draft, so a bot loaded in place mounts a fresh section.
+     */
+    const bot = alertPanelState.botSnapshot;
+    const initial = bot ? tradeFormOf(bot) : emptyTradeForm();
     let side = $state(initial.side);
     let sizeBasis = $state(initial.sizeBasis);
     let size = $state(initial.size);
@@ -113,6 +128,7 @@
     );
 
     let path = $derived.by<Path>(() => {
+        if (alertPanelState.editingBot) return "bot";
         if (alertPanelState.drawingDraft) return "drawing";
         const stored = alertPanelState.storedAs;
         if (!stored) return "create-new";
@@ -120,6 +136,16 @@
     });
 
     let done = $derived(made !== null && made.fingerprint === fingerprint);
+
+    /**
+     * Whether the open bot still holds something. An unreadable book cannot
+     * say it does not, so it counts as holding: a derived version is the safe
+     * answer to not knowing.
+     */
+    let exposed = $derived(
+        bot !== null &&
+            (paperState.bookUnreadable || botExposureIds(paperState).has(bot.id)),
+    );
 
     /** The DOM id a form field carries in this section. */
     function domIdOf(field: TradeField): string {
@@ -154,9 +180,78 @@
         refusal = { key: "settings.automation.promoteFailed", field: null, path: "" };
     }
 
+    /**
+     * FEAT-0846 — save the open bot. The signal is the draft as the core
+     * accepts it; the order and layer are this form's. On success the stored
+     * result is loaded, so the inspector shows what was written — the derived
+     * version, when that is what the save made.
+     */
+    function saveBot(): void {
+        refusal = null;
+        if (!bot) return;
+        const form = { side, sizeBasis, size, stopDistance, target, exits, firing };
+        // A stored bot may carry no stop (the core allows it for a fixed size);
+        // its edit must not be blocked on inventing one. A stop the form had and
+        // the trader cleared is still refused — `bot` is the document as loaded.
+        const violation = tradeFormViolation(form, {
+            stopOptional: bot.action.order?.stop === undefined,
+        });
+        if (violation) {
+            refusal = { key: violation.key, field: violation.field, path: "" };
+            return;
+        }
+        if (alertPanelState.incompleteConditions || alertPanelState.incompleteVeto) {
+            refusal = { key: "dashboard.alerts.inspector.trade.signalFirst", field: null, path: "" };
+            return;
+        }
+        const signal = alertPanelState.validateDraft();
+        if (!signal) {
+            refusal = { key: "dashboard.alerts.inspector.trade.signalFirst", field: null, path: "" };
+            return;
+        }
+
+        let saved: ReturnType<typeof saveBotEdit>;
+        try {
+            saved = saveBotEdit({
+                snapshot: bot,
+                // Matched case-sensitively by the evaluation loop; the header
+                // field only displays uppercase.
+                edited: { ...signal, symbol: signal.symbol.trim().toUpperCase() },
+                order: orderOf(form),
+                layer: tradeLayerOf(form, signal.frequency),
+                exposed,
+            });
+        } catch (e) {
+            report(e);
+            return;
+        }
+
+        // The desk derives its lists from the store, which is not reactive.
+        alertState.rulesVersion += 1;
+        alertPanelState.loadForEdit(saved.bot.id);
+        uiState.showToast(
+            $_(
+                saved.derived
+                    ? "dashboard.alerts.inspector.trade.savedAsVersion"
+                    : "dashboard.alerts.inspector.trade.botSaved",
+                { values: { name: saved.bot.name || saved.bot.symbol || "" } },
+            ),
+            "success",
+        );
+    }
+
+    // The footer's press, while this section is the one that can answer it.
+    $effect(() => {
+        if (!bot) return;
+        alertPanelState.saveBot = saveBot;
+        return () => {
+            if (alertPanelState.saveBot === saveBot) alertPanelState.saveBot = null;
+        };
+    });
+
     function makeBot(): void {
         refusal = null;
-        if (path === "drawing" || done) return;
+        if (path === "drawing" || path === "bot" || done) return;
         const form = { side, sizeBasis, size, stopDistance, target, exits, firing };
         const violation = tradeFormViolation(form);
         if (violation) {
@@ -226,16 +321,18 @@
         );
     }
 
-    const PATH_NOTES: Record<Exclude<Path, "promote">, TranslationKey> = {
+    const PATH_NOTES: Record<Exclude<Path, "promote" | "bot">, TranslationKey> = {
         "create-new": "dashboard.alerts.inspector.trade.createNoteNew",
         "create-edited": "dashboard.alerts.inspector.trade.createNoteEdited",
         drawing: "dashboard.alerts.inspector.trade.blockedDrawing",
     };
 
     let summary = $derived(
-        done
-            ? $_("dashboard.alerts.inspector.trade.summaryMade")
-            : $_("dashboard.alerts.inspector.trade.summaryAlert"),
+        path === "bot"
+            ? $_("dashboard.alerts.inspector.trade.summaryBot")
+            : done
+              ? $_("dashboard.alerts.inspector.trade.summaryMade")
+              : $_("dashboard.alerts.inspector.trade.summaryAlert"),
     );
 </script>
 
@@ -244,11 +341,20 @@
     title={$_("dashboard.alerts.inspector.section.trade")}
     scope="bot"
     {summary}
-    open={false}
-    muted
+    open={bot !== null}
+    muted={bot === null}
     testid="section-trade"
 >
-    <p class="note">{$_("dashboard.alerts.inspector.trade.alertBody")}</p>
+    {#if path === "bot"}
+        <p class="note">{$_("dashboard.alerts.inspector.trade.botBody")}</p>
+        {#if exposed}
+            <p class="path-note" data-testid="trade-exposed">
+                {$_("dashboard.alerts.inspector.trade.exposedNote")}
+            </p>
+        {/if}
+    {:else}
+        <p class="note">{$_("dashboard.alerts.inspector.trade.alertBody")}</p>
+    {/if}
 
     {#if path === "drawing"}
         <p class="blocked" data-testid="trade-blocked" data-block="drawing">
@@ -259,7 +365,7 @@
             {$_("dashboard.alerts.inspector.trade.madeBody")}
         </p>
     {:else}
-        {#if path !== "promote"}
+        {#if path !== "promote" && path !== "bot"}
             <p class="path-note" data-testid="trade-path" data-path={path}>
                 {$_(PATH_NOTES[path])}
             </p>
@@ -340,13 +446,15 @@
             </p>
         {/if}
 
-        <div class="actions">
-            <button type="button" class="promote-btn" data-testid="trade-make" data-path={path} onclick={makeBot}>
-                {path === "promote"
-                    ? $_("dashboard.alerts.inspector.trade.promote")
-                    : $_("dashboard.alerts.inspector.trade.create")}
-            </button>
-        </div>
+        {#if path !== "bot"}
+            <div class="actions">
+                <button type="button" class="promote-btn" data-testid="trade-make" data-path={path} onclick={makeBot}>
+                    {path === "promote"
+                        ? $_("dashboard.alerts.inspector.trade.promote")
+                        : $_("dashboard.alerts.inspector.trade.create")}
+                </button>
+            </div>
+        {/if}
     {/if}
 
     <button type="button" class="tool tool--link" data-testid="open-desk" onclick={openAutomationDesk}>
