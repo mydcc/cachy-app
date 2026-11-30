@@ -36,6 +36,7 @@
  * to a crash report.
  */
 
+import { draftFingerprint } from "../lib/alerts/draftFingerprint";
 import {
   isRuleRefusedError,
   RuleCoreUnavailableError,
@@ -173,6 +174,15 @@ class AlertPanelStore {
    */
   isEditing = $state(false);
 
+  /**
+   * FEAT-0844 — the stored alert the draft currently *is*: its id and the
+   * draft's fingerprint at the moment the two matched (loaded for editing, or
+   * just armed). The Trade section promotes `id` only while the draft still
+   * carries that fingerprint; promotion reads the store, so an unsaved edit
+   * would otherwise not reach the bot. `null` for a draft never stored.
+   */
+  storedAs = $state<{ id: string; fingerprint: string } | null>(null);
+
   /** The rule under construction. Every section writes into this one document. */
   draft = $state<RuleDocument>(blankDraft("BTCUSDT"));
 
@@ -288,6 +298,12 @@ class AlertPanelStore {
    * means "save this rule again", not "add another".
    */
   continueAfterArm() {
+    // Recorded before a new draft's id moves on: the alert just written is
+    // the one the Trade section may turn into a bot until the draft changes.
+    this.storedAs = {
+      id: this.draft.id,
+      fingerprint: draftFingerprint($state.snapshot(this.draft) as RuleDocument),
+    };
     if (this.isEditing) return;
     this.draft.id = generateId();
     this.draft.provenance = { ...this.draft.provenance, created_at_ms: Date.now() };
@@ -300,6 +316,7 @@ class AlertPanelStore {
     this.drawingDraft = null;
     this.rearmedFromDisarmed = false;
     this.isEditing = false;
+    this.storedAs = null;
     this.refusals = [];
     this.hasValidated = false;
     this.coreUnavailable = false;
@@ -466,6 +483,7 @@ class AlertPanelStore {
     // `enabled` is the legacy default and not evidence of a spent rule.
     this.rearmedFromDisarmed = rule.enabled === false;
     this.isEditing = true;
+    this.storedAs = { id: draft.id, fingerprint: draftFingerprint(draft) };
     this.refusals = [];
     this.hasValidated = false;
     this.coreUnavailable = false;

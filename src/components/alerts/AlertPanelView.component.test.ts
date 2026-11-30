@@ -576,6 +576,45 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(el.querySelector('[data-testid="start-new"]')).toBeNull();
   });
 
+  it("FEAT-0844: a rule loaded in place does not inherit the previous alert's order or refusal", () => {
+    const stored = (id: string) => ({
+      schema_version: 2,
+      id,
+      name: id,
+      symbol: "BTCUSDT",
+      trigger_timeframe: "1h",
+      conditions: {
+        kind: "compare",
+        left: { kind: "price", field: "close" },
+        op: "gt",
+        right: { kind: "constant", value: "100" },
+      },
+      action: { consequence_level: "notify" },
+      enabled: true,
+      provenance: { source: "human", created_at_ms: 1 },
+    });
+    localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify([stored("rule-a"), stored("rule-b")]));
+    expect(alertPanelState.loadForEdit("rule-a")).toBe("loaded");
+    const el = render();
+
+    const trade = () => el.querySelector('[data-testid="section-trade"]') as HTMLElement;
+    const size = () => trade().querySelector<HTMLInputElement>("#trade-size")!;
+    size().value = "7";
+    size().dispatchEvent(new Event("input", { bubbles: true }));
+    // No stop: the press is refused in the form, which marks the stop field.
+    trade().querySelector<HTMLButtonElement>('[data-testid="trade-promote"]')!.click();
+    flushSync();
+    expect(trade().querySelector('[data-testid="trade-refusal"]')).not.toBeNull();
+
+    // The desk's Edit loads B into the panel that is still open.
+    expect(alertPanelState.loadForEdit("rule-b")).toBe("loaded");
+    flushSync();
+
+    expect(trade().querySelector('[data-testid="trade-refusal"]')).toBeNull();
+    expect(trade().querySelector("#trade-stop")?.getAttribute("aria-invalid")).toBeNull();
+    expect(size().value).toBe("1");
+  });
+
   it("FEAT-0542: loads a stored rule into the builders and the footer", async () => {
     localStorage.setItem(
       RULES_STORAGE_KEY,

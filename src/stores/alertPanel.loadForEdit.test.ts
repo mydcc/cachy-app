@@ -28,6 +28,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { draftFingerprint } from "../lib/alerts/draftFingerprint";
 
 // `safeLocalStorage` and the anchor ledger gate on `$app/env`'s `browser`.
 // The unit project stubs it false even under jsdom, so the real storage path
@@ -396,5 +397,29 @@ describe("FEAT-0843: the composer reopens on the inspector", () => {
 
         expect(alertPanelState.mode).toBe("build");
         alertPanelState.closePanel();
+    });
+});
+
+describe("FEAT-0844: which stored alert the draft is", () => {
+    it("knows the loaded rule, and forgets it on a fresh draft", () => {
+        seed([rule()]);
+        expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
+        expect(alertPanelState.storedAs?.id).toBe("rule-1");
+        expect(alertPanelState.storedAs?.fingerprint).toBe(
+            draftFingerprint(JSON.parse(JSON.stringify(alertPanelState.draft)) as RuleDocument),
+        );
+
+        alertPanelState.reset("BTCUSDT");
+        expect(alertPanelState.storedAs).toBeNull();
+    });
+
+    it("records a new draft under the id it was armed with, before the id moves on", () => {
+        alertPanelState.reset("BTCUSDT");
+        const armedId = alertPanelState.draft.id;
+
+        alertPanelState.continueAfterArm();
+
+        expect(alertPanelState.storedAs?.id).toBe(armedId);
+        expect(alertPanelState.draft.id).not.toBe(armedId);
     });
 });

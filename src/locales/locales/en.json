@@ -978,8 +978,14 @@
         },
         "trade": {
           "summaryAlert": "Not used by an alert",
-          "alertBody": "This alert only notifies. A bot is this same signal with an order added (paper trading). Create one from this alert in the Automation desk.",
-          "openDesk": "Open the Automation desk"
+          "alertBody": "This alert only notifies. A bot is this same signal with an order added (paper trading); the alert stays as it is.",
+          "openDesk": "Open the Automation desk",
+          "promote": "Turn into a bot",
+          "summaryPromoted": "Bot created from this alert",
+          "promotedBody": "A paused bot was created beside this alert. Arm it in the Automation desk with “Resume”.",
+          "blockedNew": "Arm this alert first. A bot is made from a stored alert.",
+          "blockedEdited": "This alert has unsaved changes. Arm them first, so the bot gets what you see.",
+          "blockedDrawing": "A drawing alert follows its line, and a bot would lose it. Make the bot from a price alert instead."
         },
         "triggerWhen": "Fires when"
       }
