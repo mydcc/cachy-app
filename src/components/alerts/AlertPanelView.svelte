@@ -24,9 +24,10 @@
   ① Signal  -- what the rule watches: the market and candle in the header,
                the condition list and the veto in the section.
   ② Notify  -- how it reports: channels, frequency, expiry, note.
-  ③ Trade   -- what a bot adds to the same signal. An alert never trades;
-               the section turns the stored alert into a paused bot
-               beside it (FEAT-0844).
+  ③ Trade   -- what a bot adds to the same signal: order, exits, firing
+               and limits. An alert never trades; the section promotes the
+               stored alert, or creates a paused bot from the rule on
+               screen (FEAT-0844, FEAT-0845).
 
   The header's level badge and each section's scope chip answer, at all
   times, whether the open rule only notifies or also trades, and which

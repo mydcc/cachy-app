@@ -53,15 +53,15 @@ layer, applied before the write and validated with it.
 
 ## Acceptance criteria
 
-- [ ] On a new or edited draft, section ③ creates a disarmed bot carrying the
+- [x] On a new or edited draft, section ③ creates a disarmed bot carrying the
       draft's full condition tree, veto, evaluation mode and notify settings.
-- [ ] Both presses carry exits, take-profit, firing policy and limits.
-- [ ] An incomplete or refused signal is not turned into a bot; the section
+- [x] Both presses carry exits, take-profit, firing policy and limits.
+- [x] An incomplete or refused signal is not turned into a bot; the section
       says to fix section ① first.
-- [ ] An empty or non-decimal size is refused in the form, anchored to the
+- [x] An empty or non-decimal size is refused in the form, anchored to the
       size field, in both the section and the desk's bot editor.
-- [ ] The desk's bot editor keeps its behaviour (its tests stay green).
-- [ ] DE/EN locale parity; component tests cover each press.
+- [x] The desk's bot editor keeps its behaviour (its tests stay green).
+- [x] DE/EN locale parity; component tests cover each press.
 
 ## Out of scope
 
