@@ -403,9 +403,14 @@ describe("FEAT-0389: ManageTab keeps the old modal's list behaviour", () => {
     expect(document.activeElement).toBe(confirm);
     expect(JSON.parse(localStorage.getItem(RULES_KEY)!)).toHaveLength(1);
 
+    const reachedWindow = vi.fn();
+    window.addEventListener("keydown", reachedWindow);
     const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     confirm!.dispatchEvent(escape);
     flushSync();
+    window.removeEventListener("keydown", reachedWindow);
+    // Reaching the window would close it along with the question.
+    expect(reachedWindow).not.toHaveBeenCalled();
 
     expect(escape.defaultPrevented).toBe(true);
     expect(el.querySelector('[data-testid="alert-delete-confirm-rule-1"]')).toBeNull();

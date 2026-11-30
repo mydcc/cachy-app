@@ -403,7 +403,7 @@ let rootElement: HTMLElement | null = null;
         try {
             armRule(accepted);
             clearRearmedState(accepted.id);
-            // The stored rule keeps this id; the next press gets its own.
+            // For a new draft the stored rule keeps this id; the next press gets its own.
             alertPanelState.continueAfterArm();
             // FEAT-0399: Manage derives its list from the rule store, and
             // localStorage is not reactive. Without this bump the alarm is

@@ -560,7 +560,7 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     });
   }
 
-  /** Accepts whatever the draft is at the moment of the press, as the core would. */
+  /** Snapshots the current draft at the moment of the press, without validating it. */
   function acceptDraftAsIs() {
     return vi
       .spyOn(alertPanelState, "validateDraft")
