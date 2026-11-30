@@ -2,7 +2,8 @@
 id: FEAT-0846
 title: Edit a stored bot in the inspector, deriving a version when it holds a position
 type: feature
-status: in-progress
+status: done
+shipped: unreleased
 priority: P1
 milestone: none
 editions: [community, pro, private]
