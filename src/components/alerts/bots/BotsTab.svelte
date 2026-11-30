@@ -261,18 +261,18 @@
     let botExposureIds = $derived.by<ReadonlySet<string>>(() => {
         const ids = new Set<string>();
         for (const position of paperState.positions) {
-            if (position.origin === "bot") ids.add(position.botId);
+            if (position.origin === "bot" && position.botId) ids.add(position.botId);
         }
         for (const order of paperState.orders) {
-            if (order.origin === "bot") ids.add(order.botId);
+            if (order.origin === "bot" && order.botId) ids.add(order.botId);
         }
         return ids;
     });
-    let pendingBot = $derived(
-        pendingDelete?.kind === "bot"
-            ? (allBots.find((bot) => bot.id === pendingDelete.id) ?? null)
-            : null,
-    );
+    let pendingBot = $derived.by(() => {
+        const pending = pendingDelete;
+        if (pending?.kind !== "bot") return null;
+        return allBots.find((bot) => bot.id === pending.id) ?? null;
+    });
     let pendingBotDeleteBlocked = $derived(
         pendingBot !== null && (paperState.bookUnreadable || botExposureIds.has(pendingBot.id)),
     );
@@ -1277,7 +1277,7 @@
                                                 {$_("settings.automation.edit")}
                                             </Button>
                                         {/if}
-                                        <Button variant="ghost-danger" size="xs" onClick={(event) => requestDelete("bot", bot.id, bot.name, event.currentTarget)}>
+                                        <Button variant="ghost-danger" size="xs" onClick={(event) => requestDelete("bot", bot.id, bot.name, event.currentTarget as HTMLButtonElement)}>
                                             {$_("settings.automation.delete")}
                                         </Button>
                                     </div>
@@ -1550,7 +1550,7 @@
                                                 <Button
                                                     variant="ghost-danger"
                                                     size="xs"
-                                                    onClick={(event) => requestDelete("grid", g.id, g.name, event.currentTarget)}
+                                                    onClick={(event) => requestDelete("grid", g.id, g.name, event.currentTarget as HTMLButtonElement)}
                                                     disabled={pendingGridIds.has(g.id)}
                                                 >
                                                     {$_("settings.automation.delete")}
