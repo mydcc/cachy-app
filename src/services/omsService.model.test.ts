@@ -21,9 +21,9 @@
  *
  * Covers historically fixed bugs and architectural invariants:
  * - BUG-0003: Ring buffer boundedness and PRESERVE_LATEST protection window.
- * - BUG-0058: Partial WS position pushes without `qty` must never close an open position.
+ * - BUG-0058: Partial WS position pushes without `qty` must never close an open position; explicit `qty: "0"` closes it.
  * - BUG-0064: Partial WS position pushes without `positionId`/`positionMode` must preserve known values.
- * - BUG-0065: REST balance hydration preserves WS-only margin fields; WS updates preserve REST-only position fields.
+ * - FEAT-0057: REST balance hydration preserves WS-only margin fields; WS updates preserve REST-only position fields.
  * - BUG-0565: Live WS pushes must never contaminate a paper-mode snapshot.
  * - FEAT-0025: Transition observer deduplication and exception isolation.
  * - FEAT-0327: Explicit position removal drops stale metadata cleanly.
@@ -34,7 +34,9 @@ import fc from "fast-check";
 import Decimal from "decimal.js";
 import { omsService, registerOrderTransitionObserver } from "./omsService";
 import type { OMSOrder, OMSOrderStatus, OMSPosition } from "./omsTypes";
-import { accountState, type RawWsPosition, type RawWsBalance } from "../stores/account.svelte";
+import { accountState, type RawWsPosition } from "../stores/account.svelte";
+
+type RawWsBalance = Parameters<typeof accountState.updateBalanceFromWs>[0];
 
 vi.mock("./logger", () => ({
   logger: {
@@ -64,8 +66,8 @@ const FINALIZED_STATUSES = new Set<OMSOrderStatus>([
 
 const decimalStrArb = (min: number, max: number) =>
   fc
-    .double({ min, max, noNaN: true, noDefaultInfinity: true })
-    .map((n) => new Decimal(n).toSignificantDigits(8).toFixed());
+    .integer({ min: Math.round(min * 10000), max: Math.round(max * 10000) })
+    .map((n) => new Decimal(n).div(10000).toFixed());
 
 const positiveDecimalArb = (min = 0.0001, max = 100000) =>
   decimalStrArb(min, max).map((s) => new Decimal(s));
@@ -87,7 +89,6 @@ interface OmsModelState {
       amount: Decimal;
     }
   >;
-  transitionCount: number;
   observerThrows: boolean;
 }
 
@@ -120,7 +121,7 @@ class UpdateOrderCmd implements fc.Command<OmsModelState, OmsRealState> {
   constructor(
     readonly id: string,
     readonly status: OMSOrderStatus,
-    readonly timestamp: number,
+    readonly ageOffsetMs: number,
     readonly symbol: string,
     readonly side: "buy" | "sell",
   ) {}
@@ -132,17 +133,17 @@ class UpdateOrderCmd implements fc.Command<OmsModelState, OmsRealState> {
   run(m: OmsModelState, r: OmsRealState): void {
     const prev = m.orders.get(this.id);
     const transitionsBefore = r.transitions.length;
+    const timestamp = Date.now() - this.ageOffsetMs;
 
-    r.oms.updateOrder(makeOrder(this.id, this.status, this.timestamp, this.symbol, this.side));
+    r.oms.updateOrder(makeOrder(this.id, this.status, timestamp, this.symbol, this.side));
 
-    // Transition observer fires iff previous?.status !== new status
+    // Transition observer fires iff previous?.status !== new status (and doesn't throw)
     const expectedTransition = prev?.status !== this.status;
     if (expectedTransition && !m.observerThrows) {
       expect(r.transitions.length).toBe(transitionsBefore + 1);
       expect(r.transitions[r.transitions.length - 1].id).toBe(this.id);
       expect(r.transitions[r.transitions.length - 1].status).toBe(this.status);
-      m.transitionCount += 1;
-    } else if (!expectedTransition) {
+    } else if (!expectedTransition || m.observerThrows) {
       expect(r.transitions.length).toBe(transitionsBefore);
     }
 
@@ -154,11 +155,12 @@ class UpdateOrderCmd implements fc.Command<OmsModelState, OmsRealState> {
     m.orders.set(this.id, {
       status: this.status,
       isOptimistic: false,
-      timestamp: this.timestamp,
+      timestamp,
     });
 
-    // Bounded capacity invariant (assuming no optimistic orders pushed it past MAX_ORDERS)
-    expect(r.oms.getAllOrders().length).toBeLessThanOrEqual(2000 + m.orders.size);
+    // Exact capacity bound for the bounded ID set (never exceeds MAX_ORDERS)
+    expect(r.oms.getAllOrders().length).toBeLessThanOrEqual(m.orders.size);
+    expect(r.oms.getAllOrders().length).toBeLessThanOrEqual(2000);
   }
 
   toString(): string {
@@ -169,7 +171,7 @@ class UpdateOrderCmd implements fc.Command<OmsModelState, OmsRealState> {
 class AddOptimisticOrderCmd implements fc.Command<OmsModelState, OmsRealState> {
   constructor(
     readonly id: string,
-    readonly timestamp: number,
+    readonly ageOffsetMs: number,
   ) {}
 
   check(m: Readonly<OmsModelState>): boolean {
@@ -177,7 +179,8 @@ class AddOptimisticOrderCmd implements fc.Command<OmsModelState, OmsRealState> {
   }
 
   run(m: OmsModelState, r: OmsRealState): void {
-    const order = makeOrder(this.id, "pending", this.timestamp);
+    const timestamp = Date.now() - this.ageOffsetMs;
+    const order = makeOrder(this.id, "pending", timestamp);
     r.oms.addOptimisticOrder(order);
 
     const stored = r.oms.getOrder(this.id);
@@ -187,12 +190,12 @@ class AddOptimisticOrderCmd implements fc.Command<OmsModelState, OmsRealState> {
     m.orders.set(this.id, {
       status: "pending",
       isOptimistic: true,
-      timestamp: this.timestamp,
+      timestamp,
     });
   }
 
   toString(): string {
-    return `AddOptimisticOrder(${this.id}, ts=${this.timestamp})`;
+    return `AddOptimisticOrder(${this.id}, age=${this.ageOffsetMs})`;
   }
 }
 
@@ -372,8 +375,12 @@ class ResetOmsCmd implements fc.Command<OmsModelState, OmsRealState> {
   }
 }
 
+const FIXED_BASE_TIME = 1_700_000_000_000;
+
 describe("OrderManagementSystem state-machine properties", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(FIXED_BASE_TIME);
     omsService.reset();
     registerOrderTransitionObserver(null);
   });
@@ -381,6 +388,8 @@ describe("OrderManagementSystem state-machine properties", () => {
   afterEach(() => {
     omsService.reset();
     registerOrderTransitionObserver(null);
+    vi.useRealTimers();
+    vi.clearAllMocks();
   });
 
   it("maintains order, optimistic-cleanup, observer, and position-merge invariants across arbitrary interleavings", () => {
@@ -407,11 +416,11 @@ describe("OrderManagementSystem state-machine properties", () => {
           )
           .map(
             ([id, status, ageOffset, sym, side]) =>
-              new UpdateOrderCmd(id, status, Date.now() - ageOffset, sym, side),
+              new UpdateOrderCmd(id, status, ageOffset, sym, side),
           ),
         fc
           .tuple(orderIdArb, fc.constantFrom(0, 500, 50000))
-          .map(([id, age]) => new AddOptimisticOrderCmd(id, Date.now() - age)),
+          .map(([id, age]) => new AddOptimisticOrderCmd(id, age)),
         fc.constantFrom(1000, 30000).map((t) => new RemoveOrphanedOptimisticCmd(t)),
         orderIdArb.map((id) => new RemoveOrderCmd(id)),
         fc
@@ -429,6 +438,7 @@ describe("OrderManagementSystem state-machine properties", () => {
 
     fc.assert(
       fc.property(commandsArb, (cmds) => {
+        vi.setSystemTime(FIXED_BASE_TIME);
         omsService.reset();
         const real: OmsRealState = { oms: omsService, transitions: [] };
         registerOrderTransitionObserver((order) => {
@@ -437,7 +447,6 @@ describe("OrderManagementSystem state-machine properties", () => {
         const model: OmsModelState = {
           orders: new Map(),
           positions: new Map(),
-          transitionCount: 0,
           observerThrows: false,
         };
         fc.modelRun(() => ({ model, real }), cmds);
@@ -492,7 +501,7 @@ describe("OrderManagementSystem state-machine properties", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 20 }),
-        fc.integer({ min: 35, max: 50 }),
+        fc.integer({ min: 35, max: 55 }),
         (closedCount, activeCount) => {
           omsService.reset();
 
@@ -527,8 +536,12 @@ describe("OrderManagementSystem state-machine properties", () => {
           for (let i = 0; i < activeCount; i++) {
             expect(remaining.some((p) => p.symbol === `ACTIVE${i}USDT`)).toBe(true);
           }
-          // When total <= 50 or after pruning closed positions, size never exceeds max(50, activeCount)
-          expect(remaining.length).toBeLessThanOrEqual(Math.max(50, activeCount));
+          // Exact surviving count: closed positions are pruned down to MAX_POSITIONS (50),
+          // while activeCount > 50 keeps all active positions and 0 closed positions.
+          const expectedTotal = Math.max(Math.min(50, closedCount + activeCount), activeCount);
+          expect(remaining.length).toBe(expectedTotal);
+          const remainingClosed = remaining.filter((p) => p.amount.isZero()).length;
+          expect(remainingClosed).toBe(expectedTotal - activeCount);
         },
       ),
       { numRuns: 30 },
@@ -537,15 +550,24 @@ describe("OrderManagementSystem state-machine properties", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. AccountManager State-Machine Model (BUG-0058, BUG-0065, BUG-0565)
+// 2. AccountManager State-Machine Model (BUG-0058, BUG-0565, FEAT-0057)
 // ---------------------------------------------------------------------------
+
+interface AccountPosModel {
+  symbol: string;
+  side: "long" | "short";
+  size: Decimal;
+  liquidationPrice: Decimal;
+  markPrice: Decimal;
+  marginRate: Decimal;
+}
 
 interface AccountModelState {
   snapshotMode: "live" | "paper" | undefined;
-  balanceMeasured: boolean;
   hasPaperBalance: boolean;
   paperBalanceAvailable: string | null;
   paperPositionIds: string[];
+  livePositions: Map<string, AccountPosModel>;
   wsOnlyMarginFields: {
     isolationMargin?: Decimal;
     crossMargin?: Decimal;
@@ -596,10 +618,10 @@ class HydratePaperSnapshotCmd implements fc.Command<AccountModelState, AccountRe
     );
 
     m.snapshotMode = "paper";
-    m.balanceMeasured = true;
     m.hasPaperBalance = true;
     m.paperBalanceAvailable = this.available;
     m.paperPositionIds = [...this.posIds];
+    m.livePositions.clear();
 
     expect(r.store.snapshotMode).toBe("paper");
     expect(r.store.readUsdtBalance("live")).toBeUndefined();
@@ -611,6 +633,16 @@ class HydratePaperSnapshotCmd implements fc.Command<AccountModelState, AccountRe
         new Decimal(this.available).plus(this.margin).plus(this.frozen),
       ),
     ).toBe(true);
+
+    expect(r.store.positions.map((p) => p.positionId)).toEqual(this.posIds);
+    for (const pid of this.posIds) {
+      const pos = r.store.positions.find((p) => p.positionId === pid);
+      expect(pos).toBeDefined();
+      expect(pos!.size.eq(new Decimal("1.5"))).toBe(true);
+      expect(pos!.liquidationPrice.eq(new Decimal("45000"))).toBe(true);
+      expect(pos!.markPrice.eq(new Decimal("50016"))).toBe(true);
+      expect(pos!.marginRate.eq(new Decimal("0.05"))).toBe(true);
+    }
   }
 
   toString(): string {
@@ -655,24 +687,53 @@ class HydrateLiveSnapshotCmd implements fc.Command<AccountModelState, AccountRea
     );
 
     m.snapshotMode = "live";
-    m.balanceMeasured = true;
     m.hasPaperBalance = false;
     m.paperBalanceAvailable = null;
     m.paperPositionIds = [];
+    m.livePositions.clear();
+    for (const pid of this.posIds) {
+      m.livePositions.set(pid, {
+        symbol: "ETHUSDT",
+        side: "short",
+        size: new Decimal("2"),
+        liquidationPrice: new Decimal("3500"),
+        markPrice: new Decimal("2995"),
+        marginRate: new Decimal("0.04"),
+      });
+    }
 
     expect(r.store.snapshotMode).toBe("live");
     expect(r.store.readUsdtBalance("paper")).toBeUndefined();
+
+    expect(r.store.positions.map((p) => p.positionId)).toEqual(this.posIds);
+    for (const pid of this.posIds) {
+      const pos = r.store.positions.find((p) => p.positionId === pid);
+      expect(pos).toBeDefined();
+      expect(pos!.size.eq(new Decimal("2"))).toBe(true);
+      expect(pos!.liquidationPrice.eq(new Decimal("3500"))).toBe(true);
+      expect(pos!.markPrice.eq(new Decimal("2995"))).toBe(true);
+      expect(pos!.marginRate.eq(new Decimal("0.04"))).toBe(true);
+    }
 
     const usdt = r.store.assets.find((a) => a.currency === "USDT");
     expect(usdt).toBeDefined();
     expect(usdt!.total.eq(usdt!.available.plus(usdt!.margin).plus(usdt!.frozen))).toBe(true);
 
-    // BUG-0065: REST hydration must preserve WS-only wallet fields when previously set
+    // FEAT-0057: REST hydration must preserve WS-only wallet fields when previously set
     if (m.wsOnlyMarginFields.isolationMargin !== undefined) {
       expect(usdt!.isolationMargin?.eq(m.wsOnlyMarginFields.isolationMargin)).toBe(true);
     }
     if (m.wsOnlyMarginFields.crossMargin !== undefined) {
       expect(usdt!.crossMargin?.eq(m.wsOnlyMarginFields.crossMargin)).toBe(true);
+    }
+    if (m.wsOnlyMarginFields.isolationFrozen !== undefined) {
+      expect(usdt!.isolationFrozen?.eq(m.wsOnlyMarginFields.isolationFrozen)).toBe(true);
+    }
+    if (m.wsOnlyMarginFields.crossFrozen !== undefined) {
+      expect(usdt!.crossFrozen?.eq(m.wsOnlyMarginFields.crossFrozen)).toBe(true);
+    }
+    if (m.wsOnlyMarginFields.expMoney !== undefined) {
+      expect(usdt!.expMoney?.eq(m.wsOnlyMarginFields.expMoney)).toBe(true);
     }
   }
 
@@ -681,12 +742,13 @@ class HydrateLiveSnapshotCmd implements fc.Command<AccountModelState, AccountRea
   }
 }
 
+type WsPosQtyVariant = "omit" | "update" | "closeEvent" | "closeZero";
+
 class WsPartialPositionUpdateCmd implements fc.Command<AccountModelState, AccountRealState> {
   constructor(
     readonly positionId: string,
     readonly unrealizedPNL: string,
-    readonly omitQty: boolean,
-    readonly explicitClose: boolean,
+    readonly variant: WsPosQtyVariant,
   ) {}
 
   check(): boolean {
@@ -694,7 +756,7 @@ class WsPartialPositionUpdateCmd implements fc.Command<AccountModelState, Accoun
   }
 
   run(m: AccountModelState, r: AccountRealState): void {
-    const existingBefore = r.store.positions.find((p) => p.positionId === this.positionId);
+    const existingBefore = m.livePositions.get(this.positionId);
     const snapshotPositionsBefore = r.store.positions.map((p) => ({
       positionId: p.positionId,
       size: p.size.toString(),
@@ -708,11 +770,13 @@ class WsPartialPositionUpdateCmd implements fc.Command<AccountModelState, Accoun
       symbol: existingBefore?.symbol ?? "ETHUSDT",
       side: existingBefore?.side ?? "short",
       unrealizedPNL: this.unrealizedPNL,
-      ...(this.explicitClose
+      ...(this.variant === "closeEvent"
         ? { event: "CLOSE" }
-        : this.omitQty
-          ? {}
-          : { qty: "2.5" }),
+        : this.variant === "closeZero"
+          ? { qty: "0" }
+          : this.variant === "omit"
+            ? {}
+            : { qty: "2.5" }),
     };
 
     r.store.updatePositionFromWs(payload);
@@ -736,9 +800,10 @@ class WsPartialPositionUpdateCmd implements fc.Command<AccountModelState, Accoun
     m.snapshotMode = "live";
     const after = r.store.positions.find((p) => p.positionId === this.positionId);
 
-    if (this.explicitClose) {
+    if (this.variant === "closeEvent" || this.variant === "closeZero") {
+      m.livePositions.delete(this.positionId);
       expect(after).toBeUndefined();
-    } else if (existingBefore && this.omitQty) {
+    } else if (existingBefore && this.variant === "omit") {
       // BUG-0058: omitting qty must NEVER close the position or zero out size,
       // and must preserve REST-only fields (liquidationPrice, markPrice, marginRate).
       expect(after).toBeDefined();
@@ -747,13 +812,40 @@ class WsPartialPositionUpdateCmd implements fc.Command<AccountModelState, Accoun
       expect(after!.markPrice.eq(existingBefore.markPrice)).toBe(true);
       expect(after!.marginRate.eq(existingBefore.marginRate)).toBe(true);
       expect(after!.unrealizedPnl.eq(new Decimal(this.unrealizedPNL))).toBe(true);
-    } else {
+    } else if (this.variant === "update") {
+      const nextSize = new Decimal("2.5");
       expect(after).toBeDefined();
+      expect(after!.size.eq(nextSize)).toBe(true);
+      expect(after!.unrealizedPnl.eq(new Decimal(this.unrealizedPNL))).toBe(true);
+      if (existingBefore) {
+        expect(after!.liquidationPrice.eq(existingBefore.liquidationPrice)).toBe(true);
+        expect(after!.markPrice.eq(existingBefore.markPrice)).toBe(true);
+        expect(after!.marginRate.eq(existingBefore.marginRate)).toBe(true);
+      }
+      m.livePositions.set(this.positionId, {
+        symbol: existingBefore?.symbol ?? "ETHUSDT",
+        side: existingBefore?.side ?? "short",
+        size: nextSize,
+        liquidationPrice: after!.liquidationPrice,
+        markPrice: after!.markPrice,
+        marginRate: after!.marginRate,
+      });
+    } else {
+      // Newly created position via partial WS push with omitted qty
+      expect(after).toBeDefined();
+      m.livePositions.set(this.positionId, {
+        symbol: "ETHUSDT",
+        side: "short",
+        size: after!.size,
+        liquidationPrice: after!.liquidationPrice,
+        markPrice: after!.markPrice,
+        marginRate: after!.marginRate,
+      });
     }
   }
 
   toString(): string {
-    return `WsPartialPositionUpdate(${this.positionId}, omitQty=${this.omitQty}, close=${this.explicitClose})`;
+    return `WsPartialPositionUpdate(${this.positionId}, variant=${this.variant})`;
   }
 }
 
@@ -764,6 +856,9 @@ class WsBalanceUpdateCmd implements fc.Command<AccountModelState, AccountRealSta
     readonly frozen: string,
     readonly isolationMargin: string,
     readonly crossMargin: string,
+    readonly isolationFrozen: string,
+    readonly crossFrozen: string,
+    readonly expMoney: string,
   ) {}
 
   check(): boolean {
@@ -778,9 +873,9 @@ class WsBalanceUpdateCmd implements fc.Command<AccountModelState, AccountRealSta
       frozen: this.frozen,
       isolationMargin: this.isolationMargin,
       crossMargin: this.crossMargin,
-      isolationFrozen: "0",
-      crossFrozen: "0",
-      expMoney: "0",
+      isolationFrozen: this.isolationFrozen,
+      crossFrozen: this.crossFrozen,
+      expMoney: this.expMoney,
     };
 
     r.store.updateBalanceFromWs(payload);
@@ -798,13 +893,12 @@ class WsBalanceUpdateCmd implements fc.Command<AccountModelState, AccountRealSta
     }
 
     m.snapshotMode = "live";
-    m.balanceMeasured = true;
     m.wsOnlyMarginFields = {
       isolationMargin: new Decimal(this.isolationMargin),
       crossMargin: new Decimal(this.crossMargin),
-      isolationFrozen: new Decimal(0),
-      crossFrozen: new Decimal(0),
-      expMoney: new Decimal(0),
+      isolationFrozen: new Decimal(this.isolationFrozen),
+      crossFrozen: new Decimal(this.crossFrozen),
+      expMoney: new Decimal(this.expMoney),
     };
 
     const usdt = r.store.assets.find((a) => a.currency === "USDT");
@@ -826,10 +920,12 @@ class MarkBalanceUnmeasuredCmd implements fc.Command<AccountModelState, AccountR
   run(m: AccountModelState, r: AccountRealState): void {
     r.store.markBalanceUnmeasured();
     if (m.snapshotMode === "live") {
-      m.balanceMeasured = false;
+      m.snapshotMode = undefined;
+      expect(r.store.snapshotMode).toBeUndefined();
       expect(r.store.readUsdtBalance("live")).toBeUndefined();
     } else if (m.snapshotMode === "paper" && m.hasPaperBalance) {
       // Demoting live measurement must never invalidate a paper snapshot
+      expect(r.store.snapshotMode).toBe("paper");
       expect(r.store.readUsdtBalance("paper")).toBeDefined();
     }
   }
@@ -847,10 +943,10 @@ class ResetAccountCmd implements fc.Command<AccountModelState, AccountRealState>
   run(m: AccountModelState, r: AccountRealState): void {
     r.store.reset();
     m.snapshotMode = undefined;
-    m.balanceMeasured = false;
     m.hasPaperBalance = false;
     m.paperBalanceAvailable = null;
     m.paperPositionIds = [];
+    m.livePositions.clear();
     m.wsOnlyMarginFields = {};
 
     expect(r.store.positions).toHaveLength(0);
@@ -864,7 +960,7 @@ class ResetAccountCmd implements fc.Command<AccountModelState, AccountRealState>
   }
 }
 
-describe("AccountManager state-machine properties (BUG-0058, BUG-0065, BUG-0565)", () => {
+describe("AccountManager state-machine properties (BUG-0058, BUG-0565, FEAT-0057)", () => {
   beforeEach(() => {
     accountState.reset();
   });
@@ -896,11 +992,12 @@ describe("AccountManager state-machine properties (BUG-0058, BUG-0065, BUG-0565)
           )
           .map(([a, m, f, pids]) => new HydrateLiveSnapshotCmd(a, m, f, pids)),
         fc
-          .tuple(posIdArb, decimalStrArb(-5000, 5000), fc.boolean(), fc.boolean())
-          .map(
-            ([pid, pnl, omitQty, close]) =>
-              new WsPartialPositionUpdateCmd(pid, pnl, omitQty, close),
-          ),
+          .tuple(
+            posIdArb,
+            decimalStrArb(-5000, 5000),
+            fc.constantFrom<WsPosQtyVariant>("omit", "update", "closeEvent", "closeZero"),
+          )
+          .map(([pid, pnl, variant]) => new WsPartialPositionUpdateCmd(pid, pnl, variant)),
         fc
           .tuple(
             decimalStrArb(0, 50000),
@@ -908,8 +1005,14 @@ describe("AccountManager state-machine properties (BUG-0058, BUG-0065, BUG-0565)
             decimalStrArb(0, 5000),
             decimalStrArb(0, 2000),
             decimalStrArb(0, 2000),
+            decimalStrArb(0, 1000),
+            decimalStrArb(0, 1000),
+            decimalStrArb(0, 1000),
           )
-          .map(([a, m, f, iso, cross]) => new WsBalanceUpdateCmd(a, m, f, iso, cross)),
+          .map(
+            ([a, m, f, iso, cross, isoF, crossF, exp]) =>
+              new WsBalanceUpdateCmd(a, m, f, iso, cross, isoF, crossF, exp),
+          ),
         fc.constant(new MarkBalanceUnmeasuredCmd()),
         fc.constant(new ResetAccountCmd()),
       ],
@@ -921,10 +1024,10 @@ describe("AccountManager state-machine properties (BUG-0058, BUG-0065, BUG-0565)
         accountState.reset();
         const model: AccountModelState = {
           snapshotMode: undefined,
-          balanceMeasured: false,
           hasPaperBalance: false,
           paperBalanceAvailable: null,
           paperPositionIds: [],
+          livePositions: new Map(),
           wsOnlyMarginFields: {},
         };
         const real: AccountRealState = { store: accountState };

@@ -20,7 +20,7 @@
  * adapter channel vocabularies, and SubscriptionLedger state transitions.
  *
  * Covers historically fixed bugs and architectural invariants:
- * - BUG-0001: Bitget channel vocabulary never claims unsupported/private channels.
+ * - FEAT-0227: Bitget channel vocabulary never claims unsupported/private channels (avoiding BUG-0001-style mismatch).
  * - BUG-0062 / BUG-0063: Hedge-mode close fields and non-null wire contracts.
  * - BUG-0597: Bitget UTA place/cancel/modify fail-closed payload validation.
  * - ADR-0008 / FEAT-0229: Unsupported verbs refuse loudly on writes, resolve empty on reads.
@@ -28,9 +28,11 @@
  * - FEAT-0405: No scientific notation, no `undefined` keys, deterministic key order.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import fc from "fast-check";
 import Decimal from "decimal.js";
+import type { PlaceOrderPayload } from "../../types/orderSchemas";
+import type { BitgetOrderPayload } from "../../types/bitget";
 import {
   buildBitunixOrderPayload,
   buildBitunixClosePositionPayload,
@@ -135,6 +137,8 @@ vi.mock("../tradeService", () => ({
 
 import { bitunixAdapter } from "./bitunixAdapter";
 import { bitgetAdapter } from "./bitgetAdapter";
+import { apiService } from "../apiService";
+import { tradeService } from "../tradeService";
 
 // Arbitraries
 const symbolArb = fc.constantFrom("BTCUSDT", "ETHUSDT", "PEPEUSDT", "SHIBUSDT", "SOLUSDT");
@@ -154,8 +158,12 @@ const nonPositiveNumStrArb = fc.oneof(
   fc.constant("0"),
   fc.constant("-0"),
   fc.constant(""),
+  fc.constant("   "),
   fc.constant("NaN"),
   fc.constant("Infinity"),
+  fc.constant("-Infinity"),
+  fc.constant("abc"),
+  fc.constant("MARKET"),
   fc
     .double({ min: -100000, max: -1e-9, noNaN: true, noDefaultInfinity: true })
     .map((n) => n.toString()),
@@ -181,48 +189,94 @@ function assertNoScientificNotation(val: unknown, label: string): void {
 // 1. Bitunix Body Builders
 // ---------------------------------------------------------------------------
 
+const BITUNIX_KEY_ORDER = [
+  "symbol",
+  "side",
+  "orderType",
+  "qty",
+  "price",
+  "reduceOnly",
+  "triggerPrice",
+  "tradeSide",
+  "positionId",
+  "effect",
+  "clientId",
+  "tpPrice",
+  "tpStopType",
+  "tpOrderType",
+  "tpOrderPrice",
+  "slPrice",
+  "slStopType",
+  "slOrderType",
+  "slOrderPrice",
+] as const;
+
+function makePlaceOrderPayload(
+  overrides: Partial<PlaceOrderPayload> & Pick<PlaceOrderPayload, "exchange" | "symbol" | "side" | "qty">,
+): PlaceOrderPayload {
+  return {
+    type: "place-order",
+    orderType: "MARKET",
+    reduceOnly: false,
+    marginCoin: "USDT",
+    ...overrides,
+  };
+}
+
 describe("Bitunix wire body builders properties", () => {
-  it("formats all positive numeric fields without scientific notation and strips all undefined keys", () => {
+  it("formats all positive numeric fields without scientific notation, strips undefined keys, and keeps deterministic key order", () => {
     fc.assert(
       fc.property(
         symbolArb,
         fc.constantFrom("BUY" as const, "SELL" as const),
-        fc.constantFrom("MARKET" as const, "LIMIT" as const),
+        fc.constantFrom("MARKET" as const, "LIMIT" as const, "STOP_LIMIT" as const, "TAKE_PROFIT_LIMIT" as const),
         positiveNumStrArb,
         positiveNumStrArb,
         fc.boolean(),
         fc.option(positiveNumStrArb, { nil: undefined }),
         fc.option(positiveNumStrArb, { nil: undefined }),
         (symbol, side, orderType, qty, price, reduceOnly, tpPrice, slPrice) => {
-          const intermediate = buildBitunixOrderPayload({
+          const payload = makePlaceOrderPayload({
+            exchange: "bitunix",
             symbol,
             side,
             orderType,
             qty,
-            price: orderType === "LIMIT" ? price : undefined,
+            price, // deliberately passed even for MARKET to verify stripping
             reduceOnly,
             effect: "GTC",
             tpPrice,
             slPrice,
           });
 
-          const body = buildBitunixPlaceOrderBody(intermediate);
+          const body = buildBitunixPlaceOrderBody(buildBitunixOrderPayload(payload));
+          const bodyRepeat = buildBitunixPlaceOrderBody(buildBitunixOrderPayload(payload));
+
           assertNoUndefinedValues(body);
+          expect(JSON.stringify(body)).toBe(JSON.stringify(bodyRepeat));
+          expect(Object.keys(body)).toEqual(
+            BITUNIX_KEY_ORDER.filter((k) => Object.prototype.hasOwnProperty.call(body, k)),
+          );
+
           assertNoScientificNotation(body.qty, "qty");
           expect(new Decimal(String(body.qty)).eq(new Decimal(qty))).toBe(true);
 
           if (orderType === "MARKET") {
             expect(body).not.toHaveProperty("effect");
+            expect(body).not.toHaveProperty("price");
           } else {
             assertNoScientificNotation(body.price, "price");
             expect(new Decimal(String(body.price)).eq(new Decimal(price))).toBe(true);
+            expect(body.effect).toBe("GTC");
           }
 
           if (tpPrice !== undefined) {
             assertNoScientificNotation(body.tpPrice, "tpPrice");
+            expect(new Decimal(String(body.tpPrice)).eq(new Decimal(tpPrice))).toBe(true);
           }
           if (slPrice !== undefined) {
             assertNoScientificNotation(body.slPrice, "slPrice");
+            expect(new Decimal(String(body.slPrice)).eq(new Decimal(slPrice))).toBe(true);
           }
         },
       ),
@@ -328,6 +382,7 @@ describe("Bitunix wire body builders properties", () => {
         let caught: ExchangeError | undefined;
         try {
           buildBitunixAccountSettingBody({
+            exchange: "bitunix",
             type: "adjust-position-margin",
             symbol,
             marginCoin: "USDT",
@@ -342,6 +397,7 @@ describe("Bitunix wire body builders properties", () => {
 
         // Addressing by side or positionId succeeds
         const bySide = buildBitunixAccountSettingBody({
+          exchange: "bitunix",
           type: "adjust-position-margin",
           symbol,
           marginCoin: "USDT",
@@ -358,17 +414,39 @@ describe("Bitunix wire body builders properties", () => {
   it("cancel/close-all/flash-close bodies preserve exact wire shape", () => {
     fc.assert(
       fc.property(symbolArb, orderIdArb, fc.option(symbolArb, { nil: undefined }), (symbol, id, optSym) => {
-        expect(buildBitunixCancelOrderBody({ symbol, orderId: id })).toEqual({
+        expect(
+          buildBitunixCancelOrderBody({
+            exchange: "bitunix",
+            type: "cancel-order",
+            symbol,
+            orderId: id,
+            marginCoin: "USDT",
+          }),
+        ).toEqual({
           symbol,
           orderList: [{ orderId: id }],
         });
-        expect(buildBitunixCancelAllBody({ symbol: optSym })).toEqual(
-          optSym ? { symbol: optSym } : {},
-        );
-        expect(buildBitunixCloseAllPositionsBody({ symbol: optSym })).toEqual(
-          optSym ? { symbol: optSym } : {},
-        );
-        expect(buildBitunixFlashCloseBody({ positionId: id })).toEqual({
+        expect(
+          buildBitunixCancelAllBody({
+            exchange: "bitunix",
+            type: "cancel-all",
+            symbol: optSym,
+          }),
+        ).toEqual(optSym ? { symbol: optSym } : {});
+        expect(
+          buildBitunixCloseAllPositionsBody({
+            exchange: "bitunix",
+            type: "close-all-positions",
+            symbol: optSym,
+          }),
+        ).toEqual(optSym ? { symbol: optSym } : {});
+        expect(
+          buildBitunixFlashCloseBody({
+            exchange: "bitunix",
+            type: "flash-close-position",
+            positionId: id,
+          }),
+        ).toEqual({
           positionId: id,
         });
       }),
@@ -381,10 +459,32 @@ describe("Bitunix wire body builders properties", () => {
 // 2. Bitget UTA Body Builders (BUG-0597)
 // ---------------------------------------------------------------------------
 
+const BITGET_KEY_ORDER = [
+  "category",
+  "symbol",
+  "side",
+  "orderType",
+  "qty",
+  "price",
+  "timeInForce",
+  "posSide",
+  "marginMode",
+  "reduceOnly",
+  "clientOid",
+  "takeProfit",
+  "tpTriggerBy",
+  "tpOrderType",
+  "tpLimitPrice",
+  "stopLoss",
+  "slTriggerBy",
+  "slOrderType",
+  "slLimitPrice",
+] as const;
+
 describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
   const validMarginModeArb = fc.constantFrom("cross", "crossed", "isolated", "isolation");
 
-  it("emits valid UTA place-order bodies with no scientific notation, no undefined keys, and explicit marginMode", () => {
+  it("emits valid UTA place-order bodies with no scientific notation, no undefined keys, deterministic key order, and explicit marginMode", () => {
     fc.assert(
       fc.property(
         symbolArb,
@@ -394,13 +494,14 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
         positiveNumStrArb,
         validMarginModeArb,
         fc.oneof(
-          fc.constant({ posSide: "long" as const, reduceOnly: false }),
-          fc.constant({ posSide: "short" as const, reduceOnly: false }),
+          fc.constant({ posSide: "LONG" as const, reduceOnly: false }),
+          fc.constant({ posSide: "SHORT" as const, reduceOnly: false }),
           fc.constant({ posSide: undefined, reduceOnly: true }),
           fc.constant({ posSide: undefined, reduceOnly: false }),
         ),
         (symbol, side, orderType, qty, price, marginMode, modeCombo) => {
-          const intermediate = buildBitgetOrderPayload({
+          const payload = makePlaceOrderPayload({
+            exchange: "bitget",
             symbol,
             side,
             orderType,
@@ -410,9 +511,14 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
             posSide: modeCombo.posSide,
             reduceOnly: modeCombo.reduceOnly,
           });
-          const body = buildBitgetPlaceOrderBody(intermediate);
+          const body = buildBitgetPlaceOrderBody(buildBitgetOrderPayload(payload));
+          const bodyRepeat = buildBitgetPlaceOrderBody(buildBitgetOrderPayload(payload));
 
           assertNoUndefinedValues(body);
+          expect(JSON.stringify(body)).toBe(JSON.stringify(bodyRepeat));
+          expect(Object.keys(body)).toEqual(
+            BITGET_KEY_ORDER.filter((k) => Object.prototype.hasOwnProperty.call(body, k)),
+          );
           expect(body.category).toBe("USDT-FUTURES");
           expect(body.side).toBe(side.toLowerCase());
           expect(body.orderType).toBe(orderType.toLowerCase());
@@ -429,6 +535,13 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
 
           // posSide and reduceOnly are mutually exclusive in wire output
           expect(!(body.posSide !== undefined && body.reduceOnly !== undefined)).toBe(true);
+          if (modeCombo.posSide !== undefined) {
+            expect(body.posSide).toBe(modeCombo.posSide.toLowerCase());
+            expect(body).not.toHaveProperty("reduceOnly");
+          } else if (modeCombo.reduceOnly) {
+            expect(body.reduceOnly).toBe("yes");
+            expect(body).not.toHaveProperty("posSide");
+          }
         },
       ),
       { numRuns: 150 },
@@ -450,6 +563,7 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
               side: "buy",
               orderType: "market",
               size: qty,
+              force: "GTC",
               posSide,
               reduceOnly: true,
               marginMode: "crossed",
@@ -463,19 +577,23 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
               side: "buy",
               orderType: "market",
               size: qty,
+              force: "GTC",
             }),
           ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
 
           // Unsupported triggerPrice/stopPrice in buildBitgetOrderPayload
           expect(() =>
             buildBitgetOrderPayload({
-              symbol,
-              side: "BUY",
-              orderType: "MARKET",
-              qty,
-              marginMode: "crossed",
+              ...makePlaceOrderPayload({
+                exchange: "bitget",
+                symbol,
+                side: "BUY",
+                orderType: "MARKET",
+                qty,
+                marginMode: "crossed",
+              }),
               [unsupportedField]: "50000",
-            }),
+            } as PlaceOrderPayload),
           ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
         },
       ),
@@ -486,11 +604,12 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
   it("refuses contradictory preset TP/SL legs (orphaned sub-fields, LIMIT without price, MARKET with price)", () => {
     fc.assert(
       fc.property(symbolArb, positiveNumStrArb, positiveNumStrArb, (symbol, qty, price) => {
-        const base = {
+        const base: BitgetOrderPayload = {
           symbol,
           side: "buy",
           orderType: "market",
           size: qty,
+          force: "GTC",
           marginMode: "crossed",
         };
 
@@ -616,7 +735,7 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
 // ---------------------------------------------------------------------------
 
 describe("OMS mappers and live PnL properties", () => {
-  it("calculateLiveUnrealizedPnl is antisymmetric in side, zero at entry, and linear in size", () => {
+  it("calculateLiveUnrealizedPnl has correct directional sign, is antisymmetric in side, zero at entry, and linear in size", () => {
     fc.assert(
       fc.property(
         positiveNumStrArb,
@@ -629,6 +748,14 @@ describe("OMS mappers and live PnL properties", () => {
 
           const longPnl = calculateLiveUnrealizedPnl("long", entry, mark, size);
           const shortPnl = calculateLiveUnrealizedPnl("short", entry, mark, size);
+
+          if (mark.gt(entry)) {
+            expect(longPnl.gt(0)).toBe(true);
+            expect(shortPnl.lt(0)).toBe(true);
+          } else if (mark.lt(entry)) {
+            expect(longPnl.lt(0)).toBe(true);
+            expect(shortPnl.gt(0)).toBe(true);
+          }
 
           expect(longPnl.plus(shortPnl).isZero()).toBe(true);
           expect(calculateLiveUnrealizedPnl("long", entry, entry, size).isZero()).toBe(true);
@@ -645,7 +772,8 @@ describe("OMS mappers and live PnL properties", () => {
     );
   });
 
-  it("mapToOMSPosition always produces zero amount on CLOSE event and never yields NaN Decimals", () => {
+  it("mapToOMSPosition always produces finite Decimals, zero amount on CLOSE, and semantic side/field preservation", () => {
+    const positiveOnlyInputs = new Set<string>();
     fc.assert(
       fc.property(
         fc.record({
@@ -664,18 +792,45 @@ describe("OMS mappers and live PnL properties", () => {
           leverage: fc.option(fc.oneof(positiveNumStrArb, nonPositiveNumStrArb), {
             nil: undefined,
           }),
+          liquidationPrice: fc.option(positiveNumStrArb, { nil: undefined }),
+          margin: fc.option(positiveNumStrArb, { nil: undefined }),
+          markPrice: fc.option(positiveNumStrArb, { nil: undefined }),
+          positionMode: fc.option(fc.constantFrom("HEDGE", "ONE_WAY"), { nil: undefined }),
           positionId: fc.option(orderIdArb, { nil: undefined }),
         }),
         (raw) => {
+          positiveOnlyInputs.clear();
           const pos = mapToOMSPosition(raw);
-          expect(pos.amount.isNaN()).toBe(false);
-          expect(pos.entryPrice.isNaN()).toBe(false);
-          expect(pos.unrealizedPnl.isNaN()).toBe(false);
-          expect(pos.leverage.isNaN()).toBe(false);
+          expect(pos.amount.isFinite()).toBe(true);
+          expect(pos.entryPrice.isFinite()).toBe(true);
+          expect(pos.unrealizedPnl.isFinite()).toBe(true);
+          expect(pos.leverage.isFinite()).toBe(true);
+          if (pos.liquidationPrice !== undefined) expect(pos.liquidationPrice.isFinite()).toBe(true);
+          if (pos.margin !== undefined) expect(pos.margin.isFinite()).toBe(true);
+          if (pos.markPrice !== undefined) expect(pos.markPrice.isFinite()).toBe(true);
           expect(["long", "short"]).toContain(pos.side);
+
+          const rawSide = (raw.side ?? "").toLowerCase();
+          if (rawSide.includes("sell") || rawSide.includes("short")) {
+            expect(pos.side).toBe("short");
+          } else {
+            expect(pos.side).toBe("long");
+          }
+
+          if (raw.positionMode === "HEDGE") {
+            expect(pos.positionMode).toBe("hedge");
+          } else if (raw.positionMode === "ONE_WAY") {
+            expect(pos.positionMode).toBe("one_way");
+          }
 
           if (raw.event === "CLOSE") {
             expect(pos.amount.isZero()).toBe(true);
+          } else if (
+            raw.qty &&
+            Number.isFinite(Number(raw.qty)) &&
+            Number(raw.qty) > 0
+          ) {
+            expect(pos.amount.eq(new Decimal(raw.qty))).toBe(true);
           }
         },
       ),
@@ -683,8 +838,17 @@ describe("OMS mappers and live PnL properties", () => {
     );
   });
 
-  it("mapToOMSOrder always maps to a valid OMSOrderStatus and never yields NaN Decimals", () => {
+  it("mapToOMSOrder always maps statuses/sides semantically and produces finite Decimals and timestamp", () => {
     const validStatuses = new Set(["pending", "filled", "cancelled", "rejected", "expired"]);
+    const expectedStatusMap: Record<string, string> = {
+      NEW: "pending",
+      PARTIALLY_FILLED: "pending",
+      FILLED: "filled",
+      CANCELED: "cancelled",
+      CANCELLED: "cancelled",
+      REJECTED: "rejected",
+      EXPIRED: "expired",
+    };
     fc.assert(
       fc.property(
         fc.record({
@@ -704,10 +868,17 @@ describe("OMS mappers and live PnL properties", () => {
         (raw) => {
           const order = mapToOMSOrder(raw);
           expect(validStatuses.has(order.status)).toBe(true);
-          expect(["buy", "sell"]).toContain(order.side);
-          expect(order.price.isNaN()).toBe(false);
-          expect(order.amount.isNaN()).toBe(false);
-          expect(order.filledAmount.isNaN()).toBe(false);
+          if (raw.orderStatus && expectedStatusMap[raw.orderStatus]) {
+            expect(order.status).toBe(expectedStatusMap[raw.orderStatus]);
+          }
+          const rawSide = (raw.side ?? "").toLowerCase();
+          expect(order.side).toBe(
+            rawSide.includes("sell") || rawSide.includes("short") ? "sell" : "buy",
+          );
+          expect(order.price.isFinite()).toBe(true);
+          expect(order.amount.isFinite()).toBe(true);
+          expect(order.filledAmount.isFinite()).toBe(true);
+          expect(Number.isFinite(order.timestamp)).toBe(true);
         },
       ),
       { numRuns: 150 },
@@ -716,10 +887,14 @@ describe("OMS mappers and live PnL properties", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. Adapter Channel Vocabulary & Unsupported Verbs (BUG-0001, ADR-0008)
+// 4. Adapter Channel Vocabulary & Unsupported Verbs (FEAT-0227, ADR-0008)
 // ---------------------------------------------------------------------------
 
-describe("Exchange adapter channel vocabulary & capability guards (BUG-0001, ADR-0008)", () => {
+describe("Exchange adapter channel vocabulary & capability guards (FEAT-0227, ADR-0008)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("channelsForRequirement is immune to Object.prototype keys and arbitrary strings, and Bitget never claims price/positions/orders", () => {
     const reqArb = fc.oneof(
       fc.constantFrom(
@@ -751,25 +926,28 @@ describe("Exchange adapter channel vocabulary & capability guards (BUG-0001, ADR
         if (req.startsWith("kline_")) {
           expect(bx).toEqual([req]);
           expect(bg).toEqual([req]);
+        } else if (req === "ticker") {
+          expect(bx).toEqual(["ticker"]);
+          expect(bg).toEqual(["ticker"]);
+        } else if (req === "depth") {
+          expect(bx).toEqual(["depth_book5"]);
+          expect(bg).toEqual(["books5"]);
+        } else if (req === "price") {
+          expect(bx).toEqual(["price"]);
+          expect(bg).toEqual([]);
         } else {
-          // Neither adapter ever exposes private channels via public requirement mapping
-          expect(bx).not.toContain("position");
-          expect(bx).not.toContain("order");
-          expect(bg).not.toContain("positions");
-          expect(bg).not.toContain("orders");
-          // BUG-0001: Bitget has no separate price channel
-          if (req === "price") {
-            expect(bg).toEqual([]);
-          }
+          // Unknown, private ("positions", "orders"), and Object.prototype keys never resolve to channels
+          expect(bx).toEqual([]);
+          expect(bg).toEqual([]);
         }
       }),
       { numRuns: 150 },
     );
   });
 
-  it("bitgetAdapter rejects all unsupported write verbs with ExchangeUnsupportedError", async () => {
+  it("bitgetAdapter rejects all unsupported write verbs with ExchangeUnsupportedError without invoking transport", async () => {
     const unsupportedWrites: Array<() => Promise<unknown>> = [
-      () => bitgetAdapter.account.changeLeverage("BTCUSDT", 10),
+      () => bitgetAdapter.account.changeLeverage("BTCUSDT", new Decimal(10)),
       () => bitgetAdapter.account.changeMarginMode("BTCUSDT", "ISOLATION"),
       () => bitgetAdapter.account.changePositionMode("HEDGE"),
       () =>
@@ -793,6 +971,18 @@ describe("Exchange adapter channel vocabulary & capability guards (BUG-0001, ADR
     await expect(bitgetAdapter.account.fetchLeverageMarginMode("BTCUSDT")).resolves.toBeUndefined();
     await expect(bitgetAdapter.account.fetchPositionMode()).resolves.toBeUndefined();
     await expect(bitgetAdapter.trading.fetchTpSlOrders()).resolves.toEqual([]);
+
+    // ADR-0008: No mocked transport method was invoked for any unsupported verb
+    for (const fn of Object.values(tradeService)) {
+      if (typeof fn === "function") {
+        expect(fn).not.toHaveBeenCalled();
+      }
+    }
+    for (const fn of Object.values(apiService)) {
+      if (typeof fn === "function") {
+        expect(fn).not.toHaveBeenCalled();
+      }
+    }
   });
 });
 
