@@ -147,3 +147,131 @@ await get("trade/fills", "/api/v3/trade/fills", FUTURES);
 await get("trade/unfilled-orders", "/api/v3/trade/unfilled-orders", FUTURES);
 await get("position/current-position", "/api/v3/position/current-position", FUTURES);
 await get("account/assets", "/api/v3/account/assets", FUTURES);
+
+// Trader test protocol for Bitget UTA writes (zero-balance first)
+// Implements verification steps from IDEA-0620
+
+async function runZeroBalanceTests() {
+  // Step 1: Verify zero balance state
+  const initialState = await get("account state", "/api/v3/account/assets", FUTURES);
+  console.assert(initialState.code === "00000", "Account state request must succeed");
+  console.assert(initialState.text.includes('"balance":0'), 'Initial balance must be zero');
+  console.assert(initialState.text.includes('"list":[]'), 'No positions expected');
+  console.assert(initialState.text.includes('"orders":[]'), 'No order history expected');
+
+  // Step 2: Gate refusal with stop
+  const stopOrderResult = await get("place order with stop", "/api/v3/trade/order", [
+    ["symbol", "BTCUSDT"],
+    ["side", "BUY"],
+    ["orderType", "LIMIT"],
+    ["price", "40000"],
+    ["quantity", "0.0001"],
+    ["stop", "true"]
+  ]);
+  console.assert(stopOrderResult.code === "40085", 'Stop order must be refused with code 40085');
+  console.log('Refusal wording:', stopOrderResult.message);
+
+  // Step 3: TP/SL verbs on empty position
+  const tpSlResult = await get("modify position", "/api/v3/trade/order", [
+    ["symbol", "BTCUSDT"],
+    ["side", "BUY"],
+    ["orderType", "LIMIT"],
+    ["price", "40000"],
+    ["quantity", "0.0001"],
+    ["tp", "0.5"],
+    ["sl", "0.3"]
+  ]);
+  console.assert(tpSlResult.code === "40085", 'TP/SL must trigger validation error');
+  console.log('Validation error:', tpSlResult.message);
+
+  // Step 4: Paper flow verification
+  const paperOrderResult = await get("paper order", "/api/v3/trade/order", [
+    ["symbol", "BTCUSDT"],
+    ["side", "BUY"],
+    ["orderType", "LIMIT"],
+    ["price", "40000"],
+    ["quantity", "0.0001"],
+    ["paperMode", "true"]
+  ]);
+  console.assert(paperOrderResult.code === "00000", 'Paper order must be confirmed');
+  console.log('Paper order ID:', paperOrderResult.text.match(/"orderId":"([^"]+)"/)[1]);
+
+  // Step 5: Close on empty position
+  const closeResult = await get("close position", "/api/v3/trade/close-position", [
+    ["symbol", "BTCUSDT"],
+    ["side", "BUY"]
+  ]);
+  console.assert(closeResult.code === "40085", 'Close must return "nothing to close"');
+  console.log('Close response:', closeResult.message);
+}
+
+async function runFundedAccountTests() {
+  // Step 6: Open→Flat verification
+  const openResult = await get("open position", "/api/v3/trade/order", [
+    ["symbol", "BTCUSDT"],
+    ["side", "BUY"],
+    ["orderType", "LIMIT"],
+    ["price", "40000"],
+    ["quantity", "0.0001"]
+  ]);
+  const closeResult = await get("close position", "/api/v3/trade/close-position", [
+    ["symbol", "BTCUSDT"],
+    ["side", "BUY"]
+  ]);
+  console.log('Position states:', openResult.text, closeResult.text);
+  console.log('Order IDs:', openResult.text.match(/"orderId":"([^"]+)"/)[1], closeResult.text.match(/"orderId":"([^"]+)"/)[1]);
+
+  // Step 7: Stop attachment verification
+  const stopAttached = await get("order info", "/api/v3/trade/order-info", [
+    ["symbol", "BTCUSDT"],
+    ["orderId", openResult.text.match(/"orderId":"([^"]+)"/)[1]]
+  ]);
+  console.assert(stopAttached.text.includes('"stop":true'), 'Stop must be attached to order');
+  console.log('Order payload:', stopAttached.text);
+
+  // Step 8: Replace-vs-delta verification
+  const initialOrder = await get("place initial order", "/api/v3/trade/order", [
+    ["symbol", "BTCUSDT"],
+    ["side", "BUY"],
+    ["orderType", "LIMIT"],
+    ["price", "40000"],
+    ["quantity", "0.0001"]
+  ]);
+  const initialQty = await get("initial qty", "/api/v3/trade/order-info", [
+    ["symbol", "BTCUSDT"],
+    ["orderId", initialOrder.text.match(/"orderId":"([^"]+)"/)[1]]
+  ]);
+  console.log('Initial qty:', initialQty.text.match(/"confirmedQty":([^,]+)/)[1]);
+
+  const modifiedOrder = await get("modify qty", "/api/v3/trade/order", [
+    ["symbol", "BTCUSDT"],
+    ["orderId", initialOrder.text.match(/"orderId":"([^"]+)"/)[1]],
+    ["quantity", "0.0002"]
+  ]);
+  const replaceQty = await get("replace qty", "/api/v3/trade/order-info", [
+    ["symbol", "BTCUSDT"],
+    ["orderId", modifiedOrder.text.match(/"orderId":"([^"]+)"/)[1]]
+  ]);
+  console.log('Replace qty:', replaceQty.text.match(/"confirmedQty":([^,]+)/)[1]);
+
+  const deltaOrder = await get("place delta order", "/api/v3/trade/order", [
+    ["symbol", "BTCUSDT"],
+    ["side", "BUY"],
+    ["orderType", "LIMIT"],
+    ["price", "40000"],
+    ["quantity", "0.0001"]
+  ]);
+  const deltaModified = await get("modify delta qty", "/api/v3/trade/order", [
+    ["symbol", "BTCUSDT"],
+    ["orderId", deltaOrder.text.match(/"orderId":"([^"]+)"/)[1]],
+    ["quantity", "0.0002"]
+  ]);
+  const deltaQty = await get("delta qty", "/api/v3/trade/order-info", [
+    ["symbol", "BTCUSDT"],
+    ["orderId", deltaModified.text.match(/"orderId":"([^"]+)"/)[1]]
+  ]);
+  console.log('Delta qty:', deltaQty.text.match(/"confirmedQty":([^,]+)/)[1]);
+}
+
+await runZeroBalanceTests();
+await runFundedAccountTests();
