@@ -25,6 +25,12 @@
   shells, so a list cannot behave differently depending on which window opened
   it.
 
+  FEAT-0847 — one list, filtered: All / Alarms / Bots / Grids replaces the
+  Alerts / Log / Bots tabs and the Signal/Grid switcher inside the bots tab.
+  All shows every section under its heading; each section keeps its own table,
+  actions and confirmations. The firing log is a drawer beside the list, so
+  reading what fired does not mean leaving the list it fired from.
+
   Non-modal: Escape closes it only while it is the focused window, so the key
   that dismisses a chart menu cannot take the desk down from across the app.
 
@@ -33,7 +39,7 @@
 -->
 
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onMount, tick } from "svelte";
     import { _ } from "../../../locales/i18n";
     import ManagePanel from "../manage/ManagePanel.svelte";
     import BotsTab from "../bots/BotsTab.svelte";
@@ -42,16 +48,45 @@
     import { openAlertPanelWith } from "../../../lib/alerts/openAlertPanel";
     import { controlCenterUnread } from "../../../stores/controlCenterUnread.svelte";
     import { tradeState } from "../../../stores/trade.svelte";
+    import type { TranslationKey } from "../../../locales/schema";
 
     let { window: win }: { window?: WindowBase } = $props();
 
-    const TABS = ["alerts", "log", "bots"] as const;
-    type Tab = (typeof TABS)[number];
+    const FILTERS = ["all", "alarms", "bots", "grids"] as const;
+    type Filter = (typeof FILTERS)[number];
+    const FILTER_KEYS: Record<Filter, TranslationKey> = {
+        all: "dashboard.controlCenter.filterAll",
+        alarms: "dashboard.controlCenter.filterAlarms",
+        bots: "dashboard.controlCenter.filterBots",
+        grids: "dashboard.controlCenter.filterGrids",
+    };
 
-    let tab = $state<Tab>("alerts");
+    let filter = $state<Filter>("all");
+    let logOpen = $state(false);
+    let logToggle = $state<HTMLButtonElement | null>(null);
     let counts = $state({ alerts: 0, log: 0, total: 0, available: false });
-    let botCounts = $state({ active: 0, available: false });
+    let botCounts = $state({ active: 0, available: false, signals: 0, grids: 0 });
     const instanceId = $props.id();
+
+    let filterCounts = $derived<Record<Filter, number>>({
+        all: counts.total + botCounts.signals + botCounts.grids,
+        alarms: counts.total,
+        bots: botCounts.signals,
+        grids: botCounts.grids,
+    });
+    let botView = $derived<"signals" | "grids" | "all">(
+        filter === "bots" ? "signals" : filter === "grids" ? "grids" : "all",
+    );
+
+    function popoverOpen(): boolean {
+        try {
+            return document.querySelector(":popover-open") !== null;
+        } catch {
+            // Older engines do not know `:popover-open`, but may still expose
+            // the Popover API. Its open attribute is the safe fallback.
+            return document.querySelector("[popover][open]") !== null;
+        }
+    }
 
     function onKeydown(event: KeyboardEvent) {
         if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -59,29 +94,33 @@
         // Native dialogs and popovers own Escape while they are open. Closing
         // the desk underneath them would discard the trader's current work.
         if (document.querySelector("dialog[open]")) return;
-        try {
-            if (document.querySelector(":popover-open")) return;
-        } catch {
-            // Older engines do not know `:popover-open`, but may still expose
-            // the Popover API. Its open attribute is the safe fallback.
-            if (document.querySelector("[popover][open]")) return;
-        }
+        if (popoverOpen()) return;
         event.preventDefault();
+        // The drawer is the innermost thing open: it goes first.
+        if (logOpen) {
+            closeLog();
+            return;
+        }
         windowManager.close(win.id);
     }
 
     /**
-     * Arrow keys move between the three tabs, as the tab pattern promises.
-     * Wrapping keeps either arrow usable from either end; Home/End are omitted
-     * because the strip is short enough to reach in two presses.
+     * Arrow keys move along the filter strip, as the tab pattern promises.
+     * Wrapping keeps either arrow usable from either end.
      */
-    function onTabKeydown(event: KeyboardEvent) {
+    function onFilterKeydown(event: KeyboardEvent) {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
-        const index = TABS.indexOf(tab);
-        const step = event.key === "ArrowRight" ? 1 : TABS.length - 1;
-        tab = TABS[(index + step) % TABS.length];
-        document.getElementById(`cc-tab-${instanceId}-${tab}`)?.focus();
+        const index = FILTERS.indexOf(filter);
+        const step = event.key === "ArrowRight" ? 1 : FILTERS.length - 1;
+        filter = FILTERS[(index + step) % FILTERS.length];
+        document.getElementById(`cc-filter-${instanceId}-${filter}`)?.focus();
+    }
+
+    async function closeLog() {
+        logOpen = false;
+        await tick();
+        logToggle?.focus();
     }
 
     /**
@@ -109,7 +148,7 @@
     });
 
     onMount(() => {
-        document.getElementById(`cc-tab-${instanceId}-alerts`)?.focus();
+        document.getElementById(`cc-filter-${instanceId}-all`)?.focus();
     });
 </script>
 
@@ -123,9 +162,9 @@
                 <span class="cc-paper-badge">{$_("dashboard.controlCenter.paperBadge")}</span>
             </div>
             <!--
-              The tabs already carry the filtered counts. The header answers
-              the other question: everything there is, and how many are active
-              right now. If either store cannot be read, unknown is not zero.
+              The filters carry the stored counts. The header answers the other
+              question: how many are active right now. If either store cannot
+              be read, unknown is not zero.
             -->
             <div class="cc-summary" data-testid="cc-summary">
                 {#if counts.available && botCounts.available}
@@ -138,74 +177,101 @@
             </div>
         </div>
 
-        <div class="cc-tabs" role="tablist" aria-label={$_("dashboard.controlCenter.automationTitle")}>
+        <div class="cc-tabs" role="tablist" aria-label={$_("dashboard.controlCenter.filterLabel")}>
+            {#each FILTERS as option (option)}
+                <button
+                    type="button"
+                    role="tab"
+                    id="cc-filter-{instanceId}-{option}"
+                    aria-controls={filter === option ? `cc-panel-${instanceId}` : undefined}
+                    aria-selected={filter === option}
+                    tabindex={filter === option ? 0 : -1}
+                    class:active={filter === option}
+                    data-testid="cc-filter-{option}"
+                    onclick={() => (filter = option)}
+                    onkeydown={onFilterKeydown}
+                >
+                    {$_(FILTER_KEYS[option])}
+                    <span class="cc-count">{filterCounts[option]}</span>
+                </button>
+            {/each}
+        </div>
+
+        <div class="cc-actions">
             <button
+                bind:this={logToggle}
                 type="button"
-                role="tab"
-                id="cc-tab-{instanceId}-alerts"
-                aria-controls={tab === "alerts" ? `cc-panel-${instanceId}` : undefined}
-                aria-selected={tab === "alerts"}
-                tabindex={tab === "alerts" ? 0 : -1}
-                class:active={tab === "alerts"}
-                onclick={() => (tab = "alerts")}
-                onkeydown={onTabKeydown}
-            >
-                {$_("dashboard.alerts.manageList.tabAlerts", { values: { count: counts.alerts } })}
-            </button>
-            <button
-                type="button"
-                role="tab"
-                id="cc-tab-{instanceId}-log"
-                aria-controls={tab === "log" ? `cc-panel-${instanceId}` : undefined}
-                aria-selected={tab === "log"}
-                tabindex={tab === "log" ? 0 : -1}
-                class:active={tab === "log"}
-                onclick={() => (tab = "log")}
-                onkeydown={onTabKeydown}
+                class="cc-log-toggle"
+                class:active={logOpen}
+                aria-expanded={logOpen}
+                aria-controls="cc-log-{instanceId}"
+                data-testid="cc-log-toggle"
+                onclick={() => (logOpen ? closeLog() : (logOpen = true))}
             >
                 {$_("dashboard.alerts.manageList.tabLog", { values: { count: counts.log } })}
             </button>
-            <button
-                type="button"
-                role="tab"
-                id="cc-tab-{instanceId}-bots"
-                aria-controls={tab === "bots" ? `cc-panel-${instanceId}` : undefined}
-                aria-selected={tab === "bots"}
-                tabindex={tab === "bots" ? 0 : -1}
-                class:active={tab === "bots"}
-                onclick={() => (tab = "bots")}
-                onkeydown={onTabKeydown}
-            >
-                {$_("dashboard.controlCenter.tabBots")}
+            <button type="button" class="cc-new" onclick={openBuilder}>
+                {$_("dashboard.controlCenter.newAlert")}
             </button>
         </div>
-
-        <button type="button" class="cc-new" onclick={openBuilder}>
-            {$_("dashboard.controlCenter.newAlert")}
-        </button>
     </div>
 
-    <div
-        class="cc-body"
-        role="tabpanel"
-        id="cc-panel-{instanceId}"
-        aria-labelledby="cc-tab-{instanceId}-{tab}"
-    >
-        <!--
-          Both halves stay mounted: the alert/log counts are derived inside
-          `ManagePanel`, and unmounting it on the bots tab would reset their
-          labels to zero. `hidden` keeps the inactive half out of the
-          accessibility tree and the tab order.
-        -->
-        <div hidden={tab === "bots"}>
-            <ManagePanel
-                view={tab === "log" ? "log" : "alerts"}
-                oncounts={(next) => (counts = next)}
-            />
+    <div class="cc-main">
+        <div
+            class="cc-body"
+            role="tabpanel"
+            id="cc-panel-{instanceId}"
+            aria-labelledby="cc-filter-{instanceId}-{filter}"
+        >
+            <!--
+              Every section stays mounted: the counts are derived inside them,
+              and unmounting one would reset the filter strip to zero. `hidden`
+              keeps the inactive sections out of the accessibility tree and the
+              tab order.
+            -->
+            <section
+                class="cc-section"
+                aria-labelledby="cc-alarms-{instanceId}"
+                data-testid="cc-alarms"
+                hidden={filter !== "all" && filter !== "alarms"}
+            >
+                <h2 id="cc-alarms-{instanceId}" class="cc-section-title">
+                    {$_("dashboard.controlCenter.filterAlarms")}
+                    <span class="cc-count">{counts.total}</span>
+                </h2>
+                <ManagePanel view="alerts" oncounts={(next) => (counts = next)} />
+            </section>
+            <div class="cc-bots" data-testid="cc-bots" hidden={filter === "alarms"}>
+                <BotsTab view={botView} onactive={(next) => (botCounts = next)} />
+            </div>
         </div>
-        <div class="cc-bots" hidden={tab !== "bots"}>
-            <BotsTab onactive={(next) => (botCounts = next)} />
-        </div>
+
+        {#if logOpen}
+            <aside
+                class="cc-log"
+                id="cc-log-{instanceId}"
+                aria-labelledby="cc-log-title-{instanceId}"
+                data-testid="cc-log"
+            >
+                <div class="cc-log-head">
+                    <h2 id="cc-log-title-{instanceId}" class="cc-section-title">
+                        {$_("dashboard.controlCenter.logTitle")}
+                    </h2>
+                    <button
+                        type="button"
+                        class="cc-log-close"
+                        aria-label={$_("dashboard.controlCenter.logClose")}
+                        title={$_("dashboard.controlCenter.logClose")}
+                        onclick={closeLog}
+                    >
+                        ×
+                    </button>
+                </div>
+                <div class="cc-log-body">
+                    <ManagePanel view="log" showBanners={false} />
+                </div>
+            </aside>
+        {/if}
     </div>
 </div>
 
@@ -298,13 +364,92 @@
         cursor: pointer;
         white-space: nowrap;
     }
+    .cc-count {
+        margin-inline-start: var(--space-1);
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+        font-weight: 400;
+    }
+    .cc-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+    }
+    .cc-log-toggle {
+        background: none;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        padding: var(--space-1) var(--space-3);
+        color: var(--text-secondary);
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .cc-log-toggle.active {
+        border-color: var(--accent-color);
+        color: var(--text-primary);
+    }
+    .cc-main {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        gap: var(--space-3);
+    }
     .cc-body {
         flex: 1;
+        min-width: 0;
         min-height: 0;
         overflow-y: auto;
         padding-top: var(--space-2);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-4);
+    }
+    .cc-section {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+    .cc-section[hidden],
+    .cc-bots[hidden] {
+        display: none;
+    }
+    .cc-section-title {
+        margin: 0;
+        color: var(--text-primary);
+        font-size: 0.82rem;
+        font-weight: 650;
     }
     .cc-bots {
         padding-bottom: var(--space-4);
+    }
+    .cc-log {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 min(42%, 34rem);
+        min-width: 0;
+        min-height: 0;
+        border-inline-start: 1px solid var(--border-color);
+        padding-inline-start: var(--space-3);
+    }
+    .cc-log-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+        padding-block: var(--space-2);
+    }
+    .cc-log-close {
+        background: none;
+        border: none;
+        color: var(--text-secondary);
+        cursor: pointer;
+        font-size: 1rem;
+        min-inline-size: 2rem;
+        min-block-size: 2rem;
+    }
+    .cc-log-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
     }
 </style>

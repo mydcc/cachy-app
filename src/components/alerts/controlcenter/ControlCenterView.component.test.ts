@@ -34,6 +34,7 @@ import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { tradeState } from "../../../stores/trade.svelte";
 import { uiState } from "../../../stores/ui.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
+import { alertState } from "../../../stores/alerts.svelte";
 
 const dictionary = en as Record<string, unknown>;
 
@@ -133,17 +134,30 @@ describe("FEAT-0749: ControlCenterView", () => {
         return dialog;
     }
 
-    it("renders the alerts, log and bots tabs", () => {
+    function filters(): HTMLButtonElement[] {
+        return [...target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']")];
+    }
+
+    function section(testId: string): HTMLElement {
+        const el = target.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+        if (!el) throw new Error(`missing ${testId}`);
+        return el;
+    }
+
+    it("filters one list by All, Alarms, Bots and Grids", () => {
         render();
 
-        const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
-        expect(tabs).toHaveLength(3);
-        expect(tabs[0].textContent).toContain("Alerts");
-        expect(tabs[1].textContent).toContain("Log");
-        expect(tabs[2].textContent).toContain("Bots");
+        expect(filters().map((f) => f.firstChild?.textContent?.trim())).toEqual([
+            translate("dashboard.controlCenter.filterAll"),
+            translate("dashboard.controlCenter.filterAlarms"),
+            translate("dashboard.controlCenter.filterBots"),
+            translate("dashboard.controlCenter.filterGrids"),
+        ]);
+        // The log is no longer a tab.
+        expect(filters().some((f) => f.textContent?.includes("Log"))).toBe(false);
     });
 
-    it("states every alert in the header, not the filtered count the tab shows", () => {
+    it("counts every stored alarm on its filter, not the rows a search leaves", () => {
         const notify = (id: string, symbol: string) => ({
             schema_version: 2,
             id,
@@ -173,8 +187,7 @@ describe("FEAT-0749: ControlCenterView", () => {
             search!.dispatchEvent(new Event("input", { bubbles: true }));
             flushSync();
 
-            const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
-            expect(tabs[0].textContent).toContain("(1)");
+            expect(target.querySelector('[data-testid="cc-filter-alarms"] .cc-count')?.textContent).toBe("2");
             expect(target.querySelector('[data-testid="cc-summary"]')?.textContent?.trim()).toBe(
                 translate("dashboard.controlCenter.summary", { values: { alerts: 2, bots: 0 } }),
             );
@@ -258,10 +271,10 @@ describe("FEAT-0749: ControlCenterView", () => {
         expect(target.querySelector('[data-testid="bots-simulate-only"]')).toBeNull();
     });
 
-    it("focuses the alerts tab when it opens", () => {
+    it("focuses the All filter when it opens", () => {
         render();
 
-        expect(document.activeElement?.id).toMatch(/-alerts$/);
+        expect(document.activeElement?.id).toMatch(/-all$/);
     });
 
     it("moves between tabs with the arrow keys", () => {
@@ -271,8 +284,8 @@ describe("FEAT-0749: ControlCenterView", () => {
         alerts.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
         flushSync();
 
-        const log = tab(document.activeElement!.id);
-        expect(log?.getAttribute("aria-selected")).toBe("true");
+        const next = tab(document.activeElement!.id);
+        expect(next?.getAttribute("aria-selected")).toBe("true");
     });
 
     it("closes on Escape while focused", () => {
@@ -329,30 +342,122 @@ describe("FEAT-0749: ControlCenterView", () => {
         expect(close).not.toHaveBeenCalled();
     });
 
-    it("shows the bots panel only while the bots tab is selected", () => {
+    it("shows alarms, signal bots and grids at once under All", () => {
         render();
-        const bots = target.querySelector<HTMLDivElement>(".cc-bots")!;
-        expect(bots.hasAttribute("hidden")).toBe(true);
 
-        tab(target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']")[2].id)!.click();
-        flushSync();
-
-        expect(bots.hasAttribute("hidden")).toBe(false);
-        // The alert/log body keeps its place in the DOM: its counts are
-        // derived inside it, and unmounting it would reset the labels.
-        expect(target.querySelector(".cc-body > div")?.hasAttribute("hidden")).toBe(true);
+        expect(section("cc-alarms").hasAttribute("hidden")).toBe(false);
+        expect(section("cc-bots").hasAttribute("hidden")).toBe(false);
+        expect(section("bots-signal-section").hasAttribute("hidden")).toBe(false);
+        expect(section("bots-grid-section").hasAttribute("hidden")).toBe(false);
     });
 
-    it("moves on from the bots tab to the alerts tab", () => {
+    it("shows one section per filter, and keeps the others mounted", () => {
         render();
-        const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
-        tabs[2].click();
+        const [, alarms, bots, grids] = filters();
+
+        alarms.click();
+        flushSync();
+        expect(section("cc-alarms").hasAttribute("hidden")).toBe(false);
+        expect(section("cc-bots").hasAttribute("hidden")).toBe(true);
+
+        bots.click();
+        flushSync();
+        expect(section("cc-alarms").hasAttribute("hidden")).toBe(true);
+        expect(section("bots-signal-section").hasAttribute("hidden")).toBe(false);
+        expect(section("bots-grid-section").hasAttribute("hidden")).toBe(true);
+
+        grids.click();
+        flushSync();
+        expect(section("bots-signal-section").hasAttribute("hidden")).toBe(true);
+        expect(section("bots-grid-section").hasAttribute("hidden")).toBe(false);
+        // Hidden, not unmounted: the counts are derived inside each section.
+        expect(target.querySelector('[data-testid="cc-alarms"]')).not.toBeNull();
+    });
+
+    it("wraps from the last filter to the first with the arrow keys", () => {
+        render();
+        const all = filters();
+        all[3].click();
         flushSync();
 
-        tabs[2].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        all[3].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
         flushSync();
 
-        expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+        expect(all[0].getAttribute("aria-selected")).toBe("true");
+        expect(document.activeElement).toBe(all[0]);
+    });
+
+    describe("the log drawer", () => {
+        function toggle(): HTMLButtonElement {
+            return target.querySelector<HTMLButtonElement>('[data-testid="cc-log-toggle"]')!;
+        }
+
+        it("opens beside the list and closes from its toggle", () => {
+            render();
+            expect(target.querySelector('[data-testid="cc-log"]')).toBeNull();
+            expect(toggle().getAttribute("aria-expanded")).toBe("false");
+
+            toggle().click();
+            flushSync();
+
+            const drawer = target.querySelector<HTMLElement>('[data-testid="cc-log"]');
+            expect(drawer).not.toBeNull();
+            expect(toggle().getAttribute("aria-expanded")).toBe("true");
+            expect(toggle().getAttribute("aria-controls")).toBe(drawer!.id);
+            // The list stays on screen beside it.
+            expect(section("cc-alarms").hasAttribute("hidden")).toBe(false);
+
+            toggle().click();
+            flushSync();
+            expect(target.querySelector('[data-testid="cc-log"]')).toBeNull();
+        });
+
+        it("closes from its own close button and gives focus back to the toggle", async () => {
+            render();
+            toggle().click();
+            flushSync();
+
+            target
+                .querySelector<HTMLButtonElement>(
+                    `[aria-label="${translate("dashboard.controlCenter.logClose")}"]`,
+                )!
+                .click();
+            flushSync();
+
+            expect(target.querySelector('[data-testid="cc-log"]')).toBeNull();
+            await vi.waitFor(() => expect(document.activeElement).toBe(toggle()));
+        });
+
+        it("closes before the desk does on Escape", () => {
+            const close = vi.spyOn(windowManager, "close");
+            render();
+            toggle().click();
+            flushSync();
+
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            flushSync();
+
+            expect(target.querySelector('[data-testid="cc-log"]')).toBeNull();
+            expect(close).not.toHaveBeenCalled();
+
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            expect(close).toHaveBeenCalledWith(win.id);
+        });
+
+        it("shows the store banners once, in the list, not again in the drawer", () => {
+            alertState.seriesGapReport = [{ symbol: "BTCUSDT", timeframe: "1h", missingCandles: 3 }] as never;
+            try {
+                render();
+                toggle().click();
+                flushSync();
+
+                const banners = target.querySelectorAll(".engine-info");
+                expect(banners).toHaveLength(1);
+                expect(banners[0].closest('[data-testid="cc-log"]')).toBeNull();
+            } finally {
+                alertState.seriesGapReport = [];
+            }
+        });
     });
 
     it("opens the Super-Alert builder for a new alert on the current market", () => {

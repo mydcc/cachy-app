@@ -1,0 +1,96 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0847 — where a bot came from, and what came from an alarm.
+ *
+ * A derived rule records the content hash of the document it was derived
+ * from (`provenance.derived_from_hash`, ADR-0020 decision 1: identity follows
+ * content). Resolving that hash against the stored rules names the origin: an
+ * alarm promoted into a bot, or a bot of which this is a later version.
+ *
+ * Hashes are content, not ids, so an origin edited after the derivation no
+ * longer matches; the line then keeps the short hash rather than guessing.
+ *
+ * Pure: the hash function is passed in, so the module neither loads the core
+ * nor touches storage. A rule the hash function refuses is left out of the
+ * index — one malformed document costs its own lineage, never the list's.
+ */
+
+import type { RuleDocument } from "../rules/types";
+
+/** How many hex characters an unresolved origin shows. */
+export const SHORT_HASH_LENGTH = 12;
+
+export type LineageOrigin =
+  | { kind: "alarm" | "bot"; id: string; name: string | null }
+  | { kind: "unknown"; shortHash: string };
+
+export interface RuleLineage {
+  /** The origin a rule names, or null when it was not derived. */
+  originOf(rule: RuleDocument): LineageOrigin | null;
+  /** The stored bots derived from this rule as it stands now. */
+  derivedBotsOf(ruleId: string): readonly RuleDocument[];
+}
+
+function nameOf(rule: RuleDocument): string | null {
+  return typeof rule.name === "string" ? rule.name.trim() || null : null;
+}
+
+export function buildRuleLineage(
+  rules: readonly RuleDocument[],
+  hashOf: (rule: RuleDocument) => string,
+  isBot: (rule: RuleDocument) => boolean,
+): RuleLineage {
+  const byHash = new Map<string, RuleDocument>();
+  const hashById = new Map<string, string>();
+  for (const rule of rules) {
+    let hash: string;
+    try {
+      hash = hashOf(rule);
+    } catch {
+      continue;
+    }
+    byHash.set(hash, rule);
+    hashById.set(rule.id, hash);
+  }
+
+  const childrenByHash = new Map<string, RuleDocument[]>();
+  for (const rule of rules) {
+    const parent = rule.provenance?.derived_from_hash;
+    if (!parent || !isBot(rule)) continue;
+    const children = childrenByHash.get(parent) ?? [];
+    childrenByHash.set(parent, [...children, rule]);
+  }
+
+  return {
+    originOf(rule) {
+      const hash = rule.provenance?.derived_from_hash;
+      if (!hash) return null;
+      const parent = byHash.get(hash);
+      if (!parent || parent.id === rule.id) {
+        return { kind: "unknown", shortHash: hash.slice(0, SHORT_HASH_LENGTH) };
+      }
+      return { kind: isBot(parent) ? "bot" : "alarm", id: parent.id, name: nameOf(parent) };
+    },
+    derivedBotsOf(ruleId) {
+      const hash = hashById.get(ruleId);
+      if (!hash) return [];
+      return (childrenByHash.get(hash) ?? []).filter((child) => child.id !== ruleId);
+    },
+  };
+}

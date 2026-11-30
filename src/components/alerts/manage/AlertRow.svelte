@@ -43,6 +43,7 @@
     let {
         row,
         broken,
+        derivedBots,
         suspendedReason,
         dateFormatter,
         onToggle,
@@ -53,6 +54,8 @@
     }: {
         row: ManageRow;
         broken?: { reason: string } | undefined;
+        /** FEAT-0847 — names of the bots derived from this alarm as it stands now. */
+        derivedBots?: readonly string[];
         suspendedReason?: string | null;
         dateFormatter: Intl.DateTimeFormat;
         onToggle: (row: ManageRow) => void;
@@ -153,6 +156,13 @@
     <th scope="row">
         <span class="kind-chip">{kindLabel}</span>
         <span class="rule-name">{row.rule.name || row.symbol}</span>
+        {#if derivedBots && derivedBots.length > 0}
+            <span class="lineage-line" data-testid={`alert-lineage-${row.id}`}>
+                {$_("dashboard.alerts.manageList.derivedBots", {
+                    values: { names: derivedBots.join(", ") },
+                })}
+            </span>
+        {/if}
     </th>
     <td class="control-table-mono"><strong>{row.symbol}</strong></td>
     <td>
@@ -356,6 +366,13 @@
         font-weight: 650;
         letter-spacing: 0.04em;
         text-transform: uppercase;
+    }
+
+    .lineage-line {
+        display: block;
+        color: var(--text-secondary);
+        font-size: 0.68rem;
+        font-weight: 400;
     }
 
     .kind-chip {
