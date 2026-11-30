@@ -69,7 +69,8 @@
         isBotAccountExecuting,
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
-    import { botsState } from "../../../stores/botsState.svelte";
+    import { projectBotStates } from "../../../services/alertEngine/botProjection";
+    import { readRuleStates } from "../../../services/alertEngine/ruleStateStore";
     import type { BotLifeState, BotState } from "../../../services/alertEngine/botState";
     import { marketState } from "../../../stores/market.svelte";
     import { settingsState } from "../../../stores/settings.svelte";
@@ -127,14 +128,14 @@
     const instanceId = $props.id();
 
     /*
-     * The lifecycle projection answers "as of the last tick". The sidebar's
-     * bots tab ticks it only while that tab is mounted, so this desk ticks it
-     * too; otherwise a bot whose deadline passes would stay counted as active.
+     * The lifecycle projection answers "as of the last tick". Without this
+     * tick a bot whose deadline passes would stay counted as active.
      */
     const BOT_CLOCK_TICK_MS = 30_000;
+    let botClock = $state(Date.now());
     $effect(() => {
-        botsState.now = Date.now();
-        const handle = setInterval(() => (botsState.now = Date.now()), BOT_CLOCK_TICK_MS);
+        botClock = Date.now();
+        const handle = setInterval(() => (botClock = Date.now()), BOT_CLOCK_TICK_MS);
         return () => clearInterval(handle);
     });
     let botView = $state<"signals" | "grids">("signals");
@@ -284,8 +285,32 @@
         "awaiting_confirmation",
     ]);
 
+    /*
+     * The same projection the sidebar's store uses. The two in-flight sets are
+     * left empty: they live in that store, last milliseconds, and both states
+     * they would add (`submitting`, `closing`) count as acting either way.
+     */
+    let botStates = $derived.by(() => {
+        void alertState.firingsVersion;
+        return projectBotStates(
+            {
+                bots: allBots,
+                ruleStates: readRuleStates(),
+                positions: paperState.positions,
+                orders: paperState.orders,
+                executingAccount,
+                submitting: new Set<string>(),
+                closing: new Set<string>(),
+                unevaluable: new Set(alertState.unevaluableReport.map((rule) => rule.ruleId)),
+                awaiting: new Set(alertState.awaitingReport.map((entry) => entry.ruleId)),
+                bookUnreadable: paperState.bookUnreadable,
+            },
+            botClock,
+        );
+    });
+
     function botLifeOf(bot: RuleDocument): BotLifeState {
-        return botsState.states.get(bot.id) ?? {
+        return botStates.get(bot.id) ?? {
             state: bot.enabled === false ? "paused" : "armed",
             hasPosition: false,
         };
