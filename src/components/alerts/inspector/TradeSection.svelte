@@ -97,11 +97,16 @@
     let refusal = $state<{ key: string; field: TradeField | null; path: string } | null>(null);
 
     /**
-     * The rule a bot was just made from: the stored alert's id (or `null` for
-     * a draft) and the fingerprint it had. Pressing again would write a second
-     * bot, so the section stays done until the draft becomes another rule.
+     * The fingerprint of the rule a bot was just made from. Pressing again
+     * would write a second bot for the same signal, so the section stays done
+     * until the content changes.
+     *
+     * Content, not identity: arming the draft a bot was just made from moves
+     * its id on and stores it, which leaves the signal exactly as it was — and
+     * a second press then would write the same bot twice. Two bots on one
+     * signal are two positions once both are armed.
      */
-    let made = $state<{ storedId: string | null; fingerprint: string } | null>(null);
+    let made = $state<{ fingerprint: string } | null>(null);
 
     let fingerprint = $derived(
         draftFingerprint($state.snapshot(alertPanelState.draft) as RuleDocument),
@@ -114,11 +119,7 @@
         return stored.fingerprint === fingerprint ? "promote" : "create-edited";
     });
 
-    let done = $derived(
-        made !== null &&
-            made.storedId === (alertPanelState.storedAs?.id ?? null) &&
-            made.fingerprint === fingerprint,
-    );
+    let done = $derived(made !== null && made.fingerprint === fingerprint);
 
     /** The DOM id a form field carries in this section. */
     function domIdOf(field: TradeField): string {
@@ -188,7 +189,10 @@
                 const name = signal.name.trim();
                 bot = createBotDraft({
                     ...(name !== "" ? { name } : {}),
-                    symbol: signal.symbol,
+                    // Matched case-sensitively by the evaluation loop, and the
+                    // field only *displays* uppercase: stored as typed, a
+                    // lowercase symbol makes a bot that never sees a candle.
+                    symbol: signal.symbol.trim().toUpperCase(),
                     trigger_timeframe: signal.trigger_timeframe,
                     ...(signal.evaluation_mode !== undefined
                         ? { evaluation_mode: signal.evaluation_mode }
@@ -211,7 +215,7 @@
             return;
         }
 
-        made = { storedId, fingerprint };
+        made = { fingerprint };
         // The desk derives its lists from the store, which is not reactive.
         alertState.rulesVersion += 1;
         uiState.showToast(

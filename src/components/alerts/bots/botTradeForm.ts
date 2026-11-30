@@ -74,11 +74,19 @@ export interface TradeViolation {
 const WHOLE_NUMBER = /^\d+$/;
 
 /**
- * A plain decimal as the core's `rust_decimal` parses it. The core refuses
- * anything else, but while parsing the order rather than checking it, so the
- * refusal names `action.order` and no field the trader can find.
+ * A decimal the core's parser (`rust_decimal`) accepts, written out here
+ * because that is the only thing this check exists to reproduce: a size the
+ * parser rejects fails while parsing the order, so the refusal names
+ * `action.order` and no field the trader can find.
+ *
+ * The parser is more tolerant than a first guess suggests — it takes `.5`,
+ * `1.`, `+5` and normalises them to `0.5`, `1`, `5` — so this must accept
+ * them too. It does not take exponents, separators or surrounding spaces.
+ *
+ * Everything else the core *checks* (a size of `0`, one larger than the
+ * account) it refuses with the field named, so those are left to it.
  */
-const PLAIN_DECIMAL = /^\d+(\.\d+)?$/;
+const PLAIN_DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
 
 /**
  * The first thing the form itself must refuse, in the order the trader reads

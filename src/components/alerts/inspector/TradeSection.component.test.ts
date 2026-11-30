@@ -266,6 +266,24 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
       expect(input(el, "trade-size").getAttribute("aria-describedby")).toBe("trade-refusal");
     });
 
+    it("takes the shorthands the core's parser normalises, such as `.5`", () => {
+      acceptSignal();
+      createSpy.mockReturnValue({ bot: { name: "x", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+      type(input(el, "trade-size"), ".5");
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(el.querySelector('[data-testid="trade-refusal"]')).toBeNull();
+      expect(createSpy.mock.calls[0][0].order).toEqual({
+        side: "buy",
+        size_basis: "percent_of_equity",
+        size: ".5",
+        stop: { basis: "percent_of_entry", distance: "2" },
+      });
+    });
+
     it("refuses a limit that is not a whole number, anchored to the limit", () => {
       const el = render();
       type(input(el, "trade-stop"), "2");
@@ -430,6 +448,34 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
       });
       expect(alertState.rulesVersion).toBe(version + 1);
       expect(byTestId(el, "trade-done").textContent?.trim()).toBe(trade.madeBody);
+    });
+
+    it("stores the market the way the evaluation loop matches it, though the field shows it uppercase", () => {
+      acceptSignal().symbol = " btcusdt ";
+      createSpy.mockReturnValue({ bot: { name: "x", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+
+      press(el);
+
+      expect(createSpy.mock.calls[0][0].symbol).toBe("BTCUSDT");
+    });
+
+    it("stays done when the rule is armed, which stores it without changing the signal", () => {
+      acceptSignal();
+      createSpy.mockReturnValue({ bot: { name: "x", symbol: "BTCUSDT" }, rules: [] });
+      const el = render();
+      type(input(el, "trade-stop"), "2");
+      press(el);
+      expect(el.querySelector('[data-testid="trade-make"]')).toBeNull();
+
+      // Arming records the draft under its id and moves the draft on; the
+      // signal on screen is the same one a bot was just made from.
+      alertPanelState.continueAfterArm();
+      flushSync();
+
+      expect(el.querySelector('[data-testid="trade-make"]')).toBeNull();
+      expect(el.querySelector('[data-testid="trade-done"]')).not.toBeNull();
     });
 
     it("leaves an unnamed bot to the service, which names it after the market", () => {
