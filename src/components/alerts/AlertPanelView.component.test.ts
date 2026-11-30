@@ -41,6 +41,11 @@ import { RULES_STORAGE_KEY } from "../../services/alertEngine/migrateAlertsToRul
 import { Decimal } from "decimal.js";
 import type { Condition } from "../../lib/rules/types";
 
+const openDeskSpy = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/alerts/openAlertPanel", () => ({
+  openAutomationDesk: openDeskSpy,
+}));
+
 vi.mock("../../services/logger", () => ({
   logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -428,7 +433,8 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     flushSync();
 
     const anchored = el.querySelector("#alert-refusal-symbol");
-    expect(anchored?.textContent?.trim()).not.toBe("");
+    expect(anchored).not.toBeNull();
+    expect(anchored!.textContent?.trim()).not.toBe("");
 
     const symbolInput = el.querySelector("#alert-symbol") as HTMLInputElement;
     expect(symbolInput.getAttribute("aria-invalid")).toBe("true");
@@ -453,6 +459,16 @@ describe("FEAT-0389: AlertPanelView shell", () => {
 
     expect(el.textContent).toContain(en.dashboard.alerts.panel.otherRefusals);
     expect(el.textContent).toContain("conditions.of.0.left");
+  });
+
+  it("sends the Trade section to the Automation desk — FEAT-0843", () => {
+    const el = render();
+    const button = el.querySelector<HTMLButtonElement>('[data-testid="open-desk"]');
+    expect(button).not.toBeNull();
+
+    button!.click();
+
+    expect(openDeskSpy).toHaveBeenCalledTimes(1);
   });
 
   it("refuses to arm a rule that has no condition yet", () => {

@@ -113,6 +113,8 @@
 
     function onkeydown(event: KeyboardEvent): void {
         if (event.key === "Escape") {
+            // Closed, the key belongs to the window: Escape dismisses the composer.
+            if (!open) return;
             event.preventDefault();
             event.stopPropagation();
             close(true);
@@ -131,6 +133,12 @@
         else list[next].focus();
     }
 
+    /** Tabbing out closes the menu; a pointer press outside is handled above. */
+    function onfocusout(event: FocusEvent): void {
+        const next = event.relatedTarget as Node | null;
+        if (open && next && !root?.contains(next)) close(false);
+    }
+
     function onSearchKeydown(event: KeyboardEvent): void {
         if (event.key === "Enter" && firstItem) {
             event.preventDefault();
@@ -140,7 +148,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="add-menu" bind:this={root} {onkeydown}>
+<div class="add-menu" bind:this={root} {onkeydown} {onfocusout}>
     <button
         type="button"
         class="trigger trigger--{variant}"

@@ -205,13 +205,39 @@ describe("FEAT-0813/FEAT-0843: the Signal condition list", () => {
   it("closes the menu on Escape without adding anything", () => {
     const el = open();
     click(el.querySelector('[data-testid="signal-add"]'));
-    el.querySelector('[data-testid="signal-add-menu"] input')?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    const search = el.querySelector('[data-testid="signal-add-menu"] input');
+    if (!search) throw new Error("no search field");
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     flushSync();
 
     expect(el.querySelector('[data-testid="signal-add-menu"]')).toBeNull();
     expect(el.querySelectorAll('[data-testid="combo-leaf"]')).toHaveLength(0);
+    expect(document.activeElement).toBe(el.querySelector('[data-testid="signal-add"]'));
+  });
+
+  it("leaves Escape on a closed add button to the window, which dismisses the composer", () => {
+    const el = open();
+    const trigger = el.querySelector('[data-testid="signal-add"]');
+    if (!trigger) throw new Error("no add button");
+    const reachedWindow = vi.fn();
+    window.addEventListener("keydown", reachedWindow);
+
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    window.removeEventListener("keydown", reachedWindow);
+
+    expect(reachedWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the menu when focus tabs out of it", () => {
+    const el = open();
+    click(el.querySelector('[data-testid="signal-add"]'));
+    const search = el.querySelector('[data-testid="signal-add-menu"] input');
+    if (!search) throw new Error("no search field");
+
+    search.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }));
+    flushSync();
+
+    expect(el.querySelector('[data-testid="signal-add-menu"]')).toBeNull();
   });
 
   it("says how the rows are joined, between the rows and in the toolbar", () => {

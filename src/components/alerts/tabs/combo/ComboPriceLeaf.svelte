@@ -54,6 +54,7 @@
         mark: "dashboard.alerts.price.seriesMark",
     };
     const hintId = `price-leaf-hint-${generateId()}`;
+    let hintShown = $state(false);
 
     const KINDS: readonly PriceConditionKind[] = ["rises_above", "falls_below", "rise_reaches", "fall_reaches"];
     const KIND_KEYS: Record<PriceConditionKind, TranslationKey> = {
@@ -92,23 +93,26 @@
     </select>
 </label>
 
-<label class="field narrow">
-    <span>
-        {isPercent ? $_("dashboard.alerts.price.percentLabel") : $_("dashboard.alerts.price.priceLabel")}
-    </span>
-    <!-- Text, not number: the threshold stays the string the trader typed
-         until buildPriceCondition parses it with decimal.js. -->
-    <input
-        type="text"
-        inputmode="decimal"
-        value={leaf.reading.form.threshold}
-        oninput={(e) => setForm({ threshold: e.currentTarget.value })}
-        aria-describedby={!isPercent && symbol ? hintId : undefined}
-    />
+<div class="field narrow">
+    <label class="field">
+        <span>
+            {isPercent ? $_("dashboard.alerts.price.percentLabel") : $_("dashboard.alerts.price.priceLabel")}
+        </span>
+        <!-- Text, not number: the threshold stays the string the trader typed
+             until buildPriceCondition parses it with decimal.js. -->
+        <input
+            type="text"
+            inputmode="decimal"
+            value={leaf.reading.form.threshold}
+            oninput={(e) => setForm({ threshold: e.currentTarget.value })}
+            aria-describedby={!isPercent && symbol && hintShown ? hintId : undefined}
+        />
+    </label>
+    <!-- Outside the label, or the hint becomes part of the input's name. -->
     {#if !isPercent && symbol}
-        <LastPriceHint {symbol} threshold={leaf.reading.form.threshold} id={hintId} />
+        <LastPriceHint {symbol} threshold={leaf.reading.form.threshold} id={hintId} bind:shown={hintShown} />
     {/if}
-</label>
+</div>
 
 <label class="field narrow">
     <span>{$_("dashboard.alerts.combo.priceFieldLabel")}</span>

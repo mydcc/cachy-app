@@ -240,7 +240,7 @@
 
         <span class="prop-label">{$_("dashboard.alerts.inspector.delivers")}</span>
         <div class="effective">
-            <span class="effective-label" title={$_("dashboard.alerts.panel.lifecycle.triggerMethodHint")}>
+            <span class="effective-label">
                 {#if isSilentSet(effective)}
                     {$_("dashboard.alerts.panel.lifecycle.effectiveNone")}
                 {:else}
@@ -264,17 +264,21 @@
                     ? ""
                     : testStatus.text}
             </span>
+            <span class="help">{$_("dashboard.alerts.panel.lifecycle.triggerMethodHint")}</span>
         </div>
 
         <label class="prop-label" for="rule-valid-until">{$_("dashboard.alerts.panel.lifecycle.validUntil")}</label>
-        <input
-            id="rule-valid-until"
-            class="field-input"
-            type="datetime-local"
-            value={validUntilLocal}
-            oninput={(e) => setValidUntil(e.currentTarget.value)}
-            title={$_("dashboard.alerts.panel.lifecycle.validUntilHint")}
-        />
+        <div class="expiry">
+            <input
+                id="rule-valid-until"
+                class="field-input"
+                type="datetime-local"
+                value={validUntilLocal}
+                oninput={(e) => setValidUntil(e.currentTarget.value)}
+                aria-describedby="rule-valid-until-help"
+            />
+            <span class="help" id="rule-valid-until-help">{$_("dashboard.alerts.panel.lifecycle.validUntilHint")}</span>
+        </div>
 
         <label class="prop-label" for="rule-note">{$_("dashboard.alerts.panel.lifecycle.note")}</label>
         <div class="note">
@@ -297,13 +301,12 @@
 <style>
     /* Label | control, one property per row; stacked in a narrow panel. */
     .props {
-        container-type: inline-size;
         display: grid;
         grid-template-columns: max-content minmax(0, 1fr);
         align-items: center;
         gap: var(--space-2) var(--space-3);
     }
-    @container (max-width: 20rem) {
+    @container inspector (max-width: 20rem) {
         .props {
             grid-template-columns: minmax(0, 1fr);
         }
@@ -334,6 +337,18 @@
     .note-input {
         resize: vertical;
         font-family: inherit;
+    }
+    .expiry {
+        display: flex;
+        flex-direction: column;
+        gap: 0.15rem;
+        min-width: 0;
+    }
+    .help {
+        flex-basis: 100%;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        line-height: 1.4;
     }
     .field-hint {
         align-self: flex-end;

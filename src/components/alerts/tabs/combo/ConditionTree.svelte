@@ -48,6 +48,7 @@
     import { addPick, type ConditionPick } from "../../../../lib/alerts/conditionMenu";
     import type { LogicOp, RuleRefusal } from "../../../../lib/rules/types";
     import type { TranslationKey } from "../../../../locales/schema";
+    import { generateId } from "../../../../utils/utils";
     import AddConditionMenu from "../../inspector/AddConditionMenu.svelte";
     import Segmented from "../../inspector/Segmented.svelte";
     import ComboLeafRow from "./ComboLeafRow.svelte";
@@ -80,6 +81,8 @@
 
     let count = $derived(leafCount(form));
     let full = $derived(!canAddRow(form));
+    const treeId = generateId();
+    const helpId = `condition-help-${treeId}`;
     let limitReason = $derived($_("dashboard.alerts.combo.limitHint", { values: { max: MAX_COMBO_CONDITIONS } }));
 
     function patch(leaf: ComboLeaf, next: ComboLeafPatch): void {
@@ -113,8 +116,9 @@
             value={form.op}
             onchange={(op) => onchange(setLogicOp(form, op))}
             testid="{testid}-op"
+            describedby={helpId}
         />
-        <span class="count" title={limitReason}>{count}/{MAX_COMBO_CONDITIONS}</span>
+        <span class="count">{count}/{MAX_COMBO_CONDITIONS}</span>
         <span class="spacer"></span>
         <AddConditionMenu
             {kinds}
@@ -135,6 +139,8 @@
         />
     </div>
 
+    <p class="help" id={helpId}>{$_(key(`dashboard.alerts.combo.opHint.${form.op}`))} {limitReason}</p>
+
     {#if form.rows.length === 0}
         <p class="empty">{$_("dashboard.alerts.inspector.emptyConditions")}</p>
     {/if}
@@ -153,6 +159,7 @@
                         options={opOptions()}
                         value={node.op}
                         onchange={(op) => onchange(setLogicOp(form, op, node.id))}
+                        describedby={`${helpId}-${number}`}
                     />
                     <span class="spacer"></span>
                     <AddConditionMenu
@@ -174,6 +181,7 @@
                         ✕
                     </button>
                 </header>
+                <p class="help" id={`${helpId}-${number}`}>{$_(key(`dashboard.alerts.combo.opHint.${node.op}`))}</p>
                 {#each node.members as leaf, memberIndex (leaf.id)}
                     {#if memberIndex > 0}
                         <div class="join join--inner" aria-hidden="true">{joinWord(node.op)}</div>
@@ -224,6 +232,12 @@
     .toolbar-label {
         color: var(--text-secondary);
         font-size: var(--text-xs);
+    }
+    .help {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        line-height: 1.4;
     }
     .count {
         color: var(--text-secondary);

@@ -385,3 +385,16 @@ describe("FEAT-0843: editing from the desk while the composer is closed", () => 
         alertPanelState.closePanel();
     });
 });
+
+describe("FEAT-0843: the composer reopens on the inspector", () => {
+    it("drops a starter that was still open at the last close", () => {
+        alertPanelState.openFor("BTCUSDT");
+        alertPanelState.mode = "templates";
+        alertPanelState.closePanel();
+
+        alertPanelState.openFor("BTCUSDT");
+
+        expect(alertPanelState.mode).toBe("build");
+        alertPanelState.closePanel();
+    });
+});

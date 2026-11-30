@@ -32,7 +32,9 @@ import {
   type AlertPanelSeed,
   type LoadForEditOutcome,
 } from "../../stores/alertPanel.svelte";
+import { tick } from "svelte";
 import { uiState } from "../../stores/ui.svelte";
+import { windowManager } from "../windows/WindowManager.svelte";
 import { ENTRY_POINTS } from "../navigation/entry-points";
 import { openEntry } from "../navigation/open-entry";
 
@@ -58,8 +60,26 @@ export function openAlertPanelWith(seed: AlertPanelSeed): void {
  */
 export function openAlertPanelForEdit(ruleId: string): LoadForEditOutcome {
   const outcome = alertPanelState.loadForEdit(ruleId);
-  if (outcome === "loaded") uiState.toggleAlertsModal(true);
+  if (outcome === "loaded") {
+    uiState.toggleAlertsModal(true);
+    surfaceOpenComposer();
+  }
   return outcome;
+}
+
+/**
+ * A composer that is already open takes the loaded draft in place, and the
+ * visibility flag is already set: minimized or behind the desk, it would stay
+ * out of sight and "Edit" would read as a dead click.
+ */
+function surfaceOpenComposer(): void {
+  const composer = windowManager.windows.find(
+    (candidate) => candidate.windowType === "alertpanel",
+  );
+  if (!composer) return;
+  if (composer.isMinimized) composer.restore();
+  windowManager.bringToFront(composer.id);
+  void tick().then(() => document.getElementById("alert-inspector-body")?.focus());
 }
 
 /**

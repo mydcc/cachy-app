@@ -260,6 +260,8 @@ class AlertPanelStore {
       this.seedPending = false;
       return;
     }
+    // A starter left open at the last close must not greet the next open.
+    this.mode = "build";
     this.reset(symbol);
   }
 
