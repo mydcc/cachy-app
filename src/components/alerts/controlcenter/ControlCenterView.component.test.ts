@@ -367,7 +367,7 @@ describe("FEAT-0749: ControlCenterView", () => {
         newAlert!.click();
 
         expect(toggle).toHaveBeenCalledWith(true);
-        expect(alertPanelState.activeTab).toBe("price");
+        expect(alertPanelState.mode).toBe("build");
         expect(alertPanelState.draft.symbol).toBe("ETHUSDT");
     });
 });

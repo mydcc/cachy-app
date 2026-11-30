@@ -26,7 +26,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { alertPanelState, DEFAULT_ALERT_PANEL_TABS } from "./alertPanel.svelte";
+import { alertPanelState } from "./alertPanel.svelte";
 import type { Condition } from "../lib/rules/types";
 
 const level: Condition = {
@@ -42,18 +42,17 @@ describe("alertPanelState seeding", () => {
     // Singleton store: start every test unmounted, as a fresh page would.
     alertPanelState.closePanel();
     alertPanelState.reset("BTCUSDT");
-    alertPanelState.activeTab = "manage";
+    alertPanelState.mode = "templates";
   });
 
-  it("puts the seeded condition, tab and anchor into the draft", () => {
+  it("puts the seeded condition and anchor into the draft and opens the inspector", () => {
     alertPanelState.seed({
       symbol: "ETHUSDT",
-      tab: "price",
       condition: level,
       timeframe: "4h",
     });
 
-    expect(alertPanelState.activeTab).toBe("price");
+    expect(alertPanelState.mode).toBe("build");
     expect(alertPanelState.draft.symbol).toBe("ETHUSDT");
     expect(alertPanelState.draft.trigger_timeframe).toBe("4h");
     expect(alertPanelState.draft.conditions).toMatchObject({
@@ -64,7 +63,7 @@ describe("alertPanelState seeding", () => {
   });
 
   it("survives the panel mounting afterwards", () => {
-    alertPanelState.seed({ symbol: "ETHUSDT", tab: "price", condition: level });
+    alertPanelState.seed({ symbol: "ETHUSDT", condition: level });
 
     // What AlertPanel.svelte does on mount, with the *active trade* symbol —
     // which is not necessarily the chart the trader right-clicked.
@@ -72,11 +71,11 @@ describe("alertPanelState seeding", () => {
 
     expect(alertPanelState.draft.symbol).toBe("ETHUSDT");
     expect(alertPanelState.draft.conditions).toMatchObject({ of: [level] });
-    expect(alertPanelState.activeTab).toBe("price");
+    expect(alertPanelState.mode).toBe("build");
   });
 
   it("consumes the seed, so the next open starts blank", () => {
-    alertPanelState.seed({ symbol: "ETHUSDT", tab: "price", condition: level });
+    alertPanelState.seed({ symbol: "ETHUSDT", condition: level });
     alertPanelState.openFor("BTCUSDT");
 
     alertPanelState.openFor("BTCUSDT");
@@ -93,7 +92,7 @@ describe("alertPanelState seeding", () => {
   });
 
   it("arms nothing by itself — a seeded draft is notify-only and unvalidated", () => {
-    alertPanelState.seed({ symbol: "ETHUSDT", tab: "price", condition: level });
+    alertPanelState.seed({ symbol: "ETHUSDT", condition: level });
 
     expect(alertPanelState.draft.action.consequence_level).toBe("notify");
     expect(alertPanelState.hasValidated).toBe(false);
@@ -114,13 +113,12 @@ describe("alertPanelState seeding a drawing", () => {
     // applied "live" rather than waiting for the mount that consumes it.
     alertPanelState.closePanel();
     alertPanelState.reset("BTCUSDT");
-    alertPanelState.activeTab = "manage";
+    alertPanelState.mode = "templates";
   });
 
-  it("remembers the drawing and opens its tab", () => {
+  it("remembers the drawing and opens the inspector on it", () => {
     alertPanelState.seed({
       symbol: "BTCUSDT",
-      tab: "drawing",
       condition: level,
       timeframe: "4h",
       drawing: { id: "draw-1", symbol: "BTCUSDT" },
@@ -130,13 +128,12 @@ describe("alertPanelState seeding a drawing", () => {
       id: "draw-1",
       symbol: "BTCUSDT",
     });
-    expect(alertPanelState.activeTab).toBe("drawing");
+    expect(alertPanelState.mode).toBe("build");
   });
 
   it("keeps the drawing through the mount, and drops it on the next open", () => {
     alertPanelState.seed({
       symbol: "BTCUSDT",
-      tab: "drawing",
       condition: level,
       drawing: { id: "draw-1", symbol: "BTCUSDT" },
     });
@@ -149,7 +146,7 @@ describe("alertPanelState seeding a drawing", () => {
       id: "draw-1",
       symbol: "BTCUSDT",
     });
-    expect(alertPanelState.activeTab).toBe("drawing");
+    expect(alertPanelState.mode).toBe("build");
 
     alertPanelState.openFor("BTCUSDT");
 
@@ -162,7 +159,6 @@ describe("alertPanelState seeding a drawing", () => {
     alertPanelState.openFor("BTCUSDT");
     alertPanelState.seed({
       symbol: "BTCUSDT",
-      tab: "drawing",
       condition: level,
       drawing: { id: "draw-1", symbol: "BTCUSDT" },
     });
@@ -171,9 +167,5 @@ describe("alertPanelState seeding a drawing", () => {
     alertPanelState.openFor("BTCUSDT");
 
     expect(alertPanelState.drawingDraft).toBeNull();
-  });
-
-  it("keeps the drawing tab out of the default strip", () => {
-    expect(DEFAULT_ALERT_PANEL_TABS).not.toContain("drawing");
   });
 });

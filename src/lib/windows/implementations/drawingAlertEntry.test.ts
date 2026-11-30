@@ -50,7 +50,6 @@ describe("FEAT-0752: the drawing bell seeds the panel", () => {
         const fn = alertOnSelectedDrawing();
 
         expect(fn).toContain("openAlertPanelWith");
-        expect(fn).toContain('tab: "drawing"');
         expect(fn).toContain("drawing: { id: drawing.id, symbol: drawing.symbol }");
         expect(fn).not.toMatch(/armDrawingAlert\s*\(/);
     });

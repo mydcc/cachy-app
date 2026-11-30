@@ -306,7 +306,7 @@ describe("what pressing it does", () => {
         settle();
 
         expect(uiState.showAlertsModal).toBe(true);
-        expect(alertPanelState.activeTab).toBe("indicators");
+        expect(alertPanelState.mode).toBe("build");
         expect(alertPanelState.draft.symbol).toBe("ETHUSDT");
         expect(seededCondition()).toMatchObject({
             kind: "compare",

@@ -17,9 +17,11 @@
  */
 
 /**
- * FEAT-0813 -- the Combo tab as a tree editor: the lock it shows on a rule it
- * cannot represent, groups as cards, leaf kinds, refusals on a nested leaf,
- * and the warmup line the core states.
+ * FEAT-0813 -- the condition list as a tree editor: the lock it shows on a
+ * rule it cannot represent, groups as cards, leaf kinds, refusals on a nested
+ * leaf, and the warmup line the core states.
+ * FEAT-0843 -- conditions are added from the add menu, already set to what
+ * was picked, and every kind lands in this one list.
  */
 
 import { readFileSync } from "node:fs";
@@ -29,7 +31,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { flushSync, mount, unmount } from "svelte";
 
 import en from "../../../locales/locales/en.json";
-import ComboTab from "./ComboTab.svelte";
+import SignalConditions from "./SignalConditions.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { ruleSchema } from "../../../lib/rules/ruleSchema";
 import { MAX_COMBO_CONDITIONS } from "../../../lib/alerts/comboConditionForm";
@@ -88,7 +90,7 @@ const rsi = (value: string): Condition => ({
   timeframe: "1h",
 });
 
-describe("FEAT-0813: Combo tab", () => {
+describe("FEAT-0813/FEAT-0843: the Signal condition list", () => {
   let target: HTMLElement;
   let mounted: ReturnType<typeof mount> | null = null;
 
@@ -105,7 +107,7 @@ describe("FEAT-0813: Combo tab", () => {
   });
 
   function open(): HTMLElement {
-    mounted = mount(ComboTab, { target, props: { symbol: SYMBOL } });
+    mounted = mount(SignalConditions, { target, props: { symbol: SYMBOL } });
     flushSync();
     return target;
   }
@@ -116,12 +118,10 @@ describe("FEAT-0813: Combo tab", () => {
     flushSync();
   }
 
-  function buttonByText(el: HTMLElement, text: string): HTMLButtonElement {
-    const button = [...el.querySelectorAll<HTMLButtonElement>("button")].find(
-      (b) => b.textContent?.trim() === text,
-    );
-    if (!button) throw new Error(`no button "${text}"`);
-    return button;
+  /** Opens the add menu `menu` and picks the item `item` from it. */
+  function pick(el: HTMLElement, menu: string, item: string): void {
+    click(el.querySelector(`[data-testid="${menu}"]`));
+    click(el.querySelector(`[data-testid="${menu}-menu"] [data-item="${item}"]`));
   }
 
   it("locks a rule with more conditions than the cap, names the cap, and leaves the rule alone", () => {
@@ -155,8 +155,8 @@ describe("FEAT-0813: Combo tab", () => {
 
   it("adds a group as a card and writes it into the draft as a nested group", () => {
     const el = open();
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addGroup")));
+    pick(el, "signal-add", "indicator-rsi");
+    pick(el, "signal-add-group", "indicator-macd");
 
     const group = el.querySelector('[data-testid="combo-group"]');
     expect(group).not.toBeNull();
@@ -168,33 +168,73 @@ describe("FEAT-0813: Combo tab", () => {
     expect(tree.of[1].kind).toBe("group");
   });
 
-  it("switches a leaf to a pattern in place", () => {
+  it("adds the picked pattern as a row already set to it", () => {
     const el = open();
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-
-    const kind = el.querySelector<HTMLSelectElement>('[data-testid="combo-leaf"] select');
-    if (!kind) throw new Error("no kind select");
-    kind.value = "pattern";
-    kind.dispatchEvent(new Event("change", { bubbles: true }));
-    flushSync();
+    pick(el, "signal-add", "pattern-morning_star");
 
     expect(el.querySelector('[data-testid="combo-leaf"]')?.getAttribute("data-leaf-kind")).toBe(
       "pattern",
     );
     const tree = alertPanelState.draft.conditions;
     if (tree?.kind !== "group") throw new Error("expected a group in the draft");
-    expect(tree.of[0].kind).toBe("pattern");
+    expect(plain(tree.of[0])).toMatchObject({ kind: "pattern", pattern: "morning_star" });
+    // The menu closes after a pick.
+    expect(el.querySelector('[data-testid="signal-add-menu"]')).toBeNull();
+  });
+
+  it("filters the menu as the trader types and adds the first match on Enter", () => {
+    const el = open();
+    click(el.querySelector('[data-testid="signal-add"]'));
+    const search = el.querySelector<HTMLInputElement>('[data-testid="signal-add-menu"] input[type="search"]');
+    if (!search) throw new Error("no search field");
+    expect(document.activeElement).toBe(search);
+
+    search.value = "macd";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    const items = [...el.querySelectorAll('[data-testid="signal-add-menu"] [data-item]')];
+    expect(items.map((item) => item.getAttribute("data-item"))).toEqual(["indicator-macd"]);
+
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    flushSync();
+    const tree = alertPanelState.draft.conditions;
+    if (tree?.kind !== "group") throw new Error("expected a group in the draft");
+    expect(plain(tree.of[0])).toMatchObject({ left: { kind: "indicator", indicator: { id: "macd" } } });
+  });
+
+  it("closes the menu on Escape without adding anything", () => {
+    const el = open();
+    click(el.querySelector('[data-testid="signal-add"]'));
+    el.querySelector('[data-testid="signal-add-menu"] input')?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    flushSync();
+
+    expect(el.querySelector('[data-testid="signal-add-menu"]')).toBeNull();
+    expect(el.querySelectorAll('[data-testid="combo-leaf"]')).toHaveLength(0);
+  });
+
+  it("says how the rows are joined, between the rows and in the toolbar", () => {
+    const el = open();
+    pick(el, "signal-add", "indicator-rsi");
+    pick(el, "signal-add", "pattern-hammer");
+
+    expect(el.querySelector(".join")?.textContent?.trim()).toBe(
+      getNestedTranslation("dashboard.alerts.inspector.join.all"),
+    );
+    click(el.querySelector('[data-testid="signal-op"] [data-value="any"]'));
+
+    expect(el.querySelector(".join")?.textContent?.trim()).toBe(
+      getNestedTranslation("dashboard.alerts.inspector.join.any"),
+    );
+    const tree = alertPanelState.draft.conditions;
+    expect(tree?.kind === "group" && tree.op).toBe("any");
   });
 
   it("says a leaf is unfinished and keeps arming off while it is", () => {
     const el = open();
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-    const kind = el.querySelectorAll('[data-testid="combo-leaf"]')[1].querySelector<HTMLSelectElement>("select");
-    if (!kind) throw new Error("no kind select on the second row");
-    kind.value = "price";
-    kind.dispatchEvent(new Event("change", { bubbles: true }));
-    flushSync();
+    pick(el, "signal-add", "indicator-rsi");
+    pick(el, "signal-add", "price");
 
     expect(el.querySelector('[data-testid="combo-incomplete"]')).not.toBeNull();
     expect(alertPanelState.incompleteConditions).toBe(true);
@@ -216,11 +256,11 @@ describe("FEAT-0813: Combo tab", () => {
 
   it("numbers groups by group, not by their position among the rows", () => {
     const el = open();
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addGroup")));
+    pick(el, "signal-add", "indicator-rsi");
+    pick(el, "signal-add", "indicator-rsi");
+    pick(el, "signal-add-group", "indicator-rsi");
 
-    expect(el.querySelector('[data-testid="combo-group"] h5')?.textContent).toBe(
+    expect(el.querySelector('[data-testid="combo-group"] .group-title')?.textContent).toBe(
       getNestedTranslation("dashboard.alerts.combo.groupLabel").replace("{index}", "1"),
     );
   });
@@ -274,16 +314,18 @@ describe("FEAT-0813: Combo tab", () => {
     expect(el.querySelector('[data-testid="combo-warmup"]')?.getAttribute("data-too-deep")).toBe("true");
   });
 
-  it("a row switched to price reads the field and series chosen in the panel header", () => {
-    alertPanelState.priceField = "high";
-    alertPanelState.priceSeries = "mark";
+  it("a price row reads the candle value and series chosen on the row itself", () => {
     const el = open();
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-    const kind = el.querySelector('[data-testid="combo-leaf"]')?.querySelector<HTMLSelectElement>("select");
-    if (!kind) throw new Error("no kind select");
-    kind.value = "price";
-    kind.dispatchEvent(new Event("change", { bubbles: true }));
+    pick(el, "signal-add", "price");
+    const row = el.querySelector('[data-testid="combo-leaf"]');
+    const field = [...(row?.querySelectorAll<HTMLSelectElement>("select") ?? [])].find((select) =>
+      [...select.options].some((option) => option.value === "hlc3"),
+    );
+    if (!field) throw new Error("no candle value select");
+    field.value = "high";
+    field.dispatchEvent(new Event("change", { bubbles: true }));
     flushSync();
+    click(row!.querySelector('[role="radio"][data-value="mark"]'));
     const input = el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[inputmode="decimal"]');
     if (!input) throw new Error("no threshold input");
     input.value = "60000";
@@ -297,13 +339,8 @@ describe("FEAT-0813: Combo tab", () => {
 
   it("FEAT-0815: a session row with a preset writes a UTC window into the draft", () => {
     const el = open();
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-    const kind = el.querySelector('[data-testid="combo-leaf"]')?.querySelector<HTMLSelectElement>("select");
-    if (!kind) throw new Error("no kind select");
-    kind.value = "session";
-    kind.dispatchEvent(new Event("change", { bubbles: true }));
-    flushSync();
-    const presets = el.querySelectorAll<HTMLSelectElement>('[data-testid="combo-leaf"] select')[1];
+    pick(el, "signal-add", "session");
+    const presets = el.querySelectorAll<HTMLSelectElement>('[data-testid="combo-leaf"] select')[0];
     presets.value = "asia";
     presets.dispatchEvent(new Event("change", { bubbles: true }));
     flushSync();
@@ -315,12 +352,7 @@ describe("FEAT-0813: Combo tab", () => {
 
   it("FEAT-0815: a regime count that is not whole snaps back to the draft's value", () => {
     const el = open();
-    click(buttonByText(el, getNestedTranslation("dashboard.alerts.combo.addRow")));
-    const kind = el.querySelector('[data-testid="combo-leaf"]')?.querySelector<HTMLSelectElement>("select");
-    if (!kind) throw new Error("no kind select");
-    kind.value = "regime";
-    kind.dispatchEvent(new Event("change", { bubbles: true }));
-    flushSync();
+    pick(el, "signal-add", "regime");
     const period = el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[inputmode="numeric"]');
     if (!period) throw new Error("no period input");
     period.value = "14.5";
@@ -331,6 +363,38 @@ describe("FEAT-0813: Combo tab", () => {
     const tree = alertPanelState.draft.conditions;
     if (tree?.kind !== "group") throw new Error("expected a group in the draft");
     expect(plain(tree.of[0])).toMatchObject({ left: { kind: "atr_percentile", period: 14 } });
+  });
+
+  it("opens a bare stored condition as a one-row list instead of locking it", () => {
+    alertPanelState.draft.conditions = rsi("70");
+    const el = open();
+
+    expect(el.querySelector('[data-testid="combo-locked"]')).toBeNull();
+    expect(el.querySelectorAll('[data-testid="combo-leaf"]')).toHaveLength(1);
+  });
+
+  it("lets an indicator row choose the price it is computed over, spelled as the core stores it", () => {
+    const el = open();
+    pick(el, "signal-add", "indicator-rsi");
+    const source = [...el.querySelectorAll<HTMLSelectElement>('[data-testid="combo-leaf"] select')].find(
+      (select) => select.value === "close" && [...select.options].some((option) => option.value === "hl2"),
+    );
+    if (!source) throw new Error("no price source select on the RSI row");
+
+    source.value = "hl2";
+    source.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    let tree = alertPanelState.draft.conditions;
+    if (tree?.kind !== "group") throw new Error("expected a group in the draft");
+    expect(plain(tree.of[0])).toMatchObject({ left: { indicator: { id: "rsi", field: "hl2" } } });
+
+    // Back to the default: no field at all, so the hash is the one before.
+    source.value = "close";
+    source.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    tree = alertPanelState.draft.conditions;
+    if (tree?.kind !== "group") throw new Error("expected a group in the draft");
+    expect(plain(tree.of[0]).left).not.toHaveProperty("indicator.field");
   });
 
   it("states the warmup the core computes for the draft", () => {

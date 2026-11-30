@@ -839,7 +839,8 @@
           "asia": "Asien, {from}–{to} UTC",
           "europe": "Europa, {from}–{to} UTC",
           "us": "USA, {from}–{to} UTC"
-        }
+        },
+        "priceFieldLabel": "Kerzenwert"
       },
       "manageList": {
         "tabAlerts": "Alarme ({count})",
@@ -915,6 +916,72 @@
         "opLabel": "Vergleich",
         "valueLabel": "Schwelle",
         "feedUnwired": "Für diesen Feed liefert keine Quelle Werte. Solange er fehlt, wird die Regel ohne dieses Veto ausgewertet — du wirst darauf hingewiesen."
+      },
+      "inspector": {
+        "addCondition": "Bedingung",
+        "addGroup": "Gruppe",
+        "backToRule": "Zurück zur Regel",
+        "delivers": "Meldet über",
+        "emptyConditions": "Noch keine Bedingung. Füge eine hinzu: ein Preisniveau, einen Indikator, ein Kerzenmuster oder den Marktkontext.",
+        "evaluation": {
+          "close": "Beim Close",
+          "intrabar": "Intrabar"
+        },
+        "join": {
+          "all": "und",
+          "any": "oder"
+        },
+        "level": {
+          "alert": "Alarm",
+          "alertHint": "Meldet nur. Ein Alarm kann dein Konto nicht lesen und platziert nie eine Order. Ein Bot ergänzt dasselbe Signal um eine Order."
+        },
+        "menu": {
+          "title": "Bedingung hinzufügen",
+          "search": "Bedingungen durchsuchen",
+          "noMatch": "Kein Treffer.",
+          "market": "Marktkontext",
+          "priceItem": "Preisniveau oder Bewegung",
+          "priceHint": "Kreuzt ein Niveau oder bewegt sich um einen Prozentsatz",
+          "patternGroup": {
+            "single": "Muster · eine Kerze",
+            "multiple": "Muster · zwei Kerzen",
+            "structural": "Muster · drei Kerzen"
+          },
+          "regimeHint": "Wie volatil der Markt im Vergleich zu seiner jüngsten Vergangenheit ist (ATR-Rang)",
+          "sessionHint": "Nur innerhalb eines täglichen Zeitfensters (UTC)",
+          "feedHint": "Ein Fremdwert wie die Funding-Rate, gelesen zum Close"
+        },
+        "name": "Name der Regel",
+        "namePlaceholder": "Unbenannte Regel",
+        "op": {
+          "all": "Alle",
+          "any": "Eine"
+        },
+        "scope": {
+          "shared": "Alarm + Bot",
+          "bot": "Nur Bot"
+        },
+        "section": {
+          "signal": "Signal",
+          "notify": "Melden",
+          "trade": "Handeln"
+        },
+        "startNew": "Neue Regel",
+        "status": {
+          "ready": "Bereit zum Scharfschalten."
+        },
+        "summary": {
+          "conditions": "{count, plural, one {# Bedingung} other {# Bedingungen}}",
+          "noCondition": "Keine Bedingung",
+          "veto": "mit Veto",
+          "drawing": "An einer Chart-Zeichnung"
+        },
+        "trade": {
+          "summaryAlert": "Bei einem Alarm ungenutzt",
+          "alertBody": "Dieser Alarm meldet nur. Ein Bot ist dasselbe Signal mit einer Order (Papierhandel). Erstelle ihn aus diesem Alarm im Automation-Desk.",
+          "openDesk": "Automation-Desk öffnen"
+        },
+        "triggerWhen": "Löst aus bei"
       }
     },
     "generalInputs": {

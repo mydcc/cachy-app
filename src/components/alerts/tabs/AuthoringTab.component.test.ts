@@ -95,7 +95,7 @@ const mocks = vi.hoisted(() => ({
     /** Set per test *before* mount; the component reads it in a `$derived`. */
     settings: { aiRuleAuthoringEgress: true },
     draft: {} as Record<string, unknown>,
-    panel: { activeTab: "authoring" },
+    panel: { mode: "authoring" },
 }));
 
 /*
@@ -138,11 +138,11 @@ vi.mock("../../../stores/alertPanel.svelte", () => ({
         get draft() {
             return mocks.draft;
         },
-        get activeTab() {
-            return mocks.panel.activeTab;
+        get mode() {
+            return mocks.panel.mode;
         },
-        set activeTab(value: string) {
-            mocks.panel.activeTab = value;
+        set mode(value: string) {
+            mocks.panel.mode = value;
         },
         adoptModelDraft: mocks.adoptModelDraft,
     },
@@ -333,7 +333,7 @@ describe("AuthoringTab (FEAT-0817)", () => {
         document.body.innerHTML = "";
         mocks.settings.aiRuleAuthoringEgress = true;
         mocks.draft = plantedDraft();
-        mocks.panel.activeTab = "authoring";
+        mocks.panel.mode = "authoring";
         mocks.transport.mockResolvedValue(MODEL_REPLY);
         mocks.renderRuleSentence.mockReturnValue("the rendered sentence");
         mocks.validate.mockImplementation((doc: unknown) => doc);

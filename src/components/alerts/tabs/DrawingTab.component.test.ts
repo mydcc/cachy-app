@@ -76,7 +76,6 @@ function seedDrawing(id: string): void {
   alertPanelState.reset("BTCUSDT");
   alertPanelState.seed({
     symbol: "BTCUSDT",
-    tab: "drawing",
     condition,
     drawing: { id, symbol: "BTCUSDT" },
   });
