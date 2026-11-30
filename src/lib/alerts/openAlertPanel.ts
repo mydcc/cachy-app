@@ -30,11 +30,14 @@
 import {
   alertPanelState,
   type AlertPanelSeed,
+  type LoadForEditOutcome,
 } from "../../stores/alertPanel.svelte";
 import { uiState } from "../../stores/ui.svelte";
+import { ENTRY_POINTS } from "../navigation/entry-points";
+import { openEntry } from "../navigation/open-entry";
 
 /**
- * Opens the Super-Alert panel on the seeded builder with the draft filled in.
+ * Opens the alert composer with the seeded draft filled in.
  *
  * Arms nothing: the panel still shows the plain-language sentence and still
  * requires the trader to press its own arm button (ADR-0012 decision 5).
@@ -42,4 +45,32 @@ import { uiState } from "../../stores/ui.svelte";
 export function openAlertPanelWith(seed: AlertPanelSeed): void {
   alertPanelState.seed(seed);
   uiState.toggleAlertsModal(true);
+}
+
+/**
+ * FEAT-0843 — open a stored rule in the composer.
+ *
+ * The desk's list loads the rule and must then *show* it: before this, the
+ * list loaded the draft into a composer that was usually closed, so "Edit"
+ * changed nothing on screen. Load first, then open, for the reason
+ * `openAlertPanelWith` gives; nothing opens when the load did not succeed, so
+ * the caller's toast is the only thing that appears.
+ */
+export function openAlertPanelForEdit(ruleId: string): LoadForEditOutcome {
+  const outcome = alertPanelState.loadForEdit(ruleId);
+  if (outcome === "loaded") uiState.toggleAlertsModal(true);
+  return outcome;
+}
+
+/**
+ * FEAT-0843 — open the Automation desk, where a bot is made from an alert.
+ *
+ * Through the rail's own entry, so the composer opens the desk exactly the
+ * way the bell does (and clears its unread badge the same way) instead of
+ * keeping a second opener that could drift from it.
+ */
+export function openAutomationDesk(): void {
+  const entry = ENTRY_POINTS.find((candidate) => candidate.id === "alerts");
+  if (!entry) throw new Error("the Automation desk has no registered entry point");
+  openEntry(entry);
 }

@@ -339,8 +339,16 @@ export function addRow(
     kind: ComboLeafKind = "indicator",
     groupId?: string,
 ): ComboForm {
+    return addLeaf(form, newComboLeaf(kind), groupId);
+}
+
+/**
+ * Add a prepared leaf — the one the add menu built for the indicator or
+ * pattern the trader picked (FEAT-0843) — to the root or to `groupId`.
+ * Same limits as `addRow`.
+ */
+export function addLeaf(form: ComboForm, leaf: ComboLeaf, groupId?: string): ComboForm {
     if (!canAddRow(form)) return form;
-    const leaf = newComboLeaf(kind);
     if (groupId === undefined) return { ...form, rows: [...form.rows, leaf] };
     if (!form.rows.some((node) => node.kind === "group" && node.id === groupId)) return form;
     return {
@@ -354,19 +362,20 @@ export function addRow(
 }
 
 /**
- * Add a nested group holding one indicator leaf.
+ * Add a nested group holding one leaf — an indicator unless `first` says
+ * otherwise.
  *
  * Its operator defaults to the opposite of the root's, because that is the
  * only reason to nest: `all(A, any(B, C))`. A nested group joined like its
  * parent says nothing the flat list did not.
  */
-export function addGroup(form: ComboForm): ComboForm {
+export function addGroup(form: ComboForm, first: ComboLeaf = newComboRow()): ComboForm {
     if (!canAddGroup(form)) return form;
     const group: ComboGroupNode = {
         id: generateId(),
         kind: "group",
         op: form.op === "all" ? "any" : "all",
-        members: [newComboRow()],
+        members: [first],
     };
     return { ...form, rows: [...form.rows, group] };
 }

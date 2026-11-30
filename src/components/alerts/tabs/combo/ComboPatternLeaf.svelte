@@ -16,23 +16,26 @@
 -->
 
 <!--
-  A candlestick pattern as one leaf of a combination (FEAT-0813). A plain
-  select rather than the Candlesticks tab's tiles: the tiles teach a pattern,
-  a row only names it.
+  A candlestick pattern as one leaf of a combination (FEAT-0813). A select
+  rather than tiles: the add menu is where a pattern is picked and its meaning
+  read (FEAT-0843); the row only names it and lets it be swapped. Grouped by
+  the candles a pattern spans, so a mirror pair sits side by side.
 -->
 
 <script lang="ts">
     import { _ } from "../../../../locales/i18n";
-    import { ALL_PATTERNS } from "../../../../lib/alerts/patternCatalogue";
+    import { PATTERN_GROUPS, PATTERN_GROUP_ORDER } from "../../../../lib/alerts/patternCatalogue";
     import type { ComboLeafPatch, PatternLeaf } from "../../../../lib/alerts/comboConditionForm";
     import type { CandlePatternName } from "../../../../lib/rules/types";
     import type { TranslationKey } from "../../../../locales/schema";
 
     let { leaf, onpatch }: { leaf: PatternLeaf; onpatch: (patch: ComboLeafPatch) => void } = $props();
 
-    // The Academy translations, reused by id (FEAT-0394), as the Candlesticks tab does.
+    // The Academy translations, reused by id (FEAT-0394).
     const nameKey = (pattern: CandlePatternName): TranslationKey =>
         `candlestickPatterns.${pattern}.name` as TranslationKey;
+    const groupKey = (group: string): TranslationKey =>
+        `dashboard.alerts.candlesticks.group.${group}` as TranslationKey;
 </script>
 
 <label class="field">
@@ -41,8 +44,12 @@
         value={leaf.pattern}
         onchange={(e) => onpatch({ pattern: e.currentTarget.value as CandlePatternName })}
     >
-        {#each ALL_PATTERNS as pattern (pattern)}
-            <option value={pattern}>{$_(nameKey(pattern))}</option>
+        {#each PATTERN_GROUP_ORDER as group (group)}
+            <optgroup label={$_(groupKey(group))}>
+                {#each PATTERN_GROUPS[group] as pattern (pattern)}
+                    <option value={pattern}>{$_(nameKey(pattern))}</option>
+                {/each}
+            </optgroup>
         {/each}
     </select>
 </label>
@@ -52,8 +59,6 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-1);
-        min-width: 10rem;
-        flex: 1 1 10rem;
     }
     .field span {
         color: var(--text-secondary);

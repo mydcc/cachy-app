@@ -476,7 +476,7 @@ export function mappedIndicatorRefs(
  * asks it — so the button and the seed cannot disagree about which cards are
  * armable.
  *
- * The condition is the tab's own default shape with the configured indicator
+ * The condition is the indicator default shape with the configured indicator
  * substituted for the default one: `> 0` against a constant, left for the
  * trader to complete. The threshold is deliberately not guessed — it is the
  * one number that is not on screen, and a plausible-looking default is the
@@ -494,7 +494,6 @@ export function seedFromIndicatorSettings(
     const form = { ...defaultForm(entry), subject: refs[0] };
     return {
         symbol,
-        tab: "indicators",
         condition: buildIndicatorCondition(form, DEFAULT_RULE_TIMEFRAME),
         timeframe: DEFAULT_RULE_TIMEFRAME,
     };

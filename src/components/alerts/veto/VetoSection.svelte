@@ -32,7 +32,6 @@
     import { alertPanelState, refusalsForField } from "../../../stores/alertPanel.svelte";
     import {
         VETO_LEAF_KINDS,
-        addRow,
         buildComboDraft,
         comboLockReason,
         emptyComboForm,
@@ -45,6 +44,8 @@
     import { renderVetoSentence, type SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { RuleRefusal } from "../../../lib/rules/types";
     import type { TranslationKey } from "../../../locales/schema";
+    import { addPick, type ConditionPick } from "../../../lib/alerts/conditionMenu";
+    import AddConditionMenu from "../inspector/AddConditionMenu.svelte";
     import ConditionTree from "../tabs/combo/ConditionTree.svelte";
 
     let { translate }: { translate: SentenceTranslator } = $props();
@@ -110,8 +111,8 @@
         touched = true;
     }
 
-    function addVeto(): void {
-        edit(addRow(emptyComboForm()));
+    function addVeto(pick: ConditionPick): void {
+        edit(addPick(emptyComboForm(), pick));
     }
 
     function removeVeto(): void {
@@ -140,10 +141,16 @@
             {$_("dashboard.alerts.veto.locked")}
         </p>
     {:else if !hasVeto && !touched}
-        <p class="hint" data-testid="veto-empty">{$_("dashboard.alerts.veto.empty")}</p>
-        <button type="button" class="add" data-testid="veto-add" onclick={addVeto}>
-            {$_("dashboard.alerts.veto.add")}
-        </button>
+        <div class="empty-row">
+            <p class="hint" data-testid="veto-empty">{$_("dashboard.alerts.veto.empty")}</p>
+            <AddConditionMenu
+                kinds={VETO_LEAF_KINDS}
+                label={$_("dashboard.alerts.veto.add")}
+                onpick={addVeto}
+                testid="veto-add"
+                variant="quiet"
+            />
+        </div>
     {:else}
         <p class="hint">{$_("dashboard.alerts.veto.explain")}</p>
         <ConditionTree
@@ -151,7 +158,8 @@
             onchange={edit}
             {refusalsAt}
             kinds={VETO_LEAF_KINDS}
-            leafDefaults={{ field: alertPanelState.priceField, source: alertPanelState.priceSeries }}
+            symbol={alertPanelState.draft.symbol}
+            testid="veto"
         />
         {#if built.incomplete && touched}
             <p class="hint" role="status" data-testid="veto-incomplete">
@@ -175,8 +183,8 @@
     .veto {
         display: flex;
         flex-direction: column;
-        gap: var(--space-3);
-        padding: var(--space-3);
+        gap: var(--space-2);
+        padding: var(--space-2);
         border: 1px dashed var(--border-color);
         border-radius: var(--radius-sm);
     }
@@ -184,37 +192,50 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: var(--space-3);
+        gap: var(--space-2);
     }
     h4 {
         margin: 0;
-        font-size: 0.9rem;
-        color: var(--text-primary);
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        font-weight: var(--font-bold);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+    .empty-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
     }
     .hint {
         margin: 0;
         color: var(--text-secondary);
-        font-size: 0.85rem;
+        font-size: var(--text-xs);
         line-height: 1.5;
     }
     .sentence {
         margin: 0;
         color: var(--text-primary);
-        font-size: 0.85rem;
+        font-size: var(--text-xs);
     }
     .refusal {
         margin: 0;
         color: var(--danger-color);
-        font-size: 0.85rem;
+        font-size: var(--text-xs);
     }
-    .add,
     .remove {
-        padding: var(--space-2) var(--space-3);
+        padding: 0.15rem 0.5rem;
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
-        background: var(--bg-secondary);
-        color: var(--text-primary);
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
         cursor: pointer;
-        align-self: flex-start;
+    }
+    .remove:hover {
+        border-color: var(--danger-color);
+        color: var(--danger-color);
     }
 </style>

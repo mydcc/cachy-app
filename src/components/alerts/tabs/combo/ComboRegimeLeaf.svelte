@@ -97,19 +97,10 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-1);
-        min-width: 6rem;
-        flex: 1 1 7rem;
     }
     .field span {
         color: var(--text-secondary);
         font-size: 0.8rem;
-    }
-    input {
-        padding: var(--space-2);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm);
-        background: var(--bg-primary);
-        color: var(--text-primary);
     }
     .hint {
         flex-basis: 100%;

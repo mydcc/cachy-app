@@ -1,0 +1,90 @@
+---
+id: FEAT-0842
+title: One inspector for alerts and bots, in the composer and the desk
+type: feature
+status: specced
+priority: P1
+milestone: none
+editions: [community, pro, private]
+area: ui
+data_class: A
+adr: none
+depends_on: []
+size: XL
+---
+
+# FEAT-0842 — One inspector for alerts and bots
+
+## Problem
+
+The alert composer and the Alerts & Bots desk are two unrelated forms. The
+composer spreads one rule over seven wrapping tabs (Templates, AI draft,
+Combo, Price, Indicators, Candlesticks, Manage); the Price, Indicators and
+Candlesticks tabs silently AND their conditions into one group the trader
+never sees. The bot form in the desk is a long scrolling column that can only
+express a single price comparison. Nothing on either surface says which
+settings belong to the alarm, which only matter once it trades, or that a bot
+is an alarm with an order attached (ADR-0020: same `RuleDocument`, promoted
+by derivation).
+
+## Proposal
+
+One inspector component edits every rule, organised by what a setting does:
+
+| Layer | Contents | Applies to |
+|---|---|---|
+| ① Signal | market, timeframe, evaluation instant, condition tree, veto | alarm and bot |
+| ② Notify | channels, frequency, expiry, note | alarm and bot |
+| ③ Trade | order, stop, take-profit, exits, firing policy, limits (paper) | bot only |
+
+An alarm is ①+②; a bot is ①+②+③. The inspector header carries a level
+badge (ALARM / BOT · PAPER), every section carries its scope, and the
+inspector renders in two shells: the docked composer (narrow) and the desk
+(master–detail list beside the inspector).
+
+Phases, each its own item and PR:
+
+1. FEAT-0843 — composer becomes the inspector with ① and ② (this replaces the
+   tab strip), one condition list with an add menu, segmented header controls,
+   editing from the desk opens the composer.
+2. Layer ③ in the inspector: direct bot with the full condition tree, "Turn
+   into a bot" via `promoteAlertToBot`; `createBotDraft` gains veto and
+   evaluation mode. Condition edits on a bot with an open position save as a
+   new derived version (owner decision 2026-11-30).
+3. Desk master–detail with one list (All / Alarms / Bots / Grids), lineage
+   lines, log as a drawer; window title "Automation".
+4. Grid bots in the inspector; 4b optional one-shot start trigger for grids
+   with a range relative to the start price (core change, ADR-0027 amendment,
+   human review).
+5. Remove the old bot create form and the dead builder-tab helpers
+   (`conditionSlots`, `readPriceForm`, `readPatternForm`, …).
+
+## Acceptance criteria
+
+- [ ] Every rule — alarm, signal bot, grid — is created and edited in the
+      same inspector, in either window.
+- [ ] The level badge and section scope chips state at all times whether the
+      open rule only notifies or also trades.
+- [ ] A bot is created from an alarm or directly, with the full condition
+      tree, and the derivation is visible in the desk list.
+- [ ] No setting is reachable in only one of the two windows.
+
+## Out of scope
+
+- The node editor (IDEA-0828). The inspector is built so a graph view can
+  later sit over the same `RuleDocument`; "k of n" needs a core operator and
+  its own ADR first.
+- Live order execution: bots stay simulated (ADR-0020).
+
+## Open questions
+
+None blocking phase 1. Phase 4b needs the ADR-0027 amendment written and
+reviewed before code.
+
+## Links
+
+- `src/components/alerts/AlertPanelView.svelte`
+- `src/components/alerts/controlcenter/ControlCenterView.svelte`
+- `src/services/alertEngine/promoteAlert.ts`
+- `docs/adr/0020-*.md`, `docs/adr/0027-*.md`
+- FEAT-0805 (bot system v2), FEAT-0841 (desk control panel), IDEA-0828

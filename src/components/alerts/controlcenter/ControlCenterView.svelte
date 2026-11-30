@@ -94,7 +94,6 @@
     function openBuilder() {
         openAlertPanelWith({
             symbol: tradeState.symbol,
-            tab: "price",
             condition: null,
         });
     }

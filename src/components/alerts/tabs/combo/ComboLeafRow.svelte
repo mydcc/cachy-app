@@ -16,20 +16,20 @@
 -->
 
 <!--
-  One leaf of a combination, whatever its kind (FEAT-0813): the kind switch,
-  the editor for that kind, the remove button, and the refusals the core
-  anchored to this leaf's path -- so a refusal still points at the row that
-  caused it once rows can sit inside groups.
+  One leaf of a combination, whatever its kind (FEAT-0813): a header that
+  names it, the editor for that kind, the remove button, and the refusals the
+  core anchored to this leaf's path -- so a refusal still points at the row
+  that caused it once rows can sit inside groups.
+
+  FEAT-0843: the kind is fixed once the row exists. It was chosen in the add
+  menu, together with the indicator or pattern itself; switching a row's kind
+  would throw its settings away anyway, so the honest control is remove and
+  add again. The header shows the kind instead of offering it.
 -->
 
 <script lang="ts">
     import { _ } from "../../../../locales/i18n";
-    import {
-        COMBO_LEAF_KINDS,
-        type ComboLeaf,
-        type ComboLeafKind,
-        type ComboLeafPatch,
-    } from "../../../../lib/alerts/comboConditionForm";
+    import type { ComboLeaf, ComboLeafPatch } from "../../../../lib/alerts/comboConditionForm";
     import type { RuleRefusal } from "../../../../lib/rules/types";
     import type { TranslationKey } from "../../../../locales/schema";
     import ComboFeedLeaf from "./ComboFeedLeaf.svelte";
@@ -41,55 +41,68 @@
 
     let {
         leaf,
+        index,
         label,
         removeLabel,
         refusals,
         onpatch,
-        onkind,
         onremove,
-        kinds = COMBO_LEAF_KINDS,
+        symbol,
     }: {
         leaf: ComboLeaf;
+        /** The row's position as shown: "2", or "3.1" inside a group. */
+        index: string;
+        /** The row's accessible name, e.g. "Condition 2". */
         label: string;
         removeLabel: string;
         refusals: readonly RuleRefusal[];
         onpatch: (patch: ComboLeafPatch) => void;
-        onkind: (kind: ComboLeafKind) => void;
         onremove: () => void;
-        /** The kinds this editor offers; the veto adds a feed (FEAT-0814). */
-        kinds?: readonly ComboLeafKind[];
+        /** The rule's market, for a price row's last-price hint. */
+        symbol?: string;
     } = $props();
 
     const key = (raw: string): TranslationKey => raw as TranslationKey;
 </script>
 
-<fieldset class="row" data-testid="combo-leaf" data-leaf-kind={leaf.kind}>
-    <legend>{label}</legend>
+<fieldset
+    class="row"
+    class:refused={refusals.length > 0}
+    data-testid="combo-leaf"
+    data-leaf-kind={leaf.kind}
+>
+    <legend class="visually-hidden">{label}</legend>
+    <div class="row-head">
+        <span class="index" aria-hidden="true">{index}</span>
+        <span class="kind">{$_(key(`dashboard.alerts.combo.leafKind.${leaf.kind}`))}</span>
+        <span class="spacer"></span>
+        <button
+            type="button"
+            class="remove"
+            aria-label={removeLabel}
+            title={removeLabel}
+            data-testid="combo-leaf-remove"
+            onclick={onremove}
+        >
+            ✕
+        </button>
+    </div>
 
-    <label class="field kind">
-        <span>{$_("dashboard.alerts.combo.leafKindLabel")}</span>
-        <select value={leaf.kind} onchange={(e) => onkind(e.currentTarget.value as ComboLeafKind)}>
-            {#each kinds as kind (kind)}
-                <option value={kind}>{$_(key(`dashboard.alerts.combo.leafKind.${kind}`))}</option>
-            {/each}
-        </select>
-    </label>
-
-    {#if leaf.kind === "indicator"}
-        <ComboIndicatorLeaf {leaf} {onpatch} />
-    {:else if leaf.kind === "price"}
-        <ComboPriceLeaf {leaf} {onpatch} />
-    {:else if leaf.kind === "feed"}
-        <ComboFeedLeaf {leaf} {onpatch} />
-    {:else if leaf.kind === "regime"}
-        <ComboRegimeLeaf {leaf} {onpatch} />
-    {:else if leaf.kind === "session"}
-        <ComboSessionLeaf {leaf} {onpatch} />
-    {:else}
-        <ComboPatternLeaf {leaf} {onpatch} />
-    {/if}
-
-    <button type="button" class="remove" onclick={onremove}>{removeLabel}</button>
+    <div class="row-body">
+        {#if leaf.kind === "indicator"}
+            <ComboIndicatorLeaf {leaf} {onpatch} />
+        {:else if leaf.kind === "price"}
+            <ComboPriceLeaf {leaf} {onpatch} {symbol} />
+        {:else if leaf.kind === "feed"}
+            <ComboFeedLeaf {leaf} {onpatch} />
+        {:else if leaf.kind === "regime"}
+            <ComboRegimeLeaf {leaf} {onpatch} />
+        {:else if leaf.kind === "session"}
+            <ComboSessionLeaf {leaf} {onpatch} />
+        {:else}
+            <ComboPatternLeaf {leaf} {onpatch} />
+        {/if}
+    </div>
 
     {#each refusals as refusal (refusal.field + refusal.code)}
         <p class="refusal" role="alert">{$_(key(refusal.i18n_key))}</p>
@@ -98,43 +111,110 @@
 
 <style>
     .row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: end;
-        gap: var(--space-3);
+        container-type: inline-size;
+        min-width: 0;
+        margin: 0;
+        padding: var(--space-2);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
-        padding: var(--space-3);
-        margin: 0;
+        background: var(--bg-primary);
     }
-    legend {
-        padding: 0 var(--space-2);
-        color: var(--text-secondary);
-        font-size: 0.8rem;
+    .row.refused {
+        border-color: var(--danger-color);
     }
-    .field {
+    .row-head {
         display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-        min-width: 8rem;
-        flex: 0 1 9rem;
+        align-items: center;
+        gap: var(--space-2);
+        margin-bottom: var(--space-2);
     }
-    .field span {
+    .index {
+        min-width: 1.1rem;
+        padding: 0 0.3rem;
+        border-radius: var(--radius-sm);
+        background: var(--bg-tertiary);
         color: var(--text-secondary);
-        font-size: 0.8rem;
+        font-size: 0.65rem;
+        font-weight: var(--font-bold);
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+    }
+    .kind {
+        color: var(--text-primary);
+        font-size: var(--text-xs);
+        font-weight: var(--font-semibold, 600);
+    }
+    .spacer {
+        flex: 1 1 auto;
     }
     .remove {
-        padding: var(--space-2) var(--space-3);
+        display: inline-grid;
+        place-items: center;
+        width: 1.4rem;
+        height: 1.4rem;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-secondary);
+        cursor: pointer;
+    }
+    .remove:hover {
+        border-color: var(--danger-color);
+        color: var(--danger-color);
+    }
+    .remove:focus-visible {
+        outline: 2px solid var(--accent-color);
+    }
+    /*
+      The leaf editors are a flowing grid of label-over-control cells. Two
+      columns where the row is wide enough, one where it is not — measured on
+      the row, not the viewport, because the same row sits in a 340 px
+      composer and in the desk's wide inspector.
+    */
+    .row-body {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+        gap: var(--space-2) var(--space-3);
+        align-items: end;
+    }
+    .row-body :global(.field) {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        min-width: 0;
+    }
+    .row-body :global(.field > span) {
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+    }
+    .row-body :global(select),
+    .row-body :global(input:not([type="checkbox"]):not([type="radio"])) {
+        width: 100%;
+        min-width: 0;
+        padding: 0.25rem 0.4rem;
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
         background: var(--bg-secondary);
         color: var(--text-primary);
-        cursor: pointer;
+        font-size: var(--text-sm);
+    }
+    /* Explanations and the leaf's own notes span the row, under the controls. */
+    .row-body :global(.hint) {
+        grid-column: 1 / -1;
+        margin: 0;
+        font-size: var(--text-xs);
     }
     .refusal {
-        flex-basis: 100%;
-        margin: 0;
+        margin: var(--space-2) 0 0;
         color: var(--danger-color);
-        font-size: 0.85rem;
+        font-size: var(--text-xs);
+    }
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
     }
 </style>

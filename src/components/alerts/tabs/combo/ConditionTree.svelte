@@ -17,9 +17,15 @@
 
 <!--
   The condition tree as an edit surface (FEAT-0813), shared by the trigger
-  (Combo tab) and the veto (FEAT-0814): operator, leaves, groups as cards,
-  and the add buttons. It owns no document -- the caller holds the form,
-  writes it where it belongs and says which refusals land on which leaf.
+  (the inspector's Signal section) and the veto (FEAT-0814): operator,
+  leaves, groups as cards, and the add menus. It owns no document -- the
+  caller holds the form, writes it where it belongs and says which refusals
+  land on which leaf.
+
+  FEAT-0843: the join is a segmented ALL/ANY in the toolbar and is repeated
+  as a word between the rows, so the logic of the list is on screen rather
+  than implied — the old builder tabs ANDed their conditions without saying
+  so. Conditions are added from one menu, already set to what was picked.
 -->
 
 <script lang="ts">
@@ -28,11 +34,9 @@
         COMBO_LEAF_KINDS,
         COMBO_OPS,
         MAX_COMBO_CONDITIONS,
-        addGroup,
-        addRow,
         canAddGroup,
         canAddRow,
-        changeLeafKind,
+        leafCount,
         removeRow,
         replaceRow,
         setLogicOp,
@@ -40,10 +44,12 @@
         type ComboLeaf,
         type ComboLeafKind,
         type ComboLeafPatch,
-        type LeafDefaults,
     } from "../../../../lib/alerts/comboConditionForm";
+    import { addPick, type ConditionPick } from "../../../../lib/alerts/conditionMenu";
     import type { LogicOp, RuleRefusal } from "../../../../lib/rules/types";
     import type { TranslationKey } from "../../../../locales/schema";
+    import AddConditionMenu from "../../inspector/AddConditionMenu.svelte";
+    import Segmented from "../../inspector/Segmented.svelte";
     import ComboLeafRow from "./ComboLeafRow.svelte";
 
     let {
@@ -51,15 +57,18 @@
         onchange,
         refusalsAt,
         kinds = COMBO_LEAF_KINDS,
-        leafDefaults,
+        symbol,
+        testid = "condition-tree",
     }: {
         form: ComboForm;
         onchange: (next: ComboForm) => void;
         /** The refusals the core anchored to the leaf at this position. */
         refusalsAt: (rootIndex: number, memberIndex?: number) => RuleRefusal[];
         kinds?: readonly ComboLeafKind[];
-        /** The panel header's price field and series, for a leaf switched to price. */
-        leafDefaults?: LeafDefaults;
+        /** The rule's market, for a price row's last-price hint. */
+        symbol?: string;
+        /** Prefix for the add menus' test hooks, so two trees stay apart. */
+        testid?: string;
     } = $props();
 
     /** "Group 1", "Group 2" by groups, not by root position. */
@@ -69,60 +78,110 @@
         return numbers;
     });
 
+    let count = $derived(leafCount(form));
+    let full = $derived(!canAddRow(form));
+    let limitReason = $derived($_("dashboard.alerts.combo.limitHint", { values: { max: MAX_COMBO_CONDITIONS } }));
+
     function patch(leaf: ComboLeaf, next: ComboLeafPatch): void {
         onchange(replaceRow(form, leaf.id, next));
     }
 
-    function switchKind(leaf: ComboLeaf, kind: ComboLeafKind): void {
-        onchange(changeLeafKind(form, leaf.id, kind, leafDefaults));
+    function pick(choice: ConditionPick, target: { groupId?: string; asGroup?: boolean } = {}): void {
+        onchange(addPick(form, choice, target));
     }
 
     const key = (raw: string): TranslationKey => raw as TranslationKey;
+
+    function opOptions(): { value: LogicOp; label: string; title: string }[] {
+        return COMBO_OPS.map((op) => ({
+            value: op,
+            label: $_(key(`dashboard.alerts.inspector.op.${op}`)),
+            title: $_(key(`dashboard.alerts.combo.opHint.${op}`)),
+        }));
+    }
+
+    /** The word between two rows of a list joined by `op`. */
+    const joinWord = (op: LogicOp): string => $_(key(`dashboard.alerts.inspector.join.${op}`));
 </script>
 
-{#snippet opPicker(current: LogicOp, legend: string, onpick: (op: LogicOp) => void)}
-    <fieldset class="logic">
-        <legend>{legend}</legend>
-        <div class="ops">
-            {#each COMBO_OPS as op (op)}
-                <button
-                    type="button"
-                    class="tile"
-                    class:selected={current === op}
-                    aria-pressed={current === op}
-                    onclick={() => onpick(op)}
-                >
-                    {$_(key(`dashboard.alerts.combo.op.${op}`))}
-                </button>
-            {/each}
-        </div>
-        <p class="hint">{$_(key(`dashboard.alerts.combo.opHint.${current}`))}</p>
-    </fieldset>
-{/snippet}
-
-    {@render opPicker(form.op, $_("dashboard.alerts.combo.logicLabel"), (op) => onchange(setLogicOp(form, op)))}
+<div class="tree" data-testid={testid}>
+    <div class="toolbar">
+        <span class="toolbar-label">{$_("dashboard.alerts.inspector.triggerWhen")}</span>
+        <Segmented
+            label={$_("dashboard.alerts.combo.logicLabel")}
+            options={opOptions()}
+            value={form.op}
+            onchange={(op) => onchange(setLogicOp(form, op))}
+            testid="{testid}-op"
+        />
+        <span class="count" title={limitReason}>{count}/{MAX_COMBO_CONDITIONS}</span>
+        <span class="spacer"></span>
+        <AddConditionMenu
+            {kinds}
+            label={$_("dashboard.alerts.inspector.addCondition")}
+            onpick={(choice) => pick(choice)}
+            disabled={full}
+            disabledReason={limitReason}
+            testid="{testid}-add"
+        />
+        <AddConditionMenu
+            {kinds}
+            label={$_("dashboard.alerts.inspector.addGroup")}
+            onpick={(choice) => pick(choice, { asGroup: true })}
+            disabled={!canAddGroup(form)}
+            disabledReason={limitReason}
+            testid="{testid}-add-group"
+            variant="quiet"
+        />
+    </div>
 
     {#if form.rows.length === 0}
-        <p class="empty">{$_("dashboard.alerts.combo.empty")}</p>
+        <p class="empty">{$_("dashboard.alerts.inspector.emptyConditions")}</p>
     {/if}
 
     {#each form.rows as node, index (node.id)}
+        {#if index > 0}
+            <div class="join" aria-hidden="true">{joinWord(form.op)}</div>
+        {/if}
         {#if node.kind === "group"}
-            <section class="group" data-testid="combo-group">
-                <header>
-                    <h5>{$_("dashboard.alerts.combo.groupLabel", { values: { index: groupNumbers.get(node.id) ?? 0 } })}</h5>
-                    <button type="button" class="remove" onclick={() => onchange(removeRow(form, node.id))}>
-                        {$_("dashboard.alerts.combo.removeGroup", { values: { index: groupNumbers.get(node.id) ?? 0 } })}
+            {@const number = groupNumbers.get(node.id) ?? 0}
+            <section class="group" data-testid="combo-group" aria-label={$_("dashboard.alerts.combo.groupLabel", { values: { index: number } })}>
+                <header class="group-head">
+                    <span class="group-title">{$_("dashboard.alerts.combo.groupLabel", { values: { index: number } })}</span>
+                    <Segmented
+                        label={$_("dashboard.alerts.combo.groupLogicLabel")}
+                        options={opOptions()}
+                        value={node.op}
+                        onchange={(op) => onchange(setLogicOp(form, op, node.id))}
+                    />
+                    <span class="spacer"></span>
+                    <AddConditionMenu
+                        {kinds}
+                        label={$_("dashboard.alerts.inspector.addCondition")}
+                        onpick={(choice) => pick(choice, { groupId: node.id })}
+                        disabled={full}
+                        disabledReason={limitReason}
+                        testid="{testid}-group-add-{number}"
+                        variant="quiet"
+                    />
+                    <button
+                        type="button"
+                        class="icon-btn"
+                        aria-label={$_("dashboard.alerts.combo.removeGroup", { values: { index: number } })}
+                        title={$_("dashboard.alerts.combo.removeGroup", { values: { index: number } })}
+                        onclick={() => onchange(removeRow(form, node.id))}
+                    >
+                        ✕
                     </button>
                 </header>
-                {@render opPicker(
-                    node.op,
-                    $_("dashboard.alerts.combo.groupLogicLabel"),
-                    (op) => onchange(setLogicOp(form, op, node.id)),
-                )}
                 {#each node.members as leaf, memberIndex (leaf.id)}
+                    {#if memberIndex > 0}
+                        <div class="join join--inner" aria-hidden="true">{joinWord(node.op)}</div>
+                    {/if}
                     <ComboLeafRow
                         {leaf}
+                        {symbol}
+                        index={`${index + 1}.${memberIndex + 1}`}
                         label={$_("dashboard.alerts.combo.rowLabel", {
                             values: { index: `${index + 1}.${memberIndex + 1}` },
                         })}
@@ -131,120 +190,106 @@
                         })}
                         refusals={refusalsAt(index, memberIndex)}
                         onpatch={(next) => patch(leaf, next)}
-                        onkind={(kind) => switchKind(leaf, kind)}
-                        {kinds}
                         onremove={() => onchange(removeRow(form, leaf.id))}
                     />
                 {/each}
-                <button
-                    type="button"
-                    class="add"
-                    disabled={!canAddRow(form)}
-                    onclick={() => onchange(addRow(form, "indicator", node.id))}
-                >
-                    {$_("dashboard.alerts.combo.groupAddRow", { values: { index: groupNumbers.get(node.id) ?? 0 } })}
-                </button>
             </section>
         {:else}
             <ComboLeafRow
                 leaf={node}
+                {symbol}
+                index={`${index + 1}`}
                 label={$_("dashboard.alerts.combo.rowLabel", { values: { index: index + 1 } })}
                 removeLabel={$_("dashboard.alerts.combo.removeRow", { values: { index: index + 1 } })}
                 refusals={refusalsAt(index)}
                 onpatch={(next) => patch(node, next)}
-                onkind={(kind) => switchKind(node, kind)}
-                {kinds}
                 onremove={() => onchange(removeRow(form, node.id))}
             />
         {/if}
     {/each}
-
-    <div class="actions">
-        <button type="button" class="add" disabled={!canAddRow(form)} onclick={() => onchange(addRow(form))}>
-            {$_("dashboard.alerts.combo.addRow")}
-        </button>
-        <button type="button" class="add" disabled={!canAddGroup(form)} onclick={() => onchange(addGroup(form))}>
-            {$_("dashboard.alerts.combo.addGroup")}
-        </button>
-        <p class="hint">
-            {$_("dashboard.alerts.combo.limitHint", { values: { max: MAX_COMBO_CONDITIONS } })}
-        </p>
-    </div>
+</div>
 
 <style>
-    fieldset {
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm);
-        padding: var(--space-3);
-        margin: 0;
-    }
-    legend {
-        padding: 0 var(--space-2);
-        color: var(--text-secondary);
-        font-size: 0.8rem;
-    }
-    .ops {
+    .tree {
         display: flex;
-        flex-wrap: wrap;
+        flex-direction: column;
         gap: var(--space-2);
     }
-    .tile {
-        padding: var(--space-2) var(--space-3);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm);
-        background: var(--bg-secondary);
-        color: var(--text-primary);
-        cursor: pointer;
+    .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
     }
-    .tile.selected {
-        border-color: var(--accent-color);
-        background: var(--bg-tertiary);
+    .toolbar-label {
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+    }
+    .count {
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        font-variant-numeric: tabular-nums;
+    }
+    .spacer {
+        flex: 1 1 auto;
+    }
+    .join {
+        align-self: flex-start;
+        margin-left: var(--space-3);
+        padding: 0 0.4rem;
+        border-left: 2px solid var(--accent-color);
+        color: var(--accent-color);
+        font-size: 0.65rem;
+        font-weight: var(--font-bold);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
     }
     .group {
         display: flex;
         flex-direction: column;
-        gap: var(--space-3);
-        padding: var(--space-3);
-        border: 1px solid var(--accent-color);
-        border-radius: var(--radius-sm);
-        background: var(--bg-secondary);
-    }
-    .group header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-3);
-    }
-    .group h5 {
-        margin: 0;
-        font-size: 0.85rem;
-        color: var(--text-primary);
-    }
-    .actions {
-        display: flex;
-        align-items: center;
-        gap: var(--space-3);
-        flex-wrap: wrap;
-    }
-    .add,
-    .remove {
-        padding: var(--space-2) var(--space-3);
+        gap: var(--space-2);
+        padding: var(--space-2);
         border: 1px solid var(--border-color);
+        border-left: 3px solid var(--accent-color);
         border-radius: var(--radius-sm);
         background: var(--bg-secondary);
+    }
+    .group-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2);
+    }
+    .group-title {
         color: var(--text-primary);
+        font-size: var(--text-xs);
+        font-weight: var(--font-bold);
+    }
+    .icon-btn {
+        display: inline-grid;
+        place-items: center;
+        width: 1.5rem;
+        height: 1.5rem;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-secondary);
         cursor: pointer;
-        align-self: flex-start;
     }
-    .add:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
+    .icon-btn:hover {
+        border-color: var(--danger-color);
+        color: var(--danger-color);
     }
-    .hint,
+    .icon-btn:focus-visible {
+        outline: 2px solid var(--accent-color);
+    }
     .empty {
         margin: 0;
+        padding: var(--space-3);
+        border: 1px dashed var(--border-color);
+        border-radius: var(--radius-sm);
         color: var(--text-secondary);
-        font-size: 0.85rem;
-        line-height: 1.5;
+        font-size: var(--text-xs);
+        text-align: center;
     }
 </style>
