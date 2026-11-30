@@ -255,10 +255,62 @@ describe("saving a bot edited in the inspector (FEAT-0846)", () => {
     const snapshot = seed();
     localStorage.setItem(RULES_STORAGE_KEY, "[]");
 
-    expect(() =>
-      saveBotEdit({ snapshot, edited: snapshot, order: ORDER, layer: {}, exposed: false }, NOW),
-    ).toThrow(BotNotFoundError);
+    let refused: unknown;
+    try {
+      saveBotEdit({ snapshot, edited: snapshot, order: ORDER, layer: {}, exposed: false }, NOW);
+    } catch (e) {
+      refused = e;
+    }
+
+    expect(refused).toBeInstanceOf(BotNotFoundError);
+    // Its own wording: "changed in another tab" would send the trader to
+    // reload a bot that no longer exists.
+    expect((refused as BotNotFoundError).translationKey).toBe("settings.automation.botGone");
     expect(stored()).toEqual([]);
+  });
+
+  it("keeps a model's lineage when the version is derived", () => {
+    const snapshot = seed({
+      ...storedBot(),
+      provenance: { source: "model", created_at_ms: 1 },
+    });
+    const edited = { ...snapshot, conditions: compare("60000") };
+
+    const saved = saveBotEdit(
+      { snapshot, edited, order: ORDER, layer: {}, exposed: true },
+      NOW,
+    );
+
+    // A derived version of a model's bot is still a model's bot.
+    expect(saved.bot.provenance.source).toBe("model");
+    expect(saved.bot.provenance.created_at_ms).toBe(NOW);
+    expect(saved.bot.provenance.derived_from_hash).toBe(ruleSchema.contentHash(snapshot));
+  });
+
+  it("does not carry an expiry that already passed into the derived version", () => {
+    const snapshot = seed({ ...storedBot(), valid_until_ms: NOW - 1 });
+    const edited = { ...snapshot, conditions: compare("60000") };
+
+    const saved = saveBotEdit(
+      { snapshot, edited, order: ORDER, layer: {}, exposed: true },
+      NOW,
+    );
+
+    // The old window described the bot being versioned; a version that is
+    // dead before it is armed would never fire.
+    expect(saved.bot).not.toHaveProperty("valid_until_ms");
+  });
+
+  it("keeps an expiry that is still open on the derived version", () => {
+    const snapshot = seed({ ...storedBot(), valid_until_ms: NOW + 60_000 });
+    const edited = { ...snapshot, conditions: compare("60000") };
+
+    const saved = saveBotEdit(
+      { snapshot, edited, order: ORDER, layer: {}, exposed: true },
+      NOW,
+    );
+
+    expect(saved.bot.valid_until_ms).toBe(NOW + 60_000);
   });
 
   it("writes nothing when the core refuses the result", () => {

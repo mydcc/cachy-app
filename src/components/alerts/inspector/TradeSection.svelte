@@ -190,7 +190,12 @@
         refusal = null;
         if (!bot) return;
         const form = { side, sizeBasis, size, stopDistance, target, exits, firing };
-        const violation = tradeFormViolation(form);
+        // A stored bot may carry no stop (the core allows it for a fixed size);
+        // its edit must not be blocked on inventing one. A stop the form had and
+        // the trader cleared is still refused — `bot` is the document as loaded.
+        const violation = tradeFormViolation(form, {
+            stopOptional: bot.action.order?.stop === undefined,
+        });
         if (violation) {
             refusal = { key: violation.key, field: violation.field, path: "" };
             return;

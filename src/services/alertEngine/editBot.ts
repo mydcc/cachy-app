@@ -46,7 +46,9 @@ import { freeRuleId } from "./ruleIdentity";
 
 /** The bot this save was for is no longer stored (deleted in another tab). */
 export class BotNotFoundError extends Error {
-  public readonly translationKey = "settings.automation.botChanged";
+  /** Its own key: "changed in another tab" would send the trader to reload a
+   * bot that no longer exists. */
+  public readonly translationKey = "settings.automation.botGone";
   constructor(botId: string) {
     super(`no stored bot has id ${botId}`);
     this.name = "BotNotFoundError";
@@ -146,13 +148,22 @@ export function saveBotEdit(
     ruleSchema.contentHash(current);
 
   if (exposed && signalChanged) {
+    // An expiry that has already passed described the window of the document
+    // being versioned, not the one being written: carrying it over would store
+    // a version that is dead before it is armed. A window still open stands.
+    const versioned: RuleDocument = { ...updated };
+    if (versioned.valid_until_ms !== undefined && versioned.valid_until_ms <= createdAtMs) {
+      delete versioned.valid_until_ms;
+    }
     const derived = ruleSchema.validate({
-      ...updated,
+      ...versioned,
       id: freeRuleId(new Set(rules.map((rule) => rule.id))),
       // A new strategy is armed by the trader, as any new bot is.
       enabled: false,
+      // The lineage rides along; only what this save decides is replaced. A
+      // derived version of a model's bot is still a model's bot.
       provenance: {
-        source: "human",
+        ...current.provenance,
         created_at_ms: createdAtMs,
         derived_from_hash: ruleSchema.contentHash(current),
       },

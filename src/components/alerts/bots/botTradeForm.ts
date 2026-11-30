@@ -71,6 +71,16 @@ export interface TradeViolation {
   field: TradeField;
 }
 
+export interface TradeViolationOptions {
+  /**
+   * True only when the host edits a document that was stored without a stop:
+   * such a bot must stay saveable without the trader inventing one. Never set
+   * for a new bot, and never when the form *had* a stop — clearing a stop is
+   * not something an edit may do.
+   */
+  stopOptional?: boolean;
+}
+
 /** A count the core stores as an unsigned integer. */
 const WHOLE_NUMBER = /^\d+$/;
 
@@ -104,8 +114,11 @@ const PLAIN_DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
  *   `JSON.stringify` writes as `null`, which the core reads as *absent*: a
  *   typed limit would vanish rather than be refused.
  */
-export function tradeFormViolation(form: BotTradeForm): TradeViolation | null {
-  if (!form.stopDistance.trim()) {
+export function tradeFormViolation(
+  form: BotTradeForm,
+  options: TradeViolationOptions = {},
+): TradeViolation | null {
+  if (!form.stopDistance.trim() && !options.stopOptional) {
     return { key: "settings.automation.stopRequired", field: "stop" };
   }
   if (!PLAIN_DECIMAL.test(form.size.trim())) {
@@ -139,11 +152,15 @@ export function tradeFormViolation(form: BotTradeForm): TradeViolation | null {
 
 /** The order the form describes. */
 export function orderOf(form: BotTradeForm): OrderIntent {
+  const distance = form.stopDistance.trim();
   return {
     side: form.side,
     size_basis: form.sizeBasis,
     size: form.size.trim(),
-    stop: { basis: "percent_of_entry", distance: form.stopDistance.trim() },
+    // An empty distance writes no stop at all rather than an empty one: the
+    // core reads `""` as a distance it must parse and refuses it. Only a form
+    // opened with `stopOptional` can get here empty.
+    ...(distance !== "" ? { stop: { basis: "percent_of_entry" as const, distance } } : {}),
   };
 }
 

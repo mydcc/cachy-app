@@ -531,7 +531,8 @@
         },
         "armIncomplete": "Fülle zuerst alle Bedingungen vollständig aus.",
         "editingBot": "Bot wird bearbeitet",
-        "saveBot": "Bot speichern"
+        "saveBot": "Bot speichern",
+        "saveBotReady": "Bereit zum Speichern."
       },
       "testAnnouncement": "Test — {message}",
       "brokenRule": {
@@ -3261,6 +3262,7 @@
       "promoted": "Bot „{name}“ angelegt. Er bleibt pausiert, bis du ihn mit „Fortsetzen“ scharf schaltest.",
       "editFailed": "Der Bot konnte nicht aktualisiert werden.",
       "botChanged": "Dieser Bot wurde in einem anderen Tab geändert oder gelöscht. Lade ihn vor dem Bearbeiten neu.",
+      "botGone": "Dieser Bot ist nicht mehr gespeichert. Möglicherweise wurde er in einem anderen Tab gelöscht.",
       "orderRefusedPaperOff": "„{name}“ hat ausgelöst, aber nichts platziert: Paper-Trading ist ausgeschaltet.",
       "orderRefusedNoStop": "„{name}“ hat ausgelöst, aber nichts platziert: Ein Bot braucht einen Stop, um eine Position zu dimensionieren.",
       "orderRefusedReduceOnly": "„{name}“ hat ausgelöst, aber nichts platziert: Ein Bot, der nur eine Position schließt, kann noch nicht platziert werden.",

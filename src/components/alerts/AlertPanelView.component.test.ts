@@ -918,6 +918,14 @@ describe("FEAT-0846: a stored bot in the inspector", () => {
     expect(armRuleSpy).not.toHaveBeenCalled();
   });
 
+  it("says it is ready to save, not ready to arm", () => {
+    alertPanelState.loadForEdit("bot-1");
+    const el = render();
+
+    const status = el.querySelector<HTMLElement>('[data-testid="arm-status"]')!;
+    expect(status.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveBotReady);
+  });
+
   it("goes back to an alert when a new draft starts", () => {
     alertPanelState.loadForEdit("bot-1");
     const el = render();

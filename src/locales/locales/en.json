@@ -531,7 +531,8 @@
         },
         "armIncomplete": "Finish every condition first.",
         "editingBot": "Editing bot",
-        "saveBot": "Save bot"
+        "saveBot": "Save bot",
+        "saveBotReady": "Ready to save."
       },
       "testAnnouncement": "Test — {message}",
       "brokenRule": {
@@ -3261,6 +3262,7 @@
       "promoted": "Bot “{name}” created. It stays paused until you arm it with “Resume”.",
       "editFailed": "The bot could not be updated.",
       "botChanged": "This bot changed or was deleted in another tab. Reload it before editing.",
+      "botGone": "This bot is no longer stored. It may have been deleted in another tab.",
       "orderRefusedPaperOff": "“{name}” fired, but placed nothing: paper trading is switched off.",
       "orderRefusedNoStop": "“{name}” fired, but placed nothing: a bot needs a stop before it can size a position.",
       "orderRefusedReduceOnly": "“{name}” fired, but placed nothing: a bot that only closes a position cannot be placed yet.",

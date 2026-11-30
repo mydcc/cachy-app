@@ -36,6 +36,7 @@ import { draftFingerprint } from "../../../lib/alerts/draftFingerprint";
 import { RuleRefusedError } from "../../../lib/rules/ruleSchema";
 import { AlertNotFoundError } from "../../../services/alertEngine/promoteAlert";
 import { RuleConflictError } from "../../../services/alertEngine/armRule";
+import { BotNotFoundError } from "../../../services/alertEngine/editBot";
 import type { Condition, RuleDocument } from "../../../lib/rules/types";
 
 const promoteSpy = vi.hoisted(() => vi.fn());
@@ -693,6 +694,54 @@ describe("FEAT-0846: the Trade section edits a stored bot", () => {
       en.settings.automation.botChanged,
     );
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it("says the bot is gone when it was deleted, not that it changed", () => {
+    acceptSignal();
+    saveSpy.mockImplementation(() => {
+      throw new BotNotFoundError("bot-1");
+    });
+    const el = render();
+
+    save();
+
+    expect(el.querySelector('[data-testid="trade-refusal"]')?.textContent?.trim()).toBe(
+      en.settings.automation.botGone,
+    );
+  });
+
+  it("saves a stored bot that carries no stop without inventing one", () => {
+    const stopless: RuleDocument = {
+      ...structuredClone(BOT),
+      action: {
+        consequence_level: "simulate",
+        order: { side: "sell", size_basis: "percent_of_equity", size: "0.5" },
+      },
+    };
+    alertPanelState.draft = structuredClone(stopless);
+    alertPanelState.botSnapshot = structuredClone(stopless);
+    acceptSignal({ ...structuredClone(stopless) });
+    saveSpy.mockReturnValue({ bot: stopless, derived: false, rules: [] });
+    vi.spyOn(alertPanelState, "loadForEdit").mockReturnValue("loaded");
+    const el = render();
+
+    expect(field(el, "trade-stop").value).toBe("");
+    save();
+
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    // No empty distance: the core would parse it and refuse.
+    expect(saveSpy.mock.calls[0][0].order).not.toHaveProperty("stop");
+  });
+
+  it("still refuses a cleared stop on a bot that had one", () => {
+    acceptSignal();
+    const el = render();
+    type(field(el, "trade-stop"), "");
+
+    save();
+
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(field(el, "trade-stop").getAttribute("aria-invalid")).toBe("true");
   });
 
   it("hands the footer its press only while mounted", () => {

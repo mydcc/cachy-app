@@ -696,7 +696,9 @@
             <div class="arm-row">
                 <span class="arm-status" data-testid="arm-status">
                     {hasCondition
-                        ? $_("dashboard.alerts.inspector.status.ready")
+                        ? alertPanelState.editingBot
+                            ? $_("dashboard.alerts.panel.saveBotReady")
+                            : $_("dashboard.alerts.inspector.status.ready")
                         : alertPanelState.incompleteConditions || alertPanelState.incompleteVeto
                           ? $_("dashboard.alerts.panel.armIncomplete")
                           : $_("dashboard.alerts.panel.armDisabled")}

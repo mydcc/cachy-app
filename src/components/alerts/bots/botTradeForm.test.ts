@@ -83,6 +83,21 @@ describe("the checks the form owns", () => {
     });
   });
 
+  it("lets a stored bot without a stop be saved without inventing one", () => {
+    expect(
+      tradeFormViolation(form({ stopDistance: "", size: "2" }), { stopOptional: true }),
+    ).toBeNull();
+  });
+
+  it("still refuses an empty size when the stop is optional", () => {
+    expect(tradeFormViolation(form({ stopDistance: "", size: "" }), { stopOptional: true })).toEqual(
+      {
+        key: "settings.automation.editor.sizeDecimal",
+        field: "size",
+      },
+    );
+  });
+
   it("refuses an exit compared against an empty constant", () => {
     const empty = exit({
       when: {
@@ -133,6 +148,12 @@ describe("turning the form into document fields", () => {
       size: "0.5",
       stop: { basis: "percent_of_entry", distance: "2" },
     });
+  });
+
+  it("writes no stop at all when the form has none", () => {
+    // An empty distance would be a distance the core has to parse and refuse;
+    // a bot stored without a stop keeps none.
+    expect(orderOf(form({ stopDistance: " " }))).not.toHaveProperty("stop");
   });
 
   it("carries only what the trader set", () => {
