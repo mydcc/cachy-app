@@ -365,12 +365,37 @@
 
     function confirmDelete(): void {
         const pending = pendingDelete;
-        pendingDelete = null;
         if (!pending) return;
         if (pending.kind === "grid") {
-            removeGrid(pending.id);
+            // The button was offered for an armed/closed grid without exposure.
+            // The runtime can change while the question is open, so the write
+            // re-checks the live view instead of trusting that earlier render.
+            const current = gridViews.find((view) => view.grid.id === pending.id);
+            if (!current) {
+                pendingDelete = null;
+                uiState.showToast($_("settings.automation.deleteGridChanged"), "error");
+                return;
+            }
+            if (
+                paperState.bookUnreadable ||
+                (current.status !== "armed" && current.status !== "closed") ||
+                current.position !== null ||
+                current.restingOrderCount > 0
+            ) {
+                // Keep the question open: the trader can see why it was refused
+                // and stop/close the grid before trying again.
+                uiState.showToast(
+                    $_("settings.automation.deleteGridRefused", {
+                        values: { name: pending.name },
+                    }),
+                    "error",
+                );
+                return;
+            }
+            if (removeGrid(pending.id)) pendingDelete = null;
             return;
         }
+        pendingDelete = null;
         const target = bots.find((candidate) => candidate.id === pending.id);
         if (target) removeBot(target);
     }
@@ -761,18 +786,20 @@
         stopConfirmEl?.focus({ preventScroll: true });
     }
 
-    function removeGrid(gridId: string): void {
+    function removeGrid(gridId: string): boolean {
         try {
             const removed = deleteGrid(gridId);
-            if (!removed) return;
+            if (!removed) return false;
             if (editingGridId === gridId) {
                 editingGridId = null;
                 editingGridSnapshot = null;
             }
             alertState.gridsVersion += 1;
+            return true;
         } catch (e) {
             logger.error("alerts", "[Automation] Deleting a grid failed", e);
             uiState.showToast($_(storageFailureKey(e)), "error");
+            return false;
         }
     }
 

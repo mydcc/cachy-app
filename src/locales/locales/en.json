@@ -3152,6 +3152,8 @@
       "delete": "Delete",
       "deleteBotConfirm": "Delete bot “{name}”? Its settings are lost and this cannot be undone.",
       "deleteGridConfirm": "Delete grid “{name}”? Its settings are lost and this cannot be undone.",
+      "deleteGridRefused": "Grid “{name}” cannot be deleted now: it is running or still holds positions or orders. Stop or close it first.",
+      "deleteGridChanged": "This grid changed or was deleted in another tab. Reload the list.",
       "derivedFrom": "Promoted from the strategy {hash}…",
       "promoteTitle": "Promote an alert",
       "promoteHint": "The alert stays exactly as it is, still armed and still announcing. Promoting writes a new bot beside it, so you can watch and act at the same time.",

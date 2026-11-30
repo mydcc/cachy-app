@@ -638,6 +638,59 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
   });
 
+  it("refuses a grid delete when exposure appears while the question is open", () => {
+    localStorage.clear();
+    const targetGrid = grid("grid-a");
+    saveGrid(targetGrid);
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    const previousPositions = paperState.positions.map((position) => ({ ...position }));
+    const toast = vi.spyOn(uiState, "showToast");
+
+    try {
+      rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
+      flushSync();
+      const confirm = host.querySelector<HTMLElement>(
+        '[data-testid="grid-delete-confirm-grid-a"]',
+      );
+      expect(confirm).not.toBeNull();
+
+      // The grid was safe when the question opened. Now it owns exposure.
+      paperState.setPositions([
+        {
+          positionId: "paper-pos-grid-a",
+          symbol: "BTCUSDT",
+          side: "long",
+          amount: "2",
+          entryPrice: "55000",
+          leverage: "10",
+          marginMode: "cross",
+          realizedPnl: "0",
+          openedAt: Date.now(),
+          origin: "bot",
+          botId: targetGrid.id,
+          ruleId: targetGrid.id,
+          strategyHash: "hash-1",
+          gridOwnedAmount: "1",
+          gridEntryPrice: "50000",
+        },
+      ]);
+      flushSync();
+      confirmDelete("grid", "grid-a");
+
+      expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(true);
+      expect(
+        host.querySelector('[data-testid="grid-delete-confirm-grid-a"]'),
+        "the refused question disappeared",
+      ).not.toBeNull();
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("cannot be deleted now"), "error");
+    } finally {
+      paperState.setPositions(previousPositions);
+      toast.mockRestore();
+    }
+  });
+
   it("explains why promotion is disabled when no alerts exist", () => {
     storedRules = [];
     render();
