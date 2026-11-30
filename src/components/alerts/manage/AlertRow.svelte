@@ -108,6 +108,45 @@
             ? $_("dashboard.alerts.manageList.firedTimes", { values: { count: row.firedCount } })
             : "",
     );
+
+    /*
+      Deleting is the one row action nothing can undo, and its button sits a
+      few pixels from Edit. It asks first, the way the grid stop does
+      (BotsTab): the question gets focus, never the delete button, so an Enter
+      meant for the row cannot remove an armed alarm unread.
+    */
+    let confirmingDelete = $state(false);
+    let confirmElement: HTMLElement | null = $state(null);
+    let deleteButton: HTMLButtonElement | null = null;
+
+    function requestDelete() {
+        confirmingDelete = true;
+    }
+
+    // The question takes focus the moment it exists. No listener is
+    // registered, so there is nothing to clean up.
+    $effect(() => {
+        confirmElement?.focus();
+    });
+
+    function cancelDelete() {
+        confirmingDelete = false;
+        // Back to where the question came from, not to the top of the page.
+        deleteButton?.focus();
+    }
+
+    function confirmDelete() {
+        confirmingDelete = false;
+        onDelete(row.id);
+    }
+
+    function onConfirmKeydown(event: KeyboardEvent) {
+        if (event.key !== "Escape") return;
+        // Escape answers the question; it must not also close the window.
+        event.preventDefault();
+        event.stopPropagation();
+        cancelDelete();
+    }
 </script>
 
 <tr class="alert-item" data-testid={`alert-row-${row.id}`} class:spent-item={row.status === "fired"}>
@@ -225,13 +264,42 @@
                 class="row-icon-button danger delete-btn"
                 aria-label={$_("dashboard.alerts.deleteAlert")}
                 title={$_("dashboard.alerts.deleteAlert")}
-                onclick={() => onDelete(row.id)}
+                aria-expanded={confirmingDelete}
+                bind:this={deleteButton}
+                onclick={requestDelete}
             >
                 ×
             </button>
         </div>
     </td>
 </tr>
+{#if confirmingDelete}
+<tr class="confirm-row">
+    <td colspan="8">
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <div
+            class="inline-confirm"
+            role="alert"
+            tabindex="-1"
+            bind:this={confirmElement}
+            onkeydown={onConfirmKeydown}
+            data-testid={`alert-delete-confirm-${row.id}`}
+        >
+            <span>
+                {$_("dashboard.alerts.deleteConfirm", {
+                    values: { name: row.rule.name || row.symbol },
+                })}
+            </span>
+            <button type="button" class="confirm-btn danger" onclick={confirmDelete}>
+                {$_("common.delete")}
+            </button>
+            <button type="button" class="confirm-btn" onclick={cancelDelete}>
+                {$_("common.cancel")}
+            </button>
+        </div>
+    </td>
+</tr>
+{/if}
 {#if row.sentence !== null}
 <tr class="details-row">
     <td colspan="8">
@@ -381,8 +449,40 @@
         cursor: not-allowed;
     }
 
-    .details-row td {
+    .details-row td,
+    .confirm-row td {
         padding-block: var(--space-1);
+    }
+
+    .confirm-row td {
+        white-space: normal;
+    }
+
+    .inline-confirm {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        flex-wrap: wrap;
+        padding: var(--space-2);
+        border: 1px solid var(--warning-color);
+        border-radius: var(--radius-sm);
+        color: var(--warning-color);
+        font-size: 0.75rem;
+    }
+
+    .confirm-btn {
+        padding: var(--space-1) var(--space-2);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-primary);
+        cursor: pointer;
+        font-size: 0.75rem;
+    }
+
+    .confirm-btn.danger {
+        border-color: var(--danger-color);
+        color: var(--danger-color);
     }
 
     .details-row summary {

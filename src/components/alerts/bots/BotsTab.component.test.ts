@@ -94,6 +94,7 @@ import BotsTab from "./BotsTab.svelte";
 import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
 import { alertState } from "../../../stores/alerts.svelte";
+import { uiState } from "../../../stores/ui.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
 import { readGrids, saveGrid } from "../../../services/alertEngine/gridStore";
@@ -205,6 +206,18 @@ function rowButton(testId: string, label: string): HTMLButtonElement {
   return match as HTMLButtonElement;
 }
 
+/** Answers the question a bot or grid delete asks, with the delete button. */
+function confirmDelete(kind: "bot" | "grid", id: string): void {
+  const confirm = host.querySelector<HTMLElement>(`[data-testid="${kind}-delete-confirm-${id}"]`);
+  expect(confirm, `${kind} ${id} deleted without asking`).not.toBeNull();
+  const execute = [...confirm!.querySelectorAll("button")].find(
+    (element) => element.textContent?.trim() === translation(en, "common.delete"),
+  );
+  expect(execute, "the confirmation has no delete button").toBeDefined();
+  execute!.click();
+  flushSync();
+}
+
 function visible(element: HTMLElement | null, message: string): HTMLElement {
   expect(element, message).not.toBeNull();
   expect(element!.closest('[hidden], [aria-hidden="true"]'), message).toBeNull();
@@ -275,6 +288,7 @@ beforeEach(() => {
   storedRules = [alert];
   mocks.readRuleStore.mockImplementation(() => storedRules);
   mocks.validate.mockImplementation((document: RuleDocument) => document);
+  mocks.promoteAlertToBot.mockReturnValue({ bot: { ...bot(), name: "Breakout bot" }, rules: [] });
   mocks.armRule.mockImplementation((document: RuleDocument) => {
     storedRules = storedRules.map((rule) => (rule.id === document.id ? document : rule));
     return storedRules;
@@ -346,6 +360,54 @@ describe("BotsTab order intent", () => {
       size: "1",
       stop: { basis: "percent_of_entry", distance: "2" },
     });
+  });
+
+  it("closes the form and says the bot is paused once it is promoted", () => {
+    mocks.promoteAlertToBot.mockReturnValue({ bot: { ...bot(), name: "Breakout bot" }, rules: [] });
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    const popover = openPopover("promote-popover");
+    setInput(host.querySelector("#promote-stop-distance") as HTMLInputElement, "2");
+    button(translation(en as Record<string, unknown>, "settings.automation.promote")).click();
+    flushSync();
+
+    expect(toast).toHaveBeenCalledWith(
+      translation(en, "settings.automation.promoted").replace("{name}", "Breakout bot"),
+      "success",
+    );
+    // Open and silent, the form invites a second press and a second bot.
+    expect(popoverIsOpen(popover)).toBe(false);
+    toast.mockRestore();
+  });
+
+  it("keeps a successful promotion successful when closing the popover fails", () => {
+    mocks.promoteAlertToBot.mockReturnValue({ bot: { ...bot(), name: "Breakout bot" }, rules: [] });
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    const popover = openPopover("promote-popover");
+    Object.defineProperty(popover, "hidePopover", {
+      configurable: true,
+      value: () => {
+        throw new Error("popover close failed");
+      },
+    });
+    setInput(host.querySelector("#promote-stop-distance") as HTMLInputElement, "2");
+    const promoteButton = button(translation(en as Record<string, unknown>, "settings.automation.promote"));
+    promoteButton.click();
+    flushSync();
+
+    expect(mocks.promoteAlertToBot).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(
+      translation(en, "settings.automation.promoted").replace("{name}", "Breakout bot"),
+      "success",
+    );
+    expect(toast).not.toHaveBeenCalledWith(translation(en, "settings.automation.promoteFailed"), "error");
+    // The form may still be visible after a DOM failure; another press must
+    // not write a second bot.
+    expect(promoteButton.disabled).toBe(true);
+    promoteButton.click();
+    expect(mocks.promoteAlertToBot).toHaveBeenCalledTimes(1);
+    toast.mockRestore();
   });
 
   it("shows the source alert condition in the promote dropdown", () => {
@@ -600,9 +662,85 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).not.toBeNull();
     rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
     flushSync();
+    expect(readGrids().some((entry) => entry.id === "grid-a"), "deleted before the answer").toBe(true);
+    confirmDelete("grid", "grid-a");
 
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
     expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
+  });
+
+  it("refuses a grid delete when exposure appears while the question is open", () => {
+    localStorage.clear();
+    const targetGrid = grid("grid-a");
+    saveGrid(targetGrid);
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    const previousPositions = paperState.positions.map((position) => ({ ...position }));
+    const toast = vi.spyOn(uiState, "showToast");
+
+    try {
+      rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
+      flushSync();
+      const confirm = host.querySelector<HTMLElement>(
+        '[data-testid="grid-delete-confirm-grid-a"]',
+      );
+      expect(confirm).not.toBeNull();
+
+      // The grid was safe when the question opened. Now it owns exposure.
+      paperState.setPositions([
+        {
+          positionId: "paper-pos-grid-a",
+          symbol: "BTCUSDT",
+          side: "long",
+          amount: "2",
+          entryPrice: "55000",
+          leverage: "10",
+          marginMode: "cross",
+          realizedPnl: "0",
+          openedAt: Date.now(),
+          origin: "bot",
+          botId: targetGrid.id,
+          ruleId: targetGrid.id,
+          strategyHash: "hash-1",
+          gridOwnedAmount: "1",
+          gridEntryPrice: "50000",
+        },
+      ]);
+      flushSync();
+      confirmDelete("grid", "grid-a");
+
+      expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(true);
+      expect(
+        host.querySelector('[data-testid="grid-delete-confirm-grid-a"]'),
+        "the refused question disappeared",
+      ).not.toBeNull();
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("cannot be deleted now"), "error");
+    } finally {
+      paperState.setPositions(previousPositions);
+      toast.mockRestore();
+    }
+  });
+
+  it("returns focus to the grid delete button when its question is cancelled", () => {
+    localStorage.clear();
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    const trigger = rowButton("control-grid-row-grid-a", text("settings.automation.delete"));
+    trigger.click();
+    flushSync();
+    const confirm = host.querySelector<HTMLElement>('[data-testid="grid-delete-confirm-grid-a"]');
+    expect(confirm).not.toBeNull();
+
+    confirm!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    flushSync();
+
+    expect(host.querySelector('[data-testid="grid-delete-confirm-grid-a"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("explains why promotion is disabled when no alerts exist", () => {
@@ -640,8 +778,108 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(setBotEnabled).not.toHaveBeenCalledWith("bot-b", false);
 
     rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    flushSync();
+    expect(deleteBot).not.toHaveBeenCalled();
+    confirmDelete("bot", "bot-a");
     expect(deleteBot).toHaveBeenCalledWith("bot-a");
     expect(deleteBot).not.toHaveBeenCalledWith("bot-b");
+  });
+
+  it("asks before deleting a bot, focuses the question and cancels on Escape", () => {
+    storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true }];
+    render();
+
+    const trigger = rowButton("bot-row-bot-a", text("settings.automation.delete"));
+    const propagated = vi.fn();
+    window.addEventListener("keydown", propagated);
+    trigger.click();
+    flushSync();
+
+    const confirm = host.querySelector<HTMLElement>('[data-testid="bot-delete-confirm-bot-a"]');
+    expect(confirm).not.toBeNull();
+    expect(confirm!.textContent).toContain("Breakout bot");
+    expect(document.activeElement).toBe(confirm);
+
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    confirm!.dispatchEvent(escape);
+    flushSync();
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(propagated, "Escape also reached the window host").not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="bot-delete-confirm-bot-a"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(deleteBot).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", propagated);
+  });
+
+  it("blocks deleting a bot while it still owns a position", () => {
+    const target = { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true };
+    storedRules = [target];
+    const previousPositions = paperState.positions.map((position) => ({ ...position }));
+    try {
+      paperState.setPositions([
+        {
+          positionId: "paper-pos-bot-a",
+          symbol: "BTCUSDT",
+          side: "long",
+          amount: "2",
+          entryPrice: "55000",
+          leverage: "10",
+          marginMode: "cross",
+          realizedPnl: "0",
+          openedAt: Date.now(),
+          origin: "bot",
+          botId: target.id,
+          ruleId: target.id,
+          strategyHash: "hash-1",
+        },
+      ]);
+      render();
+      rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+      flushSync();
+
+      const confirm = host.querySelector<HTMLElement>('[data-testid="bot-delete-confirm-bot-a"]');
+      expect(confirm).not.toBeNull();
+      expect(confirm!.querySelector('[data-testid="bot-delete-blocked"]')?.textContent).toContain(
+        "cannot be deleted now",
+      );
+      const execute = [...confirm!.querySelectorAll("button")].find(
+        (element) => element.textContent?.trim() === translation(en, "common.delete"),
+      );
+      expect(execute?.disabled).toBe(true);
+      expect(deleteBot).not.toHaveBeenCalled();
+    } finally {
+      paperState.setPositions(previousPositions);
+    }
+  });
+
+  it("still deletes the named bot when the executing account changes mid-question", () => {
+    storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true }];
+    render();
+    rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    flushSync();
+
+    // The row disappears from the executing-account view, but the bot still
+    // exists and the question still names it.
+    paperState.setEnabled(false);
+    flushSync();
+    confirmDelete("bot", "bot-a");
+
+    expect(deleteBot).toHaveBeenCalledWith("bot-a");
+  });
+
+  it("keeps the question open and reports a failed bot delete", () => {
+    storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true }];
+    vi.mocked(deleteBot).mockReturnValueOnce(false);
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    flushSync();
+    confirmDelete("bot", "bot-a");
+
+    expect(toast).toHaveBeenCalledWith(translation(en, "settings.automation.botChanged"), "error");
+    expect(host.querySelector('[data-testid="bot-delete-confirm-bot-a"]')).not.toBeNull();
+    toast.mockRestore();
   });
 
   it("keeps grid draft fields while switching bot panels", () => {

@@ -124,6 +124,7 @@
     let gridSettingsButton = $state<HTMLButtonElement | null>(null);
     let gridSettingsPopover = $state<HTMLElement | null>(null);
     let promoteOpen = $state(false);
+    let promotionComplete = $state(false);
     let gridSettingsOpen = $state(false);
     let stopConfirmEl = $state<HTMLElement | null>(null);
     const popoverCleanups = new Map<HTMLElement, () => void>();
@@ -196,6 +197,14 @@
     let editingGridId = $state<string | null>(null);
     let editingGridSnapshot = $state<GridDocument | null>(null);
     let gridStopConfirmId = $state<string | null>(null);
+    /**
+     * A delete waiting for its answer. Deleting a bot or a grid throws its
+     * settings away, so it asks first, the way the grid stop does: the
+     * question takes focus, never the danger button.
+     */
+    let pendingDelete = $state<{ kind: "bot" | "grid"; id: string; name: string } | null>(null);
+    let deleteConfirmEl = $state<HTMLElement | null>(null);
+    let deleteTrigger: HTMLButtonElement | null = null;
     let gridActionError = $state<Record<string, string>>({});
     let pendingGridIds = $state(new Set<string>());
 
@@ -243,6 +252,30 @@
     let hiddenBotCount = $derived(allBots.length - bots.length);
     let alerts = $derived(read.rules.filter((rule) => !isBot(rule)));
     let activeBotCount = $derived(bots.filter((bot) => bot.enabled !== false).length);
+
+    /**
+     * A bot with a position or any bot-owned order still has runtime exposure.
+     * Deleting its rule would remove the exits that manage that exposure, so
+     * the delete question says so and its final button stays disabled.
+     */
+    let botExposureIds = $derived.by<ReadonlySet<string>>(() => {
+        const ids = new Set<string>();
+        for (const position of paperState.positions) {
+            if (position.origin === "bot" && position.botId) ids.add(position.botId);
+        }
+        for (const order of paperState.orders) {
+            if (order.origin === "bot" && order.botId) ids.add(order.botId);
+        }
+        return ids;
+    });
+    let pendingBot = $derived.by(() => {
+        const pending = pendingDelete;
+        if (pending?.kind !== "bot") return null;
+        return allBots.find((bot) => bot.id === pending.id) ?? null;
+    });
+    let pendingBotDeleteBlocked = $derived(
+        pendingBot !== null && (paperState.bookUnreadable || botExposureIds.has(pendingBot.id)),
+    );
 
     /**
      * FEAT-0822 — one bot's guard history, newest first. Read through the
@@ -340,10 +373,98 @@
         }
     }
 
-    function removeBot(bot: RuleDocument) {
+    function requestDelete(
+        kind: "bot" | "grid",
+        id: string,
+        name: string,
+        trigger: HTMLButtonElement,
+    ): void {
+        gridStopConfirmId = null;
+        deleteTrigger = trigger;
+        pendingDelete = { kind, id, name };
+    }
+
+    // The question takes focus the moment it exists; nothing to clean up.
+    $effect(() => {
+        if (!deleteConfirmEl) return;
+        deleteConfirmEl.scrollIntoView?.({ block: "nearest" });
+        deleteConfirmEl.focus({ preventScroll: true });
+    });
+
+    function cancelDelete(): void {
+        const trigger = deleteTrigger;
+        pendingDelete = null;
+        deleteTrigger = null;
+        // Back to the row action that opened the question, not to <body>.
+        trigger?.focus();
+    }
+
+    function confirmDelete(): void {
+        const pending = pendingDelete;
+        if (!pending) return;
+        if (pending.kind === "grid") {
+            // The button was offered for an armed/closed grid without exposure.
+            // The runtime can change while the question is open, so the write
+            // re-checks the live view instead of trusting that earlier render.
+            const current = gridViews.find((view) => view.grid.id === pending.id);
+            if (!current) {
+                pendingDelete = null;
+                deleteTrigger = null;
+                uiState.showToast($_("settings.automation.deleteGridChanged"), "error");
+                return;
+            }
+            if (
+                paperState.bookUnreadable ||
+                (current.status !== "armed" && current.status !== "closed") ||
+                current.position !== null ||
+                current.restingOrderCount > 0
+            ) {
+                // Keep the question open: the trader can see why it was refused
+                // and stop/close the grid before trying again.
+                uiState.showToast(
+                    $_("settings.automation.deleteGridRefused", {
+                        values: { name: pending.name },
+                    }),
+                    "error",
+                );
+                return;
+            }
+            if (removeGrid(pending.id)) {
+                pendingDelete = null;
+                deleteTrigger = null;
+            }
+            return;
+        }
+        const target = allBots.find((candidate) => candidate.id === pending.id);
+        if (!target) {
+            // The row can vanish while the question is open. Say so instead of
+            // letting the confirmation disappear as if the delete succeeded.
+            pendingDelete = null;
+            deleteTrigger = null;
+            notifyChanged();
+            uiState.showToast($_("settings.automation.botChanged"), "error");
+            return;
+        }
+        if (paperState.bookUnreadable || botExposureIds.has(target.id)) {
+            uiState.showToast(
+                $_("settings.automation.deleteBotExposure", {
+                    values: { name: target.name || target.symbol },
+                }),
+                "error",
+            );
+            return;
+        }
         try {
-            const removed = deleteBot(bot.id);
-            if (!removed) return;
+            const removed = deleteBot(target.id);
+            if (!removed) {
+                // Keep the question open: the trader can cancel or retry after
+                // the list refresh, but must not read silence as success.
+                notifyChanged();
+                uiState.showToast($_("settings.automation.botChanged"), "error");
+                return;
+            }
+            pendingDelete = null;
+            deleteTrigger = null;
             notifyChanged();
         } catch (e) {
             logger.error("alerts", "[Automation] Deleting a bot failed", e);
@@ -351,8 +472,34 @@
         }
     }
 
+    function onDeleteConfirmKeydown(event: KeyboardEvent): void {
+        if (event.key !== "Escape") return;
+        // Escape answers the question; it must not also close the window.
+        event.preventDefault();
+        event.stopPropagation();
+        cancelDelete();
+    }
+
+    function closePromotePopover(): void {
+        try {
+            if (typeof promotePopover?.hidePopover === "function") {
+                promotePopover.hidePopover();
+            } else {
+                // Older engines expose neither the method nor the top-layer
+                // behaviour; removing the attribute is the best available close.
+                promotePopover?.removeAttribute("open");
+            }
+        } catch (e) {
+            // The bot has already been written. A DOM close failure must not
+            // turn that success into a promotion error or invite a retry.
+            logger.warn("alerts", "[Automation] Closing the promote popover failed", e);
+        }
+        promoteOpen = false;
+    }
+
     function promote() {
         refusal = null;
+        if (promotionComplete) return;
         if (!stopDistance.trim()) {
             refusal = { key: "settings.automation.stopRequired", field: "promoteStopDistance" };
             return;
@@ -363,9 +510,9 @@
             size,
             stop: { basis: "percent_of_entry", distance: stopDistance.trim() },
         };
+        let promotion: ReturnType<typeof promoteAlertToBot>;
         try {
-            promoteAlertToBot(sourceId, order);
-            notifyChanged();
+            promotion = promoteAlertToBot(sourceId, order);
         } catch (e) {
             // The core reports an i18n key per refusal, each naming the field a
             // trader has to change; the first is the one to act on.
@@ -392,7 +539,23 @@
             // not a fault.
             refusal = { key: "settings.automation.promoteFailed", field: "" };
             logger.error("alerts", "[Automation] Promoting an alert failed", e);
+            return;
         }
+
+        notifyChanged();
+        // Said, and the form closed: a popover that stays open and silent
+        // invites a second press, which writes a second bot. The bot comes
+        // back paused, and the message says how to arm it. UI work is outside
+        // the transactional catch above, so it cannot misreport the write.
+        promotionComplete = true;
+        closePromotePopover();
+        // The bot inherits the alert's name, which may be empty.
+        uiState.showToast(
+            $_("settings.automation.promoted", {
+                values: { name: promotion.bot.name || promotion.bot.symbol || "" },
+            }),
+            "success",
+        );
     }
 
     function beginEdit(bot: RuleDocument) {
@@ -696,6 +859,8 @@
     }
 
     async function requestGridStop(gridId: string): Promise<void> {
+        // One open question at a time, so the answer cannot go to the wrong one.
+        pendingDelete = null;
         gridStopConfirmId = gridId;
         await tick();
         // Focus the confirmation container, never its first button: that one
@@ -705,18 +870,20 @@
         stopConfirmEl?.focus({ preventScroll: true });
     }
 
-    function removeGrid(gridId: string): void {
+    function removeGrid(gridId: string): boolean {
         try {
             const removed = deleteGrid(gridId);
-            if (!removed) return;
+            if (!removed) return false;
             if (editingGridId === gridId) {
                 editingGridId = null;
                 editingGridSnapshot = null;
             }
             alertState.gridsVersion += 1;
+            return true;
         } catch (e) {
             logger.error("alerts", "[Automation] Deleting a grid failed", e);
             uiState.showToast($_(storageFailureKey(e)), "error");
+            return false;
         }
     }
 
@@ -819,8 +986,10 @@
                         data-testid="promote-popover"
                         ontoggle={(event) => {
                             promoteOpen = event.newState === "open";
-                            if (promoteOpen) watchPopover(promotePopover, promoteButton);
-                            else unwatchPopover(promotePopover);
+                            if (promoteOpen) {
+                                promotionComplete = false;
+                                watchPopover(promotePopover, promoteButton);
+                            } else unwatchPopover(promotePopover);
                         }}
                     >
                         <div class="popover-title">
@@ -883,7 +1052,7 @@
                             </p>
                         {/if}
                         <div class="popover-actions">
-                            <Button variant="accent" size="xs" onClick={promote} disabled={!sourceId}>
+                            <Button variant="accent" size="xs" onClick={promote} disabled={!sourceId || promotionComplete}>
                                 {$_("settings.automation.promote")}
                             </Button>
                         </div>
@@ -959,6 +1128,46 @@
         </div>
     </div>
 
+    {#snippet deleteConfirm(kind: "bot" | "grid")}
+        {#if pendingDelete?.kind === kind}
+            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+            <div
+                class="inline-confirm"
+                role="alert"
+                tabindex="-1"
+                bind:this={deleteConfirmEl}
+                onkeydown={onDeleteConfirmKeydown}
+                data-testid={`${kind}-delete-confirm-${pendingDelete.id}`}
+            >
+                <span>
+                    {$_(kind === "bot"
+                        ? "settings.automation.deleteBotConfirm"
+                        : "settings.automation.deleteGridConfirm", {
+                        values: { name: pendingDelete.name },
+                    })}
+                </span>
+                {#if kind === "bot" && pendingBotDeleteBlocked}
+                    <span class="risk-badge" role="status" data-testid="bot-delete-blocked">
+                        {$_("settings.automation.deleteBotExposure", {
+                            values: { name: pendingDelete.name || pendingBot?.symbol || "" },
+                        })}
+                    </span>
+                {/if}
+                <Button
+                    variant="danger"
+                    size="xs"
+                    disabled={kind === "bot" && pendingBotDeleteBlocked}
+                    onClick={confirmDelete}
+                >
+                    {$_("common.delete")}
+                </Button>
+                <Button variant="ghost" size="xs" onClick={cancelDelete}>
+                    {$_("common.cancel")}
+                </Button>
+            </div>
+        {/if}
+    {/snippet}
+
     {#if hiddenBotCount > 0}
         <p
             class="status-banner warning"
@@ -990,6 +1199,8 @@
                     />
                 {/key}
             {/if}
+
+            {@render deleteConfirm("bot")}
 
             {#if bots.length === 0 && hiddenBotCount === 0}
                 <div class="empty-row">
@@ -1066,7 +1277,7 @@
                                                 {$_("settings.automation.edit")}
                                             </Button>
                                         {/if}
-                                        <Button variant="ghost-danger" size="xs" onClick={() => removeBot(bot)}>
+                                        <Button variant="ghost-danger" size="xs" onClick={(event) => requestDelete("bot", bot.id, bot.name, event.currentTarget as HTMLButtonElement)}>
                                             {$_("settings.automation.delete")}
                                         </Button>
                                     </div>
@@ -1219,6 +1430,8 @@
                 </div>
             {/if}
 
+            {@render deleteConfirm("grid")}
+
             {#if gridViews.length === 0}
                 <div class="empty-row">
                     <span>{$_("settings.automation.grid.empty")}</span>
@@ -1337,7 +1550,7 @@
                                                 <Button
                                                     variant="ghost-danger"
                                                     size="xs"
-                                                    onClick={() => removeGrid(g.id)}
+                                                    onClick={(event) => requestDelete("grid", g.id, g.name, event.currentTarget as HTMLButtonElement)}
                                                     disabled={pendingGridIds.has(g.id)}
                                                 >
                                                     {$_("settings.automation.delete")}

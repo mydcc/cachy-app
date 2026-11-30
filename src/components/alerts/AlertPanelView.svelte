@@ -356,6 +356,7 @@ let rootElement: HTMLElement | null = null;
 
         if (result.ok) {
             clearRearmedState(accepted.id);
+            alertPanelState.continueAfterArm();
             alertState.rulesVersion += 1;
             uiState.showToast($_("dashboard.alerts.panel.armed"), "success");
             return;
@@ -402,6 +403,8 @@ let rootElement: HTMLElement | null = null;
         try {
             armRule(accepted);
             clearRearmedState(accepted.id);
+            // For a new draft the stored rule keeps this id; the next press gets its own.
+            alertPanelState.continueAfterArm();
             // FEAT-0399: Manage derives its list from the rule store, and
             // localStorage is not reactive. Without this bump the alarm is
             // armed and evaluated while the list the trader checks it against
