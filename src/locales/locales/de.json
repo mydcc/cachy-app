@@ -408,8 +408,8 @@
       "seriesGapHint": "Auf diesen Serien ist eine Kerze nie angekommen. Ihre Alarme wurden mit den Kerzen ausgewertet, die angekommen sind; eine nie angekommene Kerze wurde nicht ausgewertet.",
       "seriesGapRow": "{symbol} ({timeframe}) — fehlende Kerzen: {candles}",
       "panel": {
-        "title": "Super-Alarm",
-        "open": "Super-Alarm-Panel öffnen",
+        "title": "Alarm",
+        "open": "Alarm-Panel öffnen",
         "tabs": "Alarm-Baukasten",
         "tab": {
           "templates": "Vorlagen",
@@ -3152,7 +3152,7 @@
       "derivedFrom": "Hervorgegangen aus der Strategie {hash}…",
       "promoteTitle": "Alarm hochstufen",
       "promoteHint": "Der Alarm bleibt genau so, wie er ist — weiter scharf, weiter meldend. Beim Hochstufen entsteht ein neuer Bot daneben, sodass du gleichzeitig beobachten und handeln kannst.",
-      "noAlerts": "Keine Alarme zum Hochstufen. Schalte zuerst einen im Super-Alert-Panel scharf.",
+      "noAlerts": "Keine Alarme zum Hochstufen. Schalte zuerst einen im Alarm-Panel scharf.",
       "sourceAlert": "Alarm",
       "side": "Richtung",
       "sizeBasis": "Größe gemessen in",

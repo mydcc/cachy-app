@@ -28,7 +28,7 @@ That is why alerts and bots are not two systems:
 
 | Surface | Shows rules with | Where | Status |
 |---|---|---|---|
-| **Super-Alert panel** | `notify` | Bell in the left control panel, chart right-click, indicator settings | Shipped — FEAT-0389 (the panel), FEAT-0395 (chart and indicator entry points) |
+| **Alert panel** | `notify` | Bell in the left control panel, chart right-click, indicator settings | Shipped — FEAT-0389 (the panel), FEAT-0395 (chart and indicator entry points) |
 | **Alerts & Bots → Bots** | `simulate` | Control center, beside the alerts the bot was promoted from | Shipped — FEAT-0396 (moved there by FEAT-0749) |
 | **Alerts & Bots → Bots** | `send` | Control center, behind the order gate | Planned — [`FEAT-0035`](backlog/features/FEAT-0035-autonomous-execution-agent.md) |
 
@@ -174,7 +174,7 @@ not alter `symbol` or threshold (see `FEAT-0388`'s acceptance criteria).
 
 | Entry point | Gives |
 |---|---|
-| Bell → Super-Alert panel | The full builder: templates, combos, price, indicators, candlestick patterns |
+| Bell → alert panel | The full builder: templates, combos, price, indicators, candlestick patterns |
 | Right-click on the chart | "Alert here", price pre-filled from the click |
 | Indicator settings | "Alert on this indicator", parameters carried over as they are configured |
 | Persistent chart drawing → bell | Opens the panel's Drawing tab, bound to the drawing's level (FEAT-0029, FEAT-0480, FEAT-0752) |

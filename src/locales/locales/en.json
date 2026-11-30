@@ -408,8 +408,8 @@
       "seriesGapHint": "A candle period never arrived for these series. Their alarms were evaluated on the candles that did arrive; a candle that never arrived was not evaluated.",
       "seriesGapRow": "{symbol} ({timeframe}) — missing candles: {candles}",
       "panel": {
-        "title": "Super Alert",
-        "open": "Open the Super Alert panel",
+        "title": "Alert",
+        "open": "Open the alert panel",
         "tabs": "Alert builder",
         "tab": {
           "templates": "Templates",
@@ -3152,7 +3152,7 @@
       "derivedFrom": "Promoted from the strategy {hash}…",
       "promoteTitle": "Promote an alert",
       "promoteHint": "The alert stays exactly as it is, still armed and still announcing. Promoting writes a new bot beside it, so you can watch and act at the same time.",
-      "noAlerts": "No alerts to promote. Arm one in the Super-Alert panel first.",
+      "noAlerts": "No alerts to promote. Arm one in the alert panel first.",
       "sourceAlert": "Alert",
       "side": "Side",
       "sizeBasis": "Size measured in",
