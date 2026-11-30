@@ -27,8 +27,6 @@
  * Browser-safe: no `node:*` imports, no server-only SvelteKit modules. Both
  * `src/utils/server/venues/bitunix.ts` and the trading client may import it.
  */
-import { Decimal } from "decimal.js";
-import { formatApiNum } from "../utils";
 import type { AccountSettingsPayload } from "../../types/accountSettingsSchemas";
 import type { BitunixOrderPayload } from "../../types/bitunix";
 import type {
@@ -38,7 +36,12 @@ import type {
   FlashClosePositionPayload,
   PlaceOrderPayload,
 } from "../../types/orderSchemas";
-import { ORDER_ERRORS, cleanPayload, type ExchangeError } from "./orderErrors";
+import {
+  ORDER_ERRORS,
+  cleanPayload,
+  requirePositiveApiNum,
+  type ExchangeError,
+} from "./orderErrors";
 
 /** The shape `modifyBitunixOrder` accepts (FEAT-0065). */
 export interface BitunixModifyData {
@@ -128,8 +131,7 @@ export function buildBitunixClosePositionPayload(order: {
  * messages, because the caller maps them to a locale.
  */
 export function buildBitunixPlaceOrderBody(orderData: BitunixOrderPayload): Record<string, unknown> {
-  const safeQty = formatApiNum(orderData.qty);
-  if (!safeQty || new Decimal(safeQty).lte(0)) throw new Error(ORDER_ERRORS.INVALID_QTY);
+  const safeQty = requirePositiveApiNum(orderData.qty, ORDER_ERRORS.INVALID_QTY);
 
   const payload: BitunixOrderPayload = {
     ...orderData,
@@ -138,15 +140,14 @@ export function buildBitunixPlaceOrderBody(orderData: BitunixOrderPayload): Reco
 
   const type = payload.orderType;
   if (type === "LIMIT" || type === "STOP_LIMIT" || type === "TAKE_PROFIT_LIMIT") {
-    const safePrice = formatApiNum(orderData.price);
-    if (!safePrice || new Decimal(safePrice).lte(0)) throw new Error(ORDER_ERRORS.INVALID_PRICE);
-    payload.price = safePrice;
+    payload.price = requirePositiveApiNum(orderData.price, ORDER_ERRORS.INVALID_PRICE);
   }
 
   if (orderData.triggerPrice) {
-    const safeTrigger = formatApiNum(orderData.triggerPrice as string | number | undefined);
-    if (!safeTrigger) throw new Error(ORDER_ERRORS.INVALID_TRIGGER);
-    payload.triggerPrice = safeTrigger;
+    payload.triggerPrice = requirePositiveApiNum(
+      orderData.triggerPrice as string | number | undefined,
+      ORDER_ERRORS.INVALID_TRIGGER,
+    );
   }
 
   // FEAT-0069: attached TP/SL levels go through the same Decimal formatting
@@ -159,9 +160,7 @@ export function buildBitunixPlaceOrderBody(orderData: BitunixOrderPayload): Reco
   ] as const) {
     const raw = orderData[field] as string | number | undefined;
     if (raw === undefined) continue;
-    const safe = formatApiNum(raw);
-    if (!safe || new Decimal(safe).lte(0)) throw new Error(ORDER_ERRORS.INVALID_PRICE);
-    payload[field] = safe;
+    payload[field] = requirePositiveApiNum(raw, ORDER_ERRORS.INVALID_PRICE);
   }
 
   // A LIMIT take-profit or stop needs the price it will be placed at.
@@ -192,15 +191,11 @@ export function buildBitunixModifyOrderBody(
   const normalized: BitunixModifyData = { ...modifyData };
 
   if (normalized.qty !== undefined) {
-    const safeQty = formatApiNum(normalized.qty);
-    if (!safeQty || new Decimal(safeQty).lte(0)) throw new Error(ORDER_ERRORS.INVALID_QTY);
-    normalized.qty = safeQty;
+    normalized.qty = requirePositiveApiNum(normalized.qty, ORDER_ERRORS.INVALID_QTY);
   }
 
   if (normalized.price !== undefined) {
-    const safePrice = formatApiNum(normalized.price);
-    if (!safePrice || new Decimal(safePrice).lte(0)) throw new Error(ORDER_ERRORS.INVALID_PRICE);
-    normalized.price = safePrice;
+    normalized.price = requirePositiveApiNum(normalized.price, ORDER_ERRORS.INVALID_PRICE);
   }
 
   for (const field of [
@@ -211,9 +206,7 @@ export function buildBitunixModifyOrderBody(
   ] as const) {
     const raw = normalized[field] as string | number | undefined;
     if (raw === undefined) continue;
-    const safe = formatApiNum(raw);
-    if (!safe || new Decimal(safe).lte(0)) throw new Error(ORDER_ERRORS.INVALID_PRICE);
-    normalized[field] = safe;
+    normalized[field] = requirePositiveApiNum(raw, ORDER_ERRORS.INVALID_PRICE);
   }
 
   // A LIMIT take-profit or stop needs the price it will be placed at —

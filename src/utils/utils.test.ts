@@ -18,7 +18,7 @@
 
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
-import { parseDateString, parseTimestamp, escapeHtml, parseAiValue, parseDecimal, formatDynamicDecimal, unwrapApiEnvelope, deriveTickSizeFromPrice, generateId } from "./utils";
+import { parseDateString, parseTimestamp, escapeHtml, parseAiValue, parseDecimal, safeDecimal, formatApiNum, formatDynamicDecimal, unwrapApiEnvelope, deriveTickSizeFromPrice, generateId } from "./utils";
 
 // Regression (BUG-0060): PositionsSidebar.svelte read `data.positions`/
 // `data.error` straight off the response of /api/positions and /api/account,
@@ -268,6 +268,47 @@ describe("parseDecimal", () => {
     expect(parseDecimal("MARKET").toNumber()).toBe(0);
     expect(parseDecimal("LIMIT").toNumber()).toBe(0);
     expect(parseDecimal("abc").toNumber()).toBe(0);
+  });
+
+  it("should return Decimal(0) for non-finite strings, numbers, and Decimals", () => {
+    for (const bad of [
+      "NaN",
+      "Infinity",
+      "-Infinity",
+      NaN,
+      Infinity,
+      -Infinity,
+      new Decimal(NaN),
+      new Decimal(Infinity),
+      new Decimal(-Infinity),
+    ]) {
+      const result = parseDecimal(bad);
+      expect(result.isFinite()).toBe(true);
+      expect(result.isZero()).toBe(true);
+    }
+  });
+});
+
+describe("safeDecimal", () => {
+  it("returns Decimal(0) for non-finite values", () => {
+    for (const bad of ["NaN", "Infinity", "-Infinity", NaN, Infinity, -Infinity, new Decimal(Infinity)]) {
+      const result = safeDecimal(bad);
+      expect(result.isFinite()).toBe(true);
+      expect(result.isZero()).toBe(true);
+    }
+  });
+});
+
+describe("formatApiNum", () => {
+  it("returns empty string for non-finite values instead of serializing 'NaN'/'Infinity'", () => {
+    for (const bad of ["NaN", "Infinity", "-Infinity", NaN, Infinity, -Infinity, new Decimal(NaN), new Decimal(Infinity)]) {
+      expect(formatApiNum(bad)).toBe("");
+    }
+  });
+
+  it("formats tiny positive numbers without scientific notation", () => {
+    expect(formatApiNum("1e-9")).toBe("0.000000001");
+    expect(formatApiNum(1e-7)).toBe("0.0000001");
   });
 });
 

@@ -30,7 +30,8 @@ import {
   buildBitunixOrderPayload,
   buildBitunixPlaceOrderBody,
 } from "./bitunixBodies";
-import { ORDER_ERRORS, cleanPayload } from "./orderErrors";
+import { buildBitgetPlaceOrderBody, buildBitgetModifyOrderBody } from "./bitgetBodies";
+import { ORDER_ERRORS, cleanPayload, requirePositiveApiNum } from "./orderErrors";
 import type { PlaceOrderPayload } from "../../types/orderSchemas";
 
 const asRequest = (value: Record<string, unknown>): PlaceOrderPayload =>
@@ -388,5 +389,62 @@ describe("buildBitunixModifyOrderBody", () => {
         tpOrderType: "LIMIT",
       }),
     ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+  });
+
+  it("rejects non-finite and unparseable numeric fields across Bitunix and Bitget builders", () => {
+    for (const bad of ["NaN", "Infinity", "-Infinity", "abc", ""]) {
+      expect(() => requirePositiveApiNum(bad, ORDER_ERRORS.INVALID_QTY)).toThrow(
+        ORDER_ERRORS.INVALID_QTY,
+      );
+
+      expect(() =>
+        buildBitunixPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "BUY",
+          orderType: "MARKET",
+          qty: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_QTY);
+
+      expect(() =>
+        buildBitunixPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "BUY",
+          orderType: "LIMIT",
+          qty: "1",
+          price: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+
+      if (bad !== "") {
+        expect(() =>
+          buildBitunixPlaceOrderBody({
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "1",
+            triggerPrice: bad,
+          }),
+        ).toThrow(ORDER_ERRORS.INVALID_TRIGGER);
+      }
+
+      expect(() =>
+        buildBitgetPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "buy",
+          orderType: "market",
+          size: bad,
+          marginMode: "crossed",
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_QTY);
+
+      expect(() =>
+        buildBitgetModifyOrderBody({
+          orderId: "42",
+          symbol: "BTCUSDT",
+          price: bad,
+        }),
+      ).toThrow(ORDER_ERRORS.INVALID_PRICE);
+    }
   });
 });
