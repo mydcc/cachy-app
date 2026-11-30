@@ -16,21 +16,28 @@
 -->
 
 <!--
-  FEAT-0844 — section ③ Trade on an alert: the order a bot would add, and the
-  press that turns the open alert into one.
+  FEAT-0844 / FEAT-0845 — section ③ Trade: what a bot adds to the signal on
+  screen, and the press that makes the bot.
 
   An alert never trades (ADR-0020). A bot is the same signal with an order
-  attached, so turning one into the other is `promoteAlertToBot`: the alert
-  stays exactly as it is, and a new, disarmed bot is written beside it. The
-  desk's promote popover does the same from a dropdown of every alert; here
-  the source is the alert on screen.
+  attached, plus what only a trading rule needs: exits, a target, a firing
+  policy and limits. The section carries all of it, using the same sections
+  as the desk's bot editor, and checks it with the same helper.
 
-  Promotion reads the *store*, not the form. It is therefore only offered
-  while the draft is the stored alert, as `storedAs` and its fingerprint say: a new
-  draft has nothing stored, an edited one would be promoted as last armed,
-  and a drawing alert would lose its line — the bot gets a new id the drawing
-  ledger does not know. Each of those says why in visible text instead of a
-  disabled button with a tooltip.
+  The press depends on what the draft is:
+
+  - a stored, unchanged alert is *promoted* (`promoteAlertToBot`): the alert
+    stays exactly as it is, and the bot records it as its source. Promotion
+    reads the store, not the form, so it is offered only while the draft is
+    the stored alert, as `storedAs` and its fingerprint say;
+  - a new draft, or a stored alert with unsaved edits, is *created*
+    (`createBotDraft`) from the rule on screen — the full condition tree,
+    veto, evaluation mode and notify settings. No alert is armed, and an
+    edited alert keeps its last armed version; the section says which;
+  - a drawing alert is neither: the bot would get a new id the drawing ledger
+    does not know, and lose its line. That is said in visible text.
+
+  Either press writes a disarmed bot. Arming it is a separate act.
 -->
 
 <script lang="ts">
@@ -39,14 +46,25 @@
     import { alertState } from "../../../stores/alerts.svelte";
     import { uiState } from "../../../stores/ui.svelte";
     import { logger } from "../../../services/logger";
-    import { promoteAlertToBot } from "../../../services/alertEngine/promoteAlert";
+    import { createBotDraft, promoteAlertToBot } from "../../../services/alertEngine/promoteAlert";
     import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
     import { draftFingerprint } from "../../../lib/alerts/draftFingerprint";
     import { openAutomationDesk } from "../../../lib/alerts/openAutomationDesk";
-    import type { OrderIntent, RuleDocument, SizeBasis } from "../../../lib/rules/types";
+    import type { ExitRule, RuleDocument, SizeBasis } from "../../../lib/rules/types";
     import type { TranslationKey } from "../../../locales/schema";
     import InspectorSection from "./InspectorSection.svelte";
     import Segmented from "./Segmented.svelte";
+    import BotExitsEditor from "../bots/BotExitsEditor.svelte";
+    import BotFiringEditor from "../bots/BotFiringEditor.svelte";
+    import type { BotFiringState } from "../bots/botEditorTypes";
+    import {
+        emptyTradeForm,
+        orderOf,
+        tradeFieldOf,
+        tradeFormViolation,
+        tradeLayerOf,
+        type TradeField,
+    } from "../bots/botTradeForm";
 
     const SIZE_BASES: readonly SizeBasis[] = [
         "percent_of_equity",
@@ -55,84 +73,145 @@
         "quote_notional",
     ];
 
-    /** Why the open draft cannot be promoted, or `null` when it can. */
-    type Block = "new" | "edited" | "drawing";
+    /** The DOM anchor the shared sections prefix their ids with. */
+    const ANCHOR = "trade";
+    const REFUSAL_ID = "trade-refusal";
 
-    let side = $state<"buy" | "sell">("buy");
-    let sizeBasis = $state<SizeBasis>("percent_of_equity");
-    let size = $state("1");
-    let stopDistance = $state("");
+    /** How the open draft becomes a bot, or that it cannot. */
+    type Path = "promote" | "create-new" | "create-edited" | "drawing";
 
-    /** What the core or the store said about the last press. */
-    let refusal = $state<{ key: string; field: string } | null>(null);
+    const initial = emptyTradeForm();
+    let side = $state(initial.side);
+    let sizeBasis = $state(initial.sizeBasis);
+    let size = $state(initial.size);
+    let stopDistance = $state(initial.stopDistance);
+    let target = $state(initial.target);
+    let exits = $state<ExitRule[] | undefined>(initial.exits);
+    let firing = $state<BotFiringState>(initial.firing);
 
     /**
-     * The alert a bot was just made from, with the fingerprint it had. Pressing
-     * again would write a second bot, so the button stays done until the draft
-     * becomes a different alert.
+     * What the form, the core or the store said about the last press.
+     * `field` is the visible field to mark, or `null`; `path` is the core's
+     * own field path, which the refusal message may name.
      */
-    let promoted = $state<{ id: string; fingerprint: string } | null>(null);
+    let refusal = $state<{ key: string; field: TradeField | null; path: string } | null>(null);
+
+    /**
+     * The rule a bot was just made from: the stored alert's id (or `null` for
+     * a draft) and the fingerprint it had. Pressing again would write a second
+     * bot, so the section stays done until the draft becomes another rule.
+     */
+    let made = $state<{ storedId: string | null; fingerprint: string } | null>(null);
 
     let fingerprint = $derived(
         draftFingerprint($state.snapshot(alertPanelState.draft) as RuleDocument),
     );
 
-    let block = $derived.by<Block | null>(() => {
+    let path = $derived.by<Path>(() => {
         if (alertPanelState.drawingDraft) return "drawing";
         const stored = alertPanelState.storedAs;
-        if (!stored) return "new";
-        return stored.fingerprint === fingerprint ? null : "edited";
+        if (!stored) return "create-new";
+        return stored.fingerprint === fingerprint ? "promote" : "create-edited";
     });
 
     let done = $derived(
-        promoted !== null &&
-            promoted.id === alertPanelState.storedAs?.id &&
-            promoted.fingerprint === fingerprint,
+        made !== null &&
+            made.storedId === (alertPanelState.storedAs?.id ?? null) &&
+            made.fingerprint === fingerprint,
     );
 
-    const BLOCK_KEYS: Record<Block, TranslationKey> = {
-        new: "dashboard.alerts.inspector.trade.blockedNew",
-        edited: "dashboard.alerts.inspector.trade.blockedEdited",
-        drawing: "dashboard.alerts.inspector.trade.blockedDrawing",
-    };
+    /** The DOM id a form field carries in this section. */
+    function domIdOf(field: TradeField): string {
+        if (field === "size") return "trade-size";
+        if (field === "stop") return "trade-stop";
+        return `${ANCHOR}-${field}`;
+    }
 
-    function promote(): void {
-        refusal = null;
-        const stored = alertPanelState.storedAs;
-        if (block !== null || !stored || done) return;
-        if (!stopDistance.trim()) {
-            refusal = { key: "settings.automation.stopRequired", field: "stop" };
+    let refusalDomId = $derived(refusal?.field ? domIdOf(refusal.field) : null);
+
+    /** Report a failed press in the section, never as a silent no-op. */
+    function report(e: unknown): void {
+        // The core names the field it refused; the first is the one to act on.
+        if (isRuleRefusedError(e)) {
+            const first = e.refusals[0];
+            const corePath = first?.field ?? "";
+            refusal = {
+                key: first?.i18n_key ?? e.translationKey,
+                field: tradeFieldOf(corePath),
+                path: corePath,
+            };
             return;
         }
-        const order: OrderIntent = {
-            side,
-            size_basis: sizeBasis,
-            size: size.trim(),
-            stop: { basis: "percent_of_entry", distance: stopDistance.trim() },
-        };
+        // A vanished alert or an unreadable store each carry their own key,
+        // and each says more than a generic failure would.
+        const keyed = (e as { translationKey?: unknown }).translationKey;
+        if (typeof keyed === "string") {
+            refusal = { key: keyed, field: null, path: "" };
+            return;
+        }
+        logger.error("alerts", "[Automation] Making a bot from the open rule failed", e);
+        refusal = { key: "settings.automation.promoteFailed", field: null, path: "" };
+    }
+
+    function makeBot(): void {
+        refusal = null;
+        if (path === "drawing" || done) return;
+        const form = { side, sizeBasis, size, stopDistance, target, exits, firing };
+        const violation = tradeFormViolation(form);
+        if (violation) {
+            refusal = { key: violation.key, field: violation.field, path: "" };
+            return;
+        }
+        const order = orderOf(form);
+        const storedId = alertPanelState.storedAs?.id ?? null;
+
         let bot: RuleDocument;
         try {
-            bot = promoteAlertToBot(stored.id, order).bot;
+            if (path === "promote" && storedId !== null) {
+                // The draft is the stored alert, so its gate is the alert's.
+                const layer = tradeLayerOf(form, alertPanelState.draft.frequency);
+                bot = promoteAlertToBot(storedId, order, Date.now(), layer).bot;
+            } else {
+                // An unfinished combo leaf is left out of the draft, so the
+                // draft would not be the rule on screen.
+                if (alertPanelState.incompleteConditions || alertPanelState.incompleteVeto) {
+                    refusal = { key: "dashboard.alerts.inspector.trade.signalFirst", field: null, path: "" };
+                    return;
+                }
+                // The core's word on the signal, shown in section ① as for an
+                // arm press; the bot is assembled only from what it accepted.
+                const signal = alertPanelState.validateDraft();
+                if (!signal) {
+                    refusal = { key: "dashboard.alerts.inspector.trade.signalFirst", field: null, path: "" };
+                    return;
+                }
+                const name = signal.name.trim();
+                bot = createBotDraft({
+                    ...(name !== "" ? { name } : {}),
+                    symbol: signal.symbol,
+                    trigger_timeframe: signal.trigger_timeframe,
+                    ...(signal.evaluation_mode !== undefined
+                        ? { evaluation_mode: signal.evaluation_mode }
+                        : {}),
+                    conditions: signal.conditions,
+                    ...(signal.veto !== undefined ? { veto: signal.veto } : {}),
+                    order,
+                    ...(signal.trigger_methods !== undefined
+                        ? { trigger_methods: signal.trigger_methods }
+                        : {}),
+                    ...(signal.valid_until_ms !== undefined
+                        ? { valid_until_ms: signal.valid_until_ms }
+                        : {}),
+                    ...(signal.note !== undefined ? { note: signal.note } : {}),
+                    ...tradeLayerOf(form, signal.frequency),
+                }).bot;
+            }
         } catch (e) {
-            // The core names the field it refused; the first is the one to act on.
-            if (isRuleRefusedError(e)) {
-                const first = e.refusals[0];
-                refusal = { key: first?.i18n_key ?? e.translationKey, field: first?.field ?? "" };
-                return;
-            }
-            // A vanished alert or an unreadable store each carry their own key,
-            // and each says more than a generic failure would.
-            const keyed = (e as { translationKey?: unknown }).translationKey;
-            if (typeof keyed === "string") {
-                refusal = { key: keyed, field: "" };
-                return;
-            }
-            logger.error("alerts", "[Automation] Promoting the open alert failed", e);
-            refusal = { key: "settings.automation.promoteFailed", field: "" };
+            report(e);
             return;
         }
 
-        promoted = { id: stored.id, fingerprint };
+        made = { storedId, fingerprint };
         // The desk derives its lists from the store, which is not reactive.
         alertState.rulesVersion += 1;
         uiState.showToast(
@@ -143,9 +222,15 @@
         );
     }
 
+    const PATH_NOTES: Record<Exclude<Path, "promote">, TranslationKey> = {
+        "create-new": "dashboard.alerts.inspector.trade.createNoteNew",
+        "create-edited": "dashboard.alerts.inspector.trade.createNoteEdited",
+        drawing: "dashboard.alerts.inspector.trade.blockedDrawing",
+    };
+
     let summary = $derived(
         done
-            ? $_("dashboard.alerts.inspector.trade.summaryPromoted")
+            ? $_("dashboard.alerts.inspector.trade.summaryMade")
             : $_("dashboard.alerts.inspector.trade.summaryAlert"),
     );
 </script>
@@ -161,15 +246,21 @@
 >
     <p class="note">{$_("dashboard.alerts.inspector.trade.alertBody")}</p>
 
-    {#if block !== null}
-        <p class="blocked" data-testid="trade-blocked" data-block={block}>
-            {$_(BLOCK_KEYS[block])}
+    {#if path === "drawing"}
+        <p class="blocked" data-testid="trade-blocked" data-block="drawing">
+            {$_(PATH_NOTES.drawing)}
         </p>
     {:else if done}
         <p class="done" role="status" data-testid="trade-done">
-            {$_("dashboard.alerts.inspector.trade.promotedBody")}
+            {$_("dashboard.alerts.inspector.trade.madeBody")}
         </p>
     {:else}
+        {#if path !== "promote"}
+            <p class="path-note" data-testid="trade-path" data-path={path}>
+                {$_(PATH_NOTES[path])}
+            </p>
+        {/if}
+
         <div class="props" data-testid="trade-order">
             <span class="prop-label">{$_("settings.automation.side")}</span>
             <Segmented
@@ -196,15 +287,15 @@
             </select>
 
             <label class="prop-label" for="trade-size">{$_("settings.automation.size")}</label>
-            <!-- Text, not number: the core parses it with decimal.js. -->
+            <!-- Text, not number: the core parses it as a decimal. -->
             <input
                 id="trade-size"
                 class="field-input field-input--narrow"
                 type="text"
                 inputmode="decimal"
                 bind:value={size}
-                aria-invalid={refusal?.field.endsWith("size") ? "true" : undefined}
-                aria-describedby={refusal?.field.endsWith("size") ? "trade-refusal" : undefined}
+                aria-invalid={refusal?.field === "size" ? "true" : undefined}
+                aria-describedby={refusal?.field === "size" ? REFUSAL_ID : undefined}
             />
 
             <label class="prop-label" for="trade-stop">{$_("settings.automation.stopDistance")}</label>
@@ -214,20 +305,42 @@
                 type="text"
                 inputmode="decimal"
                 bind:value={stopDistance}
-                aria-invalid={refusal?.field.endsWith("stop") || refusal?.field.endsWith("distance") ? "true" : undefined}
-                aria-describedby={refusal?.field.endsWith("stop") || refusal?.field.endsWith("distance") ? "trade-refusal" : undefined}
+                aria-invalid={refusal?.field === "stop" ? "true" : undefined}
+                aria-describedby={refusal?.field === "stop" ? REFUSAL_ID : undefined}
             />
         </div>
 
+        <BotExitsEditor
+            exits={exits ?? []}
+            takeProfitDistance={target}
+            {side}
+            timeframe={alertPanelState.draft.trigger_timeframe}
+            anchor={ANCHOR}
+            refusalField={refusalDomId}
+            refusalDescribedBy={refusalDomId ? REFUSAL_ID : undefined}
+            onexits={(next) => (exits = next)}
+            ontarget={(distance) => (target = distance)}
+        />
+
+        <BotFiringEditor
+            initial={firing}
+            anchor={ANCHOR}
+            refusalField={refusalDomId}
+            refusalDescribedBy={refusalDomId ? REFUSAL_ID : undefined}
+            onchange={(next) => (firing = next)}
+        />
+
         {#if refusal}
-            <p id="trade-refusal" class="refusal" role="alert" data-testid="trade-refusal">
-                {$_(refusal.key as TranslationKey, { values: { field: refusal.field } })}
+            <p id={REFUSAL_ID} class="refusal" role="alert" data-testid="trade-refusal">
+                {$_(refusal.key as TranslationKey, { values: { field: refusal.path } })}
             </p>
         {/if}
 
         <div class="actions">
-            <button type="button" class="promote-btn" data-testid="trade-promote" onclick={promote}>
-                {$_("dashboard.alerts.inspector.trade.promote")}
+            <button type="button" class="promote-btn" data-testid="trade-make" data-path={path} onclick={makeBot}>
+                {path === "promote"
+                    ? $_("dashboard.alerts.inspector.trade.promote")
+                    : $_("dashboard.alerts.inspector.trade.create")}
             </button>
         </div>
     {/if}
@@ -239,13 +352,15 @@
 
 <style>
     .note,
+    .path-note,
     .blocked,
     .done {
         margin: 0;
         font-size: var(--text-xs);
         line-height: 1.5;
     }
-    .note {
+    .note,
+    .path-note {
         color: var(--text-secondary);
     }
     .blocked {
