@@ -18,35 +18,37 @@
 // @vitest-environment node
 
 /*
- * Wave 2b — Static TypeScript AST Architecture Proofs (ADR-0001 & ADR-0003)
+ * Wave 2b — Static TypeScript & Svelte AST Architecture Proofs (ADR-0001 & ADR-0003)
  *
- * Mechanises the two core data & edition boundaries via the TypeScript
- * compiler AST (`ts.createSourceFile`), including `<script>` blocks extracted
- * from `.svelte` files:
+ * Mechanises the two core data & edition boundaries via `svelte/compiler`
+ * (`parse`) and the TypeScript compiler AST (`ts.createSourceFile`):
  *
  *   1. ADR-0003 (Edition Boundary):
  *      Core code (Calculator, Risk Engine, Journal, Presets, Notes, Settings,
  *      Exchange integrations, Indicators, OMS, Alerts, Grid, UI) MUST NEVER
  *      import `src/lib/spacetimedb/` or `src/services/cloudService.ts` — not
- *      even as a type import or dynamic `import()`. Only the explicit Global
- *      Chat server module files may touch them.
+ *      even as a type import, `import("...").T`, `import = require(...)`, or
+ *      dynamic `import()`. Core & Class-A modules also may not transitively
+ *      pull Global Chat (`chat.svelte.ts` / `CloudTab.svelte`) outside audited
+ *      UI shell mount points.
  *
  *   2. ADR-0001 (Local-First Class-A Isolation):
  *      Server-backed modules (`src/services/cloudService.ts`,
- *      `src/lib/spacetimedb/**`, `server/spacetimedb/**`) MUST NEVER import
- *      Class-A credential, journal, preset, note, or execution modules
- *      (`cryptoService`, `secretsLoader`, `journal`, `accounts`, `presets`,
- *      `notes`, `tradeService`, `omsService`, `orderGate`, `paperTrading`).
+ *      `src/services/cloudHost.ts`, `src/stores/chat.svelte.ts`,
+ *      `src/components/settings/tabs/CloudTab.svelte`, `src/lib/spacetimedb/**`,
+ *      `server/spacetimedb/**`) MUST NEVER import Class-A credential, journal,
+ *      preset, note, watchlist, or execution modules.
  *
- * Both AST scanners are self-tested against synthetic violating and compliant
- * sources in the same run so a silent matcher regression fails immediately.
+ * Both AST scanners and all allowlists/module lists carry anti-vacuity &
+ * anti-staleness checks so silent regressions or stale paths fail immediately.
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import ts from "typescript";
+import { parse as parseSvelte } from "svelte/compiler";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const SRC_ROOT = path.join(REPO_ROOT, "src");
@@ -55,32 +57,48 @@ const SERVER_SPACETIMEDB_ROOT = path.join(REPO_ROOT, "server", "spacetimedb", "s
 interface ImportSite {
     specifier: string;
     line: number;
-    kind: "import" | "export" | "dynamic-import" | "require";
+    kind:
+        | "import"
+        | "import-type-query"
+        | "import-equals"
+        | "export"
+        | "dynamic-import"
+        | "require";
+}
+
+interface ScriptChunk {
+    code: string;
+    lineOffset: number;
 }
 
 /**
- * Extract all `<script>...</script>` blocks from a Svelte file while keeping
- * line numbers aligned for accurate breach diagnostics.
+ * Extract `<script>` and `<script module>` blocks from a Svelte file using the
+ * official `svelte/compiler` parser so attributes (e.g. `generics="...<...>"`),
+ * string literals containing `</script>`, and `</script >` are handled accurately
+ * with exact 1-based line offsets.
  */
-function extractSvelteScripts(source: string): string {
-    const scriptRegex = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
-    const chunks: string[] = [];
-    let match: RegExpExecArray | null;
-    while ((match = scriptRegex.exec(source))) {
-        const prefixLines = source.slice(0, match.index).split("\n").length - 1;
-        chunks.push("\n".repeat(prefixLines) + match[1]);
+function extractSvelteScripts(source: string, filePath: string): ScriptChunk[] {
+    const ast = parseSvelte(source, { filename: filePath });
+    const chunks: ScriptChunk[] = [];
+
+    for (const block of [ast.module, ast.instance]) {
+        if (!block?.content) continue;
+        const { start, end } = block.content as { start: number; end: number };
+        const code = source.slice(start, end);
+        const lineOffset = source.slice(0, start).split("\n").length - 1;
+        chunks.push({ code, lineOffset });
     }
-    return chunks.join("\n");
+
+    return chunks;
 }
 
-/**
- * Parse a TS/JS/Svelte source with the TypeScript compiler AST and return
- * every module specifier reached via `import`, `export ... from`, dynamic
- * `import("...")`, or `require("...")`.
- */
-export function extractAstImports(source: string, filePath: string): ImportSite[] {
-    const code = filePath.endsWith(".svelte") ? extractSvelteScripts(source) : source;
-    if (!code.trim()) return [];
+function scanTsChunk(
+    code: string,
+    lineOffset: number,
+    filePath: string,
+    found: ImportSite[],
+): void {
+    if (!code.trim()) return;
 
     const sf = ts.createSourceFile(
         filePath,
@@ -92,15 +110,35 @@ export function extractAstImports(source: string, filePath: string): ImportSite[
             : ts.ScriptKind.TS,
     );
 
-    const found: ImportSite[] = [];
-
     const visit = (node: ts.Node) => {
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
             const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
             found.push({
                 specifier: node.moduleSpecifier.text,
-                line: line + 1,
+                line: lineOffset + line + 1,
                 kind: "import",
+            });
+        } else if (
+            ts.isImportTypeNode(node) &&
+            ts.isLiteralTypeNode(node.argument) &&
+            ts.isStringLiteral(node.argument.literal)
+        ) {
+            const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+            found.push({
+                specifier: node.argument.literal.text,
+                line: lineOffset + line + 1,
+                kind: "import-type-query",
+            });
+        } else if (
+            ts.isImportEqualsDeclaration(node) &&
+            ts.isExternalModuleReference(node.moduleReference) &&
+            ts.isStringLiteral(node.moduleReference.expression)
+        ) {
+            const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+            found.push({
+                specifier: node.moduleReference.expression.text,
+                line: lineOffset + line + 1,
+                kind: "import-equals",
             });
         } else if (
             ts.isExportDeclaration(node) &&
@@ -110,7 +148,7 @@ export function extractAstImports(source: string, filePath: string): ImportSite[
             const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
             found.push({
                 specifier: node.moduleSpecifier.text,
-                line: line + 1,
+                line: lineOffset + line + 1,
                 kind: "export",
             });
         } else if (ts.isCallExpression(node) && node.arguments.length >= 1) {
@@ -120,14 +158,14 @@ export function extractAstImports(source: string, filePath: string): ImportSite[
                     const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
                     found.push({
                         specifier: firstArg.text,
-                        line: line + 1,
+                        line: lineOffset + line + 1,
                         kind: "dynamic-import",
                     });
                 } else if (ts.isIdentifier(node.expression) && node.expression.text === "require") {
                     const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
                     found.push({
                         specifier: firstArg.text,
-                        line: line + 1,
+                        line: lineOffset + line + 1,
                         kind: "require",
                     });
                 }
@@ -137,6 +175,24 @@ export function extractAstImports(source: string, filePath: string): ImportSite[
     };
 
     visit(sf);
+}
+
+/**
+ * Parse a TS/JS/Svelte source with `svelte/compiler` + TypeScript compiler AST
+ * and return every module specifier reached via `import`, `import("...").T`,
+ * `import x = require("...")`, `export ... from`, dynamic `import("...")`,
+ * or `require("...")`.
+ */
+export function extractAstImports(source: string, filePath: string): ImportSite[] {
+    const found: ImportSite[] = [];
+    if (filePath.endsWith(".svelte")) {
+        for (const chunk of extractSvelteScripts(source, filePath)) {
+            scanTsChunk(chunk.code, chunk.lineOffset, `${filePath}.ts`, found);
+        }
+        return found;
+    }
+
+    scanTsChunk(source, 0, filePath, found);
     return found;
 }
 
@@ -146,10 +202,17 @@ function walkSourceFiles(dir: string): string[] {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
-            if (entry.name === "node_modules" || entry.name === "__fixtures__") continue;
+            if (
+                entry.name === "node_modules" ||
+                entry.name === "__fixtures__" ||
+                full === path.join(SRC_ROOT, "tests")
+            ) {
+                continue;
+            }
             results.push(...walkSourceFiles(full));
         } else if (/\.(ts|js|mjs|svelte)$/.test(entry.name)) {
-            if (/\.(test|spec)\.(ts|js|mjs)$/.test(entry.name)) continue;
+            if (entry.name.endsWith(".d.ts")) continue;
+            if (/\.(test|spec|bench)\.(ts|js|mjs)$/.test(entry.name)) continue;
             results.push(full);
         }
     }
@@ -161,12 +224,16 @@ function walkSourceFiles(dir: string): string[] {
  * path (without extension), or return the bare package specifier as-is.
  */
 function normalizeSpecifier(fromFile: string, specifier: string): string {
-    const clean = specifier.split(/[?#]/, 1)[0];
-    if (clean.startsWith("$lib/")) {
-        return `src/lib/${clean.slice(5)}`.replace(/\.(ts|js|mjs|svelte)$/, "");
+    // Strip trailing query/hash (?raw, #fragment) without truncating a leading `#lib` alias.
+    const suffixIdx = specifier.search(/[?#]/);
+    const clean = suffixIdx > 0 ? specifier.slice(0, suffixIdx) : specifier;
+    if (clean === "#lib" || clean === "$lib") {
+        return "src/lib/index";
     }
-    if (clean.startsWith("#lib/")) {
-        return `src/lib/${clean.slice(5)}`.replace(/\.(ts|js|mjs|svelte)$/, "");
+    if (clean.startsWith("$lib/") || clean.startsWith("#lib/")) {
+        return path.posix
+            .normalize(`src/lib/${clean.slice(5)}`)
+            .replace(/\.(ts|js|mjs|svelte)$/, "");
     }
     if (clean.startsWith(".")) {
         const resolved = path.resolve(path.dirname(fromFile), clean);
@@ -190,29 +257,59 @@ function isServerModuleTarget(normalized: string): boolean {
     );
 }
 
+function isCloudWrapperTarget(normalized: string): boolean {
+    return (
+        normalized === "src/stores/chat" ||
+        normalized === "src/stores/chat.svelte" ||
+        normalized === "src/components/settings/tabs/CloudTab"
+    );
+}
+
 /**
  * Class-A modules (ADR-0001) that hold or process secrets, journal entries,
- * exchange accounts, presets, notes, or live order execution.
+ * exchange accounts, presets, notes, watchlists (ADR-0004), backups, or live/bot execution.
  */
 const CLASS_A_MODULES = [
     "src/services/cryptoService",
-    "src/services/secretsLoader",
+    "src/stores/settings/secretsLoader",
+    "src/stores/settings/accounts",
+    "src/stores/settings/aiProviders",
     "src/services/tradeService",
     "src/services/omsService",
     "src/services/orderGate",
     "src/services/orderPlacementService",
+    "src/services/orderAuditService",
     "src/services/paperTradingService",
     "src/services/paperJournalService",
-    "src/stores/journal",
+    "src/services/backupService",
+    "src/services/autoBackupService.svelte",
+    "src/services/fileTargetBackupService.svelte",
     "src/stores/journal.svelte",
-    "src/stores/presets",
-    "src/stores/presets.svelte",
-    "src/stores/notes",
+    "src/stores/preset.svelte",
     "src/stores/notes.svelte",
     "src/stores/paperTrading.svelte",
-    "src/stores/settings/accounts",
-    "src/stores/settings/aiProviders",
+    "src/stores/trade.svelte",
+    "src/stores/riskLimits.svelte",
+    "src/stores/drawings.svelte",
+    "src/stores/favorites.svelte",
+    "src/stores/externalChannels.svelte",
+    "src/stores/externalDeliveryLog.svelte",
+    "src/services/alertEngine/armRule",
+    "src/services/alertEngine/botStore",
+    "src/services/alertEngine/gridStore",
+    "src/services/alertEngine/ruleStateStore",
+    "src/services/alertEngine/shadowLedger",
+    "src/services/alertEngine/botGuardStore",
+    "src/services/alertEngine/botOrders",
+    "src/services/alertEngine/botExits",
+    "src/services/alertEngine/gridRuntime",
 ];
+
+function classAModuleExists(prefix: string): boolean {
+    const absBase = path.join(REPO_ROOT, prefix);
+    if (existsSync(absBase) && statSync(absBase).isDirectory()) return true;
+    return [".ts", ".js", ".mjs", ".svelte"].some((ext) => existsSync(`${absBase}${ext}`));
+}
 
 function isClassATarget(normalized: string): boolean {
     return CLASS_A_MODULES.some(
@@ -231,6 +328,17 @@ const SERVER_MODULE_ALLOWLIST = new Set([
     "src/components/settings/tabs/CloudTab.svelte",
 ]);
 
+/**
+ * Audited UI shell mount points that render the optional Global Chat / Cloud
+ * settings tab (gracefully no-oping when cloud is disabled). No other core or
+ * Class-A file may import `chat.svelte` or `CloudTab.svelte`.
+ */
+const UI_CLOUD_SHELL_MOUNTS = new Set([
+    "src/components/settings/SettingsContent.svelte",
+    "src/lib/windows/implementations/AssistantView.svelte",
+    "src/lib/windows/implementations/AssistantWindow.svelte.ts",
+]);
+
 function isInSpacetimeBindings(relPath: string): boolean {
     return relPath.startsWith("src/lib/spacetimedb/");
 }
@@ -240,34 +348,47 @@ function isInSpacetimeBindings(relPath: string): boolean {
 // ---------------------------------------------------------------------------
 
 describe("AST scanner self-tests (anti-vacuity)", () => {
-    it("detects static, re-export, dynamic, require, and Svelte script imports", () => {
+    it("detects static, type-query, import-equals, re-export, dynamic, require, and alias-traversal imports", () => {
+        const fakeTsFile = path.join(SRC_ROOT, "stores", "fake.ts");
         const tsViolations = [
             `import { cloudService } from "../services/cloudService";`,
             `import type { DbConnection } from "../lib/spacetimedb";`,
+            `type S = import("../services/cloudService").CloudStatus;`,
+            `import c = require("../services/cloudService");`,
             `export { cloudService } from "../services/cloudService";`,
             `const mod = await import("../services/cloudService");`,
             `const st = require("spacetimedb");`,
+            `import { cloudService as cs } from "$lib/../services/cloudService";`,
+            `import { cloudService as cs2 } from "#lib/../services/cloudService";`,
         ];
 
         for (const snippet of tsViolations) {
-            const sites = extractAstImports(snippet, path.join(SRC_ROOT, "stores", "fake.ts"));
+            const sites = extractAstImports(snippet, fakeTsFile);
             expect(sites.length).toBeGreaterThan(0);
             expect(
-                sites.some((s) => isServerModuleTarget(normalizeSpecifier(path.join(SRC_ROOT, "stores", "fake.ts"), s.specifier))),
+                sites.some((s) => isServerModuleTarget(normalizeSpecifier(fakeTsFile, s.specifier))),
+                `Failed for snippet: ${snippet} (sites=${JSON.stringify(sites.map((s) => normalizeSpecifier(fakeTsFile, s.specifier)))})`,
             ).toBe(true);
         }
+    });
 
-        const svelteViolation = `<script lang="ts">\n  import { cloudService } from "../../services/cloudService";\n</script>\n<p>Hi</p>`;
-        const svelteSites = extractAstImports(
-            svelteViolation,
-            path.join(SRC_ROOT, "components", "shared", "Fake.svelte"),
-        );
+    it("parses multi-script Svelte components, generics attributes, and </script > without line skew", () => {
+        const fakeSvelte = path.join(SRC_ROOT, "components", "shared", "Fake.svelte");
+        const svelteSource = [
+            `<script module lang="ts">`,
+            `  export const tag = "module-ok";`,
+            `</script >`,
+            `<script lang="ts" generics="T extends Record<string, unknown>">`,
+            `  import { cloudService } from "../../services/cloudService";`,
+            `</script>`,
+            `<p>Hi</p>`,
+        ].join("\n");
+
+        const sites = extractAstImports(svelteSource, fakeSvelte);
+        expect(sites).toHaveLength(1);
+        expect(sites[0].line).toBe(5);
         expect(
-            svelteSites.some((s) =>
-                isServerModuleTarget(
-                    normalizeSpecifier(path.join(SRC_ROOT, "components", "shared", "Fake.svelte"), s.specifier),
-                ),
-            ),
+            isServerModuleTarget(normalizeSpecifier(fakeSvelte, sites[0].specifier)),
         ).toBe(true);
     });
 
@@ -299,11 +420,27 @@ describe("ADR-0003 Edition Boundary (core never imports SpacetimeDB or cloudServ
             }
 
             const source = readFileSync(absPath, "utf-8");
+            // Fast pre-filter: a file without any of these tokens cannot import a
+            // server module or cloud wrapper; matching files are parsed via full AST.
+            if (
+                !source.includes("spacetimedb") &&
+                !source.includes("cloudService") &&
+                !source.includes("chat.svelte") &&
+                !source.includes("CloudTab")
+            ) {
+                continue;
+            }
+
             const sites = extractAstImports(source, absPath);
             for (const site of sites) {
                 const normalized = normalizeSpecifier(absPath, site.specifier);
                 if (isServerModuleTarget(normalized)) {
                     breaches.push(`${relPath}:${site.line} (${site.kind}) -> ${site.specifier}`);
+                } else if (
+                    isCloudWrapperTarget(normalized) &&
+                    !UI_CLOUD_SHELL_MOUNTS.has(relPath)
+                ) {
+                    breaches.push(`${relPath}:${site.line} (transitive-cloud-wrapper) -> ${site.specifier}`);
                 }
             }
         }
@@ -311,7 +448,7 @@ describe("ADR-0003 Edition Boundary (core never imports SpacetimeDB or cloudServ
         expect(breaches).toEqual([]);
     });
 
-    it("keeps SERVER_MODULE_ALLOWLIST honest (every entry exists and still imports a server target)", () => {
+    it("keeps SERVER_MODULE_ALLOWLIST and UI_CLOUD_SHELL_MOUNTS honest", () => {
         for (const relPath of SERVER_MODULE_ALLOWLIST) {
             const absPath = path.join(REPO_ROOT, relPath);
             expect(existsSync(absPath)).toBe(true);
@@ -323,14 +460,31 @@ describe("ADR-0003 Edition Boundary (core never imports SpacetimeDB or cloudServ
             );
             expect(stillImports).toBe(true);
         }
+
+        for (const relPath of UI_CLOUD_SHELL_MOUNTS) {
+            const absPath = path.join(REPO_ROOT, relPath);
+            expect(existsSync(absPath)).toBe(true);
+
+            const source = readFileSync(absPath, "utf-8");
+            const sites = extractAstImports(source, absPath);
+            const stillMounts = sites.some((s) =>
+                isCloudWrapperTarget(normalizeSpecifier(absPath, s.specifier)),
+            );
+            expect(stillMounts).toBe(true);
+        }
     });
 });
 
 describe("ADR-0001 Local-First Class-A Isolation (server/cloud modules never import Class-A stores)", () => {
-    it("forbids cloudService, src/lib/spacetimedb, and server/spacetimedb from importing Class-A modules", () => {
+    it("verifies every CLASS_A_MODULES entry resolves to a real module (anti-staleness)", () => {
+        const missing = CLASS_A_MODULES.filter((prefix) => !classAModuleExists(prefix));
+        expect(missing).toEqual([]);
+    });
+
+    it("forbids cloudService, cloudHost, chat/CloudTab, src/lib/spacetimedb, and server/spacetimedb from importing Class-A modules", () => {
         const serverFiles = [
-            path.join(SRC_ROOT, "services", "cloudService.ts"),
-            path.join(SRC_ROOT, "stores", "chat.svelte.ts"),
+            ...[...SERVER_MODULE_ALLOWLIST].map((rel) => path.join(REPO_ROOT, rel)),
+            path.join(SRC_ROOT, "services", "cloudHost.ts"),
             ...walkSourceFiles(path.join(SRC_ROOT, "lib", "spacetimedb")),
             ...walkSourceFiles(SERVER_SPACETIMEDB_ROOT),
         ].filter((p) => existsSync(p));

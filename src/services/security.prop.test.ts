@@ -28,7 +28,7 @@
  *   - `redactUserProviders` (`src/stores/settings/aiProviders.ts`, ADR-0019)
  */
 
-import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import fc from "fast-check";
 import { Decimal } from "decimal.js";
@@ -62,9 +62,11 @@ vi.mock("$app/env", () => ({
 // genuine AES-GCM / PBKDF2 operations instead of dummy mocks.
 let aesKeyA: CryptoKey;
 let aesKeyB: CryptoKey;
+let hadWindowDescriptor: PropertyDescriptor | undefined;
 
 beforeAll(async () => {
     const globalRef = globalThis as unknown as { window?: { crypto: Crypto } };
+    hadWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
     if (!globalRef.window) {
         globalRef.window = { crypto: webcrypto as unknown as Crypto };
     } else {
@@ -81,6 +83,14 @@ beforeAll(async () => {
         false,
         ["encrypt", "decrypt"],
     );
+});
+
+afterAll(() => {
+    if (hadWindowDescriptor) {
+        Object.defineProperty(globalThis, "window", hadWindowDescriptor);
+    } else {
+        delete (globalThis as unknown as { window?: unknown }).window;
+    }
 });
 
 afterEach(() => {
@@ -147,10 +157,11 @@ const safeKeyArb = fc.constantFrom(
     "designation",
 );
 
-/** Arbitrary UTF-8 plaintext covering empty strings, ASCII, JSON, and multibyte Unicode. */
+/** Arbitrary UTF-8 plaintext covering empty strings, ASCII, multibyte Unicode graphemes, and JSON. */
 const plaintextArb = fc.oneof(
     fc.constant(""),
     fc.string({ minLength: 1, maxLength: 256 }),
+    fc.string({ unit: "grapheme", minLength: 1, maxLength: 128 }),
     fc.string({ unit: "binary-ascii", minLength: 1, maxLength: 128 }),
     fc.record({
         apiKey: secretValueArb,
@@ -279,6 +290,26 @@ describe("CryptoService cryptographic properties (real Web Crypto)", () => {
         );
     }, 30_000);
 
+    it("round-trips PBKDF2 CryptoKey device-key derivation branch without loss", async () => {
+        const pbkdf2Key = await webcrypto.subtle.importKey(
+            "raw",
+            new TextEncoder().encode("device-key-material-test"),
+            "PBKDF2",
+            false,
+            ["deriveKey"],
+        );
+        await fc.assert(
+            fc.asyncProperty(fc.string({ minLength: 1, maxLength: 64 }), async (plaintext) => {
+                const blob = await cryptoService.encrypt(plaintext, pbkdf2Key);
+                expect(blob.method).toBe("AES-GCM");
+                expect(blob.kdfHash).toBe("SHA-512");
+                const decrypted = await cryptoService.decrypt(blob, pbkdf2Key, { quiet: true });
+                expect(decrypted).toBe(plaintext);
+            }),
+            { numRuns: 2 },
+        );
+    }, 30_000);
+
     it("isValidLegacyHexKey accepts iff exact 64 hex chars (BUG-0517)", () => {
         fc.assert(
             fc.property(fc.stringMatching(/^[0-9a-fA-F]{64}$/), (validHex) => {
@@ -381,7 +412,7 @@ describe("Credential redaction zero-leakage properties", () => {
         expect(JSON.stringify(deepOut)).toContain("[Depth limit]");
     });
 
-    it("redactString scrubs secrets across query/header/JSON/URL shapes while preserving benign words", () => {
+    it("redactString scrubs secrets across query/header/JSON/URL/PEM shapes while preserving benign words and SAFE_KEYS", () => {
         const kvKeyArb = fc.constantFrom(
             "apiKey",
             "api_key",
@@ -402,33 +433,58 @@ describe("Credential redaction zero-leakage properties", () => {
             fc.property(
                 kvKeyArb,
                 secretValueArb,
-                fc.constantFrom("=", ": ", "="),
+                fc.constantFrom("=", ": ", ":"),
                 fc.stringMatching(/^[a-z0-9]{4,12}$/),
                 (key, secret, sep, benignVal) => {
                     // 1. Free-text / log line / query param shape
-                    const logLine = `Exchange error: Invalid ${key}${sep}${secret}&symbol=BTCUSDT`;
+                    const logLine = `Exchange error: Invalid ${key}${sep}${secret}&symbol=BTCUSDT&max_tokens=4096`;
                     const redactedLog = redactString(logLine);
                     expect(redactedLog).not.toContain(secret);
                     expect(redactedLog).toContain(REDACTED);
                     expect(redactedLog).toContain("symbol=BTCUSDT");
+                    expect(redactedLog).toContain("max_tokens=4096");
 
-                    // 2. Embedded JSON shape (double and single quotes)
-                    const jsonLine = `{"${key}": "${secret}", "signal": "${benignVal}", "assigned": "${benignVal}"}`;
+                    // 2. Unquoted key with quoted value (key="secret" / key: "secret")
+                    const quotedValLine = `Config ${key}="${secret}" and ${key}: "${secret}"`;
+                    const redactedQuotedVal = redactString(quotedValLine);
+                    expect(redactedQuotedVal).not.toContain(secret);
+                    expect(redactedQuotedVal).toContain(REDACTED);
+
+                    // 3. Authorization: Bearer <token> header shape
+                    const authHeader = `Request failed Authorization: Bearer ${secret} on /api/order`;
+                    const redactedAuth = redactString(authHeader);
+                    expect(redactedAuth).not.toContain(secret);
+                    expect(redactedAuth).toContain(REDACTED);
+
+                    // 4. Embedded JSON shape (including opposite quote inside value + SAFE_KEYS)
+                    const jsonLine = `{"${key}": "${secret}'tail", "token_type": "Bearer", "signal": "${benignVal}", "assigned": "${benignVal}"}`;
                     const redactedJson = redactString(jsonLine);
                     expect(redactedJson).not.toContain(secret);
                     expect(redactedJson).toContain(REDACTED);
+                    expect(redactedJson).toContain(`"token_type": "Bearer"`);
                     expect(redactedJson).toContain(`"signal": "${benignVal}"`);
                     expect(redactedJson).toContain(`"assigned": "${benignVal}"`);
 
-                    // 3. URL authority credentials
+                    // 5. URL authority credentials
                     const urlLine = `https://trader:${secret}@exchange.example.com/v1/order`;
                     const redactedUrl = redactString(urlLine);
                     expect(redactedUrl).not.toContain(secret);
                     expect(redactedUrl).toContain(`https://trader:${REDACTED}@exchange.example.com/v1/order`);
+
+                    // 6. PEM private key block
+                    const pem = `-----BEGIN EC PRIVATE KEY-----\n${secret}\n-----END EC PRIVATE KEY-----`;
+                    const redactedPem = redactString(pem);
+                    expect(redactedPem).not.toContain(secret);
+                    expect(redactedPem).toContain(REDACTED);
                 },
             ),
             { numRuns: 150 },
         );
+
+        // Linear-time guard against polynomial ReDoS on hyphenated input
+        const start = performance.now();
+        redactString("a-".repeat(20_000));
+        expect(performance.now() - start).toBeLessThan(250);
     });
 });
 
