@@ -63,7 +63,6 @@
     import { clearRuleState } from "../../services/alertEngine/ruleStateStore";
     import type { Condition, EvaluationMode, TimeframeString } from "../../lib/rules/types";
     import type { TranslationKey } from "../../locales/schema";
-    import { openAutomationDesk } from "../../lib/alerts/openAutomationDesk";
     import { uiState } from "../../stores/ui.svelte";
     import { logger } from "../../services/logger";
     import RuleLifecycleFields from "./RuleLifecycleFields.svelte";
@@ -71,6 +70,7 @@
     import InspectorSection from "./inspector/InspectorSection.svelte";
     import Segmented from "./inspector/Segmented.svelte";
     import SignalConditions from "./inspector/SignalConditions.svelte";
+    import TradeSection from "./inspector/TradeSection.svelte";
     import DrawingTab from "./tabs/DrawingTab.svelte";
 
     type StarterMode = Exclude<AlertPanelMode, "build">;
@@ -618,20 +618,7 @@
 
             <RuleLifecycleFields />
 
-            <InspectorSection
-                step={3}
-                title={$_("dashboard.alerts.inspector.section.trade")}
-                scope="bot"
-                summary={$_("dashboard.alerts.inspector.trade.summaryAlert")}
-                open={false}
-                muted
-                testid="section-trade"
-            >
-                <p class="trade-note">{$_("dashboard.alerts.inspector.trade.alertBody")}</p>
-                <button type="button" class="tool tool--link" data-testid="open-desk" onclick={openAutomationDesk}>
-                    {$_("dashboard.alerts.inspector.trade.openDesk")}
-                </button>
-            </InspectorSection>
+            <TradeSection />
         </div>
     </div>
 
@@ -804,11 +791,6 @@
         outline: 2px solid var(--accent-color);
         outline-offset: 1px;
     }
-    .tool--link {
-        align-self: flex-start;
-        border-color: var(--accent-color);
-        color: var(--accent-color);
-    }
 
     /*
       The property grid: label | control, one row per property. A label column
@@ -911,12 +893,6 @@
         text-align: center;
         color: var(--text-secondary);
         font-size: var(--text-xs);
-    }
-    .trade-note {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--text-xs);
-        line-height: 1.5;
     }
 
     /* ---- footer: the rule in words, its state, the one action ---- */

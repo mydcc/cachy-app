@@ -978,8 +978,14 @@
         },
         "trade": {
           "summaryAlert": "Bei einem Alarm ungenutzt",
-          "alertBody": "Dieser Alarm meldet nur. Ein Bot ist dasselbe Signal mit einer Order (Papierhandel). Erstelle ihn aus diesem Alarm im Automation-Desk.",
-          "openDesk": "Automation-Desk öffnen"
+          "alertBody": "Dieser Alarm meldet nur. Ein Bot ist dasselbe Signal mit einer Order (Papierhandel); der Alarm bleibt, wie er ist.",
+          "openDesk": "Automation-Desk öffnen",
+          "promote": "Zum Bot machen",
+          "summaryPromoted": "Bot aus diesem Alarm erstellt",
+          "promotedBody": "Neben diesem Alarm wurde ein pausierter Bot angelegt. Scharf schalten kannst du ihn im Automation-Desk mit „Fortsetzen“.",
+          "blockedNew": "Schalte diesen Alarm zuerst scharf. Ein Bot entsteht aus einem gespeicherten Alarm.",
+          "blockedEdited": "Dieser Alarm hat ungespeicherte Änderungen. Schalte sie zuerst scharf, damit der Bot bekommt, was du siehst.",
+          "blockedDrawing": "Ein Zeichnungsalarm folgt seiner Linie, ein Bot würde sie verlieren. Erstelle den Bot stattdessen aus einem Preisalarm."
         },
         "triggerWhen": "Löst aus bei"
       }
