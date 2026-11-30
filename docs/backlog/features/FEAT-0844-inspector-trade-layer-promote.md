@@ -2,7 +2,8 @@
 id: FEAT-0844
 title: Turn an alert into a bot from the inspector's Trade section
 type: feature
-status: in-progress
+status: done
+shipped: unreleased
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -44,13 +45,13 @@ The button is only live when the promotion would use what the trader sees:
 
 ## Acceptance criteria
 
-- [ ] On a stored, unchanged alert, section ③ creates a disarmed bot from
+- [x] On a stored, unchanged alert, section ③ creates a disarmed bot from
       side, size basis, size and stop, and says so; the alert is unchanged.
-- [ ] A missing stop, a core refusal or a vanished alert is reported in the
+- [x] A missing stop, a core refusal or a vanished alert is reported in the
       section, naming the field where the core names one.
-- [ ] New drafts, edited drafts and drawing alerts cannot be promoted, and
+- [x] New drafts, edited drafts and drawing alerts cannot be promoted, and
       the section says why in visible text.
-- [ ] DE/EN locale parity; component tests cover each state.
+- [x] DE/EN locale parity; component tests cover each state.
 
 ## Out of scope
 
