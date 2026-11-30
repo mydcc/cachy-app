@@ -203,6 +203,7 @@
      */
     let pendingDelete = $state<{ kind: "bot" | "grid"; id: string; name: string } | null>(null);
     let deleteConfirmEl = $state<HTMLElement | null>(null);
+    let deleteTrigger: HTMLButtonElement | null = null;
     let gridActionError = $state<Record<string, string>>({});
     let pendingGridIds = $state(new Set<string>());
 
@@ -371,8 +372,14 @@
         }
     }
 
-    function requestDelete(kind: "bot" | "grid", id: string, name: string): void {
+    function requestDelete(
+        kind: "bot" | "grid",
+        id: string,
+        name: string,
+        trigger: HTMLButtonElement,
+    ): void {
         gridStopConfirmId = null;
+        deleteTrigger = trigger;
         pendingDelete = { kind, id, name };
     }
 
@@ -384,7 +391,11 @@
     });
 
     function cancelDelete(): void {
+        const trigger = deleteTrigger;
         pendingDelete = null;
+        deleteTrigger = null;
+        // Back to the row action that opened the question, not to <body>.
+        trigger?.focus();
     }
 
     function confirmDelete(): void {
@@ -397,6 +408,7 @@
             const current = gridViews.find((view) => view.grid.id === pending.id);
             if (!current) {
                 pendingDelete = null;
+                deleteTrigger = null;
                 uiState.showToast($_("settings.automation.deleteGridChanged"), "error");
                 return;
             }
@@ -416,7 +428,10 @@
                 );
                 return;
             }
-            if (removeGrid(pending.id)) pendingDelete = null;
+            if (removeGrid(pending.id)) {
+                pendingDelete = null;
+                deleteTrigger = null;
+            }
             return;
         }
         const target = allBots.find((candidate) => candidate.id === pending.id);
@@ -424,6 +439,7 @@
             // The row can vanish while the question is open. Say so instead of
             // letting the confirmation disappear as if the delete succeeded.
             pendingDelete = null;
+            deleteTrigger = null;
             notifyChanged();
             uiState.showToast($_("settings.automation.botChanged"), "error");
             return;
@@ -447,6 +463,7 @@
                 return;
             }
             pendingDelete = null;
+            deleteTrigger = null;
             notifyChanged();
         } catch (e) {
             logger.error("alerts", "[Automation] Deleting a bot failed", e);
@@ -1234,7 +1251,7 @@
                                                 {$_("settings.automation.edit")}
                                             </Button>
                                         {/if}
-                                        <Button variant="ghost-danger" size="xs" onClick={() => requestDelete("bot", bot.id, bot.name)}>
+                                        <Button variant="ghost-danger" size="xs" onClick={(event) => requestDelete("bot", bot.id, bot.name, event.currentTarget)}>
                                             {$_("settings.automation.delete")}
                                         </Button>
                                     </div>
@@ -1507,7 +1524,7 @@
                                                 <Button
                                                     variant="ghost-danger"
                                                     size="xs"
-                                                    onClick={() => requestDelete("grid", g.id, g.name)}
+                                                    onClick={(event) => requestDelete("grid", g.id, g.name, event.currentTarget)}
                                                     disabled={pendingGridIds.has(g.id)}
                                                 >
                                                     {$_("settings.automation.delete")}

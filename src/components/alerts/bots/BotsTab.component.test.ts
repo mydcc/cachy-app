@@ -691,6 +691,27 @@ describe("FEAT-0841 — compact automation desk", () => {
     }
   });
 
+  it("returns focus to the grid delete button when its question is cancelled", () => {
+    localStorage.clear();
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    const trigger = rowButton("control-grid-row-grid-a", text("settings.automation.delete"));
+    trigger.click();
+    flushSync();
+    const confirm = host.querySelector<HTMLElement>('[data-testid="grid-delete-confirm-grid-a"]');
+    expect(confirm).not.toBeNull();
+
+    confirm!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    flushSync();
+
+    expect(host.querySelector('[data-testid="grid-delete-confirm-grid-a"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("explains why promotion is disabled when no alerts exist", () => {
     storedRules = [];
     render();
@@ -737,7 +758,10 @@ describe("FEAT-0841 — compact automation desk", () => {
     storedRules = [{ ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true }];
     render();
 
-    rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
+    const trigger = rowButton("bot-row-bot-a", text("settings.automation.delete"));
+    const propagated = vi.fn();
+    window.addEventListener("keydown", propagated);
+    trigger.click();
     flushSync();
 
     const confirm = host.querySelector<HTMLElement>('[data-testid="bot-delete-confirm-bot-a"]');
@@ -750,8 +774,11 @@ describe("FEAT-0841 — compact automation desk", () => {
     flushSync();
 
     expect(escape.defaultPrevented).toBe(true);
+    expect(propagated, "Escape also reached the window host").not.toHaveBeenCalled();
     expect(host.querySelector('[data-testid="bot-delete-confirm-bot-a"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
     expect(deleteBot).not.toHaveBeenCalled();
+    window.removeEventListener("keydown", propagated);
   });
 
   it("blocks deleting a bot while it still owns a position", () => {
