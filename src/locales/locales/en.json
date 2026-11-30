@@ -379,7 +379,7 @@
       "deleteConfirm": "Delete alert “{name}”? It will stop announcing, and this cannot be undone.",
       "editAlert": "Edit Alert",
       "editMissing": "The alert no longer exists.",
-      "editNotEditable": "This alert is not a notification alert and cannot be edited here.",
+      "editNotEditable": "This rule cannot be edited here.",
       "editUnreadable": "This alert could not be opened because its stored data could not be read.",
       "pauseAlert": "Pause alert",
       "resumeAlert": "Resume alert",
@@ -529,7 +529,9 @@
           "methodNeedsSetup": "Not set up yet — configure it under Settings → Notifications",
           "effectiveNoneShort": "no active channel"
         },
-        "armIncomplete": "Finish every condition first."
+        "armIncomplete": "Finish every condition first.",
+        "editingBot": "Editing bot",
+        "saveBot": "Save bot"
       },
       "testAnnouncement": "Test — {message}",
       "brokenRule": {
@@ -933,7 +935,9 @@
         },
         "level": {
           "alert": "Alert",
-          "alertHint": "Notifies only. An alert cannot read your account and never places an order. A bot adds an order to the same signal."
+          "alertHint": "Notifies only. An alert cannot read your account and never places an order. A bot adds an order to the same signal.",
+          "bot": "Bot · Paper",
+          "botHint": "Notifies and trades on paper. A bot is an alert's signal with an order added; it never places a live order."
         },
         "menu": {
           "title": "Add a condition",
@@ -987,7 +991,12 @@
           "signalFirst": "Section ① has unfinished or refused conditions. Fix them first, so the bot gets what you see.",
           "summaryMade": "Bot created from this rule",
           "madeBody": "A paused bot was created from this rule. Arm it in the Automation desk with “Resume”.",
-          "blockedDrawing": "A drawing alert follows its line, and a bot would lose it. Make the bot from a price alert instead."
+          "blockedDrawing": "A drawing alert follows its line, and a bot would lose it. Make the bot from a price alert instead.",
+          "summaryBot": "Order, exits and limits of this bot",
+          "botBody": "This bot trades on paper. Everything in ①, ② and ③ is saved with “Save bot” below; whether it is armed stays as it is.",
+          "exposedNote": "This bot holds a position or an order. If you change its signal, saving creates a new, paused version beside it, and this bot keeps managing what it holds. Changes to ② and ③ alone save in place.",
+          "botSaved": "Bot “{name}” saved.",
+          "savedAsVersion": "Saved as a new, paused version of “{name}”. The previous version keeps managing what it holds."
         },
         "triggerWhen": "Fires when"
       }
@@ -3374,7 +3383,9 @@
         "accountUnavailableBanner": "Grid bots on the paper account ({count}): Paper trading is off — each grid reads account unavailable, and both its ladder and its stop-out are frozen with the paper book.",
         "mtmSummary": "Realized: {realized} USDT · Unrealized: {unrealized} USDT · Mark-to-market: {mtm} USDT",
         "mtmUnpriced": "Realized: {realized} USDT · Mark-to-market: waiting for mark price"
-      }
+      },
+      "editSignal": "Edit signal",
+      "editSignalHint": "Opens the bot in the alert window with its conditions, notify settings and trade layer."
     },
     "densityTitle": "Density",
     "densityLabel": "Control density",

@@ -32,6 +32,7 @@
 import type {
   ExitRule,
   OrderIntent,
+  RuleDocument,
   SizeBasis,
   TriggerFrequency,
 } from "../../../lib/rules/types";
@@ -207,6 +208,34 @@ export function emptyTradeForm(): BotTradeForm {
       maxRiskPerPosition: "",
       budgetCap: "",
       entryTrigger: undefined,
+    },
+  };
+}
+
+/**
+ * FEAT-0846 — the form a stored bot fills in: what its order and trade layer
+ * say, as text the fields show. The inverse of `orderOf` and `tradeLayerOf`
+ * for every field the form carries; a field the bot leaves absent shows as
+ * the empty form shows it.
+ */
+export function tradeFormOf(bot: RuleDocument): BotTradeForm {
+  const empty = emptyTradeForm();
+  const order = bot.action.order;
+  return {
+    side: order?.side ?? empty.side,
+    sizeBasis: order?.size_basis ?? empty.sizeBasis,
+    size: order?.size ?? empty.size,
+    stopDistance: order?.stop?.distance ?? empty.stopDistance,
+    target: bot.take_profit?.distance ?? empty.target,
+    exits: bot.exits ? structuredClone(bot.exits) : undefined,
+    firing: {
+      policy: bot.firing_policy,
+      maxPositions: bot.max_positions !== undefined ? String(bot.max_positions) : "",
+      maxEntriesPerDay:
+        bot.max_entries_per_day !== undefined ? String(bot.max_entries_per_day) : "",
+      maxRiskPerPosition: bot.max_risk_per_position ?? "",
+      budgetCap: bot.budget_cap ?? "",
+      entryTrigger: bot.entry_trigger,
     },
   };
 }

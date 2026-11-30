@@ -94,7 +94,12 @@ export interface AlertPanelSeed {
   drawing?: { id: string; symbol: string };
 }
 
-/** What `loadForEdit()` found (FEAT-0542). */
+/**
+ * What `loadForEdit()` found (FEAT-0542).
+ *
+ * `bot` means a rule this panel may not edit: a `send` rule, or a bot bound
+ * to a drawing. A `simulate` bot loads since FEAT-0846.
+ */
 export type LoadForEditOutcome = "loaded" | "missing" | "bot" | "unreadable";
 
 /**
@@ -182,6 +187,29 @@ class AlertPanelStore {
    * would otherwise not reach the bot. `null` for a draft never stored.
    */
   storedAs = $state<{ id: string; fingerprint: string } | null>(null);
+
+  /**
+   * FEAT-0846 — the stored bot the draft was loaded from, exactly as it was
+   * read: the conflict snapshot a save is checked against, as the desk's bot
+   * editor checks it. `null` while the draft is not a loaded bot — a fresh
+   * draft, an alert, or a bot's draft replaced by a template or a model.
+   *
+   * Its presence is what makes the inspector a bot inspector: the level
+   * badge, section ③'s form and the footer's press all read it.
+   */
+  botSnapshot = $state<RuleDocument | null>(null);
+
+  /**
+   * FEAT-0846 — the save press while a bot is open, registered by section ③,
+   * which owns the trade form the save needs. The footer calls it; `null`
+   * while no section is mounted to answer.
+   */
+  saveBot: (() => void) | null = null;
+
+  /** True while the draft is a stored bot being edited (FEAT-0846). */
+  get editingBot(): boolean {
+    return this.botSnapshot !== null;
+  }
 
   /** The rule under construction. Every section writes into this one document. */
   draft = $state<RuleDocument>(blankDraft("BTCUSDT"));
@@ -317,6 +345,7 @@ class AlertPanelStore {
     this.rearmedFromDisarmed = false;
     this.isEditing = false;
     this.storedAs = null;
+    this.botSnapshot = null;
     this.refusals = [];
     this.hasValidated = false;
     this.coreUnavailable = false;
@@ -437,15 +466,23 @@ class AlertPanelStore {
 
     const rule = stored.find((candidate) => candidate?.id === ruleId);
     if (!rule) return "missing";
-    // Any level other than `notify` is not this panel's to edit. Bots
-    // (`simulate`) are the current case; `send` is the next one, and loading
-    // it as a notification draft would silently strip its order intent.
+    // `notify` is an alert and `simulate` a bot (FEAT-0846); both are this
+    // panel's. `send` is not: no surface writes it yet, and editing it here
+    // would put a live order intent behind a paper bot's controls.
     const level = rule.action?.consequence_level;
-    if (level !== undefined && level !== "notify") return "bot";
+    const isBotRule = level === "simulate";
+    if (level !== undefined && level !== "notify" && !isBotRule) return "bot";
+    // A bot without an order is not one the trade section can show; the
+    // desk's editor refuses the same shape.
+    if (isBotRule && !rule.action.order) return "bot";
 
     const anchors = readDrawingAnchorLedger();
     if (!anchors.present) return "unreadable";
     const anchor = anchors.ledger[ruleId];
+    // A drawing binds an alert's level to a line. A bot is never made from
+    // one (FEAT-0844 refuses it), so a bot with a ledger entry is a shape
+    // this panel cannot honestly show.
+    if (isBotRule && anchor) return "bot";
 
     const draft = structuredClone(rule);
 
@@ -469,8 +506,9 @@ class AlertPanelStore {
     // A one-shot rule is disarmed when it fires (`enabled: false`); a
     // repeating rule stays enabled. The draft sets `true` in either case,
     // because pressing Arm means armed — carrying `false` would write a rule
-    // nothing evaluates.
-    draft.enabled = true;
+    // nothing evaluates. A bot is saved, not armed: arming it stays the
+    // desk's own act, so its stored state rides through.
+    if (!isBotRule) draft.enabled = true;
     // A drawing rule is rebuilt on the line's market; keep the header on the
     // ledger's symbol so a drifted document cannot show another market.
     if (anchor) draft.symbol = anchor.symbol;
@@ -481,8 +519,9 @@ class AlertPanelStore {
       : null;
     // Only a stored `false` means the firing path disarmed it. An absent
     // `enabled` is the legacy default and not evidence of a spent rule.
-    this.rearmedFromDisarmed = rule.enabled === false;
+    this.rearmedFromDisarmed = !isBotRule && rule.enabled === false;
     this.isEditing = true;
+    this.botSnapshot = isBotRule ? structuredClone(rule) : null;
     this.storedAs = { id: draft.id, fingerprint: draftFingerprint(draft) };
     this.refusals = [];
     this.hasValidated = false;
@@ -526,6 +565,9 @@ class AlertPanelStore {
     // must keep the hash it had before the field was ever touched.
     if (!document.veto) delete next.veto;
     this.draft = next;
+    // The model's document is not the bot that was open: saving it as that
+    // bot would write another rule under the bot's identity.
+    this.botSnapshot = null;
     // The document changed, so a verdict about the previous one is not a
     // verdict about this one.
     this.refusals = [];

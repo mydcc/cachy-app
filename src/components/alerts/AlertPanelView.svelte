@@ -27,7 +27,8 @@
   ③ Trade   -- what a bot adds to the same signal: order, exits, firing
                and limits. An alert never trades; the section promotes the
                stored alert, or creates a paused bot from the rule on
-               screen (FEAT-0844, FEAT-0845).
+               screen (FEAT-0844, FEAT-0845). A stored bot opens here with
+               all three, and the footer saves it (FEAT-0846).
 
   The header's level badge and each section's scope chip answer, at all
   times, whether the open rule only notifies or also trades, and which
@@ -378,6 +379,13 @@
     }
 
     function arm() {
+        // FEAT-0846: a bot is saved through section ③, which owns its order
+        // and checks it; writing the draft here would skip both, and the
+        // derived-version rule for a bot that holds a position.
+        if (alertPanelState.editingBot) {
+            alertPanelState.saveBot?.();
+            return;
+        }
         if (alertPanelState.drawingDraft) {
             armDrawing();
             return;
@@ -454,15 +462,27 @@
               The level of the rule, always in view. An alert announces and
               nothing else: it cannot read the account and cannot place an
               order (ADR-0020). A bot is the same signal with an order added,
-              made in the Automation desk.
+              and it trades on paper only (FEAT-0846).
             -->
-            <span
-                class="level level--alert"
-                data-testid="rule-level"
-                title={$_("dashboard.alerts.inspector.level.alertHint")}
-            >
-                {$_("dashboard.alerts.inspector.level.alert")}
-            </span>
+            {#if alertPanelState.editingBot}
+                <span
+                    class="level level--bot"
+                    data-testid="rule-level"
+                    data-level="bot"
+                    title={$_("dashboard.alerts.inspector.level.botHint")}
+                >
+                    {$_("dashboard.alerts.inspector.level.bot")}
+                </span>
+            {:else}
+                <span
+                    class="level level--alert"
+                    data-testid="rule-level"
+                    data-level="alert"
+                    title={$_("dashboard.alerts.inspector.level.alertHint")}
+                >
+                    {$_("dashboard.alerts.inspector.level.alert")}
+                </span>
+            {/if}
             <input
                 class="name-input"
                 type="text"
@@ -474,9 +494,11 @@
             />
             <span class="draft-state" data-testid="draft-state">
                 {$_(
-                    alertPanelState.isEditing
-                        ? "dashboard.alerts.panel.editingAlert"
-                        : "dashboard.alerts.panel.newAlert",
+                    alertPanelState.editingBot
+                        ? "dashboard.alerts.panel.editingBot"
+                        : alertPanelState.isEditing
+                          ? "dashboard.alerts.panel.editingAlert"
+                          : "dashboard.alerts.panel.newAlert",
                 )}
             </span>
         </div>
@@ -682,6 +704,7 @@
                 <button
                     class="arm-btn"
                     type="button"
+                    data-testid="arm-btn"
                     onclick={arm}
                     disabled={!hasCondition}
                     title={hasCondition
@@ -690,7 +713,9 @@
                           ? $_("dashboard.alerts.panel.armIncomplete")
                           : $_("dashboard.alerts.panel.armDisabled")}
                 >
-                    {$_("dashboard.alerts.panel.arm")}
+                    {alertPanelState.editingBot
+                        ? $_("dashboard.alerts.panel.saveBot")
+                        : $_("dashboard.alerts.panel.arm")}
                 </button>
             </div>
         {/if}
@@ -755,6 +780,10 @@
     .level--alert {
         border: 1px solid var(--accent-color);
         color: var(--accent-color);
+    }
+    .level--bot {
+        border: 1px solid var(--warning-color);
+        color: var(--warning-color);
     }
     .name-input {
         flex: 1 1 auto;

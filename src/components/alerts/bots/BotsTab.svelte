@@ -69,6 +69,8 @@
         isBotAccountExecuting,
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
+    import { botExposureIds as botExposureIdsOf } from "../../../services/alertEngine/botExposure";
+    import { openAlertPanelForEdit } from "../../../lib/alerts/openAlertPanel";
     import { projectBotStates } from "../../../services/alertEngine/botProjection";
     import { readRuleStates } from "../../../services/alertEngine/ruleStateStore";
     import type { BotLifeState, BotState } from "../../../services/alertEngine/botState";
@@ -336,16 +338,7 @@
      * Deleting its rule would remove the exits that manage that exposure, so
      * the delete question says so and its final button stays disabled.
      */
-    let botExposureIds = $derived.by<ReadonlySet<string>>(() => {
-        const ids = new Set<string>();
-        for (const position of paperState.positions) {
-            if (position.origin === "bot" && position.botId) ids.add(position.botId);
-        }
-        for (const order of paperState.orders) {
-            if (order.origin === "bot" && order.botId) ids.add(order.botId);
-        }
-        return ids;
-    });
+    let botExposureIds = $derived(botExposureIdsOf(paperState));
     let pendingBot = $derived.by(() => {
         const pending = pendingDelete;
         if (pending?.kind !== "bot") return null;
@@ -641,6 +634,22 @@
         creatingBot = false;
         editingBotId = bot.id;
         editingBotSnapshot = bot;
+    }
+
+    /**
+     * FEAT-0846 — open the bot in the alert window's inspector, the one place
+     * its signal can be edited. A click that opens nothing says why.
+     */
+    function editInInspector(botId: string) {
+        const outcome = openAlertPanelForEdit(botId);
+        if (outcome === "loaded") return;
+        const key: TranslationKey =
+            outcome === "missing"
+                ? "dashboard.alerts.editMissing"
+                : outcome === "unreadable"
+                  ? "dashboard.alerts.editUnreadable"
+                  : "dashboard.alerts.editNotEditable";
+        uiState.showToast($_(key), "error");
     }
 
     function finishEdit() {
@@ -1361,6 +1370,16 @@
                                         {#if !bot.action.order?.reduce_only}
                                             <Button variant="ghost" size="xs" onClick={() => beginEdit(bot)}>
                                                 {$_("settings.automation.edit")}
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="xs"
+                                                id={`bot-edit-signal-${bot.id}`}
+                                                title={$_("settings.automation.editSignalHint")}
+                                                ariaLabel={$_("settings.automation.editSignal")}
+                                                onClick={() => editInInspector(bot.id)}
+                                            >
+                                                {$_("settings.automation.editSignal")}
                                             </Button>
                                         {/if}
                                         <Button variant="ghost-danger" size="xs" onClick={(event) => requestDelete("bot", bot.id, bot.name, event.currentTarget as HTMLButtonElement)}>

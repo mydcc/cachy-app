@@ -379,7 +379,7 @@
       "deleteConfirm": "Alarm „{name}“ löschen? Er meldet danach nichts mehr, das lässt sich nicht rückgängig machen.",
       "editAlert": "Alarm bearbeiten",
       "editMissing": "Der Alarm existiert nicht mehr.",
-      "editNotEditable": "Dieser Alarm ist kein Benachrichtigungs-Alarm und kann hier nicht bearbeitet werden.",
+      "editNotEditable": "Diese Regel kann hier nicht bearbeitet werden.",
       "editUnreadable": "Dieser Alarm konnte nicht geöffnet werden, weil seine gespeicherten Daten nicht lesbar sind.",
       "pauseAlert": "Alarm pausieren",
       "resumeAlert": "Alarm fortsetzen",
@@ -529,7 +529,9 @@
           "methodNeedsSetup": "Noch nicht eingerichtet — unter Einstellungen → Benachrichtigungen konfigurieren",
           "effectiveNoneShort": "kein aktiver Kanal"
         },
-        "armIncomplete": "Fülle zuerst alle Bedingungen vollständig aus."
+        "armIncomplete": "Fülle zuerst alle Bedingungen vollständig aus.",
+        "editingBot": "Bot wird bearbeitet",
+        "saveBot": "Bot speichern"
       },
       "testAnnouncement": "Test — {message}",
       "brokenRule": {
@@ -933,7 +935,9 @@
         },
         "level": {
           "alert": "Alarm",
-          "alertHint": "Meldet nur. Ein Alarm kann dein Konto nicht lesen und platziert nie eine Order. Ein Bot ergänzt dasselbe Signal um eine Order."
+          "alertHint": "Meldet nur. Ein Alarm kann dein Konto nicht lesen und platziert nie eine Order. Ein Bot ergänzt dasselbe Signal um eine Order.",
+          "bot": "Bot · Papier",
+          "botHint": "Meldet und handelt auf Papier. Ein Bot ist das Signal eines Alarms mit einer Order; er platziert nie eine echte Order."
         },
         "menu": {
           "title": "Bedingung hinzufügen",
@@ -987,7 +991,12 @@
           "signalFirst": "Abschnitt ① hat unfertige oder abgelehnte Bedingungen. Behebe sie zuerst, damit der Bot bekommt, was du siehst.",
           "summaryMade": "Bot aus dieser Regel erstellt",
           "madeBody": "Aus dieser Regel wurde ein pausierter Bot angelegt. Scharf schalten kannst du ihn im Automation-Desk mit „Fortsetzen“.",
-          "blockedDrawing": "Ein Zeichnungsalarm folgt seiner Linie, ein Bot würde sie verlieren. Erstelle den Bot stattdessen aus einem Preisalarm."
+          "blockedDrawing": "Ein Zeichnungsalarm folgt seiner Linie, ein Bot würde sie verlieren. Erstelle den Bot stattdessen aus einem Preisalarm.",
+          "summaryBot": "Order, Exits und Limits dieses Bots",
+          "botBody": "Dieser Bot handelt auf Papier. Alles in ①, ② und ③ wird mit „Bot speichern“ unten gespeichert; ob er scharf ist, bleibt, wie es ist.",
+          "exposedNote": "Dieser Bot hält eine Position oder eine Order. Änderst du sein Signal, legt das Speichern eine neue, pausierte Version daneben an, und dieser Bot verwaltet weiter, was er hält. Änderungen nur an ② und ③ werden direkt gespeichert.",
+          "botSaved": "Bot „{name}“ gespeichert.",
+          "savedAsVersion": "Als neue, pausierte Version von „{name}“ gespeichert. Die bisherige Version verwaltet weiter, was sie hält."
         },
         "triggerWhen": "Löst aus bei"
       }
@@ -3374,7 +3383,9 @@
         "accountUnavailableBanner": "Grid-Bots auf dem Paper-Konto ({count}): Paper-Trading ist aus — jedes Grid meldet Konto nicht verfügbar, und sowohl seine Leiter als auch sein Stop-out sind mit dem Paper-Orderbuch eingefroren.",
         "mtmSummary": "Realisiert: {realized} USDT · Unrealisiert: {unrealized} USDT · Mark-to-Market: {mtm} USDT",
         "mtmUnpriced": "Realisiert: {realized} USDT · Mark-to-Market: wartet auf Mark-Preis"
-      }
+      },
+      "editSignal": "Signal bearbeiten",
+      "editSignalHint": "Öffnet den Bot im Alarm-Fenster, mit Bedingungen, Benachrichtigung und Trade-Einstellungen."
     },
     "densityTitle": "Dichte",
     "densityLabel": "Steuerungsdichte",
