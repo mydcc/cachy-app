@@ -60,7 +60,7 @@ things it holds.
 - [ ] A signal bot row states its origin by name (alarm or bot version), and
       falls back to the short hash when the origin no longer matches.
 - [ ] An alarm row names the bots derived from it.
-- [ ] Window title, menu entry and header read "Automation" (DE/EN).
+- [ ] Window title, menu entry and header read "Automation" (DE: "Automatisierung").
 - [ ] Arrow keys move along the filter strip; the strip is a tablist.
 - [ ] DE/EN locale parity; component tests cover the filter, the drawer and
       both lineage directions; the lineage resolution is a pure, tested module.
