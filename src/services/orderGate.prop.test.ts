@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fc from "fast-check";
 import { Decimal } from "decimal.js";
 import {
@@ -37,6 +37,12 @@ const ACCOUNT = {
   accountFingerprint: "abcd…wxyz",
   accountId: "bitunix-prop",
 };
+
+function resetHooks(): void {
+  registerKillSwitch(null);
+  registerRiskLimitCheck(null);
+  registerConfirmationCheck(null);
+}
 
 function makeOpenIntent(overrides: {
   accountSize: Decimal;
@@ -93,17 +99,22 @@ function makeOpenIntent(overrides: {
 }
 
 describe("OrderGate — Property-Based Invariants (fast-check)", () => {
-  afterEach(() => {
-    registerKillSwitch(null);
-    registerRiskLimitCheck(null);
-    registerConfirmationCheck(null);
-  });
+  beforeEach(resetHooks);
+  afterEach(resetHooks);
 
-  it("FEAT-0013: engaged kill switch refuses every intent regardless of fields", () => {
+  it("FEAT-0013: engaged kill switch refuses every intent kind regardless of fields", () => {
     registerKillSwitch(() => true);
     fc.assert(
       fc.property(
-        fc.constantFrom("open" as const, "add" as const, "reduce" as const, "cancel" as const, "modify" as const, "bulk" as const),
+        fc.constantFrom(
+          "open" as const,
+          "add" as const,
+          "reduce" as const,
+          "cancel" as const,
+          "modify" as const,
+          "bulk" as const,
+          "grid" as const,
+        ),
         fc.boolean(),
         (kind, paperMode) => {
           const verdict = orderGate.verify({
@@ -121,11 +132,19 @@ describe("OrderGate — Property-Based Invariants (fast-check)", () => {
     );
   });
 
-  it("BUG-0494: bot-origin intents are always refused when paperMode is not explicitly true", () => {
+  it("BUG-0494: bot-origin intents (and grid intents) are always refused when paperMode is not explicitly true", () => {
     fc.assert(
       fc.property(
         fc.constantFrom(false, undefined),
-        fc.constantFrom("open" as const, "add" as const, "reduce" as const, "cancel" as const),
+        fc.constantFrom(
+          "open" as const,
+          "add" as const,
+          "reduce" as const,
+          "cancel" as const,
+          "modify" as const,
+          "bulk" as const,
+          "grid" as const,
+        ),
         (paperMode, kind) => {
           const verdict = orderGate.verify({
             kind,
@@ -135,6 +154,7 @@ describe("OrderGate — Property-Based Invariants (fast-check)", () => {
             displayed: { ...ACCOUNT, symbol: "BTCUSDT", paperMode },
           });
           expect(verdict.approved).toBe(false);
+          expect(verdict.refusal?.field).toBe("mode");
           expect(verdict.refusal?.reason).toBe("unsupported");
           expect(verdict.refusal?.messageKey).toBe(BOT_PAPER_ONLY_MESSAGE_KEY);
         },
@@ -348,7 +368,7 @@ describe("OrderGate — Property-Based Invariants (fast-check)", () => {
     );
   });
 
-  it("BUG-0550: refuses any open order whose stop-loss is on the wrong side of entry", () => {
+  it("BUG-0550: refuses any open order whose stop-loss is on the wrong side of entry with exact refusal metadata", () => {
     fc.assert(
       fc.property(
         fc.constantFrom("BUY" as const, "SELL" as const),
@@ -378,35 +398,48 @@ describe("OrderGate — Property-Based Invariants (fast-check)", () => {
             }),
           );
           expect(verdict.approved).toBe(false);
-          expect(verdict.refusal).not.toBeNull();
+          expect(verdict.refusal?.field).toBe("stopLoss");
+          expect(verdict.refusal?.reason).toBe("unsupported");
+          expect(verdict.refusal?.messageKey).toBe("orderGate.invalidTpSl");
         },
       ),
       { numRuns: 100 },
     );
   });
 
-  it("BUG-0507: stableStringify is invariant under object key permutation", () => {
+  it("BUG-0507: stableStringify is invariant under key permutation across flat and nested objects", () => {
+    const arbLeaf = fc.oneof(fc.string(), fc.integer(), fc.boolean(), fc.constant(null));
+    const arbNested = fc.dictionary(
+      fc.string({ minLength: 1, maxLength: 8 }),
+      fc.oneof(arbLeaf, fc.dictionary(fc.string({ minLength: 1, maxLength: 8 }), arbLeaf)),
+    );
+
+    const reverseKeysDeep = (val: unknown): unknown => {
+      if (val === null || typeof val !== "object" || Array.isArray(val)) return val;
+      return Object.fromEntries(
+        Object.entries(val as Record<string, unknown>)
+          .reverse()
+          .map(([k, v]) => [k, reverseKeysDeep(v)]),
+      );
+    };
+
     fc.assert(
-      fc.property(
-        fc.dictionary(fc.string({ minLength: 1, maxLength: 10 }), fc.oneof(fc.string(), fc.integer(), fc.boolean())),
-        (obj) => {
-          const entries = Object.entries(obj);
-          const reversed = Object.fromEntries([...entries].reverse());
-          expect(stableStringify(obj)).toBe(stableStringify(reversed));
-        },
-      ),
+      fc.property(arbNested, (obj) => {
+        expect(stableStringify(obj)).toBe(stableStringify(reverseKeysDeep(obj)));
+      }),
       { numRuns: 150 },
     );
   });
 
-  it("assertGatePass rejects any forged GatePass object for every mutating action", () => {
+  it("assertGatePass rejects any forged GatePass object with field='gate' and orderGate.bypassed", () => {
     const actions = Array.from(MUTATING_ORDER_ACTIONS);
     fc.assert(
       fc.property(
         fc.constantFrom(...actions),
         fc.dictionary(fc.string({ minLength: 1, maxLength: 8 }), fc.string()),
         (action, forged) => {
-          expect(() =>
+          let caught: unknown = null;
+          try {
             assertGatePass(
               {
                 provider: "bitunix",
@@ -416,8 +449,15 @@ describe("OrderGate — Property-Based Invariants (fast-check)", () => {
                 paperMode: false,
               },
               forged as unknown as GatePass,
-            ),
-          ).toThrow(OrderRefusedError);
+            );
+          } catch (err) {
+            caught = err;
+          }
+          expect(caught).toBeInstanceOf(OrderRefusedError);
+          const refused = caught as OrderRefusedError;
+          expect(refused.refusal.field).toBe("gate");
+          expect(refused.refusal.reason).toBe("missing");
+          expect(refused.refusal.messageKey).toBe("orderGate.bypassed");
         },
       ),
       { numRuns: 100 },

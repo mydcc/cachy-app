@@ -43,7 +43,10 @@ function arbDecimal(minScaled: number, maxScaled: number, scale: number): fc.Arb
 const arbPrice = arbDecimal(100, 10_000_000, 100); // 1.00 .. 100,000.00
 const arbAccountSize = arbDecimal(10_000, 100_000_000, 100); // 100.00 .. 1,000,000.00
 const arbRiskPct = arbDecimal(1, 5000, 100); // 0.01% .. 50.00%
-const arbFeePct = arbDecimal(0, 500, 1000); // 0.000% .. 0.500%
+const arbFeePct = fc.oneof(
+  { weight: 1, arbitrary: fc.constant(new Decimal(0)) },
+  { weight: 4, arbitrary: arbDecimal(0, 500, 1000) }, // 0.000% .. 0.500%
+);
 const arbLeverage = arbDecimal(1, 125, 1); // 1x .. 125x
 const arbTradeType = fc.constantFrom(CONSTANTS.TRADE_TYPE_LONG, CONSTANTS.TRADE_TYPE_SHORT);
 
@@ -55,6 +58,11 @@ function makeTradeValues(overrides: Partial<TradeValues> = {}): TradeValues {
     stopLossPrice: new Decimal(49000),
     leverage: new Decimal(10),
     fees: new Decimal("0.06"),
+    symbol: "BTCUSDT",
+    useAtrSl: false,
+    atrValue: new Decimal(0),
+    atrMultiplier: new Decimal(1),
+    targets: [],
     totalPercentSold: new Decimal(100),
     maintenanceMarginRate: new Decimal("0.005"),
     ...overrides,
@@ -142,31 +150,36 @@ describe("Calculator Core — Property-Based Invariants (fast-check)", () => {
     );
   });
 
-  it("positionSize is strictly monotone in riskPercentage and inversely monotone in stop distance", () => {
+  it("positionSize is strictly monotone in riskPercentage and inversely monotone in stop distance for both Long and Short", () => {
     fc.assert(
       fc.property(
         arbAccountSize,
         arbDecimal(1, 2000, 100),
         arbDecimal(1, 2000, 100),
-        arbPrice,
-        arbDecimal(1, 5000, 100),
-        arbDecimal(1, 5000, 100),
-        (accountSize, riskA, riskDelta, entryPrice, distA, distDelta) => {
+        arbDecimal(1000, 100_000, 1),
+        arbDecimal(1, 400, 1),
+        arbDecimal(1, 400, 1),
+        arbTradeType,
+        (accountSize, riskA, riskDelta, entryPrice, distA, distDelta, tradeType) => {
           const riskB = riskA.plus(riskDelta);
-          const slA = entryPrice.plus(distA);
-          const slB = entryPrice.plus(distA.plus(distDelta));
+          const isLong = tradeType === CONSTANTS.TRADE_TYPE_LONG;
+          const slA = isLong ? entryPrice.minus(distA) : entryPrice.plus(distA);
+          const slB = isLong
+            ? entryPrice.minus(distA.plus(distDelta))
+            : entryPrice.plus(distA.plus(distDelta));
+          fc.pre(slA.gt(0) && slB.gt(0));
 
           const mLowRisk = calculateBaseMetrics(
             makeTradeValues({ accountSize, riskPercentage: riskA, entryPrice, stopLossPrice: slA }),
-            CONSTANTS.TRADE_TYPE_SHORT,
+            tradeType,
           );
           const mHighRisk = calculateBaseMetrics(
             makeTradeValues({ accountSize, riskPercentage: riskB, entryPrice, stopLossPrice: slA }),
-            CONSTANTS.TRADE_TYPE_SHORT,
+            tradeType,
           );
           const mWideStop = calculateBaseMetrics(
             makeTradeValues({ accountSize, riskPercentage: riskA, entryPrice, stopLossPrice: slB }),
-            CONSTANTS.TRADE_TYPE_SHORT,
+            tradeType,
           );
 
           expect(mLowRisk && mHighRisk && mWideStop).toBeTruthy();
@@ -212,21 +225,22 @@ describe("Calculator Core — Property-Based Invariants (fast-check)", () => {
     );
   });
 
-  it("BUG-0002: zero/non-positive TP targets contribute zero profit and fees; splitting one TP preserves totals", () => {
+  it("BUG-0002: zero/non-positive TP targets contribute zero profit and fees; splitting one TP preserves totals for Long and Short", () => {
     fc.assert(
       fc.property(
         arbAccountSize,
         arbRiskPct,
         arbDecimal(1000, 100000, 1),
         arbDecimal(1, 500, 1),
-        arbDecimal(1, 5000, 1),
+        arbDecimal(1, 500, 1),
         arbFeePct,
         fc.integer({ min: 1, max: 99 }),
-        (accountSize, riskPercentage, entryInt, slDist, tpDist, fees, splitPct) => {
-          const entryPrice = entryInt;
-          const stopLossPrice = entryPrice.minus(slDist);
-          fc.pre(stopLossPrice.gt(0));
-          const tpPrice = entryPrice.plus(tpDist);
+        arbTradeType,
+        (accountSize, riskPercentage, entryPrice, slDist, tpDist, fees, splitPct, tradeType) => {
+          const isLong = tradeType === CONSTANTS.TRADE_TYPE_LONG;
+          const stopLossPrice = isLong ? entryPrice.minus(slDist) : entryPrice.plus(slDist);
+          const tpPrice = isLong ? entryPrice.plus(tpDist) : entryPrice.minus(tpDist);
+          fc.pre(stopLossPrice.gt(0) && tpPrice.gt(0));
 
           const values = makeTradeValues({
             accountSize,
@@ -236,14 +250,14 @@ describe("Calculator Core — Property-Based Invariants (fast-check)", () => {
             fees,
             totalPercentSold: new Decimal(100),
           });
-          const base = calculateBaseMetrics(values, CONSTANTS.TRADE_TYPE_LONG)!;
+          const base = calculateBaseMetrics(values, tradeType)!;
 
           // Zero-price target must be ignored (BUG-0002)
           const zeroOnly = calculateTotalMetrics(
             [{ price: new Decimal(0), percent: new Decimal(100) }],
             base,
             values,
-            CONSTANTS.TRADE_TYPE_LONG,
+            tradeType,
           );
           expect(zeroOnly.totalNetProfit.isZero()).toBe(true);
           expect(zeroOnly.totalFees.isZero()).toBe(true);
@@ -253,7 +267,7 @@ describe("Calculator Core — Property-Based Invariants (fast-check)", () => {
             [{ price: tpPrice, percent: new Decimal(100) }],
             base,
             values,
-            CONSTANTS.TRADE_TYPE_LONG,
+            tradeType,
           );
           const split = calculateTotalMetrics(
             [
@@ -262,12 +276,13 @@ describe("Calculator Core — Property-Based Invariants (fast-check)", () => {
             ],
             base,
             values,
-            CONSTANTS.TRADE_TYPE_LONG,
+            tradeType,
           );
 
-          const scale = Decimal.max(single.totalNetProfit.abs(), new Decimal(1));
-          expect(split.totalNetProfit.minus(single.totalNetProfit).abs().div(scale).lte(new Decimal("1e-14"))).toBe(true);
-          expect(split.totalFees.minus(single.totalFees).abs().lte(new Decimal("1e-12"))).toBe(true);
+          const pnlScale = Decimal.max(single.totalNetProfit.abs(), new Decimal(1));
+          expect(split.totalNetProfit.minus(single.totalNetProfit).abs().div(pnlScale).lte(new Decimal("1e-14"))).toBe(true);
+          const feeScale = Decimal.max(single.totalFees.abs(), new Decimal(1));
+          expect(split.totalFees.minus(single.totalFees).abs().div(feeScale).lte(new Decimal("1e-14"))).toBe(true);
         },
       ),
       { numRuns: 150 },
@@ -372,20 +387,39 @@ describe("Calculator Core — Property-Based Invariants (fast-check)", () => {
     );
   });
 
-  it("normalizePositionSide is case- and whitespace-invariant", () => {
+  it("normalizePositionSide maps long/buy -> LONG, short/sell -> SHORT, and rejects invalid/empty inputs with null", () => {
     fc.assert(
       fc.property(
-        fc.constantFrom("long", "LONG", "Buy", "  buy ", "short", "SHORT", "Sell", " sell "),
+        fc.constantFrom("long", "LONG", "Long", "Buy", "  buy ", "\tLONG\n"),
         (raw) => {
-          const side = normalizePositionSide(raw);
-          expect(side === "LONG" || side === "SHORT").toBe(true);
+          expect(normalizePositionSide(raw)).toBe("LONG");
         },
       ),
-      { numRuns: 50 },
+      { numRuns: 30 },
+    );
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom("short", "SHORT", "Short", "Sell", " sell ", "\tSHORT\n"),
+        (raw) => {
+          expect(normalizePositionSide(raw)).toBe("SHORT");
+        },
+      ),
+      { numRuns: 30 },
+    );
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom("", "   ", "sideways", "flat", "both", "123", null, undefined),
+        (raw) => {
+          expect(normalizePositionSide(raw)).toBeNull();
+        },
+      ),
+      { numRuns: 30 },
     );
   });
 
-  it("calculateIndividualTp returns finite values for positive TP targets", () => {
+  it("calculateIndividualTp returns finite values and signed directional PnL for both Long and Short", () => {
     fc.assert(
       fc.property(
         arbAccountSize,
@@ -394,15 +428,27 @@ describe("Calculator Core — Property-Based Invariants (fast-check)", () => {
         arbPrice,
         arbPrice,
         arbDecimal(1, 100, 1),
-        (accountSize, riskPercentage, entryPrice, stopLossPrice, tpPrice, tpPct) => {
+        arbFeePct,
+        arbTradeType,
+        (accountSize, riskPercentage, entryPrice, stopLossPrice, tpPrice, tpPct, fees, tradeType) => {
           fc.pre(!entryPrice.eq(stopLossPrice));
-          const values = makeTradeValues({ accountSize, riskPercentage, entryPrice, stopLossPrice });
-          const base = calculateBaseMetrics(values, CONSTANTS.TRADE_TYPE_LONG)!;
-          const res = calculateIndividualTp(tpPrice, tpPct, base, values, 0);
+          const values = makeTradeValues({ accountSize, riskPercentage, entryPrice, stopLossPrice, fees });
+          const base = calculateBaseMetrics(values, tradeType)!;
+          const res = calculateIndividualTp(tpPrice, tpPct, base, values, 0, tradeType);
+
           expect(res.netProfit.isFinite()).toBe(true);
           expect(res.riskRewardRatio.isFinite()).toBe(true);
           expect(res.returnOnCapital.isFinite()).toBe(true);
           expect(res.partialVolume.gt(0)).toBe(true);
+
+          // Inverted TP must always yield strictly negative netProfit
+          const isInverted =
+            tradeType === CONSTANTS.TRADE_TYPE_LONG
+              ? tpPrice.lt(entryPrice)
+              : tpPrice.gt(entryPrice);
+          if (isInverted) {
+            expect(res.netProfit.lt(0)).toBe(true);
+          }
         },
       ),
       { numRuns: 150 },

@@ -15,9 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Decimal } from "decimal.js";
-import { init as initZ3 } from "z3-solver";
+import { init as initZ3, killThreads } from "z3-solver";
 import { CONSTANTS } from "../constants";
 import type { TradeValues } from "../../stores/types";
 import {
@@ -26,18 +26,44 @@ import {
   calculateIndividualTp,
 } from "./core";
 
+function makeTradeValues(overrides: Partial<TradeValues> = {}): TradeValues {
+  return {
+    accountSize: new Decimal(10_000),
+    riskPercentage: new Decimal(1),
+    entryPrice: new Decimal(50_000),
+    stopLossPrice: new Decimal(49_000),
+    leverage: new Decimal(10),
+    fees: new Decimal("0.06"),
+    symbol: "BTCUSDT",
+    useAtrSl: false,
+    atrValue: new Decimal(0),
+    atrMultiplier: new Decimal(1),
+    targets: [],
+    totalPercentSold: new Decimal(100),
+    maintenanceMarginRate: new Decimal("0.005"),
+    ...overrides,
+  };
+}
+
 /**
- * Formal SMT proofs (UNSAT) and automated counterexample witnesses (SAT)
- * over the real-arithmetic specification of `src/lib/calculators/core.ts`
- * and `src/services/orderGate.ts` (BUG-0506).
+ * Formal SMT proofs (UNSAT) over the real-arithmetic specification of
+ * `src/lib/calculators/core.ts` and `src/services/orderGate.ts` (BUG-0506).
  */
 describe("Calculator & OrderGate — Formal SMT Verification (Z3)", () => {
   let Z3Context: Awaited<ReturnType<typeof initZ3>>["Context"];
+  let z3Em: Awaited<ReturnType<typeof initZ3>>["em"] | undefined;
 
   beforeAll(async () => {
     const z3 = await initZ3();
     Z3Context = z3.Context;
+    z3Em = z3.em;
   }, 30_000);
+
+  afterAll(async () => {
+    if (z3Em) {
+      await killThreads(z3Em);
+    }
+  });
 
   it("PROVES (UNSAT): Long & Short break-even prices sit on the adverse side of entry and net zero PnL", async () => {
     const { Solver, Real, And, Or } = Z3Context("be_proof");
@@ -109,159 +135,215 @@ describe("Calculator & OrderGate — Formal SMT Verification (Z3)", () => {
     expect(await solver.check()).toBe("unsat");
   });
 
-  it("PROVES (UNSAT): OrderGate one-sided size tolerance (BUG-0506) caps actual stop-loss risk at <= 1.001 * riskAmount", async () => {
-    const { Solver, Real, And } = Z3Context("ordergate_tolerance_proof");
+  it("PROVES (UNSAT): OrderGate one-sided size tolerance (BUG-0506) caps risk at <= 1.001 * riskAmount and bounds floor-to-step loss", async () => {
+    const { Solver, Real, And, Or } = Z3Context("ordergate_tolerance_proof");
     const riskAmount = Real.const("risk_amount");
     const stopDist = Real.const("stop_dist");
+    const stepSize = Real.const("step_size");
     const qty = Real.const("qty");
 
     const expected = riskAmount.div(stopDist);
     const upwardTol = expected.mul(Real.val("0.001"));
     const actualRisk = qty.mul(stopDist);
 
-    const solver = new Solver();
-    solver.add(
+    // 1) Upward bound: any qty <= expected + 0.001 * expected caps actualRisk <= 1.001 * riskAmount
+    const upperSolver = new Solver();
+    upperSolver.add(
       And(
         riskAmount.gt(0),
         stopDist.gt(0),
         qty.gt(0),
-        // OrderGate upper bound: qty <= expected + 0.001 * expected
         qty.le(expected.add(upwardTol)),
       ),
     );
-    // Negated invariant: can actualRisk ever exceed 1.001 * riskAmount?
-    solver.add(actualRisk.gt(riskAmount.mul(Real.val("1.001"))));
+    upperSolver.add(actualRisk.gt(riskAmount.mul(Real.val("1.001"))));
+    expect(await upperSolver.check()).toBe("unsat");
 
-    expect(await solver.check()).toBe("unsat");
+    // 2) Floor-to-step lower bound: any floor-rounded qty in (expected - stepSize, expected]
+    //    never exceeds riskAmount and stays strictly above riskAmount - stepSize * stopDist.
+    const floorSolver = new Solver();
+    floorSolver.add(
+      And(
+        riskAmount.gt(0),
+        stopDist.gt(0),
+        stepSize.gt(0),
+        qty.gt(0),
+        qty.le(expected),
+        qty.gt(expected.sub(stepSize)),
+      ),
+    );
+    floorSolver.add(
+      Or(
+        actualRisk.gt(riskAmount),
+        actualRisk.le(riskAmount.sub(stepSize.mul(stopDist))),
+      ),
+    );
+    expect(await floorSolver.check()).toBe("unsat");
   });
 
-  it("FINDS COUNTEREXAMPLE (SAT): implicit invariant violation in calculateIndividualTp when Long TP < entryPrice", async () => {
-    const { Solver, Real, And } = Z3Context("tp_wrong_side_cex");
+  it("PROVES (UNSAT): signed directional calculateIndividualTp never reports non-negative netProfit for an inverted TP", async () => {
+    const { Solver, Real, And } = Z3Context("tp_directional_proof");
     const entry = Real.const("entry");
     const tp = Real.const("tp");
     const posSize = Real.const("pos_size");
-    const fee = Real.const("fee"); // percentage
+    const fIn = Real.const("f_in");
+    const fOut = Real.const("f_out");
 
-    // core.ts computes gainPerUnit = |tp - entry| without checking trade direction
-    const absGain = entry.sub(tp); // when tp < entry
-    const gross = absGain.mul(posSize);
-    const entryFee = posSize.mul(entry).mul(fee).div(100);
-    const exitFee = posSize.mul(tp).mul(fee).div(100);
-    const netProfit = gross.sub(entryFee).sub(exitFee);
+    const entryFee = posSize.mul(entry).mul(fIn).div(100);
+    const exitFee = posSize.mul(tp).mul(fOut).div(100);
 
-    const solver = new Solver();
-    solver.add(
+    // Long: gain = (tp - entry) * posSize; inverted when tp < entry
+    const longNet = tp.sub(entry).mul(posSize).sub(entryFee).sub(exitFee);
+    const longSolver = new Solver();
+    longSolver.add(
       And(
-        entry.eq(50000),
+        entry.gt(0),
         tp.gt(0),
-        tp.lt(entry), // WRONG SIDE for a LONG trade!
-        posSize.eq(1),
-        fee.eq(Real.val("0.06")),
-        netProfit.gt(0), // Yet core.ts reports positive profit!
+        tp.lt(entry),
+        posSize.gt(0),
+        fIn.ge(0),
+        fOut.ge(0),
+        longNet.ge(0),
       ),
     );
+    expect(await longSolver.check()).toBe("unsat");
 
-    expect(await solver.check()).toBe("sat");
-    const model = solver.model();
-    const cexTp = new Decimal(model.eval(tp).toString().includes("/")
-      ? (() => {
-          const [num, den] = model.eval(tp).toString().split("/");
-          return new Decimal(num).div(den);
-        })()
-      : model.eval(tp).toString());
+    // Short: gain = (entry - tp) * posSize; inverted when tp > entry
+    const shortNet = entry.sub(tp).mul(posSize).sub(entryFee).sub(exitFee);
+    const shortSolver = new Solver();
+    shortSolver.add(
+      And(
+        entry.gt(0),
+        tp.gt(entry),
+        posSize.gt(0),
+        fIn.ge(0),
+        fOut.ge(0),
+        shortNet.ge(0),
+      ),
+    );
+    expect(await shortSolver.check()).toBe("unsat");
 
-    // Confirm the Z3 witness directly against the real TypeScript implementation
-    const values: TradeValues = {
-      accountSize: new Decimal(10_000),
-      riskPercentage: new Decimal(1),
-      entryPrice: new Decimal(50_000),
-      stopLossPrice: new Decimal(49_000),
-      leverage: new Decimal(10),
-      fees: new Decimal("0.06"),
-      totalPercentSold: new Decimal(100),
-      maintenanceMarginRate: new Decimal("0.005"),
-    };
-    const base = calculateBaseMetrics(values, CONSTANTS.TRADE_TYPE_LONG)!;
-    const tpResult = calculateIndividualTp(cexTp, new Decimal(100), base, values, 0);
+    // Confirm against hardened TypeScript implementation
+    const longValues = makeTradeValues();
+    const longBase = calculateBaseMetrics(longValues, CONSTANTS.TRADE_TYPE_LONG)!;
+    const longInverted = calculateIndividualTp(
+      new Decimal(48_000),
+      new Decimal(100),
+      longBase,
+      longValues,
+      0,
+      CONSTANTS.TRADE_TYPE_LONG,
+    );
+    expect(longInverted.netProfit.lt(0)).toBe(true);
 
-    // Witness confirmed: tp < entryPrice for a LONG, yet netProfit > 0 because of .abs()
-    expect(cexTp.lt(values.entryPrice)).toBe(true);
-    expect(tpResult.netProfit.gt(0)).toBe(true);
+    const shortValues = makeTradeValues({ stopLossPrice: new Decimal(51_000) });
+    const shortBase = calculateBaseMetrics(shortValues, CONSTANTS.TRADE_TYPE_SHORT)!;
+    const shortInverted = calculateIndividualTp(
+      new Decimal(52_000),
+      new Decimal(100),
+      shortBase,
+      shortValues,
+      0,
+      CONSTANTS.TRADE_TYPE_SHORT,
+    );
+    expect(shortInverted.netProfit.lt(0)).toBe(true);
   });
 
-  it("FINDS COUNTEREXAMPLE (SAT): implicit invariant violation in calculateBaseMetrics liquidationPrice when mmr > 1/leverage", async () => {
-    const { Solver, Real, And } = Z3Context("liq_mmr_cex");
+  it("PROVES (UNSAT): clamped calculateBaseMetrics liquidationPrice always stays within [0, entry] for Long and >= max(0, entry) for Short", async () => {
+    const { Solver, Real, And, Or, If } = Z3Context("liq_bounds_proof");
     const entry = Real.const("entry");
     const leverage = Real.const("leverage");
     const mmr = Real.const("mmr");
 
-    // core.ts: liquidationPrice (LONG) = entry * (1 - 1/leverage + mmr)
-    const liqLong = entry.mul(Real.val(1).sub(Real.val(1).div(leverage)).add(mmr));
+    // Long: max(0, min(entry, entry * (1 - 1/leverage + mmr)))
+    const rawLong = entry.mul(Real.val(1).sub(Real.val(1).div(leverage)).add(mmr));
+    const cappedLong = If(rawLong.lt(entry), rawLong, entry);
+    const clampedLong = If(cappedLong.gt(0), cappedLong, Real.val(0));
 
-    const solver = new Solver();
-    solver.add(
+    const longSolver = new Solver();
+    longSolver.add(
       And(
-        entry.eq(50_000),
-        leverage.ge(1),
-        leverage.le(125),
+        entry.gt(0),
+        leverage.gt(0),
         mmr.ge(0),
-        mmr.le(Real.val("0.05")),
-        // Counterexample: LONG liquidation price strictly ABOVE entry price!
-        liqLong.gt(entry),
+        Or(clampedLong.lt(0), clampedLong.gt(entry)),
       ),
     );
+    expect(await longSolver.check()).toBe("unsat");
 
-    expect(await solver.check()).toBe("sat");
-    const model = solver.model();
-    const parseZ3Real = (val: { toString(): string }): Decimal => {
-      const s = val.toString().trim();
-      const sexp = s.match(/^\(\/\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\)$/);
-      if (sexp) return new Decimal(sexp[1]).div(sexp[2]);
-      if (s.includes("/")) {
-        const [n, d] = s.split("/");
-        return new Decimal(n.trim()).div(d.trim());
-      }
-      return new Decimal(s);
-    };
-    const cexLeverage = parseZ3Real(model.eval(leverage));
-    const cexMmr = parseZ3Real(model.eval(mmr));
+    // Short: max(0, entry, entry * (1 + 1/leverage - mmr))
+    const rawShort = entry.mul(Real.val(1).add(Real.val(1).div(leverage)).sub(mmr));
+    const maxEntryRaw = If(rawShort.gt(entry), rawShort, entry);
+    const clampedShort = If(maxEntryRaw.gt(0), maxEntryRaw, Real.val(0));
 
-    const base = calculateBaseMetrics(
-      {
-        accountSize: new Decimal(10_000),
-        riskPercentage: new Decimal(1),
-        entryPrice: new Decimal(50_000),
-        stopLossPrice: new Decimal(49_000),
-        leverage: cexLeverage,
-        fees: new Decimal("0.06"),
-        totalPercentSold: new Decimal(100),
-        maintenanceMarginRate: cexMmr,
-      },
+    const shortSolver = new Solver();
+    shortSolver.add(
+      And(
+        entry.gt(0),
+        leverage.gt(0),
+        mmr.ge(0),
+        Or(clampedShort.lt(0), clampedShort.lt(entry)),
+      ),
+    );
+    expect(await shortSolver.check()).toBe("unsat");
+
+    // Confirm extreme mmr > 1/leverage against hardened TypeScript implementation
+    const extremeLong = calculateBaseMetrics(
+      makeTradeValues({ leverage: new Decimal(100), maintenanceMarginRate: new Decimal("0.05") }),
       CONSTANTS.TRADE_TYPE_LONG,
     )!;
+    expect(extremeLong.liquidationPrice.eq(new Decimal(50_000))).toBe(true);
 
-    // Witness confirmed: LONG liquidation price > entryPrice when mmr > 1/leverage
-    expect(base.liquidationPrice.gt(new Decimal(50_000))).toBe(true);
+    const extremeShort = calculateBaseMetrics(
+      makeTradeValues({
+        stopLossPrice: new Decimal(51_000),
+        leverage: new Decimal(100),
+        maintenanceMarginRate: new Decimal("0.05"),
+      }),
+      CONSTANTS.TRADE_TYPE_SHORT,
+    )!;
+    expect(extremeShort.liquidationPrice.eq(new Decimal(50_000))).toBe(true);
   });
 
-  it("FINDS COUNTEREXAMPLE (SAT): calculateBreakEvenPrice produces a negative price when exitFeePercent > 100", async () => {
-    const { Solver, Real, And } = Z3Context("be_fee_gt_100_cex");
+  it("PROVES (UNSAT): guarded calculateBreakEvenPrice never produces a negative price across all fee and rebate regimes", async () => {
+    const { Solver, Real, And, If } = Z3Context("be_extreme_fees_proof");
     const entry = Real.const("entry");
-    const fIn = Real.const("f_in");
-    const fOut = Real.const("f_out");
+    const fIn = Real.const("f_in"); // percentage
+    const fOut = Real.const("f_out"); // percentage
 
-    const beLong = entry.mul(fIn.div(100).add(1)).div(Real.val(1).sub(fOut.div(100)));
+    // Long finite branch (fOut < 100): max(0, entry * (1 + fIn/100) / (1 - fOut/100))
+    const rawBeLong = entry.mul(fIn.div(100).add(1)).div(Real.val(1).sub(fOut.div(100)));
+    const clampedBeLong = If(rawBeLong.gt(0), rawBeLong, Real.val(0));
 
-    const solver = new Solver();
-    solver.add(And(entry.eq(100), fIn.eq(0), fOut.gt(100), fOut.le(200), beLong.lt(0)));
-    expect(await solver.check()).toBe("sat");
+    const longSolver = new Solver();
+    longSolver.add(And(entry.gt(0), fOut.lt(100), clampedBeLong.lt(0)));
+    expect(await longSolver.check()).toBe("unsat");
 
-    const be = calculateBreakEvenPrice(
+    // Short branch (fOut > -100): max(0, entry * (1 - fIn/100) / (1 + fOut/100))
+    const rawBeShort = entry.mul(Real.val(1).sub(fIn.div(100))).div(fOut.div(100).add(1));
+    const clampedBeShort = If(rawBeShort.gt(0), rawBeShort, Real.val(0));
+
+    const shortSolver = new Solver();
+    shortSolver.add(And(entry.gt(0), fOut.gt(-100), clampedBeShort.lt(0)));
+    expect(await shortSolver.check()).toBe("unsat");
+
+    // Confirm boundary guards (Long fOut >= 100 -> +Infinity; Short fOut <= -100 -> 0, never NaN)
+    const longInf = calculateBreakEvenPrice(
       new Decimal(100),
       new Decimal(0),
       CONSTANTS.TRADE_TYPE_LONG,
       new Decimal(150),
     );
-    expect(be.lt(0)).toBe(true);
+    expect(longInf.isFinite()).toBe(false);
+    expect(longInf.gt(0)).toBe(true);
+
+    const shortRebate = calculateBreakEvenPrice(
+      new Decimal(100),
+      new Decimal(100),
+      CONSTANTS.TRADE_TYPE_SHORT,
+      new Decimal(-100),
+    );
+    expect(shortRebate.isNaN()).toBe(false);
+    expect(shortRebate.eq(0)).toBe(true);
   });
 });
