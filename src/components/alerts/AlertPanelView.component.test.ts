@@ -469,9 +469,13 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(el.querySelector(".footer-heading")).not.toBeNull();
 
     alertPanelState.activeTab = "manage";
+    flushSync();
+    expect(el.querySelector(".panel-footer")?.classList.contains("panel-footer--hidden")).toBe(true);
+
     alertPanelState.coreUnavailable = true;
     flushSync();
 
+    expect(el.querySelector(".panel-footer")?.classList.contains("panel-footer--hidden")).toBe(false);
     expect(el.querySelector(".arm-btn")).toBeNull();
     expect(el.querySelector(".footer-heading")).toBeNull();
     expect(el.querySelector(".sentence")).toBeNull();

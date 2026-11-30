@@ -261,6 +261,9 @@ let rootElement: HTMLElement | null = null;
                 : [...SHELL_FIELDS, "veto"],
         ),
     );
+    let hasFooterBanners = $derived(
+        alertPanelState.coreUnavailable || otherRefusals.length > 0,
+    );
 
     function selectTab(tab: AlertPanelTab) {
         alertPanelState.activeTab = tab;
@@ -617,7 +620,11 @@ let rootElement: HTMLElement | null = null;
         {/if}
     </div>
 
-    <footer class="panel-footer" class:panel-footer--banners-only={!builderFooter}>
+    <footer
+        class="panel-footer"
+        class:panel-footer--banners-only={!builderFooter}
+        class:panel-footer--hidden={!builderFooter && !hasFooterBanners}
+    >
         {#if builderFooter}
         <h3 class="footer-heading">
             {$_(
@@ -820,6 +827,11 @@ let rootElement: HTMLElement | null = null;
     .panel-footer--banners-only {
         border-top: none;
         padding-top: 0;
+    }
+    /* No builder and no banner: remove the flex item and its parent gap.
+       The hidden veto stays mounted inside it, so no arming state is lost. */
+    .panel-footer--hidden {
+        display: none;
     }
     .veto-mount[hidden] {
         display: none;
