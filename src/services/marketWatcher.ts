@@ -274,6 +274,10 @@ export class MarketWatcher {
     async loadMoreHistory(symbol: string, tf: string): Promise<LoadMoreHistoryResult> {
         return this.historyFetcher.loadMoreHistory(symbol, tf);
     }
+
+    public setHistoryUpdatedHandler(handler: (symbol: string, tf: string) => void) {
+        this.historyFetcher.onHistoryUpdated = handler;
+    }
 }
 export const marketWatcher = new MarketWatcher();
 if (import.meta.hot) {

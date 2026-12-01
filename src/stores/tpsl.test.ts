@@ -37,7 +37,8 @@ vi.mock("../services/tradeService", () => ({
 }));
 
 import { tpSlState, MAX_AGE_MS, type RawWsTpSl } from "./tpsl.svelte";
-import { normalizeTpSlRows } from "../services/tpslNormalize";
+import { tradeService } from "../services/tradeService";
+import { normalizeTpSlRows, setTpSlOrdersFetcher } from "../services/tpslNormalize";
 import { logger } from "../services/logger";
 
 function plan(symbol: string, planType: string, triggerPrice: string, id = "1") {
@@ -47,6 +48,7 @@ function plan(symbol: string, planType: string, triggerPrice: string, id = "1") 
 beforeEach(() => {
     fetchTpSl.mockReset();
     fetchTpSl.mockResolvedValue([]);
+    setTpSlOrdersFetcher(() => tradeService.fetchTpSlOrders("pending"));
     tpSlState.reset();
 });
 

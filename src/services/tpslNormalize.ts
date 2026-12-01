@@ -228,3 +228,17 @@ export function normalizeTpSlRow(raw: unknown): TpSlOrder[] {
 export function normalizeTpSlRows(rows: readonly unknown[]): TpSlOrder[] {
     return rows.flatMap((row) => normalizeTpSlRow(row));
 }
+
+let tpSlOrdersFetcher: (() => Promise<TpSlOrder[]>) | null = null;
+
+/**
+ * Registers the exchange-backed pending TP/SL order fetcher so `stores/tpsl.svelte`
+ * does not import `services/exchange` directly (breaks the `tpsl ↔ exchange ↔ bitunixWs` cycle).
+ */
+export function setTpSlOrdersFetcher(fetcher: () => Promise<TpSlOrder[]>): void {
+    tpSlOrdersFetcher = fetcher;
+}
+
+export async function fetchPendingTpSlOrders(): Promise<TpSlOrder[]> {
+    return tpSlOrdersFetcher ? tpSlOrdersFetcher() : [];
+}

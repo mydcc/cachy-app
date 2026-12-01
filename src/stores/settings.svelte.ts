@@ -16,6 +16,8 @@ import { cryptoService, type EncryptedBlob } from "../services/cryptoService";
 import { setTelemetryConsentProvider } from "../services/trackingService";
 import { setLoggerConfigProvider } from "../services/loggerConfig";
 import { setNewsSettingsProvider } from "../services/newsSettings";
+import { setAppAuthSettingsProvider } from "../lib/appAuth";
+import { setIframeNewsOpenBehaviorProvider } from "../lib/windows/implementations/IframeWindow.svelte";
 import { EntitlementStore } from "./entitlement.svelte";
 // Class A both sides, and no back edge: `paperTrading.svelte.ts` imports
 // nothing from here, so reading the mode cannot cycle.
@@ -2349,6 +2351,12 @@ setLoggerConfigProvider(() => settingsState);
 // newsService reads API keys and feed settings; expose them through a live
 // reader instead of the store import it used to carry.
 setNewsSettingsProvider(() => settingsState);
+
+// appAuth attaches the client access token without importing this store.
+setAppAuthSettingsProvider(() => settingsState);
+
+// IframeView reads newsOpenBehavior without importing this store.
+setIframeNewsOpenBehaviorProvider(() => settingsState.newsOpenBehavior);
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {

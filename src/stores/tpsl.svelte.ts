@@ -43,9 +43,9 @@
  */
 
 import { Decimal } from "decimal.js";
-import { activeExchange, type TpSlOrder } from "../services/exchange";
+import type { TpSlOrder } from "../services/exchange";
 import { logger } from "../services/logger";
-import { planSideMatchesEntry, readLegFields } from "../services/tpslNormalize";
+import { fetchPendingTpSlOrders, planSideMatchesEntry, readLegFields } from "../services/tpslNormalize";
 
 /**
  * How long a fetched set is treated as current. Plans change when the user
@@ -270,7 +270,7 @@ class TpSlManager {
         const request = Promise.resolve().then(async () => {
             this._loading = true;
             try {
-                const orders = await activeExchange().trading.fetchTpSlOrders("pending");
+                const orders = await fetchPendingTpSlOrders();
                 // Superseded: `invalidate()` ran while this was in flight, so
                 // these rows predate the mutation it announced. Writing them
                 // would show the stale level *and* stamp it fresh for the whole

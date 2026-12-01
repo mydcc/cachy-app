@@ -21,7 +21,6 @@
     const majorsSet = new Set(CONSTANTS.MAJORS);
     import { _ } from "../../../locales/i18n";
     import { tradeState } from "../../../stores/trade.svelte";
-    import { app } from "../../../services/app";
     import { activeExchange } from "../../../services/exchange";
     import { marketWatcher } from "../../../services/marketWatcher";
     import { uiState } from "../../../stores/ui.svelte";
@@ -181,8 +180,7 @@
 
     function selectSymbol(s: string) {
         tradeState.update((state) => ({ ...state, symbol: s }));
-        app.fetchAllAnalysisData(s, true);
-        win.closeWith(s);
+        win.selectSymbol(s);
         windowManager.close(win.id);
     }
 

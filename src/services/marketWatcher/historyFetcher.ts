@@ -22,7 +22,6 @@ import { tradeState } from "../../stores/trade.svelte";
 import { RequestDeduplicator } from "../../utils/requestDeduplicator";
 import { logger } from "../logger";
 import { storageService } from "../storageService";
-import { activeTechnicalsManager } from "../activeTechnicalsManager.svelte";
 import { safeTfToMs } from "../../utils/timeUtils";
 import { Decimal } from "decimal.js";
 import { type Kline } from "../technicalsTypes";
@@ -48,6 +47,7 @@ export class HistoryFetcher {
     public exhaustedHistory = new Set<string>();
     public historyLocks = new Set<string>();
     public inFlight: number = 0;
+    public onHistoryUpdated?: (symbol: string, tf: string) => void;
     private lastErrorLog: number = 0;
     private readonly errorLogIntervalMs: number = 30000;
 
@@ -82,7 +82,7 @@ export class HistoryFetcher {
           this.historyLocks.delete(lockKey);
           if (shouldRefresh) {
                // FORCE REFRESH TECHNICALS (Now that lock is released)
-              activeTechnicalsManager.forceRefresh(symbol, tf);
+              this.onHistoryUpdated?.(symbol, tf);
           }
         }
     }
@@ -210,7 +210,7 @@ export class HistoryFetcher {
                     }
 
                     // FORCE FINAL CALCULATION
-                    activeTechnicalsManager.forceRefresh(symbol, tf);
+                    this.onHistoryUpdated?.(symbol, tf);
                 }
             }
             return true;

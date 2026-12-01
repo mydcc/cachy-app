@@ -25,6 +25,12 @@ import SymbolPickerView from "./SymbolPickerView.svelte";
 import { _ } from "../../../locales/i18n";
 import { get } from "svelte/store";
 
+let onSymbolSelectHandler: ((symbol: string) => void) | null = null;
+
+export function setSymbolPickerSelectHandler(handler: (symbol: string) => void): void {
+    onSymbolSelectHandler = handler;
+}
+
 export class SymbolPickerWindow extends WindowBase {
     // Matches DialogWindow.svelte.ts's resolve type: its one real caller,
     // stores/modal.svelte.ts's showModal(), constructs a Promise<boolean |
@@ -49,6 +55,11 @@ export class SymbolPickerWindow extends WindowBase {
             this.resolve(value);
             this.resolve = null;
         }
+    }
+
+    selectSymbol(symbol: string) {
+        onSymbolSelectHandler?.(symbol);
+        this.closeWith(symbol);
     }
 
     destroy() {
