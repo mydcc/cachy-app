@@ -637,7 +637,10 @@ describe("FEAT-0749: ControlCenterView", () => {
                 const section = target.querySelector<HTMLElement>('[data-testid="cc-alarms"]')!;
                 section.hidden = true;
 
-                target.querySelector<HTMLButtonElement>('[data-testid="cc-inspector-close"]')!.click();
+                const close = target.querySelector<HTMLButtonElement>('[data-testid="cc-inspector-close"]')!;
+                close.focus();
+                expect(document.activeElement).toBe(close);
+                close.click();
                 flushSync();
 
                 await vi.waitFor(() =>
