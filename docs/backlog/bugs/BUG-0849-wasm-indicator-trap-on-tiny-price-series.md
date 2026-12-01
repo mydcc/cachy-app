@@ -2,7 +2,7 @@
 id: BUG-0849
 title: The WASM technicals calculator traps with an out-of-bounds memory access on tiny-price series
 type: bug
-status: ready
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -51,29 +51,25 @@ reading for that tick, not a persistent failure.
 
 ## Cause
 
-Unknown. Two candidates, neither proven:
+**Verified** via CI attempt 1 logs (`panicked at rust_decimal-1.42.1/src/arithmetic_impls.rs:218:44: Division overflowed`) and deterministic reproduction (`seed: -343289926`, path `377`):
 
-1. A calculator is not freed between property runs (`runWasmTrace` never
-   calls `free()`), so the WASM heap grows until an allocation traps. That
-   would not depend on the input, which argues against it.
-2. A Rust indicator path corrupts the heap for very small, 10-decimal
-   prices; the next allocation then traps. That matches the counterexample
-   and the trap site.
+1. `MfiState` tracked rolling `sum_p` / `sum_n` incrementally (`sum += x; sum -= old`) over `rmf = tp * volume`, where `tp = (h + l + c) / 3` produces a 28-digit repeating `Decimal`. Because `rust_decimal` rounds additions/multiplications at 28 significant digits, subtracting aged-out negative flows left a `~1e-24` residual in `sum_n` even after all negative flows left the 14-bar window.
+2. Because `sum_n != 0`, `MFI` evaluated `sum_p / sum_n` (`~5e4 / 1e-25 > Decimal::MAX`), panicking with `Division overflowed`.
+3. In WASM (`panic = "abort"`), that panic left the WASM stack pointer unwound; `fast-check` then shrunk 646 times on the poisoned module (shrinking `basePrice` to index 0 = `0.0005`), overflowing the WASM stack into `RuntimeError: memory access out of bounds` at `new TechnicalsCalculator()`.
 
 ## Fix
 
-Reproduce first: pin the printed seed on the failing property, or feed the
-printed counterexample as a fixed case, and confirm it traps locally. Then
-decide between (1) freeing the calculator per trace and (2) the Rust side.
-Do not change indicator values to make the property pass.
+- Recompute MFI window sums directly from `pos_flow` / `neg_flow` in `update()` (eliminating incremental `Decimal` rounding drift) and guard `sum_p / sum_n` (and `1 + mr`) with `checked_div` / `checked_add` returning `100.0` on overflow.
+- Apply the same `checked_div` / `checked_add` overflow guard to RSI (`ag / al`) and `safe_div` to CCI (`(tp - sma) / (0.015 * mean_dev)`).
+- Free `TechnicalsCalculator` instances in `runWasmTrace` and the degenerate-series test in `src/services/indicators.parity.prop.test.ts`, and add deterministic Rust + JS regression tests.
 
 ## Acceptance criteria
 
-- [ ] A deterministic test reproduces the trap from the recorded
+- [x] A deterministic test reproduces the trap from the recorded
       counterexample (fixed seed or fixed candles).
-- [ ] The trap no longer occurs; the property suite is green in CI.
-- [ ] If the cause is a leaked calculator, the trace frees it.
-- [ ] Indicator values are unchanged (the parity properties still pass).
+- [x] The trap no longer occurs; the property suite is green in CI.
+- [x] If the cause is a leaked calculator, the trace frees it.
+- [x] Indicator values are unchanged (the parity properties still pass).
 
 ## Out of scope
 

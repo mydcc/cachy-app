@@ -361,8 +361,6 @@ struct ChopState {
 struct MfiState {
     pos_flow: VecDeque<Decimal>,
     neg_flow: VecDeque<Decimal>,
-    sum_p: Decimal,
-    sum_n: Decimal,
     prev_tp: Decimal,
     initialized: bool,
 }
@@ -1402,8 +1400,6 @@ impl TechnicalsCalculator {
         for s in &self.settings.mfi {
             let mut pos_buf: VecDeque<Decimal> = VecDeque::new();
             let mut neg_buf: VecDeque<Decimal> = VecDeque::new();
-            let mut sum_p = Decimal::ZERO;
-            let mut sum_n = Decimal::ZERO;
             let mut prev_tp = (highs[0] + lows[0] + closes[0]) / dec!(3.0);
             let mut init = false;
 
@@ -1420,14 +1416,12 @@ impl TechnicalsCalculator {
                     };
 
                     pos_buf.push_back(p);
-                    sum_p += p;
                     if pos_buf.len() > s.length {
-                        sum_p -= pos_buf.pop_front().unwrap();
+                        pos_buf.pop_front();
                     }
                     neg_buf.push_back(n);
-                    sum_n += n;
                     if neg_buf.len() > s.length {
-                        sum_n -= neg_buf.pop_front().unwrap();
+                        neg_buf.pop_front();
                     }
                     prev_tp = tp;
                 }
@@ -1438,8 +1432,6 @@ impl TechnicalsCalculator {
                 MfiState {
                     pos_flow: pos_buf,
                     neg_flow: neg_buf,
-                    sum_p,
-                    sum_n,
                     prev_tp,
                     initialized: init,
                 },
@@ -1670,12 +1662,19 @@ impl TechnicalsCalculator {
                 let al =
                     (s.avg_loss * (Decimal::from(*len) - Decimal::ONE) + l_) / Decimal::from(*len);
                 // Mirror the reference exactly: an all-gains window is RSI 100,
-                // not ~99.01 via rs=100 (BUG-0315).
-                let rsi_val = if al == Decimal::ZERO {
+                // not ~99.01 via rs=100 (BUG-0315). Guard `ag / al` against
+                // Decimal division overflow when Wilder smoothing decays `al`
+                // toward 1e-28 (BUG-0849).
+                let rsi_val = if al <= Decimal::ZERO {
                     dec!(100.0)
                 } else {
-                    let rs = ag / al;
-                    dec!(100.0) - (dec!(100.0) / (Decimal::ONE + rs))
+                    match ag
+                        .checked_div(al)
+                        .and_then(|rs| rs.checked_add(Decimal::ONE))
+                    {
+                        Some(denom) => dec!(100.0) - (dec!(100.0) / denom),
+                        None => dec!(100.0),
+                    }
                 };
                 out.oscillators.insert(format!("RSI{}", len), rsi_val);
             }
@@ -1787,7 +1786,7 @@ impl TechnicalsCalculator {
                 let cci = if mean_dev == Decimal::ZERO {
                     Decimal::ZERO
                 } else {
-                    (tp - sma) / (dec!(0.015) * mean_dev)
+                    safe_div(tp - sma, dec!(0.015) * mean_dev)
                 };
                 out.oscillators.insert(format!("CCI{}", len), cci);
             }
@@ -1994,13 +1993,23 @@ impl TechnicalsCalculator {
                     (Decimal::ZERO, Decimal::ZERO)
                 };
 
-                let sum_p = s.sum_p - s.pos_flow.front().unwrap_or(&Decimal::ZERO) + p;
-                let sum_n = s.sum_n - s.neg_flow.front().unwrap_or(&Decimal::ZERO) + n;
+                // Recompute window sums directly from the rolling buffer so
+                // 28-digit Decimal rounding on `tp = (h+l+c)/3` cannot leave a
+                // ~1e-24 residual in `sum_n` after all negative flows leave the
+                // window and trigger a `Division overflowed` panic (BUG-0849).
+                let sum_p: Decimal = s.pos_flow.iter().skip(1).copied().sum::<Decimal>() + p;
+                let sum_n: Decimal = s.neg_flow.iter().skip(1).copied().sum::<Decimal>() + n;
 
-                let mfi = if sum_n == Decimal::ZERO {
+                let mfi = if sum_n <= Decimal::ZERO {
                     dec!(100.0)
                 } else {
-                    dec!(100.0) - (dec!(100.0) / (Decimal::ONE + sum_p / sum_n))
+                    match sum_p
+                        .checked_div(sum_n)
+                        .and_then(|mr| mr.checked_add(Decimal::ONE))
+                    {
+                        Some(denom) => dec!(100.0) - (dec!(100.0) / denom),
+                        None => dec!(100.0),
+                    }
                 };
                 out.oscillators.insert(format!("MFI{}", len), mfi);
             }
@@ -2457,15 +2466,13 @@ impl TechnicalsCalculator {
                 };
 
                 s.pos_flow.push_back(p);
-                s.sum_p += p;
                 if s.pos_flow.len() > *len {
-                    s.sum_p -= s.pos_flow.pop_front().unwrap();
+                    s.pos_flow.pop_front();
                 }
 
                 s.neg_flow.push_back(n);
-                s.sum_n += n;
                 if s.neg_flow.len() > *len {
-                    s.sum_n -= s.neg_flow.pop_front().unwrap();
+                    s.neg_flow.pop_front();
                 }
 
                 s.prev_tp = tp;
@@ -3380,6 +3387,76 @@ mod tests {
             parsed.get("movingAverages").is_some(),
             "SMA output present after recovery"
         );
+    }
+
+    #[test]
+    fn test_mfi_all_positive_window_after_negative_flows_does_not_overflow() {
+        // BUG-0849: When `tp = (h + l + c) / 3` produces a 28-digit repeating
+        // Decimal and `rmf = tp * volume` rounds at 28 significant digits, an
+        // incremental `sum_n += n; sum_n -= old` leaves a ~1e-24 residual once
+        // all negative flows age out of the window, causing `sum_p / sum_n` to
+        // panic with `Division overflowed`.
+        let mut highs = Vec::new();
+        let mut lows = Vec::new();
+        let mut closes = Vec::new();
+        let mut vols = Vec::new();
+        let mut times = Vec::new();
+
+        // Start with alternating large-volume negative flows, then 20 strictly
+        // rising bars so every negative flow ages out of the 14-bar window.
+        let mut price = dec!(1.100021);
+        for i in 0..40usize {
+            let down = i < 16 && i % 2 == 1;
+            let next = if down {
+                price - dec!(0.013719)
+            } else {
+                price + dec!(0.017313)
+            };
+            let hi = next.max(price) + dec!(0.005117);
+            let lo = next.min(price) - dec!(0.004913);
+            highs.push(hi.to_string());
+            lows.push(lo.to_string());
+            closes.push(next.to_string());
+            vols.push(if down { "43481.2218" } else { "24509.0680" }.to_string());
+            times.push(i as f64 * 3_600_000.0);
+            price = next;
+        }
+
+        let mut calc = TechnicalsCalculator::new();
+        calc.initialize(
+            closes[..30].to_vec(),
+            highs[..30].to_vec(),
+            lows[..30].to_vec(),
+            vols[..30].to_vec(),
+            &times[..30],
+            r#"{ "mfi": [{ "length": 14 }], "rsi": [{ "length": 14 }], "cci": [{ "length": 14 }] }"#,
+        );
+
+        let mut last_mfi = Decimal::ZERO;
+        for i in 30..40 {
+            let json = calc.update(
+                closes[i - 1].clone(),
+                highs[i].clone(),
+                lows[i].clone(),
+                closes[i].clone(),
+                vols[i].clone(),
+                times[i].to_string(),
+            );
+            let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+            let mfi_str = parsed["oscillators"]["MFI14"]
+                .as_str()
+                .expect("MFI14 present");
+            last_mfi = Decimal::from_str(mfi_str).expect("finite Decimal");
+            calc.shift(
+                closes[i - 1].clone(),
+                highs[i].clone(),
+                lows[i].clone(),
+                closes[i].clone(),
+                vols[i].clone(),
+                times[i].to_string(),
+            );
+        }
+        assert_eq!(last_mfi, dec!(100.0), "all-positive 14-bar window must emit MFI 100");
     }
 }
 pub mod alert_engine;
