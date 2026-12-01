@@ -2,7 +2,8 @@
 id: FEAT-0847
 title: One filtered automation list with lineage and the log as a drawer
 type: feature
-status: in-progress
+status: done
+shipped: unreleased
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -49,20 +50,20 @@ things it holds.
 
 ## Acceptance criteria
 
-- [ ] The desk header carries one filter strip (All / Alarms / Bots / Grids)
+- [x] The desk header carries one filter strip (All / Alarms / Bots / Grids)
       with counts; the old Alerts/Log/Bots tabs and the bots tab's own
       Signal/Grid switcher are gone from the desk.
-- [ ] "All" shows alarms, signal bots and grids at once, each under a heading;
+- [x] "All" shows alarms, signal bots and grids at once, each under a heading;
       each other filter shows only its section. Create, promote, grid settings,
       stop-all and every row action stay reachable in their section.
-- [ ] The firing log opens as a drawer beside the list and closes from its
+- [x] The firing log opens as a drawer beside the list and closes from its
       toggle, its close button and Escape — Escape closes the drawer first.
-- [ ] A signal bot row states its origin by name (alarm or bot version), and
+- [x] A signal bot row states its origin by name (alarm or bot version), and
       falls back to the short hash when the origin no longer matches.
-- [ ] An alarm row names the bots derived from it.
-- [ ] Window title, menu entry and header read "Automation" (DE: "Automatisierung").
-- [ ] Arrow keys move along the filter strip; the strip is a tablist.
-- [ ] DE/EN locale parity; component tests cover the filter, the drawer and
+- [x] An alarm row names the bots derived from it.
+- [x] Window title, menu entry and header read "Automation" (DE: "Automatisierung").
+- [x] Arrow keys move along the filter strip; the strip is a tablist.
+- [x] DE/EN locale parity; component tests cover the filter, the drawer and
       both lineage directions; the lineage resolution is a pure, tested module.
 
 ## Out of scope
