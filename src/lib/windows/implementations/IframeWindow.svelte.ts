@@ -23,12 +23,17 @@
 import { WindowBase, type WindowSerializedState } from "../WindowBase.svelte";
 import type { WindowOptions } from "../types";
 import IframeView from "./IframeView.svelte";
+import { getIframeNewsOpenBehavior, type IframeNewsOpenBehavior } from "../iframeNewsSettings.svelte";
 
 export class IframeWindow extends WindowBase {
     url: string;
     description?: string;
     source?: string;
     published_at?: string;
+
+    get newsOpenBehavior(): IframeNewsOpenBehavior {
+        return getIframeNewsOpenBehavior();
+    }
 
     constructor(
         url: string,

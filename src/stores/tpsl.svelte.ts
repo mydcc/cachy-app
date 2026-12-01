@@ -45,7 +45,12 @@
 import { Decimal } from "decimal.js";
 import { activeExchange, type TpSlOrder } from "../services/exchange";
 import { logger } from "../services/logger";
-import { planSideMatchesEntry, readLegFields } from "../services/tpslNormalize";
+import {
+    planSideMatchesEntry,
+    readLegFields,
+    setRestingStopPriceProvider,
+    setTpSlWsUpdateHandler,
+} from "../services/tpslNormalize";
 
 /**
  * How long a fetched set is treated as current. Plans change when the user
@@ -532,3 +537,20 @@ class TpSlManager {
 }
 
 export const tpSlState = new TpSlManager();
+
+function registerTpSlHooks(): void {
+    setTpSlWsUpdateHandler((item) => tpSlState.updateFromWs(item as RawWsTpSl));
+    setRestingStopPriceProvider((symbol, side, positionId) =>
+        tpSlState.restingStopPrice(symbol, side, positionId),
+    );
+}
+
+registerTpSlHooks();
+
+if (import.meta.hot) {
+    import.meta.hot.accept(() => registerTpSlHooks());
+    import.meta.hot.dispose(() => {
+        setTpSlWsUpdateHandler(null);
+        setRestingStopPriceProvider(null);
+    });
+}

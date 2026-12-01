@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { settingsState } from "../stores/settings.svelte";
+import { getAppAuthSettingsProvider } from "./appAuthSettings";
 
 /**
  * The single way client code reaches an API route guarded by `checkClientToken`.
@@ -89,7 +89,7 @@ export function appAuthHeaders(
     });
   }
 
-  const token = settingsState.appAccessToken;
+  const token = getAppAuthSettingsProvider()?.appAccessToken ?? "";
   if (token && isSameOriginRequest(requestUrl)) {
     headers["x-app-access-token"] = token;
   }
@@ -122,7 +122,12 @@ function issueAccessToken(): Promise<void> {
         const res = await fetch("/api/auth/token", { method: "POST" });
         if (res.ok) {
           const data = await res.json();
-          if (data?.token) settingsState.appAccessToken = data.token;
+          const provider = getAppAuthSettingsProvider();
+          if (data?.token && provider) {
+            provider.appAccessToken = data.token;
+          } else if (data?.token && typeof window !== "undefined") {
+            console.warn("[appAuth] appAuthSettingsProvider is not registered; refreshed token discarded");
+          }
         }
       } catch {
         // Network error: leave appAccessToken as-is, the caller's request
@@ -179,9 +184,14 @@ export async function appFetch(
   init: RequestInit = {},
   beforeAttempt?: () => void,
 ): Promise<Response> {
-  await settingsState.secretsReady;
-  if (!settingsState.appAccessToken) {
-    await issueAccessToken();
+  const provider = getAppAuthSettingsProvider();
+  if (provider) {
+    await provider.secretsReady;
+    if (!provider.appAccessToken) {
+      await issueAccessToken();
+    }
+  } else if (typeof window !== "undefined") {
+    console.warn("[appAuth] appAuthSettingsProvider is not registered; skipping secretsReady wait and token injection");
   }
 
   beforeAttempt?.();

@@ -24,6 +24,7 @@ import { WindowBase } from "../WindowBase.svelte";
 import SymbolPickerView from "./SymbolPickerView.svelte";
 import { _ } from "../../../locales/i18n";
 import { get } from "svelte/store";
+import { notifySymbolPickerSelected } from "../symbolPickerBridge";
 
 export class SymbolPickerWindow extends WindowBase {
     // Matches DialogWindow.svelte.ts's resolve type: its one real caller,
@@ -49,6 +50,11 @@ export class SymbolPickerWindow extends WindowBase {
             this.resolve(value);
             this.resolve = null;
         }
+    }
+
+    selectSymbol(symbol: string) {
+        notifySymbolPickerSelected(symbol);
+        this.closeWith(symbol);
     }
 
     destroy() {

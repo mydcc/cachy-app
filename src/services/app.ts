@@ -29,6 +29,7 @@ import { tradeService } from "./tradeService";
 import { calculator } from "../lib/calculator";
 import { CONSTANTS } from "../lib/constants";
 import { modalState } from "../stores/modal.svelte";
+import { setSymbolPickerSelectHandler } from "../lib/windows/symbolPickerBridge";
 import { parseDecimal, generateId } from "../utils/utils";
 import { describeStaleness } from "../utils/tradeStaleness";
 import { effectiveRiskPercentage } from "../lib/risk";
@@ -104,6 +105,7 @@ export const app = {
       app.populatePresetLoader();
       app.setupMarketSync();
       tradeCalculator.init(() => app.calculateAndDisplay());
+      setSymbolPickerSelectHandler((s) => app.fetchAllAnalysisData(s, true));
 
       // 2. Register dependencies in ConnectionManager
       // FEAT-0227: every adapter hands over its own socket, so adding a venue

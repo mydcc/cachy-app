@@ -16,10 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { dispatchMessage, type DispatchContext } from "./channelDispatch";
+import { setTpSlWsUpdateHandler } from "../tpslNormalize";
 import { marketState } from "../../stores/market.svelte";
-import { tpSlState } from "../../stores/tpsl.svelte";
+import { tpSlState, type RawWsTpSl } from "../../stores/tpsl.svelte";
 
 vi.mock("../../stores/market.svelte", () => ({
   marketState: {
@@ -262,6 +263,11 @@ describe("dispatchMessage drops timestamp-less klines (BUG-0741)", () => {
 describe("dispatchMessage tp_sl channel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setTpSlWsUpdateHandler((item) => tpSlState.updateFromWs(item as unknown as RawWsTpSl));
+  });
+
+  afterEach(() => {
+    setTpSlWsUpdateHandler(null);
   });
 
   it("forwards a single push to tpSlState.updateFromWs", () => {

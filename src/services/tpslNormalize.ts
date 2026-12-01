@@ -47,6 +47,7 @@
  * a duplicated plan rather than a wrong price.
  */
 
+import type { Decimal } from "decimal.js";
 import type { TpSlOrder } from "./tradeService";
 
 /**
@@ -227,4 +228,47 @@ export function normalizeTpSlRow(raw: unknown): TpSlOrder[] {
 /** Normalises a whole response, dropping rows that carry no usable leg. */
 export function normalizeTpSlRows(rows: readonly unknown[]): TpSlOrder[] {
     return rows.flatMap((row) => normalizeTpSlRow(row));
+}
+
+let tpSlWsUpdateHandler: ((item: Record<string, unknown>) => void) | null = null;
+let restingStopPriceProvider:
+    | ((symbol: string, side: "long" | "short", positionId?: string | null) => Decimal | null)
+    | null = null;
+
+/**
+ * Registers `tpSlState` consumers without importing `stores/tpsl.svelte`
+ * into `services/bitunixWs` or `services/tradeService` (breaks the `tpsl ↔ exchange ↔ bitunixWs` cycle).
+ */
+export function setTpSlWsUpdateHandler(handler: ((item: Record<string, unknown>) => void) | null): void {
+    tpSlWsUpdateHandler = handler;
+}
+
+export function notifyTpSlWsUpdate(item: Record<string, unknown>): void {
+    if (!tpSlWsUpdateHandler) {
+        if (typeof window !== "undefined") {
+            console.warn("[tpslNormalize] tpSlWsUpdateHandler is not registered; WS TP/SL update dropped");
+        }
+        return;
+    }
+    tpSlWsUpdateHandler(item);
+}
+
+export function setRestingStopPriceProvider(
+    provider: ((symbol: string, side: "long" | "short", positionId?: string | null) => Decimal | null) | null,
+): void {
+    restingStopPriceProvider = provider;
+}
+
+export function getRestingStopPrice(
+    symbol: string,
+    side: "long" | "short",
+    positionId?: string | null,
+): Decimal | null {
+    if (!restingStopPriceProvider) {
+        if (typeof window !== "undefined") {
+            console.warn("[tpslNormalize] restingStopPriceProvider is not registered; returning null");
+        }
+        return null;
+    }
+    return restingStopPriceProvider(symbol, side, positionId);
 }

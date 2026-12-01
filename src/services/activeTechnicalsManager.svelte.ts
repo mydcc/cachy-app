@@ -68,6 +68,12 @@ class ActiveTechnicalsManager {
             (symbol, timeframe) => this.scheduleCalculation(symbol, timeframe),
         );
         this.executor = new CalculationExecutor();
+        marketWatcher.setHistoryUpdatedHandler?.((symbol, tf) => this.forceRefresh(symbol, tf));
+        if (import.meta.hot) {
+            import.meta.hot.accept(() => {
+                marketWatcher.setHistoryUpdatedHandler?.((symbol, tf) => this.forceRefresh(symbol, tf));
+            });
+        }
     }
 
     // The following accessors exist so FEAT-0196 PR 1's characterisation

@@ -59,9 +59,6 @@ vi.mock("../logger", () => {
 vi.mock("../storageService", () => ({
     storageService: {},
 }));
-vi.mock("../activeTechnicalsManager.svelte", () => ({
-    activeTechnicalsManager: { forceRefresh: vi.fn() },
-}));
 
 import { apiService } from "../apiService";
 import { marketState } from "../../stores/market.svelte";
@@ -220,5 +217,18 @@ describe("BUG-0512 — the gap-bridge carries the venue mark price", () => {
             expect.objectContaining({ lastPrice: last, markPrice: undefined }),
             "rest",
         );
+    });
+
+    it("invokes onHistoryUpdated after shallow history fetch stores candles", async () => {
+        const onUpdated = vi.fn();
+        fetcher.onHistoryUpdated = onUpdated;
+        fetchKlines.mockResolvedValue([
+            { time: 1700000000, open: "100", high: "101", low: "99", close: "100", volume: "1" } as never,
+        ]);
+
+        const ok = await fetcher.ensureShallowHistory("BTCUSDT", "1h");
+
+        expect(ok).toBe(true);
+        expect(onUpdated).toHaveBeenCalledWith("BTCUSDT", "1h");
     });
 });

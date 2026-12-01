@@ -92,6 +92,7 @@ vi.mock("./toastService.svelte", () => ({
 // per-attempt hook, so a mocked `appFetch` would mock away the thing under
 // test. The network boundary asserted on is `globalThis.fetch` instead.
 import { tradeService } from "./tradeService";
+import { setAppAuthSettingsProvider } from "../lib/appAuthSettings";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { paperTradingService } from "./paperTradingService";
 import { paperState } from "../stores/paperTrading.svelte";
@@ -185,6 +186,8 @@ beforeEach(() => {
     localStorage.clear();
     settings.apiProvider = "bitunix";
     settings.activeAccountId = "bx-one";
+    settings.appAccessToken = "test-app-token";
+    setAppAuthSettingsProvider(() => settings);
 
     const realDigest = crypto.subtle.digest.bind(crypto.subtle);
     const gate = new Promise<void>((resolve) => {
@@ -233,6 +236,7 @@ beforeEach(() => {
 afterEach(() => {
     releaseSigning();
     paperTradingService.setEnabled(false);
+    setAppAuthSettingsProvider(null);
     registerKillSwitch(null);
     registerRiskLimitCheck(null);
     registerAuditRecorder(null);
