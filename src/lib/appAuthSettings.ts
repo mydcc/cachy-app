@@ -28,7 +28,7 @@ let settingsProvider: (() => AppAuthSettingsProvider) | null = null;
  * test mocks do not have to re-export this hook).
  */
 export function setAppAuthSettingsProvider(
-  provider: () => AppAuthSettingsProvider,
+  provider: (() => AppAuthSettingsProvider) | null,
 ): void {
   settingsProvider = provider;
 }

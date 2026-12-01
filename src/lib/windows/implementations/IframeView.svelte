@@ -17,7 +17,7 @@
 
 <script lang="ts">
     import type { WindowBase } from "../WindowBase.svelte";
-    import type { IframeNewsOpenBehavior } from "./IframeWindow.svelte";
+    import { getIframeNewsOpenBehavior, type IframeNewsOpenBehavior } from "../iframeNewsSettings.svelte";
     import { _ } from "../../../locales/i18n";
     import { appFetch } from "../../../lib/appAuth";
 
@@ -27,7 +27,7 @@
             description?: string;
             source?: string;
             published_at?: string;
-            newsOpenBehavior: IframeNewsOpenBehavior;
+            newsOpenBehavior?: IframeNewsOpenBehavior;
         };
         sandbox?: string;
         allow?: string;
@@ -43,9 +43,10 @@
 
     // IframeView renders news articles only (IframeWindow). Channel windows (space.cachy.app
     // etc.) have their own ChannelView component and never go through this reader-mode logic.
+    const effectiveNewsBehavior = $derived(win.newsOpenBehavior ?? getIframeNewsOpenBehavior());
     let isReaderMode = $derived(
-        win.newsOpenBehavior === "reader" ||
-        (win.newsOpenBehavior === "smart" && frameSupportService.isDomainFrameBlocked(win.url))
+        effectiveNewsBehavior === "reader" ||
+        (effectiveNewsBehavior === "smart" && frameSupportService.isDomainFrameBlocked(win.url))
     );
 
     // Tracks a real embed failure (e.g. the remote host refuses the connection or blocks

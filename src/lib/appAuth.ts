@@ -123,7 +123,11 @@ function issueAccessToken(): Promise<void> {
         if (res.ok) {
           const data = await res.json();
           const provider = getAppAuthSettingsProvider();
-          if (data?.token && provider) provider.appAccessToken = data.token;
+          if (data?.token && provider) {
+            provider.appAccessToken = data.token;
+          } else if (data?.token && typeof window !== "undefined") {
+            console.warn("[appAuth] appAuthSettingsProvider is not registered; refreshed token discarded");
+          }
         }
       } catch {
         // Network error: leave appAccessToken as-is, the caller's request
@@ -186,6 +190,8 @@ export async function appFetch(
     if (!provider.appAccessToken) {
       await issueAccessToken();
     }
+  } else if (typeof window !== "undefined") {
+    console.warn("[appAuth] appAuthSettingsProvider is not registered; skipping secretsReady wait and token injection");
   }
 
   beforeAttempt?.();

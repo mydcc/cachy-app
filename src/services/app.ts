@@ -29,7 +29,7 @@ import { tradeService } from "./tradeService";
 import { calculator } from "../lib/calculator";
 import { CONSTANTS } from "../lib/constants";
 import { modalState } from "../stores/modal.svelte";
-import { setSymbolPickerSelectHandler } from "../lib/windows/implementations/SymbolPickerWindow.svelte";
+import { setSymbolPickerSelectHandler } from "../lib/windows/symbolPickerBridge";
 import { parseDecimal, generateId } from "../utils/utils";
 import { describeStaleness } from "../utils/tradeStaleness";
 import { effectiveRiskPercentage } from "../lib/risk";

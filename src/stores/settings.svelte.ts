@@ -17,7 +17,7 @@ import { setTelemetryConsentProvider } from "../services/trackingService";
 import { setLoggerConfigProvider } from "../services/loggerConfig";
 import { setNewsSettingsProvider } from "../services/newsSettings";
 import { setAppAuthSettingsProvider } from "../lib/appAuthSettings";
-import { setIframeNewsOpenBehaviorProvider } from "../lib/windows/implementations/IframeWindow.svelte";
+import { setIframeNewsOpenBehaviorProvider } from "../lib/windows/iframeNewsSettings.svelte";
 import { EntitlementStore } from "./entitlement.svelte";
 // Class A both sides, and no back edge: `paperTrading.svelte.ts` imports
 // nothing from here, so reading the mode cannot cycle.

@@ -23,20 +23,7 @@
 import { WindowBase, type WindowSerializedState } from "../WindowBase.svelte";
 import type { WindowOptions } from "../types";
 import IframeView from "./IframeView.svelte";
-
-export type IframeNewsOpenBehavior = "window" | "smart" | "reader" | "new_tab";
-
-let newsOpenBehaviorProvider: (() => IframeNewsOpenBehavior) | null = null;
-
-/**
- * Registers the live `newsOpenBehavior` setting without importing
- * `stores/settings.svelte` into `IframeView` (breaks the WindowManager ↔ settings cycle).
- */
-export function setIframeNewsOpenBehaviorProvider(
-    provider: () => IframeNewsOpenBehavior,
-): void {
-    newsOpenBehaviorProvider = provider;
-}
+import { getIframeNewsOpenBehavior, type IframeNewsOpenBehavior } from "../iframeNewsSettings.svelte";
 
 export class IframeWindow extends WindowBase {
     url: string;
@@ -45,7 +32,7 @@ export class IframeWindow extends WindowBase {
     published_at?: string;
 
     get newsOpenBehavior(): IframeNewsOpenBehavior {
-        return newsOpenBehaviorProvider?.() ?? "smart";
+        return getIframeNewsOpenBehavior();
     }
 
     constructor(

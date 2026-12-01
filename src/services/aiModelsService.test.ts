@@ -8,8 +8,10 @@
  * (at your option) any later version.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { getModels } from "./aiModelsService";
+import { setAppAuthSettingsProvider } from "../lib/appAuthSettings";
+import { settingsState } from "../stores/settings.svelte";
 
 // appFetch auto-issues a client token when settingsState.appAccessToken is
 // empty (the real default). Pre-set one here so that background request
@@ -25,6 +27,11 @@ describe("aiModelsService", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
+    setAppAuthSettingsProvider(() => settingsState);
+  });
+
+  afterEach(() => {
+    setAppAuthSettingsProvider(null);
   });
 
   it("fetches Ollama models directly via client fetch when available", async () => {

@@ -239,16 +239,22 @@ let restingStopPriceProvider:
  * Registers `tpSlState` consumers without importing `stores/tpsl.svelte`
  * into `services/bitunixWs` or `services/tradeService` (breaks the `tpsl ↔ exchange ↔ bitunixWs` cycle).
  */
-export function setTpSlWsUpdateHandler(handler: (item: Record<string, unknown>) => void): void {
+export function setTpSlWsUpdateHandler(handler: ((item: Record<string, unknown>) => void) | null): void {
     tpSlWsUpdateHandler = handler;
 }
 
 export function notifyTpSlWsUpdate(item: Record<string, unknown>): void {
-    tpSlWsUpdateHandler?.(item);
+    if (!tpSlWsUpdateHandler) {
+        if (typeof window !== "undefined") {
+            console.warn("[tpslNormalize] tpSlWsUpdateHandler is not registered; WS TP/SL update dropped");
+        }
+        return;
+    }
+    tpSlWsUpdateHandler(item);
 }
 
 export function setRestingStopPriceProvider(
-    provider: (symbol: string, side: "long" | "short", positionId?: string | null) => Decimal | null,
+    provider: ((symbol: string, side: "long" | "short", positionId?: string | null) => Decimal | null) | null,
 ): void {
     restingStopPriceProvider = provider;
 }
@@ -258,5 +264,11 @@ export function getRestingStopPrice(
     side: "long" | "short",
     positionId?: string | null,
 ): Decimal | null {
-    return restingStopPriceProvider ? restingStopPriceProvider(symbol, side, positionId) : null;
+    if (!restingStopPriceProvider) {
+        if (typeof window !== "undefined") {
+            console.warn("[tpslNormalize] restingStopPriceProvider is not registered; returning null");
+        }
+        return null;
+    }
+    return restingStopPriceProvider(symbol, side, positionId);
 }

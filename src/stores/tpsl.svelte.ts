@@ -538,7 +538,19 @@ class TpSlManager {
 
 export const tpSlState = new TpSlManager();
 
-setTpSlWsUpdateHandler((item) => tpSlState.updateFromWs(item as RawWsTpSl));
-setRestingStopPriceProvider((symbol, side, positionId) =>
-    tpSlState.restingStopPrice(symbol, side, positionId),
-);
+function registerTpSlHooks(): void {
+    setTpSlWsUpdateHandler((item) => tpSlState.updateFromWs(item as RawWsTpSl));
+    setRestingStopPriceProvider((symbol, side, positionId) =>
+        tpSlState.restingStopPrice(symbol, side, positionId),
+    );
+}
+
+registerTpSlHooks();
+
+if (import.meta.hot) {
+    import.meta.hot.accept(() => registerTpSlHooks());
+    import.meta.hot.dispose(() => {
+        setTpSlWsUpdateHandler(null);
+        setRestingStopPriceProvider(null);
+    });
+}
