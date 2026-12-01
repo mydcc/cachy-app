@@ -1322,7 +1322,7 @@
                                             <Button
                                                 variant="ghost"
                                                 size="xs"
-                                                id={`bot-edit-signal-${bot.id}`}
+                                                id={`bot-edit-${bot.id}`}
                                                 title={$_("settings.automation.editSignalHint")}
                                                 ariaLabel={$_("settings.automation.edit")}
                                                 onClick={() => editInInspector(bot.id)}

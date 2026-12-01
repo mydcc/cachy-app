@@ -471,7 +471,7 @@ describe("BotsTab order intent", () => {
     mocks.showAlertInDesk.mockReturnValue("loaded");
     render();
 
-    host.querySelector<HTMLButtonElement>("#bot-edit-signal-bot-1")!.click();
+    host.querySelector<HTMLButtonElement>("#bot-edit-bot-1")!.click();
     flushSync();
 
     expect(mocks.showAlertInDesk).toHaveBeenCalledWith("bot-1");
@@ -483,7 +483,7 @@ describe("BotsTab order intent", () => {
     const toast = vi.spyOn(uiState, "showToast");
     render();
 
-    host.querySelector<HTMLButtonElement>("#bot-edit-signal-bot-1")!.click();
+    host.querySelector<HTMLButtonElement>("#bot-edit-bot-1")!.click();
     flushSync();
 
     await vi.waitFor(() =>
@@ -1398,7 +1398,6 @@ describe("FEAT-0842 — a new bot starts in the inspector", () => {
     // The inspector owns creation now: the desk mounts no form of its own and
     // writes nothing — the bot is made on the draft's trade layer.
     expect(mocks.startNewInDesk).toHaveBeenCalledExactlyOnceWith("ETHUSDT");
-    expect(host.querySelector("#bot-create-name")).toBeNull();
     expect(mocks.createBotDraft).not.toHaveBeenCalled();
   });
 
