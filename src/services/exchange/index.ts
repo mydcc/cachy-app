@@ -23,11 +23,6 @@
  * fails the build when they don't.
  */
 
-import { activeExchange as _activeExchange } from "./registry";
-import { setTpSlOrdersFetcher } from "../tpslNormalize";
-
-setTpSlOrdersFetcher(() => _activeExchange().trading.fetchTpSlOrders("pending"));
-
 export { activeExchange, getExchangeAdapter, exchangeAdapters } from "./registry";
 
 /*

@@ -32,7 +32,6 @@ import { get } from "svelte/store";
 import { settingsState, type ApiKeys } from "../stores/settings.svelte";
 import { marketState } from "../stores/market.svelte";
 import { tradeState } from "../stores/trade.svelte";
-import { tpSlState } from "../stores/tpsl.svelte";
 import { effectsState } from "../stores/effects.svelte";
 import { safeJsonParse } from "../utils/safeJson";
 import {
@@ -51,6 +50,7 @@ import { keysForActiveAccount, activeAccountFor } from "../stores/settings/accou
 import { accountEpoch } from "./accountEpoch.svelte";
 import { positionsReadOrder, type AccountReadTicket } from "./accountReadOrder";
 import { normalizeMarginMode } from "../utils/marginMode";
+import { getRestingStopPrice } from "./tpslNormalize";
 
 import {
     orderGate,
@@ -1065,7 +1065,7 @@ class TradeService {
         side: "long" | "short",
         positionId?: string | null,
     ): Decimal | null {
-        return tpSlState.restingStopPrice(symbol, side, positionId);
+        return getRestingStopPrice(symbol, side, positionId);
     }
 
     /** Duck-event fan-out for a closed trade; effects are owner-side. */

@@ -47,6 +47,7 @@
  * a duplicated plan rather than a wrong price.
  */
 
+import type { Decimal } from "decimal.js";
 import type { TpSlOrder } from "./tradeService";
 
 /**
@@ -229,16 +230,33 @@ export function normalizeTpSlRows(rows: readonly unknown[]): TpSlOrder[] {
     return rows.flatMap((row) => normalizeTpSlRow(row));
 }
 
-let tpSlOrdersFetcher: (() => Promise<TpSlOrder[]>) | null = null;
+let tpSlWsUpdateHandler: ((item: Record<string, unknown>) => void) | null = null;
+let restingStopPriceProvider:
+    | ((symbol: string, side: "long" | "short", positionId?: string | null) => Decimal | null)
+    | null = null;
 
 /**
- * Registers the exchange-backed pending TP/SL order fetcher so `stores/tpsl.svelte`
- * does not import `services/exchange` directly (breaks the `tpsl ↔ exchange ↔ bitunixWs` cycle).
+ * Registers `tpSlState` consumers without importing `stores/tpsl.svelte`
+ * into `services/bitunixWs` or `services/tradeService` (breaks the `tpsl ↔ exchange ↔ bitunixWs` cycle).
  */
-export function setTpSlOrdersFetcher(fetcher: () => Promise<TpSlOrder[]>): void {
-    tpSlOrdersFetcher = fetcher;
+export function setTpSlWsUpdateHandler(handler: (item: Record<string, unknown>) => void): void {
+    tpSlWsUpdateHandler = handler;
 }
 
-export async function fetchPendingTpSlOrders(): Promise<TpSlOrder[]> {
-    return tpSlOrdersFetcher ? tpSlOrdersFetcher() : [];
+export function notifyTpSlWsUpdate(item: Record<string, unknown>): void {
+    tpSlWsUpdateHandler?.(item);
+}
+
+export function setRestingStopPriceProvider(
+    provider: (symbol: string, side: "long" | "short", positionId?: string | null) => Decimal | null,
+): void {
+    restingStopPriceProvider = provider;
+}
+
+export function getRestingStopPrice(
+    symbol: string,
+    side: "long" | "short",
+    positionId?: string | null,
+): Decimal | null {
+    return restingStopPriceProvider ? restingStopPriceProvider(symbol, side, positionId) : null;
 }

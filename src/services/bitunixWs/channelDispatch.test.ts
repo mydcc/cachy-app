@@ -18,6 +18,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { dispatchMessage, type DispatchContext } from "./channelDispatch";
+import { setTpSlWsUpdateHandler } from "../tpslNormalize";
 import { marketState } from "../../stores/market.svelte";
 import { tpSlState } from "../../stores/tpsl.svelte";
 
@@ -41,6 +42,8 @@ vi.mock("../../stores/account.svelte", () => ({
 vi.mock("../../stores/tpsl.svelte", () => ({
   tpSlState: { updateFromWs: vi.fn() },
 }));
+
+setTpSlWsUpdateHandler((item) => tpSlState.updateFromWs(item as never));
 
 vi.mock("../omsService", () => ({
   omsService: { updatePosition: vi.fn(), updateOrder: vi.fn() },

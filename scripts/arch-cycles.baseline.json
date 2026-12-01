@@ -6,7 +6,7 @@
       "lib->components": 6,
       "lib->services": 14,
       "lib->stores": 39,
-      "services->stores": 113,
+      "services->stores": 111,
       "utils->lib": 2,
       "utils->services": 7
     }
@@ -21,7 +21,7 @@
   "combined": {
     "sccs": [
       {
-        "size": 185,
+        "size": 186,
         "sample": "src/components/alerts/bots/BotEditor.svelte"
       }
     ]

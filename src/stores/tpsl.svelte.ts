@@ -43,9 +43,14 @@
  */
 
 import { Decimal } from "decimal.js";
-import type { TpSlOrder } from "../services/exchange";
+import { activeExchange, type TpSlOrder } from "../services/exchange";
 import { logger } from "../services/logger";
-import { fetchPendingTpSlOrders, planSideMatchesEntry, readLegFields } from "../services/tpslNormalize";
+import {
+    planSideMatchesEntry,
+    readLegFields,
+    setRestingStopPriceProvider,
+    setTpSlWsUpdateHandler,
+} from "../services/tpslNormalize";
 
 /**
  * How long a fetched set is treated as current. Plans change when the user
@@ -270,7 +275,7 @@ class TpSlManager {
         const request = Promise.resolve().then(async () => {
             this._loading = true;
             try {
-                const orders = await fetchPendingTpSlOrders();
+                const orders = await activeExchange().trading.fetchTpSlOrders("pending");
                 // Superseded: `invalidate()` ran while this was in flight, so
                 // these rows predate the mutation it announced. Writing them
                 // would show the stale level *and* stamp it fresh for the whole
@@ -532,3 +537,8 @@ class TpSlManager {
 }
 
 export const tpSlState = new TpSlManager();
+
+setTpSlWsUpdateHandler((item) => tpSlState.updateFromWs(item as RawWsTpSl));
+setRestingStopPriceProvider((symbol, side, positionId) =>
+    tpSlState.restingStopPrice(symbol, side, positionId),
+);
