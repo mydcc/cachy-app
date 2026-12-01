@@ -47,7 +47,7 @@ import {
     warmupCandles,
 } from "./patternCatalogue";
 import { CANDLESTICK_PATTERNS } from "../../services/candlestickPatterns";
-import type { CandlePatternName, Condition } from "../rules/types";
+import type { CandlePatternName } from "../rules/types";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");

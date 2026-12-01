@@ -46,7 +46,6 @@ import {
     type CatalogueEntry,
     type OperandDimension,
 } from "./indicatorCatalogue";
-import { indicatorFormOf } from "./indicatorFormLeaf";
 
 /** How the two sides are related: a threshold, or a crossing. */
 export type Relation =
