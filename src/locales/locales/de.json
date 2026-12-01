@@ -3316,16 +3316,11 @@
       "orderRefusedBookUnreadable": "Das Positions-Buch ließ sich nicht lesen, daher können die Limits von {name} nicht greifen — es wurde nichts eröffnet.",
       "stopAllDone": "{count} Regel-Bots gestoppt: keine neuen Entries, bis du einen fortsetzt. Grids bleiben unverändert.",
       "editor": {
-        "savesLive": "Dieser Bot ist aktiv: Speichern ändert seine Regel, ohne dass du ihn erneut scharf schaltest.",
         "createButton": "Bot erstellen",
-        "createTitle": "Bot erstellen",
-        "groupMarket": "Markt & Signal",
-        "groupOrder": "Order",
         "groupExits": "Exits",
         "groupLimits": "Limits",
         "createName": "Name",
         "createSymbol": "Symbol",
-        "createTimeframe": "Zeitrahmen",
         "createEntry": "Einstieg wenn",
         "symbolRequired": "Ein Symbol ist nötig, bevor ein Bot etwas beobachten kann.",
         "exitsTitleLong": "Wie dieser Long seine Position verlässt",
@@ -3443,8 +3438,7 @@
         "saveAndArm": "Speichern & scharf schalten",
         "armConfirmTitle": "Grid speichern und scharf schalten?"
       },
-      "editSignal": "Signal bearbeiten",
-      "editSignalHint": "Öffnet den Bot im Alarm-Fenster, mit Bedingungen, Benachrichtigung und Trade-Einstellungen."
+      "editSignalHint": "Öffnet den Bot im Inspector neben der Liste, mit Bedingungen, Benachrichtigung und Trade-Ebene."
     },
     "densityTitle": "Dichte",
     "densityLabel": "Steuerungsdichte",

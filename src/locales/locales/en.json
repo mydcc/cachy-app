@@ -3316,16 +3316,11 @@
       "orderRefusedBookUnreadable": "The position book could not be read, so the limits {name} set on itself cannot bind — nothing was entered.",
       "stopAllDone": "Stopped {count} rule bots: no new entries until you resume one. Grids are unaffected.",
       "editor": {
-        "savesLive": "This bot is active: saving changes its rule without a separate arming step.",
         "createButton": "Create a bot",
-        "createTitle": "Create a bot",
-        "groupMarket": "Market & signal",
-        "groupOrder": "Order",
         "groupExits": "Exits",
         "groupLimits": "Limits",
         "createName": "Name",
         "createSymbol": "Symbol",
-        "createTimeframe": "Timeframe",
         "createEntry": "Enters when",
         "symbolRequired": "A symbol is required before a bot can watch anything.",
         "exitsTitleLong": "How this long leaves its position",
@@ -3443,8 +3438,7 @@
         "saveAndArm": "Save & arm",
         "armConfirmTitle": "Save and arm this grid?"
       },
-      "editSignal": "Edit signal",
-      "editSignalHint": "Opens the bot in the alert window with its conditions, notify settings and trade layer."
+      "editSignalHint": "Opens the bot in the inspector beside the list, with its conditions, notifications and trade layer."
     },
     "densityTitle": "Density",
     "densityLabel": "Control density",

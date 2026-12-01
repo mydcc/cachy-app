@@ -477,6 +477,15 @@ class AlertPanelStore {
     this.pristine = this.serializeDraft();
   }
 
+  /**
+   * FEAT-0842 — an empty signal draft in build mode, the start of a new alarm
+   * or of a bot made from it on the trade layer.
+   */
+  startSignal(symbol: string) {
+    this.reset(symbol);
+    this.mode = "build";
+  }
+
   /** FEAT-0850 — an empty grid editor, on the market the composer is on. */
   startGrid() {
     this.reset(this.draft.symbol);
