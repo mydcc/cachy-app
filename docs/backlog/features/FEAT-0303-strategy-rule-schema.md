@@ -137,8 +137,7 @@ decision 3.
   of the same core
 - `calculateIndicatorsFromArrays`
   ([`src/utils/technicalsCalculator.ts:113`](../../../src/utils/technicalsCalculator.ts))
-- `StatefulTechnicalsCalculator.update`
-  ([`src/utils/statefulTechnicalsCalculator.ts:71`](../../../src/utils/statefulTechnicalsCalculator.ts))
+- Incremental updates via WASM `TechnicalsCalculator.shift()`
 
 ## What shipped
 

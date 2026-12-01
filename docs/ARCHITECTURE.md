@@ -119,7 +119,7 @@ with tests alongside. The groups that matter:
 | **Calculation** | `calculatorService.ts`, `calculationStrategy.ts`, `tradeCalculator.svelte.ts` | Orchestrates `lib/calculator.ts` |
 | **Technicals** | `technicalsService.ts`, `wasmCalculator.ts`, `webGpuCalculator.ts`, `activeTechnicalsManager.svelte.ts` | Three engines behind one service: WASM, WebGPU, JS |
 | **Rule engine** | `src/services/alertEngine/` (`armRule.ts`, `botStore.ts`, `botOrders.ts`), `src/lib/rules/` (schema, types) | `RuleDocument` evaluation on candle close, firing into the sink in `src/stores/alerts.svelte.ts`; plus the Automation envelope: alerts promote to `simulate` bots, bot orders submit through `orderPlacementService` into the same gate — [ADR-0012](adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md), [ADR-0020](adr/0020-automation-envelope-promotion-and-simulate-bots.md) |
-| **Analysis** | `marketWatcher.ts`, `marketAnalyst.ts`, `patternDetection.ts`, `chartPatterns.ts`, `candlestickPatterns.ts`, `mdaService.ts`, `smc/` | |
+| **Analysis** | `marketWatcher.ts`, `marketAnalyst.ts`, `chartPatterns.ts`, `candlestickPatterns.ts`, `mdaService.ts`, `smc/` | |
 | **Data** | `storageService.ts`, `dbService.ts`, `backupService.ts`, `csvService.ts`, `serializationService.ts`, `dataRepairService.ts` | `localStorage` and IndexedDB |
 | **External** | `newsService.ts`, `cmcService.ts`, `rssParserService.ts`, `imgbbService.ts`, `discordService.ts` | |
 | **Cloud** | `cloudService.ts` | The **only** SpacetimeDB client. Optional, off by default |
@@ -136,8 +136,7 @@ with tests alongside. The groups that matter:
   `requestUtils.ts`, `httpErrors.ts`, `marketDataError.ts`, `symbolParam.ts`,
   and `exchangeResponse.ts` (which owns `readExchangeJson`, the
   19-digit-ID-safe reader).
-- **`technicalsCalculator.ts` / `statefulTechnicalsCalculator.ts` /
-  `indicators.ts`** — the JS indicator path, next to `../shaders/*.wgsl` for
+- **`technicalsCalculator.ts` / `indicators.ts`** — the JS indicator path, next to `../shaders/*.wgsl` for
   the WebGPU engine.
 
 `crypto/`, `exchange/` and `safeJson.ts` (the 19-digit-ID guard) round it out.

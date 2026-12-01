@@ -270,7 +270,7 @@ describe('WASM ↔ TS parity', () => {
         expectClose(out.volatility.PSAR, res.at(-1)!, 'PSAR');
     });
 
-    it('computes Pivots from the previous candle like calculatePivots', (ctx) => {
+    it('computes Pivots from the previous candle like calculatePivotsFromValues', (ctx) => {
         if (!fresh(ctx)) return;
         // Reference uses klines[len-2] of the full series.
         const prev = SERIES[SERIES.length - 2];

@@ -46,8 +46,7 @@ with its own path is that same mistake with no human present to notice.
 The indicator side is ready for this and does not need reinventing: batch
 evaluation via `calculateIndicatorsFromArrays`
 ([`src/utils/technicalsCalculator.ts:113`](../../src/utils/technicalsCalculator.ts))
-and incremental updates via `StatefulTechnicalsCalculator.update`
-([`src/utils/statefulTechnicalsCalculator.ts:71`](../../src/utils/statefulTechnicalsCalculator.ts)).
+and incremental updates via WASM `TechnicalsCalculator.shift()`.
 
 ## Decision
 

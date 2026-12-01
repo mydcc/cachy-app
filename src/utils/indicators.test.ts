@@ -17,80 +17,68 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { indicators, JSIndicators } from "./indicators";
-import { Decimal } from "decimal.js";
+import { calculateADXSeries, JSIndicators } from "./indicators";
 
-describe("indicators", () => {
-  describe("calculateRSI", () => {
-    it("should return null if insufficient data", () => {
+describe("JSIndicators core series", () => {
+  describe("rsi", () => {
+    it("should return all NaN if insufficient data", () => {
       const prices = [1, 2, 3, 4, 5];
-      expect(indicators.calculateRSI(prices, 14)).toBeNull();
+      const rsi = JSIndicators.rsi(prices, 14);
+      expect(rsi).toHaveLength(prices.length);
+      expect(Array.from(rsi).every(Number.isNaN)).toBe(true);
     });
 
     it("should calculate RSI correctly for a simple uptrend", () => {
-      // 15 prices (14 changes)
-      // Just increasing by 1 every time
+      // 15 prices (14 changes), increasing by 1 every time -> AvgLoss = 0 -> RSI = 100
       const prices = [
         100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113,
         114,
       ];
-      // Gains: 1, 1, 1... (14 times)
-      // Losses: 0
-      // AvgGain = 1, AvgLoss = 0 -> RSI = 100
-      const rsi = indicators.calculateRSI(prices, 14);
-      expect(rsi?.toNumber()).toBe(100);
+      const rsi = JSIndicators.rsi(prices, 14);
+      expect(rsi[rsi.length - 1]).toBe(100);
     });
 
     it("should calculate RSI correctly for mixed data", () => {
-      // Period = 2
-      // Prices: 10, 12, 11, 13
-      // Changes: +2, -1, +2
-      // 1. Initial Avg (Changes 0, 1): (+2, -1) -> GainSum=2, LossSum=1 -> AvgGain=1, AvgLoss=0.5
-      // 2. Next (Change +2):
-      //    AvgGain = (1 * 1 + 2) / 2 = 1.5
-      //    AvgLoss = (0.5 * 1 + 0) / 2 = 0.25
-      //    RS = 6 -> RSI = 100 - 100/7 = 85.714
-
+      // Period = 2, Prices: 10, 12, 11, 13 -> RS = 6 -> RSI = 100 - 100/7 = 85.714
       const p = [10, 12, 11, 13];
-      const rsi = indicators.calculateRSI(p, 2);
-      expect(rsi?.toNumber()).toBeCloseTo(85.714, 2);
+      const rsi = JSIndicators.rsi(p, 2);
+      expect(rsi[rsi.length - 1]).toBeCloseTo(85.714, 2);
     });
   });
 
-  describe("calculateSMA", () => {
-    it("should return null if insufficient data", () => {
-      const data = [new Decimal(1), new Decimal(2)];
-      expect(indicators.calculateSMA(data, 3)).toBeNull();
+  describe("sma", () => {
+    it("should return all NaN if insufficient data", () => {
+      const data = [1, 2];
+      const sma = JSIndicators.sma(data, 3);
+      expect(sma).toHaveLength(data.length);
+      expect(Array.from(sma).every(Number.isNaN)).toBe(true);
     });
 
     it("should calculate SMA correctly", () => {
-      const data = [10, 20, 30, 40, 50].map((n) => new Decimal(n));
+      const data = [10, 20, 30, 40, 50];
       // SMA(3) of last 3: (30+40+50)/3 = 40
-      const sma = indicators.calculateSMA(data, 3);
-      expect(sma?.toNumber()).toBe(40);
+      const sma = JSIndicators.sma(data, 3);
+      expect(sma[sma.length - 1]).toBe(40);
     });
   });
 
-  describe("calculateEMA", () => {
-    it("should return null if insufficient data", () => {
-      const data = [new Decimal(1), new Decimal(2)];
-      expect(indicators.calculateEMA(data, 3)).toBeNull();
+  describe("ema", () => {
+    it("should return all NaN if insufficient data", () => {
+      const data = [1, 2];
+      const ema = JSIndicators.ema(data, 3);
+      expect(ema).toHaveLength(data.length);
+      expect(Array.from(ema).every(Number.isNaN)).toBe(true);
     });
 
     it("should calculate EMA correctly", () => {
       // Period 3. Multiplier k = 2/(3+1) = 0.5
-      // Data: 10, 20, 30
       // Initial SMA (first 3): (10+20+30)/3 = 20. EMA = 20.
-      const data = [10, 20, 30].map((n) => new Decimal(n));
-      const ema1 = indicators.calculateEMA(data, 3);
-      expect(ema1?.toNumber()).toBe(20);
+      const ema1 = JSIndicators.ema([10, 20, 30], 3);
+      expect(ema1[ema1.length - 1]).toBe(20);
 
-      // Add 40.
-      // EMA_prev = 20. Price = 40.
-      // EMA = (40 - 20) * 0.5 + 20 = 10 + 20 = 30.
-      const data2 = [10, 20, 30, 40].map((n) => new Decimal(n));
-      const ema2 = indicators.calculateEMA(data2, 3);
-      expect(ema2?.toNumber()).toBe(30);
+      // Add 40 -> (40 - 20) * 0.5 + 20 = 30.
+      const ema2 = JSIndicators.ema([10, 20, 30, 40], 3);
+      expect(ema2[ema2.length - 1]).toBe(30);
     });
   });
 });
@@ -352,12 +340,6 @@ describe("JSIndicators", () => {
       expect(res[3]).toBeCloseTo((4 + 5 + 1) / 3, 12);
       expect(res[4]).toBeCloseTo((((4 + 5 + 1) / 3) * 2 + 7) / 3, 12);
     });
-
-    it("answers null from calculateATR until a full period of true ranges exists", () => {
-      expect(indicators.calculateATR(high.slice(0, 3), low.slice(0, 3), close.slice(0, 3), 3)).toBeNull();
-      expect(indicators.calculateATR(high.slice(0, 4), low.slice(0, 4), close.slice(0, 4), 3)?.toNumber())
-        .toBeCloseTo(10 / 3, 12);
-    });
   });
 
   /**
@@ -396,32 +378,22 @@ describe("JSIndicators", () => {
       expect(res.trend[3]).toBe(-1);
       expect(res.value[3]).toBeCloseTo(12, 12);
     });
-
-    it("answers null from calculateSuperTrend until a full period of true ranges exists", () => {
-      expect(indicators.calculateSuperTrend(high.slice(0, 2), low.slice(0, 2), close.slice(0, 2), 2, 0.5)).toBeNull();
-      expect(indicators.calculateSuperTrend(high.slice(0, 3), low.slice(0, 3), close.slice(0, 3), 2, 0.5)?.value.toNumber())
-        .toBeCloseTo(10, 12);
-    });
   });
-});
 
-describe("indicators wrappers", () => {
-  describe("calculateMACD", () => {
-    it("should calculate MACD correctly", () => {
-       const data = Array(50).fill(10);
-       const res = indicators.calculateMACD(data);
-       expect(res).not.toBeNull();
-       expect(res?.macd.toNumber()).toBe(0);
+  describe("macd", () => {
+    it("should calculate MACD correctly for a flat series", () => {
+      const data = Array(50).fill(10);
+      const res = JSIndicators.macd(data, 12, 26, 9);
+      expect(res.macd[res.macd.length - 1]).toBe(0);
     });
   });
 
   /**
-   * The first ADX is at `period + smoothingPeriod - 1`, so a card whose
+   * The first ADX is at `period + smoothingPeriod - 1`, so a series whose
    * smoothing is longer than its DI length has no value for longer than
-   * `period * 2` candles. The old guard let those return `Decimal(NaN)`
-   * instead of null (BUG-0459).
+   * `period * 2` candles (BUG-0459).
    */
-  describe("calculateADX", () => {
+  describe("calculateADXSeries", () => {
     const series = (n: number) =>
       Array.from({ length: n }, (_, i) => 100 + i);
     const lowOf = (n: number) => series(n).map((v) => v - 1);
@@ -430,17 +402,18 @@ describe("indicators wrappers", () => {
     it("has no value before its first candle, even when the two lengths differ", () => {
       // ADX(14) smoothed by 30 first exists at candle 44; 28 candles is past
       // the old `period * 2` guard yet still inside the warmup.
-      expect(indicators.calculateADX(series(28), lowOf(28), closeOf(28), 14, 30)).toBeNull();
+      const { adx } = calculateADXSeries(series(28), lowOf(28), closeOf(28), 14, 30);
+      expect(Number.isNaN(adx[adx.length - 1])).toBe(true);
     });
 
     it("gives a finite value once its first candle exists", () => {
-      const res = indicators.calculateADX(series(46), lowOf(46), closeOf(46), 14, 30);
-      expect(res).not.toBeNull();
-      expect(res?.isFinite()).toBe(true);
+      const { adx } = calculateADXSeries(series(46), lowOf(46), closeOf(46), 14, 30);
+      expect(Number.isFinite(adx[adx.length - 1])).toBe(true);
     });
 
     it("still gives a value for the default 14/14 from 28 candles", () => {
-      expect(indicators.calculateADX(series(28), lowOf(28), closeOf(28), 14)?.isFinite()).toBe(true);
+      const { adx } = calculateADXSeries(series(28), lowOf(28), closeOf(28), 14, 14);
+      expect(Number.isFinite(adx[adx.length - 1])).toBe(true);
     });
   });
 });

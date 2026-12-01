@@ -127,7 +127,7 @@ export class CalculationExecutor {
         try {
             if (needsInit) {
                 // INITIALIZE (Full History)
-                // Note: We use the Object array for Init as `StatefulTechnicalsCalculator` expects Kline[].
+                // Note: We use the Object array for Init as `initializeTechnicals` expects Kline[].
                 // We could use buffers but `calculateTechnicalsFromBuffers` is legacy stateless.
                 // We need a new `technicalsService.initializeTechnicals`.
 
