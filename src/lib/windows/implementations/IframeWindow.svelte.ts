@@ -24,7 +24,7 @@ import { WindowBase, type WindowSerializedState } from "../WindowBase.svelte";
 import type { WindowOptions } from "../types";
 import IframeView from "./IframeView.svelte";
 
-export type IframeNewsOpenBehavior = "embed" | "reader" | "smart";
+export type IframeNewsOpenBehavior = "window" | "smart" | "reader" | "new_tab";
 
 let newsOpenBehaviorProvider: (() => IframeNewsOpenBehavior) | null = null;
 

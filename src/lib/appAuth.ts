@@ -15,20 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-export interface AppAuthSettingsProvider {
-  appAccessToken: string;
-  readonly secretsReady: Promise<void>;
-}
-
-let settingsProvider: (() => AppAuthSettingsProvider) | null = null;
-
-/**
- * Registers the live settings store without importing `stores/settings.svelte`
- * into `lib/` (breaks the `appAuth → settings → ui → WindowManager → IframeView → appAuth` cycle).
- */
-export function setAppAuthSettingsProvider(provider: () => AppAuthSettingsProvider): void {
-  settingsProvider = provider;
-}
+import { getAppAuthSettingsProvider } from "./appAuthSettings";
 
 /**
  * The single way client code reaches an API route guarded by `checkClientToken`.
@@ -102,7 +89,7 @@ export function appAuthHeaders(
     });
   }
 
-  const token = settingsProvider?.().appAccessToken ?? "";
+  const token = getAppAuthSettingsProvider()?.appAccessToken ?? "";
   if (token && isSameOriginRequest(requestUrl)) {
     headers["x-app-access-token"] = token;
   }
@@ -135,7 +122,7 @@ function issueAccessToken(): Promise<void> {
         const res = await fetch("/api/auth/token", { method: "POST" });
         if (res.ok) {
           const data = await res.json();
-          const provider = settingsProvider?.();
+          const provider = getAppAuthSettingsProvider();
           if (data?.token && provider) provider.appAccessToken = data.token;
         }
       } catch {
@@ -193,7 +180,7 @@ export async function appFetch(
   init: RequestInit = {},
   beforeAttempt?: () => void,
 ): Promise<Response> {
-  const provider = settingsProvider?.();
+  const provider = getAppAuthSettingsProvider();
   if (provider) {
     await provider.secretsReady;
     if (!provider.appAccessToken) {
