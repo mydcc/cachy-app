@@ -2,7 +2,8 @@
 id: FEAT-0842
 title: One inspector for alerts and bots, in the composer and the desk
 type: feature
-status: in-progress
+status: done
+shipped: unreleased
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -12,7 +13,7 @@ adr: none
 depends_on: []
 size: XL
 assignee: opencode
-branch: docs/feat-0842-epic-status
+branch: refactor/feat-0842-phase5-remove-legacy-builders
 ---
 
 # FEAT-0842 — One inspector for alerts and bots
@@ -59,9 +60,12 @@ Phases, each its own item and PR:
 4. ✅ FEAT-0850 — grid bots in the inspector; ✅ FEAT-0851 — the optional
    one-shot start trigger with a range relative to the start price (ADR-0027
    amendment accepted 2026-12-01).
-5. ⬜ Remove the old bot create form (`BotEditor.svelte`, still the
-   `bot-create` shape) and the dead builder-tab helpers (`conditionSlots`,
-   `readPriceForm`, `readPatternForm`, …) in `src/lib/alerts/`.
+5. ✅ The old bot form (`BotEditor.svelte`, create and inline edit) is gone:
+   "Create a bot" opens a blank draft in the desk's inspector
+   (`startNewInDesk`), and a bot row's Edit opens it there. The builder-tab
+   slot readers (`conditionSlots`, `readPriceForm`, `readPatternForm`,
+   `readIndicatorForm`) are removed; the combo builder reads a leaf through
+   `indicatorFormOf` directly.
 
 ## Acceptance criteria
 

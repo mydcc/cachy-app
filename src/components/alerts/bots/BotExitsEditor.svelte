@@ -99,7 +99,7 @@
         ontarget: (distance: string) => void;
     } = $props();
 
-    // Read once, the same snapshot discipline BotEditor's order fields use:
+    // Read once, the same snapshot discipline the trade layer's order fields use:
     // the trader's typing is the state, and a live re-read would rewrite it
     // under their hands whenever the host's derived draft recomputed.
     const priceFields: PriceField[] = ["close", "open", "high", "low", "hl2", "hlc3"];

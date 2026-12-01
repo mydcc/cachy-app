@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   takeComposerHost: vi.fn(),
   takeDeskHost: vi.fn(),
   seed: vi.fn(),
+  startSignal: vi.fn(),
   toggleAlertsModal: vi.fn(),
   close: vi.fn(),
   openEntry: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock("../../stores/alertPanel.svelte", () => ({
     takeComposerHost: mocks.takeComposerHost,
     takeDeskHost: mocks.takeDeskHost,
     seed: mocks.seed,
+    startSignal: mocks.startSignal,
   },
 }));
 vi.mock("../../stores/ui.svelte", () => ({
@@ -59,7 +61,7 @@ vi.mock("../windows/WindowManager.svelte", () => ({
 vi.mock("../navigation/entry-points", () => ({ ENTRY_POINTS: [{ id: "alerts" }] }));
 vi.mock("../navigation/open-entry", () => ({ openEntry: mocks.openEntry }));
 
-import { openAlertPanelWith, showAlertInDesk, showGridInDesk } from "./openAlertPanel";
+import { openAlertPanelWith, showAlertInDesk, showGridInDesk, startNewInDesk } from "./openAlertPanel";
 import { openAutomationDesk } from "./openAutomationDesk";
 
 beforeEach(() => {
@@ -117,6 +119,19 @@ describe("the desk's detail pane — FEAT-0848", () => {
   });
 });
 
+describe("a new draft in the desk — FEAT-0842", () => {
+  it("starts a blank signal on the symbol, hands it to the desk and closes the composer", async () => {
+    mocks.windows.push({ id: "composer", windowType: "alertpanel" });
+
+    await expect(startNewInDesk("ETHUSDT")).resolves.toBe("started");
+
+    expect(mocks.startSignal).toHaveBeenCalledWith("ETHUSDT");
+    expect(mocks.takeDeskHost).toHaveBeenCalledTimes(1);
+    expect(mocks.close).toHaveBeenCalledWith("composer");
+    expect(mocks.toggleAlertsModal).not.toHaveBeenCalled();
+  });
+});
+
 describe("an unsaved draft", () => {
   beforeEach(() => {
     mocks.windows.push({ id: "composer", windowType: "alertpanel" });
@@ -128,8 +143,10 @@ describe("an unsaved draft", () => {
 
     await expect(showAlertInDesk("rule-1")).resolves.toBe("kept");
     await expect(showGridInDesk("grid-1")).resolves.toBe("kept");
+    await expect(startNewInDesk("BTCUSDT")).resolves.toBe("kept");
 
     expect(mocks.loadForEdit).not.toHaveBeenCalled();
+    expect(mocks.startSignal).not.toHaveBeenCalled();
     expect(mocks.loadGridForEdit).not.toHaveBeenCalled();
     expect(mocks.close).not.toHaveBeenCalled();
   });

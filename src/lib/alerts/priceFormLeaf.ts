@@ -18,14 +18,8 @@
 /**
  * BUG-0444 — one condition read as the Price builder's form, or `null`.
  *
- * Its own module for the reason `indicatorFormLeaf.ts` is: two readers must
- * agree on it exactly, and it imports neither of them.
- *
- * - `conditionSlots.slotOf` decides whether the price builder claims a
- *   condition, and
- * - `readPriceForm` hydrates the builder from the claimed one.
- *
- * The builder lives here too, and that is the point. A claim used to be a list
+ * The combo builder (`comboConditionForm.ts`) reads each price leaf through
+ * this. The builder lives here too, and that is the point. A claim used to be a list
  * of operand kinds, and the reader added constraints of its own on top (only
  * `gte`/`lte`), so a condition could be claimed that the tab then hydrated
  * blank and deleted on mount. The field and the series were not read at all, so

@@ -68,7 +68,8 @@
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
     import { botExposureIds as botExposureIdsOf } from "../../../services/alertEngine/botExposure";
-    import { showAlertInDesk, showGridInDesk } from "../../../lib/alerts/openAlertPanel";
+    import { showAlertInDesk, showGridInDesk, startNewInDesk } from "../../../lib/alerts/openAlertPanel";
+    import { tradeState } from "../../../stores/trade.svelte";
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { projectBotStates } from "../../../services/alertEngine/botProjection";
     import { readRuleStates } from "../../../services/alertEngine/ruleStateStore";
@@ -97,7 +98,6 @@
     import { intlTagFor } from "../../../lib/i18n/intlTag";
     import Toggle from "../../shared/Toggle.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
-    import BotEditor from "./BotEditor.svelte";
     import GridEditorHost from "./GridEditorHost.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
     import { gridRefusalKey } from "../../shared/gridRefusalKey";
@@ -228,11 +228,6 @@
         popoverCleanups.clear();
     });
 
-    /** The bot whose intent the open editor is editing, if any. */
-    let editingBotId = $state<string | null>(null);
-    let editingBotSnapshot = $state<RuleDocument | null>(null);
-    /** FEAT-0811 — the direct-creation mode: no snapshot, nothing to edit. */
-    let creatingBot = $state(false);
     /** FEAT-0819 / FEAT-0820 — grid creation, editing, and stop confirmation state. */
     let creatingGrid = $state(false);
     let editingGridId = $state<string | null>(null);
@@ -667,11 +662,12 @@
         );
     }
 
-    function beginEdit(bot: RuleDocument) {
-        if (!bot.action.order || bot.action.order.reduce_only) return;
-        creatingBot = false;
-        editingBotId = bot.id;
-        editingBotSnapshot = bot;
+    /**
+     * FEAT-0842 — a new bot starts as a blank signal in the inspector and is
+     * made on its trade layer; the desk keeps no create form of its own.
+     */
+    async function createInInspector() {
+        await startNewInDesk(tradeState.symbol);
     }
 
     /**
@@ -713,29 +709,6 @@
         open(id);
     }
 
-    function finishEdit() {
-        editingBotId = null;
-        editingBotSnapshot = null;
-        notifyChanged();
-    }
-
-    function cancelEdit() {
-        editingBotId = null;
-        editingBotSnapshot = null;
-    }
-
-    /** FEAT-0811 — the create flow's own close: the same store bump the edit
-     * flow uses, so the list the trader lands back on re-reads the store and
-     * the unarmed draft appears in it. */
-    function finishCreate() {
-        creatingBot = false;
-        notifyChanged();
-    }
-
-    function cancelCreate() {
-        creatingBot = false;
-    }
-
     const sizeBases: SizeBasis[] = [
         "percent_of_equity",
         "percent_risk",
@@ -774,14 +747,6 @@
         if (id !== null && !gridRead.grids.some((grid) => grid.id === id)) {
             editingGridId = null;
             editingGridSnapshot = null;
-        }
-    });
-
-    $effect(() => {
-        const id = editingBotId;
-        if (id !== null && !bots.some((bot) => bot.id === id)) {
-            editingBotId = null;
-            editingBotSnapshot = null;
         }
     });
 
@@ -1022,15 +987,9 @@
                     {$_("settings.automation.stopAll")}
                 </Button>
             {/if}
-            {#if !creatingBot}
-                <Button variant="outline-accent" size="xs" onClick={() => {
-                    editingBotId = null;
-                    editingBotSnapshot = null;
-                    creatingBot = true;
-                }}>
-                    {$_("settings.automation.editor.createButton")}
-                </Button>
-            {/if}
+            <Button variant="outline-accent" size="xs" onClick={createInInspector}>
+                {$_("settings.automation.editor.createButton")}
+            </Button>
             <div class="popover-anchor">
                 <button
                     bind:this={promoteButton}
@@ -1264,32 +1223,12 @@
                 </h2>
                 <div class="toolbar-actions">{@render signalActions()}</div>
             </div>
-            {#if creatingBot}
-                <BotEditor
-                    bot={null}
-                    onsaved={finishCreate}
-                    oncancel={cancelCreate}
-                />
-            {:else if editingBotId && editingBotSnapshot}
-                {#key editingBotId}
-                    <BotEditor
-                        bot={editingBotSnapshot}
-                        onsaved={finishEdit}
-                        oncancel={cancelEdit}
-                    />
-                {/key}
-            {/if}
-
             {@render deleteConfirm("bot")}
 
             {#if bots.length === 0 && hiddenBotCount === 0}
                 <div class="empty-row">
                     <span>{$_("settings.automation.noBots")}</span>
-                    <Button variant="outline-accent" size="xs" onClick={() => {
-                        editingBotId = null;
-                        editingBotSnapshot = null;
-                        creatingBot = true;
-                    }}>
+                    <Button variant="outline-accent" size="xs" onClick={createInInspector}>
                         {$_("settings.automation.editor.createButton")}
                     </Button>
                 </div>
@@ -1380,18 +1319,15 @@
                                                 : $_("botsList.pause")}
                                         </Button>
                                         {#if !bot.action.order?.reduce_only}
-                                            <Button variant="ghost" size="xs" onClick={() => beginEdit(bot)}>
-                                                {$_("settings.automation.edit")}
-                                            </Button>
                                             <Button
                                                 variant="ghost"
                                                 size="xs"
-                                                id={`bot-edit-signal-${bot.id}`}
+                                                id={`bot-edit-${bot.id}`}
                                                 title={$_("settings.automation.editSignalHint")}
-                                                ariaLabel={$_("settings.automation.editSignal")}
+                                                ariaLabel={$_("settings.automation.edit")}
                                                 onClick={() => editInInspector(bot.id)}
                                             >
-                                                {$_("settings.automation.editSignal")}
+                                                {$_("settings.automation.edit")}
                                             </Button>
                                         {/if}
                                         <Button variant="ghost-danger" size="xs" onClick={(event) => requestDelete("bot", bot.id, bot.name, event.currentTarget as HTMLButtonElement)}>
