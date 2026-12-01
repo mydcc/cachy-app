@@ -80,7 +80,6 @@ import {
 import { slotKey } from "../services/alertEngine/botState";
 import { normalizeSymbol } from "../utils/symbolUtils";
 import { safeTfToMs } from "../utils/timeUtils";
-import { activeExchange } from "../services/exchange/registry";
 import { isBot, readBots, setBotEnabled } from "../services/alertEngine/botStore";
 import { executingBotAccount } from "../services/alertEngine/botAccount";
 import { submitBotExit, type BotExitEnvironment, type BotExitRefusal, type BotCloseParams } from "../services/alertEngine/botExits";
@@ -1166,6 +1165,10 @@ export function gridRuntimeEnvironment(
         fetchClosedClose: async (symbol, timeframe) => {
             const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
             try {
+                // Loaded here, not at the top of the store: the registry pulls the
+                // whole exchange surface, and importing it eagerly reorders module
+                // initialisation in a way the journal's lazy repair path trips over.
+                const { activeExchange } = await import("../services/exchange/registry");
                 const stepMs = safeTfToMs(timeframe);
                 const nowMs = Date.now();
                 const candles = await activeExchange().marketData.fetchKlines(
