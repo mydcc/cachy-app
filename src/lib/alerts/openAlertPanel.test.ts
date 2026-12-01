@@ -26,11 +26,23 @@ const mocks = vi.hoisted(() => ({
   toggleAlertsModal: vi.fn(),
   close: vi.fn(),
   openEntry: vi.fn(),
+  confirm: vi.fn(),
+  state: { host: "composer", openId: null as string | null, hasUnsavedDraft: false },
   windows: [] as Array<{ id: string; windowType: string }>,
 }));
 
 vi.mock("../../stores/alertPanel.svelte", () => ({
   alertPanelState: {
+    confirmDiscard: mocks.confirm,
+    get host() {
+      return mocks.state.host;
+    },
+    get openId() {
+      return mocks.state.openId;
+    },
+    get hasUnsavedDraft() {
+      return mocks.state.hasUnsavedDraft;
+    },
     loadForEdit: mocks.loadForEdit,
     loadGridForEdit: mocks.loadGridForEdit,
     takeComposerHost: mocks.takeComposerHost,
@@ -53,6 +65,7 @@ import { openAutomationDesk } from "./openAutomationDesk";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.windows.length = 0;
+  Object.assign(mocks.state, { host: "composer", openId: null, hasUnsavedDraft: false });
   mocks.loadForEdit.mockReturnValue("loaded");
   mocks.loadGridForEdit.mockReturnValue("loaded");
 });
@@ -68,39 +81,74 @@ describe("openAlertPanelWith", () => {
 });
 
 describe("the desk's detail pane — FEAT-0848", () => {
-  it("loads the rule, hands the host to the desk and opens no composer", () => {
-    expect(showAlertInDesk("rule-1")).toBe("loaded");
+  it("loads the rule, hands the host to the desk and opens no composer", async () => {
+    await expect(showAlertInDesk("rule-1")).resolves.toBe("loaded");
 
     expect(mocks.loadForEdit).toHaveBeenCalledWith("rule-1");
     expect(mocks.takeDeskHost).toHaveBeenCalledTimes(1);
     expect(mocks.toggleAlertsModal).not.toHaveBeenCalled();
   });
 
-  it("closes a composer that was already open on another draft", () => {
+  it("closes a composer that was already open on another draft", async () => {
     mocks.windows.push({ id: "composer", windowType: "alertpanel" });
 
-    showAlertInDesk("rule-1");
+    await showAlertInDesk("rule-1");
 
     expect(mocks.close).toHaveBeenCalledWith("composer");
   });
 
-  it("leaves the pane alone when the rule did not load", () => {
+  it("leaves the pane alone when the rule did not load", async () => {
     mocks.loadForEdit.mockReturnValue("bot");
 
-    expect(showAlertInDesk("rule-1")).toBe("bot");
+    await expect(showAlertInDesk("rule-1")).resolves.toBe("bot");
 
     expect(mocks.takeDeskHost).not.toHaveBeenCalled();
     expect(mocks.close).not.toHaveBeenCalled();
   });
 
-  it("hands a grid to the desk the same way", () => {
+  it("hands a grid to the desk the same way", async () => {
     mocks.windows.push({ id: "composer", windowType: "alertpanel" });
 
-    expect(showGridInDesk("grid-1")).toBe("loaded");
+    await expect(showGridInDesk("grid-1")).resolves.toBe("loaded");
 
     expect(mocks.loadGridForEdit).toHaveBeenCalledWith("grid-1");
     expect(mocks.takeDeskHost).toHaveBeenCalledTimes(1);
     expect(mocks.close).toHaveBeenCalledWith("composer");
+  });
+});
+
+describe("an unsaved draft", () => {
+  beforeEach(() => {
+    mocks.windows.push({ id: "composer", windowType: "alertpanel" });
+    mocks.state.hasUnsavedDraft = true;
+  });
+
+  it("survives when the trader keeps it", async () => {
+    mocks.confirm.mockResolvedValue(false);
+
+    await expect(showAlertInDesk("rule-1")).resolves.toBe("kept");
+    await expect(showGridInDesk("grid-1")).resolves.toBe("kept");
+
+    expect(mocks.loadForEdit).not.toHaveBeenCalled();
+    expect(mocks.loadGridForEdit).not.toHaveBeenCalled();
+    expect(mocks.close).not.toHaveBeenCalled();
+  });
+
+  it("is replaced once the trader confirms", async () => {
+    mocks.confirm.mockResolvedValue(true);
+
+    await expect(showAlertInDesk("rule-1")).resolves.toBe("loaded");
+
+    expect(mocks.close).toHaveBeenCalledWith("composer");
+  });
+
+  it("is not reloaded when its own row is pressed again", async () => {
+    Object.assign(mocks.state, { host: "desk", openId: "rule-1" });
+
+    await showAlertInDesk("rule-1");
+
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.loadForEdit).not.toHaveBeenCalled();
   });
 });
 

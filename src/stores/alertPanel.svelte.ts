@@ -36,6 +36,9 @@
  * to a crash report.
  */
 
+import { get } from "svelte/store";
+import { _ } from "../locales/i18n";
+import { modalState } from "./modal.svelte";
 import { draftFingerprint } from "../lib/alerts/draftFingerprint";
 import {
   isRuleRefusedError,
@@ -313,6 +316,32 @@ class AlertPanelStore {
    */
   private panelMounted = false;
 
+  /** The draft as last reset, loaded or armed; what "unsaved" is measured against. */
+  private pristine = "";
+
+  /** Set by the grid editor's wrapper: its fields are local to that component. */
+  gridTouched = $state(false);
+
+  /** Whether replacing the draft now would throw away the trader's input. */
+  get hasUnsavedDraft(): boolean {
+    return this.gridMode ? this.gridTouched : this.serializeDraft() !== this.pristine;
+  }
+
+  /** Asks before an unsaved draft is replaced. */
+  async confirmDiscard(): Promise<boolean> {
+    const translate = get(_);
+    const answer = await modalState.show(
+      translate("dashboard.alerts.discardDraftTitle"),
+      translate("dashboard.alerts.discardDraftMessage"),
+      "confirm",
+    );
+    return answer === true;
+  }
+
+  private serializeDraft(): string {
+    return JSON.stringify([$state.snapshot(this.draft), $state.snapshot(this.drawingDraft)]);
+  }
+
   /**
    * Opens the panel with a draft an entry point outside it already filled in
    * (FEAT-0395).
@@ -372,6 +401,9 @@ class AlertPanelStore {
    */
   takeDeskHost() {
     this.host = "desk";
+    // The pane consumed the loaded draft; the next composer open starts blank.
+    // Not cleared in `takeComposerHost()`: a seed is followed by exactly that.
+    this.seedPending = false;
   }
 
   /**
@@ -418,10 +450,12 @@ class AlertPanelStore {
       id: this.draft.id,
       fingerprint: draftFingerprint($state.snapshot(this.draft) as RuleDocument),
     };
-    if (this.isEditing) return;
-    this.draft.id = generateId();
-    this.draft.provenance = { ...this.draft.provenance, created_at_ms: Date.now() };
-    this.rearmedFromDisarmed = false;
+    if (!this.isEditing) {
+      this.draft.id = generateId();
+      this.draft.provenance = { ...this.draft.provenance, created_at_ms: Date.now() };
+      this.rearmedFromDisarmed = false;
+    }
+    this.pristine = this.serializeDraft();
   }
 
   /** Starts a fresh draft, e.g. when the panel opens on a new symbol. */
@@ -439,6 +473,8 @@ class AlertPanelStore {
     this.coreUnavailable = false;
     this.incompleteConditions = false;
     this.incompleteVeto = false;
+    this.gridTouched = false;
+    this.pristine = this.serializeDraft();
   }
 
   /** FEAT-0850 — an empty grid editor, on the market the composer is on. */
@@ -654,6 +690,7 @@ class AlertPanelStore {
     // The desk loads a rule *before* it opens the composer (FEAT-0843), and
     // the composer's mount would otherwise blank the draft it was opened for.
     this.seedPending = !this.panelMounted;
+    this.pristine = this.serializeDraft();
     return "loaded";
   }
 

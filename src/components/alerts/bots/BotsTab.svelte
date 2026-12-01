@@ -679,9 +679,9 @@
      * be edited. Since FEAT-0848 that inspector is the desk's detail pane.
      * A click that opens nothing says why.
      */
-    function editInInspector(botId: string) {
-        const outcome = showAlertInDesk(botId);
-        if (outcome === "loaded") return;
+    async function editInInspector(botId: string) {
+        const outcome = await showAlertInDesk(botId);
+        if (outcome === "loaded" || outcome === "kept") return;
         const key: TranslationKey =
             outcome === "missing"
                 ? "dashboard.alerts.editMissing"
@@ -692,9 +692,9 @@
     }
 
     /** FEAT-0850 — open a grid in the inspector; a failure says why. */
-    function editGridInInspector(gridId: string) {
-        const outcome = showGridInDesk(gridId);
-        if (outcome === "loaded") return;
+    async function editGridInInspector(gridId: string) {
+        const outcome = await showGridInDesk(gridId);
+        if (outcome === "loaded" || outcome === "kept") return;
         const key: TranslationKey =
             outcome === "missing"
                 ? "settings.automation.grid.changedElsewhere"

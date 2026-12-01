@@ -357,10 +357,11 @@
      * be read. Each needs its own toast: a click that opens nothing is
      * otherwise indistinguishable from a broken button.
      */
-    function editRow(id: string) {
-        const outcome = showAlertInDesk(id);
+    async function editRow(id: string) {
+        const outcome = await showAlertInDesk(id);
         switch (outcome) {
             case "loaded":
+            case "kept":
                 return;
             case "unreadable":
                 uiState.showToast($_("dashboard.alerts.editUnreadable"), "error");

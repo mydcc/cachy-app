@@ -364,6 +364,8 @@ export type TranslationKey =
   | "dashboard.alerts.deleteAlert"
   | "dashboard.alerts.deleteConfirm"
   | "dashboard.alerts.editAlert"
+  | "dashboard.alerts.discardDraftTitle"
+  | "dashboard.alerts.discardDraftMessage"
   | "dashboard.alerts.editMissing"
   | "dashboard.alerts.editNotEditable"
   | "dashboard.alerts.editUnreadable"

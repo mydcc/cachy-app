@@ -164,7 +164,10 @@
     /** The row control that opened a rule, or the filter strip if it is gone. */
     function focusInspectorRow(id: string | null): void {
         const rows = root?.querySelectorAll<HTMLElement>("[data-inspector-row]") ?? [];
-        const match = [...rows].find((row) => row.dataset.inspectorRow === id);
+        // A filtered-out section stays mounted but `hidden`, and cannot take focus.
+        const match = [...rows].find(
+            (row) => row.dataset.inspectorRow === id && !row.closest("[hidden]"),
+        );
         if (match) {
             match.focus();
             return;

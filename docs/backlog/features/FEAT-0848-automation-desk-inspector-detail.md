@@ -46,7 +46,8 @@ two views writing one draft and one save hook.
 
 ## Out of scope
 
-- Grid bots in the inspector (phase 4).
+- Editing grid bots inside the inspector beyond what FEAT-0850 delivers; the
+  desk only selects a grid and shows that editor.
 
 ## Open questions
 

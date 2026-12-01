@@ -474,7 +474,7 @@ describe("BotsTab order intent", () => {
     expect(mocks.showAlertInDesk).toHaveBeenCalledWith("bot-1");
   });
 
-  it("says why the inspector did not open — FEAT-0846", () => {
+  it("says why the inspector did not open — FEAT-0846", async () => {
     storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
     mocks.showAlertInDesk.mockReturnValue("missing");
     const toast = vi.spyOn(uiState, "showToast");
@@ -483,9 +483,11 @@ describe("BotsTab order intent", () => {
     host.querySelector<HTMLButtonElement>("#bot-edit-signal-bot-1")!.click();
     flushSync();
 
-    expect(toast).toHaveBeenCalledWith(
-      translation(en as Record<string, unknown>, "dashboard.alerts.editMissing"),
-      "error",
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        translation(en as Record<string, unknown>, "dashboard.alerts.editMissing"),
+        "error",
+      ),
     );
   });
 
@@ -624,7 +626,7 @@ describe("BotsTab order intent", () => {
     );
   });
 
-  it("says why a grid did not open in the inspector — FEAT-0850", () => {
+  it("says why a grid did not open in the inspector — FEAT-0850", async () => {
     saveGrid(grid("grid-a"));
     alertState.gridsVersion += 1;
     mocks.showGridInDesk.mockReturnValue("missing");
@@ -638,9 +640,11 @@ describe("BotsTab order intent", () => {
     ).click();
     flushSync();
 
-    expect(toast).toHaveBeenCalledWith(
-      translation(en as Record<string, unknown>, "settings.automation.grid.changedElsewhere"),
-      "error",
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        translation(en as Record<string, unknown>, "settings.automation.grid.changedElsewhere"),
+        "error",
+      ),
     );
   });
 

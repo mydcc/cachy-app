@@ -386,6 +386,8 @@
       "deleteAlert": "Alarm löschen",
       "deleteConfirm": "Alarm „{name}“ löschen? Er meldet danach nichts mehr, das lässt sich nicht rückgängig machen.",
       "editAlert": "Alarm bearbeiten",
+      "discardDraftTitle": "Ungespeicherte Änderungen verwerfen?",
+      "discardDraftMessage": "Der offene Entwurf hat nicht gespeicherte Änderungen. Das Öffnen einer anderen Regel verwirft sie.",
       "editMissing": "Der Alarm existiert nicht mehr.",
       "editNotEditable": "Diese Regel kann hier nicht bearbeitet werden.",
       "editUnreadable": "Dieser Alarm konnte nicht geöffnet werden, weil seine gespeicherten Daten nicht lesbar sind.",

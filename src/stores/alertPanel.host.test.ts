@@ -31,6 +31,17 @@ vi.mock("$app/env", () => ({ browser: true, dev: false }));
 
 import { alertPanelState } from "./alertPanel.svelte";
 
+const stored = {
+  schema_version: 1,
+  id: "rule-7",
+  name: "Breakout",
+  symbol: "BTCUSDT",
+  trigger_timeframe: "1h",
+  conditions: { kind: "group", op: "all", of: [] },
+  action: { consequence_level: "notify" },
+  enabled: true,
+};
+
 beforeEach(() => {
   localStorage.clear();
   alertPanelState.closePanel();
@@ -76,6 +87,30 @@ describe("the inspector's host (FEAT-0848)", () => {
     alertPanelState.gridSnapshot = { id: "grid-3" } as never;
 
     expect(alertPanelState.openId).toBe("grid-3");
+  });
+
+  it("does not carry a rule loaded for the desk into the next composer open", () => {
+    localStorage.setItem("cachy_rules_v1", JSON.stringify([stored]));
+
+    expect(alertPanelState.loadForEdit("rule-7")).toBe("loaded");
+    expect(alertPanelState.openId).toBe("rule-7");
+    expect(alertPanelState.hasUnsavedDraft).toBe(false);
+
+    alertPanelState.takeDeskHost();
+    alertPanelState.takeComposerHost();
+    alertPanelState.openFor("BTCUSDT");
+
+    expect(alertPanelState.openId).toBeNull();
+  });
+
+  it("knows when the draft holds input that was not saved", () => {
+    expect(alertPanelState.hasUnsavedDraft).toBe(false);
+
+    alertPanelState.draft.name = "typed";
+    expect(alertPanelState.hasUnsavedDraft).toBe(true);
+
+    alertPanelState.continueAfterArm();
+    expect(alertPanelState.hasUnsavedDraft).toBe(false);
   });
 
   it("closing the desk's pane drops the loaded rule and returns to the composer", () => {

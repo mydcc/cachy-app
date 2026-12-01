@@ -29,6 +29,7 @@ import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import ControlCenterView from "./ControlCenterView.svelte";
 import { ControlCenterWindow } from "../../../lib/windows/implementations/ControlCenterWindow.svelte";
+import { modalState } from "../../../stores/modal.svelte";
 import { windowManager } from "../../../lib/windows/WindowManager.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { tradeState } from "../../../stores/trade.svelte";
@@ -607,7 +608,48 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
-        it("closes before the log drawer and the desk on Escape", () => {            const closeWindow = vi.spyOn(windowManager, "close");
+        it("switches rows without asking when nothing was edited", async () => {
+            localStorage.setItem(
+                "cachy_rules_v1",
+                JSON.stringify([alarm("a", "Breakout"), alarm("b", "Dip")]),
+            );
+            const confirm = vi.spyOn(modalState, "show");
+            try {
+                render();
+                selectAlarm("a");
+                // The mounted sections must not count as the trader's input.
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                selectAlarm("b");
+
+                expect(confirm).not.toHaveBeenCalled();
+                expect(alertPanelState.openId).toBe("b");
+            } finally {
+                confirm.mockRestore();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("moves focus to the filter when the open row's section is hidden", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+                const section = target.querySelector<HTMLElement>('[data-testid="cc-alarms"]')!;
+                section.hidden = true;
+
+                target.querySelector<HTMLButtonElement>('[data-testid="cc-inspector-close"]')!.click();
+                flushSync();
+
+                await vi.waitFor(() =>
+                    expect(document.activeElement?.id).toMatch(/^cc-filter-/),
+                );
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("closes before the log drawer and the desk on Escape", () => {
+            const closeWindow = vi.spyOn(windowManager, "close");
             localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
             try {
                 render();

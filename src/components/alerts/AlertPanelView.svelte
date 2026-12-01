@@ -44,7 +44,8 @@
   Dragging, resizing and viewport clamping are not implemented here: this
   component is the body of an `AlertPanelWindow`, and WindowFrame provides all
   of that once (ADR-0006). Escape-close is wired through WindowManager's global
-  handler; the Tab-trap below has no shared home yet.
+  handler for the composer, and through `ControlCenterView` where the desk is
+  the host (FEAT-0848); the Tab-trap below has no shared home yet.
 -->
 
 <script lang="ts">
@@ -700,7 +701,13 @@
 
     <div class="inspector-body" id="alert-inspector-body" tabindex="-1">
         {#if gridMode}
-            <div class="grid-body" data-testid="grid-body">
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+                class="grid-body"
+                data-testid="grid-body"
+                oninput={() => (alertPanelState.gridTouched = true)}
+                onchange={() => (alertPanelState.gridTouched = true)}
+            >
                 {#if gridHostFailed}
                     <div class="banner banner--warning" role="alert">
                         {$_("dashboard.alerts.panel.gridLoadFailed")}

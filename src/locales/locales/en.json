@@ -386,6 +386,8 @@
       "deleteAlert": "Delete Alert",
       "deleteConfirm": "Delete alert “{name}”? It will stop announcing, and this cannot be undone.",
       "editAlert": "Edit Alert",
+      "discardDraftTitle": "Discard unsaved changes?",
+      "discardDraftMessage": "The open draft has changes that are not saved. Opening another rule discards them.",
       "editMissing": "The alert no longer exists.",
       "editNotEditable": "This rule cannot be edited here.",
       "editUnreadable": "This alert could not be opened because its stored data could not be read.",

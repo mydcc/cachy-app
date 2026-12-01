@@ -563,7 +563,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(alertPanelState.openId).toBe("rule-1");
   });
 
-  it("FEAT-0542: reports the rule vanished when it is deleted after render", () => {
+  it("FEAT-0542: reports the rule vanished when it is deleted after render", async () => {
     seedRules([rule()]);
     const el = render();
     const toast = vi.spyOn(uiState, "showToast");
@@ -572,10 +572,12 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     (el.querySelector(".edit-btn") as HTMLButtonElement).click();
     flushSync();
 
-    expect(toast).toHaveBeenCalledWith(en.dashboard.alerts.editMissing, "error");
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(en.dashboard.alerts.editMissing, "error"),
+    );
   });
 
-  it("FEAT-0542: reports stored data it cannot read", () => {
+  it("FEAT-0542: reports stored data it cannot read", async () => {
     seedRules([rule()]);
     const el = render();
     const toast = vi.spyOn(uiState, "showToast");
@@ -584,10 +586,12 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     (el.querySelector(".edit-btn") as HTMLButtonElement).click();
     flushSync();
 
-    expect(toast).toHaveBeenCalledWith(en.dashboard.alerts.editUnreadable, "error");
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(en.dashboard.alerts.editUnreadable, "error"),
+    );
   });
 
-  it("FEAT-0542: says a bot is not editable here", () => {
+  it("FEAT-0542: says a bot is not editable here", async () => {
     seedRules([rule()]);
     const el = render();
     vi.spyOn(alertPanelState, "loadForEdit").mockReturnValue("bot");
@@ -596,9 +600,11 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     (el.querySelector(".edit-btn") as HTMLButtonElement).click();
     flushSync();
 
-    expect(toast).toHaveBeenCalledWith(
-      en.dashboard.alerts.editNotEditable,
-      "error",
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        en.dashboard.alerts.editNotEditable,
+        "error",
+      ),
     );
   });
 
@@ -1233,6 +1239,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     flushSync();
 
     expect(alertPanelState.draft.id).toBe("rule-1");
+    expect(alertPanelState.host).toBe("desk");
   });
 
   it("FEAT-0747: keeps an unnamed rule openable in the log", () => {

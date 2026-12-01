@@ -386,7 +386,7 @@ class UiManager {
   async toggleSettingsModal(show: boolean) {
     if (show) {
       if (!settingsWindowOpener) {
-        logger.warn("ui", "settings window opener is not registered");
+        logger.error("ui", "settings window opener is not registered");
         return;
       }
       await settingsWindowOpener();

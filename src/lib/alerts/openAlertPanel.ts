@@ -60,7 +60,12 @@ export function openAlertPanelWith(seed: AlertPanelSeed): void {
  * draft the desk just loaded, which is the two-writers shape this item exists
  * to rule out.
  */
-export function showAlertInDesk(ruleId: string): LoadForEditOutcome {
+export async function showAlertInDesk(
+  ruleId: string,
+): Promise<LoadForEditOutcome | "kept"> {
+  // Pressing the row that is already open must not reload over its edits.
+  if (isOpenWithEdits(ruleId)) return "loaded";
+  if (wouldLoseDraft() && !(await alertPanelState.confirmDiscard())) return "kept";
   const outcome = alertPanelState.loadForEdit(ruleId);
   if (outcome !== "loaded") return outcome;
   alertPanelState.takeDeskHost();
@@ -69,12 +74,32 @@ export function showAlertInDesk(ruleId: string): LoadForEditOutcome {
 }
 
 /** FEAT-0848 — the grid counterpart of `showAlertInDesk`. */
-export function showGridInDesk(gridId: string): LoadGridOutcome {
+export async function showGridInDesk(
+  gridId: string,
+): Promise<LoadGridOutcome | "kept"> {
+  if (isOpenWithEdits(gridId)) return "loaded";
+  if (wouldLoseDraft() && !(await alertPanelState.confirmDiscard())) return "kept";
   const outcome = alertPanelState.loadGridForEdit(gridId);
   if (outcome !== "loaded") return outcome;
   alertPanelState.takeDeskHost();
   dismissComposerWindow();
   return outcome;
+}
+
+function isOpenWithEdits(id: string): boolean {
+  return (
+    alertPanelState.host === "desk" &&
+    alertPanelState.openId === id &&
+    alertPanelState.hasUnsavedDraft
+  );
+}
+
+/** Only a draft somebody can see counts: a closed composer's is dropped anyway. */
+function wouldLoseDraft(): boolean {
+  const visible =
+    alertPanelState.host === "desk" ||
+    windowManager.windows.some((w) => w.windowType === "alertpanel");
+  return visible && alertPanelState.hasUnsavedDraft;
 }
 
 /**
