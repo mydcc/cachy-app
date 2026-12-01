@@ -17,17 +17,13 @@
 
 import { browser } from "$app/env";
 import { untrack } from "svelte";
-import { get } from "svelte/store";
-import { _ } from "../locales/i18n";
 import { CONSTANTS } from "../lib/constants";
 import { isLightTheme, themeBackground } from "../lib/themeBackgrounds";
 import { toastService } from "../services/toastService.svelte";
 import { logger } from "../services/logger";
 import { windowManager } from "../lib/windows/WindowManager.svelte";
-import { ModalWindow } from "../lib/windows/implementations/ModalWindow.svelte";
 import { MarkdownWindow } from "../lib/windows/implementations/MarkdownWindow.svelte";
 import { safeLocalStorage } from "../utils/storageWrapper";
-// Components are imported dynamically in toggle methods to avoid circular dependencies
 
 /**
  * FEAT-0848 — how the settings window gets made, without this store knowing
@@ -45,6 +41,19 @@ let settingsWindowOpener: SettingsWindowOpener | null = null;
 
 export function registerSettingsWindowOpener(opener: SettingsWindowOpener): void {
   settingsWindowOpener = opener;
+}
+
+/**
+ * How the journal window gets made, without this store knowing
+ * `JournalContent.svelte` (same composition-root pattern as
+ * `registerSettingsWindowOpener`).
+ */
+export type JournalWindowOpener = () => void | Promise<void>;
+
+let journalWindowOpener: JournalWindowOpener | null = null;
+
+export function registerJournalWindowOpener(opener: JournalWindowOpener | null): void {
+  journalWindowOpener = opener;
 }
 
 
@@ -313,24 +322,11 @@ class UiManager {
 
   async toggleJournalModal(show: boolean) {
     if (show) {
-      const { default: JournalContent } = await import("../components/shared/JournalContent.svelte");
-      // Never open larger than the viewport; the window is responsive and
-      // will maximize below the mobile breakpoint, but between that and the
-      // default 1200px a narrow laptop would otherwise clip the window.
-      const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1200;
-      const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 800;
-      windowManager.toggle("journal", () => {
-        const win = new ModalWindow(JournalContent, get(_)("journal.windowTitle"), {
-          id: "journal",
-          windowType: "journal",
-          width: Math.min(1200, viewportWidth),
-          height: Math.min(800, viewportHeight),
-          allowFontSize: false,
-          allowMinimize: true,
-          allowMaximize: true,
-        });
-        return win;
-      });
+      if (!journalWindowOpener) {
+        logger.error("ui", "journal window opener is not registered");
+        return;
+      }
+      await journalWindowOpener();
     } else {
       windowManager.close("journal");
     }

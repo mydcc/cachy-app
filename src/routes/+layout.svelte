@@ -16,9 +16,15 @@
 -->
 
 <script lang="ts">
-  import { registerSettingsWindowOpener, uiState } from "../stores/ui.svelte";
+  import {
+    registerJournalWindowOpener,
+    registerSettingsWindowOpener,
+    uiState,
+  } from "../stores/ui.svelte";
   import { settingsState } from "../stores/settings.svelte";
   import { openSettingsWindow } from "../components/settings/settingsWindow";
+  import { openJournalWindow } from "../components/shared/journalWindow";
+  import { registerStorageErrorHandler } from "../utils/storageWrapper";
   import type MarketDashboardModal from "../components/shared/MarketDashboardModal.svelte";
   import type AlertPanel from "../components/alerts/AlertPanel.svelte";
   import type AutoBackupRestoreModal from "../components/shared/AutoBackupRestoreModal.svelte";
@@ -58,9 +64,13 @@ import { afterNavigate } from "$app/navigation";
 
   import "../app.css";
 
-  // FEAT-0848 — the settings window belongs to the layout, not to the store
-  // that asks for it (see `components/settings/settingsWindow.ts`).
+  // FEAT-0848 — the settings and journal windows belong to the layout, not to
+  // the store that asks for them (see `components/settings/settingsWindow.ts`
+  // and `components/shared/journalWindow.ts`). Storage quota errors cross the
+  // same composition root so `utils/storageWrapper.ts` stays a pure leaf.
   registerSettingsWindowOpener(openSettingsWindow);
+  registerJournalWindowOpener(openJournalWindow);
+  registerStorageErrorHandler((message) => uiState.showError(message));
 
 
   import { browser } from "$app/env";

@@ -20,10 +20,24 @@ import { browser } from "$app/env";
  */
 
 export interface StorageOptions {
-  /** Show UI error notification on failure (requires uiState) */
+  /** Show UI error notification on failure (via registered storage error handler) */
   showError?: boolean;
   /** Silent mode - suppress console logging */
   silent?: boolean;
+}
+
+/**
+ * Port for surfacing storage quota errors to the UI without pulling `stores`
+ * into the `utils` leaf layer. Wired once at module scope in `+layout.svelte`.
+ */
+export type StorageErrorHandler = (message: string) => void;
+
+let storageErrorHandler: StorageErrorHandler | null = null;
+
+export function registerStorageErrorHandler(
+  handler: StorageErrorHandler | null,
+): void {
+  storageErrorHandler = handler;
 }
 
 class SafeLocalStorage {
@@ -65,12 +79,9 @@ class SafeLocalStorage {
         console.error("[Storage] Current usage:", this.getUsageInfo());
 
         if (options.showError) {
-          // Dynamically import to avoid circular dependency
-          import("../stores/ui.svelte").then(({ uiState }) => {
-            uiState.showError(
-              "Speicher voll! Bitte löschen Sie alte Daten oder erstellen Sie ein Backup.",
-            );
-          });
+          storageErrorHandler?.(
+            "Speicher voll! Bitte löschen Sie alte Daten oder erstellen Sie ein Backup.",
+          );
         }
       } else {
         if (!options.silent) {

@@ -13,16 +13,14 @@
   },
   "lazy": {
     "uphillPairs": {
-      "lib->services": 1,
-      "stores->components": 1,
-      "utils->stores": 1
+      "lib->services": 1
     }
   },
   "combined": {
     "sccs": [
       {
-        "size": 155,
-        "sample": "src/components/alerts/AlertPanelView.svelte"
+        "size": 76,
+        "sample": "src/components/shared/AcademyContent.svelte"
       }
     ]
   }
