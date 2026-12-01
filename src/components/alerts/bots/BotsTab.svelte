@@ -34,7 +34,8 @@
     import { onDestroy, tick } from "svelte";
     import Button from "../../shared/Button.svelte";
     import { _, locale } from "../../../locales/i18n";
-    import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
+    import { isRuleRefusedError, ruleSchema } from "../../../lib/rules/ruleSchema";
+    import { buildRuleLineage, type LineageOrigin } from "../../../lib/alerts/ruleLineage";
     import {
         renderConditionSentence,
         renderRuleSentence,
@@ -123,9 +124,26 @@
 
     /**
      * Reports how many bots are live (armed signal bots plus active grids), so
-     * the Alerts & Bots header can say it without the bots tab being open.
+     * the desk header can say it without the bots section being open, and how
+     * many of each there are, for the desk's filter counts (FEAT-0847).
+     *
+     * `view` (FEAT-0847): the desk's filter decides which section shows, and
+     * "all" shows both. Each section carries its own heading and actions; the
+     * tab no longer draws a Signal/Grid switcher of its own.
      */
-    let { onactive }: { onactive?: (counts: { active: number; available: boolean }) => void } = $props();
+    let {
+        onactive,
+        view,
+    }: {
+        onactive?: (counts: {
+            active: number;
+            available: boolean;
+            signals: number;
+            grids: number;
+        }) => void;
+        view?: "signals" | "grids" | "all";
+    } = $props();
+    let shownView = $derived(view ?? "all");
 
     const instanceId = $props.id();
 
@@ -140,7 +158,8 @@
         const handle = setInterval(() => (botClock = Date.now()), BOT_CLOCK_TICK_MS);
         return () => clearInterval(handle);
     });
-    let botView = $state<"signals" | "grids">("signals");
+    let showsSignals = $derived(shownView !== "grids");
+    let showsGrids = $derived(shownView !== "signals");
 
     let promoteButton = $state<HTMLButtonElement | null>(null);
     let promotePopover = $state<HTMLElement | null>(null);
@@ -274,6 +293,26 @@
     let bots = $derived(allBots.filter((bot) => isBotAccountExecuting(bot, executingAccount)));
     let hiddenBotCount = $derived(allBots.length - bots.length);
     let alerts = $derived(read.rules.filter((rule) => !isBot(rule)));
+
+    /*
+     * FEAT-0847 — where each bot came from, by the core's content hash. A
+     * core that cannot hash leaves every origin as its short hash: the index
+     * skips what it cannot hash, it never empties the list.
+     */
+    let lineage = $derived(buildRuleLineage(read.rules, (rule) => ruleSchema.contentHash(rule), isBot));
+
+    function originLabel(origin: LineageOrigin): string {
+        if (origin.kind === "unknown") {
+            return $_("settings.automation.derivedFrom", { values: { hash: origin.shortHash } });
+        }
+        const name = origin.name ?? $_("settings.automation.lineage.unnamed");
+        return $_(
+            origin.kind === "alarm"
+                ? "settings.automation.lineage.fromAlarm"
+                : "settings.automation.lineage.versionOf",
+            { values: { name } },
+        );
+    }
 
     const BOT_STATE_KEY: Record<BotState, TranslationKey> = {
         armed: "botsList.state.armed",
@@ -813,7 +852,12 @@
     );
     let countsAvailable = $derived(!read.failure && !gridRead.failure && !paperState.bookUnreadable);
     $effect(() => {
-        onactive?.({ active: activeBotCount + activeGridCount, available: countsAvailable });
+        onactive?.({
+            active: activeBotCount + activeGridCount,
+            available: countsAvailable,
+            signals: bots.length,
+            grids: gridViews.length,
+        });
     });
     let stoppingGrid = $derived(gridViews.find((view) => view.grid.id === gridStopConfirmId) ?? null);
 
@@ -982,13 +1026,6 @@
             return false;
         }
     }
-
-    function onBotViewKeydown(event: KeyboardEvent): void {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        event.preventDefault();
-        botView = botView === "signals" ? "grids" : "signals";
-        document.getElementById(`bot-view-${instanceId}-${botView}`)?.focus();
-    }
 </script>
 
 <div class="bots-tab">
@@ -998,231 +1035,197 @@
         </p>
     {/if}
 
-    <div class="bots-toolbar">
-        <div
-            class="bot-switcher"
-            role="tablist"
-            aria-label={$_("settings.automation.botView.label")}
-        >
-            <button
-                type="button"
-                role="tab"
-                id="bot-view-{instanceId}-signals"
-                aria-selected={botView === "signals"}
-                tabindex={botView === "signals" ? 0 : -1}
-                class="bot-view-tab"
-                onclick={() => (botView = "signals")}
-                onkeydown={onBotViewKeydown}
-            >
-                {$_("settings.automation.botView.signals")}
-                <span class="tab-count">{activeBotCount}/{bots.length}</span>
-            </button>
-            <button
-                type="button"
-                role="tab"
-                id="bot-view-{instanceId}-grids"
-                aria-selected={botView === "grids"}
-                tabindex={botView === "grids" ? 0 : -1}
-                class="bot-view-tab"
-                onclick={() => (botView = "grids")}
-                onkeydown={onBotViewKeydown}
-            >
-                {$_("settings.automation.botView.grids")}
-                <span class="tab-count">{activeGridCount}/{gridViews.length}</span>
-            </button>
-        </div>
 
-        <div class="toolbar-actions">
-            {#if botView === "signals"}
-                {#if bots.length > 0}
-                    <Button
-                        variant="ghost-danger"
-                        size="xs"
-                        onClick={() => {
-                            stopAllBots();
-                            alertState.rulesVersion += 1;
-                        }}
-                    >
-                        {$_("settings.automation.stopAll")}
-                    </Button>
+    {#snippet signalActions()}
+            {#if bots.length > 0}
+                <Button
+                    variant="ghost-danger"
+                    size="xs"
+                    onClick={() => {
+                        stopAllBots();
+                        alertState.rulesVersion += 1;
+                    }}
+                >
+                    {$_("settings.automation.stopAll")}
+                </Button>
+            {/if}
+            {#if !creatingBot}
+                <Button variant="outline-accent" size="xs" onClick={() => {
+                    editingBotId = null;
+                    editingBotSnapshot = null;
+                    creatingBot = true;
+                }}>
+                    {$_("settings.automation.editor.createButton")}
+                </Button>
+            {/if}
+            <div class="popover-anchor">
+                <button
+                    bind:this={promoteButton}
+                    type="button"
+                    class="toolbar-button"
+                    popovertarget="promote-{instanceId}"
+                    aria-expanded={promoteOpen}
+                    aria-controls={`promote-${instanceId}`}
+                    aria-describedby={alerts.length === 0 ? `promote-no-alerts-${instanceId}` : undefined}
+                    disabled={alerts.length === 0}
+                >
+                    {$_("settings.automation.promoteTitle")}
+                </button>
+                {#if alerts.length === 0}
+                    <span id={`promote-no-alerts-${instanceId}`} class="toolbar-hint">
+                        {$_("settings.automation.noAlerts")}
+                    </span>
                 {/if}
-                {#if !creatingBot}
-                    <Button variant="outline-accent" size="xs" onClick={() => {
-                        editingBotId = null;
-                        editingBotSnapshot = null;
-                        creatingBot = true;
-                    }}>
-                        {$_("settings.automation.editor.createButton")}
-                    </Button>
-                {/if}
-                <div class="popover-anchor">
-                    <button
-                        bind:this={promoteButton}
-                        type="button"
-                        class="toolbar-button"
-                        popovertarget="promote-{instanceId}"
-                        aria-expanded={promoteOpen}
-                        aria-controls={`promote-${instanceId}`}
-                        aria-describedby={alerts.length === 0 ? `promote-no-alerts-${instanceId}` : undefined}
-                        disabled={alerts.length === 0}
-                    >
-                        {$_("settings.automation.promoteTitle")}
-                    </button>
-                    {#if alerts.length === 0}
-                        <span id={`promote-no-alerts-${instanceId}`} class="toolbar-hint">
-                            {$_("settings.automation.noAlerts")}
-                        </span>
-                    {/if}
-                    <div
-                        bind:this={promotePopover}
-                        id="promote-{instanceId}"
-                        class="panel-popover promote-popover"
-                        popover="auto"
-                        aria-labelledby={`promote-title-${instanceId}`}
-                        data-testid="promote-popover"
-                        ontoggle={(event) => {
-                            promoteOpen = event.newState === "open";
-                            if (promoteOpen) {
-                                promotionComplete = false;
-                                watchPopover(promotePopover, promoteButton);
-                            } else unwatchPopover(promotePopover);
-                        }}
-                    >
-                        <div class="popover-title">
-                            <h2 id={`promote-title-${instanceId}`}>{$_("settings.automation.promoteTitle")}</h2>
-                            <InfoTip text={$_("settings.automation.promoteHint")} />
-                        </div>
+                <div
+                    bind:this={promotePopover}
+                    id="promote-{instanceId}"
+                    class="panel-popover promote-popover"
+                    popover="auto"
+                    aria-labelledby={`promote-title-${instanceId}`}
+                    data-testid="promote-popover"
+                    ontoggle={(event) => {
+                        promoteOpen = event.newState === "open";
+                        if (promoteOpen) {
+                            promotionComplete = false;
+                            watchPopover(promotePopover, promoteButton);
+                        } else unwatchPopover(promotePopover);
+                    }}
+                >
+                    <div class="popover-title">
+                        <h2 id={`promote-title-${instanceId}`}>{$_("settings.automation.promoteTitle")}</h2>
+                        <InfoTip text={$_("settings.automation.promoteHint")} />
+                    </div>
+                    <label class="field">
+                        <span>{$_("settings.automation.sourceAlert")}</span>
+                        <select bind:value={sourceId}>
+                            {#each alerts as alert (alert.id)}
+                                <option value={alert.id}>
+                                    {alert.name} — {alert.symbol} — {conditionOf(alert)}
+                                </option>
+                            {/each}
+                        </select>
+                    </label>
+                    <div class="field-grid">
                         <label class="field">
-                            <span>{$_("settings.automation.sourceAlert")}</span>
-                            <select bind:value={sourceId}>
-                                {#each alerts as alert (alert.id)}
-                                    <option value={alert.id}>
-                                        {alert.name} — {alert.symbol} — {conditionOf(alert)}
+                            <span>{$_("settings.automation.side")}</span>
+                            <select bind:value={side}>
+                                <option value="buy">{$_("rules.sentence.orderSide.buy")}</option>
+                                <option value="sell">{$_("rules.sentence.orderSide.sell")}</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>{$_("settings.automation.sizeBasis")}</span>
+                            <select bind:value={sizeBasis}>
+                                {#each sizeBases as basis (basis)}
+                                    <option value={basis}>
+                                        {$_(`rules.sentence.basis.${basis}`)}
                                     </option>
                                 {/each}
                             </select>
                         </label>
-                        <div class="field-grid">
-                            <label class="field">
-                                <span>{$_("settings.automation.side")}</span>
-                                <select bind:value={side}>
-                                    <option value="buy">{$_("rules.sentence.orderSide.buy")}</option>
-                                    <option value="sell">{$_("rules.sentence.orderSide.sell")}</option>
-                                </select>
-                            </label>
-                            <label class="field">
-                                <span>{$_("settings.automation.sizeBasis")}</span>
-                                <select bind:value={sizeBasis}>
-                                    {#each sizeBases as basis (basis)}
-                                        <option value={basis}>
-                                            {$_(`rules.sentence.basis.${basis}`)}
-                                        </option>
-                                    {/each}
-                                </select>
-                            </label>
-                            <label class="field">
-                                <span>{$_("settings.automation.size")}</span>
-                                <input type="text" inputmode="decimal" bind:value={size} />
-                            </label>
-                            <label class="field" for="promote-stop-distance">
-                                <span>{$_("settings.automation.stopDistance")}</span>
-                                <input
-                                    id="promote-stop-distance"
-                                    type="text"
-                                    inputmode="decimal"
-                                    bind:value={stopDistance}
-                                    aria-invalid={refusal?.field === "promoteStopDistance" ? "true" : "false"}
-                                    aria-describedby={refusal?.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
-                                />
-                            </label>
-                        </div>
-                        {#if refusal}
-                            <p
-                                id={refusal.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
-                                class="text-sm text-[var(--danger-color)]"
-                                role="alert"
-                            >
-                                {$_(refusal.key as TranslationKey, {
-                                    values: { field: refusal.field },
-                                })}
-                            </p>
-                        {/if}
-                        <div class="popover-actions">
-                            <Button variant="accent" size="xs" onClick={promote} disabled={!sourceId || promotionComplete}>
-                                {$_("settings.automation.promote")}
-                            </Button>
-                        </div>
-                    </div>
-                </div>
-            {:else}
-                {#if !creatingGrid}
-                    <Button
-                        variant="outline-accent"
-                        size="xs"
-                        onClick={() => {
-                            editingGridId = null;
-                            editingGridSnapshot = null;
-                            creatingGrid = true;
-                        }}
-                    >
-                        {$_("settings.automation.grid.createButton")}
-                    </Button>
-                {/if}
-                <div class="popover-anchor">
-                    <button
-                        bind:this={gridSettingsButton}
-                        type="button"
-                        class="toolbar-button toolbar-icon"
-                        popovertarget="grid-settings-{instanceId}"
-                        aria-label={$_("settings.automation.botToolbar.gridSettings")}
-                        aria-expanded={gridSettingsOpen}
-                        aria-controls={`grid-settings-${instanceId}`}
-                        title={$_("settings.automation.botToolbar.gridSettings")}
-                    >
-                        ⚙
-                    </button>
-                    <div
-                        bind:this={gridSettingsPopover}
-                        id="grid-settings-{instanceId}"
-                        class="panel-popover grid-settings-popover"
-                        popover="auto"
-                        aria-labelledby={`grid-settings-title-${instanceId}`}
-                        data-testid="grid-settings-popover"
-                        ontoggle={(event) => {
-                            gridSettingsOpen = event.newState === "open";
-                            if (gridSettingsOpen) watchPopover(gridSettingsPopover, gridSettingsButton);
-                            else unwatchPopover(gridSettingsPopover);
-                        }}
-                    >
-                        <h2 id={`grid-settings-title-${instanceId}`}>{$_("settings.automation.botToolbar.gridSettings")}</h2>
-                        <div class="setting-row" data-testid="grid-manual-adds-policy">
-                            <div>
-                                <div class="setting-label">
-                                    <label for="grid-allow-manual-adds">
-                                        {$_("botsList.grid.allowManualAdds")}
-                                    </label>
-                                    <InfoTip text={$_("botsList.grid.allowManualAddsDesc")} />
-                                </div>
-                                <p class="setting-state" data-testid="grid-manual-adds-state">
-                                    {$_(paperState.config.allowManualAddsToGridPositions
-                                        ? "botsList.grid.allowManualAddsStateOn"
-                                        : "botsList.grid.allowManualAddsStateOff")}
-                                </p>
-                            </div>
-                            <Toggle
-                                id="grid-allow-manual-adds"
-                                checked={paperState.config.allowManualAddsToGridPositions}
-                                onchange={(e) => {
-                                    const target = e.currentTarget as HTMLInputElement;
-                                    paperState.setConfig("allowManualAddsToGridPositions", target.checked);
-                                }}
+                        <label class="field">
+                            <span>{$_("settings.automation.size")}</span>
+                            <input type="text" inputmode="decimal" bind:value={size} />
+                        </label>
+                        <label class="field" for="promote-stop-distance">
+                            <span>{$_("settings.automation.stopDistance")}</span>
+                            <input
+                                id="promote-stop-distance"
+                                type="text"
+                                inputmode="decimal"
+                                bind:value={stopDistance}
+                                aria-invalid={refusal?.field === "promoteStopDistance" ? "true" : "false"}
+                                aria-describedby={refusal?.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
                             />
-                        </div>
+                        </label>
+                    </div>
+                    {#if refusal}
+                        <p
+                            id={refusal.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
+                            class="text-sm text-[var(--danger-color)]"
+                            role="alert"
+                        >
+                            {$_(refusal.key as TranslationKey, {
+                                values: { field: refusal.field },
+                            })}
+                        </p>
+                    {/if}
+                    <div class="popover-actions">
+                        <Button variant="accent" size="xs" onClick={promote} disabled={!sourceId || promotionComplete}>
+                            {$_("settings.automation.promote")}
+                        </Button>
                     </div>
                 </div>
+            </div>
+    {/snippet}
+
+    {#snippet gridActions()}
+            {#if !creatingGrid}
+                <Button
+                    variant="outline-accent"
+                    size="xs"
+                    onClick={() => {
+                        editingGridId = null;
+                        editingGridSnapshot = null;
+                        creatingGrid = true;
+                    }}
+                >
+                    {$_("settings.automation.grid.createButton")}
+                </Button>
             {/if}
-        </div>
-    </div>
+            <div class="popover-anchor">
+                <button
+                    bind:this={gridSettingsButton}
+                    type="button"
+                    class="toolbar-button toolbar-icon"
+                    popovertarget="grid-settings-{instanceId}"
+                    aria-label={$_("settings.automation.botToolbar.gridSettings")}
+                    aria-expanded={gridSettingsOpen}
+                    aria-controls={`grid-settings-${instanceId}`}
+                    title={$_("settings.automation.botToolbar.gridSettings")}
+                >
+                    ⚙
+                </button>
+                <div
+                    bind:this={gridSettingsPopover}
+                    id="grid-settings-{instanceId}"
+                    class="panel-popover grid-settings-popover"
+                    popover="auto"
+                    aria-labelledby={`grid-settings-title-${instanceId}`}
+                    data-testid="grid-settings-popover"
+                    ontoggle={(event) => {
+                        gridSettingsOpen = event.newState === "open";
+                        if (gridSettingsOpen) watchPopover(gridSettingsPopover, gridSettingsButton);
+                        else unwatchPopover(gridSettingsPopover);
+                    }}
+                >
+                    <h2 id={`grid-settings-title-${instanceId}`}>{$_("settings.automation.botToolbar.gridSettings")}</h2>
+                    <div class="setting-row" data-testid="grid-manual-adds-policy">
+                        <div>
+                            <div class="setting-label">
+                                <label for="grid-allow-manual-adds">
+                                    {$_("botsList.grid.allowManualAdds")}
+                                </label>
+                                <InfoTip text={$_("botsList.grid.allowManualAddsDesc")} />
+                            </div>
+                            <p class="setting-state" data-testid="grid-manual-adds-state">
+                                {$_(paperState.config.allowManualAddsToGridPositions
+                                    ? "botsList.grid.allowManualAddsStateOn"
+                                    : "botsList.grid.allowManualAddsStateOff")}
+                            </p>
+                        </div>
+                        <Toggle
+                            id="grid-allow-manual-adds"
+                            checked={paperState.config.allowManualAddsToGridPositions}
+                            onchange={(e) => {
+                                const target = e.currentTarget as HTMLInputElement;
+                                paperState.setConfig("allowManualAddsToGridPositions", target.checked);
+                            }}
+                        />
+                    </div>
+                </div>
+            </div>
+    {/snippet}
 
     {#snippet deleteConfirm(kind: "bot" | "grid")}
         {#if pendingDelete?.kind === kind}
@@ -1276,10 +1279,18 @@
 
     <div
         class="bot-view-panel"
-        role="tabpanel"
-        aria-labelledby="bot-view-{instanceId}-signals"
-        hidden={botView !== "signals"}
+        role="region"
+        aria-labelledby="bot-section-{instanceId}-signals"
+        data-testid="bots-signal-section"
+        hidden={!showsSignals}
     >
+            <div class="section-head">
+                <h2 id="bot-section-{instanceId}-signals" class="section-title">
+                    {$_("settings.automation.botView.signals")}
+                    <span class="tab-count">{activeBotCount}/{bots.length}</span>
+                </h2>
+                <div class="toolbar-actions">{@render signalActions()}</div>
+            </div>
             {#if creatingBot}
                 <BotEditor
                     bot={null}
@@ -1325,8 +1336,20 @@
                     <tbody>
                         {#each bots as bot (bot.id)}
                             {@const life = botLifeOf(bot)}
+                            {@const origin = lineage.originOf(bot)}
                             <tr data-testid={`bot-row-${bot.id}`} class:disabled-row={bot.enabled === false}>
-                                <th scope="row">{bot.name}</th>
+                                <th scope="row">
+                                    {bot.name}
+                                    {#if origin}
+                                        <span
+                                            class="lineage-line"
+                                            class:control-table-mono={origin.kind === "unknown"}
+                                            data-testid={`bot-lineage-${bot.id}`}
+                                        >
+                                            {originLabel(origin)}
+                                        </span>
+                                    {/if}
+                                </th>
                                 <td>{bot.symbol}</td>
                                 <td>{$_(`rules.sentence.orderSide.${bot.action.order?.side ?? "buy"}`)}</td>
                                 <td>
@@ -1394,15 +1417,6 @@
                                         <summary>{$_("dashboard.alerts.configuration")}</summary>
                                         <div class="details-content">
                                             <p>{sentenceOf(bot)}</p>
-                                            {#if bot.provenance.derived_from_hash}
-                                                <p class="control-table-mono control-table-muted">
-                                                    {$_("settings.automation.derivedFrom", {
-                                                        values: {
-                                                            hash: bot.provenance.derived_from_hash.slice(0, 12),
-                                                        },
-                                                    })}
-                                                </p>
-                                            {/if}
                                             {#if guardRowsOf(bot.id).length > 0}
                                                 <details data-testid="bot-guard-history-{bot.id}">
                                                     <summary>
@@ -1434,11 +1448,18 @@
 
     <div
         class="bot-view-panel"
-        role="tabpanel"
-        aria-labelledby="bot-view-{instanceId}-grids"
+        role="region"
+        aria-labelledby="bot-section-{instanceId}-grids"
         data-testid="bots-grid-section"
-        hidden={botView !== "grids"}
+        hidden={!showsGrids}
     >
+            <div class="section-head">
+                <h2 id="bot-section-{instanceId}-grids" class="section-title">
+                    {$_("settings.automation.botView.grids")}
+                    <span class="tab-count">{activeGridCount}/{gridViews.length}</span>
+                </h2>
+                <div class="toolbar-actions">{@render gridActions()}</div>
+            </div>
             {#if gridRead.failure}
                 <p class="text-sm text-[var(--danger-color)]" role="alert">
                     {$_(gridRead.failure as TranslationKey)}
@@ -1713,42 +1734,6 @@
         gap: var(--space-3);
     }
 
-    .bots-toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-3);
-        flex-wrap: wrap;
-    }
-
-    .bot-switcher {
-        display: flex;
-        align-items: center;
-        gap: var(--space-1);
-    }
-
-    .bot-view-tab {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-2);
-        min-block-size: 2rem;
-        padding: 0 var(--space-3);
-        border: 1px solid transparent;
-        border-radius: var(--radius-sm);
-        background: transparent;
-        color: var(--text-secondary);
-        cursor: pointer;
-        font-size: 0.78rem;
-    }
-
-    .bot-view-tab[aria-selected="true"] {
-        border-color: var(--border-color);
-        background: var(--bg-tertiary);
-        color: var(--text-primary);
-        font-weight: 650;
-    }
-
     .tab-count {
         color: var(--text-secondary);
         font-size: 0.7rem;
@@ -1937,6 +1922,31 @@
         min-inline-size: 0;
     }
 
+    .section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        flex-wrap: wrap;
+    }
+
+    .section-title {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        margin: 0;
+        color: var(--text-primary);
+        font-size: 0.82rem;
+        font-weight: 650;
+    }
+
+    .lineage-line {
+        display: block;
+        color: var(--text-secondary);
+        font-size: 0.68rem;
+        font-weight: 400;
+    }
+
     .bot-view-panel[hidden] {
         display: none;
     }
@@ -2069,7 +2079,7 @@
     }
 
     @media (max-width: 720px) {
-        .bots-toolbar {
+        .section-head {
             align-items: flex-start;
             flex-direction: column;
         }

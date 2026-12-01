@@ -168,12 +168,18 @@
   },
   "dashboard": {
     "controlCenter": {
-      "title": "Alerts & Bots",
-      "automationTitle": "Alerts & Bots",
+      "title": "Automation",
+      "automationTitle": "Automation",
       "paperBadge": "Paper",
       "description": "Armed alerts, their firing log, and the bots that act on them.",
       "unreadAria": "{label}, {count} unread",
-      "tabBots": "Bots",
+      "filterLabel": "Show",
+      "filterAll": "All",
+      "filterAlarms": "Alarms",
+      "filterBots": "Bots",
+      "filterGrids": "Grids",
+      "logTitle": "Firing log",
+      "logClose": "Close log",
       "newAlert": "New alert",
       "summary": "{alerts} alerts · {bots} bots active",
       "summaryUnavailable": "Automation status unavailable"
@@ -848,6 +854,7 @@
       "manageList": {
         "tabAlerts": "Alerts ({count})",
         "tabLog": "Log ({count})",
+        "derivedBots": "Promoted to bot: {names}",
         "colName": "Name",
         "colSymbol": "Symbol",
         "colStatus": "Status",
@@ -3225,7 +3232,6 @@
     "brokenAlertReportLogDesc": "No message. The alert panel still shows which alerts are affected.",
     "automation": {
       "botView": {
-        "label": "Bot type",
         "signals": "Signal bots",
         "grids": "Grid bots"
       },
@@ -3245,6 +3251,11 @@
       "deleteGridRefused": "Grid “{name}” cannot be deleted now: it is running or still holds positions or orders. Stop or close it first.",
       "deleteGridChanged": "This grid changed or was deleted in another tab. Reload the list.",
       "derivedFrom": "Promoted from the strategy {hash}…",
+      "lineage": {
+        "fromAlarm": "from alarm “{name}”",
+        "versionOf": "version of “{name}”",
+        "unnamed": "unnamed"
+      },
       "promoteTitle": "Promote an alert",
       "promoteHint": "The alert stays exactly as it is, still armed and still announcing. Promoting writes a new bot beside it, so you can watch and act at the same time.",
       "noAlerts": "No alerts to promote. Arm one in the alert panel first.",

@@ -50,6 +50,9 @@
     import { readDrawingAnchorLedger } from "../../../services/alertEngine/drawingAnchors";
     import { readShadowLedger, type ShadowFiringRecord } from "../../../services/alertEngine/shadowLedger";
     import { readBotLogRows, readBots } from "../../../services/alertEngine/botStore";
+    import { isBot } from "../../../services/alertEngine/botAccount";
+    import { ruleSchema } from "../../../lib/rules/ruleSchema";
+    import { buildRuleLineage } from "../../../lib/alerts/ruleLineage";
     import { logger } from "../../../services/logger";
     import { sendTestAnnouncement } from "../../../stores/alertDelivery";
     import { channelsLabel } from "../../../lib/alerts/lifecycleLabels";
@@ -78,15 +81,22 @@
 
     /**
      * FEAT-0749 — the body of the Manage surface, without a tab strip of its
-     * own. The control center renders it under its own tabs; since FEAT-0843
+     * own. The desk renders it twice since FEAT-0847: the alarms section of
+     * its list, and the firing log in the drawer beside it; since FEAT-0843
      * the composer no longer carries a Manage tab — the desk owns the list,
      * and "Edit" opens the composer on the row's rule.
      */
     let {
         view,
         oncounts,
+        showBanners = true,
     }: {
         view: "alerts" | "log";
+        /**
+         * FEAT-0847 — the desk mounts this body twice, the list and the log
+         * drawer beside it; the store banners belong to one of them only.
+         */
+        showBanners?: boolean;
         oncounts?: (counts: {
             alerts: number;
             log: number;
@@ -167,6 +177,32 @@
     let visibleRows = $derived(
         sortManageRows(filterManageRows(baseRows, filters, query), sort),
     );
+
+    /*
+     * FEAT-0847 — the bots derived from each alarm as it stands now, by the
+     * core's content hash. An unreadable store costs the lineage, not the
+     * list: the banners above already report the store.
+     */
+    let derivedBotsById = $derived.by(() => {
+        void alertState.rulesVersion;
+        const names = new Map<string, string[]>();
+        let rules: RuleDocument[];
+        try {
+            rules = readRuleStore();
+        } catch {
+            return names;
+        }
+        const lineage = buildRuleLineage(rules, (rule) => ruleSchema.contentHash(rule), isBot);
+        // Over the stored alarms, not the rows a search leaves: hashing the
+        // whole store on every keystroke would put the core on the typing path.
+        for (const row of baseRows) {
+            const bots = lineage.derivedBotsOf(row.id);
+            if (bots.length > 0) {
+                names.set(row.id, bots.map((bot) => bot.name?.trim() || bot.id));
+            }
+        }
+        return names;
+    });
 
     // Bots fire through the same sink but never appear in `alarmRows`, so the
     // log needs them separately: otherwise an active bot reads as deleted, and
@@ -364,6 +400,7 @@
     }
 </script>
 
+{#if showBanners}
 <!--
   FEAT-0387: migrated alerts are evaluated on 1m candle close instead of per
   tick. Shown here rather than as a startup toast because this is the screen a
@@ -483,6 +520,8 @@
     </div>
 {/if}
 
+{/if}
+
 {#if view === "alerts"}
     <div class="panel-body">
     <AlertFilters
@@ -519,6 +558,7 @@
                     <AlertRow
                         {row}
                         broken={brokenById.get(row.id)}
+                        derivedBots={derivedBotsById.get(row.id)}
                         suspendedReason={suspendedReason(row.id)}
                         {dateFormatter}
                         onToggle={toggleRow}

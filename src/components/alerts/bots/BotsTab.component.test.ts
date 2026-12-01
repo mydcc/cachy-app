@@ -38,6 +38,8 @@ const mocks = vi.hoisted(() => ({
   validate: vi.fn(),
   validateGrid: vi.fn((doc: unknown) => doc),
   openAlertPanelForEdit: vi.fn(),
+  // FEAT-0847 — a stand-in for the core's content hash: one per id.
+  contentHash: vi.fn((rule: RuleDocument) => `hash-${rule.id}`),
 }));
 
 vi.mock("../../../lib/alerts/openAlertPanel", () => ({
@@ -72,7 +74,11 @@ vi.mock("../../../services/alertEngine/botStore", () => ({
 
 vi.mock("../../../lib/rules/ruleSchema", () => ({
   isRuleRefusedError: (error: unknown) => error instanceof Error && error.name === "RuleRefusedError",
-  ruleSchema: { validate: mocks.validate, validateGrid: mocks.validateGrid },
+  ruleSchema: {
+    validate: mocks.validate,
+    validateGrid: mocks.validateGrid,
+    contentHash: mocks.contentHash,
+  },
 }));
 
 vi.mock("../../../services/logger", () => ({
@@ -95,7 +101,7 @@ vi.mock("../../../locales/i18n", async () => {
   return { _: readable(translate), locale: readable("en") };
 });
 
-import BotsTab from "./BotsTab.svelte";
+import BotsTabTestHost, { botsTabHost } from "./BotsTabTestHost.svelte";
 import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
 import { alertState } from "../../../stores/alerts.svelte";
@@ -183,8 +189,10 @@ let component: ReturnType<typeof mount> | null = null;
 let storedRules: RuleDocument[] = [];
 let previousManualAdds = false;
 
-function render(onactive?: (counts: { active: number; available: boolean }) => void) {
-  component = mount(BotsTab, { target: host, props: { onactive } });
+function render(
+  onactive?: (counts: { active: number; available: boolean; signals: number; grids: number }) => void,
+) {
+  component = mount(BotsTabTestHost, { target: host, props: { onactive } });
   flushSync();
 }
 
@@ -254,10 +262,9 @@ function revealedHelp(testId: string): string {
   return (tooltip.textContent ?? "").trim();
 }
 
-function showBotView(view: "signals" | "grids"): void {
-  const tab = host.querySelector<HTMLButtonElement>(`[id$="-${view}"]`);
-  expect(tab, `${view} tab is missing`).not.toBeNull();
-  tab!.click();
+/** The desk's filter, switched on the mounted instance (FEAT-0847). */
+function showBotView(view: "signals" | "grids" | "all"): void {
+  botsTabHost.view = view;
   flushSync();
 }
 
@@ -289,6 +296,7 @@ function openPopover(testId: string): HTMLElement {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  botsTabHost.view = "signals";
   previousManualAdds = paperState.config.allowManualAddsToGridPositions;
   storedRules = [alert];
   mocks.readRuleStore.mockImplementation(() => storedRules);
@@ -988,7 +996,7 @@ describe("FEAT-0841 — compact automation desk", () => {
     const onactive = vi.fn();
     render(onactive);
 
-    expect(onactive).toHaveBeenLastCalledWith({ active: 1, available: true });
+    expect(onactive).toHaveBeenLastCalledWith(expect.objectContaining({ active: 1, available: true }));
   });
 
   it("reports bot counts unavailable when the rule store cannot be read", () => {
@@ -998,7 +1006,7 @@ describe("FEAT-0841 — compact automation desk", () => {
     const onactive = vi.fn();
     render(onactive);
 
-    expect(onactive).toHaveBeenLastCalledWith({ active: 0, available: false });
+    expect(onactive).toHaveBeenLastCalledWith(expect.objectContaining({ active: 0, available: false }));
   });
 
   it("keeps start guidance visible when tooltips are disabled", () => {
@@ -1112,38 +1120,24 @@ describe("FEAT-0840 — grid control-panel help", () => {
     },
   );
 
-  it("switches between signal and grid views from the keyboard", () => {
+  it("shows the section the desk filter picks, and both under All", () => {
     render();
-    const signals = host.querySelector<HTMLButtonElement>('[id$="-signals"]');
-    const grids = host.querySelector<HTMLButtonElement>('[id$="-grids"]');
-    expect(signals).not.toBeNull();
-    expect(grids).not.toBeNull();
-    const signalsPanel = host.querySelector<HTMLElement>(`[aria-labelledby="${signals!.id}"]`);
-    const gridsPanel = host.querySelector<HTMLElement>(`[aria-labelledby="${grids!.id}"]`);
+    const signals = host.querySelector<HTMLElement>('[data-testid="bots-signal-section"]')!;
+    const grids = host.querySelector<HTMLElement>('[data-testid="bots-grid-section"]')!;
+    expect(signals.hasAttribute("hidden")).toBe(false);
+    expect(grids.hasAttribute("hidden")).toBe(true);
 
-    signals!.focus();
-    signals!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    flushSync();
+    showBotView("grids");
+    expect(signals.hasAttribute("hidden")).toBe(true);
+    expect(grids.hasAttribute("hidden")).toBe(false);
 
-    expect(grids!.getAttribute("aria-selected")).toBe("true");
-    expect(grids!.tabIndex).toBe(0);
-    expect(signals!.getAttribute("aria-selected")).toBe("false");
-    expect(signals!.tabIndex).toBe(-1);
-    expect(document.activeElement).toBe(grids);
-    expect(gridsPanel?.hasAttribute("hidden")).toBe(false);
-    expect(signalsPanel?.hasAttribute("hidden")).toBe(true);
-
-    grids!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-    flushSync();
-    expect(signals!.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(signals);
-    expect(signalsPanel?.hasAttribute("hidden")).toBe(false);
-    expect(gridsPanel?.hasAttribute("hidden")).toBe(true);
-
-    signals!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-    flushSync();
-    expect(grids!.getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(grids);
+    showBotView("all");
+    expect(signals.hasAttribute("hidden")).toBe(false);
+    expect(grids.hasAttribute("hidden")).toBe(false);
+    // Each section names itself, so two tables on one screen stay apart.
+    expect(signals.querySelector("h2")?.textContent).toContain(translation(en, "settings.automation.botView.signals"));
+    expect(grids.querySelector("h2")?.textContent).toContain(translation(en, "settings.automation.botView.grids"));
+    expect(host.querySelector('[role="tablist"]')).toBeNull();
   });
 });
 
@@ -1438,5 +1432,66 @@ describe("FEAT-0811 — direct bot creation", () => {
     const banner = host.querySelector<HTMLElement>('[data-testid="grids-account-unavailable"]');
     expect(banner).not.toBeNull();
     expect(banner!.textContent).toContain("frozen with the paper book");
+  });
+});
+
+describe("FEAT-0847 — a bot row names where it came from", () => {
+  function derived(id: string, from: string, name = id): RuleDocument {
+    return {
+      ...bot({ basis: "percent_of_entry", distance: "2" }),
+      id,
+      name,
+      provenance: { source: "human", created_at_ms: 1, derived_from_hash: from },
+    };
+  }
+
+  const lineageOf = (id: string) =>
+    host.querySelector(`[data-testid="bot-lineage-${id}"]`)?.textContent?.trim();
+
+  it("names the alarm it was promoted from, on the row itself", () => {
+    storedRules = [alert, derived("bot-1", "hash-alert-1")];
+    render();
+
+    expect(lineageOf("bot-1")).toBe(`from alarm “${alert.name}”`);
+    // On the row, not only inside the collapsed configuration.
+    expect(host.querySelector('[data-testid="bot-lineage-bot-1"]')?.closest("details")).toBeNull();
+  });
+
+  it("names the bot a version was derived from", () => {
+    storedRules = [derived("bot-1", "hash-alert-1", "v1"), derived("bot-2", "hash-bot-1", "v2")];
+    render();
+
+    expect(lineageOf("bot-2")).toBe("version of “v1”");
+  });
+
+  it("keeps the short hash when the origin no longer matches", () => {
+    storedRules = [derived("bot-1", "f".repeat(64))];
+    render();
+
+    expect(lineageOf("bot-1")).toBe(
+      translation(en, "settings.automation.derivedFrom").replace("{hash}", "f".repeat(12)),
+    );
+  });
+
+  it("falls back to the short hash when the core cannot hash", () => {
+    mocks.contentHash.mockImplementation(() => {
+      throw new Error("core unavailable");
+    });
+    try {
+      storedRules = [alert, derived("bot-1", "c".repeat(64))];
+      render();
+
+      expect(lineageOf("bot-1")).toContain("cccccccccccc");
+      expect(host.querySelector('[data-testid="bot-row-bot-1"]')).not.toBeNull();
+    } finally {
+      mocks.contentHash.mockImplementation((rule: RuleDocument) => `hash-${rule.id}`);
+    }
+  });
+
+  it("says nothing for a bot that was not derived", () => {
+    storedRules = [{ ...derived("bot-1", "x"), provenance: { source: "human", created_at_ms: 1 } }];
+    render();
+
+    expect(host.querySelector('[data-testid="bot-lineage-bot-1"]')).toBeNull();
   });
 });
