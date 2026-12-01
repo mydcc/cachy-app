@@ -129,3 +129,85 @@ both legs included — as an amount and as a share of the paper account.
   condition. Keeping it out of the evaluator preserves ADR-0012's division.
 - **No grid support.** Rejected: the product goal is a bot system, and a grid is
   the shape most traders ask for after the conditional bot.
+
+## Amendment (2026-12-01): a one-shot start trigger and a range relative to the start (FEAT-0851)
+
+- **Amendment status:** Proposed — decisions taken by @mydcc on 2026-12-01;
+  accepted with the review of FEAT-0851
+- **Deciders:** @mydcc
+
+### Context
+
+A grid starts only by hand, at a fixed range. A trader who wants a ladder
+"once BTC closes above 60 000, ±5 % around wherever it is then" has to watch
+for the close and then retype the range. Both halves change what the grid
+does without a person confirming it at the moment it happens: the start
+places every opening order, and the range decides where they rest. That is a
+change to points 1 and 3 above, so it is decided here and not in code.
+
+### Decision
+
+**11. A grid may wait for a one-shot start trigger.** The document carries an
+optional `start_trigger`, an ordinary `Condition` validated at the trigger site
+and evaluated by the core on each close of `evaluation_timeframe`, like the
+trend filter and the stop-out. The lifecycle gains `waiting` between `armed`
+and `active`: starting a grid that has a trigger arms it, and it waits. A
+waiting grid holds no orders, reserves no `(symbol, side)` and no budget, and
+may be disarmed back to `armed`. It cannot be edited while it waits.
+
+- **It fires once.** The first close on which the trigger reads true starts
+  the grid. An indeterminate reading does not fire and does not consume it.
+- **A refused start consumes it** (decided 2026-12-01). When the triggered
+  start is refused — the slot is held, the budget does not fit, paper trading
+  is off, the book is unreadable — the grid goes to `closed` with the reason
+  `start_refused` and says so. It does not retry on a later close, because a
+  later start would happen at a price and time nobody chose.
+- **Each run waits again** (decided 2026-12-01). Starting a closed grid that
+  has a trigger arms it again; the trigger is one-shot per run, not per
+  document.
+
+**12. A grid's range may be relative to its start.** Instead of `lower_price`
+and `upper_price` the document may carry `relative_range`: `below_pct`,
+`above_pct` and `stop_pct`, each a percentage of an anchor price. A document
+carries one form or the other, never both.
+
+- **The anchor is a closed candle** (decided 2026-12-01). For a triggered
+  start it is the close of the candle the trigger fired on; for a manual start
+  it is the close of the last closed candle of `evaluation_timeframe`. Both
+  are deterministic and replayable, unlike a live mark price.
+- **The anchor is runtime state, not strategy.** It is written to the grid's
+  runtime record when the run starts and read back on every reload, so the
+  ladder is rebuilt from the same prices (point 4). The document, and with it
+  the content hash, does not change when a run starts.
+- **A relative range carries its own stop** (decided 2026-12-01). An absolute
+  stop-out price can land inside a ladder whose position is not known until
+  the start, so a relative range must state `stop_pct`, beyond the range on
+  the grid's losing side: below `lower` for a long grid
+  (`stop_pct > below_pct`, `stop_pct < 100`), above `upper` for a short one
+  (`stop_pct > above_pct`). The core resolves it with the range and reads it on
+  each close of `evaluation_timeframe`; a close at or through it stops the
+  grid, exactly as a `stop_out` condition does. The `stop_out` list may then be
+  empty; further conditions stay allowed.
+- **A relative range is allowed for manual starts too** (decided 2026-12-01),
+  so there is one rule for what a relative range means.
+
+The range resolution is a core function: anchor and document in, `lower`,
+`upper` and the stop price out, all `Decimal`. The runtime never computes it.
+
+### Consequences
+
+- An unattended start becomes possible. It is bounded by everything a manual
+  start is bounded by — paper only, the slot check, the budget check — and by
+  a mandatory stop on a relative range.
+- The worst-case loss of a relative grid is known only at the start. The
+  editor shows it for the current price as an estimate and says so.
+- A grid's slot and budget are not held while it waits, so a waiting grid can
+  lose its start to another bot. It then closes with `start_refused` instead
+  of starting later.
+
+### What is now forbidden
+
+- A triggered start that retries after a refusal.
+- A relative range without a stop beyond it, or one whose anchor is a live
+  price rather than a closed candle.
+- A run that recomputes its range after it started.
