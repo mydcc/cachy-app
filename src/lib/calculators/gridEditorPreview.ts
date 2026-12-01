@@ -122,9 +122,10 @@ function parsePositiveDecimal(raw: string): Decimal | null {
 }
 
 /**
- * FEAT-0851 — estimate a relative range at `reference`, the last close, for the
- * editor's preview only. The run's own range is resolved by the core from the
- * close it starts on (ADR-0027 point 12); this never reaches a ladder.
+ * FEAT-0851 — estimate a relative range at `reference`, the price the editor is
+ * showing, for the editor's preview only. The run's own range is resolved by the
+ * core from the last closed candle (ADR-0027 point 12), so the estimate can
+ * differ from it by up to one bucket; this never reaches a ladder.
  *
  * Returns `null` while any input is missing or not positive.
  */

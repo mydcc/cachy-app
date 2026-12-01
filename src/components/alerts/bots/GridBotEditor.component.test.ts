@@ -480,7 +480,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             );
         });
 
-        it("estimates the range at the last close and says the run anchors on its own close", () => {
+        it("estimates the range at the current price and says the run anchors on a closed candle", () => {
             const candles: EvaluationCandle[] = [
                 { open_time_ms: 0, open: "50000", high: "50000", low: "50000", close: "50000", volume: "1" },
             ];
@@ -489,6 +489,10 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             const estimate = host.querySelector('[data-testid="grid-relative-estimate"]')?.textContent ?? "";
             expect(estimate).toContain("47500 – 52500");
             expect(estimate).toContain("stop 45000");
+            // The price is the forming candle's close, so the label must not call
+            // it a close, and the run anchors on a different (closed) candle.
+            expect(estimate).toContain("current price");
+            expect(estimate).toContain("last closed candle");
         });
     });
 });

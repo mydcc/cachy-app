@@ -201,11 +201,12 @@
     let draftStopOut = $derived(stopOutRows.map((r) => toCondition(r, timeframe)));
 
     // FEAT-0851 — a relative range has no prices before its run; the preview
-    // estimates them at the last close and says so. The run's own range is the core's.
-    let lastClose = $derived(currentCandles.at(-1)?.close ?? null);
+    // estimates them at the current price and says so. The run itself anchors on
+    // the last closed candle, so the two can differ by up to one bucket.
+    let lastPrice = $derived(currentCandles.at(-1)?.close ?? null);
     let relativeEstimate = $derived(
         rangeMode === "relative"
-            ? estimateRelativeRange({ side, reference: lastClose, belowPct, abovePct, stopPct })
+            ? estimateRelativeRange({ side, reference: lastPrice, belowPct, abovePct, stopPct })
             : null,
     );
     let previewLower = $derived(
@@ -729,9 +730,9 @@
         {#if rangeMode === "relative"}
             <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.relativeHint")}</p>
             <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-relative-estimate">
-                {#if relativeEstimate !== null && lastClose !== null}
+                {#if relativeEstimate !== null && lastPrice !== null}
                     {t("settings.automation.grid.relativeEstimate", {
-                        price: lastClose,
+                        price: lastPrice,
                         lower: relativeEstimate.lower.toSignificantDigits(8).toString(),
                         upper: relativeEstimate.upper.toSignificantDigits(8).toString(),
                         stop: relativeEstimate.stop.toSignificantDigits(8).toString(),

@@ -1043,7 +1043,8 @@ pub struct GridEvaluationVerdict {
     pub anchor_time_ms: Option<i64>,
     /// `trend_filter` answer, or `None` when the grid declares no filter.
     pub trend_filter: Option<GridConditionVerdict>,
-    /// `true` iff at least one `stop_out` condition evaluated to `True`.
+    /// `true` iff a `stop_out` condition or the stop a relative range resolved
+    /// to evaluated to `True`.
     pub stop_out_triggered: bool,
     /// Positional verdict for each entry in `document.stop_out`.
     pub stop_out_verdicts: Vec<GridConditionVerdict>,
@@ -1055,8 +1056,9 @@ pub struct GridEvaluationVerdict {
     /// on (point 12). `None` without a closed candle.
     pub anchor_close: Option<Decimal>,
     /// Whether the anchor close lies at or through the stop a relative range
-    /// resolved to; `None` for an absolute grid or without a run anchor.
-    /// When `true`, `stop_out_triggered` is `true` too.
+    /// resolved to; `None` for an absolute grid. A relative grid without a run
+    /// anchor is `Indeterminate`, not `None`: a run that lost its anchor must
+    /// not read as safe. When `true`, `stop_out_triggered` is `true` too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub range_stop: Option<GridConditionVerdict>,
 }
@@ -1071,7 +1073,10 @@ fn truth_to_grid_verdict(value: Truth) -> GridConditionVerdict {
 
 /// FEAT-0819 — evaluate a grid's `trend_filter` and `stop_out` conditions at
 /// the last closed candle of `evaluation_timeframe`, using the exact same
-/// condition evaluator as rules and exits (ADR-0012: one evaluator).
+/// condition evaluator as rules and exits (ADR-0012: one evaluator). FEAT-0851
+/// adds the `start_trigger` and, with `run_anchor`, the stop a relative range
+/// resolved to; the verdict also carries `anchor_close` so a triggered start can
+/// anchor on the close its trigger fired on (ADR-0027 points 11-12).
 pub fn evaluate_grid(
     document: &GridDocument,
     market: &dyn MarketView,

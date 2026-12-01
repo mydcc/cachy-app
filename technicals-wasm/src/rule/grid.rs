@@ -40,7 +40,9 @@
 //!   `percent_risk` grid is refused by name, because a ladder has no single
 //!   stop distance to size against.
 //! - **Mandatory stop-out** (ADR-0027, "budget and stop-out limits are not
-//!   optional"). An empty `stop_out` is refused; there is no opt-out.
+//!   optional"). An empty `stop_out` is refused, unless a `relative_range`
+//!   carries its own stop beyond the range (point 12); there is no other
+//!   opt-out.
 //! - **Paper only** (point 6). `simulate` is the only level a grid accepts;
 //!   `send` waits for FEAT-0035 and its own gate decision.
 
