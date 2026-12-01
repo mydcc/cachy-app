@@ -27,7 +27,10 @@
  * component tests and this suite drives the document directly.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../locales/locales/en.json";
 import AlertPanelView from "./AlertPanelView.svelte";
@@ -40,6 +43,11 @@ import { readRuleStates, RULE_STATE_STORAGE_KEY } from "../../services/alertEngi
 import { RULES_STORAGE_KEY } from "../../services/alertEngine/migrateAlertsToRules";
 import { Decimal } from "decimal.js";
 import type { Condition } from "../../lib/rules/types";
+import { ruleSchema } from "../../lib/rules/ruleSchema";
+import { readGrids } from "../../services/alertEngine/gridStore";
+
+const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
+const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
 
 const openDeskSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/alerts/openAutomationDesk", () => ({
@@ -187,6 +195,27 @@ describe("FEAT-0389: AlertPanelView shell", () => {
       b.textContent?.trim(),
     );
     expect(starters).toEqual(["Templates", "AI draft"]);
+  });
+
+  it("shows the grid editor instead of a rule in grid mode — FEAT-0850", async () => {
+    const el = render();
+    el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
+    flushSync();
+
+    await vi.waitFor(() => expect(el.querySelector('[data-testid="grid-editor-save"]')).not.toBeNull());
+    expect(el.querySelector('[data-testid="rule-level"]')?.getAttribute("data-level")).toBe("grid");
+    // The rule's own parts are gone: no sections, no starters, no arm footer.
+    expect(el.querySelectorAll("details[data-scope]")).toHaveLength(0);
+    expect(el.querySelectorAll('[data-testid^="starter-"]')).toHaveLength(0);
+    expect(el.querySelector(".inspector-foot")).toBeNull();
+    expect(el.querySelector(".name-input")).toBeNull();
+
+    // New alert leaves grid mode and brings the rule back.
+    el.querySelector<HTMLButtonElement>('[data-testid="start-new"]')!.click();
+    flushSync();
+    expect(alertPanelState.gridMode).toBe(false);
+    expect(el.querySelector('[data-testid="grid-body"]')).toBeNull();
+    expect(el.querySelectorAll("details[data-scope]").length).toBeGreaterThan(0);
   });
 
   /** The segment a header control currently has checked. */
@@ -1320,5 +1349,69 @@ describe("every header control anchors its refusals where it says it does", () =
     for (const control of describedControls(el)) {
       expect(control.getAttribute("aria-invalid")).toBe("true");
     }
+  });
+});
+
+describe("a grid saved in the composer stays open there — FEAT-0850", () => {
+  let target: HTMLElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  beforeAll(async () => {
+    // The save runs through the real core, as the trader's would.
+    const mod = (await import(/* @vite-ignore */ WASM_JS)) as {
+      default: (binary: BufferSource) => Promise<unknown>;
+    };
+    await mod.default(readFileSync(WASM_BINARY));
+    ruleSchema.setLoader(async () => mod as never);
+    await ruleSchema.load();
+  });
+
+  beforeEach(() => {
+    target = document.createElement("div");
+    document.body.appendChild(target);
+    localStorage.clear();
+    alertPanelState.closePanel();
+    alertPanelState.reset("BTCUSDT");
+  });
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = null;
+    target.remove();
+    alertPanelState.reset("BTCUSDT");
+  });
+
+  function setInput(input: HTMLInputElement, value: string): void {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+  }
+
+  it("writes the new grid and reopens the composer on it", async () => {
+    alertPanelState.startGrid();
+    component = mount(AlertPanelView, { target, props: {} });
+    flushSync();
+    await vi.waitFor(() => expect(target.querySelector("#grid-create-lower")).not.toBeNull());
+
+    setInput(target.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
+    setInput(target.querySelector<HTMLInputElement>("#grid-create-upper")!, "44000");
+    setInput(target.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+    setInput(target.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+    setInput(target.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
+    target.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+    flushSync();
+
+    const written = readGrids();
+    expect(written).toHaveLength(1);
+    expect(alertPanelState.gridMode).toBe(true);
+    expect(alertPanelState.isEditing).toBe(true);
+    expect(alertPanelState.gridSnapshot?.id).toBe(written[0].id);
+    await vi.waitFor(() =>
+      expect(target.querySelector(`#grid-edit-${written[0].id}-lower`)).not.toBeNull(),
+    );
+    expect(target.querySelector('[data-testid="draft-state"]')?.textContent).toContain(
+      en.dashboard.alerts.panel.editingGrid,
+    );
   });
 });

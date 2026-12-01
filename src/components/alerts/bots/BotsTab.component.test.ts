@@ -38,12 +38,14 @@ const mocks = vi.hoisted(() => ({
   validate: vi.fn(),
   validateGrid: vi.fn((doc: unknown) => doc),
   openAlertPanelForEdit: vi.fn(),
+  openAlertPanelForGrid: vi.fn(),
   // FEAT-0847 — a stand-in for the core's content hash: one per id.
   contentHash: vi.fn((rule: RuleDocument) => `hash-${rule.id}`),
 }));
 
 vi.mock("../../../lib/alerts/openAlertPanel", () => ({
   openAlertPanelForEdit: mocks.openAlertPanelForEdit,
+  openAlertPanelForGrid: mocks.openAlertPanelForGrid,
 }));
 
 vi.mock("../../../services/alertEngine/armRule", () => ({
@@ -478,6 +480,44 @@ describe("BotsTab order intent", () => {
 
     expect(toast).toHaveBeenCalledWith(
       translation(en as Record<string, unknown>, "dashboard.alerts.editMissing"),
+      "error",
+    );
+  });
+
+  it("opens a grid in the composer — FEAT-0850", () => {
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    mocks.openAlertPanelForGrid.mockReturnValue("loaded");
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    showBotView("grids");
+
+    rowButton(
+      "control-grid-row-grid-a",
+      translation(en as Record<string, unknown>, "settings.automation.grid.editInComposer"),
+    ).click();
+    flushSync();
+
+    expect(mocks.openAlertPanelForGrid).toHaveBeenCalledWith("grid-a");
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("says why a grid did not open in the composer — FEAT-0850", () => {
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    mocks.openAlertPanelForGrid.mockReturnValue("missing");
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    showBotView("grids");
+
+    rowButton(
+      "control-grid-row-grid-a",
+      translation(en as Record<string, unknown>, "settings.automation.grid.editInComposer"),
+    ).click();
+    flushSync();
+
+    expect(toast).toHaveBeenCalledWith(
+      translation(en as Record<string, unknown>, "settings.automation.grid.changedElsewhere"),
       "error",
     );
   });

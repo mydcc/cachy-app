@@ -45,6 +45,7 @@ import {
 import type {
   Condition,
   EvaluationMode,
+  GridDocument,
   RuleDocument,
   RuleRefusal,
   TimeframeString,
@@ -52,6 +53,7 @@ import type {
 import { templateDocument, type AlertTemplate } from "../lib/alerts/templateLibrary";
 import { readRuleStore } from "../services/alertEngine/armRule";
 import { readDrawingAnchorLedger } from "../services/alertEngine/drawingAnchors";
+import { getGrid } from "../services/alertEngine/gridStore";
 import { logger } from "../services/logger";
 import { generateId } from "../utils/utils";
 
@@ -101,6 +103,9 @@ export interface AlertPanelSeed {
  * to a drawing. A `simulate` bot loads since FEAT-0846.
  */
 export type LoadForEditOutcome = "loaded" | "missing" | "bot" | "unreadable";
+
+/** What `loadGridForEdit` found (FEAT-0850). */
+export type LoadGridOutcome = "loaded" | "missing" | "unreadable";
 
 /**
  * The evaluation anchor a fresh draft starts on.
@@ -210,6 +215,18 @@ class AlertPanelStore {
   get editingBot(): boolean {
     return this.botSnapshot !== null;
   }
+
+  /**
+   * FEAT-0850 — the composer shows the grid editor instead of a rule.
+   *
+   * A grid is not a `RuleDocument`: it has no `draft`, no sections ①–③ and
+   * no arm press. The grid editor owns its whole form, so the store only
+   * records *that* a grid is open and *which* one.
+   */
+  gridMode = $state(false);
+
+  /** The stored grid as it was opened, or `null` for a new grid. */
+  gridSnapshot = $state<GridDocument | null>(null);
 
   /** The rule under construction. Every section writes into this one document. */
   draft = $state<RuleDocument>(blankDraft("BTCUSDT"));
@@ -346,11 +363,46 @@ class AlertPanelStore {
     this.isEditing = false;
     this.storedAs = null;
     this.botSnapshot = null;
+    this.gridMode = false;
+    this.gridSnapshot = null;
     this.refusals = [];
     this.hasValidated = false;
     this.coreUnavailable = false;
     this.incompleteConditions = false;
     this.incompleteVeto = false;
+  }
+
+  /** FEAT-0850 — an empty grid editor, on the market the composer is on. */
+  startGrid() {
+    this.reset(this.draft.symbol);
+    this.gridMode = true;
+    this.mode = "build";
+  }
+
+  /**
+   * FEAT-0850 — open a stored grid in the composer.
+   *
+   * Loads only; whether it may be *saved* is decided at the save, against
+   * the store and the book as they are then (`saveGridEdit`). A grid started
+   * between opening and saving is refused there, not here.
+   */
+  loadGridForEdit(gridId: string): LoadGridOutcome {
+    let grid: GridDocument | undefined;
+    try {
+      grid = getGrid(gridId);
+    } catch (e) {
+      logger.error("alerts", "stored grids could not be read for editing", e);
+      return "unreadable";
+    }
+    if (!grid) return "missing";
+    this.reset(grid.symbol);
+    this.gridMode = true;
+    this.gridSnapshot = structuredClone(grid);
+    this.isEditing = true;
+    this.mode = "build";
+    // As `loadForEdit`: the desk loads before it opens the composer.
+    this.seedPending = !this.panelMounted;
+    return "loaded";
   }
 
   /**
@@ -522,6 +574,8 @@ class AlertPanelStore {
     this.rearmedFromDisarmed = !isBotRule && rule.enabled === false;
     this.isEditing = true;
     this.botSnapshot = isBotRule ? structuredClone(rule) : null;
+    this.gridMode = false;
+    this.gridSnapshot = null;
     this.storedAs = { id: draft.id, fingerprint: draftFingerprint(draft) };
     this.refusals = [];
     this.hasValidated = false;
@@ -568,6 +622,9 @@ class AlertPanelStore {
     // The model's document is not the bot that was open: saving it as that
     // bot would write another rule under the bot's identity.
     this.botSnapshot = null;
+    // A model's rule is a rule: the grid editor, if open, gives way to it.
+    this.gridMode = false;
+    this.gridSnapshot = null;
     // The document changed, so a verdict about the previous one is not a
     // verdict about this one.
     this.refusals = [];

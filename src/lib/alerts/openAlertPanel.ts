@@ -31,6 +31,7 @@ import {
   alertPanelState,
   type AlertPanelSeed,
   type LoadForEditOutcome,
+  type LoadGridOutcome,
 } from "../../stores/alertPanel.svelte";
 import { tick } from "svelte";
 import { uiState } from "../../stores/ui.svelte";
@@ -58,6 +59,19 @@ export function openAlertPanelWith(seed: AlertPanelSeed): void {
  */
 export function openAlertPanelForEdit(ruleId: string): LoadForEditOutcome {
   const outcome = alertPanelState.loadForEdit(ruleId);
+  if (outcome === "loaded") {
+    uiState.toggleAlertsModal(true);
+    surfaceOpenComposer();
+  }
+  return outcome;
+}
+
+/**
+ * FEAT-0850 — open a stored grid in the composer, the same way: load first,
+ * open only when the load succeeded.
+ */
+export function openAlertPanelForGrid(gridId: string): LoadGridOutcome {
+  const outcome = alertPanelState.loadGridForEdit(gridId);
   if (outcome === "loaded") {
     uiState.toggleAlertsModal(true);
     surfaceOpenComposer();

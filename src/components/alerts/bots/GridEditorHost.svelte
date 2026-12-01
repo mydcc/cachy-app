@@ -1,0 +1,130 @@
+<!--
+  Copyright (C) 2026 MYDCT
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
+
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+
+<!--
+  FEAT-0850 — the one host for the grid editor.
+
+  `GridBotEditor` stays store-free; this host gives it the paper account and
+  the market it needs (fee rate, equity, candles, steps) and the save paths.
+  It imports no store either: the app hands it `context`
+  (`gridEditorContext` from the alerts store), which keeps this file out of
+  the import cycle the stores sit in.
+  The desk and the composer both mount this, so a grid saves the same way
+  from either window: through `saveGridEdit`, which refuses a stale form and
+  a grid that started since it was opened.
+-->
+
+<script lang="ts">
+    import { untrack } from "svelte";
+    import { _, locale } from "../../../locales/i18n";
+    import type { TranslationKey } from "../../../locales/schema";
+    import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
+    import type { SentenceTranslator } from "../../../lib/rules/ruleSentence";
+    import type { GridDocument } from "../../../lib/rules/types";
+    import { saveGridEdit, type GridEditorContext } from "../../../services/alertEngine/editGrid";
+    import { gridRefusalKey } from "../../shared/gridRefusalKey";
+    import GridBotEditor from "./GridBotEditor.svelte";
+
+    let {
+        grid,
+        context,
+        startable = true,
+        onsaved,
+        oncancel,
+    }: {
+        /** The grid as it was opened, or `null` for a new one. */
+        grid: GridDocument | null;
+        /** The paper account, the market and the runtime, read live. */
+        context: GridEditorContext;
+        /**
+         * Offer Save & start (still only while paper trading is on). The
+         * desk's inline edit form never offered it; it keeps that.
+         */
+        startable?: boolean;
+        /** The grid was written; `started` when Save & start also started it. */
+        onsaved: (written: GridDocument, started: boolean) => void;
+        oncancel: () => void;
+    } = $props();
+
+    /*
+     * What the store holds for this grid since the last write from this form.
+     * A Save & start whose start is refused has still written the grid; the
+     * next press must compare against that, not against the grid as opened.
+     */
+    let baseline = $state<GridDocument | null>(untrack(() => grid));
+
+    let feeRate = $derived(context.feeRate);
+    let equity = $derived(context.equity);
+
+    function translator(): SentenceTranslator {
+        void $locale;
+        return (key, values) => $_(key as TranslationKey, { values: values || {} });
+    }
+
+    function messageOf(e: unknown): string {
+        if (isRuleRefusedError(e)) {
+            const first = e.refusals[0];
+            return $_((first?.i18n_key ?? e.translationKey) as TranslationKey, {
+                values: { field: first?.field ?? "" },
+            });
+        }
+        const keyed = (e as { translationKey?: unknown }).translationKey;
+        if (typeof keyed === "string") return $_(keyed as TranslationKey);
+        return $_("settings.automation.editFailed");
+    }
+
+    /** Write `draft`: the refusal message, or the grid as written. */
+    function write(draft: GridDocument): { error: string } | { written: GridDocument } {
+        try {
+            const written = saveGridEdit({ snapshot: baseline, edited: draft }, context.book());
+            baseline = written;
+            context.changed();
+            return { written };
+        } catch (e) {
+            return { error: messageOf(e) };
+        }
+    }
+
+    function save(draft: GridDocument): string | null {
+        const result = write(draft);
+        if ("error" in result) return result.error;
+        onsaved(result.written, false);
+        return null;
+    }
+
+    async function saveAndStart(draft: GridDocument): Promise<string | null> {
+        const result = write(draft);
+        if ("error" in result) return result.error;
+        const started = await context.start(result.written.id);
+        context.changed();
+        if (!started.ok) return $_(gridRefusalKey(started.reason));
+        onsaved(result.written, true);
+        return null;
+    }
+</script>
+
+<GridBotEditor
+    {grid}
+    {feeRate}
+    accountEquity={equity}
+    candlesFor={context.candlesFor}
+    stepsFor={context.stepsFor}
+    t={translator()}
+    onsave={save}
+    onsaveandstart={startable && context.paperEnabled ? saveAndStart : undefined}
+    {oncancel}
+/>

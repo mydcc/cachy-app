@@ -1,0 +1,139 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0850 — save a grid edited in the desk or the composer.
+ *
+ * A new grid is written as it always was. An edit is checked twice before
+ * anything is written, because the form and the store can drift apart while
+ * the form is open:
+ *
+ * - **the grid is still the one that was opened.** Another tab may have
+ *   changed or deleted it; writing the stale form would silently undo that.
+ *   The comparison is over sorted keys, so key order alone is not a change.
+ * - **the grid is not running.** The desk offers "Edit" only for an armed or
+ *   closed grid, but a grid can be started between opening the form and
+ *   saving it. Rewriting the ladder of a running grid would leave its resting
+ *   orders and open slots describing a ladder the document no longer has.
+ *
+ * Either refusal writes nothing.
+ */
+
+import type { Decimal } from "decimal.js";
+import type { EvaluationCandle, GridDocument, TimeframeString } from "../../lib/rules/types";
+import type { GridActionResult } from "./gridRuntime";
+import { readGrids, readGridState, saveGrid } from "./gridStore";
+import { deriveGridState, type GridBook } from "./gridState";
+
+/**
+ * What the grid editor's host reads from the app: the paper account, the
+ * market, and the runtime's start. Built once, in the alerts store, and
+ * handed to `GridEditorHost` as a prop — the host imports no store, so it
+ * stays out of the import cycle those stores sit in (BUG-0799 ratchet).
+ * Read through getters: every read is live.
+ */
+export interface GridEditorContext {
+  /** Paper taker fee as a fraction (6 bps → `0.0006`). */
+  readonly feeRate: Decimal;
+  /** Paper account equity in quote currency. */
+  readonly equity: Decimal;
+  /** Save & start needs a paper account to start on. */
+  readonly paperEnabled: boolean;
+  /** The paper book as `saveGridEdit` judges a grid against it. */
+  book(): GridBook;
+  candlesFor(symbol: string, timeframe: TimeframeString): readonly EvaluationCandle[];
+  stepsFor(symbol: string): { priceStep?: Decimal; quantityStep?: Decimal };
+  /** Start a stored grid through the runtime. */
+  start(gridId: string): Promise<GridActionResult>;
+  /** The grid store changed; lists re-read it. */
+  changed(): void;
+}
+
+/** The grid changed or was deleted since the form opened it. */
+export class GridConflictError extends Error {
+  public readonly translationKey = "settings.automation.grid.changedElsewhere";
+
+  constructor(gridId: string) {
+    super(`grid ${gridId} changed or was deleted since it was opened`);
+    this.name = "GridConflictError";
+  }
+}
+
+/** The grid is running, or still holds a position or an order. */
+export class GridRunningError extends Error {
+  public readonly translationKey = "settings.automation.grid.editWhileRunning";
+
+  constructor(gridId: string) {
+    super(`grid ${gridId} is not armed or closed`);
+    this.name = "GridRunningError";
+  }
+}
+
+export interface GridEdit {
+  /** The grid as it was opened, or `null` for a new one. */
+  snapshot: GridDocument | null;
+  /** The document the form produced. */
+  edited: GridDocument;
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, v]) => [k, sortKeys(v)]),
+    );
+  }
+  return value;
+}
+
+function sameDocument(a: GridDocument, b: GridDocument): boolean {
+  return JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
+}
+
+/**
+ * Whether a grid may be rewritten: armed or closed, holding nothing.
+ *
+ * Exported for the desk's row, so the button and the save ask one question.
+ */
+export function isGridEditable(grid: GridDocument, book: GridBook): boolean {
+  const life = deriveGridState(grid, readGridState(grid.id), book);
+  if (life.status !== "armed" && life.status !== "closed") return false;
+  return !life.hasPosition && life.openOrderCount === 0 && life.counterOrderCount === 0;
+}
+
+/**
+ * Write `edited`. Throws `GridConflictError` or `GridRunningError` for an
+ * edit that may not be written, and whatever `saveGrid` throws (an unreadable
+ * store, a document the core refuses) — in every case before writing.
+ */
+export function saveGridEdit({ snapshot, edited }: GridEdit, book: GridBook): GridDocument {
+  if (snapshot !== null) {
+    // The form edits the grid it was given; a different id would be a new
+    // grid written under the guise of an edit.
+    if (edited.id !== snapshot.id) throw new GridConflictError(snapshot.id);
+    const current = readGrids().find((grid) => grid.id === snapshot.id);
+    if (!current || !sameDocument(current, snapshot)) {
+      throw new GridConflictError(snapshot.id);
+    }
+    if (!isGridEditable(current, book)) throw new GridRunningError(snapshot.id);
+  }
+  const written = saveGrid(edited).find((grid) => grid.id === edited.id);
+  if (!written) throw new GridConflictError(edited.id);
+  return written;
+}
