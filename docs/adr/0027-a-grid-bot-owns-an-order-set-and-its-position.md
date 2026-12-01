@@ -132,8 +132,8 @@ both legs included — as an amount and as a share of the paper account.
 
 ## Amendment (2026-12-01): a one-shot start trigger and a range relative to the start (FEAT-0851)
 
-- **Amendment status:** Proposed — decisions taken by @mydcc on 2026-12-01;
-  accepted with the review of FEAT-0851
+- **Amendment status:** Accepted (2026-12-01) — decisions taken by @mydcc on
+  2026-12-01; accepted with the review and merge of FEAT-0851 (#4673)
 - **Deciders:** @mydcc
 
 ### Context
