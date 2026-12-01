@@ -24,6 +24,7 @@ describe("JSIndicators core series", () => {
     it("should return all NaN if insufficient data", () => {
       const prices = [1, 2, 3, 4, 5];
       const rsi = JSIndicators.rsi(prices, 14);
+      expect(rsi).toHaveLength(prices.length);
       expect(Array.from(rsi).every(Number.isNaN)).toBe(true);
     });
 
@@ -49,6 +50,7 @@ describe("JSIndicators core series", () => {
     it("should return all NaN if insufficient data", () => {
       const data = [1, 2];
       const sma = JSIndicators.sma(data, 3);
+      expect(sma).toHaveLength(data.length);
       expect(Array.from(sma).every(Number.isNaN)).toBe(true);
     });
 
@@ -64,6 +66,7 @@ describe("JSIndicators core series", () => {
     it("should return all NaN if insufficient data", () => {
       const data = [1, 2];
       const ema = JSIndicators.ema(data, 3);
+      expect(ema).toHaveLength(data.length);
       expect(Array.from(ema).every(Number.isNaN)).toBe(true);
     });
 

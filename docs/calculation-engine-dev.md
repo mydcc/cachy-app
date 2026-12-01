@@ -10,8 +10,8 @@ and may differ in the last digits from the JS and WASM paths. That split is
 deliberate and matches
 [ADR-0021](adr/0021-decimal-money-boundary-display-stays-f64.md). Indicator values
 produced here must never be fed back into calculator, risk, journal or order
-logic, which is `decimal.js` territory — `statefulTechnicalsCalculator.ts` is the
-documented display-only f64 boundary.
+logic, which is `decimal.js` territory — `technicalsCalculator.ts` and the WASM
+engine form the documented display-only f64 boundary.
 
 ## Architecture
 

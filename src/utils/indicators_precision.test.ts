@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { JSIndicators } from "./indicators";
 
@@ -125,5 +126,15 @@ describe("indicators precision", () => {
         console.log("Calculated StdDev:", lastStdDev);
         expect(lastStdDev).toBeCloseTo(0.05, 6);
     });
+  });
+
+  // BUG-0426 / ADR-0021 f64 containment: financial arithmetic must never import technicals outputs.
+  it("financial arithmetic never imports technicals outputs", () => {
+    const tradeServiceSource = new URL("../services/tradeService.ts", import.meta.url).pathname;
+    const calculatorSource = new URL("../lib/calculator.ts", import.meta.url).pathname;
+    for (const file of [tradeServiceSource, calculatorSource]) {
+      const source = readFileSync(file, "utf8");
+      expect(source).not.toMatch(/from\s+['"][^'"]*technicals/i);
+    }
   });
 });

@@ -28,13 +28,13 @@ import {
   calculateADXSeries,
   calculatePivotsFromValues,
   getRsiAction,
-  type Kline,
 } from "./indicators";
 import { DivergenceScanner } from "./divergenceScanner";
 import { ConfluenceAnalyzer } from "./confluenceAnalyzer";
 import type { IndicatorSettings } from "../types/indicators";
 import { BufferPool } from "./bufferPool";
 import type {
+  Kline,
   TechnicalsData,
   IndicatorResult,
   DivergenceItem,
