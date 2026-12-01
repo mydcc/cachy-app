@@ -1593,4 +1593,59 @@ describe("FEAT-0851 — one-shot start trigger and relative range (ADR-0027 poin
     });
     expect(readGridState("grid-1")?.status ?? "armed").toBe("armed");
   });
+
+  it("fetches the anchor of a manual relative start, so a symbol no chart follows still starts", async () => {
+    const asked: Array<{ symbol: string; timeframe: string }> = [];
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        // Nothing subscribes an `armed` grid, so its observed series is empty.
+        readCandles: () => [],
+        fetchClosedClose: async (symbol, timeframe) => {
+          asked.push({ symbol, timeframe });
+          return "45500";
+        },
+      }),
+    );
+    saveGrid(relativeGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(asked).toEqual([{ symbol: "BTCUSDT", timeframe: "1h" }]);
+    const state = readGridState("grid-1");
+    expect(state?.status).toBe("active");
+    expect(state?.rangeAnchor).toBe("45500");
+  });
+
+  it("refuses a manual relative start on a series no close has refreshed", async () => {
+    // The series still holds candle 1, but four hours have passed since it closed.
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => 6.5 * HOUR_MS,
+        readCandles: () => [makeCandle(1, "45000")],
+        fetchClosedClose: async () => undefined,
+      }),
+    );
+    saveGrid(relativeGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "range-anchor-unavailable",
+    });
+    expect(readGridState("grid-1")?.status ?? "armed").toBe("armed");
+  });
+
+  it("falls back to the observed series when the anchor fetch fails", async () => {
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        fetchClosedClose: async () => {
+          throw new Error("venue unreachable");
+        },
+      }),
+    );
+    saveGrid(relativeGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(readGridState("grid-1")?.rangeAnchor).toBe("45000");
+  });
 });

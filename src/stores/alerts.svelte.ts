@@ -79,6 +79,8 @@ import {
 } from "../services/alertEngine/gridRuntime";
 import { slotKey } from "../services/alertEngine/botState";
 import { normalizeSymbol } from "../utils/symbolUtils";
+import { safeTfToMs } from "../utils/timeUtils";
+import { activeExchange } from "../services/exchange/registry";
 import { isBot, readBots, setBotEnabled } from "../services/alertEngine/botStore";
 import { executingBotAccount } from "../services/alertEngine/botAccount";
 import { submitBotExit, type BotExitEnvironment, type BotExitRefusal, type BotCloseParams } from "../services/alertEngine/botExits";
@@ -1154,6 +1156,38 @@ export function gridRuntimeEnvironment(
                 });
         },
         readCandles: deps.readCandles,
+        /**
+         * FEAT-0851 — the anchor of a manual relative start is fetched, because
+         * `readCandles` serves a series that only a subscription fills and an
+         * `armed` grid holds none. Three candles are enough to have the bucket
+         * that just closed, and the forming one is dropped here so the core
+         * never anchors on a live price (ADR-0027 point 12).
+         */
+        fetchClosedClose: async (symbol, timeframe) => {
+            const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
+            try {
+                const stepMs = safeTfToMs(timeframe);
+                const nowMs = Date.now();
+                const candles = await activeExchange().marketData.fetchKlines(
+                    key,
+                    timeframe,
+                    3,
+                    undefined,
+                    nowMs,
+                );
+                const closed = candles
+                    .filter((candle) => candle.time + stepMs <= nowMs)
+                    .sort((left, right) => left.time - right.time);
+                return closed.at(-1)?.close.toString();
+            } catch (e) {
+                logger.warn(
+                    "alerts",
+                    `[GridRuntime] Closed candle for ${key}:${timeframe} could not be fetched`,
+                    e,
+                );
+                return undefined;
+            }
+        },
         readMarkCandles: deps.readMarkCandles,
         ensureMarkCandles: deps.ensureMarkCandles,
         readFeeds: (symbol) => deps.externalFeedStore.readFeeds(symbol),

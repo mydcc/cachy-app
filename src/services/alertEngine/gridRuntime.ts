@@ -96,6 +96,20 @@ export interface GridRuntimeEnvironment {
   closePosition: (params: BotCloseParams) => Promise<unknown>;
   recordBotExit: (positionId: string) => void;
   readCandles: (symbol: string, timeframe: string) => EvaluationCandle[];
+  /**
+   * FEAT-0851 — the close of the last closed candle of `timeframe`, fetched
+   * from the market rather than read off `readCandles`.
+   *
+   * `readCandles` serves a series that only a subscription fills, and an
+   * `armed` grid — the status a manual start begins from — subscribes nothing.
+   * Without a fetch, a relative range on a symbol no chart follows has no
+   * anchor and every start is refused. A stale series is refused too, so the
+   * anchor is a price the run can actually start from.
+   */
+  fetchClosedClose?: (
+    symbol: string,
+    timeframe: string,
+  ) => Promise<string | undefined>;
   readMarkCandles: (symbol: string, timeframe: string) => EvaluationCandle[];
   ensureMarkCandles?: (
     symbol: string,
@@ -446,14 +460,49 @@ export class GridRuntime {
   /**
    * FEAT-0851 — the close of the last closed candle of the evaluation
    * timeframe: the anchor of a manual start (ADR-0027 point 12).
+   *
+   * Only the bucket that just ended counts. An older close belongs to a series
+   * nothing has refreshed — a dropped subscription leaves candles behind, which
+   * is what `isSeriesObserved` exists for — and anchoring a run on it would fix
+   * the ladder and the relative stop on a price the market has left.
    */
   private lastClosedClose(grid: GridDocument, env: GridRuntimeEnvironment): string | undefined {
     const stepMs = safeTfToMs(grid.evaluation_timeframe);
     const nowMs = env.now ? env.now() : Date.now();
-    const closed = env
+    const fresh = env
       .readCandles(grid.symbol, grid.evaluation_timeframe)
-      .filter((c) => c.open_time_ms + stepMs <= nowMs);
-    return closed.at(-1)?.close;
+      .filter((c) => {
+        const closeMs = c.open_time_ms + stepMs;
+        return closeMs <= nowMs && closeMs + stepMs > nowMs;
+      });
+    return fresh.at(-1)?.close;
+  }
+
+  /**
+   * FEAT-0851 — the anchor of a manual start: a fetched close, falling back to
+   * the observed series when the fetch is unavailable or fails.
+   *
+   * The fetch is the primary source because it does not depend on a
+   * subscription the `armed` grid does not hold; the fallback keeps a start
+   * working when the venue cannot be reached and the symbol is charted anyway.
+   */
+  private async anchorClose(
+    grid: GridDocument,
+    env: GridRuntimeEnvironment,
+  ): Promise<string | undefined> {
+    if (env.fetchClosedClose) {
+      try {
+        const fetched = await env.fetchClosedClose(grid.symbol, grid.evaluation_timeframe);
+        if (fetched !== undefined) return fetched;
+      } catch (e) {
+        logger.warn(
+          "alerts",
+          `[GridRuntime] Closed candle of ${grid.id} could not be fetched`,
+          e,
+        );
+      }
+    }
+    return this.lastClosedClose(grid, env);
   }
 
   private computeSlots(
@@ -592,6 +641,14 @@ export class GridRuntime {
       }
 
       await env.ensureSymbolMeta?.(canonical.symbol);
+      // Point 12: a relative range anchors on the close the trigger fired on,
+      // or on the last closed candle for a manual start; never on a live price.
+      // The manual anchor is fetched here, before the start is validated below:
+      // the observed series is empty for a symbol no chart follows.
+      const manualAnchor =
+        canonical.relative_range !== undefined && trigger === undefined
+          ? await this.anchorClose(canonical, env)
+          : undefined;
       // The await yields: a delete or an edit may have landed meanwhile.
       // Start only the document that is still stored and matches what was validated.
       const current = getGrid(canonical.id);
@@ -612,9 +669,7 @@ export class GridRuntime {
       // Point 12: a relative range anchors on the close the trigger fired on,
       // or on the last closed candle for a manual start; never on a live price.
       const rangeAnchor =
-        canonical.relative_range === undefined
-          ? undefined
-          : (trigger?.anchor ?? this.lastClosedClose(canonical, env));
+        canonical.relative_range === undefined ? undefined : (trigger?.anchor ?? manualAnchor);
       if (canonical.relative_range !== undefined && rangeAnchor === undefined) {
         return { ok: false, reason: "range-anchor-unavailable" };
       }
