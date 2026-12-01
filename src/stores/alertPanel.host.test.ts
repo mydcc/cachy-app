@@ -127,3 +127,21 @@ describe("the inspector's host (FEAT-0848)", () => {
     expect(alertPanelState.draft.id).not.toBe("rule-7");
   });
 });
+
+describe("a new signal draft (FEAT-0842)", () => {
+  it("starts blank on the given symbol, in build mode, with no stored rule open", () => {
+    alertPanelState.draft.id = "rule-7";
+    alertPanelState.isEditing = true;
+    alertPanelState.startGrid();
+    alertPanelState.mode = "templates";
+
+    alertPanelState.startSignal("ETHUSDT");
+
+    expect(alertPanelState.draft.symbol).toBe("ETHUSDT");
+    expect(alertPanelState.mode).toBe("build");
+    expect(alertPanelState.gridMode).toBe(false);
+    expect(alertPanelState.isEditing).toBe(false);
+    expect(alertPanelState.openId).toBeNull();
+    expect(alertPanelState.hasUnsavedDraft).toBe(false);
+  });
+});
