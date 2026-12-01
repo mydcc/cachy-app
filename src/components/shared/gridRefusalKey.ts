@@ -32,5 +32,6 @@ export function gridRefusalKey(reason: string): TranslationKey {
   if (reason.startsWith("slot-conflict:")) return "botsList.grid.refusal.slotConflict";
   if (reason.startsWith("invalid-state:")) return "botsList.grid.refusal.state";
   if (reason === "internal-error") return "botsList.grid.refusal.internal";
+  if (reason === "range-anchor-unavailable") return "botsList.grid.refusal.rangeAnchor";
   return "botsList.grid.refusal.generic";
 }

@@ -56,10 +56,12 @@
     pauseGridBot,
     resumeGridBot,
     startGridBot,
+    disarmGridBot,
     stopGridBot,
   } from "../../stores/alerts.svelte";
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
   import { gridRefusalKey } from "./gridRefusalKey";
+  import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
   import { botsState } from "../../stores/botsState.svelte";
   import {
@@ -149,8 +151,10 @@
     name: string;
     symbol: string;
     side: "long" | "short";
-    lowerPrice: string;
-    upperPrice: string;
+    /** FEAT-0851 — prices of the run, or a relative grid's percentages before it starts. */
+    range: GridRangeView;
+    hasStartTrigger: boolean;
+    startRefusedReason: string | null;
     spacing: "arithmetic" | "geometric";
     levelCount: number;
     filledCount: number;
@@ -165,6 +169,7 @@
   const GRID_STATE_RANK: Record<GridLifeStatus, number> = {
     active: 0,
     stopping: 2,
+    waiting: 3,
     armed: 3,
     paused: 4,
     account_unavailable: 5,
@@ -314,8 +319,12 @@
         name: grid.name,
         symbol: grid.symbol,
         side: grid.side,
-        lowerPrice: grid.lower_price,
-        upperPrice: grid.upper_price,
+        range: gridRangeView(grid, runtimeRecords[grid.id]?.rangeAnchor),
+        hasStartTrigger: grid.start_trigger !== undefined,
+        startRefusedReason:
+          life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
+            ? (runtimeRecords[grid.id]?.startRefusedReason ?? "")
+            : null,
         spacing: grid.spacing,
         levelCount: grid.level_count,
         filledCount,
@@ -541,6 +550,7 @@
 
   const GRID_STATE_KEY: Record<GridLifeStatus, TranslationKey> = {
     armed: "botsList.state.armed",
+    waiting: "botsList.state.waiting",
     active: "botsList.state.active",
     paused: "botsList.state.paused",
     stopping: "botsList.state.stopping",
@@ -562,6 +572,20 @@
     delete gridErrorById[row.id];
     try {
       const res = await startGridBot(row.id);
+      if (!res.ok) {
+        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+      }
+    } finally {
+      pendingGridIds.delete(row.id);
+    }
+  }
+
+  async function handleDisarmGrid(row: GridRow): Promise<void> {
+    if (pendingGridIds.has(row.id)) return;
+    pendingGridIds.add(row.id);
+    delete gridErrorById[row.id];
+    try {
+      const res = await disarmGridBot(row.id);
       if (!res.ok) {
         gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
       }
@@ -708,7 +732,7 @@
                   class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
                   class:bg-success-paired={row.life.status === "active"}
                   class:bg-warning-paired={row.life.status === "stopping"}
-                  class:bg-accent-paired={row.life.status === "armed"}
+                  class:bg-accent-paired={row.life.status === "armed" || row.life.status === "waiting"}
                   class:bg-danger-paired={row.life.status === "account_unavailable"}
                   class:bg-[var(--bg-secondary)]={row.life.status === "paused" || row.life.status === "closed"}
                   data-testid="bot-state-chip"
@@ -724,11 +748,25 @@
                       type="button"
                       class="py-1 px-2 text-[10px] bg-accent-paired hover-bg-accent-paired rounded transition-colors"
                       data-testid="grid-start"
-                      aria-label={$_("botsList.grid.startNamed", { values: { name: row.name } })}
+                      aria-label={row.hasStartTrigger
+                        ? $_("botsList.grid.armNamed", { values: { name: row.name } })
+                        : $_("botsList.grid.startNamed", { values: { name: row.name } })}
                       onclick={() => void handleStartGrid(row)}
                       disabled={pendingGridIds.has(row.id)}
                     >
-                      {$_("botsList.grid.start")}
+                      {row.hasStartTrigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
+                    </button>
+                  {/if}
+                  {#if row.life.status === "waiting"}
+                    <button
+                      type="button"
+                      class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                      data-testid="grid-disarm"
+                      aria-label={$_("botsList.grid.disarmNamed", { values: { name: row.name } })}
+                      onclick={() => void handleDisarmGrid(row)}
+                      disabled={pendingGridIds.has(row.id)}
+                    >
+                      {$_("botsList.grid.disarm")}
                     </button>
                   {/if}
                   {#if row.life.status === "active" || row.life.status === "paused"}
@@ -806,16 +844,29 @@
 
             <div class="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)] flex-wrap">
               <span>
-                {$_("botsList.grid.range", {
-                  values: {
-                    lower: row.lowerPrice,
-                    upper: row.upperPrice,
-                    spacing:
-                      row.spacing === "geometric"
-                        ? $_("botsList.grid.spacingGeometric")
-                        : $_("botsList.grid.spacingArithmetic"),
-                  },
-                })}
+                {#if row.range.kind === "prices"}
+                  {$_("botsList.grid.range", {
+                    values: {
+                      lower: row.range.lower,
+                      upper: row.range.upper,
+                      spacing:
+                        row.spacing === "geometric"
+                          ? $_("botsList.grid.spacingGeometric")
+                          : $_("botsList.grid.spacingArithmetic"),
+                    },
+                  })}
+                {:else}
+                  {$_("botsList.grid.relativeRange", {
+                    values: {
+                      below: row.range.below,
+                      above: row.range.above,
+                      spacing:
+                        row.spacing === "geometric"
+                          ? $_("botsList.grid.spacingGeometric")
+                          : $_("botsList.grid.spacingArithmetic"),
+                    },
+                  })}
+                {/if}
               </span>
               <span class="font-mono text-[var(--text-primary)]" data-testid="grid-level-progress">
                 {$_("botsList.grid.progress", {
@@ -837,6 +888,12 @@
             {#if gridErrorById[row.id]}
               <p class="text-xs text-[var(--danger-color)]" role="alert">
                 {gridErrorById[row.id]}
+              </p>
+            {:else if row.startRefusedReason !== null}
+              <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-start-refused">
+                {$_("botsList.grid.startRefused", {
+                  values: { reason: $_(gridRefusalKey(row.startRefusedReason)) },
+                })}
               </p>
             {/if}
 

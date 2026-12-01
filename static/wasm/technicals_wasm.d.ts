@@ -37,12 +37,17 @@ export function grid_content_hash(document_json: string): string;
 /**
  * FEAT-0819 — [`grid_evaluate_json`] behind the wasm boundary.
  */
-export function grid_evaluate(document_json: string, ctx_json: string): string;
+export function grid_evaluate(document_json: string, ctx_json: string, run_anchor?: string | null): string;
 
 /**
  * FEAT-0819 — [`grid_mark_timeframes_json`] behind the wasm boundary.
  */
 export function grid_mark_timeframes(document_json: string): any;
+
+/**
+ * FEAT-0851 — [`grid_resolve_range_json`] behind the wasm boundary.
+ */
+export function grid_resolve_range(document_json: string, anchor: string): string;
 
 /**
  * FEAT-0819 — [`grid_timeframes_json`] behind the wasm boundary.
@@ -120,8 +125,9 @@ export interface InitOutput {
     readonly alertenginewasm_remove_alert: (a: number, b: number, c: number) => void;
     readonly alertenginewasm_set_alerts: (a: number, b: number, c: number, d: number) => void;
     readonly grid_content_hash: (a: number, b: number, c: number) => void;
-    readonly grid_evaluate: (a: number, b: number, c: number, d: number, e: number) => void;
+    readonly grid_evaluate: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly grid_mark_timeframes: (a: number, b: number, c: number) => void;
+    readonly grid_resolve_range: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly grid_timeframes: (a: number, b: number, c: number) => void;
     readonly grid_validate: (a: number, b: number, c: number) => void;
     readonly grid_warmup_candles: (a: number, b: number, c: number) => void;

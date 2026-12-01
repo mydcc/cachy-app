@@ -140,6 +140,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(legends).toEqual([
                 lookup(en as Record<string, unknown>, "settings.automation.grid.groupMarket"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.groupLadder"),
+                lookup(en as Record<string, unknown>, "settings.automation.grid.startTriggerTitle"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterTitle"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutTitle"),
             ]);
@@ -147,8 +148,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             const prefix = grid === null ? "grid-create" : `grid-edit-${grid.id}`;
             expect(fieldsets[0].contains(host.querySelector(`#${prefix}-name`))).toBe(true);
             expect(fieldsets[1].contains(host.querySelector(`#${prefix}-lower`))).toBe(true);
-            expect(fieldsets[2].querySelector('[data-testid="grid-trend-add"]')).not.toBeNull();
-            expect(fieldsets[3].contains(host.querySelector(`#${prefix}-stopout-0-value`))).toBe(true);
+            expect(fieldsets[2].querySelector('[data-testid="grid-trigger-add"]')).not.toBeNull();
+            expect(fieldsets[3].querySelector('[data-testid="grid-trend-add"]')).not.toBeNull();
+            expect(fieldsets[4].contains(host.querySelector(`#${prefix}-stopout-0-value`))).toBe(true);
 
             if (grid === null) {
                 setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
@@ -401,5 +403,96 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         expect(refusal!.textContent).toContain(
             lookup(de as Record<string, unknown>, "settings.automation.grid.stopOutRequired"),
         );
+    });
+
+    describe("FEAT-0851 — relative range and start trigger", () => {
+        function mountCreate(onsave = vi.fn(() => null), candles: EvaluationCandle[] = []) {
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0"),
+                    accountEquity: new Decimal("10000"),
+                    candlesFor: () => candles,
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    onsaveandstart: vi.fn(async () => null),
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            return onsave;
+        }
+
+        function chooseRelative(): void {
+            const select = host.querySelector<HTMLSelectElement>("#grid-create-range-mode")!;
+            select.value = "relative";
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+            flushSync();
+        }
+
+        it("writes a relative range and a start trigger instead of prices, and drops an empty stop-out row", () => {
+            const onsave = mountCreate();
+            chooseRelative();
+            expect(host.querySelector("#grid-create-lower")).toBeNull();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-below")!, "4");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-above")!, "6");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-stop")!, "9");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-trigger-add"]')!.click();
+            flushSync();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-trigger-value")!, "60000");
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+
+            expect(host.querySelector('[data-testid="grid-editor-refusal"]')).toBeNull();
+            expect(onsave).toHaveBeenCalledTimes(1);
+            const doc = onsave.mock.calls[0][0] as GridDocument;
+            expect(doc.relative_range).toEqual({ below_pct: "4", above_pct: "6", stop_pct: "9" });
+            expect(doc.lower_price).toBeUndefined();
+            expect(doc.upper_price).toBeUndefined();
+            expect(doc.stop_out).toEqual([]);
+            expect(doc.start_trigger).toMatchObject({
+                kind: "compare",
+                op: "gte",
+                right: { kind: "constant", value: "60000" },
+            });
+            // The arm label replaces the start label once a trigger is set.
+            expect(
+                host.querySelector('[data-testid="grid-editor-save-start"]')?.textContent?.trim(),
+            ).toBe(lookup(en as Record<string, unknown>, "settings.automation.grid.saveAndArm"));
+        });
+
+        it("refuses a long stop that does not lie below the lower edge", () => {
+            const onsave = mountCreate();
+            chooseRelative();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-below")!, "5");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-stop")!, "5");
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+
+            expect(onsave).not.toHaveBeenCalled();
+            expect(host.querySelector('[data-testid="grid-editor-refusal"]')?.textContent?.trim()).toBe(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.relativeStopInvalidLong"),
+            );
+        });
+
+        it("estimates the range at the current price and says the run anchors on a closed candle", () => {
+            const candles: EvaluationCandle[] = [
+                { open_time_ms: 0, open: "50000", high: "50000", low: "50000", close: "50000", volume: "1" },
+            ];
+            mountCreate(vi.fn(() => null), candles);
+            chooseRelative();
+            const estimate = host.querySelector('[data-testid="grid-relative-estimate"]')?.textContent ?? "";
+            expect(estimate).toContain("47500 – 52500");
+            expect(estimate).toContain("stop 45000");
+            // The price is the forming candle's close, so the label must not call
+            // it a close, and the run anchors on a different (closed) candle.
+            expect(estimate).toContain("current price");
+            expect(estimate).toContain("last closed candle");
+        });
     });
 });

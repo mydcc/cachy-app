@@ -31,6 +31,7 @@
     import {
         computeGridPreview,
         DEFAULT_GRID_ATR_PERIOD,
+        estimateRelativeRange,
         MAX_GRID_LEVEL_COUNT,
         MIN_GRID_LEVEL_COUNT,
         suggestGridLevelsFromAtr,
@@ -141,6 +142,13 @@
     );
     let lowerPrice = $state(untrack(() => grid?.lower_price ?? ""));
     let upperPrice = $state(untrack(() => grid?.upper_price ?? ""));
+    // FEAT-0851 — a range stated as prices, or as percentages of the start (ADR-0027 point 12).
+    let rangeMode = $state<"absolute" | "relative">(
+        untrack(() => (grid?.relative_range ? "relative" : "absolute")),
+    );
+    let belowPct = $state(untrack(() => grid?.relative_range?.below_pct ?? "5"));
+    let abovePct = $state(untrack(() => grid?.relative_range?.above_pct ?? "5"));
+    let stopPct = $state(untrack(() => grid?.relative_range?.stop_pct ?? "10"));
     let levelCountRaw = $state(untrack(() => String(grid?.level_count ?? 5)));
     let spacing = $state<GridSpacing>(untrack(() => grid?.spacing ?? "arithmetic"));
     let quoteBudget = $state(untrack(() => grid?.sizing.amount ?? "500"));
@@ -149,6 +157,13 @@
         untrack(() =>
             grid?.trend_filter
                 ? toRow(grid.trend_filter, grid.evaluation_timeframe)
+                : null,
+        ),
+    );
+    let triggerRow = $state<ConditionRowState | null>(
+        untrack(() =>
+            grid?.start_trigger
+                ? toRow(grid.start_trigger, grid.evaluation_timeframe)
                 : null,
         ),
     );
@@ -185,15 +200,46 @@
 
     let draftStopOut = $derived(stopOutRows.map((r) => toCondition(r, timeframe)));
 
+    // FEAT-0851 — a relative range has no prices before its run; the preview
+    // estimates them at the current price and says so. The run itself anchors on
+    // the last closed candle, so the two can differ by up to one bucket.
+    let lastPrice = $derived(currentCandles.at(-1)?.close ?? null);
+    let relativeEstimate = $derived(
+        rangeMode === "relative"
+            ? estimateRelativeRange({ side, reference: lastPrice, belowPct, abovePct, stopPct })
+            : null,
+    );
+    let previewLower = $derived(
+        rangeMode === "relative" ? (relativeEstimate?.lower.toString() ?? "") : lowerPrice,
+    );
+    let previewUpper = $derived(
+        rangeMode === "relative" ? (relativeEstimate?.upper.toString() ?? "") : upperPrice,
+    );
+    let previewStopOut = $derived.by<Condition[]>(() => {
+        if (relativeEstimate === null) return draftStopOut;
+        const rangeStop: Condition = {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: side === "long" ? "lte" : "gte",
+            right: { kind: "constant", value: relativeEstimate.stop.toString() },
+            timeframe,
+        };
+        return [...draftStopOut.filter((_, i) => isFilledRow(stopOutRows[i])), rangeStop];
+    });
+
+    function isFilledRow(row: ConditionRowState | undefined): boolean {
+        return row !== undefined && (row.original !== undefined || row.value.trim() !== "");
+    }
+
     let preview = $derived(
         computeGridPreview({
             side,
-            lowerPrice,
-            upperPrice,
+            lowerPrice: previewLower,
+            upperPrice: previewUpper,
             levelCount: parsedLevelCount,
             spacing,
             budgetAmount: quoteBudget,
-            stopOut: draftStopOut,
+            stopOut: previewStopOut,
             feeRate,
             accountEquity,
             priceStep: currentSteps.priceStep,
@@ -203,8 +249,8 @@
 
     let atrSuggestion = $derived(
         suggestGridLevelsFromAtr({
-            lowerPrice,
-            upperPrice,
+            lowerPrice: previewLower,
+            upperPrice: previewUpper,
             spacing,
             timeframe,
             candles: currentCandles,
@@ -236,6 +282,53 @@
 
     function removeTrendFilter(): void {
         trendRow = null;
+    }
+
+    function addStartTrigger(): void {
+        triggerRow = {
+            field: "close",
+            op: side === "long" ? "gte" : "lte",
+            value: "",
+        };
+    }
+
+    function removeStartTrigger(): void {
+        triggerRow = null;
+    }
+
+    function decimalOrNull(raw: string): Decimal | null {
+        try {
+            const value = new Decimal(raw.trim());
+            return value.isFinite() ? value : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Client-side check of a relative range; the core holds the same rule (ADR-0027 point 12). */
+    function relativeRangeRefusal(): { field: string; key: string } | null {
+        const below = decimalOrNull(belowPct);
+        const above = decimalOrNull(abovePct);
+        const stop = decimalOrNull(stopPct);
+        if (below === null || below.lte(0) || below.gte(100)) {
+            return { field: `${idPrefix}-below`, key: "settings.automation.grid.relativeInvalid" };
+        }
+        if (above === null || above.lte(0)) {
+            return { field: `${idPrefix}-above`, key: "settings.automation.grid.relativeInvalid" };
+        }
+        const beyond =
+            stop !== null &&
+            (side === "long" ? stop.gt(below) && stop.lt(100) : stop.gt(above));
+        if (!beyond) {
+            return {
+                field: `${idPrefix}-stop`,
+                key:
+                    side === "long"
+                        ? "settings.automation.grid.relativeStopInvalidLong"
+                        : "settings.automation.grid.relativeStopInvalidShort",
+            };
+        }
+        return null;
     }
 
     function addStopOutRow(): void {
@@ -276,7 +369,18 @@
             refusalMessage = t("settings.automation.grid.rangeInvalid");
             return null;
         }
-        if (!preview.ok) {
+        if (rangeMode === "relative") {
+            const bad = relativeRangeRefusal();
+            if (bad !== null) {
+                refusalField = bad.field;
+                refusalMessage = t(bad.key);
+                return null;
+            }
+        }
+        // Without a price to estimate from, a relative range has no preview to
+        // check against; the core validates the document on save.
+        const previewApplies = rangeMode === "absolute" || relativeEstimate !== null;
+        if (previewApplies && !preview.ok) {
             if (preview.reason === "levels-collapse") {
                 refusalField = `${idPrefix}-levels`;
                 refusalMessage = t("settings.automation.grid.levelsCollapse", {
@@ -286,9 +390,14 @@
                 refusalField = `${idPrefix}-budget`;
                 refusalMessage = t("settings.automation.grid.slotBelowStep");
             } else {
-                refusalField = `${idPrefix}-lower`;
+                refusalField = rangeMode === "relative" ? `${idPrefix}-below` : `${idPrefix}-lower`;
                 refusalMessage = t("settings.automation.grid.rangeInvalid");
             }
+            return null;
+        }
+        if (triggerRow !== null && triggerRow.original === undefined && !triggerRow.value.trim()) {
+            refusalField = `${idPrefix}-trigger-value`;
+            refusalMessage = t("settings.automation.editor.valueRequired");
             return null;
         }
         if (trendRow !== null && trendRow.original === undefined && !trendRow.value.trim()) {
@@ -296,13 +405,17 @@
             refusalMessage = t("settings.automation.editor.valueRequired");
             return null;
         }
-        if (stopOutRows.length === 0) {
+        // A relative range carries its own stop, so its stop-out rows are
+        // optional and an empty one is dropped rather than refused.
+        const keptStopOutRows =
+            rangeMode === "relative" ? stopOutRows.filter((row) => isFilledRow(row)) : stopOutRows;
+        if (rangeMode === "absolute" && stopOutRows.length === 0) {
             refusalField = `${idPrefix}-stopout`;
             refusalMessage = t("settings.automation.grid.stopOutRequired");
             return null;
         }
         for (const [idx, row] of stopOutRows.entries()) {
-            if (row.original === undefined && !row.value.trim()) {
+            if (rangeMode === "absolute" && row.original === undefined && !row.value.trim()) {
                 refusalField = `${idPrefix}-stopout-${idx}-value`;
                 refusalMessage = t("settings.automation.editor.valueRequired");
                 return null;
@@ -326,8 +439,16 @@
             symbol: normalizedSym,
             side,
             evaluation_timeframe: timeframe,
-            lower_price: lowerPrice.trim(),
-            upper_price: upperPrice.trim(),
+            ...(rangeMode === "relative"
+                ? {
+                      relative_range: {
+                          below_pct: belowPct.trim(),
+                          above_pct: abovePct.trim(),
+                          stop_pct: stopPct.trim(),
+                      },
+                  }
+                : { lower_price: lowerPrice.trim(), upper_price: upperPrice.trim() }),
+            ...(triggerRow !== null ? { start_trigger: toCondition(triggerRow, timeframe) } : {}),
             level_count: parsedLevelCount,
             spacing,
             sizing: {
@@ -335,7 +456,7 @@
                 amount: quoteBudget.trim(),
             },
             ...(trendRow !== null ? { trend_filter: toCondition(trendRow, timeframe) } : {}),
-            stop_out: stopOutRows.map((r) => toCondition(r, timeframe)),
+            stop_out: keptStopOutRows.map((r) => toCondition(r, timeframe)),
             consequence_level: "simulate",
             enabled: grid?.enabled ?? true,
             provenance: grid?.provenance ?? {
@@ -483,6 +604,22 @@
     <fieldset class="editor-fieldset">
         <legend>{t("settings.automation.grid.groupLadder")}</legend>
         <div class="editor-field-grid">
+        <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-range-mode`}>
+            <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.rangeMode")}</span>
+            <select
+                id={`${idPrefix}-range-mode`}
+                value={rangeMode}
+                onchange={(e) => {
+                    rangeMode = e.currentTarget.value as "absolute" | "relative";
+                }}
+                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+            >
+                <option value="absolute">{t("settings.automation.grid.rangeAbsolute")}</option>
+                <option value="relative">{t("settings.automation.grid.rangeRelative")}</option>
+            </select>
+        </label>
+
+        {#if rangeMode === "absolute"}
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-lower`}>
             <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.lowerPrice")}</span>
             <input
@@ -506,6 +643,48 @@
                 class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             />
         </label>
+        {:else}
+        {#each [
+            { suffix: "below", key: "settings.automation.grid.belowPct" },
+            { suffix: "above", key: "settings.automation.grid.abovePct" },
+            { suffix: "stop", key: side === "long" ? "settings.automation.grid.stopPctLong" : "settings.automation.grid.stopPctShort" },
+        ] as field (field.suffix)}
+            <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-${field.suffix}`}>
+                <span class="text-[var(--text-secondary)]">{t(field.key)}</span>
+                {#if field.suffix === "below"}
+                    <input
+                        id={`${idPrefix}-below`}
+                        type="text"
+                        inputmode="decimal"
+                        bind:value={belowPct}
+                        aria-invalid={refusalField === `${idPrefix}-below` ? "true" : "false"}
+                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-below`}
+                    />
+                {:else if field.suffix === "above"}
+                    <input
+                        id={`${idPrefix}-above`}
+                        type="text"
+                        inputmode="decimal"
+                        bind:value={abovePct}
+                        aria-invalid={refusalField === `${idPrefix}-above` ? "true" : "false"}
+                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-above`}
+                    />
+                {:else}
+                    <input
+                        id={`${idPrefix}-stop`}
+                        type="text"
+                        inputmode="decimal"
+                        bind:value={stopPct}
+                        aria-invalid={refusalField === `${idPrefix}-stop` ? "true" : "false"}
+                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-stop`}
+                    />
+                {/if}
+            </label>
+        {/each}
+        {/if}
 
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-levels`}>
             <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.levelCount")}</span>
@@ -548,6 +727,21 @@
             />
         </label>
         </div>
+        {#if rangeMode === "relative"}
+            <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.relativeHint")}</p>
+            <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-relative-estimate">
+                {#if relativeEstimate !== null && lastPrice !== null}
+                    {t("settings.automation.grid.relativeEstimate", {
+                        price: lastPrice,
+                        lower: relativeEstimate.lower.toSignificantDigits(8).toString(),
+                        upper: relativeEstimate.upper.toSignificantDigits(8).toString(),
+                        stop: relativeEstimate.stop.toSignificantDigits(8).toString(),
+                    })}
+                {:else}
+                    {t("settings.automation.grid.relativeNoEstimate")}
+                {/if}
+            </p>
+        {/if}
     </fieldset>
 
     {#if atrSuggestion}
@@ -599,6 +793,84 @@
             })}
         </p>
     {/if}
+
+    <!-- FEAT-0851 — optional one-shot start trigger (ADR-0027 point 11) -->
+    <fieldset class="editor-fieldset">
+        <legend>{t("settings.automation.grid.startTriggerTitle")}</legend>
+        <div class="flex items-center justify-between gap-2">
+            {#if triggerRow === null}
+                <button
+                    type="button"
+                    data-testid="grid-trigger-add"
+                    class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+                    onclick={addStartTrigger}
+                >
+                    {t("settings.automation.grid.startTriggerAdd")}
+                </button>
+            {:else}
+                <button
+                    type="button"
+                    data-testid="grid-trigger-remove"
+                    class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-xs text-[var(--danger-color)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                    onclick={removeStartTrigger}
+                >
+                    {t("settings.automation.grid.startTriggerRemove")}
+                </button>
+            {/if}
+        </div>
+        {#if triggerRow !== null}
+            <div class="flex flex-col gap-1 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-2">
+                {#if triggerRow.original === undefined}
+                    <div class="flex flex-wrap items-end gap-2">
+                        <label class="flex flex-col gap-1 text-xs" for={`${idPrefix}-trigger-field`}>
+                            <span class="text-[var(--text-secondary)]">{t("settings.automation.editor.exitWhen")}</span>
+                            <select
+                                id={`${idPrefix}-trigger-field`}
+                                value={triggerRow.field}
+                                onchange={(e) => {
+                                    if (triggerRow) triggerRow.field = e.currentTarget.value as PriceField;
+                                }}
+                                class="rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
+                            >
+                                {#each priceFields as field (field)}
+                                    <option value={field}>{t(`rules.sentence.price.${field}`)}</option>
+                                {/each}
+                            </select>
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs" for={`${idPrefix}-trigger-op`}>
+                            <span class="text-[var(--text-secondary)]">&nbsp;</span>
+                            <select
+                                id={`${idPrefix}-trigger-op`}
+                                value={triggerRow.op}
+                                onchange={(e) => {
+                                    if (triggerRow) triggerRow.op = e.currentTarget.value as CompareOp;
+                                }}
+                                class="rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
+                            >
+                                {#each ops as op (op)}
+                                    <option value={op}>{t(`rules.sentence.op.${op}`)}</option>
+                                {/each}
+                            </select>
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs" for={`${idPrefix}-trigger-value`}>
+                            <span class="text-[var(--text-secondary)]">{t("settings.automation.editor.exitValue")}</span>
+                            <input
+                                id={`${idPrefix}-trigger-value`}
+                                type="text"
+                                inputmode="decimal"
+                                bind:value={triggerRow.value}
+                                aria-invalid={refusalField === `${idPrefix}-trigger-value` ? "true" : "false"}
+                                class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
+                                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-trigger-value`}
+                            />
+                        </label>
+                    </div>
+                {/if}
+                <p class="text-xs text-[var(--text-secondary)]">{conditionSentence(triggerRow)}</p>
+                <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.startTriggerHint")}</p>
+            </div>
+        {/if}
+    </fieldset>
 
     <!-- Optional Trend Filter -->
     <fieldset class="editor-fieldset">
@@ -680,6 +952,9 @@
     <!-- Mandatory Stop-Out Rules -->
     <fieldset class="editor-fieldset" id={`${idPrefix}-stopout`}>
         <legend>{t("settings.automation.grid.stopOutTitle")}</legend>
+        {#if rangeMode === "relative"}
+            <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.stopOutOptionalRelative")}</p>
+        {/if}
         <div class="flex items-center justify-between gap-2">
             <button
                 type="button"
@@ -784,6 +1059,9 @@
                 {:else}
                     {t("settings.automation.grid.worstCaseNonPrice")}
                 {/if}
+                {#if rangeMode === "relative"}
+                    {t("settings.automation.grid.worstCaseEstimate")}
+                {/if}
             </p>
         </div>
     {/if}
@@ -797,7 +1075,7 @@
         oncancel={cancelStart}
     >
         <h5 id={`${idPrefix}-start-confirm-title`}>
-            {t("settings.automation.grid.startConfirmTitle")}
+            {t(triggerRow !== null ? "settings.automation.grid.armConfirmTitle" : "settings.automation.grid.startConfirmTitle")}
         </h5>
         <p>{t("settings.automation.grid.trendFilterHint")}</p>
         <p>{t("settings.automation.grid.stopOutHint")}</p>
@@ -818,7 +1096,7 @@
                 {t("settings.automation.cancel")}
             </Button>
             <Button id={`${idPrefix}-start-confirm-execute`} variant="accent" size="sm" onClick={confirmStart} disabled={startingBusy}>
-                {t("settings.automation.grid.saveAndStart")}
+                {t(triggerRow !== null ? "settings.automation.grid.saveAndArm" : "settings.automation.grid.saveAndStart")}
             </Button>
         </div>
     </dialog>
@@ -850,7 +1128,7 @@
                 class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors disabled:opacity-50"
                 onclick={requestSaveAndStart}
             >
-                {t("settings.automation.grid.saveAndStart")}
+                {t(triggerRow !== null ? "settings.automation.grid.saveAndArm" : "settings.automation.grid.saveAndStart")}
             </button>
         {/if}
         <button

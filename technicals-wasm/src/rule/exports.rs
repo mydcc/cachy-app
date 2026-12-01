@@ -413,17 +413,50 @@ pub fn grid_mark_timeframes_json(document_json: &str) -> Result<Vec<String>, Ref
         .collect())
 }
 
-/// FEAT-0819 — evaluate a grid's `trend_filter` and `stop_out` against `ctx_json`.
-pub fn grid_evaluate_json(document_json: &str, ctx_json: &str) -> Result<String, Refused> {
+/// FEAT-0819 — evaluate a grid's `trend_filter`, `stop_out` and (FEAT-0851)
+/// `start_trigger` against `ctx_json`. `run_anchor` is the decimal string a
+/// running relative grid anchored on, so its stop can be read; `None` otherwise.
+pub fn grid_evaluate_json(
+    document_json: &str,
+    ctx_json: &str,
+    run_anchor: Option<&str>,
+) -> Result<String, Refused> {
     let document = parse_grid(document_json)?;
     let (market, account, _) = parse_ctx(ctx_json)?;
+    let run_anchor = run_anchor.map(parse_anchor).transpose()?;
 
-    let verdict = evaluate_grid(&document, &market, account.as_ref());
+    let verdict = evaluate_grid(&document, &market, account.as_ref(), run_anchor);
     serde_json::to_string(&verdict).map_err(|e| {
         Refused::one(
             RefusalCode::UnknownField,
             "verdict",
             format!("grid verdict could not be serialised: {e}"),
+        )
+    })
+}
+
+fn parse_anchor(text: &str) -> Result<Decimal, Refused> {
+    text.trim().parse::<Decimal>().map_err(|_| {
+        Refused::one(
+            RefusalCode::InvalidDecimal,
+            "anchor",
+            format!("anchor price `{text}` is not a decimal"),
+        )
+    })
+}
+
+/// FEAT-0851 — resolve a grid's range against `anchor` (ADR-0027 point 12):
+/// `{ lower, upper, stop? }` as decimal strings. An absolute grid ignores the anchor.
+pub fn grid_resolve_range_json(document_json: &str, anchor: &str) -> Result<String, Refused> {
+    let document = parse_grid(document_json)?;
+    let resolved = document
+        .resolve_range(parse_anchor(anchor)?)
+        .map_err(|e| Refused { refusals: vec![e] })?;
+    serde_json::to_string(&resolved).map_err(|e| {
+        Refused::one(
+            RefusalCode::UnknownField,
+            "range",
+            format!("resolved range could not be serialised: {e}"),
         )
     })
 }
@@ -542,8 +575,18 @@ pub fn grid_mark_timeframes(document_json: &str) -> Result<JsValue, JsValue> {
 
 /// FEAT-0819 — [`grid_evaluate_json`] behind the wasm boundary.
 #[wasm_bindgen]
-pub fn grid_evaluate(document_json: &str, ctx_json: &str) -> Result<String, JsValue> {
-    grid_evaluate_json(document_json, ctx_json).map_err(refused_to_js)
+pub fn grid_evaluate(
+    document_json: &str,
+    ctx_json: &str,
+    run_anchor: Option<String>,
+) -> Result<String, JsValue> {
+    grid_evaluate_json(document_json, ctx_json, run_anchor.as_deref()).map_err(refused_to_js)
+}
+
+/// FEAT-0851 — [`grid_resolve_range_json`] behind the wasm boundary.
+#[wasm_bindgen]
+pub fn grid_resolve_range(document_json: &str, anchor: &str) -> Result<String, JsValue> {
+    grid_resolve_range_json(document_json, anchor).map_err(refused_to_js)
 }
 
 /// FEAT-0810 — [`evaluate_exits_json`] behind the wasm boundary.
@@ -999,12 +1042,33 @@ mod tests {
                 ]
             }
         }"#;
-        let out = grid_evaluate_json(GRID, ctx).unwrap();
+        let out = grid_evaluate_json(GRID, ctx, None).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert_eq!(parsed["anchor_time_ms"], 0);
         assert!(parsed["trend_filter"].is_null());
         assert_eq!(parsed["stop_out_triggered"], true);
         assert_eq!(parsed["stop_out_verdicts"][0]["status"], "true");
+        // Decimals cross the boundary as strings, like every other price.
+        assert_eq!(parsed["anchor_close"], "37500");
+        assert!(parsed.get("range_stop").is_none());
+    }
+
+    #[test]
+    fn a_relative_range_resolves_across_the_boundary_and_a_bad_anchor_is_refused() {
+        let mut doc: serde_json::Value = serde_json::from_str(GRID).unwrap();
+        let map = doc.as_object_mut().unwrap();
+        map.remove("lower_price");
+        map.remove("upper_price");
+        map.insert(
+            "relative_range".into(),
+            serde_json::json!({ "below_pct": "5", "above_pct": "5", "stop_pct": "10" }),
+        );
+        let doc = doc.to_string();
+        let out: serde_json::Value =
+            serde_json::from_str(&grid_resolve_range_json(&doc, "60000").unwrap()).unwrap();
+        assert_eq!(out, serde_json::json!({ "lower": "57000", "upper": "63000", "stop": "54000" }));
+        assert!(grid_resolve_range_json(&doc, "abc").is_err());
+        assert!(grid_evaluate_json(&doc, r#"{"candles":{}}"#, Some("x")).is_err());
     }
 }
 

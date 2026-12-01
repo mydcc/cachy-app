@@ -26,6 +26,7 @@
  * Class A (ADR-0001): strategy and execution ledger, `localStorage` only.
  */
 
+import { Decimal } from "decimal.js";
 import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
 import { stripLegacyVenueSuffix } from "../../utils/symbolUtils";
@@ -56,8 +57,19 @@ function writeStorageRaw(key: string, value: string): void {
 export const GRIDS_STORAGE_KEY = "cachy_grids_v1";
 export const GRID_STATE_STORAGE_KEY = "cachy_grid_state_v1";
 
-export type GridLifecycleStatus = "armed" | "active" | "paused" | "stopping" | "closed";
-export type GridStopReason = "manual" | "stop_out";
+/**
+ * `waiting` (FEAT-0851, ADR-0027 point 11): armed for its start trigger. It holds
+ * no orders, no slot and no budget.
+ */
+export type GridLifecycleStatus =
+  | "armed"
+  | "waiting"
+  | "active"
+  | "paused"
+  | "stopping"
+  | "closed";
+/** `start_refused`: the start trigger fired and the start was refused; not retried. */
+export type GridStopReason = "manual" | "stop_out" | "start_refused";
 
 export interface GridRuntimeRecord {
   status: GridLifecycleStatus;
@@ -68,10 +80,23 @@ export interface GridRuntimeRecord {
   stopReason?: GridStopReason;
   /** Durable slot indices known to hold un-closed opening fills (survives 500-fill eviction). */
   openSlots?: number[];
+  /**
+   * FEAT-0851 — the close this run anchored a relative range on. Written at the
+   * start and read on every reload, so the ladder is rebuilt from the same prices.
+   */
+  rangeAnchor?: string;
+  /** FEAT-0851 — why a triggered start was refused (a runtime reason code). */
+  startRefusedReason?: string;
+  /**
+   * FEAT-0851 — when the grid began waiting. Only a candle that closes after
+   * this may fire the trigger, so a backfilled close cannot start the run.
+   */
+  armedAt?: number;
 }
 
 const VALID_STATUSES = new Set<GridLifecycleStatus>([
   "armed",
+  "waiting",
   "active",
   "paused",
   "stopping",
@@ -169,6 +194,14 @@ export function deleteGrid(gridId: string): boolean {
   return true;
 }
 
+function isPositiveDecimal(text: string): boolean {
+  try {
+    return new Decimal(text).gt(0);
+  } catch {
+    return false;
+  }
+}
+
 function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
@@ -192,8 +225,21 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   if (typeof obj.lastTrendFilter === "boolean" || obj.lastTrendFilter === null) {
     record.lastTrendFilter = obj.lastTrendFilter;
   }
-  if (obj.stopReason === "manual" || obj.stopReason === "stop_out") {
+  if (
+    obj.stopReason === "manual" ||
+    obj.stopReason === "stop_out" ||
+    obj.stopReason === "start_refused"
+  ) {
     record.stopReason = obj.stopReason;
+  }
+  if (typeof obj.rangeAnchor === "string" && isPositiveDecimal(obj.rangeAnchor)) {
+    record.rangeAnchor = obj.rangeAnchor;
+  }
+  if (typeof obj.armedAt === "number" && Number.isFinite(obj.armedAt)) {
+    record.armedAt = obj.armedAt;
+  }
+  if (typeof obj.startRefusedReason === "string" && obj.startRefusedReason.length > 0) {
+    record.startRefusedReason = obj.startRefusedReason;
   }
   if (Array.isArray(obj.openSlots)) {
     const clean = [

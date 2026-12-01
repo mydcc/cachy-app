@@ -53,11 +53,13 @@ import { safeTfToMs } from "../../utils/timeUtils";
 import { executingBotAccount, gridAccountUnavailable, isGridPaperOnly } from "./botAccount";
 import type { BotCloseParams } from "./botExits";
 import { setGridBookResetListener, setGridSlotReservationCheck } from "./gridBookBus";
+import { resolveGridRunRange } from "./gridRange";
 import {
   findGridSlotConflict,
   isClosingOrder,
   isCounterOrder,
   isGridOccupyingSlot,
+  isGridWatchingMarket,
   reservedGridSlots,
   type GridBook,
 } from "./gridState";
@@ -94,6 +96,20 @@ export interface GridRuntimeEnvironment {
   closePosition: (params: BotCloseParams) => Promise<unknown>;
   recordBotExit: (positionId: string) => void;
   readCandles: (symbol: string, timeframe: string) => EvaluationCandle[];
+  /**
+   * FEAT-0851 — the close of the last closed candle of `timeframe`, fetched
+   * from the market rather than read off `readCandles`.
+   *
+   * `readCandles` serves a series that only a subscription fills, and an
+   * `armed` grid — the status a manual start begins from — subscribes nothing.
+   * Without a fetch, a relative range on a symbol no chart follows has no
+   * anchor and every start is refused. A stale series is refused too, so the
+   * anchor is a price the run can actually start from.
+   */
+  fetchClosedClose?: (
+    symbol: string,
+    timeframe: string,
+  ) => Promise<string | undefined>;
   readMarkCandles: (symbol: string, timeframe: string) => EvaluationCandle[];
   ensureMarkCandles?: (
     symbol: string,
@@ -417,22 +433,90 @@ export class GridRuntime {
       if (other.id === excludeGridId) continue;
       const status = states[other.id]?.status ?? "armed";
       if (!isGridOccupyingSlot(status)) continue;
-      const otherSlots = this.computeSlots(other, env);
+      const otherSlots = this.computeSlots(other, env, states[other.id]?.rangeAnchor);
       if (!otherSlots.ok) continue;
       total = total.plus(gridExposure(otherSlots.slots, feeRate).reserveWithFees);
     }
     return total;
   }
 
+  /**
+   * FEAT-0851 — the grid's range in prices for this run. An absolute grid reads
+   * its own fields; a relative one is resolved by the core from the run's
+   * anchor (ADR-0027 point 12) and has none before it starts.
+   */
+  private resolveRange(
+    grid: GridDocument,
+    rangeAnchor: string | undefined,
+  ): { ok: true; lower: Decimal; upper: Decimal } | { ok: false; reason: string } {
+    try {
+      return resolveGridRunRange(grid, rangeAnchor);
+    } catch (e) {
+      logger.error("alerts", `[GridRuntime] Range of ${grid.id} could not be resolved`, e);
+      return { ok: false, reason: "range-unresolved" };
+    }
+  }
+
+  /**
+   * FEAT-0851 — the close of the last closed candle of the evaluation
+   * timeframe: the anchor of a manual start (ADR-0027 point 12).
+   *
+   * Only the bucket that just ended counts. An older close belongs to a series
+   * nothing has refreshed — a dropped subscription leaves candles behind, which
+   * is what `isSeriesObserved` exists for — and anchoring a run on it would fix
+   * the ladder and the relative stop on a price the market has left.
+   */
+  private lastClosedClose(grid: GridDocument, env: GridRuntimeEnvironment): string | undefined {
+    const stepMs = safeTfToMs(grid.evaluation_timeframe);
+    const nowMs = env.now ? env.now() : Date.now();
+    const fresh = env
+      .readCandles(grid.symbol, grid.evaluation_timeframe)
+      .filter((c) => {
+        const closeMs = c.open_time_ms + stepMs;
+        return closeMs <= nowMs && closeMs + stepMs > nowMs;
+      });
+    return fresh.at(-1)?.close;
+  }
+
+  /**
+   * FEAT-0851 — the anchor of a manual start: a fetched close, falling back to
+   * the observed series when the fetch is unavailable or fails.
+   *
+   * The fetch is the primary source because it does not depend on a
+   * subscription the `armed` grid does not hold; the fallback keeps a start
+   * working when the venue cannot be reached and the symbol is charted anyway.
+   */
+  private async anchorClose(
+    grid: GridDocument,
+    env: GridRuntimeEnvironment,
+  ): Promise<string | undefined> {
+    if (env.fetchClosedClose) {
+      try {
+        const fetched = await env.fetchClosedClose(grid.symbol, grid.evaluation_timeframe);
+        if (fetched !== undefined) return fetched;
+      } catch (e) {
+        logger.warn(
+          "alerts",
+          `[GridRuntime] Closed candle of ${grid.id} could not be fetched`,
+          e,
+        );
+      }
+    }
+    return this.lastClosedClose(grid, env);
+  }
+
   private computeSlots(
     grid: GridDocument,
     env: GridRuntimeEnvironment,
+    rangeAnchor?: string,
   ): { ok: true; slots: GridSlot[] } | { ok: false; reason: string } {
+    const range = this.resolveRange(grid, rangeAnchor);
+    if (!range.ok) return range;
     const steps = env.symbolSteps(grid.symbol);
     const linesRes = gridLines(
       {
-        lower: new Decimal(grid.lower_price),
-        upper: new Decimal(grid.upper_price),
+        lower: range.lower,
+        upper: range.upper,
         levelCount: grid.level_count,
         spacing: grid.spacing,
       },
@@ -464,11 +548,40 @@ export class GridRuntime {
     return null;
   }
 
+  /**
+   * Start a grid. A grid with a `start_trigger` is armed instead: it goes to
+   * `waiting` and starts on the first close its trigger reads true (FEAT-0851).
+   */
   public async startGrid(gridId: string): Promise<GridActionResult> {
     return this.withGridLock(gridId, () => this.startGridInternal(gridId));
   }
 
-  private async startGridInternal(gridId: string): Promise<GridActionResult> {
+  /** FEAT-0851 — return a waiting grid to `armed`. It holds nothing, so nothing is undone. */
+  public async disarmGrid(gridId: string): Promise<GridActionResult> {
+    return this.withGridLock(gridId, async () => {
+      let state: GridRuntimeRecord | undefined;
+      try {
+        state = readGridState(gridId);
+      } catch {
+        return { ok: false, reason: "state-unreadable" };
+      }
+      if (state?.status !== "waiting") {
+        return { ok: false, reason: `invalid-state:${state?.status ?? "armed"}` };
+      }
+      patchGridState(gridId, { status: "armed", armedAt: undefined });
+      this.env?.syncSubscriptions?.();
+      return { ok: true };
+    });
+  }
+
+  /**
+   * `trigger` is set only when the start trigger fired: the grid is then
+   * `waiting` and `trigger.anchor` is the close it fired on.
+   */
+  private async startGridInternal(
+    gridId: string,
+    trigger?: { anchor: string },
+  ): Promise<GridActionResult> {
     const env = this.requireEnv();
     const grid = getGrid(gridId);
     if (!grid) return { ok: false, reason: "grid-not-found" };
@@ -487,12 +600,12 @@ export class GridRuntime {
       } catch {
         return { ok: false, reason: "state-unreadable" };
       }
-      if (
-        prevState !== undefined &&
-        prevState.status !== "armed" &&
-        prevState.status !== "closed"
-      ) {
-        return { ok: false, reason: `invalid-state:${prevState.status}` };
+      const startableFrom =
+        trigger !== undefined
+          ? prevState?.status === "waiting"
+          : prevState === undefined || prevState.status === "armed" || prevState.status === "closed";
+      if (!startableFrom) {
+        return { ok: false, reason: `invalid-state:${prevState?.status ?? "armed"}` };
       }
       if (prevState?.status === "closed") {
         const hasResidual =
@@ -510,7 +623,32 @@ export class GridRuntime {
         }
       }
 
+      // ADR-0027 point 11: a grid with a trigger is armed, not started. It
+      // holds nothing while it waits, so nothing else is checked here.
+      if (canonical.start_trigger !== undefined && trigger === undefined) {
+        patchGridState(canonical.id, {
+          status: "waiting",
+          armedAt: env.now ? env.now() : Date.now(),
+          stopReason: undefined,
+          startRefusedReason: undefined,
+          rangeAnchor: undefined,
+          lastEvaluatedAnchorMs: undefined,
+          lastTrendFilter: null,
+          openSlots: [],
+        });
+        env.syncSubscriptions?.();
+        return { ok: true };
+      }
+
       await env.ensureSymbolMeta?.(canonical.symbol);
+      // Point 12: a relative range anchors on the close the trigger fired on,
+      // or on the last closed candle for a manual start; never on a live price.
+      // The manual anchor is fetched here, before the start is validated below:
+      // the observed series is empty for a symbol no chart follows.
+      const manualAnchor =
+        canonical.relative_range !== undefined && trigger === undefined
+          ? await this.anchorClose(canonical, env)
+          : undefined;
       // The await yields: a delete or an edit may have landed meanwhile.
       // Start only the document that is still stored and matches what was validated.
       const current = getGrid(canonical.id);
@@ -528,7 +666,14 @@ export class GridRuntime {
         return { ok: false, reason: `slot-conflict:${conflict.reason}` };
       }
 
-      const slotsRes = this.computeSlots(canonical, env);
+      // Point 12: a relative range anchors on the close the trigger fired on,
+      // or on the last closed candle for a manual start; never on a live price.
+      const rangeAnchor =
+        canonical.relative_range === undefined ? undefined : (trigger?.anchor ?? manualAnchor);
+      if (canonical.relative_range !== undefined && rangeAnchor === undefined) {
+        return { ok: false, reason: "range-anchor-unavailable" };
+      }
+      const slotsRes = this.computeSlots(canonical, env, rangeAnchor);
       if (!slotsRes.ok) return slotsRes;
 
       const exposure = gridExposure(slotsRes.slots, env.feeRate());
@@ -550,6 +695,9 @@ export class GridRuntime {
         lastTrendFilter: null,
         stopReason: undefined,
         openSlots: [],
+        rangeAnchor,
+        armedAt: undefined,
+        startRefusedReason: undefined,
       });
       const restorePrevState = (): void => {
         if (prevState) {
@@ -612,7 +760,11 @@ export class GridRuntime {
       const grid = getGrid(gridId);
       if (!grid) return { ok: false, reason: "grid-not-found" };
       const state = readGridState(gridId);
-      if (state?.status === "closed" || state?.status === "stopping") {
+      if (
+        state?.status === "closed" ||
+        state?.status === "stopping" ||
+        state?.status === "waiting"
+      ) {
         return { ok: false, reason: `invalid-state:${state.status}` };
       }
       // Pause stops new opening placements while counter-orders and stop-out remain active.
@@ -653,7 +805,7 @@ export class GridRuntime {
       }
 
       await env.ensureSymbolMeta?.(canonical.symbol);
-      const precheckSlots = this.computeSlots(canonical, env);
+      const precheckSlots = this.computeSlots(canonical, env, state.rangeAnchor);
       if (!precheckSlots.ok) return precheckSlots;
 
       const openOrdersBefore = env
@@ -712,10 +864,17 @@ export class GridRuntime {
     if (!env) return { ok: false, reason: "not-configured" };
     const grid = getGrid(gridId);
     if (!grid) return { ok: false, reason: "grid-not-found" };
+
+    const existingState = readGridState(gridId);
+    // A waiting grid holds nothing: stopping it only disarms it (FEAT-0851).
+    if (existingState?.status === "waiting") {
+      patchGridState(gridId, { status: "armed", armedAt: undefined });
+      env.syncSubscriptions?.();
+      return { ok: true };
+    }
     if (!env.paperEnabled()) return { ok: false, reason: "paper-trading-off" };
     if (env.bookUnreadable()) return { ok: false, reason: "book-unreadable" };
 
-    const existingState = readGridState(gridId);
     const hasOwnedExposure =
       env.orders().some((o) => o.origin === "bot" && o.botId === grid.id) ||
       env.positions().some((p) => {
@@ -836,12 +995,17 @@ export class GridRuntime {
     if (runtime?.status === "stopping") {
       return this.stopGridInternal(grid.id, runtime.stopReason ?? "manual");
     }
-    if (runtime === undefined || runtime.status === "closed" || runtime.status === "armed") {
+    if (
+      runtime === undefined ||
+      runtime.status === "closed" ||
+      runtime.status === "armed" ||
+      runtime.status === "waiting"
+    ) {
       return { ok: true };
     }
 
     await env.ensureSymbolMeta?.(canonical.symbol);
-    const slotsRes = this.computeSlots(canonical, env);
+    const slotsRes = this.computeSlots(canonical, env, runtime.rangeAnchor);
     if (!slotsRes.ok) return slotsRes;
 
     const strategyHash = ruleSchema.gridContentHash(canonical);
@@ -941,8 +1105,10 @@ export class GridRuntime {
       patchGridState(grid.id, { openSlots: nextOpenSlots });
     }
 
-    const lowerBound = new Decimal(grid.lower_price);
-    const upperBound = new Decimal(grid.upper_price);
+    const range = this.resolveRange(grid, runtime?.rangeAnchor);
+    if (!range.ok) return { placed: 0, failed: 1, firstError: range.reason };
+    const lowerBound = range.lower;
+    const upperBound = range.upper;
     const canPlaceOpen =
       runtime?.status === "active" && runtime.lastTrendFilter !== false;
 
@@ -1119,10 +1285,7 @@ export class GridRuntime {
       }
 
       const current = allStates[grid.id];
-      if (
-        current === undefined ||
-        (current.status !== "active" && current.status !== "paused")
-      ) {
+      if (current === undefined || !isGridWatchingMarket(current.status)) {
         continue;
       }
       if (
@@ -1143,10 +1306,7 @@ export class GridRuntime {
           } catch {
             return;
           }
-          if (
-            freshState === undefined ||
-            (freshState.status !== "active" && freshState.status !== "paused")
-          ) {
+          if (freshState === undefined || !isGridWatchingMarket(freshState.status)) {
             return;
           }
           if (
@@ -1159,6 +1319,11 @@ export class GridRuntime {
           const ctx = this.buildEvaluationContext(grid, anchorMs, env);
           if (!ctx) return;
 
+          if (freshState.status === "waiting") {
+            await this.readStartTrigger(grid, freshState, ctx, anchorMs, env);
+            return;
+          }
+
           // ADR-0029 fail-open: drop unavailable trend_filter feeds and signal once per outage.
           const namedFeeds = grid.trend_filter ? feedsNamedBy(grid.trend_filter) : [];
           const unavailableFeeds = namedFeeds.filter((f) => !(ctx.feeds && f in ctx.feeds));
@@ -1167,7 +1332,7 @@ export class GridRuntime {
 
           let verdict;
           try {
-            verdict = ruleSchema.evaluateGrid(evalGridDoc, ctx);
+            verdict = ruleSchema.evaluateGrid(evalGridDoc, ctx, freshState.rangeAnchor);
           } catch (e) {
             logger.error("alerts", `[GridRuntime] evaluateGrid failed for ${grid.id}`, e);
             return;
@@ -1181,6 +1346,7 @@ export class GridRuntime {
 
           const hasIndeterminate =
             verdict.trend_filter?.status === "indeterminate" ||
+            verdict.range_stop?.status === "indeterminate" ||
             verdict.stop_out_verdicts.some((c) => c.status === "indeterminate");
           if (verdict.stop_out_triggered || !hasIndeterminate) {
             patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
@@ -1230,6 +1396,69 @@ export class GridRuntime {
     }
 
     await Promise.all(tasks);
+  }
+
+  /**
+   * FEAT-0851 — read a waiting grid's start trigger on one close (ADR-0027
+   * point 11). Fires once, on the latest close after arming; an indeterminate
+   * reading neither fires nor consumes it; a refused start closes the grid
+   * with `start_refused` and is not retried. Runs under the grid's lock.
+   */
+  private async readStartTrigger(
+    grid: GridDocument,
+    state: GridRuntimeRecord,
+    ctx: EvaluationContext,
+    anchorMs: number,
+    env: GridRuntimeEnvironment,
+  ): Promise<void> {
+    if (grid.start_trigger === undefined) {
+      // Nothing to wait for: the document lost its trigger. Back to armed.
+      patchGridState(grid.id, { status: "armed", armedAt: undefined });
+      env.syncSubscriptions?.();
+      return;
+    }
+    const stepMs = safeTfToMs(grid.evaluation_timeframe);
+    const closeMs = anchorMs + stepMs;
+    const nowMs = env.now ? env.now() : Date.now();
+    // Only a close after arming, and only the latest one: a backfilled or
+    // replayed close would start the run at a time nobody chose.
+    const beforeArming = state.armedAt !== undefined && closeMs <= state.armedAt;
+    const stale = closeMs + stepMs <= nowMs;
+    if (beforeArming || stale) {
+      patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
+      return;
+    }
+
+    let verdict;
+    try {
+      verdict = ruleSchema.evaluateGrid(grid, ctx);
+    } catch (e) {
+      logger.error("alerts", `[GridRuntime] Start trigger of ${grid.id} could not be read`, e);
+      return;
+    }
+    const answer = verdict.start_trigger;
+    if (answer === undefined || answer.status === "indeterminate") return;
+    patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
+    if (answer.status === "false" || verdict.anchor_close === null) return;
+
+    const result = await this.startGridInternal(grid.id, { anchor: verdict.anchor_close });
+    if (result.ok) {
+      logger.log("alerts", `[GridRuntime] Grid ${grid.id} started on its trigger at ${verdict.anchor_close}`);
+      return;
+    }
+    patchGridState(grid.id, {
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: result.reason,
+      armedAt: undefined,
+      rangeAnchor: undefined,
+      openSlots: [],
+    });
+    logger.warn(
+      "alerts",
+      `[GridRuntime] Grid ${grid.id} trigger fired; start refused (${result.reason}), not retried`,
+    );
+    env.syncSubscriptions?.();
   }
 
   private buildEvaluationContext(

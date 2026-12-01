@@ -1181,7 +1181,8 @@
       "limit_reached": "Limit erreicht",
       "awaiting_confirmation": "Wartet auf Bestätigung",
       "active": "Aktiv",
-      "stopping": "Wird gestoppt"
+      "stopping": "Wird gestoppt",
+      "waiting": "Wartet auf Auslöser"
     },
     "empty": "Noch keine Bots. Das Kontrollzentrum erstellt sie aus deinen Alarmen.",
     "rulesUnreadable": "Die Bot-Liste konnte nicht gelesen werden. Es wurde nichts geändert.",
@@ -1257,8 +1258,16 @@
         "internal": "Unerwarteter Fehler. Die Details stehen im Log.",
         "manualAddBlocked": "Manuelle Zukäufe zu dieser Grid-Position sind blockiert. Aktiviere „Manuelle Zukäufe zu Grid-Positionen“ im Bots-Tab, um sie zu erlauben.",
         "noOwnedPosition": "Dieses Grid besitzt keinen Anteil der Position mehr.",
-        "generic": "Die Grid-Aktion wurde abgelehnt."
-      }
+        "generic": "Die Grid-Aktion wurde abgelehnt.",
+        "rangeAnchor": "Noch keine geschlossene Kerze, an der die Range verankert werden kann. Nach dem nächsten Schluss erneut versuchen."
+      },
+      "arm": "Scharf schalten",
+      "armNamed": "{name} scharf schalten",
+      "disarm": "Entschärfen",
+      "disarmNamed": "{name} entschärfen",
+      "relativeRange": "−{below} % / +{above} % um den Start · {spacing}",
+      "relativeRangeShort": "−{below} % / +{above} % um den Start",
+      "startRefused": "Der Auslöser hat ausgelöst, der Start wurde aber abgelehnt: {reason} Er wird nicht wiederholt."
     }
   },
   "journal": {
@@ -3406,7 +3415,28 @@
         "slotBelowStep": "Das Quote-Budget pro Stufe ist kleiner als eine minimale Mengenstufe auf diesem Markt.",
         "accountUnavailableBanner": "Grid-Bots auf dem Paper-Konto ({count}): Paper-Trading ist aus — jedes Grid meldet Konto nicht verfügbar, und sowohl seine Leiter als auch sein Stop-out sind mit dem Paper-Orderbuch eingefroren.",
         "mtmSummary": "Realisiert: {realized} USDT · Unrealisiert: {unrealized} USDT · Mark-to-Market: {mtm} USDT",
-        "mtmUnpriced": "Realisiert: {realized} USDT · Mark-to-Market: wartet auf Mark-Preis"
+        "mtmUnpriced": "Realisiert: {realized} USDT · Mark-to-Market: wartet auf Mark-Preis",
+        "rangeMode": "Range",
+        "rangeAbsolute": "Feste Preise",
+        "rangeRelative": "Relativ zum Start",
+        "belowPct": "Unter dem Start (%)",
+        "abovePct": "Über dem Start (%)",
+        "stopPctLong": "Stop unter dem Start (%)",
+        "stopPctShort": "Stop über dem Start (%)",
+        "relativeHint": "Die Range wird am Schlusskurs festgelegt, mit dem das Grid startet: an der Kerze, an der sein Auslöser auslöst, oder an der letzten geschlossenen Kerze, wenn du es startest.",
+        "relativeEstimate": "Beim aktuellen Kurs {price}: {lower} – {upper}, Stop {stop}. Der Lauf verankert sich an der letzten abgeschlossenen Kerze.",
+        "relativeNoEstimate": "Noch kein Preis, um die Range zu schätzen. Sie wird beim Start festgelegt.",
+        "relativeInvalid": "Abstände in Prozent eingeben: unter dem Start zwischen 0 und 100, über dem Start größer als 0.",
+        "relativeStopInvalidLong": "Der Stop muss weiter unter dem Start liegen als die untere Kante, und unter 100 %.",
+        "relativeStopInvalidShort": "Der Stop muss weiter über dem Start liegen als die obere Kante.",
+        "stopOutOptionalRelative": "Der Stop der relativen Range schützt dieses Grid. Weitere Bedingungen sind optional.",
+        "worstCaseEstimate": "Geschätzt am aktuellen Kurs; genau bekannt erst beim Start des Grids.",
+        "startTriggerTitle": "Start-Auslöser (optional)",
+        "startTriggerAdd": "Start-Auslöser hinzufügen",
+        "startTriggerRemove": "Start-Auslöser entfernen",
+        "startTriggerHint": "Scharf geschaltet wartet das Grid. Es startet einmal, beim ersten Schlusskurs, an dem dies zutrifft. Wird der Start dann abgelehnt, wird er nicht wiederholt.",
+        "saveAndArm": "Speichern & scharf schalten",
+        "armConfirmTitle": "Grid speichern und scharf schalten?"
       },
       "editSignal": "Signal bearbeiten",
       "editSignalHint": "Öffnet den Bot im Alarm-Fenster, mit Bedingungen, Benachrichtigung und Trade-Einstellungen."

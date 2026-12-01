@@ -190,4 +190,25 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
 
     unsubscribe();
   });
+
+  it("keeps the FEAT-0851 run fields and drops a malformed anchor", () => {
+    writeGridState("g", {
+      status: "waiting",
+      armedAt: 5,
+      rangeAnchor: "45000",
+    });
+    expect(readGridState("g")).toEqual({ status: "waiting", armedAt: 5, rangeAnchor: "45000" });
+
+    writeGridState("g", {
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: "insufficient-balance",
+      rangeAnchor: "not-a-price",
+    });
+    expect(readGridState("g")).toEqual({
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: "insufficient-balance",
+    });
+  });
 });

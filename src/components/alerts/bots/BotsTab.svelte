@@ -81,6 +81,7 @@
     import { logger } from "../../../services/logger";
     import {
         alertState,
+        disarmGridBot,
         gridEditorContext,
         pauseGridBot,
         resumeGridBot,
@@ -99,6 +100,7 @@
     import GridEditorHost from "./GridEditorHost.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
     import { gridRefusalKey } from "../../shared/gridRefusalKey";
+    import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import { gridOwnedAmount, gridUnrealizedPnl } from "../../../lib/gridPositionShare";
 
     /**
@@ -790,6 +792,10 @@
         unrealizedPnl: Decimal | null;
         realizedPnl: Decimal;
         mtmPnl: Decimal | null;
+        /** FEAT-0851 — prices of the run, or a relative grid's percentages before it starts. */
+        range: GridRangeView;
+        /** FEAT-0851 — why a triggered start was refused, while the grid is closed on it. */
+        startRefusedReason: string | null;
     }
 
     let gridBaseViews = $derived.by<ControlGridView[]>(() => {
@@ -828,6 +834,11 @@
                 unrealizedPnl: null,
                 realizedPnl,
                 mtmPnl: null,
+                range: gridRangeView(grid, rec?.rangeAnchor),
+                startRefusedReason:
+                    life.status === "closed" && rec?.stopReason === "start_refused"
+                        ? (rec.startRefusedReason ?? "")
+                        : null,
             };
         });
     });
@@ -867,6 +878,7 @@
 
     const GRID_STATE_KEY: Record<GridLifeStatus, TranslationKey> = {
         armed: "botsList.state.armed",
+        waiting: "botsList.state.waiting",
         active: "botsList.state.active",
         paused: "botsList.state.paused",
         stopping: "botsList.state.stopping",
@@ -887,6 +899,21 @@
         delete gridActionError[gridId];
         try {
             const res = await startGridBot(gridId);
+            alertState.gridsVersion += 1;
+            if (!res.ok) {
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+            }
+        } finally {
+            pendingGridIds.delete(gridId);
+        }
+    }
+
+    async function runGridDisarm(gridId: string): Promise<void> {
+        if (pendingGridIds.has(gridId)) return;
+        pendingGridIds.add(gridId);
+        delete gridActionError[gridId];
+        try {
+            const res = await disarmGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
                 gridActionError[gridId] = $_(gridRefusalKey(res.reason));
@@ -1531,7 +1558,7 @@
                                         class="status-badge"
                                         class:active={view.status === "active"}
                                         class:warning={view.status === "stopping"}
-                                        class:armed={view.status === "armed"}
+                                        class:armed={view.status === "armed" || view.status === "waiting"}
                                         class:danger={view.status === "account_unavailable"}
                                         class:off={view.status === "paused" || view.status === "closed"}
                                         data-testid={`control-grid-state-${g.id}`}
@@ -1540,7 +1567,15 @@
                                     </span>
                                 </td>
                                 <td class="grid-range-cell">
-                                    <span class="control-table-mono">{g.lower_price} – {g.upper_price}</span>
+                                    <span class="control-table-mono" data-testid={`control-grid-range-${g.id}`}>
+                                        {#if view.range.kind === "prices"}
+                                            {view.range.lower} – {view.range.upper}
+                                        {:else}
+                                            {$_("botsList.grid.relativeRangeShort", {
+                                                values: { below: view.range.below, above: view.range.above },
+                                            })}
+                                        {/if}
+                                    </span>
                                     <span class="grid-spacing-label">
                                         {g.spacing === "geometric"
                                             ? $_("botsList.grid.spacingGeometric")
@@ -1583,7 +1618,8 @@
                                                 onClick={() => void runGridStart(g.id)}
                                                 disabled={pendingGridIds.has(g.id)}
                                             >
-                                                {$_("botsList.grid.start")}
+                                                <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
+                                                {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
                                             </Button>
                                             <!-- The save refuses a grid that still holds something
                                                  (`isGridEditable`), so neither edit is offered then. -->
@@ -1619,6 +1655,16 @@
                                                 </Button>
                                             {/if}
                                         {/if}
+                                        {#if view.status === "waiting"}
+                                            <Button
+                                                variant="ghost"
+                                                size="xs"
+                                                onClick={() => void runGridDisarm(g.id)}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
+                                                {$_("botsList.grid.disarm")}
+                                            </Button>
+                                        {/if}
                                         {#if view.status === "active" || view.status === "paused"}
                                             <Button
                                                 variant="ghost"
@@ -1646,6 +1692,17 @@
                                     </div>
                                 </td>
                             </tr>
+                            {#if view.startRefusedReason !== null && !gridActionError[g.id]}
+                                <tr class="error-row" data-testid={`control-grid-start-refused-${g.id}`}>
+                                    <td colspan="10">
+                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                            {$_("botsList.grid.startRefused", {
+                                                values: { reason: $_(gridRefusalKey(view.startRefusedReason)) },
+                                            })}
+                                        </p>
+                                    </td>
+                                </tr>
+                            {/if}
                             {#if gridActionError[g.id]}
                                 <tr class="error-row">
                                     <td colspan="10">

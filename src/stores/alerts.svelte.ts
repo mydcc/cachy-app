@@ -70,7 +70,7 @@ import {
     readGrids,
     subscribeGridStore,
 } from "../services/alertEngine/gridStore";
-import { reservedGridSlots } from "../services/alertEngine/gridState";
+import { isGridWatchingMarket, reservedGridSlots } from "../services/alertEngine/gridState";
 import { setGridBookChangeListener } from "../services/alertEngine/gridBookBus";
 import {
     gridRuntime,
@@ -79,6 +79,7 @@ import {
 } from "../services/alertEngine/gridRuntime";
 import { slotKey } from "../services/alertEngine/botState";
 import { normalizeSymbol } from "../utils/symbolUtils";
+import { safeTfToMs } from "../utils/timeUtils";
 import { isBot, readBots, setBotEnabled } from "../services/alertEngine/botStore";
 import { executingBotAccount } from "../services/alertEngine/botAccount";
 import { submitBotExit, type BotExitEnvironment, type BotExitRefusal, type BotCloseParams } from "../services/alertEngine/botExits";
@@ -868,6 +869,16 @@ export async function startGridBot(gridId: string): Promise<GridActionResult> {
     }
 }
 
+/** FEAT-0851 — return a grid waiting for its start trigger to `armed`. */
+export async function disarmGridBot(gridId: string): Promise<GridActionResult> {
+    try {
+        return await gridRuntime.disarmGrid(gridId);
+    } catch (e) {
+        logger.error("alerts", `[GridBot] disarmGridBot(${gridId}) failed`, e);
+        return { ok: false, reason: "internal-error" };
+    }
+}
+
 export async function pauseGridBot(gridId: string): Promise<GridActionResult> {
     try {
         return await gridRuntime.pauseGrid(gridId);
@@ -1027,8 +1038,8 @@ export function syncGridMarketSubscriptions(watcher: GridMarketWatcherPort | nul
         try {
             const states = readGridStates();
             for (const grid of readGrids()) {
-                const status = states[grid.id]?.status;
-                if (status !== "active" && status !== "paused") continue;
+                // FEAT-0851 — a waiting grid reads its start trigger on each close.
+                if (!isGridWatchingMarket(states[grid.id]?.status)) continue;
                 desiredMap.set(`${grid.symbol}|price`, {
                     symbol: grid.symbol,
                     channel: "price",
@@ -1144,6 +1155,42 @@ export function gridRuntimeEnvironment(
                 });
         },
         readCandles: deps.readCandles,
+        /**
+         * FEAT-0851 — the anchor of a manual relative start is fetched, because
+         * `readCandles` serves a series that only a subscription fills and an
+         * `armed` grid holds none. Three candles are enough to have the bucket
+         * that just closed, and the forming one is dropped here so the core
+         * never anchors on a live price (ADR-0027 point 12).
+         */
+        fetchClosedClose: async (symbol, timeframe) => {
+            const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
+            try {
+                // Loaded here, not at the top of the store: the registry pulls the
+                // whole exchange surface, and importing it eagerly reorders module
+                // initialisation in a way the journal's lazy repair path trips over.
+                const { activeExchange } = await import("../services/exchange/registry");
+                const stepMs = safeTfToMs(timeframe);
+                const nowMs = Date.now();
+                const candles = await activeExchange().marketData.fetchKlines(
+                    key,
+                    timeframe,
+                    3,
+                    undefined,
+                    nowMs,
+                );
+                const closed = candles
+                    .filter((candle) => candle.time + stepMs <= nowMs)
+                    .sort((left, right) => left.time - right.time);
+                return closed.at(-1)?.close.toString();
+            } catch (e) {
+                logger.warn(
+                    "alerts",
+                    `[GridRuntime] Closed candle for ${key}:${timeframe} could not be fetched`,
+                    e,
+                );
+                return undefined;
+            }
+        },
         readMarkCandles: deps.readMarkCandles,
         ensureMarkCandles: deps.ensureMarkCandles,
         readFeeds: (symbol) => deps.externalFeedStore.readFeeds(symbol),

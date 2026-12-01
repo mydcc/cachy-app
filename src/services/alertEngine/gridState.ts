@@ -70,6 +70,14 @@ export function isCounterOrder(
 }
 
 /**
+ * FEAT-0851 — statuses whose grid reads the market on each close: a running
+ * grid for its filter and stop-out, a waiting one for its start trigger.
+ */
+export function isGridWatchingMarket(status: GridLifecycleStatus | undefined): boolean {
+  return status === "active" || status === "paused" || status === "waiting";
+}
+
+/**
  * Statuses that reserve `(symbol, side)`. Once a grid is `"closed"`, its
  * orders are cancelled and its position is closed, freeing the slot.
  */
