@@ -43,12 +43,10 @@
     } from "../../../lib/rules/ruleSentence";
     import type { TranslationKey } from "../../../locales/schema";
     import type {
-        EvaluationCandle,
         GridDocument,
         OrderIntent,
         RuleDocument,
         SizeBasis,
-        TimeframeString,
     } from "../../../lib/rules/types";
     import { Decimal } from "decimal.js";
     import { readRuleStore } from "../../../services/alertEngine/armRule";
@@ -61,7 +59,6 @@
         deleteGrid,
         readGrids,
         readGridStates,
-        saveGrid,
     } from "../../../services/alertEngine/gridStore";
     import { deriveGridState, type GridLifeStatus } from "../../../services/alertEngine/gridState";
     import { promoteAlertToBot } from "../../../services/alertEngine/promoteAlert";
@@ -71,21 +68,20 @@
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
     import { botExposureIds as botExposureIdsOf } from "../../../services/alertEngine/botExposure";
-    import { openAlertPanelForEdit } from "../../../lib/alerts/openAlertPanel";
+    import { openAlertPanelForEdit, openAlertPanelForGrid } from "../../../lib/alerts/openAlertPanel";
     import { projectBotStates } from "../../../services/alertEngine/botProjection";
     import { readRuleStates } from "../../../services/alertEngine/ruleStateStore";
     import type { BotLifeState, BotState } from "../../../services/alertEngine/botState";
     import { marketState } from "../../../stores/market.svelte";
-    import { settingsState } from "../../../stores/settings.svelte";
     import { journalState } from "../../../stores/journal.svelte";
     import { uiState } from "../../../stores/ui.svelte";
-    import { normalizeSymbol } from "../../../utils/symbolUtils";
     import { formatDynamicDecimal } from "../../../utils/utils";
 
     import { botTrackRecords, entriesForTradeMode } from "../../../lib/botTrackRecord";
     import { logger } from "../../../services/logger";
     import {
         alertState,
+        gridEditorContext,
         pauseGridBot,
         resumeGridBot,
         startGridBot,
@@ -100,7 +96,7 @@
     import Toggle from "../../shared/Toggle.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
     import BotEditor from "./BotEditor.svelte";
-    import GridBotEditor from "./GridBotEditor.svelte";
+    import GridEditorHost from "./GridEditorHost.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
     import { gridRefusalKey } from "../../shared/gridRefusalKey";
     import { gridOwnedAmount, gridUnrealizedPnl } from "../../../lib/gridPositionShare";
@@ -691,6 +687,17 @@
         uiState.showToast($_(key), "error");
     }
 
+    /** FEAT-0850 — open a grid in the composer; a failure says why. */
+    function editGridInComposer(gridId: string) {
+        const outcome = openAlertPanelForGrid(gridId);
+        if (outcome === "loaded") return;
+        const key: TranslationKey =
+            outcome === "missing"
+                ? "settings.automation.grid.changedElsewhere"
+                : "dashboard.alerts.panel.storeUnreadable";
+        uiState.showToast($_(key), "error");
+    }
+
     function finishEdit() {
         editingBotId = null;
         editingBotSnapshot = null;
@@ -762,9 +769,6 @@
             editingBotSnapshot = null;
         }
     });
-
-    let paperFeeRate = $derived(paperState.numeric("takerFeeBps").div(10_000));
-    let paperEquity = $derived(paperState.balance);
 
     let gridRealizedById = $derived.by(() => {
         const records = botTrackRecords(
@@ -870,82 +874,11 @@
         account_unavailable: "botsList.state.account_unavailable",
     };
 
-    function gridTranslator(): SentenceTranslator {
-        void $locale;
-        return (key, values) => $_(key as TranslationKey, { values: values || {} });
-    }
-
-    function gridStepsFor(sym: string): { priceStep?: Decimal; quantityStep?: Decimal } {
-        const key = normalizeSymbol(sym, settingsState.apiProvider || "bitunix");
-        const meta = marketState.symbolMeta?.[key];
-        return {
-            priceStep:
-                meta?.quotePrecision !== undefined
-                    ? new Decimal(10).pow(-meta.quotePrecision)
-                    : undefined,
-            quantityStep:
-                meta?.basePrecision !== undefined
-                    ? new Decimal(10).pow(-meta.basePrecision)
-                    : undefined,
-        };
-    }
-
-    function gridCandlesFor(sym: string, tf: TimeframeString): readonly EvaluationCandle[] {
-        const key = normalizeSymbol(sym, settingsState.apiProvider || "bitunix");
-        const klines = marketState.data[key]?.klines?.[tf] ?? [];
-        return klines.map((k) => ({
-            open_time_ms: k.time,
-            open: String(k.open),
-            high: String(k.high),
-            low: String(k.low),
-            close: String(k.close),
-            volume: String(k.volume ?? "0"),
-        }));
-    }
-
-    function formatGridError(e: unknown): string {
-        if (isRuleRefusedError(e)) {
-            const first = e.refusals[0];
-            return $_((first?.i18n_key ?? e.translationKey) as TranslationKey, {
-                values: { field: first?.field ?? "" },
-            });
-        }
-        const keyed = (e as { translationKey?: unknown }).translationKey;
-        if (typeof keyed === "string") {
-            return $_(keyed as TranslationKey);
-        }
-        return $_("settings.automation.editFailed");
-    }
-
-    function persistGridDraft(draft: GridDocument): string | null {
-        try {
-            saveGrid(draft);
-            alertState.gridsVersion += 1;
-            creatingGrid = false;
-            editingGridId = null;
-            editingGridSnapshot = null;
-            return null;
-        } catch (e) {
-            return formatGridError(e);
-        }
-    }
-
-    async function persistAndStartGridDraft(draft: GridDocument): Promise<string | null> {
-        try {
-            saveGrid(draft);
-            alertState.gridsVersion += 1;
-        } catch (e) {
-            return formatGridError(e);
-        }
-        const res = await startGridBot(draft.id);
-        alertState.gridsVersion += 1;
-        if (!res.ok) {
-            return $_(gridRefusalKey(res.reason));
-        }
+    /** FEAT-0850 — the shared host wrote the grid; close the inline form. */
+    function finishGridEdit(): void {
         creatingGrid = false;
         editingGridId = null;
         editingGridSnapshot = null;
-        return null;
     }
 
     async function runGridStart(gridId: string): Promise<void> {
@@ -1467,27 +1400,19 @@
             {/if}
 
             {#if creatingGrid}
-                <GridBotEditor
+                <GridEditorHost
                     grid={null}
-                    feeRate={paperFeeRate}
-                    accountEquity={paperEquity}
-                    candlesFor={gridCandlesFor}
-                    stepsFor={gridStepsFor}
-                    t={gridTranslator()}
-                    onsave={persistGridDraft}
-                    onsaveandstart={paperState.enabled ? persistAndStartGridDraft : undefined}
+                    context={gridEditorContext}
+                    onsaved={finishGridEdit}
                     oncancel={() => (creatingGrid = false)}
                 />
             {:else if editingGridId && editingGridSnapshot}
                 {#key editingGridId}
-                    <GridBotEditor
+                    <GridEditorHost
                         grid={editingGridSnapshot}
-                        feeRate={paperFeeRate}
-                        accountEquity={paperEquity}
-                        candlesFor={gridCandlesFor}
-                        stepsFor={gridStepsFor}
-                        t={gridTranslator()}
-                        onsave={persistGridDraft}
+                        context={gridEditorContext}
+                        startable={false}
+                        onsaved={finishGridEdit}
                         oncancel={() => {
                             editingGridId = null;
                             editingGridSnapshot = null;
@@ -1660,19 +1585,30 @@
                                             >
                                                 {$_("botsList.grid.start")}
                                             </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="xs"
-                                                onClick={() => {
-                                                    creatingGrid = false;
-                                                    editingGridId = g.id;
-                                                    editingGridSnapshot = g;
-                                                }}
-                                                disabled={pendingGridIds.has(g.id)}
-                                            >
-                                                {$_("settings.automation.edit")}
-                                            </Button>
+                                            <!-- The save refuses a grid that still holds something
+                                                 (`isGridEditable`), so neither edit is offered then. -->
                                             {#if view.restingOrderCount === 0 && !view.position}
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    onClick={() => {
+                                                        creatingGrid = false;
+                                                        editingGridId = g.id;
+                                                        editingGridSnapshot = g;
+                                                    }}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    {$_("settings.automation.edit")}
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    title={$_("settings.automation.grid.editInComposerHint")}
+                                                    onClick={() => editGridInComposer(g.id)}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    {$_("settings.automation.grid.editInComposer")}
+                                                </Button>
                                                 <Button
                                                     variant="ghost-danger"
                                                     size="xs"

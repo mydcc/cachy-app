@@ -50,7 +50,7 @@
 <script lang="ts">
     import type { Component } from "svelte";
     import { _ } from "../../locales/i18n";
-    import { alertState } from "../../stores/alerts.svelte";
+    import { alertState, gridEditorContext } from "../../stores/alerts.svelte";
     import {
         alertPanelState,
         refusalsForField,
@@ -64,8 +64,9 @@
     import { renderRuleSentence, type SentenceTranslator } from "../../lib/rules/ruleSentence";
     import { armRule, RuleStoreUnreadableError } from "../../services/alertEngine/armRule";
     import { clearRuleState } from "../../services/alertEngine/ruleStateStore";
-    import type { Condition, EvaluationMode, TimeframeString } from "../../lib/rules/types";
+    import type { Condition, EvaluationMode, GridDocument, TimeframeString } from "../../lib/rules/types";
     import type { TranslationKey } from "../../locales/schema";
+    import type { GridEditorContext } from "../../services/alertEngine/editGrid";
     import { uiState } from "../../stores/ui.svelte";
     import { logger } from "../../services/logger";
     import RuleLifecycleFields from "./RuleLifecycleFields.svelte";
@@ -192,6 +193,60 @@
     let sentence = $derived(renderRuleSentence(alertPanelState.draft, translate));
 
     let building = $derived(alertPanelState.mode === "build");
+    /** FEAT-0850 — the composer shows the grid editor instead of a rule. */
+    let gridMode = $derived(alertPanelState.gridMode);
+
+    /*
+     * The grid editor is loaded on first use, as the starters are: a trader
+     * who never opens a grid in the composer does not pay for it.
+     */
+    let GridHost = $state<Component<{
+        grid: GridDocument | null;
+        context: GridEditorContext;
+        onsaved: (written: GridDocument, started: boolean) => void;
+        oncancel: () => void;
+    }> | null>(null);
+    let gridHostFailed = $state(false);
+
+    $effect(() => {
+        if (!gridMode || GridHost) return;
+        let cancelled = false;
+        gridHostFailed = false;
+        import("./bots/GridEditorHost.svelte")
+            .then((module) => {
+                if (!cancelled) GridHost = module.default;
+            })
+            .catch((e) => {
+                logger.error("alerts", "grid editor could not be loaded", e);
+                if (!cancelled) gridHostFailed = true;
+            });
+        return () => {
+            cancelled = true;
+        };
+    });
+
+    function newGrid() {
+        alertPanelState.startGrid();
+    }
+
+    /**
+     * A saved grid stays open, so the next press edits what was written. A
+     * started one is running and may no longer be edited, so the composer
+     * goes back to a new alert rather than show a form that would refuse.
+     */
+    function gridSaved(written: GridDocument, started: boolean) {
+        uiState.showToast(
+            $_(started ? "settings.automation.grid.savedAndStarted" : "settings.automation.grid.saved", {
+                values: { name: written.name },
+            }),
+            "success",
+        );
+        if (started) {
+            alertPanelState.reset(written.symbol);
+            return;
+        }
+        alertPanelState.loadGridForEdit(written.id);
+    }
     let drawing = $derived(alertPanelState.drawingDraft !== null);
 
     let hasCondition = $derived(
@@ -464,7 +519,16 @@
               order (ADR-0020). A bot is the same signal with an order added,
               and it trades on paper only (FEAT-0846).
             -->
-            {#if alertPanelState.editingBot}
+            {#if gridMode}
+                <span
+                    class="level level--bot"
+                    data-testid="rule-level"
+                    data-level="grid"
+                    title={$_("dashboard.alerts.inspector.level.gridHint")}
+                >
+                    {$_("dashboard.alerts.inspector.level.grid")}
+                </span>
+            {:else if alertPanelState.editingBot}
                 <span
                     class="level level--bot"
                     data-testid="rule-level"
@@ -483,18 +547,27 @@
                     {$_("dashboard.alerts.inspector.level.alert")}
                 </span>
             {/if}
-            <input
-                class="name-input"
-                type="text"
-                maxlength="80"
-                value={alertPanelState.draft.name}
-                placeholder={$_("dashboard.alerts.inspector.namePlaceholder")}
-                aria-label={$_("dashboard.alerts.inspector.name")}
-                oninput={(e) => (alertPanelState.draft.name = e.currentTarget.value)}
-            />
+            {#if gridMode}
+                <!-- The grid editor carries its own name field. -->
+                <span class="name-spacer"></span>
+            {:else}
+                <input
+                    class="name-input"
+                    type="text"
+                    maxlength="80"
+                    value={alertPanelState.draft.name}
+                    placeholder={$_("dashboard.alerts.inspector.namePlaceholder")}
+                    aria-label={$_("dashboard.alerts.inspector.name")}
+                    oninput={(e) => (alertPanelState.draft.name = e.currentTarget.value)}
+                />
+            {/if}
             <span class="draft-state" data-testid="draft-state">
                 {$_(
-                    alertPanelState.editingBot
+                    gridMode
+                        ? alertPanelState.isEditing
+                            ? "dashboard.alerts.panel.editingGrid"
+                            : "dashboard.alerts.panel.newGrid"
+                        : alertPanelState.editingBot
                         ? "dashboard.alerts.panel.editingBot"
                         : alertPanelState.isEditing
                           ? "dashboard.alerts.panel.editingAlert"
@@ -504,12 +577,23 @@
         </div>
 
         <div class="head-row head-row--tools">
-            {#if alertPanelState.isEditing}
+            {#if alertPanelState.isEditing || gridMode}
                 <button type="button" class="tool" data-testid="start-new" onclick={startNew}>
                     {$_("dashboard.alerts.inspector.startNew")}
                 </button>
             {/if}
-            {#each STARTERS as starter (starter)}
+            {#if !gridMode}
+                <button
+                    type="button"
+                    class="tool"
+                    data-testid="start-grid"
+                    disabled={drawing}
+                    onclick={newGrid}
+                >
+                    {$_("dashboard.alerts.panel.newGrid")}
+                </button>
+            {/if}
+            {#each gridMode ? [] : STARTERS as starter (starter)}
                 <button
                     type="button"
                     class="tool"
@@ -523,6 +607,7 @@
             {/each}
         </div>
 
+        {#if !gridMode}
         <div class="props">
             <label class="prop-label" for="alert-symbol">{$_("dashboard.alerts.panel.symbol")}</label>
             <div class="prop-value">
@@ -591,9 +676,32 @@
                 {/if}
             </div>
         </div>
+        {/if}
     </header>
 
     <div class="inspector-body" id="alert-inspector-body" tabindex="-1">
+        {#if gridMode}
+            <div class="grid-body" data-testid="grid-body">
+                {#if gridHostFailed}
+                    <div class="banner banner--warning" role="alert">
+                        {$_("dashboard.alerts.panel.gridLoadFailed")}
+                    </div>
+                {:else if GridHost}
+                    <!-- Keyed on the opened grid: a save that reopens what it
+                         wrote must remount the form on the written document. -->
+                    {#key alertPanelState.gridSnapshot}
+                        <GridHost
+                            grid={alertPanelState.gridSnapshot}
+                            context={gridEditorContext}
+                            onsaved={gridSaved}
+                            oncancel={startNew}
+                        />
+                    {/key}
+                {:else}
+                    <div class="loading" role="status">{$_("dashboard.alerts.panel.loading")}</div>
+                {/if}
+            </div>
+        {:else}
         {#if !building}
             <div class="starter" data-testid="starter-body">
                 <div class="starter-bar">
@@ -653,8 +761,10 @@
                 <TradeSection />
             {/key}
         </div>
+        {/if}
     </div>
 
+    {#if !gridMode}
     <footer class="inspector-foot">
         <!--
           The rule in words, above the arm button and never behind a toggle:
@@ -722,6 +832,7 @@
             </div>
         {/if}
     </footer>
+    {/if}
 </div>
 
 <style>
@@ -782,6 +893,12 @@
     .level--alert {
         border: 1px solid var(--accent-color);
         color: var(--accent-color);
+    }
+    .name-spacer {
+        flex: 1 1 auto;
+    }
+    .grid-body {
+        padding: var(--space-2) var(--space-3);
     }
     .level--bot {
         border: 1px solid var(--warning-color);

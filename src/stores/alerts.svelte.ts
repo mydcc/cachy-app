@@ -20,6 +20,7 @@ import { get } from "svelte/store";
 import { browser } from "$app/env";
 import { _ } from "../locales/i18n";
 import { Decimal } from "decimal.js";
+import type { GridEditorContext } from "../services/alertEngine/editGrid";
 import { migrateAlertsToRuleDocuments } from "../services/alertEngine/migrateAlertsToRules";
 import {
     clearBotClosing,
@@ -79,6 +80,7 @@ import {
 import { slotKey } from "../services/alertEngine/botState";
 import { normalizeSymbol } from "../utils/symbolUtils";
 import { isBot, readBots, setBotEnabled } from "../services/alertEngine/botStore";
+import { executingBotAccount } from "../services/alertEngine/botAccount";
 import { submitBotExit, type BotExitEnvironment, type BotExitRefusal, type BotCloseParams } from "../services/alertEngine/botExits";
 import type { AccountSnapshot, RuleDocument } from "../lib/rules/types";
 import type { PaperPosition } from "./paperTrading.svelte";
@@ -799,6 +801,62 @@ export function stopAllBots(): number {
     }
     return stopped;
 }
+
+/**
+ * FEAT-0850 — what the grid editor's host reads, wired here once so the host
+ * itself imports no store. See `GridEditorContext`.
+ */
+export const gridEditorContext: GridEditorContext = {
+    get feeRate() {
+        return paperState.numeric("takerFeeBps").div(10_000);
+    },
+    get equity() {
+        return paperState.balance;
+    },
+    get paperEnabled() {
+        return paperState.enabled;
+    },
+    book() {
+        return {
+            executingAccount: executingBotAccount(paperState.enabled),
+            positions: paperState.positions,
+            orders: paperState.orders,
+            bookUnreadable: paperState.bookUnreadable,
+        };
+    },
+    candlesFor(symbol, timeframe) {
+        const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
+        const klines = marketState.data[key]?.klines?.[timeframe] ?? [];
+        return klines.map((k) => ({
+            open_time_ms: k.time,
+            open: String(k.open),
+            high: String(k.high),
+            low: String(k.low),
+            close: String(k.close),
+            volume: String(k.volume ?? "0"),
+        }));
+    },
+    stepsFor(symbol) {
+        const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
+        const meta = marketState.symbolMeta?.[key];
+        return {
+            priceStep:
+                meta?.quotePrecision !== undefined
+                    ? new Decimal(10).pow(-meta.quotePrecision)
+                    : undefined,
+            quantityStep:
+                meta?.basePrecision !== undefined
+                    ? new Decimal(10).pow(-meta.basePrecision)
+                    : undefined,
+        };
+    },
+    start(gridId) {
+        return startGridBot(gridId);
+    },
+    changed() {
+        alertState.gridsVersion += 1;
+    },
+};
 
 /** FEAT-0820 — store-level grid lifecycle controls wired through `gridRuntime`. */
 export async function startGridBot(gridId: string): Promise<GridActionResult> {

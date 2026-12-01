@@ -537,6 +537,9 @@
         },
         "armIncomplete": "Fülle zuerst alle Bedingungen vollständig aus.",
         "editingBot": "Bot wird bearbeitet",
+        "editingGrid": "Grid wird bearbeitet",
+        "gridLoadFailed": "Der Grid-Editor konnte nicht geladen werden. Lade die Seite neu.",
+        "newGrid": "Neues Grid",
         "saveBot": "Bot speichern",
         "saveBotReady": "Bereit zum Speichern."
       },
@@ -945,7 +948,9 @@
           "alert": "Alarm",
           "alertHint": "Meldet nur. Ein Alarm kann dein Konto nicht lesen und platziert nie eine Order. Ein Bot ergänzt dasselbe Signal um eine Order.",
           "bot": "Bot · Papier",
-          "botHint": "Meldet und handelt auf Papier. Ein Bot ist das Signal eines Alarms mit einer Order; er platziert nie eine echte Order."
+          "botHint": "Meldet und handelt auf Papier. Ein Bot ist das Signal eines Alarms mit einer Order; er platziert nie eine echte Order.",
+          "grid": "Grid · Paper",
+          "gridHint": "Handelt eine Preisleiter auf Papier. Ein Grid platziert nie eine echte Order."
         },
         "menu": {
           "title": "Bedingung hinzufügen",
@@ -3389,6 +3394,12 @@
         "stopOutRemove": "Entfernen",
         "saveAndStart": "Speichern & starten",
         "startFailed": "Das Grid konnte nicht gestartet werden. Nichts wurde geändert.",
+        "saved": "Grid „{name}“ gespeichert.",
+        "savedAndStarted": "Grid „{name}“ gespeichert und gestartet.",
+        "changedElsewhere": "Dieses Grid wurde in einem anderen Tab geändert oder gelöscht. Öffne es erneut.",
+        "editWhileRunning": "Dieses Grid läuft oder hält noch eine Position oder Order. Stoppe es vor dem Bearbeiten.",
+        "editInComposer": "Im Composer bearbeiten",
+        "editInComposerHint": "Öffnet das Grid im Alarm-Fenster.",
         "stopOutRequired": "Mindestens eine Stop-out-Bedingung ist erforderlich.",
         "rangeInvalid": "Der obere Preis muss größer als der untere Preis sein, mit 2 bis 100 ganzen Stufen und positivem Budget.",
         "levelsCollapse": "Die Spanne ist bei der Tick-Größe dieses Marktes zu eng für {levels} Stufen — Stufen würden auf denselben Preis fallen.",

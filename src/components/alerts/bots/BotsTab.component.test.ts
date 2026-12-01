@@ -38,12 +38,14 @@ const mocks = vi.hoisted(() => ({
   validate: vi.fn(),
   validateGrid: vi.fn((doc: unknown) => doc),
   openAlertPanelForEdit: vi.fn(),
+  openAlertPanelForGrid: vi.fn(),
   // FEAT-0847 — a stand-in for the core's content hash: one per id.
   contentHash: vi.fn((rule: RuleDocument) => `hash-${rule.id}`),
 }));
 
 vi.mock("../../../lib/alerts/openAlertPanel", () => ({
   openAlertPanelForEdit: mocks.openAlertPanelForEdit,
+  openAlertPanelForGrid: mocks.openAlertPanelForGrid,
 }));
 
 vi.mock("../../../services/alertEngine/armRule", () => ({
@@ -108,7 +110,7 @@ import { alertState } from "../../../stores/alerts.svelte";
 import { uiState } from "../../../stores/ui.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
-import { readGrids, saveGrid } from "../../../services/alertEngine/gridStore";
+import { readGrids, saveGrid, writeGridState } from "../../../services/alertEngine/gridStore";
 import type { GridDocument } from "../../../lib/rules/types";
 
 const alert: RuleDocument = {
@@ -478,6 +480,85 @@ describe("BotsTab order intent", () => {
 
     expect(toast).toHaveBeenCalledWith(
       translation(en as Record<string, unknown>, "dashboard.alerts.editMissing"),
+      "error",
+    );
+  });
+
+  it("opens a grid in the composer — FEAT-0850", () => {
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    mocks.openAlertPanelForGrid.mockReturnValue("loaded");
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    showBotView("grids");
+
+    rowButton(
+      "control-grid-row-grid-a",
+      translation(en as Record<string, unknown>, "settings.automation.grid.editInComposer"),
+    ).click();
+    flushSync();
+
+    expect(mocks.openAlertPanelForGrid).toHaveBeenCalledWith("grid-a");
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("offers no edit on a closed grid that still holds a position — FEAT-0850", () => {
+    saveGrid(grid("grid-a"));
+    writeGridState("grid-a", { status: "closed" });
+    alertState.gridsVersion += 1;
+    const previousPositions = paperState.positions.map((position) => ({ ...position }));
+    paperState.setPositions([
+      {
+        positionId: "paper-pos-grid-a",
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: "1",
+        entryPrice: "50000",
+        leverage: "10",
+        marginMode: "cross",
+        realizedPnl: "0",
+        openedAt: Date.now(),
+        origin: "bot",
+        botId: "grid-a",
+        ruleId: "grid-a",
+        strategyHash: "hash-1",
+        gridOwnedAmount: "1",
+        gridEntryPrice: "50000",
+      },
+    ]);
+    try {
+      render();
+      showBotView("grids");
+
+      const row = host.querySelector<HTMLElement>('[data-testid="control-grid-row-grid-a"]');
+      expect(row, "the grid row is missing").not.toBeNull();
+      const labels = [...row!.querySelectorAll("button")].map((element) => element.textContent?.trim());
+      const text = (key: string) => translation(en as Record<string, unknown>, key);
+      // The way out is offered; the ways the save would refuse are not.
+      expect(labels).toContain(text("botsList.stop"));
+      expect(labels).not.toContain(text("settings.automation.edit"));
+      expect(labels).not.toContain(text("settings.automation.grid.editInComposer"));
+    } finally {
+      paperState.setPositions(previousPositions);
+    }
+  });
+
+  it("says why a grid did not open in the composer — FEAT-0850", () => {
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    mocks.openAlertPanelForGrid.mockReturnValue("missing");
+    const toast = vi.spyOn(uiState, "showToast");
+    render();
+    showBotView("grids");
+
+    rowButton(
+      "control-grid-row-grid-a",
+      translation(en as Record<string, unknown>, "settings.automation.grid.editInComposer"),
+    ).click();
+    flushSync();
+
+    expect(toast).toHaveBeenCalledWith(
+      translation(en as Record<string, unknown>, "settings.automation.grid.changedElsewhere"),
       "error",
     );
   });

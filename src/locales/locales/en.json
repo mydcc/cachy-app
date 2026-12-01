@@ -537,6 +537,9 @@
         },
         "armIncomplete": "Finish every condition first.",
         "editingBot": "Editing bot",
+        "editingGrid": "Editing grid",
+        "gridLoadFailed": "The grid editor could not be loaded. Reload the page.",
+        "newGrid": "New grid",
         "saveBot": "Save bot",
         "saveBotReady": "Ready to save."
       },
@@ -945,7 +948,9 @@
           "alert": "Alert",
           "alertHint": "Notifies only. An alert cannot read your account and never places an order. A bot adds an order to the same signal.",
           "bot": "Bot · Paper",
-          "botHint": "Notifies and trades on paper. A bot is an alert's signal with an order added; it never places a live order."
+          "botHint": "Notifies and trades on paper. A bot is an alert's signal with an order added; it never places a live order.",
+          "grid": "Grid · Paper",
+          "gridHint": "Trades a price ladder on paper. A grid never places a live order."
         },
         "menu": {
           "title": "Add a condition",
@@ -3389,6 +3394,12 @@
         "stopOutRemove": "Remove",
         "saveAndStart": "Save & start",
         "startFailed": "The grid could not be started. Nothing was changed.",
+        "saved": "Grid “{name}” saved.",
+        "savedAndStarted": "Grid “{name}” saved and started.",
+        "changedElsewhere": "This grid changed or was deleted in another tab. Open it again.",
+        "editWhileRunning": "This grid is running or still holds a position or an order. Stop it before editing.",
+        "editInComposer": "Edit in composer",
+        "editInComposerHint": "Opens the grid in the alert window.",
         "stopOutRequired": "At least one stop-out condition is required.",
         "rangeInvalid": "Upper price must be greater than lower price, with 2 to 100 whole levels and a positive budget.",
         "levelsCollapse": "The range is too narrow for {levels} levels at this market’s tick size — levels would collapse onto one price.",
