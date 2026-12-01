@@ -56,7 +56,8 @@
     import { logger } from "../../../services/logger";
     import { sendTestAnnouncement } from "../../../stores/alertDelivery";
     import { channelsLabel } from "../../../lib/alerts/lifecycleLabels";
-    import { openAlertPanelForEdit } from "../../../lib/alerts/openAlertPanel";
+    import { showAlertInDesk } from "../../../lib/alerts/openAlertPanel";
+    import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { uiState } from "../../../stores/ui.svelte";
     import { renderVetoSentence, type SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { RuleDocument } from "../../../lib/rules/types";
@@ -343,8 +344,12 @@
     }
 
     /**
-     * FEAT-0542 — open the row's rule in the composer (FEAT-0843: the
-     * composer opens with it, wherever the list is shown).
+     * FEAT-0542 — open the row's rule, which since FEAT-0848 means the
+     * inspector beside the desk's list rather than the composer window.
+     *
+     * The desk is the only host of this list, so the pane is always the
+     * destination; `showAlertInDesk` loads first and hands the host over only
+     * when the load succeeded.
      *
      * The button only exists for rows `alarmRows()` returned, so a failure
      * here is a race (the rule vanished), a non-notification rule promoted
@@ -353,7 +358,7 @@
      * otherwise indistinguishable from a broken button.
      */
     function editRow(id: string) {
-        const outcome = openAlertPanelForEdit(id);
+        const outcome = showAlertInDesk(id);
         switch (outcome) {
             case "loaded":
                 return;
@@ -560,8 +565,10 @@
                         broken={brokenById.get(row.id)}
                         derivedBots={derivedBotsById.get(row.id)}
                         suspendedReason={suspendedReason(row.id)}
+                        selected={alertPanelState.openId === row.id}
                         {dateFormatter}
                         onToggle={toggleRow}
+                        onSelect={editRow}
                         onEdit={editRow}
                         onDuplicate={duplicateRow}
                         onDelete={deleteRow}

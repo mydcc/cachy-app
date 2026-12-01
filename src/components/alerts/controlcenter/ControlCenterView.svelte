@@ -39,10 +39,12 @@
 -->
 
 <script lang="ts">
-    import { onMount, tick } from "svelte";
+    import { onDestroy, onMount, tick } from "svelte";
     import { _ } from "../../../locales/i18n";
     import ManagePanel from "../manage/ManagePanel.svelte";
     import BotsTab from "../bots/BotsTab.svelte";
+    import AlertPanelView from "../AlertPanelView.svelte";
+    import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { windowManager } from "../../../lib/windows/WindowManager.svelte";
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     import { openAlertPanelWith } from "../../../lib/alerts/openAlertPanel";
@@ -64,9 +66,19 @@
     let filter = $state<Filter>("all");
     let logOpen = $state(false);
     let logToggle = $state<HTMLButtonElement | null>(null);
+    let root = $state<HTMLElement | null>(null);
+    let inspectorPane = $state<HTMLElement | null>(null);
     let counts = $state({ alerts: 0, log: 0, total: 0, available: false });
     let botCounts = $state({ active: 0, available: false, signals: 0, grids: 0 });
     const instanceId = $props.id();
+
+    /*
+     * FEAT-0848 — the detail pane is the other host of the one inspector, and
+     * the store's `host` is what decides which of the two mounts it. Deriving
+     * it here rather than keeping a second flag is the whole of "two open
+     * inspectors can never write the same draft": one value, one mount.
+     */
+    let inspectorOpen = $derived(alertPanelState.host === "desk");
 
     /*
      * Unknown is not zero: when a store cannot be read its chip shows a dash,
@@ -104,7 +116,11 @@
         if (document.querySelector("dialog[open]")) return;
         if (popoverOpen()) return;
         event.preventDefault();
-        // The drawer is the innermost thing open: it goes first.
+        // Innermost first: the inspector, then the log drawer, then the desk.
+        if (inspectorOpen) {
+            void closeInspector();
+            return;
+        }
         if (logOpen) {
             closeLog();
             return;
@@ -132,6 +148,31 @@
     }
 
     /**
+     * FEAT-0848 — closes the detail pane; the selection ends with it.
+     *
+     * Focus goes back to the row that was open, which is still in the list.
+     * Dropping a keyboard user at the top of the document because they closed
+     * a pane is the failure this avoids.
+     */
+    async function closeInspector() {
+        const openId = alertPanelState.openId;
+        alertPanelState.closeDeskHost();
+        await tick();
+        focusInspectorRow(openId);
+    }
+
+    /** The row control that opened a rule, or the filter strip if it is gone. */
+    function focusInspectorRow(id: string | null): void {
+        const rows = root?.querySelectorAll<HTMLElement>("[data-inspector-row]") ?? [];
+        const match = [...rows].find((row) => row.dataset.inspectorRow === id);
+        if (match) {
+            match.focus();
+            return;
+        }
+        document.getElementById(`cc-filter-${instanceId}-${filter}`)?.focus();
+    }
+
+    /**
      * The builder stays the Super-Alert panel, opened through the one entry
      * point (FEAT-0395) and seeded onto the market the trader is on. Seeding
      * matters: opening the panel blank would make them retype a symbol this
@@ -155,14 +196,33 @@
         if (win?.isFocused) controlCenterUnread.markSeen();
     });
 
+    /*
+     * A row press shows the rule beside the list; the pane takes focus so the
+     * keyboard follows the eye into it. Selecting another row while it is open
+     * does not move focus again — the press already put it there.
+     */
+    $effect(() => {
+        if (!inspectorOpen) return;
+        void tick().then(() => inspectorPane?.focus());
+    });
+
     onMount(() => {
         document.getElementById(`cc-filter-${instanceId}-all`)?.focus();
+    });
+
+    /*
+     * FEAT-0848 — the pane belongs to this window. Closing the desk ends its
+     * selection, so reopening it starts from the list rather than from a rule
+     * nobody asked to see again.
+     */
+    onDestroy(() => {
+        if (alertPanelState.host === "desk") alertPanelState.closeDeskHost();
     });
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="control-center">
+<div class="control-center" bind:this={root}>
     <div class="cc-header">
         <div class="cc-title-block">
             <div class="cc-title-row">
@@ -253,6 +313,41 @@
                 <BotsTab view={botView} onactive={(next) => (botCounts = next)} />
             </div>
         </div>
+
+        {#if inspectorOpen}
+            <!--
+              FEAT-0848 — the master–detail detail pane: the same
+              `AlertPanelView` the composer mounts, on the same draft. One
+              store, one host, so a second writer cannot exist.
+            -->
+            <aside
+                class="cc-inspector"
+                id="cc-inspector-{instanceId}"
+                aria-labelledby="cc-inspector-title-{instanceId}"
+                data-testid="cc-inspector"
+                tabindex="-1"
+                bind:this={inspectorPane}
+            >
+                <div class="cc-log-head">
+                    <h2 id="cc-inspector-title-{instanceId}" class="cc-section-title">
+                        {$_("dashboard.controlCenter.inspectorTitle")}
+                    </h2>
+                    <button
+                        type="button"
+                        class="cc-log-close"
+                        aria-label={$_("dashboard.controlCenter.inspectorClose")}
+                        title={$_("dashboard.controlCenter.inspectorClose")}
+                        data-testid="cc-inspector-close"
+                        onclick={closeInspector}
+                    >
+                        ×
+                    </button>
+                </div>
+                <div class="cc-inspector-body">
+                    <AlertPanelView trapFocus={false} />
+                </div>
+            </aside>
+        {/if}
 
         {#if logOpen}
             <aside
@@ -433,11 +528,25 @@
     .cc-log {
         display: flex;
         flex-direction: column;
-        flex: 0 0 min(42%, 34rem);
+        flex: 0 0 min(34%, 26rem);
         min-width: 0;
         min-height: 0;
         border-inline-start: 1px solid var(--border-color);
         padding-inline-start: var(--space-3);
+    }
+    .cc-inspector {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 min(38%, 30rem);
+        min-width: 0;
+        min-height: 0;
+        border-inline-start: 1px solid var(--border-color);
+        padding-inline-start: var(--space-3);
+    }
+    .cc-inspector-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
     }
     .cc-log-head {
         display: flex;
@@ -469,6 +578,14 @@
         .cc-log {
             flex: 0 0 auto;
             max-block-size: 45%;
+            border-inline-start: none;
+            border-block-start: 1px solid var(--border-color);
+            padding-inline-start: 0;
+            padding-block-start: var(--space-2);
+        }
+        .cc-inspector {
+            flex: 0 0 auto;
+            max-block-size: 60%;
             border-inline-start: none;
             border-block-start: 1px solid var(--border-color);
             padding-inline-start: 0;

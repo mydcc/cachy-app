@@ -37,15 +37,15 @@ const mocks = vi.hoisted(() => ({
   readRuleStore: vi.fn(),
   validate: vi.fn(),
   validateGrid: vi.fn((doc: unknown) => doc),
-  openAlertPanelForEdit: vi.fn(),
-  openAlertPanelForGrid: vi.fn(),
+  showAlertInDesk: vi.fn(),
+  showGridInDesk: vi.fn(),
   // FEAT-0847 — a stand-in for the core's content hash: one per id.
   contentHash: vi.fn((rule: RuleDocument) => `hash-${rule.id}`),
 }));
 
 vi.mock("../../../lib/alerts/openAlertPanel", () => ({
-  openAlertPanelForEdit: mocks.openAlertPanelForEdit,
-  openAlertPanelForGrid: mocks.openAlertPanelForGrid,
+  showAlertInDesk: mocks.showAlertInDesk,
+  showGridInDesk: mocks.showGridInDesk,
 }));
 
 vi.mock("../../../services/alertEngine/armRule", () => ({
@@ -76,10 +76,15 @@ vi.mock("../../../services/alertEngine/botStore", () => ({
 
 vi.mock("../../../lib/rules/ruleSchema", () => ({
   isRuleRefusedError: (error: unknown) => error instanceof Error && error.name === "RuleRefusedError",
+  RuleCoreUnavailableError: class RuleCoreUnavailableError extends Error {},
   ruleSchema: {
     validate: mocks.validate,
     validateGrid: mocks.validateGrid,
     contentHash: mocks.contentHash,
+    // FEAT-0848: the store now loads with this file (BotsTab imports it), and
+    // `blankDraft` asks the core for its schema version on construction.
+    isReady: () => false,
+    schemaVersion: () => 2,
   },
 }));
 
@@ -460,18 +465,18 @@ describe("BotsTab order intent", () => {
 
   it("opens the bot's signal in the inspector — FEAT-0846", () => {
     storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
-    mocks.openAlertPanelForEdit.mockReturnValue("loaded");
+    mocks.showAlertInDesk.mockReturnValue("loaded");
     render();
 
     host.querySelector<HTMLButtonElement>("#bot-edit-signal-bot-1")!.click();
     flushSync();
 
-    expect(mocks.openAlertPanelForEdit).toHaveBeenCalledWith("bot-1");
+    expect(mocks.showAlertInDesk).toHaveBeenCalledWith("bot-1");
   });
 
   it("says why the inspector did not open — FEAT-0846", () => {
     storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
-    mocks.openAlertPanelForEdit.mockReturnValue("missing");
+    mocks.showAlertInDesk.mockReturnValue("missing");
     const toast = vi.spyOn(uiState, "showToast");
     render();
 
@@ -484,22 +489,61 @@ describe("BotsTab order intent", () => {
     );
   });
 
-  it("opens a grid in the composer — FEAT-0850", () => {
+  it("selects a bot by its name and opens it in the inspector — FEAT-0848", () => {
+    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
+    mocks.showAlertInDesk.mockReturnValue("loaded");
+    render();
+
+    host.querySelector<HTMLButtonElement>('[data-testid="bot-select-bot-1"]')!.click();
+    flushSync();
+
+    expect(mocks.showAlertInDesk).toHaveBeenCalledWith("bot-1");
+  });
+
+  it("keeps a row action's own press instead of selecting the row — FEAT-0848", () => {
+    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
+    render();
+
+    const inlineEdit = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="bot-row-bot-1"] button')].find(
+      (element) => element.textContent?.trim() === translation(en as Record<string, unknown>, "settings.automation.edit"),
+    );
+    expect(inlineEdit, "the inline edit button is missing").toBeDefined();
+    inlineEdit!.click();
+    flushSync();
+
+    // The row's handler bowed out: no inspector, the inline editor opened.
+    expect(mocks.showAlertInDesk).not.toHaveBeenCalled();
+  });
+
+  it("opens a grid in the inspector — FEAT-0850", () => {
     saveGrid(grid("grid-a"));
     alertState.gridsVersion += 1;
-    mocks.openAlertPanelForGrid.mockReturnValue("loaded");
+    mocks.showGridInDesk.mockReturnValue("loaded");
     const toast = vi.spyOn(uiState, "showToast");
     render();
     showBotView("grids");
 
     rowButton(
       "control-grid-row-grid-a",
-      translation(en as Record<string, unknown>, "settings.automation.grid.editInComposer"),
+      translation(en as Record<string, unknown>, "settings.automation.grid.editInInspector"),
     ).click();
     flushSync();
 
-    expect(mocks.openAlertPanelForGrid).toHaveBeenCalledWith("grid-a");
+    expect(mocks.showGridInDesk).toHaveBeenCalledWith("grid-a");
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("selects a grid by its name — FEAT-0848", () => {
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    mocks.showGridInDesk.mockReturnValue("loaded");
+    render();
+    showBotView("grids");
+
+    host.querySelector<HTMLButtonElement>('[data-testid="grid-select-grid-a"]')!.click();
+    flushSync();
+
+    expect(mocks.showGridInDesk).toHaveBeenCalledWith("grid-a");
   });
 
   it("offers no edit on a closed grid that still holds a position — FEAT-0850", () => {
@@ -537,7 +581,7 @@ describe("BotsTab order intent", () => {
       // The way out is offered; the ways the save would refuse are not.
       expect(labels).toContain(text("botsList.stop"));
       expect(labels).not.toContain(text("settings.automation.edit"));
-      expect(labels).not.toContain(text("settings.automation.grid.editInComposer"));
+      expect(labels).not.toContain(text("settings.automation.grid.editInInspector"));
     } finally {
       paperState.setPositions(previousPositions);
     }
@@ -580,17 +624,17 @@ describe("BotsTab order intent", () => {
     );
   });
 
-  it("says why a grid did not open in the composer — FEAT-0850", () => {
+  it("says why a grid did not open in the inspector — FEAT-0850", () => {
     saveGrid(grid("grid-a"));
     alertState.gridsVersion += 1;
-    mocks.openAlertPanelForGrid.mockReturnValue("missing");
+    mocks.showGridInDesk.mockReturnValue("missing");
     const toast = vi.spyOn(uiState, "showToast");
     render();
     showBotView("grids");
 
     rowButton(
       "control-grid-row-grid-a",
-      translation(en as Record<string, unknown>, "settings.automation.grid.editInComposer"),
+      translation(en as Record<string, unknown>, "settings.automation.grid.editInInspector"),
     ).click();
     flushSync();
 

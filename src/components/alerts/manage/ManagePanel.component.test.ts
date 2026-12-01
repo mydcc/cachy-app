@@ -152,6 +152,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     alertState.unevaluableReport = [];
     alertState.seriesGapReport = [];
     alertPanelState.closePanel();
+    alertPanelState.takeComposerHost();
     alertPanelState.reset("BTCUSDT");
     vi.restoreAllMocks();
   });
@@ -491,7 +492,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(el.querySelector(".engine-info")?.getAttribute("role")).toBe("status");
   });
 
-  it("FEAT-0542/FEAT-0843: the pencil opens the composer on that row's rule and toasts nothing", () => {
+  it("FEAT-0542/FEAT-0848: the pencil opens that row's rule in the inspector and toasts nothing", () => {
     seedRules([
       rule({
         id: "keep",
@@ -539,10 +540,27 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     // would load "keep" and pass a single-row test.
     expect(alertPanelState.draft.id).toBe("drop");
     expect(alertPanelState.isEditing).toBe(true);
-    // FEAT-0843: the desk is usually open without the composer; loading the
-    // draft into a closed composer was a click that changed nothing.
-    expect(uiState.showAlertsModal).toBe(true);
+    // FEAT-0848: the desk's own pane is where the rule opens; the composer
+    // window stays closed, so loading a draft into an invisible window can no
+    // longer happen at all.
+    expect(alertPanelState.host).toBe("desk");
+    expect(alertPanelState.openId).toBe("drop");
+    expect(uiState.showAlertsModal).toBe(false);
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("FEAT-0848: the row's name also shows the rule in the inspector", () => {
+    uiState.toggleAlertsModal(false);
+    seedRules([rule()]);
+    const el = render();
+
+    const select = el.querySelector<HTMLButtonElement>('[data-testid="alert-select-rule-1"]');
+    expect(select, "no selection control on the row").not.toBeNull();
+    select!.click();
+    flushSync();
+
+    expect(alertPanelState.host).toBe("desk");
+    expect(alertPanelState.openId).toBe("rule-1");
   });
 
   it("FEAT-0542: reports the rule vanished when it is deleted after render", () => {

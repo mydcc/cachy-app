@@ -66,6 +66,11 @@ describe("FEAT-0749: ControlCenterView", () => {
         document.body.appendChild(target);
         win = new ControlCenterWindow({ title: "Alerts & Bots" });
         win.isFocused = true;
+        // FEAT-0848: the store's host is process-wide, and a pane left open by
+        // another test would mount the inspector into this one.
+        alertPanelState.takeComposerHost();
+        alertPanelState.reset("BTCUSDT");
+        uiState.showAlertsModal = false;
     });
 
     afterEach(() => {
@@ -73,6 +78,8 @@ describe("FEAT-0749: ControlCenterView", () => {
         component = null;
         target.remove();
         windowManager.close(win.id);
+        alertPanelState.takeComposerHost();
+        uiState.showAlertsModal = false;
         vi.restoreAllMocks();
     });
 
@@ -483,5 +490,145 @@ describe("FEAT-0749: ControlCenterView", () => {
         expect(toggle).toHaveBeenCalledWith(true);
         expect(alertPanelState.mode).toBe("build");
         expect(alertPanelState.draft.symbol).toBe("ETHUSDT");
+    });
+
+    describe("the inspector beside the list — FEAT-0848", () => {
+        function alarm(id: string, name: string): Record<string, unknown> {
+            return {
+                schema_version: 2,
+                id,
+                name,
+                symbol: "BTCUSDT",
+                trigger_timeframe: "1h",
+                enabled: true,
+                conditions: {
+                    kind: "compare",
+                    left: { kind: "price", field: "close" },
+                    op: "gte",
+                    right: { kind: "constant", value: "70000" },
+                    timeframe: "1h",
+                },
+                action: { consequence_level: "notify" },
+                provenance: { source: "human", created_at_ms: 1 },
+            };
+        }
+
+        function pane(): HTMLElement | null {
+            return target.querySelector<HTMLElement>('[data-testid="cc-inspector"]');
+        }
+
+        function selectAlarm(id: string): void {
+            const select = target.querySelector<HTMLButtonElement>(`[data-testid="alert-select-${id}"]`);
+            if (!select) throw new Error(`missing select button for ${id}`);
+            select.click();
+            flushSync();
+        }
+
+        it("shows the selected alarm beside the list, on the same draft", () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                expect(pane()).toBeNull();
+
+                selectAlarm("a");
+
+                expect(pane()).not.toBeNull();
+                // The same component the composer mounts, not a second form.
+                expect(pane()!.querySelector('[data-testid="inspector-head"]')).not.toBeNull();
+                expect(pane()!.querySelector<HTMLInputElement>(".name-input")?.value).toBe("Breakout");
+                // The row says it is the one on show.
+                expect(
+                    target.querySelector('[data-testid="alert-row-a"]')?.getAttribute("aria-current"),
+                ).toBe("true");
+                expect(alertPanelState.host).toBe("desk");
+                expect(alertPanelState.openId).toBe("a");
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("never shows the pane while the composer holds the draft", () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+                expect(pane()).not.toBeNull();
+
+                const newAlert = [...target.querySelectorAll("button")].find(
+                    (element) => element.textContent?.trim() === "New alert",
+                );
+                newAlert!.click();
+                flushSync();
+
+                // One host: the composer took the draft, the pane is gone.
+                expect(pane()).toBeNull();
+                expect(alertPanelState.host).toBe("composer");
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("closes from its own button and puts focus back on the row", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+
+                const close = target.querySelector<HTMLButtonElement>('[data-testid="cc-inspector-close"]');
+                expect(close).not.toBeNull();
+                close!.click();
+                flushSync();
+
+                expect(pane()).toBeNull();
+                expect(alertPanelState.host).toBe("composer");
+                await vi.waitFor(() =>
+                    expect(document.activeElement).toBe(
+                        target.querySelector('[data-testid="alert-select-a"]'),
+                    ),
+                );
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("ends the selection when the desk itself closes", () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+
+                unmount(component!);
+                component = null;
+
+                expect(alertPanelState.host).toBe("composer");
+                expect(alertPanelState.openId).toBeNull();
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("closes before the log drawer and the desk on Escape", () => {            const closeWindow = vi.spyOn(windowManager, "close");
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+                target.querySelector<HTMLButtonElement>('[data-testid="cc-log-toggle"]')!.click();
+                flushSync();
+                expect(pane()).not.toBeNull();
+
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                flushSync();
+                expect(pane()).toBeNull();
+                expect(target.querySelector('[data-testid="cc-log"]')).not.toBeNull();
+                expect(closeWindow).not.toHaveBeenCalled();
+
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                flushSync();
+                expect(target.querySelector('[data-testid="cc-log"]')).toBeNull();
+                expect(closeWindow).not.toHaveBeenCalled();
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
     });
 });

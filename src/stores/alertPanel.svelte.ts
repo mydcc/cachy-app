@@ -71,6 +71,18 @@ export const ALERT_PANEL_MODES = ["build", "templates", "authoring"] as const;
 export type AlertPanelMode = (typeof ALERT_PANEL_MODES)[number];
 
 /**
+ * FEAT-0848 — which surface mounts the one inspector.
+ *
+ * The composer and the desk both render `AlertPanelView`; this says which of
+ * them is doing it. One value rather than two mounted copies: the draft, the
+ * save hook of section ③ and the arm press all live in this store, so a second
+ * live copy would be two views writing one document.
+ */
+export const ALERT_PANEL_HOSTS = ["composer", "desk"] as const;
+
+export type AlertPanelHost = (typeof ALERT_PANEL_HOSTS)[number];
+
+/**
  * A draft handed to the panel from outside it — a right-click on the chart, an
  * action on an indicator card (FEAT-0395), or the bell on a selected drawing
  * (FEAT-0752).
@@ -152,6 +164,27 @@ class AlertPanelStore {
    * *made*, and every condition kind is added from the Signal section.
    */
   mode = $state<AlertPanelMode>("build");
+
+  /**
+   * FEAT-0848 — the surface that currently mounts the inspector.
+   *
+   * "composer" is the Super-Alert window; "desk" is the detail pane beside the
+   * automation list. Both render the same `AlertPanelView` over the same
+   * draft, so this is the whole guarantee behind "two open inspectors can never
+   * write the same draft": there is only ever one host, and each entry point
+   * sets it before anything mounts.
+   */
+  host = $state<AlertPanelHost>("composer");
+
+  /**
+   * FEAT-0848 — the stored thing the inspector has open, for the desk to mark
+   * the matching row. `null` for a draft that was never stored and for a blank
+   * grid.
+   */
+  get openId(): string | null {
+    if (this.gridMode) return this.gridSnapshot?.id ?? null;
+    return this.isEditing ? this.draft.id : null;
+  }
 
   /**
    * FEAT-0752 — the drawing the open draft arms, when the chart seeded one.
@@ -332,6 +365,42 @@ class AlertPanelStore {
   }
 
   /**
+   * FEAT-0848 — the desk mounts the inspector beside its list.
+   *
+   * Set by the desk's entry points after a successful load, never before: a
+   * refused load must leave the pane as it was rather than open an empty one.
+   */
+  takeDeskHost() {
+    this.host = "desk";
+  }
+
+  /**
+   * FEAT-0848 — the composer is mounting, so the desk's pane gives way.
+   *
+   * Called from the composer's own mount and from the seeds that open it. The
+   * desk renders its pane from this same flag, so the two surfaces cannot show
+   * one draft at the same time.
+   */
+  takeComposerHost() {
+    this.host = "composer";
+  }
+
+  /**
+   * FEAT-0848 — the trader closed the desk's pane, and with it the selection.
+   *
+   * The draft is dropped rather than kept behind a closed pane: the next open
+   * loads the rule again, and a stale loaded draft would let a later press
+   * rewrite a rule nobody is looking at.
+   */
+  closeDeskHost() {
+    this.host = "composer";
+    // A draft loaded for a pane that is closing must not be resurrected by the
+    // next composer mount as if it were a seed (FEAT-0395's `seedPending`).
+    this.seedPending = false;
+    this.reset(this.draft.symbol);
+  }
+
+  /**
    * A new draft was just armed: it is now stored under `draft.id`.
    *
    * The next press must not write over it. The footer still says "New alert"
@@ -400,7 +469,7 @@ class AlertPanelStore {
     this.gridSnapshot = structuredClone(grid);
     this.isEditing = true;
     this.mode = "build";
-    // As `loadForEdit`: the desk loads before it opens the composer.
+    // As `loadForEdit`: the desk loads before it hands the host over.
     this.seedPending = !this.panelMounted;
     return "loaded";
   }
@@ -500,10 +569,9 @@ class AlertPanelStore {
    * fixed price alert would let a trader edit a threshold the evaluator
    * overwrites from the line.
    *
-   * Called from the desk's list, usually while the composer is closed
-   * (FEAT-0843). The loaded draft is therefore kept for the mount that
-   * follows, exactly as `seed()` keeps its draft; `openAlertPanelForEdit`
-   * opens the window.
+   * Called from the desk's list (FEAT-0848: opening the rule in the pane
+   * beside it). The loaded draft is therefore kept for the host that follows,
+   * exactly as `seed()` keeps its draft.
    *
    * Returns what it found so the list can say why nothing opened.
    */

@@ -33,7 +33,6 @@ import {
   type LoadForEditOutcome,
   type LoadGridOutcome,
 } from "../../stores/alertPanel.svelte";
-import { tick } from "svelte";
 import { uiState } from "../../stores/ui.svelte";
 import { windowManager } from "../windows/WindowManager.svelte";
 
@@ -45,51 +44,47 @@ import { windowManager } from "../windows/WindowManager.svelte";
  */
 export function openAlertPanelWith(seed: AlertPanelSeed): void {
   alertPanelState.seed(seed);
+  // FEAT-0848: the composer takes the draft, so the desk's pane — if it was
+  // showing one — unmounts instead of becoming a second writer.
+  alertPanelState.takeComposerHost();
   uiState.toggleAlertsModal(true);
 }
 
 /**
- * FEAT-0843 — open a stored rule in the composer.
+ * FEAT-0848 — show a stored rule in the desk's inspector instead of the
+ * composer.
  *
- * The desk's list loads the rule and must then *show* it: before this, the
- * list loaded the draft into a composer that was usually closed, so "Edit"
- * changed nothing on screen. Load first, then open, for the reason
- * `openAlertPanelWith` gives; nothing opens when the load did not succeed, so
- * the caller's toast is the only thing that appears.
+ * The desk is the other host of the same `AlertPanelView`, so this loads the
+ * draft exactly as `loadForEdit` does and then hands the host over. The
+ * composer window is closed when it was open: it would otherwise display the
+ * draft the desk just loaded, which is the two-writers shape this item exists
+ * to rule out.
  */
-export function openAlertPanelForEdit(ruleId: string): LoadForEditOutcome {
+export function showAlertInDesk(ruleId: string): LoadForEditOutcome {
   const outcome = alertPanelState.loadForEdit(ruleId);
-  if (outcome === "loaded") {
-    uiState.toggleAlertsModal(true);
-    surfaceOpenComposer();
-  }
+  if (outcome !== "loaded") return outcome;
+  alertPanelState.takeDeskHost();
+  dismissComposerWindow();
   return outcome;
 }
 
-/**
- * FEAT-0850 — open a stored grid in the composer, the same way: load first,
- * open only when the load succeeded.
- */
-export function openAlertPanelForGrid(gridId: string): LoadGridOutcome {
+/** FEAT-0848 — the grid counterpart of `showAlertInDesk`. */
+export function showGridInDesk(gridId: string): LoadGridOutcome {
   const outcome = alertPanelState.loadGridForEdit(gridId);
-  if (outcome === "loaded") {
-    uiState.toggleAlertsModal(true);
-    surfaceOpenComposer();
-  }
+  if (outcome !== "loaded") return outcome;
+  alertPanelState.takeDeskHost();
+  dismissComposerWindow();
   return outcome;
 }
 
 /**
- * A composer that is already open takes the loaded draft in place, and the
- * visibility flag is already set: minimized or behind the desk, it would stay
- * out of sight and "Edit" would read as a dead click.
+ * Closes the composer window when it is open. `AlertPanelWindow.destroy()`
+ * fires the layout's `onClose`, so the modal flag and the component follow —
+ * one close path, the same one the window's own X uses.
  */
-function surfaceOpenComposer(): void {
+function dismissComposerWindow(): void {
   const composer = windowManager.windows.find(
     (candidate) => candidate.windowType === "alertpanel",
   );
-  if (!composer) return;
-  if (composer.isMinimized) composer.restore();
-  windowManager.bringToFront(composer.id);
-  void tick().then(() => document.getElementById("alert-inspector-body")?.focus());
+  if (composer) windowManager.close(composer.id);
 }

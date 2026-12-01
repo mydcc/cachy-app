@@ -44,6 +44,9 @@
     $effect(() => {
         const symbol = untrack(() => tradeState.symbol);
         const win = untrack(() => {
+            // FEAT-0848: mounting here is the composer taking the one draft;
+            // the desk's pane renders from the same flag and gives way.
+            alertPanelState.takeComposerHost();
             // openFor(), not reset(): an entry point that seeded a draft
             // (FEAT-0395) did so before this component existed, and a blanket
             // reset here would blank exactly what the trader asked for.

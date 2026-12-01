@@ -79,6 +79,15 @@
 
     type StarterMode = Exclude<AlertPanelMode, "build">;
 
+    /**
+     * FEAT-0848 — whether Tab is contained inside the inspector.
+     *
+     * True in the composer, which is a window: its body traps Tab so focus
+     * does not wander behind it. False in the desk, where the inspector sits
+     * beside the list and keyboard focus has to reach the list.
+     */
+    let { trapFocus = true }: { trapFocus?: boolean } = $props();
+
     let rootElement: HTMLElement | null = null;
 
     /**
@@ -318,6 +327,7 @@
      * inside this panel.
      */
     function handleKeydown(event: KeyboardEvent) {
+        if (!trapFocus) return;
         if (event.key === "Tab" && rootElement) {
             const focusables = rootElement.querySelectorAll(
                 "button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"
