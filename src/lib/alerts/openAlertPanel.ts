@@ -86,6 +86,20 @@ export async function showGridInDesk(
   return outcome;
 }
 
+/**
+ * FEAT-0842 — open a blank draft in the desk's inspector.
+ *
+ * This replaced the desk's own bot create form: a bot is a signal with a
+ * trade layer, so it starts where every signal starts and is made on ③.
+ */
+export async function startNewInDesk(symbol: string): Promise<"started" | "kept"> {
+  if (wouldLoseDraft() && !(await alertPanelState.confirmDiscard())) return "kept";
+  alertPanelState.startSignal(symbol);
+  alertPanelState.takeDeskHost();
+  dismissComposerWindow();
+  return "started";
+}
+
 function isOpenWithEdits(id: string): boolean {
   return (
     alertPanelState.host === "desk" &&

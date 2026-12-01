@@ -27,11 +27,11 @@ import {
     defaultWindowReference,
     exactWindowLookback,
     isReferenceCompatible,
-    readIndicatorForm,
     referenceKindsFor,
     type IndicatorForm,
 } from "./indicatorConditionForm";
 import { INDICATOR_CATALOGUE } from "./indicatorCatalogue";
+import { indicatorFormOf } from "./indicatorFormLeaf";
 import type { Condition } from "../rules/types";
 
 const rsi = catalogueEntry("rsi")!;
@@ -81,10 +81,10 @@ describe("building a condition from the form", () => {
     });
 });
 
-describe("reading the form back out of a draft", () => {
+describe("reading the form back out of a condition", () => {
     it("round-trips a compare condition", () => {
         const form = defaultForm(rsi);
-        expect(readIndicatorForm(buildIndicatorCondition(form, "1h"))).toEqual(form);
+        expect(indicatorFormOf(buildIndicatorCondition(form, "1h"))).toEqual(form);
     });
 
     it("round-trips a cross against a second indicator", () => {
@@ -93,25 +93,13 @@ describe("reading the form back out of a draft", () => {
             relation: { kind: "cross", direction: "below" },
             reference: { kind: "indicator", indicator: { id: "sma", params: { period: 50 } } },
         };
-        expect(readIndicatorForm(buildIndicatorCondition(form, "4h"))).toEqual(form);
-    });
-
-    it("reads through a one-element group, the way the panel may store it", () => {
-        const inner = buildIndicatorCondition(defaultForm(rsi), "1h");
-        const wrapped: Condition = { kind: "group", op: "all", of: [inner] };
-        expect(readIndicatorForm(wrapped)).toEqual(defaultForm(rsi));
-    });
-
-    it("returns null for a real combo rather than showing a fragment as the rule", () => {
-        const inner = buildIndicatorCondition(defaultForm(rsi), "1h");
-        const combo: Condition = { kind: "group", op: "all", of: [inner, inner] };
-        expect(readIndicatorForm(combo)).toBeNull();
+        expect(indicatorFormOf(buildIndicatorCondition(form, "4h"))).toEqual(form);
     });
 
     it("returns null for a condition this tab does not edit", () => {
-        expect(readIndicatorForm({ kind: "pattern", pattern: "hammer", timeframe: "1h" })).toBeNull();
+        expect(indicatorFormOf({ kind: "pattern", pattern: "hammer", timeframe: "1h" })).toBeNull();
         expect(
-            readIndicatorForm({
+            indicatorFormOf({
                 kind: "compare",
                 left: { kind: "price", field: "close" },
                 op: "gt",
@@ -125,7 +113,7 @@ describe("reading the form back out of a draft", () => {
         // A mark-price vs last-price reference cannot be round-tripped through
         // this tab, so it is rejected rather than silently normalized to last.
         expect(
-            readIndicatorForm({
+            indicatorFormOf({
                 kind: "compare",
                 left: { kind: "indicator", indicator: defaultRef(rsi) },
                 op: "gt",
@@ -139,7 +127,7 @@ describe("reading the form back out of a draft", () => {
         // Rather than rendering an empty picker that rewrites the rule on the
         // first edit -- a saved alert quietly becoming a different alert.
         expect(
-            readIndicatorForm({
+            indicatorFormOf({
                 kind: "compare",
                 left: { kind: "indicator", indicator: { id: "vwap", params: {} } },
                 op: "gt",
@@ -151,7 +139,7 @@ describe("reading the form back out of a draft", () => {
 
     it("returns null when the right-hand side is an operand this tab cannot render", () => {
         expect(
-            readIndicatorForm({
+            indicatorFormOf({
                 kind: "compare",
                 left: { kind: "indicator", indicator: defaultRef(volumeMa) },
                 op: "gt",
@@ -242,7 +230,7 @@ describe("an indicator against its own window", () => {
             right: { kind: "window", of: { kind: "indicator", indicator: defaultRef(rsi) }, agg: "max", lookback: 20 },
             timeframe: "1h",
         });
-        expect(readIndicatorForm({ kind: "group", op: "all", of: [condition] })).toEqual(atWindowHigh);
+        expect(indicatorFormOf(condition)).toEqual(atWindowHigh);
     });
 
     it("does not read back a window over another operand as its own", () => {
@@ -253,7 +241,7 @@ describe("an indicator against its own window", () => {
             right: { kind: "window", of: { kind: "indicator", indicator: defaultRef(ema) }, agg: "max", lookback: 20 },
             timeframe: "1h",
         } as unknown as Condition;
-        expect(readIndicatorForm({ kind: "group", op: "all", of: [condition] })).toBeNull();
+        expect(indicatorFormOf(condition)).toBeNull();
     });
 
     it("offers only the comparisons that can be both true and false against the window", () => {

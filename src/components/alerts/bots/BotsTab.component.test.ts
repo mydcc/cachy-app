@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   validate: vi.fn(),
   validateGrid: vi.fn((doc: unknown) => doc),
   showAlertInDesk: vi.fn(),
+  startNewInDesk: vi.fn(),
   showGridInDesk: vi.fn(),
   // FEAT-0847 — a stand-in for the core's content hash: one per id.
   contentHash: vi.fn((rule: RuleDocument) => `hash-${rule.id}`),
@@ -46,6 +47,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../../lib/alerts/openAlertPanel", () => ({
   showAlertInDesk: mocks.showAlertInDesk,
   showGridInDesk: mocks.showGridInDesk,
+  startNewInDesk: mocks.startNewInDesk,
 }));
 
 vi.mock("../../../services/alertEngine/armRule", () => ({
@@ -113,6 +115,7 @@ import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngin
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
 import { alertState } from "../../../stores/alerts.svelte";
 import { uiState } from "../../../stores/ui.svelte";
+import { tradeState } from "../../../stores/trade.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
 import { readGrids, saveGrid, writeGridState } from "../../../services/alertEngine/gridStore";
@@ -468,7 +471,7 @@ describe("BotsTab order intent", () => {
     mocks.showAlertInDesk.mockReturnValue("loaded");
     render();
 
-    host.querySelector<HTMLButtonElement>("#bot-edit-signal-bot-1")!.click();
+    host.querySelector<HTMLButtonElement>("#bot-edit-bot-1")!.click();
     flushSync();
 
     expect(mocks.showAlertInDesk).toHaveBeenCalledWith("bot-1");
@@ -480,7 +483,7 @@ describe("BotsTab order intent", () => {
     const toast = vi.spyOn(uiState, "showToast");
     render();
 
-    host.querySelector<HTMLButtonElement>("#bot-edit-signal-bot-1")!.click();
+    host.querySelector<HTMLButtonElement>("#bot-edit-bot-1")!.click();
     flushSync();
 
     await vi.waitFor(() =>
@@ -506,14 +509,11 @@ describe("BotsTab order intent", () => {
     storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
     render();
 
-    const inlineEdit = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="bot-row-bot-1"] button')].find(
-      (element) => element.textContent?.trim() === translation(en as Record<string, unknown>, "settings.automation.edit"),
-    );
-    expect(inlineEdit, "the inline edit button is missing").toBeDefined();
-    inlineEdit!.click();
+    rowButton("bot-row-bot-1", translation(en as Record<string, unknown>, "settings.automation.delete")).click();
     flushSync();
 
-    // The row's handler bowed out: no inspector, the inline editor opened.
+    // The row's handler bowed out: Delete asks its question, no inspector opened.
+    expect(host.querySelector('[data-testid="bot-delete-confirm-bot-1"]'), "the delete question is missing").not.toBeNull();
     expect(mocks.showAlertInDesk).not.toHaveBeenCalled();
   });
 
@@ -648,69 +648,6 @@ describe("BotsTab order intent", () => {
     );
   });
 
-  it("does not recreate a bot deleted in another tab", () => {
-    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
-    render();
-    button(translation(en as Record<string, unknown>, "settings.automation.edit")).click();
-    flushSync();
-    expect(host.querySelector("#bot-edit-size-bot-1")).not.toBeNull();
-    storedRules = [];
-    button(translation(en as Record<string, unknown>, "settings.automation.save")).click();
-    flushSync();
-
-    expect(mocks.armRule).not.toHaveBeenCalled();
-  });
-
-  it("anchors a size refusal to the size field", () => {
-    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
-    mocks.validate.mockImplementationOnce(() => {
-      const error = Object.assign(new Error("refused"), {
-        name: "RuleRefusedError",
-        refusals: [{ field: "action.order.size", i18n_key: "rules.refusal.sizeMustBePositive" }],
-        translationKey: "rules.refusal.sizeMustBePositive",
-      });
-      throw error;
-    });
-    render();
-    button(translation(en as Record<string, unknown>, "settings.automation.edit")).click();
-    flushSync();
-    button(translation(en as Record<string, unknown>, "settings.automation.save")).click();
-    flushSync();
-
-    const size = host.querySelector("#bot-edit-size-bot-1") as HTMLInputElement;
-    const stop = host.querySelector("#bot-edit-stop-distance-bot-1") as HTMLInputElement;
-    expect(size.getAttribute("aria-invalid")).toBe("true");
-    expect(size.getAttribute("aria-describedby")).toBe("bot-edit-refusal-size");
-    expect(stop.getAttribute("aria-invalid")).toBe("false");
-    expect(host.querySelector("#bot-edit-refusal-size")).not.toBeNull();
-  });
-
-  it("edits and revalidates a bot under the same id", () => {
-    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
-    render();
-    button(translation(en as Record<string, unknown>, "settings.automation.edit")).click();
-    flushSync();
-
-    setInput(host.querySelector("#bot-edit-size-bot-1") as HTMLInputElement, "2");
-    setInput(host.querySelector("#bot-edit-stop-distance-bot-1") as HTMLInputElement, "3");
-    button(translation(en as Record<string, unknown>, "settings.automation.save")).click();
-    flushSync();
-
-    expect(mocks.validate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "bot-1",
-        action: expect.objectContaining({
-          order: expect.objectContaining({ size: "2", stop: { basis: "percent_of_entry", distance: "3" } }),
-        }),
-      }),
-    );
-    expect(mocks.armRule).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "bot-1", action: expect.objectContaining({ order: expect.objectContaining({ size: "2" }) }) }),
-      expect.objectContaining({ id: "bot-1", action: expect.objectContaining({ order: expect.objectContaining({ size: "1" }) }) }),
-    );
-    expect(host.textContent).toContain("with a stop 3% from the entry");
-  });
-
   it("picks up a bot promoted while the tab is open", () => {
     render();
     expect(host.textContent).toContain(
@@ -749,84 +686,11 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(host.querySelector('[data-testid="bots-simulate-only"]')).toBeNull();
   });
 
-  it("keeps editor drafts when switching between signal and grid bots", () => {
-    render();
-    button(text("settings.automation.editor.createButton")).click();
-    flushSync();
-    const name = host.querySelector<HTMLInputElement>("#bot-create-name");
-    expect(name).not.toBeNull();
-    setInput(name!, "Draft bot");
-    setInput(host.querySelector<HTMLInputElement>("#bot-create-size")!, "2");
-    setInput(host.querySelector<HTMLInputElement>("#bot-create-stop-distance")!, "3");
-
-    showBotView("grids");
-    showBotView("signals");
-
-    expect(host.querySelector<HTMLInputElement>("#bot-create-name")?.value).toBe("Draft bot");
-    expect(host.querySelector<HTMLInputElement>("#bot-create-size")?.value).toBe("2");
-    expect(host.querySelector<HTMLInputElement>("#bot-create-stop-distance")?.value).toBe("3");
-  });
-
   it("keeps promotion semantics in the popover help", () => {
     render();
     openPopover("promote-popover");
 
     expect(revealedHelp("promote-popover")).toContain(text("settings.automation.promoteHint"));
-  });
-
-  it("resets the signal editor when switching directly between two bots", () => {
-    const first = { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", name: "Bot A" };
-    const second = {
-      ...bot({ basis: "percent_of_entry", distance: "4" }),
-      id: "bot-b",
-      name: "Bot B",
-      action: {
-        ...bot().action,
-        order: { side: "buy" as const, size_basis: "percent_of_equity" as const, size: "2", stop: { basis: "percent_of_entry" as const, distance: "4" } },
-      },
-    };
-    storedRules = [first, second];
-    render();
-
-    rowButton("bot-row-bot-a", text("settings.automation.edit")).click();
-    flushSync();
-    setInput(host.querySelector<HTMLInputElement>("#bot-edit-size-bot-a")!, "9");
-    rowButton("bot-row-bot-b", text("settings.automation.edit")).click();
-    flushSync();
-
-    expect(host.querySelector<HTMLInputElement>("#bot-edit-size-bot-b")?.value).toBe("2");
-    setInput(host.querySelector<HTMLInputElement>("#bot-edit-size-bot-b")!, "3");
-    button(text("settings.automation.save")).click();
-    flushSync();
-
-    expect(mocks.armRule).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "bot-b",
-        action: expect.objectContaining({ order: expect.objectContaining({ size: "3" }) }),
-      }),
-      expect.objectContaining({
-        id: "bot-b",
-        action: expect.objectContaining({ order: expect.objectContaining({ size: "2" }) }),
-      }),
-    );
-  });
-
-  it("never keeps signal create and edit editors open together", () => {
-    storedRules = [bot({ basis: "percent_of_entry", distance: "2" })];
-    render();
-
-    button(text("settings.automation.editor.createButton")).click();
-    flushSync();
-    expect(host.querySelector("#bot-create-name")).not.toBeNull();
-    rowButton("bot-row-bot-1", text("settings.automation.edit")).click();
-    flushSync();
-    expect(host.querySelector("#bot-create-name")).toBeNull();
-    expect(host.querySelector("#bot-edit-side-bot-1")).not.toBeNull();
-
-    button(text("settings.automation.editor.createButton")).click();
-    flushSync();
-    expect(host.querySelector("#bot-edit-side-bot-1")).toBeNull();
-    expect(host.querySelector("#bot-create-name")).not.toBeNull();
   });
 
   it("resets the grid editor when switching directly between two grids", () => {
@@ -1520,43 +1384,35 @@ describe("FEAT-0820 — grid position policy", () => {
   });
 });
 
-describe("FEAT-0811 — direct bot creation", () => {
-  it("mounts the empty editor from the Create-a-bot button and closes it on save", () => {
+describe("FEAT-0842 — a new bot starts in the inspector", () => {
+  const createLabel = () =>
+    translation(en as Record<string, unknown>, "settings.automation.editor.createButton");
+
+  it("opens a blank draft on the traded market instead of a desk form", () => {
+    tradeState.symbol = "ETHUSDT";
     render();
 
-    // The direct path (AC 1): a bot needs no alert to exist. The button sits
-    // beside the promote title; promotion stays the pre-fill shortcut.
-    button(translation(en as Record<string, unknown>, "settings.automation.editor.createButton")).click();
+    button(createLabel()).click();
     flushSync();
 
-    // The create editor: fresh fields, nothing pre-filled from any alert.
-    const name = host.querySelector("#bot-create-name") as HTMLInputElement;
-    expect(name).not.toBeNull();
-    expect(name.value).toBe("");
-    expect((host.querySelector("#bot-create-symbol") as HTMLInputElement).value).toBe("");
+    // The inspector owns creation now: the desk mounts no form of its own and
+    // writes nothing — the bot is made on the draft's trade layer.
+    expect(mocks.startNewInDesk).toHaveBeenCalledExactlyOnceWith("ETHUSDT");
+    expect(mocks.createBotDraft).not.toHaveBeenCalled();
+  });
 
-    // A minimal draft: name, symbol, an entry condition and the order's own
-    // fields. The service owns the write — the editor only assembles.
-    setInput(name, "RSI dip bot");
-    setInput(host.querySelector("#bot-create-symbol") as HTMLInputElement, "BTCUSDT");
-    setInput(host.querySelector("#bot-create-entry-value") as HTMLInputElement, "60000");
-    setInput(host.querySelector("#bot-create-size") as HTMLInputElement, "2");
-    setInput(host.querySelector("#bot-create-stop-distance") as HTMLInputElement, "2");
+  it("offers the same start from the empty list", () => {
+    tradeState.symbol = "BTCUSDT";
+    render();
 
-    const created = bot({ basis: "percent_of_entry", distance: "2" });
-    mocks.createBotDraft.mockImplementationOnce(() => ({ bot: created, rules: [created] }));
-
-    button(translation(en as Record<string, unknown>, "settings.automation.save")).click();
+    const empty = host.querySelector(".empty-row");
+    expect(empty, "the empty-list row is missing").not.toBeNull();
+    [...empty!.querySelectorAll<HTMLButtonElement>("button")]
+      .find((element) => element.textContent?.trim() === createLabel())!
+      .click();
     flushSync();
 
-    // The service was handed the assembled draft, and only the service: no
-    // alert was read, no promote ran, the editor closed behind the save.
-    expect(mocks.createBotDraft).toHaveBeenCalledTimes(1);
-    const fields = mocks.createBotDraft.mock.calls[0][0] as Record<string, unknown>;
-    expect(fields.symbol).toBe("BTCUSDT");
-    expect(fields.name).toBe("RSI dip bot");
-    expect(mocks.promoteAlertToBot).not.toHaveBeenCalled();
-    expect(host.querySelector("#bot-create-name")).toBeNull();
+    expect(mocks.startNewInDesk).toHaveBeenCalledExactlyOnceWith("BTCUSDT");
   });
 
   it("creates a grid bot from the control panel, shows mark-to-market summary, and renders account_unavailable when paper is off", () => {

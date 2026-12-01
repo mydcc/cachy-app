@@ -326,7 +326,7 @@
     }
 
     function startNew() {
-        alertPanelState.reset(alertPanelState.draft.symbol);
+        alertPanelState.startSignal(alertPanelState.draft.symbol);
     }
 
     /**

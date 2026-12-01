@@ -2,7 +2,8 @@
 id: FEAT-0842
 title: One inspector for alerts and bots, in the composer and the desk
 type: feature
-status: specced
+status: done
+shipped: unreleased
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -11,6 +12,8 @@ data_class: A
 adr: none
 depends_on: []
 size: XL
+assignee: opencode
+branch: refactor/feat-0842-phase5-remove-legacy-builders
 ---
 
 # FEAT-0842 — One inspector for alerts and bots
@@ -44,30 +47,37 @@ inspector renders in two shells: the docked composer (narrow) and the desk
 
 Phases, each its own item and PR:
 
-1. FEAT-0843 — composer becomes the inspector with ① and ② (this replaces the
-   tab strip), one condition list with an add menu, segmented header controls,
-   editing from the desk opens the composer.
-2. Layer ③ in the inspector: direct bot with the full condition tree, "Turn
-   into a bot" via `promoteAlertToBot`; `createBotDraft` gains veto and
-   evaluation mode. Condition edits on a bot with an open position save as a
-   new derived version (owner decision 2026-11-30).
-3. Desk master–detail with one list (All / Alarms / Bots / Grids), lineage
-   lines, log as a drawer; window title "Automation".
-4. Grid bots in the inspector; 4b optional one-shot start trigger for grids
-   with a range relative to the start price (core change, ADR-0027 amendment,
-   human review).
-5. Remove the old bot create form and the dead builder-tab helpers
-   (`conditionSlots`, `readPriceForm`, `readPatternForm`, …).
+1. ✅ FEAT-0843 — composer becomes the inspector with ① and ② (this replaces
+   the tab strip), one condition list with an add menu, segmented header
+   controls, editing from the desk opens the composer.
+2. ✅ FEAT-0846 — layer ③ in the inspector: direct bot with the full condition
+   tree, "Turn into a bot" via `promoteAlertToBot`; `createBotDraft` gains veto
+   and evaluation mode. Condition edits on a bot with an open position save as
+   a new derived version (owner decision 2026-11-30).
+3. ✅ FEAT-0847 + FEAT-0848 — desk master–detail with one list
+   (All / Alarms / Bots / Grids), lineage lines, log as a drawer; window title
+   "Automatisierung".
+4. ✅ FEAT-0850 — grid bots in the inspector; ✅ FEAT-0851 — the optional
+   one-shot start trigger with a range relative to the start price (ADR-0027
+   amendment accepted 2026-12-01).
+5. ✅ The old bot form (`BotEditor.svelte`, create and inline edit) is gone:
+   "Create a bot" opens a blank draft in the desk's inspector
+   (`startNewInDesk`), and a bot row's Edit opens it there. The builder-tab
+   slot readers (`conditionSlots`, `readPriceForm`, `readPatternForm`,
+   `readIndicatorForm`) are removed; the combo builder reads a leaf through
+   `indicatorFormOf` directly.
 
 ## Acceptance criteria
 
-- [ ] Every rule — alarm, signal bot, grid — is created and edited in the
-      same inspector, in either window.
-- [ ] The level badge and section scope chips state at all times whether the
-      open rule only notifies or also trades.
-- [ ] A bot is created from an alarm or directly, with the full condition
-      tree, and the derivation is visible in the desk list.
-- [ ] No setting is reachable in only one of the two windows.
+- [x] Every rule — alarm, signal bot, grid — is created and edited in the
+      same inspector, in either window (`AlertPanelView` is the one mount in
+      both hosts, `alertPanelState.host` decides which renders it).
+- [x] The level badge and section scope chips state at all times whether the
+      open rule only notifies or also trades (`data-testid="rule-level"`).
+- [x] A bot is created from an alarm or directly, with the full condition
+      tree, and the derivation is visible in the desk list
+      (`alert-lineage-*`, `settings.automation.derivedFrom`).
+- [x] No setting is reachable in only one of the two windows.
 
 ## Out of scope
 

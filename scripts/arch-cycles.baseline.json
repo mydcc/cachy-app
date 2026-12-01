@@ -21,7 +21,7 @@
   "combined": {
     "sccs": [
       {
-        "size": 156,
+        "size": 155,
         "sample": "src/components/alerts/AlertPanelView.svelte"
       }
     ]
