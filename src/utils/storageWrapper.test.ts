@@ -74,6 +74,20 @@ describe("safeLocalStorage", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it("returns false without invoking the error handler on non-quota errors even when showError is true", () => {
+    const onError = vi.fn();
+    registerStorageErrorHandler(onError);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+
+    const ok = safeLocalStorage.setItem("big", "payload", { showError: true });
+
+    expect(ok).toBe(false);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it("returns false without throwing on QuotaExceededError when no error handler is registered", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(localStorage, "setItem").mockImplementation(() => {

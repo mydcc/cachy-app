@@ -84,12 +84,34 @@ describe("journalWindow & uiState.toggleJournalModal", () => {
       await openJournalWindow();
       const win = windowManager.windows.find((w) => w.id === "journal");
       expect(win).toBeDefined();
+      expect(win?.title).toBe("journal.windowTitle");
       expect(win?.width).toBe(900);
       expect(win?.height).toBe(650);
       expect(win?.windowType).toBe("journal");
+      expect(win?.allowFontSize).toBe(false);
+      expect(win?.allowMinimize).toBe(true);
+      expect(win?.allowMaximize).toBe(true);
 
       await openJournalWindow();
       expect(windowManager.isOpen("journal")).toBe(false);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true });
+      Object.defineProperty(window, "innerHeight", { value: origHeight, configurable: true });
+    }
+  });
+
+  it("caps the journal window dimensions at 1200x800 on larger viewports", async () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { value: 1920, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 1080, configurable: true });
+
+    try {
+      await openJournalWindow();
+      const win = windowManager.windows.find((w) => w.id === "journal");
+      expect(win).toBeDefined();
+      expect(win?.width).toBe(1200);
+      expect(win?.height).toBe(800);
     } finally {
       Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true });
       Object.defineProperty(window, "innerHeight", { value: origHeight, configurable: true });
