@@ -46,7 +46,6 @@ import {
     type CatalogueEntry,
     type OperandDimension,
 } from "./indicatorCatalogue";
-import { conditionInSlot } from "./conditionSlots";
 import { indicatorFormOf } from "./indicatorFormLeaf";
 
 /** How the two sides are related: a threshold, or a crossing. */
@@ -243,22 +242,4 @@ export function buildIndicatorCondition(
     return form.relation.kind === "compare"
         ? { kind: "compare", left, op: form.relation.op, right, timeframe }
         : { kind: "cross", left, direction: form.relation.direction, right, timeframe };
-}
-
-/**
- * The form a draft already carries, or `null` when the draft holds something
- * this tab does not edit.
- *
- * Read through `conditionInSlot`, never off `conditions.kind`: the panel hands
- * back a group, and reading the wrapper as "nothing here" is how a seeded
- * indicator condition would silently disappear. The slot argument is fixed
- * here rather than passed in — this reader returns only what the indicators
- * builder itself authored, so it can never hydrate from, and then overwrite,
- * another tab's condition (BUG-0443).
- */
-export function readIndicatorForm(
-    conditions: Condition | null | undefined,
-): IndicatorForm | null {
-    const condition = conditionInSlot(conditions, "indicators");
-    return condition ? indicatorFormOf(condition) : null;
 }

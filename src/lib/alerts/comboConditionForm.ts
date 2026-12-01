@@ -39,10 +39,10 @@ import { generateId } from "../../utils/utils";
 import {
     buildIndicatorCondition,
     defaultForm,
-    readIndicatorForm,
     type IndicatorForm,
 } from "./indicatorConditionForm";
 import { INDICATOR_CATALOGUE, catalogueEntry } from "./indicatorCatalogue";
+import { indicatorFormOf } from "./indicatorFormLeaf";
 import { ALL_PATTERNS, buildPatternCondition } from "./patternCatalogue";
 import { EXTERNAL_FEEDS } from "../rules/externalFeeds";
 import { buildPriceCondition, priceReadingOf, type PriceReading } from "./priceFormLeaf";
@@ -658,9 +658,7 @@ function readLeaf(child: Condition, trigger: TimeframeString, options: ComboRead
     }
     if (child.kind !== "compare" && child.kind !== "cross") return null;
 
-    // `readIndicatorForm` takes the sole condition of a group, so each leaf
-    // is handed over wrapped the way that reader expects.
-    const form = readIndicatorForm({ kind: "group", op: "all", of: [child] });
+    const form = indicatorFormOf(child);
     if (form && catalogueEntry(form.subject.id)) {
         return {
             id: generateId(),

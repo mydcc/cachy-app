@@ -18,17 +18,12 @@
 /**
  * One condition read as the Indicators builder's form, or `null`.
  *
- * Its own module because two readers must agree on it exactly:
- *
- * - `conditionSlots.slotOf` decides whether the indicators builder claims a
- *   condition, and
- * - `readIndicatorForm` hydrates the builder from the claimed one.
- *
- * A claim on a condition the reader cannot hydrate makes the tab start blank
- * and its mount-time write delete what the trader saved (BUG-0443, BUG-0451).
- * They used to decide separately: the claim looked only at the left operand, so
- * an indicator against a window over some other operand was claimed and could
- * not be read. Both now call this, which imports neither of them.
+ * The combo builder (`comboConditionForm.ts`) reads each indicator leaf
+ * through this. A shape
+ * this cannot read back exactly -- an indicator against a window over some
+ * other operand, a price with a source, an indicator this build does not
+ * offer -- reads as `null` rather than as a blank form that would overwrite
+ * what the trader saved on the first edit (BUG-0443, BUG-0451).
  */
 
 import { catalogueEntry } from "./indicatorCatalogue";

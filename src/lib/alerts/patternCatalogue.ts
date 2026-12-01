@@ -39,7 +39,6 @@
  */
 
 import type { CandlePatternName, Condition, TimeframeString } from "../rules/types";
-import { conditionInSlot } from "./conditionSlots";
 
 /**
  * How many candles the pattern spans -- which is also how the tab groups them.
@@ -212,31 +211,6 @@ export const PATTERN_GLYPHS: Record<CandlePatternName, readonly GlyphCandle[]> =
         { open: 45, high: 48, low: 22, close: 25 },
     ],
 };
-
-/**
- * The pattern a draft already carries, or null when it carries something else.
- *
- * Takes the draft's whole `conditions`, wrapper and all.
- *
- * The form starts from the draft rather than from blank (FEAT-0395), so
- * switching tabs and back does not discard a chosen pattern. Anything that is
- * not a pattern condition reads as "nothing chosen" rather than throwing: the
- * trader may have arrived from the Price tab, and the draft is theirs.
- */
-export function readPatternForm(conditions: Condition | null | undefined): {
-    pattern: CandlePatternName | null;
-} {
-    // Through `conditionInSlot`, never off `conditions.kind` directly: the
-    // panel hands back a group, and reading the wrapper as "not a pattern" is
-    // how a seeded pattern would silently disappear. The slot is fixed here, so
-    // this reader sees only the pattern this builder authored and can never
-    // overwrite another tab's condition (BUG-0443).
-    const condition = conditionInSlot(conditions, "candlesticks");
-    if (condition?.kind === "pattern") {
-        return { pattern: condition.pattern };
-    }
-    return { pattern: null };
-}
 
 /** The condition a chosen pattern becomes. */
 export function buildPatternCondition(

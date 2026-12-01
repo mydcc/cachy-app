@@ -44,7 +44,6 @@ import {
     PATTERN_GROUP_ORDER,
     buildPatternCondition,
     groupOf,
-    readPatternForm,
     warmupCandles,
 } from "./patternCatalogue";
 import { CANDLESTICK_PATTERNS } from "../../services/candlestickPatterns";
@@ -180,52 +179,7 @@ describe("the shared ids with the Academy illustration library", () => {
     });
 });
 
-describe("reading a draft back into the form (FEAT-0395)", () => {
-    it("recovers the pattern a draft already carries", () => {
-        const condition = buildPatternCondition("morning_star", "1h");
-        expect(readPatternForm(condition)).toEqual({ pattern: "morning_star" });
-    });
-
-    it("looks inside the one-element group the panel may wrap it in", () => {
-        // Found by the component test, not by this file: reading
-        // `conditions.kind` directly sees "group", concludes the draft holds no
-        // pattern, and drops a seeded choice. The unit test passed because it
-        // handed in a bare condition -- the same assumption the bug was made of.
-        const wrapped: Condition = {
-            kind: "group",
-            op: "all",
-            of: [buildPatternCondition("bearish_engulfing", "4h")],
-        };
-        expect(readPatternForm(wrapped)).toEqual({ pattern: "bearish_engulfing" });
-    });
-
-    it("reads a real combo as nothing chosen rather than as its first leg", () => {
-        // Showing one condition of a two-condition rule as "the" pattern would
-        // misdescribe what is armed.
-        const combo: Condition = {
-            kind: "group",
-            op: "all",
-            of: [
-                buildPatternCondition("hammer", "4h"),
-                buildPatternCondition("morning_star", "4h"),
-            ],
-        };
-        expect(readPatternForm(combo)).toEqual({ pattern: null });
-    });
-
-    it("reads a condition from another tab as nothing chosen, not as a crash", () => {
-        const fromPriceTab: Condition = {
-            kind: "cross",
-            left: { kind: "price", field: "close" },
-            direction: "above",
-            right: { kind: "constant", value: "60000" },
-            timeframe: "4h",
-        };
-        expect(readPatternForm(fromPriceTab)).toEqual({ pattern: null });
-        expect(readPatternForm(null)).toEqual({ pattern: null });
-        expect(readPatternForm(undefined)).toEqual({ pattern: null });
-    });
-
+describe("building the pattern condition", () => {
     it("carries the timeframe the draft is anchored to", () => {
         expect(buildPatternCondition("hammer", "15m")).toEqual({
             kind: "pattern",
