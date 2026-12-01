@@ -109,7 +109,8 @@ function sameDocument(a: GridDocument, b: GridDocument): boolean {
 /**
  * Whether a grid may be rewritten: armed or closed, holding nothing.
  *
- * Exported for the desk's row, so the button and the save ask one question.
+ * The desk's row hides its edit buttons on the same grounds, read from its own
+ * reactive view; this is the check that counts, at the moment of the write.
  */
 export function isGridEditable(grid: GridDocument, book: GridBook): boolean {
   const life = deriveGridState(grid, readGridState(grid.id), book);

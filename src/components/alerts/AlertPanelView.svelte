@@ -684,7 +684,7 @@
             <div class="grid-body" data-testid="grid-body">
                 {#if gridHostFailed}
                     <div class="banner banner--warning" role="alert">
-                        {$_("dashboard.alerts.panel.tabLoadFailed")}
+                        {$_("dashboard.alerts.panel.gridLoadFailed")}
                     </div>
                 {:else if GridHost}
                     <!-- Keyed on the opened grid: a save that reopens what it

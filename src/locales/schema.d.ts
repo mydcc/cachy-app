@@ -499,6 +499,7 @@ export type TranslationKey =
   | "dashboard.alerts.panel.armIncomplete"
   | "dashboard.alerts.panel.editingBot"
   | "dashboard.alerts.panel.editingGrid"
+  | "dashboard.alerts.panel.gridLoadFailed"
   | "dashboard.alerts.panel.newGrid"
   | "dashboard.alerts.panel.saveBot"
   | "dashboard.alerts.panel.saveBotReady"

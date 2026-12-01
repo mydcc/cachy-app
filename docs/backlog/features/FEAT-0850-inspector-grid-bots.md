@@ -56,13 +56,15 @@ The inline edit path has two gaps the composer would inherit:
   opens an empty grid; "Start new" goes back to an alert.
 - **From the desk.** An armed or closed grid row gains "Edit in composer";
   a grid that cannot be opened says why.
-- After a save, the composer stays on the grid it wrote.
+- After a save, the composer stays on the grid it wrote. After Save & start it
+  returns to a new alert instead: a running grid cannot be edited.
 
 ## Acceptance criteria
 
 - [x] "New grid" in the composer opens an empty grid editor under a
       "Grid · Paper" badge; saving writes the grid and the composer then edits it.
-- [x] An armed or closed grid opens from the desk in the composer, filled.
+- [x] An armed or closed grid opens from the desk in the composer, filled. A
+      grid that still holds a position or an order offers no edit.
 - [x] A save is refused, writing nothing, when the grid changed or was
       deleted since it was opened, or when it is no longer armed or closed.
 - [x] The desk's inline grid editor and the composer use the same host;

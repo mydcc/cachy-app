@@ -35,7 +35,13 @@
     import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
     import type { SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { GridDocument } from "../../../lib/rules/types";
-    import { saveGridEdit, type GridEditorContext } from "../../../services/alertEngine/editGrid";
+    import {
+        GridConflictError,
+        GridRunningError,
+        saveGridEdit,
+        type GridEditorContext,
+    } from "../../../services/alertEngine/editGrid";
+    import { logger } from "../../../services/logger";
     import { gridRefusalKey } from "../../shared/gridRefusalKey";
     import GridBotEditor from "./GridBotEditor.svelte";
 
@@ -95,6 +101,12 @@
             context.changed();
             return { written };
         } catch (e) {
+            // A refusal is an answer; anything else is a failure worth a trace.
+            const refused =
+                e instanceof GridConflictError ||
+                e instanceof GridRunningError ||
+                isRuleRefusedError(e);
+            if (!refused) logger.error("alerts", "grid edit could not be written", e);
             return { error: messageOf(e) };
         }
     }

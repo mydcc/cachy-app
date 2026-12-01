@@ -55,6 +55,7 @@ vi.mock("../../../locales/i18n", async () => {
     return { _: readable(translate), locale: readable("en") };
 });
 
+import { logger } from "../../../services/logger";
 import GridEditorHost from "./GridEditorHost.svelte";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
@@ -206,6 +207,25 @@ describe("GridEditorHost (FEAT-0850)", () => {
         );
         expect(onsaved).not.toHaveBeenCalled();
         expect(readGrids()[0].name).toBe("Changed elsewhere");
+    });
+
+    it("logs a write that failed for a reason other than a refusal", () => {
+        localStorage.setItem(GRIDS_STORAGE_KEY, "{");
+        vi.mocked(logger.error).mockClear();
+        component = mount(GridEditorHost, {
+            target: host,
+            props: { grid: storedGrid(), context: context(), onsaved: vi.fn(), oncancel: vi.fn() },
+        });
+        flushSync();
+
+        button(host, "grid-editor-save").click();
+        flushSync();
+
+        expect(logger.error).toHaveBeenCalledWith(
+            "alerts",
+            "grid edit could not be written",
+            expect.objectContaining({ name: "GridStoreUnreadableError" }),
+        );
     });
 
     it("refuses an edit while the grid still holds a position", () => {

@@ -538,6 +538,7 @@
         "armIncomplete": "Finish every condition first.",
         "editingBot": "Editing bot",
         "editingGrid": "Editing grid",
+        "gridLoadFailed": "The grid editor could not be loaded. Reload the page.",
         "newGrid": "New grid",
         "saveBot": "Save bot",
         "saveBotReady": "Ready to save."

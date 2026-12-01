@@ -538,6 +538,7 @@
         "armIncomplete": "Fülle zuerst alle Bedingungen vollständig aus.",
         "editingBot": "Bot wird bearbeitet",
         "editingGrid": "Grid wird bearbeitet",
+        "gridLoadFailed": "Der Grid-Editor konnte nicht geladen werden. Lade die Seite neu.",
         "newGrid": "Neues Grid",
         "saveBot": "Bot speichern",
         "saveBotReady": "Bereit zum Speichern."

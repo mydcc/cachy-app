@@ -1585,28 +1585,30 @@
                                             >
                                                 {$_("botsList.grid.start")}
                                             </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="xs"
-                                                onClick={() => {
-                                                    creatingGrid = false;
-                                                    editingGridId = g.id;
-                                                    editingGridSnapshot = g;
-                                                }}
-                                                disabled={pendingGridIds.has(g.id)}
-                                            >
-                                                {$_("settings.automation.edit")}
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="xs"
-                                                title={$_("settings.automation.grid.editInComposerHint")}
-                                                onClick={() => editGridInComposer(g.id)}
-                                                disabled={pendingGridIds.has(g.id)}
-                                            >
-                                                {$_("settings.automation.grid.editInComposer")}
-                                            </Button>
+                                            <!-- The save refuses a grid that still holds something
+                                                 (`isGridEditable`), so neither edit is offered then. -->
                                             {#if view.restingOrderCount === 0 && !view.position}
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    onClick={() => {
+                                                        creatingGrid = false;
+                                                        editingGridId = g.id;
+                                                        editingGridSnapshot = g;
+                                                    }}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    {$_("settings.automation.edit")}
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    title={$_("settings.automation.grid.editInComposerHint")}
+                                                    onClick={() => editGridInComposer(g.id)}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    {$_("settings.automation.grid.editInComposer")}
+                                                </Button>
                                                 <Button
                                                     variant="ghost-danger"
                                                     size="xs"
