@@ -2,7 +2,8 @@
 id: FEAT-0848
 title: The inspector beside the automation list
 type: feature
-status: specced
+status: done
+shipped: unreleased
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -11,6 +12,8 @@ data_class: A
 adr: none
 depends_on: [FEAT-0847]
 parent: FEAT-0842
+assignee: opencode
+branch: feature/feat-0848-inspector-beside-list
 ---
 
 # FEAT-0848 — The inspector beside the automation list
@@ -36,18 +39,24 @@ two views writing one draft and one save hook.
 
 ## Acceptance criteria
 
-- [ ] Selecting an alarm, a signal bot or a grid in the desk list shows it in
+- [x] Selecting an alarm, a signal bot or a grid in the desk list shows it in
       an inspector beside the list.
-- [ ] No setting is reachable in only one of the two windows.
-- [ ] Two open inspectors can never write the same draft.
+- [x] No setting is reachable in only one of the two windows.
+- [x] Two open inspectors can never write the same draft.
 
 ## Out of scope
 
-- Grid bots in the inspector (phase 4).
+- Editing grid bots inside the inspector beyond what FEAT-0850 delivers; the
+  desk only selects a grid and shows that editor.
 
 ## Open questions
 
-- One mount moved between hosts, or a per-instance inspector state?
+None. Answered in implementation: **one mount, two hosts**. The desk's pane
+renders the same `AlertPanelView` the composer mounts, over the same draft;
+`alertPanelState.host` decides which of the two surfaces is doing it. A second
+instance with its own state would have been a second copy of the condition
+list, the save hook of section ③ and the arm press — the exact duplication
+FEAT-0842 exists to remove.
 
 ## Links
 

@@ -46,7 +46,9 @@
         derivedBots,
         suspendedReason,
         dateFormatter,
+        selected = false,
         onToggle,
+        onSelect,
         onEdit,
         onDuplicate,
         onDelete,
@@ -57,13 +59,29 @@
         /** FEAT-0847 — names of the bots derived from this alarm as it stands now. */
         derivedBots?: readonly string[];
         suspendedReason?: string | null;
+        /** FEAT-0848 — this row's rule is the one the desk's inspector shows. */
+        selected?: boolean;
         dateFormatter: Intl.DateTimeFormat;
         onToggle: (row: ManageRow) => void;
+        /** FEAT-0848 — show this row in the inspector beside the list. */
+        onSelect: (id: string) => void;
         onEdit: (id: string) => void;
         onDuplicate: (row: ManageRow) => void;
         onDelete: (id: string) => void;
         onTest: (row: ManageRow) => void;
     } = $props();
+
+    /**
+     * FEAT-0848 — clicking anywhere on a row opens it in the inspector, as a
+     * master–detail list is read. Controls keep their own press: the row
+     * handler bows out whenever the click started on one, or Delete would
+     * select an alarm on its way to asking a question.
+     */
+    function selectRow(event: MouseEvent) {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest("button, a, input, select, textarea, summary, details")) return;
+        onSelect(row.id);
+    }
 
     /**
      * A translated option label, falling back to the stored value.
@@ -152,10 +170,33 @@
     }
 </script>
 
-<tr class="alert-item" data-testid={`alert-row-${row.id}`} class:spent-item={row.status === "fired"}>
+<tr
+    class="alert-item"
+    class:selected
+    class:spent-item={row.status === "fired"}
+    aria-current={selected ? "true" : undefined}
+    data-testid={`alert-row-${row.id}`}
+    onclick={selectRow}
+>
     <th scope="row">
         <span class="kind-chip">{kindLabel}</span>
-        <span class="rule-name">{row.rule.name || row.symbol}</span>
+        <!--
+          The name is the row's one selection control: a click here, or
+          anywhere else on the row, shows the alarm in the inspector beside
+          the list (FEAT-0848). A button rather than a bare span so the same
+          press exists for the keyboard.
+        -->
+        <button
+            type="button"
+            class="rule-name row-select"
+            data-testid={`alert-select-${row.id}`}
+            data-inspector-row={row.id}
+            aria-current={selected ? "true" : undefined}
+            title={$_("dashboard.alerts.manageList.openInInspector")}
+            onclick={() => onSelect(row.id)}
+        >
+            {row.rule.name || row.symbol}
+        </button>
         {#if derivedBots && derivedBots.length > 0}
             <span class="lineage-line" data-testid={`alert-lineage-${row.id}`}>
                 {$_("dashboard.alerts.manageList.derivedBots", {
@@ -388,6 +429,34 @@
         color: var(--text-primary);
         font-size: 0.78rem;
         font-weight: 600;
+    }
+
+    /* A bare button: the row's name selects, it does not look like a control. */
+    .row-select {
+        padding: 0;
+        border: none;
+        background: none;
+        text-align: start;
+        cursor: pointer;
+        font: inherit;
+        font-size: 0.78rem;
+        font-weight: 600;
+    }
+
+    .row-select:hover,
+    .row-select:focus-visible {
+        text-decoration: underline;
+    }
+
+    .row-select:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 1px;
+    }
+
+    /* The one row the desk's inspector is showing (FEAT-0848). */
+    .alert-item.selected th,
+    .alert-item.selected td {
+        background: var(--bg-tertiary, var(--bg-secondary));
     }
 
     .status-stack {

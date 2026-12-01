@@ -58,7 +58,6 @@
     import { paperState } from "../../../stores/paperTrading.svelte";
     import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
     import { draftFingerprint } from "../../../lib/alerts/draftFingerprint";
-    import { openAutomationDesk } from "../../../lib/alerts/openAutomationDesk";
     import type { ExitRule, RuleDocument, SizeBasis } from "../../../lib/rules/types";
     import type { TranslationKey } from "../../../locales/schema";
     import InspectorSection from "./InspectorSection.svelte";
@@ -82,6 +81,17 @@
         "base_quantity",
         "quote_notional",
     ];
+
+    /**
+     * FEAT-0848 — the way to the Automation desk, supplied by the host.
+     *
+     * The section cannot import it: the desk mounts the inspector, the
+     * inspector mounts this section, and the desk's entry point imports the
+     * desk's window — a cycle (`cycle_ratchet.test.ts`). The composer passes
+     * it through its window; the desk passes nothing, because the trader is
+     * already there.
+     */
+    let { onOpenDesk }: { onOpenDesk?: () => void } = $props();
 
     /** The DOM anchor the shared sections prefix their ids with. */
     const ANCHOR = "trade";
@@ -457,9 +467,11 @@
         {/if}
     {/if}
 
-    <button type="button" class="tool tool--link" data-testid="open-desk" onclick={openAutomationDesk}>
-        {$_("dashboard.alerts.inspector.trade.openDesk")}
-    </button>
+    {#if onOpenDesk}
+        <button type="button" class="tool tool--link" data-testid="open-desk" onclick={onOpenDesk}>
+            {$_("dashboard.alerts.inspector.trade.openDesk")}
+        </button>
+    {/if}
 </InspectorSection>
 
 <style>

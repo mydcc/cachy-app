@@ -16,8 +16,9 @@
 -->
 
 <script lang="ts">
-  import { uiState } from "../stores/ui.svelte";
+  import { registerSettingsWindowOpener, uiState } from "../stores/ui.svelte";
   import { settingsState } from "../stores/settings.svelte";
+  import { openSettingsWindow } from "../components/settings/settingsWindow";
   import type MarketDashboardModal from "../components/shared/MarketDashboardModal.svelte";
   import type AlertPanel from "../components/alerts/AlertPanel.svelte";
   import type AutoBackupRestoreModal from "../components/shared/AutoBackupRestoreModal.svelte";
@@ -56,6 +57,10 @@ import { afterNavigate } from "$app/navigation";
   import LocaleSync from "../components/shared/LocaleSync.svelte";
 
   import "../app.css";
+
+  // FEAT-0848 — the settings window belongs to the layout, not to the store
+  // that asks for it (see `components/settings/settingsWindow.ts`).
+  registerSettingsWindowOpener(openSettingsWindow);
 
 
   import { browser } from "$app/env";

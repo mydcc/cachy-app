@@ -36,6 +36,9 @@
  * to a crash report.
  */
 
+import { get } from "svelte/store";
+import { _ } from "../locales/i18n";
+import { modalState } from "./modal.svelte";
 import { draftFingerprint } from "../lib/alerts/draftFingerprint";
 import {
   isRuleRefusedError,
@@ -69,6 +72,18 @@ import { generateId } from "../utils/utils";
 export const ALERT_PANEL_MODES = ["build", "templates", "authoring"] as const;
 
 export type AlertPanelMode = (typeof ALERT_PANEL_MODES)[number];
+
+/**
+ * FEAT-0848 — which surface mounts the one inspector.
+ *
+ * The composer and the desk both render `AlertPanelView`; this says which of
+ * them is doing it. One value rather than two mounted copies: the draft, the
+ * save hook of section ③ and the arm press all live in this store, so a second
+ * live copy would be two views writing one document.
+ */
+export const ALERT_PANEL_HOSTS = ["composer", "desk"] as const;
+
+export type AlertPanelHost = (typeof ALERT_PANEL_HOSTS)[number];
 
 /**
  * A draft handed to the panel from outside it — a right-click on the chart, an
@@ -152,6 +167,27 @@ class AlertPanelStore {
    * *made*, and every condition kind is added from the Signal section.
    */
   mode = $state<AlertPanelMode>("build");
+
+  /**
+   * FEAT-0848 — the surface that currently mounts the inspector.
+   *
+   * "composer" is the Super-Alert window; "desk" is the detail pane beside the
+   * automation list. Both render the same `AlertPanelView` over the same
+   * draft, so this is the whole guarantee behind "two open inspectors can never
+   * write the same draft": there is only ever one host, and each entry point
+   * sets it before anything mounts.
+   */
+  host = $state<AlertPanelHost>("composer");
+
+  /**
+   * FEAT-0848 — the stored thing the inspector has open, for the desk to mark
+   * the matching row. `null` for a draft that was never stored and for a blank
+   * grid.
+   */
+  get openId(): string | null {
+    if (this.gridMode) return this.gridSnapshot?.id ?? null;
+    return this.isEditing ? this.draft.id : null;
+  }
 
   /**
    * FEAT-0752 — the drawing the open draft arms, when the chart seeded one.
@@ -280,6 +316,32 @@ class AlertPanelStore {
    */
   private panelMounted = false;
 
+  /** The draft as last reset, loaded or armed; what "unsaved" is measured against. */
+  private pristine = "";
+
+  /** Set by the grid editor's wrapper: its fields are local to that component. */
+  gridTouched = $state(false);
+
+  /** Whether replacing the draft now would throw away the trader's input. */
+  get hasUnsavedDraft(): boolean {
+    return this.gridMode ? this.gridTouched : this.serializeDraft() !== this.pristine;
+  }
+
+  /** Asks before an unsaved draft is replaced. */
+  async confirmDiscard(): Promise<boolean> {
+    const translate = get(_);
+    const answer = await modalState.show(
+      translate("dashboard.alerts.discardDraftTitle"),
+      translate("dashboard.alerts.discardDraftMessage"),
+      "confirm",
+    );
+    return answer === true;
+  }
+
+  private serializeDraft(): string {
+    return JSON.stringify([$state.snapshot(this.draft), $state.snapshot(this.drawingDraft)]);
+  }
+
   /**
    * Opens the panel with a draft an entry point outside it already filled in
    * (FEAT-0395).
@@ -332,6 +394,45 @@ class AlertPanelStore {
   }
 
   /**
+   * FEAT-0848 — the desk mounts the inspector beside its list.
+   *
+   * Set by the desk's entry points after a successful load, never before: a
+   * refused load must leave the pane as it was rather than open an empty one.
+   */
+  takeDeskHost() {
+    this.host = "desk";
+    // The pane consumed the loaded draft; the next composer open starts blank.
+    // Not cleared in `takeComposerHost()`: a seed is followed by exactly that.
+    this.seedPending = false;
+  }
+
+  /**
+   * FEAT-0848 — the composer is mounting, so the desk's pane gives way.
+   *
+   * Called from the composer's own mount and from the seeds that open it. The
+   * desk renders its pane from this same flag, so the two surfaces cannot show
+   * one draft at the same time.
+   */
+  takeComposerHost() {
+    this.host = "composer";
+  }
+
+  /**
+   * FEAT-0848 — the trader closed the desk's pane, and with it the selection.
+   *
+   * The draft is dropped rather than kept behind a closed pane: the next open
+   * loads the rule again, and a stale loaded draft would let a later press
+   * rewrite a rule nobody is looking at.
+   */
+  closeDeskHost() {
+    this.host = "composer";
+    // A draft loaded for a pane that is closing must not be resurrected by the
+    // next composer mount as if it were a seed (FEAT-0395's `seedPending`).
+    this.seedPending = false;
+    this.reset(this.draft.symbol);
+  }
+
+  /**
    * A new draft was just armed: it is now stored under `draft.id`.
    *
    * The next press must not write over it. The footer still says "New alert"
@@ -349,10 +450,12 @@ class AlertPanelStore {
       id: this.draft.id,
       fingerprint: draftFingerprint($state.snapshot(this.draft) as RuleDocument),
     };
-    if (this.isEditing) return;
-    this.draft.id = generateId();
-    this.draft.provenance = { ...this.draft.provenance, created_at_ms: Date.now() };
-    this.rearmedFromDisarmed = false;
+    if (!this.isEditing) {
+      this.draft.id = generateId();
+      this.draft.provenance = { ...this.draft.provenance, created_at_ms: Date.now() };
+      this.rearmedFromDisarmed = false;
+    }
+    this.pristine = this.serializeDraft();
   }
 
   /** Starts a fresh draft, e.g. when the panel opens on a new symbol. */
@@ -370,6 +473,8 @@ class AlertPanelStore {
     this.coreUnavailable = false;
     this.incompleteConditions = false;
     this.incompleteVeto = false;
+    this.gridTouched = false;
+    this.pristine = this.serializeDraft();
   }
 
   /** FEAT-0850 — an empty grid editor, on the market the composer is on. */
@@ -400,7 +505,7 @@ class AlertPanelStore {
     this.gridSnapshot = structuredClone(grid);
     this.isEditing = true;
     this.mode = "build";
-    // As `loadForEdit`: the desk loads before it opens the composer.
+    // As `loadForEdit`: the desk loads before it hands the host over.
     this.seedPending = !this.panelMounted;
     return "loaded";
   }
@@ -500,10 +605,9 @@ class AlertPanelStore {
    * fixed price alert would let a trader edit a threshold the evaluator
    * overwrites from the line.
    *
-   * Called from the desk's list, usually while the composer is closed
-   * (FEAT-0843). The loaded draft is therefore kept for the mount that
-   * follows, exactly as `seed()` keeps its draft; `openAlertPanelForEdit`
-   * opens the window.
+   * Called from the desk's list (FEAT-0848: opening the rule in the pane
+   * beside it). The loaded draft is therefore kept for the host that follows,
+   * exactly as `seed()` keeps its draft.
    *
    * Returns what it found so the list can say why nothing opened.
    */
@@ -586,6 +690,7 @@ class AlertPanelStore {
     // The desk loads a rule *before* it opens the composer (FEAT-0843), and
     // the composer's mount would otherwise blank the draft it was opened for.
     this.seedPending = !this.panelMounted;
+    this.pristine = this.serializeDraft();
     return "loaded";
   }
 

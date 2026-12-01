@@ -44,7 +44,8 @@
   Dragging, resizing and viewport clamping are not implemented here: this
   component is the body of an `AlertPanelWindow`, and WindowFrame provides all
   of that once (ADR-0006). Escape-close is wired through WindowManager's global
-  handler; the Tab-trap below has no shared home yet.
+  handler for the composer, and through `ControlCenterView` where the desk is
+  the host (FEAT-0848); the Tab-trap below has no shared home yet.
 -->
 
 <script lang="ts">
@@ -78,6 +79,24 @@
     import DrawingTab from "./tabs/DrawingTab.svelte";
 
     type StarterMode = Exclude<AlertPanelMode, "build">;
+
+    /**
+     * FEAT-0848 — whether Tab is contained inside the inspector.
+     *
+     * True in the composer, which is a window: its body traps Tab so focus
+     * does not wander behind it. False in the desk, where the inspector sits
+     * beside the list and keyboard focus has to reach the list.
+     */
+    let { trapFocus = true, onOpenDesk }: {
+        trapFocus?: boolean;
+        /**
+         * FEAT-0848 — how the Trade section reaches the Automation desk. The
+         * composer's window supplies it; the desk's pane does not, because the
+         * list beside it is the desk. Passing it instead of importing it keeps
+         * the desk out of an import cycle with this component.
+         */
+        onOpenDesk?: () => void;
+    } = $props();
 
     let rootElement: HTMLElement | null = null;
 
@@ -318,6 +337,7 @@
      * inside this panel.
      */
     function handleKeydown(event: KeyboardEvent) {
+        if (!trapFocus) return;
         if (event.key === "Tab" && rootElement) {
             const focusables = rootElement.querySelectorAll(
                 "button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"
@@ -681,7 +701,13 @@
 
     <div class="inspector-body" id="alert-inspector-body" tabindex="-1">
         {#if gridMode}
-            <div class="grid-body" data-testid="grid-body">
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+                class="grid-body"
+                data-testid="grid-body"
+                oninput={() => (alertPanelState.gridTouched = true)}
+                onchange={() => (alertPanelState.gridTouched = true)}
+            >
                 {#if gridHostFailed}
                     <div class="banner banner--warning" role="alert">
                         {$_("dashboard.alerts.panel.gridLoadFailed")}
@@ -758,7 +784,7 @@
               moves the id on), so a just-made bot still reads as done.
             -->
             {#key alertPanelState.draft}
-                <TradeSection />
+                <TradeSection {onOpenDesk} />
             {/key}
         </div>
         {/if}

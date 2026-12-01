@@ -68,7 +68,8 @@
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
     import { botExposureIds as botExposureIdsOf } from "../../../services/alertEngine/botExposure";
-    import { openAlertPanelForEdit, openAlertPanelForGrid } from "../../../lib/alerts/openAlertPanel";
+    import { showAlertInDesk, showGridInDesk } from "../../../lib/alerts/openAlertPanel";
+    import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { projectBotStates } from "../../../services/alertEngine/botProjection";
     import { readRuleStates } from "../../../services/alertEngine/ruleStateStore";
     import type { BotLifeState, BotState } from "../../../services/alertEngine/botState";
@@ -674,12 +675,13 @@
     }
 
     /**
-     * FEAT-0846 — open the bot in the alert window's inspector, the one place
-     * its signal can be edited. A click that opens nothing says why.
+     * FEAT-0846 — open the bot in the inspector, the one place its signal can
+     * be edited. Since FEAT-0848 that inspector is the desk's detail pane.
+     * A click that opens nothing says why.
      */
-    function editInInspector(botId: string) {
-        const outcome = openAlertPanelForEdit(botId);
-        if (outcome === "loaded") return;
+    async function editInInspector(botId: string) {
+        const outcome = await showAlertInDesk(botId);
+        if (outcome === "loaded" || outcome === "kept") return;
         const key: TranslationKey =
             outcome === "missing"
                 ? "dashboard.alerts.editMissing"
@@ -689,15 +691,26 @@
         uiState.showToast($_(key), "error");
     }
 
-    /** FEAT-0850 — open a grid in the composer; a failure says why. */
-    function editGridInComposer(gridId: string) {
-        const outcome = openAlertPanelForGrid(gridId);
-        if (outcome === "loaded") return;
+    /** FEAT-0850 — open a grid in the inspector; a failure says why. */
+    async function editGridInInspector(gridId: string) {
+        const outcome = await showGridInDesk(gridId);
+        if (outcome === "loaded" || outcome === "kept") return;
         const key: TranslationKey =
             outcome === "missing"
                 ? "settings.automation.grid.changedElsewhere"
                 : "dashboard.alerts.panel.storeUnreadable";
         uiState.showToast($_(key), "error");
+    }
+
+    /**
+     * FEAT-0848 — a click anywhere on a row opens it in the inspector, as a
+     * master–detail list is read. Buttons inside the row keep their own
+     * press, so Delete still asks instead of selecting on the way.
+     */
+    function selectRow(event: MouseEvent, id: string, open: (id: string) => void) {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest("button, a, input, select, textarea, summary, details")) return;
+        open(id);
     }
 
     function finishEdit() {
@@ -1297,9 +1310,25 @@
                         {#each bots as bot (bot.id)}
                             {@const life = botLifeOf(bot)}
                             {@const origin = lineage.originOf(bot)}
-                            <tr data-testid={`bot-row-${bot.id}`} class:disabled-row={bot.enabled === false}>
+                            <tr
+                                data-testid={`bot-row-${bot.id}`}
+                                class:disabled-row={bot.enabled === false}
+                                class:selected={alertPanelState.openId === bot.id}
+                                aria-current={alertPanelState.openId === bot.id ? "true" : undefined}
+                                onclick={(event) => selectRow(event, bot.id, editInInspector)}
+                            >
                                 <th scope="row">
-                                    {bot.name}
+                                    <button
+                                        type="button"
+                                        class="row-select"
+                                        data-testid={`bot-select-${bot.id}`}
+                                        data-inspector-row={bot.id}
+                                        aria-current={alertPanelState.openId === bot.id ? "true" : undefined}
+                                        title={$_("dashboard.alerts.manageList.openInInspector")}
+                                        onclick={() => editInInspector(bot.id)}
+                                    >
+                                        {bot.name}
+                                    </button>
                                     {#if origin}
                                         <span
                                             class="lineage-line"
@@ -1549,8 +1578,25 @@
                     <tbody>
                         {#each gridViews as view (view.grid.id)}
                             {@const g = view.grid}
-                            <tr data-testid={`control-grid-row-${g.id}`}>
-                                <th scope="row">{g.name}</th>
+                            <tr
+                                data-testid={`control-grid-row-${g.id}`}
+                                class:selected={alertPanelState.openId === g.id}
+                                aria-current={alertPanelState.openId === g.id ? "true" : undefined}
+                                onclick={(event) => selectRow(event, g.id, editGridInInspector)}
+                            >
+                                <th scope="row">
+                                    <button
+                                        type="button"
+                                        class="row-select"
+                                        data-testid={`grid-select-${g.id}`}
+                                        data-inspector-row={g.id}
+                                        aria-current={alertPanelState.openId === g.id ? "true" : undefined}
+                                        title={$_("dashboard.alerts.manageList.openInInspector")}
+                                        onclick={() => editGridInInspector(g.id)}
+                                    >
+                                        {g.name}
+                                    </button>
+                                </th>
                                 <td>{g.symbol}</td>
                                 <td>{g.side === "long" ? $_("settings.automation.grid.sideLong") : $_("settings.automation.grid.sideShort")}</td>
                                 <td>
@@ -1639,11 +1685,11 @@
                                                 <Button
                                                     variant="ghost"
                                                     size="xs"
-                                                    title={$_("settings.automation.grid.editInComposerHint")}
-                                                    onClick={() => editGridInComposer(g.id)}
+                                                    title={$_("settings.automation.grid.editInInspectorHint")}
+                                                    onClick={() => editGridInInspector(g.id)}
                                                     disabled={pendingGridIds.has(g.id)}
                                                 >
-                                                    {$_("settings.automation.grid.editInComposer")}
+                                                    {$_("settings.automation.grid.editInInspector")}
                                                 </Button>
                                                 <Button
                                                     variant="ghost-danger"
@@ -2000,6 +2046,34 @@
     .disabled-row th,
     .disabled-row td {
         opacity: 0.62;
+    }
+
+    /* FEAT-0848 — the row the desk's inspector is showing, and the one control
+       that selects it from the keyboard: the row's name, styled as text. */
+    .selected th,
+    .selected td {
+        background: var(--bg-tertiary, var(--bg-secondary));
+    }
+
+    .row-select {
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--text-primary);
+        text-align: start;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 600;
+    }
+
+    .row-select:hover,
+    .row-select:focus-visible {
+        text-decoration: underline;
+    }
+
+    .row-select:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 1px;
     }
 
     .positive {

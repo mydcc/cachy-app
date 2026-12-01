@@ -158,7 +158,7 @@ describe("FEAT-0389: AlertPanelView shell", () => {
 
   function render() {
     if (component) unmount(component);
-    component = mount(AlertPanelView, { target, props: {} });
+    component = mount(AlertPanelView, { target, props: { onOpenDesk: openDeskSpy } });
     flushSync();
     return target;
   }
