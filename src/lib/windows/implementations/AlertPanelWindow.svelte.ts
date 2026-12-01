@@ -27,6 +27,7 @@
 
 import { WindowBase } from "../WindowBase.svelte";
 import AlertPanelView from "../../../components/alerts/AlertPanelView.svelte";
+import { openAutomationDesk } from "../../alerts/openAutomationDesk";
 
 export interface AlertPanelWindowOptions {
   title: string;
@@ -84,7 +85,10 @@ export class AlertPanelWindow extends WindowBase {
   }
 
   get componentProps() {
-    return {};
+    // FEAT-0848 — the Trade section's way to the desk. The section cannot
+    // import the entry point itself without closing an import cycle through
+    // the desk's window, so the composer hands it over here.
+    return { onOpenDesk: openAutomationDesk };
   }
 
   /** Fires the caller's onclose however the window closed — X, Escape, or

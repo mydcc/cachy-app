@@ -86,7 +86,16 @@
      * does not wander behind it. False in the desk, where the inspector sits
      * beside the list and keyboard focus has to reach the list.
      */
-    let { trapFocus = true }: { trapFocus?: boolean } = $props();
+    let { trapFocus = true, onOpenDesk }: {
+        trapFocus?: boolean;
+        /**
+         * FEAT-0848 — how the Trade section reaches the Automation desk. The
+         * composer's window supplies it; the desk's pane does not, because the
+         * list beside it is the desk. Passing it instead of importing it keeps
+         * the desk out of an import cycle with this component.
+         */
+        onOpenDesk?: () => void;
+    } = $props();
 
     let rootElement: HTMLElement | null = null;
 
@@ -768,7 +777,7 @@
               moves the id on), so a just-made bot still reads as done.
             -->
             {#key alertPanelState.draft}
-                <TradeSection />
+                <TradeSection {onOpenDesk} />
             {/key}
         </div>
         {/if}

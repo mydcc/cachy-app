@@ -22,11 +22,31 @@ import { _ } from "../locales/i18n";
 import { CONSTANTS } from "../lib/constants";
 import { isLightTheme, themeBackground } from "../lib/themeBackgrounds";
 import { toastService } from "../services/toastService.svelte";
+import { logger } from "../services/logger";
 import { windowManager } from "../lib/windows/WindowManager.svelte";
 import { ModalWindow } from "../lib/windows/implementations/ModalWindow.svelte";
 import { MarkdownWindow } from "../lib/windows/implementations/MarkdownWindow.svelte";
 import { safeLocalStorage } from "../utils/storageWrapper";
 // Components are imported dynamically in toggle methods to avoid circular dependencies
+
+/**
+ * FEAT-0848 — how the settings window gets made, without this store knowing
+ * the component.
+ *
+ * `+layout.svelte` registers `components/settings/settingsWindow.ts` once, at
+ * module scope. Keeping the edge out of the store is what lets the settings
+ * tree stay outside the app's dependency component
+ * (`scripts/arch-baseline-guard.mjs`), and it is the same direction the other
+ * stores use: the store makes the decision, the layout owns the window.
+ */
+export type SettingsWindowOpener = () => void | Promise<void>;
+
+let settingsWindowOpener: SettingsWindowOpener | null = null;
+
+export function registerSettingsWindowOpener(opener: SettingsWindowOpener): void {
+  settingsWindowOpener = opener;
+}
+
 
 // Shape returned by the legacy subscribe()/update() snapshot — mirrors every
 // $state field UiManager exposed at the time those methods were written.
@@ -354,18 +374,22 @@ class UiManager {
       windowManager.close("whitepaper");
     }
   }
+  /**
+   * FEAT-0848 — what makes the settings window.
+   *
+   * The store cannot `import()` it: that edge pulled the whole settings tree
+   * into the dependency component the import-graph ratchet freezes, which is
+   * what `components/settings/settingsWindow.ts` and the layout's registration
+   * avoid. Unset only before the layout has registered it, where there is no
+   * window manager to open into anyway.
+   */
   async toggleSettingsModal(show: boolean) {
     if (show) {
-      const { default: SettingsContent } = await import("../components/settings/SettingsContent.svelte");
-      windowManager.toggle("settings", () => {
-        const win = new ModalWindow(SettingsContent, get(_)("settings.title"), {
-          id: "settings",
-          windowType: "settings",
-          width: 1024,
-          height: 720,
-        });
-        return win;
-      });
+      if (!settingsWindowOpener) {
+        logger.warn("ui", "settings window opener is not registered");
+        return;
+      }
+      await settingsWindowOpener();
     } else {
       windowManager.close("settings");
     }

@@ -139,7 +139,7 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
   });
 
   function render(): HTMLElement {
-    component = mount(TradeSection, { target });
+    component = mount(TradeSection, { target, props: { onOpenDesk: openDeskSpy } });
     flushSync();
     return target;
   }
@@ -573,7 +573,7 @@ describe("FEAT-0846: the Trade section edits a stored bot", () => {
   });
 
   function render(): HTMLElement {
-    component = mount(TradeSection, { target });
+    component = mount(TradeSection, { target, props: { onOpenDesk: openDeskSpy } });
     flushSync();
     return target;
   }
