@@ -453,6 +453,8 @@ class IndicatorManager {
       this.ao = merge('ao', DEFAULT_INDICATOR_SETTINGS.ao);
       this.momentum = merge('momentum', DEFAULT_INDICATOR_SETTINGS.momentum);
       this.pivots = merge('pivots', DEFAULT_INDICATOR_SETTINGS.pivots);
+      // Strip legacy pivots.viewMode removed in BUG-0854 so it is not kept in memory or re-saved.
+      delete (this.pivots as Record<string, unknown>).viewMode;
       this.superTrend = merge('superTrend', DEFAULT_INDICATOR_SETTINGS.superTrend);
       this.atrTrailingStop = merge('atrTrailingStop', DEFAULT_INDICATOR_SETTINGS.atrTrailingStop);
       this.obv = merge('obv', DEFAULT_INDICATOR_SETTINGS.obv);

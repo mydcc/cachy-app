@@ -148,3 +148,28 @@ describe("Trading tab help markers (FEAT-0800)", () => {
     expect(host.querySelector(".info-tip")).toBeNull();
   });
 });
+
+describe("Trading tab technicals toggle (BUG-0854)", () => {
+  it("renders the showTechnicals master toggle without removed sub-section controls", () => {
+    const showTechnicalsBefore = settingsState.showTechnicals;
+    const subTabBefore = ui.settingsTradingSubTab;
+    try {
+      if (component) unmount(component);
+      ui.settingsTradingSubTab = "chart";
+      settingsState.showTechnicals = false;
+      component = mount(TradingTab, { target: host });
+      flushSync();
+      const controlCountWhenOff = host.querySelectorAll("input, label").length;
+
+      settingsState.showTechnicals = true;
+      flushSync();
+
+      const card = toggleCardContaining(translation("settings.showTechnicals"));
+      expect(card).toBeTruthy();
+      expect(host.querySelectorAll("input, label").length).toBe(controlCountWhenOff);
+    } finally {
+      settingsState.showTechnicals = showTechnicalsBefore;
+      ui.settingsTradingSubTab = subTabBefore;
+    }
+  });
+});
