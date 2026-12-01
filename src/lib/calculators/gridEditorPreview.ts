@@ -122,6 +122,33 @@ function parsePositiveDecimal(raw: string): Decimal | null {
 }
 
 /**
+ * FEAT-0851 — estimate a relative range at `reference`, the last close, for the
+ * editor's preview only. The run's own range is resolved by the core from the
+ * close it starts on (ADR-0027 point 12); this never reaches a ladder.
+ *
+ * Returns `null` while any input is missing or not positive.
+ */
+export function estimateRelativeRange(input: {
+  side: GridSide;
+  reference: string | null;
+  belowPct: string;
+  abovePct: string;
+  stopPct: string;
+}): { lower: Decimal; upper: Decimal; stop: Decimal } | null {
+  const reference = input.reference === null ? null : parsePositiveDecimal(input.reference);
+  const below = parsePositiveDecimal(input.belowPct);
+  const above = parsePositiveDecimal(input.abovePct);
+  const stop = parsePositiveDecimal(input.stopPct);
+  if (reference === null || below === null || above === null || stop === null) return null;
+  const pct = (p: Decimal): Decimal => reference.times(p).div(100);
+  return {
+    lower: reference.minus(pct(below)),
+    upper: reference.plus(pct(above)),
+    stop: input.side === "long" ? reference.minus(pct(stop)) : reference.plus(pct(stop)),
+  };
+}
+
+/**
  * Extract a protective stop-out price threshold from `stop_out` conditions when
  * one is stated directly as a price comparison or cross against a constant.
  *
@@ -361,6 +388,8 @@ export function deriveGridChartLevels(input: {
   openSlots?: readonly number[];
   restingClientIds?: ReadonlySet<string>;
   priceStep?: Decimal;
+  /** The run's range in prices. Required for a relative grid (FEAT-0851); defaults to the document's. */
+  range?: { lower: Decimal; upper: Decimal };
 }): GridChartLevelDescriptor[] {
   if (input.status !== "active" && input.status !== "paused") {
     return [];
@@ -368,11 +397,16 @@ export function deriveGridChartLevels(input: {
 
   let lower: Decimal;
   let upper: Decimal;
-  try {
-    lower = new Decimal(input.grid.lower_price);
-    upper = new Decimal(input.grid.upper_price);
-  } catch {
-    return [];
+  if (input.range) {
+    ({ lower, upper } = input.range);
+  } else {
+    if (input.grid.lower_price === undefined || input.grid.upper_price === undefined) return [];
+    try {
+      lower = new Decimal(input.grid.lower_price);
+      upper = new Decimal(input.grid.upper_price);
+    } catch {
+      return [];
+    }
   }
 
   const linesRes = gridLines(

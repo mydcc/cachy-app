@@ -52,7 +52,7 @@ use super::condition::{
 };
 use super::consequence::StopDistance;
 use super::document::{ExitClose, RuleDocument};
-use super::grid::GridDocument;
+use super::grid::{GridDocument, GridSide};
 /// Only the test documents below name the mode; evaluation itself reads the
 /// anchor it is handed and never asks how that anchor was chosen.
 #[cfg(test)]
@@ -1047,6 +1047,18 @@ pub struct GridEvaluationVerdict {
     pub stop_out_triggered: bool,
     /// Positional verdict for each entry in `document.stop_out`.
     pub stop_out_verdicts: Vec<GridConditionVerdict>,
+    /// `start_trigger` answer, or `None` when the grid declares no trigger
+    /// (ADR-0027 point 11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_trigger: Option<GridConditionVerdict>,
+    /// Close of the anchor candle — the price a run anchors a relative range
+    /// on (point 12). `None` without a closed candle.
+    pub anchor_close: Option<Decimal>,
+    /// Whether the anchor close lies at or through the stop a relative range
+    /// resolved to; `None` for an absolute grid or without a run anchor.
+    /// When `true`, `stop_out_triggered` is `true` too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range_stop: Option<GridConditionVerdict>,
 }
 
 fn truth_to_grid_verdict(value: Truth) -> GridConditionVerdict {
@@ -1064,11 +1076,25 @@ pub fn evaluate_grid(
     document: &GridDocument,
     market: &dyn MarketView,
     account: Option<&AccountSnapshot>,
+    run_anchor: Option<Decimal>,
 ) -> GridEvaluationVerdict {
     let tf = document.evaluation_timeframe;
     let Some(anchor) = market.closed_candles(tf).last() else {
         let reason = format!("no closed {tf} candle to evaluate on");
+        let range_stop = range_stop_for(document, run_anchor).map(|_| {
+            GridConditionVerdict::Indeterminate {
+                reason: reason.clone(),
+            }
+        });
         return GridEvaluationVerdict {
+            start_trigger: document
+                .start_trigger
+                .as_ref()
+                .map(|_| GridConditionVerdict::Indeterminate {
+                    reason: reason.clone(),
+                }),
+            anchor_close: None,
+            range_stop,
             anchor_time_ms: None,
             trend_filter: document
                 .trend_filter
@@ -1101,8 +1127,31 @@ pub fn evaluate_grid(
         .iter()
         .map(|rule| truth_to_grid_verdict(eval(rule, &ctx)))
         .collect();
+    let start_trigger = document
+        .start_trigger
+        .as_ref()
+        .map(|trigger| truth_to_grid_verdict(eval(trigger, &ctx)));
+
+    // The stop a relative range carries, read on the same close the
+    // `stop_out` conditions are read on: at or through it on the losing side.
+    let range_stop = range_stop_for(document, run_anchor).map(|resolved| match resolved {
+        Ok(stop) => {
+            let through = match document.side {
+                GridSide::Long => anchor.close <= stop,
+                GridSide::Short => anchor.close >= stop,
+            };
+            if through {
+                GridConditionVerdict::True
+            } else {
+                GridConditionVerdict::False
+            }
+        }
+        Err(reason) => GridConditionVerdict::Indeterminate { reason },
+    });
+
     let stop_out_triggered = stop_out_verdicts
         .iter()
+        .chain(range_stop.iter())
         .any(|v| matches!(v, GridConditionVerdict::True));
 
     GridEvaluationVerdict {
@@ -1110,7 +1159,31 @@ pub fn evaluate_grid(
         trend_filter,
         stop_out_triggered,
         stop_out_verdicts,
+        start_trigger,
+        anchor_close: Some(anchor.close),
+        range_stop,
     }
+}
+
+/// The stop price of a relative range for this run, when there is one to read.
+///
+/// `None` for an absolute grid. A relative grid without a run anchor has not
+/// started, so its stop is not defined yet; that is an `Err`, not a silent
+/// `None`, so a running grid that lost its anchor cannot read as safe.
+fn range_stop_for(
+    document: &GridDocument,
+    run_anchor: Option<Decimal>,
+) -> Option<Result<Decimal, String>> {
+    document.relative_range.as_ref()?;
+    let Some(anchor) = run_anchor else {
+        return Some(Err("a relative range has no run anchor to resolve its stop".into()));
+    };
+    Some(match document.resolve_range(anchor) {
+        Ok(resolved) => resolved
+            .stop
+            .ok_or_else(|| "a relative range resolved without a stop".to_string()),
+        Err(refusal) => Err(refusal.detail),
+    })
 }
 
 #[cfg(test)]
@@ -2500,8 +2573,10 @@ mod tests {
             symbol: "BTCUSDT".to_string(),
             side: GridSide::Long,
             evaluation_timeframe: tf("4h"),
-            lower_price: d("90"),
-            upper_price: d("110"),
+            lower_price: Some(d("90")),
+            upper_price: Some(d("110")),
+            relative_range: None,
+            start_trigger: None,
             level_count: 4,
             spacing: GridSpacing::Arithmetic,
             sizing: GridSizing {
@@ -2557,7 +2632,7 @@ mod tests {
             exposure: d("200"),
             available_balance: d("800"),
         };
-        let verdict = evaluate_grid(&doc, &market, Some(&account));
+        let verdict = evaluate_grid(&doc, &market, Some(&account), None);
         assert_eq!(verdict.anchor_time_ms, Some(14_400_000));
         assert_eq!(verdict.trend_filter, Some(GridConditionVerdict::False));
         assert!(verdict.stop_out_triggered);
@@ -2568,7 +2643,7 @@ mod tests {
 
         // No account snapshot + close 98 -> filter True, account stop-out Indeterminate, stop_out_triggered False.
         let market_ok = InMemoryMarket::new().with_candles(tf("4h"), candles(&["100", "98"]));
-        let verdict_ok = evaluate_grid(&doc, &market_ok, None);
+        let verdict_ok = evaluate_grid(&doc, &market_ok, None, None);
         assert_eq!(verdict_ok.trend_filter, Some(GridConditionVerdict::True));
         assert!(!verdict_ok.stop_out_triggered);
         assert!(matches!(
@@ -2581,7 +2656,7 @@ mod tests {
     fn evaluate_grid_with_no_anchor_marks_everything_indeterminate() {
         let doc = grid_doc(None, vec![price_holds_above("110")]);
         let empty = InMemoryMarket::new();
-        let verdict = evaluate_grid(&doc, &empty, None);
+        let verdict = evaluate_grid(&doc, &empty, None, None);
         assert_eq!(verdict.anchor_time_ms, None);
         assert_eq!(verdict.trend_filter, None);
         assert!(!verdict.stop_out_triggered);
@@ -2590,4 +2665,81 @@ mod tests {
             GridConditionVerdict::Indeterminate { reason } if reason.contains("no closed 4h candle")
         ));
     }
+
+    fn close_above(value: &str) -> Condition {
+        Condition::Compare {
+            left: Operand::Price {
+                field: PriceField::Close,
+                source: PriceSource::Last,
+            },
+            op: CompareOp::Gt,
+            right: Operand::Constant { value: d(value) },
+            timeframe: tf("4h"),
+        }
+    }
+
+    /// FEAT-0851: a long grid ranged −5 % / +5 % around its start, stop at −10 %.
+    fn relative_doc(start_trigger: Option<Condition>) -> GridDocument {
+        let mut doc = grid_doc(None, vec![]);
+        doc.lower_price = None;
+        doc.upper_price = None;
+        doc.relative_range = Some(crate::rule::grid::RelativeRange {
+            below_pct: d("5"),
+            above_pct: d("5"),
+            stop_pct: d("10"),
+        });
+        doc.start_trigger = start_trigger;
+        doc
+    }
+
+    #[test]
+    fn evaluate_grid_reads_the_start_trigger_and_returns_the_anchor_close() {
+        let doc = relative_doc(Some(close_above("100")));
+        let market = InMemoryMarket::new().with_candles(tf("4h"), candles(&["98", "101"]));
+        let verdict = evaluate_grid(&doc, &market, None, None);
+        assert_eq!(verdict.start_trigger, Some(GridConditionVerdict::True));
+        assert_eq!(verdict.anchor_close, Some(d("101")));
+
+        let below = InMemoryMarket::new().with_candles(tf("4h"), candles(&["101", "99"]));
+        let verdict = evaluate_grid(&doc, &below, None, None);
+        assert_eq!(verdict.start_trigger, Some(GridConditionVerdict::False));
+
+        let absent = evaluate_grid(&grid_doc(None, vec![price_holds_above("1")]), &below, None, None);
+        assert_eq!(absent.start_trigger, None);
+    }
+
+    #[test]
+    fn a_relative_grid_stops_on_a_close_at_or_through_its_resolved_stop() {
+        let doc = relative_doc(None);
+        let anchor = Some(d("100")); // stop resolves to 90
+        let read = |closes: &[&str]| {
+            let market = InMemoryMarket::new().with_candles(tf("4h"), candles(closes));
+            evaluate_grid(&doc, &market, None, anchor)
+        };
+
+        let above = read(&["100", "91"]);
+        assert_eq!(above.range_stop, Some(GridConditionVerdict::False));
+        assert!(!above.stop_out_triggered);
+
+        let at = read(&["100", "90"]);
+        assert_eq!(at.range_stop, Some(GridConditionVerdict::True));
+        assert!(at.stop_out_triggered, "the range stop stops the grid like a stop-out");
+    }
+
+    #[test]
+    fn a_relative_grid_without_a_run_anchor_cannot_read_as_safe() {
+        let doc = relative_doc(None);
+        let market = InMemoryMarket::new().with_candles(tf("4h"), candles(&["100", "50"]));
+        let verdict = evaluate_grid(&doc, &market, None, None);
+        assert!(matches!(
+            verdict.range_stop,
+            Some(GridConditionVerdict::Indeterminate { .. })
+        ));
+        assert!(!verdict.stop_out_triggered);
+
+        // An absolute grid has no range stop at all.
+        let absolute = evaluate_grid(&grid_doc(None, vec![price_holds_above("1")]), &market, None, Some(d("100")));
+        assert_eq!(absolute.range_stop, None);
+    }
+
 }

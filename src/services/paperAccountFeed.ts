@@ -44,6 +44,7 @@ import {
     parseGridOrderClientId,
     type GridChartLevelDescriptor,
 } from "../lib/calculators/gridEditorPreview";
+import { resolveGridRunRange } from "./alertEngine/gridRange";
 import { readGrids, readGridStates, subscribeGridStore } from "./alertEngine/gridStore";
 import { logger } from "./logger";
 
@@ -285,6 +286,15 @@ class PaperAccountFeed {
             for (const grid of grids) {
                 if (grid.symbol.trim().toUpperCase() !== normalizedSymbol) continue;
                 const rec = runtimeStates[grid.id];
+                // FEAT-0851 — the lines of this run: a relative grid's range comes from its anchor.
+                let range: ReturnType<typeof resolveGridRunRange>;
+                try {
+                    range = resolveGridRunRange(grid, rec?.rangeAnchor);
+                } catch (e) {
+                    logger.warn("alerts", `[PaperAccountFeed] Range of grid ${grid.id} unavailable`, e);
+                    continue;
+                }
+                if (!range.ok) continue;
                 levels.push(
                     ...deriveGridChartLevels({
                         grid,
@@ -292,6 +302,7 @@ class PaperAccountFeed {
                         openSlots: rec?.openSlots,
                         restingClientIds,
                         priceStep,
+                        range,
                     }),
                 );
             }

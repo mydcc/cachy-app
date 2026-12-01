@@ -463,7 +463,8 @@ export type TriggerFrequency = "once" | "every_time" | "once_per_candle_close";
 /**
  * FEAT-0819 — a grid bot's document (ADR-0027).
  *
- * Its own kind, not a `RuleDocument` variant: a grid has no trigger condition.
+ * Its own kind, not a `RuleDocument` variant: a grid's only trigger is an
+ * optional one-shot start (ADR-0027 point 11), never an action.
  * The core (`technicals-wasm/src/rule/grid.rs`) is the only validator; these
  * types describe what it accepts.
  */
@@ -478,6 +479,23 @@ export interface GridSizing {
   amount: DecimalString;
 }
 
+/**
+ * FEAT-0851 — a range in percent of the anchor close. Mirrors `grid::RelativeRange`.
+ * The stop lies beyond the range on the losing side: below for long, above for short.
+ */
+export interface GridRelativeRange {
+  below_pct: DecimalString;
+  above_pct: DecimalString;
+  stop_pct: DecimalString;
+}
+
+/** A range in prices. Mirrors `grid::ResolvedRange`; only a relative range has a `stop`. */
+export interface GridResolvedRange {
+  lower: DecimalString;
+  upper: DecimalString;
+  stop?: DecimalString;
+}
+
 export interface GridDocument {
   kind: "grid";
   schema_version: number;
@@ -487,14 +505,19 @@ export interface GridDocument {
   side: GridSide;
   /** The cadence the trend filter and the stop-out are read at. */
   evaluation_timeframe: TimeframeString;
-  lower_price: DecimalString;
-  upper_price: DecimalString;
+  /** The absolute range; both absent when `relative_range` is set (ADR-0027 point 12). */
+  lower_price?: DecimalString;
+  upper_price?: DecimalString;
+  /** A range resolved from the run's anchor close when it starts. */
+  relative_range?: GridRelativeRange;
+  /** Waited for once per run before the grid starts (ADR-0027 point 11). */
+  start_trigger?: Condition;
   level_count: number;
   spacing: GridSpacing;
   sizing: GridSizing;
   /** While false, the grid withdraws its resting opening orders. */
   trend_filter?: Condition;
-  /** Required and non-empty: any one holding stops the grid. */
+  /** Any one holding stops the grid. Non-empty unless a relative range carries its own stop. */
   stop_out: Condition[];
   /** `simulate` is the only level the core accepts for a grid. */
   consequence_level: ConsequenceLevel;
@@ -514,6 +537,12 @@ export interface GridEvaluationVerdict {
   trend_filter: GridConditionVerdict | null;
   stop_out_triggered: boolean;
   stop_out_verdicts: GridConditionVerdict[];
+  /** Absent when the grid has no start trigger. */
+  start_trigger?: GridConditionVerdict;
+  /** Close of the anchor candle; `null` without one. */
+  anchor_close: DecimalString | null;
+  /** Absent for an absolute grid; `true` means `stop_out_triggered` is `true` too. */
+  range_stop?: GridConditionVerdict;
 }
 
 /**

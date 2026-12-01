@@ -1410,3 +1410,187 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     syncGridMarketSubscriptions(null);
   });
 });
+
+describe("FEAT-0851 — one-shot start trigger and relative range (ADR-0027 points 11–12)", () => {
+  /** Candle `i` closes at `(i + 1)` hours; the clock is set past the close under test. */
+  let clockMs = 0;
+
+  const closeAbove = (value: string): Condition => ({
+    kind: "compare",
+    left: { kind: "price", field: "close" },
+    op: "gt",
+    right: { kind: "constant", value },
+    timeframe: "1h",
+  });
+
+  const RELATIVE = { below_pct: "5", above_pct: "5", stop_pct: "10" };
+
+  function relativeGrid(overrides: Partial<GridDocument> = {}): GridDocument {
+    const { lower_price: _lower, upper_price: _upper, ...rest } = makeGrid({
+      stop_out: [],
+      relative_range: RELATIVE,
+      ...overrides,
+    });
+    return rest;
+  }
+
+  const ownOrders = () => paperState.orders.filter((o) => o.botId === "grid-1");
+
+  beforeEach(() => {
+    // Candles 0 and 1 closed; the trader arms half an hour after candle 1 closed.
+    clockMs = 2.5 * HOUR_MS;
+    gridRuntime.configure(buildTestEnv({ now: () => clockMs }));
+  });
+
+  it("arms a grid with a trigger: it waits, holds nothing, and can be disarmed", async () => {
+    saveGrid(makeGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    const waiting = readGridState("grid-1");
+    expect(waiting?.status).toBe("waiting");
+    expect(waiting?.armedAt).toBe(clockMs);
+    expect(ownOrders()).toHaveLength(0);
+    expect(isGridSlotReservedForOther("BTCUSDT", "long", "other-bot")).toBe(false);
+    // Nothing to pause while it waits.
+    expect((await gridRuntime.pauseGrid("grid-1")).ok).toBe(false);
+
+    expect(await gridRuntime.disarmGrid("grid-1")).toEqual({ ok: true });
+    expect(readGridState("grid-1")?.status).toBe("armed");
+  });
+
+  it("starts on the first close the trigger reads true, not on a false one", async () => {
+    saveGrid(makeGrid({ start_trigger: closeAbove("46000") }));
+    await gridRuntime.startGrid("grid-1");
+
+    testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45500")];
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+    expect(readGridState("grid-1")?.status).toBe("waiting");
+    expect(ownOrders()).toHaveLength(0);
+
+    testCandles.push(makeCandle(3, "46500"));
+    clockMs = 4 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS);
+    expect(readGridState("grid-1")?.status).toBe("active");
+    expect(ownOrders().length).toBeGreaterThan(0);
+  });
+
+  it("does not fire on a close from before it was armed, nor on a stale one", async () => {
+    saveGrid(makeGrid({ start_trigger: closeAbove("44000") }));
+    await gridRuntime.startGrid("grid-1");
+
+    // Candle 1 closed at 2h, before arming at 2.5h: a backfill must not start it.
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 1 * HOUR_MS);
+    expect(readGridState("grid-1")?.status).toBe("waiting");
+
+    // Candle 2 closed at 3h, but the clock is already past candle 3's close.
+    testCandles.push(makeCandle(2, "45000"));
+    clockMs = 4 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+    expect(readGridState("grid-1")?.status).toBe("waiting");
+    expect(ownOrders()).toHaveLength(0);
+  });
+
+  it("neither fires nor consumes the trigger on an indeterminate reading", async () => {
+    const needsHistory: Condition = {
+      kind: "compare",
+      left: { kind: "indicator", indicator: { id: "sma", params: { period: 20 } } },
+      op: "gt",
+      right: { kind: "constant", value: "0" },
+      timeframe: "1h",
+    };
+    saveGrid(makeGrid({ start_trigger: needsHistory }));
+    await gridRuntime.startGrid("grid-1");
+
+    testCandles.push(makeCandle(2, "45000"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    const state = readGridState("grid-1");
+    expect(state?.status).toBe("waiting");
+    expect(state?.lastEvaluatedAnchorMs).toBeUndefined();
+  });
+
+  it("closes a refused triggered start with start_refused, writes nothing, and does not retry", async () => {
+    // A budget the 10 000 paper balance cannot carry.
+    saveGrid(
+      makeGrid({
+        start_trigger: closeAbove("44000"),
+        sizing: { basis: "quote_budget", amount: "40000" },
+      }),
+    );
+    await gridRuntime.startGrid("grid-1");
+
+    testCandles.push(makeCandle(2, "45000"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    const refused = readGridState("grid-1");
+    expect(refused?.status).toBe("closed");
+    expect(refused?.stopReason).toBe("start_refused");
+    expect(refused?.startRefusedReason).toBe("insufficient-balance");
+    expect(ownOrders()).toHaveLength(0);
+
+    testCandles.push(makeCandle(3, "45500"));
+    clockMs = 4 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS);
+    expect(readGridState("grid-1")?.status).toBe("closed");
+
+    // Starting it again arms it again: one shot per run.
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(readGridState("grid-1")?.status).toBe("waiting");
+  });
+
+  it("anchors a manual relative start on the last closed candle and keeps the ladder inside the range", async () => {
+    saveGrid(relativeGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    const state = readGridState("grid-1");
+    expect(state?.status).toBe("active");
+    expect(state?.rangeAnchor).toBe("45000");
+    const prices = ownOrders().map((o) => new Decimal(o.price ?? "0"));
+    expect(prices.length).toBeGreaterThan(0);
+    for (const price of prices) {
+      expect(price.gte("42750") && price.lte("47250")).toBe(true);
+    }
+  });
+
+  it("anchors a triggered relative start on the close the trigger fired on", async () => {
+    saveGrid(relativeGrid({ start_trigger: closeAbove("45500") }));
+    await gridRuntime.startGrid("grid-1");
+
+    testCandles.push(makeCandle(2, "46000"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    expect(readGridState("grid-1")?.status).toBe("active");
+    expect(readGridState("grid-1")?.rangeAnchor).toBe("46000");
+  });
+
+  it("stops a relative grid on a close through its resolved stop", async () => {
+    saveGrid(relativeGrid());
+    await gridRuntime.startGrid("grid-1"); // anchor 45000 -> stop 40500
+
+    testCandles.push(makeCandle(2, "41000"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+    expect(readGridState("grid-1")?.status).toBe("active");
+
+    testCandles.push(makeCandle(3, "40400"));
+    clockMs = 4 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS);
+    const stopped = readGridState("grid-1");
+    expect(stopped?.status).toBe("closed");
+    expect(stopped?.stopReason).toBe("stop_out");
+  });
+
+  it("refuses a manual relative start without a closed candle to anchor on", async () => {
+    testCandles = [];
+    saveGrid(relativeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "range-anchor-unavailable",
+    });
+    expect(readGridState("grid-1")?.status ?? "armed").toBe("armed");
+  });
+});

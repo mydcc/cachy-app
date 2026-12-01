@@ -19,7 +19,8 @@
 //!
 //! A distinct kind, not a `RuleDocument` with extra fields. A rule is a
 //! trigger `Condition` plus an action; a grid is a price range, a ladder and a
-//! budget, and it has no trigger to evaluate. Bolting a ladder onto a rule
+//! budget. Its only trigger is an optional one-shot start (ADR-0027 point 11),
+//! which starts the run and fires no action of its own. Bolting a ladder onto a rule
 //! would leave one of them with a field it does not honour, which is the
 //! exact shape the rule schema refuses everywhere else.
 //!
@@ -136,8 +137,18 @@ pub struct GridDocument {
     /// The cadence the trend filter and the stop-out are read at — the same
     /// role a rule's `trigger_timeframe` plays for its exits.
     pub evaluation_timeframe: Timeframe,
-    pub lower_price: Decimal,
-    pub upper_price: Decimal,
+    /// The absolute range. Present together, or both absent when the grid
+    /// carries a `relative_range` instead (ADR-0027 point 12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lower_price: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upper_price: Option<Decimal>,
+    /// A range resolved from the anchor price when a run starts (point 12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relative_range: Option<RelativeRange>,
+    /// Waited for once per run before the grid starts (point 11). Optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_trigger: Option<Condition>,
     pub level_count: u32,
     pub spacing: GridSpacing,
     pub sizing: GridSizing,
@@ -146,11 +157,35 @@ pub struct GridDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trend_filter: Option<Condition>,
     /// Any one of these holding cancels the ladder and closes the position.
-    /// Required and non-empty.
+    /// Required and non-empty, unless a `relative_range` carries its own stop.
+    #[serde(default)]
     pub stop_out: Vec<Condition>,
     pub consequence_level: ConsequenceLevel,
     pub enabled: bool,
     pub provenance: Provenance,
+}
+
+/// A range stated as percentages of the anchor price — ADR-0027 point 12.
+///
+/// `lower = anchor × (1 − below_pct / 100)`, `upper = anchor × (1 + above_pct / 100)`.
+/// The stop lies beyond the range on the losing side: `anchor × (1 − stop_pct / 100)`
+/// for a long grid, `anchor × (1 + stop_pct / 100)` for a short one.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RelativeRange {
+    pub below_pct: Decimal,
+    pub above_pct: Decimal,
+    pub stop_pct: Decimal,
+}
+
+/// A range in prices. `stop` is the price a close at or through stops the
+/// grid; only a relative range has one, an absolute range relies on `stop_out`.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedRange {
+    pub lower: Decimal,
+    pub upper: Decimal,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop: Option<Decimal>,
 }
 
 /// Fields that identify or annotate the grid rather than define it.
@@ -202,21 +237,111 @@ impl GridDocument {
     }
 
     fn validate_range(&self, out: &mut Vec<RuleRefusal>) {
-        if self.lower_price <= Decimal::ZERO {
+        let absolute = self.lower_price.is_some() || self.upper_price.is_some();
+        match (&self.relative_range, absolute) {
+            (Some(_), true) => out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "relative_range",
+                "a grid states its range as prices or as percentages of its start, not both",
+            )),
+            (Some(range), false) => self.validate_relative_range(range, out),
+            (None, _) => self.validate_absolute_range(out),
+        }
+    }
+
+    fn validate_relative_range(&self, range: &RelativeRange, out: &mut Vec<RuleRefusal>) {
+        let hundred = Decimal::ONE_HUNDRED;
+        if range.below_pct <= Decimal::ZERO || range.below_pct >= hundred {
+            out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "relative_range.below_pct",
+                format!("`{}` % below the start must lie between 0 and 100", range.below_pct),
+            ));
+        }
+        if range.above_pct <= Decimal::ZERO {
+            out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "relative_range.above_pct",
+                format!("`{}` % above the start is not positive", range.above_pct),
+            ));
+        }
+        // The stop lies beyond the range on the side a grid loses on.
+        let beyond = match self.side {
+            GridSide::Long => range.stop_pct > range.below_pct && range.stop_pct < hundred,
+            GridSide::Short => range.stop_pct > range.above_pct,
+        };
+        if !beyond {
+            let edge = match self.side {
+                GridSide::Long => "below the lower edge, and under 100",
+                GridSide::Short => "above the upper edge",
+            };
+            out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "relative_range.stop_pct",
+                format!("the stop `{}` % must lie {edge}", range.stop_pct),
+            ));
+        }
+    }
+
+    /// Resolve the range against `anchor`, the close the run starts from.
+    ///
+    /// An absolute grid ignores the anchor. Every price is a `Decimal`; the
+    /// runtime rounds them to the venue's step when it builds the ladder.
+    pub fn resolve_range(&self, anchor: Decimal) -> Result<ResolvedRange, RuleRefusal> {
+        if let Some(range) = &self.relative_range {
+            if anchor <= Decimal::ZERO {
+                return Err(RuleRefusal::new(
+                    RefusalCode::GridInvalidRange,
+                    "anchor",
+                    format!("anchor price `{anchor}` is not positive"),
+                ));
+            }
+            let pct = |p: Decimal| anchor * p / Decimal::ONE_HUNDRED;
+            let stop = match self.side {
+                GridSide::Long => anchor - pct(range.stop_pct),
+                GridSide::Short => anchor + pct(range.stop_pct),
+            };
+            return Ok(ResolvedRange {
+                lower: (anchor - pct(range.below_pct)).normalize(),
+                upper: (anchor + pct(range.above_pct)).normalize(),
+                stop: Some(stop.normalize()),
+            });
+        }
+        match (self.lower_price, self.upper_price) {
+            (Some(lower), Some(upper)) => Ok(ResolvedRange {
+                lower,
+                upper,
+                stop: None,
+            }),
+            _ => Err(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "lower_price",
+                "a grid without a relative range needs a lower and an upper price",
+            )),
+        }
+    }
+
+    fn validate_absolute_range(&self, out: &mut Vec<RuleRefusal>) {
+        let (Some(lower_price), Some(upper_price)) = (self.lower_price, self.upper_price) else {
+            out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                if self.lower_price.is_none() { "lower_price" } else { "upper_price" },
+                "a grid states a lower and an upper price, or a range relative to its start",
+            ));
+            return;
+        };
+        if lower_price <= Decimal::ZERO {
             out.push(RuleRefusal::new(
                 RefusalCode::GridInvalidRange,
                 "lower_price",
-                format!("lower price `{}` is not positive", self.lower_price),
+                format!("lower price `{lower_price}` is not positive"),
             ));
         }
-        if self.upper_price <= self.lower_price {
+        if upper_price <= lower_price {
             out.push(RuleRefusal::new(
                 RefusalCode::GridInvalidRange,
                 "upper_price",
-                format!(
-                    "upper price `{}` must lie above lower price `{}`",
-                    self.upper_price, self.lower_price
-                ),
+                format!("upper price `{upper_price}` must lie above lower price `{lower_price}`"),
             ));
         }
     }
@@ -287,7 +412,20 @@ impl GridDocument {
             check_warmup_ceiling("trend_filter", filter, out);
         }
 
-        if self.stop_out.is_empty() {
+        if let Some(trigger) = &self.start_trigger {
+            trigger.validate(
+                "start_trigger",
+                ConditionSite::Trigger,
+                self.evaluation_timeframe,
+                MAY_READ_ACCOUNT,
+                0,
+                out,
+            );
+            check_warmup_ceiling("start_trigger", trigger, out);
+        }
+
+        // A relative range carries its own stop (point 12), so the list may be empty.
+        if self.stop_out.is_empty() && self.relative_range.is_none() {
             out.push(RuleRefusal::new(
                 RefusalCode::GridStopOutRequired,
                 "stop_out",
@@ -349,6 +487,9 @@ impl GridDocument {
     /// Every timeframe the grid reads, evaluation timeframe first.
     pub fn timeframes(&self) -> Vec<Timeframe> {
         let mut out = vec![self.evaluation_timeframe];
+        if let Some(trigger) = &self.start_trigger {
+            trigger.timeframes(&mut out);
+        }
         if let Some(filter) = &self.trend_filter {
             filter.timeframes(&mut out);
         }
@@ -361,6 +502,9 @@ impl GridDocument {
     /// Every timeframe the grid reads from the mark-price series.
     pub fn mark_timeframes(&self) -> Vec<Timeframe> {
         let mut out = Vec::new();
+        if let Some(trigger) = &self.start_trigger {
+            trigger.mark_timeframes(&mut out);
+        }
         if let Some(filter) = &self.trend_filter {
             filter.mark_timeframes(&mut out);
         }
@@ -384,7 +528,12 @@ impl GridDocument {
             .map(|r| r.warmup_candles())
             .max()
             .unwrap_or(0);
-        filter.max(stop_out)
+        let trigger = self
+            .start_trigger
+            .as_ref()
+            .map(|t| t.warmup_candles())
+            .unwrap_or(0);
+        filter.max(stop_out).max(trigger)
     }
 }
 
@@ -405,15 +554,20 @@ pub fn parse_grid(json: &str) -> Result<GridDocument, Refused> {
     // grid has been stored yet; the rule schema's decimals predate this and
     // are not normalised (BUG-0838).
     if let Some(map) = raw.as_object_mut() {
-        for key in ["trend_filter", "stop_out"] {
+        for key in ["start_trigger", "trend_filter", "stop_out"] {
             if let Some(tree) = map.get_mut(key) {
                 normalise_condition_decimals(tree);
             }
         }
     }
     let mut document: GridDocument = serde_json::from_value(raw).map_err(not_a_grid)?;
-    document.lower_price = document.lower_price.normalize();
-    document.upper_price = document.upper_price.normalize();
+    document.lower_price = document.lower_price.map(|p| p.normalize());
+    document.upper_price = document.upper_price.map(|p| p.normalize());
+    if let Some(range) = document.relative_range.as_mut() {
+        range.below_pct = range.below_pct.normalize();
+        range.above_pct = range.above_pct.normalize();
+        range.stop_pct = range.stop_pct.normalize();
+    }
     document.sizing.amount = document.sizing.amount.normalize();
     // A venue symbol is one market whatever its case; the runtime reserves
     // `(symbol, side)`, so two spellings must not become two reservations.
@@ -845,4 +999,125 @@ mod tests {
         assert_eq!(mark_tfs, vec!["1d"]);
         assert_eq!(doc.warmup_candles(), 51);
     }
+
+    /// A relative grid: the absolute prices removed, `relative_range` set.
+    fn relative_json(side: &str, range: serde_json::Value, stop_out: serde_json::Value) -> String {
+        let mut doc: serde_json::Value = serde_json::from_str(&grid_json(&[
+            ("side", serde_json::json!(side)),
+            ("relative_range", range),
+            ("stop_out", stop_out),
+        ]))
+        .unwrap();
+        let map = doc.as_object_mut().unwrap();
+        map.remove("lower_price");
+        map.remove("upper_price");
+        doc.to_string()
+    }
+
+    fn range(below: &str, above: &str, stop: &str) -> serde_json::Value {
+        serde_json::json!({ "below_pct": below, "above_pct": above, "stop_pct": stop })
+    }
+
+    #[test]
+    fn a_relative_grid_validates_round_trips_and_needs_no_stop_out_list() {
+        let json = relative_json("long", range("5", "5", "8"), serde_json::json!([]));
+        let parsed = parse_grid(&json).unwrap();
+        assert_eq!(parsed.lower_price, None);
+        let canonical = serialise_grid(&parsed).unwrap();
+        assert_eq!(parse_grid(&canonical).unwrap(), parsed);
+        assert!(!canonical.contains("lower_price"));
+    }
+
+    #[test]
+    fn an_absolute_grid_still_needs_a_stop_out_and_serialises_without_the_new_fields() {
+        let empty = grid_json(&[("stop_out", serde_json::json!([]))]);
+        assert!(codes(&empty).contains(&(RefusalCode::GridStopOutRequired, "stop_out".into())));
+
+        let canonical = serialise_grid(&parse_grid(&grid_json(&[])).unwrap()).unwrap();
+        for key in ["relative_range", "start_trigger"] {
+            assert!(!canonical.contains(key), "{key} must not appear on an old grid");
+        }
+    }
+
+    #[test]
+    fn a_grid_with_both_ranges_or_neither_is_refused() {
+        let both = grid_json(&[("relative_range", range("5", "5", "8"))]);
+        assert!(codes(&both).contains(&(RefusalCode::GridInvalidRange, "relative_range".into())));
+
+        let mut neither: serde_json::Value = serde_json::from_str(&grid_json(&[])).unwrap();
+        neither.as_object_mut().unwrap().remove("upper_price");
+        assert!(codes(&neither.to_string())
+            .contains(&(RefusalCode::GridInvalidRange, "upper_price".into())));
+    }
+
+    #[test]
+    fn a_relative_stop_must_lie_beyond_the_range_on_the_losing_side() {
+        let refused = |side: &str, r: serde_json::Value| {
+            parse_grid(&relative_json(side, r, serde_json::json!([]))).is_err_and(|e| {
+                e.refusals.iter().any(|x| {
+                    x.code == RefusalCode::GridInvalidRange && x.field == "relative_range.stop_pct"
+                })
+            })
+        };
+        // Long: below the lower edge, and under 100 % so the stop stays positive.
+        assert!(refused("long", range("5", "5", "5")));
+        assert!(refused("long", range("5", "5", "4")));
+        assert!(refused("long", range("5", "5", "100")));
+        assert!(!refused("long", range("5", "5", "6")));
+        // Short: above the upper edge; the lower edge does not bound it.
+        assert!(refused("short", range("5", "5", "5")));
+        assert!(!refused("short", range("50", "5", "6")));
+        assert!(!refused("short", range("5", "5", "150")));
+    }
+
+    #[test]
+    fn a_relative_range_refuses_a_lower_edge_at_or_below_zero() {
+        let json = relative_json("short", range("100", "5", "10"), serde_json::json!([]));
+        assert!(codes(&json)
+            .contains(&(RefusalCode::GridInvalidRange, "relative_range.below_pct".into())));
+    }
+
+    #[test]
+    fn a_relative_range_resolves_from_the_anchor_and_an_absolute_one_ignores_it() {
+        let long = parse_grid(&relative_json("long", range("5", "10", "8"), serde_json::json!([])))
+            .unwrap();
+        let r = long.resolve_range(Decimal::new(60000, 0)).unwrap();
+        assert_eq!(
+            (r.lower.to_string(), r.upper.to_string(), r.stop.map(|s| s.to_string())),
+            ("57000".into(), "66000".into(), Some("55200".into()))
+        );
+
+        let short = parse_grid(&relative_json("short", range("5", "10", "12"), serde_json::json!([])))
+            .unwrap();
+        assert_eq!(short.resolve_range(Decimal::new(100, 0)).unwrap().stop, Some(Decimal::new(112, 0)));
+        assert!(short.resolve_range(Decimal::ZERO).is_err());
+
+        let absolute = parse_grid(&grid_json(&[])).unwrap();
+        let r = absolute.resolve_range(Decimal::new(1, 0)).unwrap();
+        assert_eq!((r.lower, r.upper, r.stop), (Decimal::new(40000, 0), Decimal::new(50000, 0), None));
+    }
+
+    #[test]
+    fn a_start_trigger_is_validated_at_the_trigger_site_and_moves_the_hash() {
+        let trigger = serde_json::json!({
+            "kind": "compare",
+            "left": { "kind": "price", "field": "close" },
+            "op": "gt",
+            "right": { "kind": "constant", "value": "60000.0" },
+            "timeframe": "1h"
+        });
+        let with = parse_grid(&grid_json(&[("start_trigger", trigger)])).unwrap();
+        let without = parse_grid(&grid_json(&[])).unwrap();
+        assert_ne!(with.content_hash().unwrap(), without.content_hash().unwrap());
+        // Decimals in the trigger are normalised like any other condition's.
+        assert!(serialise_grid(&with).unwrap().contains("\"60000\""));
+
+        let feed = serde_json::json!({
+            "kind": "external_feed", "feed": "liquidation_heatmap", "op": "gt", "value": "0.9"
+        });
+        assert!(codes(&grid_json(&[("start_trigger", feed)]))
+            .iter()
+            .any(|(_, field)| field.starts_with("start_trigger")));
+    }
+
 }

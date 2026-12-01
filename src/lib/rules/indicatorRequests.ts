@@ -158,5 +158,9 @@ export function collectIndicators(rule: RuleDocument): IndicatorRequest[] {
 
 /** FEAT-0819 — every indicator series named by a grid's trend filter or stop-out. */
 export function collectGridIndicators(grid: GridDocument): IndicatorRequest[] {
-  return collectIndicatorsFromTrees([grid.trend_filter, ...(grid.stop_out ?? [])]);
+  return collectIndicatorsFromTrees([
+    grid.start_trigger,
+    grid.trend_filter,
+    ...(grid.stop_out ?? []),
+  ]);
 }

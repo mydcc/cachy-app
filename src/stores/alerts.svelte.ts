@@ -70,7 +70,7 @@ import {
     readGrids,
     subscribeGridStore,
 } from "../services/alertEngine/gridStore";
-import { reservedGridSlots } from "../services/alertEngine/gridState";
+import { isGridWatchingMarket, reservedGridSlots } from "../services/alertEngine/gridState";
 import { setGridBookChangeListener } from "../services/alertEngine/gridBookBus";
 import {
     gridRuntime,
@@ -868,6 +868,16 @@ export async function startGridBot(gridId: string): Promise<GridActionResult> {
     }
 }
 
+/** FEAT-0851 — return a grid waiting for its start trigger to `armed`. */
+export async function disarmGridBot(gridId: string): Promise<GridActionResult> {
+    try {
+        return await gridRuntime.disarmGrid(gridId);
+    } catch (e) {
+        logger.error("alerts", `[GridBot] disarmGridBot(${gridId}) failed`, e);
+        return { ok: false, reason: "internal-error" };
+    }
+}
+
 export async function pauseGridBot(gridId: string): Promise<GridActionResult> {
     try {
         return await gridRuntime.pauseGrid(gridId);
@@ -1027,8 +1037,8 @@ export function syncGridMarketSubscriptions(watcher: GridMarketWatcherPort | nul
         try {
             const states = readGridStates();
             for (const grid of readGrids()) {
-                const status = states[grid.id]?.status;
-                if (status !== "active" && status !== "paused") continue;
+                // FEAT-0851 — a waiting grid reads its start trigger on each close.
+                if (!isGridWatchingMarket(states[grid.id]?.status)) continue;
                 desiredMap.set(`${grid.symbol}|price`, {
                     symbol: grid.symbol,
                     channel: "price",

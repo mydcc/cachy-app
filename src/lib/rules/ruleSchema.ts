@@ -33,7 +33,9 @@
 
 import type {
   GridDocument,
+  DecimalString,
   GridEvaluationVerdict,
+  GridResolvedRange,
   RuleDocument,
   Refused,
   RuleRefusal,
@@ -67,7 +69,8 @@ interface RuleWasmExports {
   grid_warmup_candles(documentJson: string): number;
   grid_timeframes(documentJson: string): string[];
   grid_mark_timeframes(documentJson: string): string[];
-  grid_evaluate(documentJson: string, ctxJson: string): string;
+  grid_evaluate(documentJson: string, ctxJson: string, runAnchor?: string | null): string;
+  grid_resolve_range(documentJson: string, anchor: string): string;
   default: (wasmBinaryPath: string) => Promise<unknown>;
 }
 
@@ -266,13 +269,36 @@ class RuleSchemaService {
     }
   }
 
-  /** FEAT-0819 — evaluate a grid's `trend_filter` and `stop_out` conditions. */
-  evaluateGrid(document: GridDocument, ctx: EvaluationContext): GridEvaluationVerdict {
+  /**
+   * FEAT-0819 — evaluate a grid's `trend_filter` and `stop_out` conditions, and
+   * (FEAT-0851) its `start_trigger`. `runAnchor` is the close a running relative
+   * grid anchored on, so the core can read the stop its range carries.
+   */
+  evaluateGrid(
+    document: GridDocument,
+    ctx: EvaluationContext,
+    runAnchor?: DecimalString,
+  ): GridEvaluationVerdict {
     const core = this.require();
     try {
       return JSON.parse(
-        core.grid_evaluate(JSON.stringify(document), JSON.stringify(ctx)),
+        core.grid_evaluate(JSON.stringify(document), JSON.stringify(ctx), runAnchor ?? null),
       ) as GridEvaluationVerdict;
+    } catch (e) {
+      throw toRefusedError(e);
+    }
+  }
+
+  /**
+   * FEAT-0851 — the grid's range in prices for a run anchored on `anchor`
+   * (ADR-0027 point 12). An absolute grid returns its own prices.
+   */
+  resolveGridRange(document: GridDocument, anchor: DecimalString): GridResolvedRange {
+    const core = this.require();
+    try {
+      return JSON.parse(
+        core.grid_resolve_range(JSON.stringify(document), anchor),
+      ) as GridResolvedRange;
     } catch (e) {
       throw toRefusedError(e);
     }

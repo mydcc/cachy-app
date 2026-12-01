@@ -2,7 +2,7 @@
 id: FEAT-0851
 title: Start a grid once on a trigger, with a range relative to the start
 type: feature
-status: in-progress
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -46,19 +46,19 @@ range at that moment.
 
 ## Acceptance criteria
 
-- [ ] A grid with a start trigger waits after "Start" and holds no orders, no
+- [x] A grid with a start trigger waits after "Start" and holds no orders, no
       slot and no budget; it can be disarmed and cannot be edited while waiting.
-- [ ] The first close on which the trigger reads true starts the grid; an
+- [x] The first close on which the trigger reads true starts the grid; an
       indeterminate reading neither fires nor consumes the trigger.
-- [ ] A refused triggered start writes nothing to the book and closes the grid
+- [x] A refused triggered start writes nothing to the book and closes the grid
       with `start_refused`; it is not retried.
-- [ ] A relative grid resolves its range and stop from the anchor close in the
+- [x] A relative grid resolves its range and stop from the anchor close in the
       core, keeps the anchor across reloads, and stops on a close through the
       stop.
-- [ ] A relative range without `stop_pct` beyond the range is refused; a
+- [x] A relative range without `stop_pct` beyond the range is refused; a
       document with both an absolute and a relative range is refused.
-- [ ] Absolute grids without a trigger keep their content hash and behaviour.
-- [ ] DE/EN locale parity; core and runtime tested against the real core.
+- [x] Absolute grids without a trigger keep their content hash and behaviour.
+- [x] DE/EN locale parity; core and runtime tested against the real core.
 
 ## Out of scope
 

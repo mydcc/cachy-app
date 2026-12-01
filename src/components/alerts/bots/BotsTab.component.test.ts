@@ -543,6 +543,43 @@ describe("BotsTab order intent", () => {
     }
   });
 
+  it("offers disarm, not start or edit, on a grid waiting for its trigger — FEAT-0851", () => {
+    saveGrid(grid("grid-a"));
+    writeGridState("grid-a", { status: "waiting", armedAt: 1 });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    const row = host.querySelector<HTMLElement>('[data-testid="control-grid-row-grid-a"]');
+    expect(row, "the grid row is missing").not.toBeNull();
+    const text = (key: string) => translation(en as Record<string, unknown>, key);
+    expect(row!.querySelector('[data-testid="control-grid-state-grid-a"]')?.textContent?.trim()).toBe(
+      text("botsList.state.waiting"),
+    );
+    const labels = [...row!.querySelectorAll("button")].map((element) => element.textContent?.trim());
+    expect(labels).toContain(text("botsList.grid.disarm"));
+    expect(labels).not.toContain(text("botsList.grid.start"));
+    expect(labels).not.toContain(text("settings.automation.edit"));
+  });
+
+  it("says why a triggered start was refused — FEAT-0851", () => {
+    saveGrid(grid("grid-a"));
+    writeGridState("grid-a", {
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: "insufficient-balance",
+    });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    const note = host.querySelector('[data-testid="control-grid-start-refused-grid-a"]');
+    expect(note, "the refused start is not shown").not.toBeNull();
+    expect(note!.textContent).toContain(
+      translation(en as Record<string, unknown>, "botsList.grid.refusal.balance"),
+    );
+  });
+
   it("says why a grid did not open in the composer — FEAT-0850", () => {
     saveGrid(grid("grid-a"));
     alertState.gridsVersion += 1;
