@@ -324,7 +324,6 @@ export default defineConfig({
         "src/tests/performance/news_slice.bench.ts",
         "tests/benchmarks/kline_string_optimization.bench.ts",
         "tests/benchmarks/mfi_optimization.bench.ts",
-        "tests/benchmarks/patternDetection.bench.ts",
         "tests/benchmarks/safeJson.bench.ts",
         "tests/benchmarks/slidingWindow.bench.ts",
         "tests/benchmarks/stochrsi.bench.ts",
