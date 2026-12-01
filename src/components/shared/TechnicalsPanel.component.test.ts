@@ -505,3 +505,27 @@ describe("FEAT-0803 — pivot explainability", () => {
         expect(basis).not.toMatch(/\d{1,2}:\d{2}/);
     });
 });
+
+describe("BUG-0854 — signals empty fallback", () => {
+    let previousSymbol: string;
+    let previousSignals: boolean;
+
+    beforeEach(() => {
+        previousSymbol = tradeState.symbol;
+        previousSignals = indicatorState.panelSections.signals;
+        indicatorState.panelSections.signals = true;
+    });
+
+    afterEach(() => {
+        indicatorState.panelSections.signals = previousSignals;
+        tradeState.update((state) => ({ ...state, symbol: previousSymbol }));
+        delete (marketState.data as Record<string, unknown>)["BTCUSDT"];
+    });
+
+    it("renders noSignals fallback when signals section is enabled and divergences are empty", () => {
+        seedMarket();
+        const view = renderPanel();
+
+        expect(view.textContent).toContain(lookup("settings.technicals.noSignals"));
+    });
+});

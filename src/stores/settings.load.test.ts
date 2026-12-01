@@ -111,6 +111,29 @@ describe("SettingsManager.load() -- legacy-shape tolerance", () => {
     expect(settings.technicalsCacheTTL).toBe(60);
   });
 
+  it("ignores deprecated showTechnicals* keys on load and omits them from toJSON (BUG-0854)", () => {
+    localStorageMock.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        apiProvider: "bitget",
+        showTechnicals: true,
+        showTechnicalsSummary: true,
+        showTechnicalsIndicators: false,
+        showTechnicalsPivots: true,
+      }),
+    );
+    localStorageMock.setItem(MIGRATION_KEY, "true");
+
+    const settings = new SettingsManager();
+
+    expect(settings.apiProvider).toBe("bitget");
+    expect(settings.showTechnicals).toBe(true);
+    const serialized = settings.toJSON() as Record<string, unknown>;
+    expect("showTechnicalsSummary" in serialized).toBe(false);
+    expect("showTechnicalsIndicators" in serialized).toBe(false);
+    expect("showTechnicalsPivots" in serialized).toBe(false);
+  });
+
   it("defaults the duck switches to on for an older blob and keeps an explicit off", () => {
     localStorageMock.setItem(
       STORAGE_KEY,
