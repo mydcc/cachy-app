@@ -1,0 +1,78 @@
+---
+id: FEAT-0853
+title: A new grid bot starts in the desk's inspector, not in a form beside it
+type: feature
+status: specced
+priority: P2
+milestone: none
+editions: [community, pro, private]
+area: ui
+data_class: A
+adr: none
+depends_on: [FEAT-0842]
+parent: FEAT-0842
+---
+
+# FEAT-0853 — A new grid bot starts in the desk's inspector, not in a form beside it
+
+## Problem
+
+FEAT-0842 removed the desk's own bot create form: "Create a bot" now opens a
+blank signal draft in the desk's inspector, and the bot is made on its trade
+layer. Grids kept the old shape. "Create a grid bot" still mounts
+`GridEditorHost` above the grid list, so the desk holds two different creation
+surfaces depending on what is being created, and the inspector's start-new
+path knows nothing about grids.
+
+The trader sees the asymmetry directly: after creating a signal bot, the
+inspector on the right is where the work happened; after creating a grid, a
+form appears inside the list and the inspector stays on whatever it showed
+before.
+
+## Proposal
+
+Route grid creation through the inspector the way signal creation is routed:
+
+- The grid create buttons in the desk call an entry point beside
+  `startNewInDesk` (for example `startGridInDesk`), which starts an empty grid
+  draft on the desk host and closes the composer.
+- `AlertPanelView` already renders the grid editor in grid mode
+  (`alertPanelState.startGrid()`, FEAT-0850); creation reuses that and not a
+  second mount.
+- `GridEditorHost` goes away once nothing mounts it, together with the
+  `creatingGrid` state in `BotsTab.svelte`.
+
+## Acceptance criteria
+
+- [ ] "Create a grid bot" in the desk opens the inspector on an empty grid
+      draft, on the market the desk was showing.
+- [ ] A grid created that way is stored under the same validation and the same
+      refusals as one created before this item.
+- [ ] The desk renders no grid form of its own; `GridEditorHost` has no
+      mount site.
+- [ ] An unsaved draft in the inspector is not replaced without the discard
+      question, the same rule `startNewInDesk` follows.
+
+## Out of scope
+
+- Changing what a grid bot is or which fields it has. This item is about where
+  it is created, not about the grid model.
+- The bot half of FEAT-0842, already done.
+
+## Open questions
+
+- `GridBotEditor.svelte` is store-free and mounted through `GridEditorHost`,
+  which supplies the paper account. The inspector's grid path must supply the
+  same context or the swap is not equivalent.
+- Whether the desk's grid list keeps its own "empty" row pointing at the same
+  entry point.
+
+## Links
+
+- `src/components/alerts/bots/BotsTab.svelte` (`creatingGrid`,
+  `GridEditorHost`)
+- `src/components/alerts/bots/GridEditorHost.svelte`,
+  `src/components/alerts/bots/GridBotEditor.svelte`
+- `src/lib/alerts/openAlertPanel.ts` (`startNewInDesk`)
+- `src/stores/alertPanel.svelte.ts` (`startGrid`)
+- `docs/backlog/features/FEAT-0842-one-inspector-for-alerts-and-bots.md`
