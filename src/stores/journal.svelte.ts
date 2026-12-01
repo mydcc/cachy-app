@@ -115,8 +115,12 @@ export class JournalManager {
         const sliced = parsedData.length > limit ? parsedData.slice(-limit) : parsedData;
         this.entries = sliced.map((trade) => normalizeJournalEntry(trade));
 
-        // Auto-calculate missing ATR values for closed trades
-        this.autoCalculateMissingAtr();
+        // Auto-calculate missing ATR values for closed trades. Nobody awaits
+        // this, so its failure is caught here or it surfaces as an unhandled
+        // rejection (BUG-0852).
+        this.autoCalculateMissingAtr().catch((err) => {
+          console.warn("[Journal] ATR auto-calculation failed:", err);
+        });
       }
     } catch (e) {
       console.warn("Could not load journal from localStorage.", e);

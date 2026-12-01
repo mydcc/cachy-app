@@ -122,6 +122,16 @@ vi.mock("../services/toastService.svelte", () => ({
   toastService: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
+// With `browser: true` the journal singleton starts its background ATR repair
+// on load. Left real, it runs out of band and can outlive the test that started
+// it (BUG-0852); it is not what this file tests.
+vi.mock("../services/dataRepairService", () => ({
+  dataRepairService: {
+    scanForMissingAtr: vi.fn(() => 0),
+    repairMissingAtr: vi.fn(async () => {}),
+  },
+}));
+
 // Returns the key itself, so assertions can name the string that reached the
 // user rather than depending on the German or English wording.
 vi.mock("../locales/i18n", () => ({
