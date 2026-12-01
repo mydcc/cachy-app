@@ -83,6 +83,21 @@ describe("resolving a derived rule's origin", () => {
     });
   });
 
+  it("names neither of two rules that share one content hash", () => {
+    // `duplicateRule` keeps the content and changes the id; the hash ignores
+    // the id, so both carry it and neither is the origin.
+    const alarm = rule("a1", { name: "breakout" });
+    const copy = rule("a2", { name: "breakout" });
+    const bot = rule("b1", { bot: true, from: "shared-content-hash" });
+    // Same content, different ids — the core hashes content, not labels.
+    const shared = (r: RuleDocument) => (r.name === "breakout" ? "shared-content-hash" : hashOf(r));
+
+    expect(buildRuleLineage([alarm, copy, bot], shared, isBot).originOf(bot)).toEqual({
+      kind: "unknown",
+      shortHash: "shared-conte",
+    });
+  });
+
   it("says nothing for a rule that was not derived", () => {
     const bot = rule("b1", { bot: true });
     expect(buildRuleLineage([bot], hashOf, isBot).originOf(bot)).toBeNull();

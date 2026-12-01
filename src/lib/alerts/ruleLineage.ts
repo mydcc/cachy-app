@@ -25,6 +25,8 @@
  *
  * Hashes are content, not ids, so an origin edited after the derivation no
  * longer matches; the line then keeps the short hash rather than guessing.
+ * The hash also ignores `id`, so a duplicated rule carries the same hash as
+ * its source — two candidates name neither, and the line keeps the hash.
  *
  * Pure: the hash function is passed in, so the module neither loads the core
  * nor touches storage. A rule the hash function refuses is left out of the
@@ -56,7 +58,7 @@ export function buildRuleLineage(
   hashOf: (rule: RuleDocument) => string,
   isBot: (rule: RuleDocument) => boolean,
 ): RuleLineage {
-  const byHash = new Map<string, RuleDocument>();
+  const byHash = new Map<string, RuleDocument[]>();
   const hashById = new Map<string, string>();
   for (const rule of rules) {
     let hash: string;
@@ -65,7 +67,7 @@ export function buildRuleLineage(
     } catch {
       continue;
     }
-    byHash.set(hash, rule);
+    byHash.set(hash, [...(byHash.get(hash) ?? []), rule]);
     hashById.set(rule.id, hash);
   }
 
@@ -81,7 +83,11 @@ export function buildRuleLineage(
     originOf(rule) {
       const hash = rule.provenance?.derived_from_hash;
       if (!hash) return null;
-      const parent = byHash.get(hash);
+      // Only a rule that is alone at this hash can be named. A duplicate
+      // shares it (the hash ignores `id`), and picking one of the two would
+      // attribute the bot to whichever happened to be stored last.
+      const candidates = byHash.get(hash) ?? [];
+      const parent = candidates.length === 1 ? candidates[0] : null;
       if (!parent || parent.id === rule.id) {
         return { kind: "unknown", shortHash: hash.slice(0, SHORT_HASH_LENGTH) };
       }

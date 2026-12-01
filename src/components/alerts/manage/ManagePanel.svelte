@@ -193,7 +193,9 @@
             return names;
         }
         const lineage = buildRuleLineage(rules, (rule) => ruleSchema.contentHash(rule), isBot);
-        for (const row of visibleRows) {
+        // Over the stored alarms, not the rows a search leaves: hashing the
+        // whole store on every keystroke would put the core on the typing path.
+        for (const row of baseRows) {
             const bots = lineage.derivedBotsOf(row.id);
             if (bots.length > 0) {
                 names.set(row.id, bots.map((bot) => bot.name?.trim() || bot.id));

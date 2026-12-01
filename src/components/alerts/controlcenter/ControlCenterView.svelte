@@ -68,11 +68,19 @@
     let botCounts = $state({ active: 0, available: false, signals: 0, grids: 0 });
     const instanceId = $props.id();
 
-    let filterCounts = $derived<Record<Filter, number>>({
-        all: counts.total + botCounts.signals + botCounts.grids,
-        alarms: counts.total,
-        bots: botCounts.signals,
-        grids: botCounts.grids,
+    /*
+     * Unknown is not zero: when a store cannot be read its chip shows a dash,
+     * as the header's summary already does. Adding the halves only when both
+     * are known keeps "All" from claiming a total it cannot know.
+     */
+    let filterCounts = $derived<Record<Filter, number | null>>({
+        all:
+            counts.available && botCounts.available
+                ? counts.total + botCounts.signals + botCounts.grids
+                : null,
+        alarms: counts.available ? counts.total : null,
+        bots: botCounts.available ? botCounts.signals : null,
+        grids: botCounts.available ? botCounts.grids : null,
     });
     let botView = $derived<"signals" | "grids" | "all">(
         filter === "bots" ? "signals" : filter === "grids" ? "grids" : "all",
@@ -192,7 +200,7 @@
                     onkeydown={onFilterKeydown}
                 >
                     {$_(FILTER_KEYS[option])}
-                    <span class="cc-count">{filterCounts[option]}</span>
+                    <span class="cc-count">{filterCounts[option] ?? "–"}</span>
                 </button>
             {/each}
         </div>
@@ -237,7 +245,7 @@
             >
                 <h2 id="cc-alarms-{instanceId}" class="cc-section-title">
                     {$_("dashboard.controlCenter.filterAlarms")}
-                    <span class="cc-count">{counts.total}</span>
+                    <span class="cc-count">{counts.available ? counts.total : "–"}</span>
                 </h2>
                 <ManagePanel view="alerts" oncounts={(next) => (counts = next)} />
             </section>
@@ -451,5 +459,20 @@
         flex: 1;
         min-height: 0;
         overflow-y: auto;
+    }
+
+    /* A drawer beside the list needs width; below this it goes underneath. */
+    @media (max-width: 900px) {
+        .cc-main {
+            flex-direction: column;
+        }
+        .cc-log {
+            flex: 0 0 auto;
+            max-block-size: 45%;
+            border-inline-start: none;
+            border-block-start: 1px solid var(--border-color);
+            padding-inline-start: 0;
+            padding-block-start: var(--space-2);
+        }
     }
 </style>

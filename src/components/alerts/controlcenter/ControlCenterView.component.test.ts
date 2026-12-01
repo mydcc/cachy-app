@@ -251,6 +251,15 @@ describe("FEAT-0749: ControlCenterView", () => {
       expect(target.querySelector('[data-testid="cc-summary"]')?.textContent?.trim()).toBe(
         translate("dashboard.controlCenter.summaryUnavailable"),
       );
+      // Unknown is not zero: neither the filters nor the section count may
+      // claim an empty store.
+      expect(filters().map((f) => f.querySelector(".cc-count")?.textContent?.trim())).toEqual([
+        "–",
+        "–",
+        "–",
+        "–",
+      ]);
+      expect(target.querySelector('[data-testid="cc-alarms"] .cc-count')?.textContent).toBe("–");
     } finally {
       localStorage.removeItem("cachy_rules_v1");
     }
