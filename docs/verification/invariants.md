@@ -1,6 +1,6 @@
 # Formal Verification & Invariant Catalog
 
-Central map of Cachy's formally verified invariants, property-based test suites, and static architectural guards. Follow the repository rule: **link, never duplicate** — each invariant is defined and enforced in its linked test or formal specification.
+Central map of Cachy's verified invariants, property-based test suites, and static architectural guards. Follow the repository rule: **link, never duplicate** — each invariant is defined and enforced in its linked test or formal specification.
 
 ## Verification Layers
 
@@ -11,23 +11,35 @@ Central map of Cachy's formally verified invariants, property-based test suites,
 | **3. State-Machine Model Checking** | `@informalsystems/quint` (Quint) | Concurrent OMS + Account WS/REST reconciliation, session epochs, mode isolation, ring buffer, watchdog | [`quint/oms_reconciliation.qnt`](quint/oms_reconciliation.qnt) |
 | **4. Static Architecture & Boundary Guards** | Vitest AST / regex / graph checks | Local-First Class A/B/C boundary, edition boundary, OrderGate bypass prevention, `decimal.js` enforcement, acyclic module graph | `src/tests/architecture/`, `scripts/audit-decimal.mjs`, `scripts/arch-cycles.mjs` |
 
+Layer 3 is **randomized bounded model checking plus deterministic scenarios**, not an exhaustive proof: CI explores 500 traces × 30 steps and replays eight scripted interleavings. A green run raises confidence and finds shallow violations; it does not cover every reachable state. `npm run verify:quint` additionally runs a negative control (a spec whose invariant is false from `init` must be rejected) and fails if any `run` name would be skipped by `quint test`'s default `--match '.*Test'`.
+
 ## OMS & Account WS/REST Reconciliation Invariants
 
-Modeled and checked in [`quint/oms_reconciliation.qnt`](quint/oms_reconciliation.qnt) against `src/services/accountReadOrder.ts`, `src/stores/account.svelte.ts`, and `src/services/omsService.ts`.
+Modeled and checked in [`quint/oms_reconciliation.qnt`](quint/oms_reconciliation.qnt) against `src/services/accountReadOrder.ts`, `src/stores/account.svelte.ts`, `src/services/accountSession.svelte.ts`, and `src/services/omsService.ts`. "Checked by" names the evidence that actually fails when the property is removed.
 
-| ID | Invariant | Production Origin | Bugs / Features Covered |
-| :--- | :--- | :--- | :--- |
-| `I1` | **Mode/Timestamp Pairing:** `snapshotMode` and `snapshotAt` are always set and cleared together. | `src/stores/account.svelte.ts` (`#snapshotMode`, `#snapshotAt`, `markBalanceUnmeasured`, `reset`) | BUG-0565, IDEA-0563 |
-| `I2` | **No Stale or Cross-Session REST Writes:** A REST response from an older `accountEpoch` session or with `seq <= applied` on its lane (`positions`, `orders`, `balance`) never overwrites store state. | `src/services/accountReadOrder.ts` (`AccountReadOrder.mayApply`) | BUG-0412, BUG-0587, FEAT-0026 |
-| `I3` | **Paper Mode Isolation:** Live WebSocket pushes (`position`, `order`, `balance`) are refused while `snapshotMode === "paper"`, and private WS teardown never demotes a paper snapshot. | `src/stores/account.svelte.ts` (`update*FromWs`, `markBalanceUnmeasured`) | BUG-0565 |
-| `I4` | **No Silent Position Close:** A partial WS position update omitting `qty` never closes an open position or zeroes its size; only an explicit `CLOSE` event or explicit `qty === 0` closes it. | `src/stores/account.svelte.ts` (`updatePositionFromWs`) | BUG-0058 |
-| `I5` | **Orthogonal Metadata Preservation:** WS position updates preserve REST-only fields (`liquidationPrice`, `markPrice`, `marginRate`) and OMS `positionId`/`positionMode`; REST balance hydration preserves WS-only margin fields. | `src/stores/account.svelte.ts` (`updatePositionFromWs`, `hydrateBalance`), `src/services/omsService.ts` (`updatePosition`) | BUG-0064, FEAT-0057 |
-| `I6` | **Open Orders Non-Terminal:** `accountState.openOrders` contains only non-finalized orders; terminal WS statuses (`FILLED`, `CANCELED`, `PART_FILLED_CANCELED`) splice them out. | `src/stores/account.svelte.ts` (`updateOrderFromWs`) | — |
-| `I7` | **OMS Ring-Buffer Boundedness:** `omsService.orders` never exceeds `MAX_ORDERS`; eviction prefers finalized orders and respects `PRESERVE_LATEST`. | `src/services/omsService.ts` (`updateOrder`, `pruneOrders`) | BUG-0003 |
-| `I8` | **Transition Observer Deduplication:** Repeating an identical order status while resident in `omsService.orders` (e.g. REST poll + WS push repeating `filled`) announces the transition at most once. Cross-eviction deduplication after ring-buffer eviction is delegated to `notificationService` (confirmed by Quint trace exploration). | `src/services/omsService.ts` (`updateOrder`) | FEAT-0025 |
-| `I9` | **Optimistic Watchdog Safety:** `removeOrphanedOptimistic` only removes optimistic orders older than `thresholdMs` and never evicts confirmed venue orders. | `src/services/omsService.ts` (`removeOrphanedOptimistic`) | — |
-| `I10` | **Qualified Balance Exclusivity:** A balance snapshot is never simultaneously measured for both `live` and `paper` modes; private WS disconnect demotes `live` to unmeasured. | `src/stores/account.svelte.ts` (`readUsdtBalance`, `markBalanceUnmeasured`) | BUG-0565, IDEA-0563 |
-| `I11` | **Active-Mode Snapshot Alignment:** Whenever `snapshotMode` is set, it strictly matches the active trading mode; `resetAccountSession` synchronously stamps `paper` before any live WS push can slip in. | `src/services/accountSession.svelte.ts`, `src/stores/account.svelte.ts` | BUG-0565 |
+| ID | Invariant | Checked by | Production Origin | Bugs / Features |
+| :--- | :--- | :--- | :--- | :--- |
+| `I1` | **Mode/Timestamp Pairing:** `snapshotMode` and `snapshotAt` are always set and cleared together. | Model (`invModeStampPaired`) | `src/stores/account.svelte.ts` (`#snapshotMode`, `#snapshotAt`, `markBalanceUnmeasured`, `reset`) | BUG-0565, IDEA-0563 |
+| `I2` | **No Stale or Cross-Session REST Writes:** a REST response from an older session epoch, or with `seq <= applied` on its lane, never overwrites store state. | Scenario (`staleAndCrossSessionRestRejectedTest`) | `src/services/accountReadOrder.ts` (`AccountReadOrder.mayApply`) | BUG-0412, BUG-0587, FEAT-0026 |
+| `I3` | **Paper Mode Isolation:** live WS pushes (`position`, `order`, `balance`) are refused while the snapshot is paper, and private WS teardown never demotes a paper snapshot. | Model (`invNoPaperContamination`) + scenario (`paperIsolationTest`) | `src/stores/account.svelte.ts` (`update*FromWs`, `markBalanceUnmeasured`) | BUG-0565 |
+| `I4` | **No Silent Position Close:** a partial WS position update omitting `qty` never closes an open position or zeroes its size; only an explicit `CLOSE` event or explicit `qty === 0` closes it. | Model (`invNoSilentPositionClose`) + scenario (`partialWsPositionPreservationTest`) | `src/stores/account.svelte.ts` (`updatePositionFromWs`) | BUG-0058 |
+| `I5` | **Orthogonal Metadata Preservation:** WS position updates preserve REST-only fields (`liquidationPrice`, `markPrice`, `marginRate`), OMS position updates preserve `positionId`/`positionMode`, and REST balance hydration preserves WS-only margin fields. | Model (`invMetadataPreserved`) + scenarios (`omsPositionMetadataMergeTest`, `restBalancePreservesWsMarginTest`) | `src/stores/account.svelte.ts` (`updatePositionFromWs`, `hydrateBalance`), `src/services/omsService.ts` (`updatePosition`) | BUG-0064, FEAT-0057 (position half only; the balance half cites no backlog ID) |
+| `I6` | **Open Orders Non-Terminal:** `accountState.openOrders` never keeps an order whose status is in the store's close set. | Model (`invOpenOrdersOnlyPending`) | `src/stores/account.svelte.ts` (`updateOrderFromWs`) | Bitget divergence: [BUG-0858](../backlog/bugs/BUG-0858-bitget-terminal-status-case.md) |
+| `I7` | **OMS Ring-Buffer Boundedness:** the venue-update path never leaves `omsService.orders` above `MAX_ORDERS`; eviction prefers finalized orders and respects `PRESERVE_LATEST`. Over-capacity is tolerated only while an optimistic order is resident, because `addOptimisticOrder` does not capacity-check. | Model (`invOmsRingBufferBounded`) + scenario (`omsOptimisticAddBypassesCapacityTest`) | `src/services/omsService.ts` (`updateOrder`, `pruneOrders`) | BUG-0003, [BUG-0859](../backlog/bugs/BUG-0859-optimistic-order-capacity-bypass.md) |
+| `I8` | **Transition Observer Deduplication:** repeating an identical order status while resident in `omsService.orders` announces the transition at most once. Cross-eviction deduplication is delegated to `notificationService`, which suppresses repeats for `DUPLICATE_WINDOW_MS = 60_000` per `category:orderId`. | Scenario (`omsRingBufferDedupAndWatchdogTest`) | `src/services/omsService.ts` (`updateOrder`), `src/lib/notificationPolicy.ts` | FEAT-0025 |
+| `I9` | **Optimistic Watchdog Safety:** `removeOrphanedOptimistic` only removes optimistic orders older than `thresholdMs` and never evicts confirmed venue orders. | Model (`invWatchdogNeverEvictsConfirmed`) | `src/services/omsService.ts` (`removeOrphanedOptimistic`) | — |
+| `I10` | **Qualified Balance Exclusivity:** a balance snapshot is never simultaneously measured for both `live` and `paper`. | Structural — single `snapshotMode` field plus `readUsdtBalance(mode)`'s own gate; no separate model predicate is expressible | `src/stores/account.svelte.ts` (`readUsdtBalance`, `markBalanceUnmeasured`) | BUG-0565, IDEA-0563 |
+| `I11` | **Active-Mode Snapshot Alignment:** whenever `snapshotMode` is set it strictly matches the active trading mode; `resetAccountSession` synchronously stamps `paper` before a live WS push can slip in. | Model (`invSnapshotMatchesActiveMode`) + scenario (`paperIsolationTest`) | `src/services/accountSession.svelte.ts`, `src/stores/account.svelte.ts` | BUG-0565 |
+
+### Model Simplifications
+
+Recorded so the model is not read as a stronger claim than it is:
+
+- **Ticket lanes.** Production has four lanes (`accountReadOrder`, `leverageReadOrder`, `positionsReadOrder`, `pendingOrdersReadOrder`); balances take tickets from `accountReadOrder`, not a lane of their own. The spec models three lanes with a separate balance lane and omits leverage. A separate lane can only *accept more* than the shared counter would, so I2's guarantee is not strengthened by the split, but cross-lane starvation is not modeled.
+- **Scale.** `MAX_ORDERS = 4`, `PRESERVE_LATEST = 2`, `OPTIMISTIC_TTL = 3`, six order ids, three position ids. Production is 2000 / 20 / 30 s.
+- **Eviction order.** The model stamps a fresh insertion sequence on every update; production's `Map.set` keeps the original insertion position. The size bound (I7) is unaffected; the `PRESERVE_LATEST` victim choice is not faithfully modeled.
+- **Balance metadata.** One boolean stands in for the five fields `hydrateBalance` preserves, so I5's balance half is a single-field check.
+- **Terminal statuses.** The model treats `rejected` and `expired` as finalized. Production's `updateOrderFromWs` splices out only `FILLED`, `CANCELED`, and `PART_FILLED_CANCELED` and stores the other two in `openOrders`. I6 is therefore checked for the store's close set, not for every status the model calls terminal.
 
 ## Running Formal Checks
 
@@ -35,12 +47,17 @@ Modeled and checked in [`quint/oms_reconciliation.qnt`](quint/oms_reconciliation
 # Typecheck, run deterministic scenario tests, and run randomized bounded model checking
 npm run verify:quint
 
+# Deeper local run against the Rust evaluator
+QUINT_BACKEND=rust QUINT_SAMPLES=10000 QUINT_STEPS=40 npm run verify:quint
+
 # Run Z3 SMT formal tests
 bash scripts/run-lowpri.sh npx vitest run --project=unit src/lib/calculators/calculator.smt.test.ts src/services/accountReadOrder.formal.test.ts
 ```
 
 ## Planned Extensions
 
-- **Order Placement & Attach-Protection Protocol (Phase 2.2):** Quint model of `placeOrder` → SL/TP attachment → partial-failure rollback / emergency close.
-- **Grid Bot Ownership & Orphan Recovery (Phase 2.3):** Quint model of grid leg lifecycle across restarts and venue desyncs.
-- **Rust WASM Memory & Panic Freedom (Phase 2.4):** Kani harnesses for `technicals-wasm/` indicator kernels.
+Tracked in the backlog, not here:
+
+- [FEAT-0855](../backlog/features/FEAT-0855-order-placement-attach-protection-model.md) — placement and attach-protection rollback model.
+- [FEAT-0856](../backlog/features/FEAT-0856-grid-ownership-model.md) — grid ownership and orphan recovery model.
+- [FEAT-0857](../backlog/features/FEAT-0857-kani-technicals-wasm.md) — Kani harnesses for the WASM indicator kernels.

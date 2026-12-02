@@ -17,6 +17,12 @@
 //   - FEAT-0025: Transition observer deduplicates repeated terminal status reports
 //   - FEAT-0057: REST balance hydration preserves WS-only margin fields; WS preserves REST position fields
 //   - IDEA-0563: Private WS teardown demotes live balance to unmeasured without touching paper snapshots
+//   - BUG-0858: Bitget terminal order statuses are lowercase (model scope: Bitunix's close set)
+//   - BUG-0859: addOptimisticOrder bypasses the ring-buffer capacity check
+//
+// One module on purpose: the eight checked invariants and the eight scenarios
+// share a single state schema, so splitting the file would split the state
+// relation and turn every cross-cutting invariant into a duplicated definition.
 
 module oms_reconciliation {
 
@@ -114,11 +120,9 @@ module oms_reconciliation {
   var lastAnnounced: int -> OrderStatus
 
   // Ghost safety-violation counters (must remain 0 in every reachable state)
-  var staleRestApplies: int
   var paperContaminations: int
   var silentPositionCloses: int
   var lostMetadataEvents: int
-  var doubleAnnouncements: int
   var confirmedWatchdogEvictions: int
 
   // ---------------------------------------------------------------------------
@@ -149,11 +153,9 @@ module oms_reconciliation {
     omsPositions' = Map(),
     announcedCount' = 0,
     lastAnnounced' = Map(),
-    staleRestApplies' = 0,
     paperContaminations' = 0,
     silentPositionCloses' = 0,
     lostMetadataEvents' = 0,
-    doubleAnnouncements' = 0,
     confirmedWatchdogEvictions' = 0,
   }
 
@@ -193,11 +195,9 @@ module oms_reconciliation {
   }
 
   action unchangedGhosts = all {
-    staleRestApplies' = staleRestApplies,
     paperContaminations' = paperContaminations,
     silentPositionCloses' = silentPositionCloses,
     lostMetadataEvents' = lostMetadataEvents,
-    doubleAnnouncements' = doubleAnnouncements,
     confirmedWatchdogEvictions' = confirmedWatchdogEvictions,
   }
 
@@ -298,11 +298,9 @@ module oms_reconciliation {
       balanceKnown' = balanceKnown,
       balanceWsMarginKnown' = balanceWsMarginKnown,
       unchangedOms,
-      staleRestApplies' = if (allowed and isStale) staleRestApplies + 1 else staleRestApplies,
       paperContaminations' = paperContaminations,
       silentPositionCloses' = silentPositionCloses,
       lostMetadataEvents' = lostMetadataEvents,
-      doubleAnnouncements' = doubleAnnouncements,
       confirmedWatchdogEvictions' = confirmedWatchdogEvictions,
     }
   }
@@ -354,11 +352,9 @@ module oms_reconciliation {
       balanceKnown' = balanceKnown,
       balanceWsMarginKnown' = balanceWsMarginKnown,
       unchangedOms,
-      staleRestApplies' = if (allowed and isStale) staleRestApplies + 1 else staleRestApplies,
       paperContaminations' = paperContaminations,
       silentPositionCloses' = silentPositionCloses,
       lostMetadataEvents' = lostMetadataEvents,
-      doubleAnnouncements' = doubleAnnouncements,
       confirmedWatchdogEvictions' = confirmedWatchdogEvictions,
     }
   }
@@ -408,13 +404,11 @@ module oms_reconciliation {
       balanceKnown' = if (allowed) true else balanceKnown,
       balanceWsMarginKnown' = nextWsMargin,
       unchangedOms,
-      staleRestApplies' = if (allowed and isStale) staleRestApplies + 1 else staleRestApplies,
       paperContaminations' = paperContaminations,
       silentPositionCloses' = silentPositionCloses,
       lostMetadataEvents' =
         if (allowed and balanceWsMarginKnown and not(nextWsMargin)) lostMetadataEvents + 1
         else lostMetadataEvents,
-      doubleAnnouncements' = doubleAnnouncements,
       confirmedWatchdogEvictions' = confirmedWatchdogEvictions,
     }
   }
@@ -476,7 +470,6 @@ module oms_reconciliation {
       balanceKnown' = balanceKnown,
       balanceWsMarginKnown' = balanceWsMarginKnown,
       unchangedOms,
-      staleRestApplies' = staleRestApplies,
       paperContaminations' =
         if (refused and (nextPositions != accPositions)) paperContaminations + 1
         else paperContaminations,
@@ -486,7 +479,6 @@ module oms_reconciliation {
       lostMetadataEvents' =
         if (restMetadataLost) lostMetadataEvents + 1
         else lostMetadataEvents,
-      doubleAnnouncements' = doubleAnnouncements,
       confirmedWatchdogEvictions' = confirmedWatchdogEvictions,
     }
   }
@@ -513,13 +505,11 @@ module oms_reconciliation {
       balanceKnown' = balanceKnown,
       balanceWsMarginKnown' = balanceWsMarginKnown,
       unchangedOms,
-      staleRestApplies' = staleRestApplies,
       paperContaminations' =
         if (refused and (nextOpenOrders != accOpenOrders)) paperContaminations + 1
         else paperContaminations,
       silentPositionCloses' = silentPositionCloses,
       lostMetadataEvents' = lostMetadataEvents,
-      doubleAnnouncements' = doubleAnnouncements,
       confirmedWatchdogEvictions' = confirmedWatchdogEvictions,
     }
   }
@@ -602,9 +592,6 @@ module oms_reconciliation {
     // see src/services/omsService.ts lines 88-96.)
     val statusChanged =
       not(isKnown) or (omsOrders.get(orderId).status != status)
-    val repeatedWhileResident =
-      isKnown and (omsOrders.get(orderId).status == status)
-
     all {
       ORDER_IDS.contains(orderId),
       clock' = clock + 1,
@@ -615,25 +602,22 @@ module oms_reconciliation {
       omsPositions' = omsPositions,
       announcedCount' = if (statusChanged) announcedCount + 1 else announcedCount,
       lastAnnounced' = if (statusChanged) lastAnnounced.put(orderId, status) else lastAnnounced,
-      staleRestApplies' = staleRestApplies,
       paperContaminations' = paperContaminations,
       silentPositionCloses' = silentPositionCloses,
       lostMetadataEvents' = lostMetadataEvents,
-      doubleAnnouncements' =
-        if (statusChanged and repeatedWhileResident) doubleAnnouncements + 1
-        else doubleAnnouncements,
       confirmedWatchdogEvictions' = confirmedWatchdogEvictions,
     }
   }
 
   // OMS addOptimisticOrder: marks order optimistic without announcing a venue transition.
+  //
+  // Production does NOT check capacity here — `omsService.addOptimisticOrder` is a
+  // bare `orders.set(...)` (src/services/omsService.ts:115), unlike `updateOrder`,
+  // which prunes at MAX_ORDERS. The model reproduces that gap instead of closing it:
+  // an over-capacity state can therefore only originate here, which is what
+  // `invOmsRingBufferBounded` asserts. Closing the gap is BUG-0859.
   action omsAddOptimisticOrder(orderId: int): bool = {
     val isKnown = omsOrders.keys().contains(orderId)
-    val needsEvict = not(isKnown) and (omsOrders.keys().size() >= MAX_ORDERS)
-    val evictId = if (needsEvict) pickEvictionCandidate(omsOrders) else -1
-    val afterEvict =
-      if (evictId != -1) mapRemove(omsOrders, evictId)
-      else omsOrders
     val nextSeq = omsInsertCounter + 1
     val newEntry: OmsOrder = {
       status: OrdPending,
@@ -647,7 +631,7 @@ module oms_reconciliation {
       clock' = clock + 1,
       unchangedReadOrder,
       unchangedAccount,
-      omsOrders' = afterEvict.put(orderId, newEntry),
+      omsOrders' = omsOrders.put(orderId, newEntry),
       omsInsertCounter' = nextSeq,
       omsPositions' = omsPositions,
       announcedCount' = announcedCount,
@@ -673,11 +657,9 @@ module oms_reconciliation {
       omsPositions' = omsPositions,
       announcedCount' = announcedCount,
       lastAnnounced' = lastAnnounced,
-      staleRestApplies' = staleRestApplies,
       paperContaminations' = paperContaminations,
       silentPositionCloses' = silentPositionCloses,
       lostMetadataEvents' = lostMetadataEvents,
-      doubleAnnouncements' = doubleAnnouncements,
       confirmedWatchdogEvictions' = confirmedWatchdogEvictions + evictedConfirmed.size(),
     }
   }
@@ -706,11 +688,9 @@ module oms_reconciliation {
       omsPositions' = omsPositions.put(posId, merged),
       announcedCount' = announcedCount,
       lastAnnounced' = lastAnnounced,
-      staleRestApplies' = staleRestApplies,
       paperContaminations' = paperContaminations,
       silentPositionCloses' = silentPositionCloses,
       lostMetadataEvents' = if (metadataLost) lostMetadataEvents + 1 else lostMetadataEvents,
-      doubleAnnouncements' = doubleAnnouncements,
       confirmedWatchdogEvictions' = confirmedWatchdogEvictions,
     }
   }
@@ -777,13 +757,11 @@ module oms_reconciliation {
   val invModeStampPaired =
     (snapshotMode == ModeNone) == (snapshotAt == 0)
 
-  // I2: Applied sequence numbers never exceed issued sequence numbers on any lane,
-  //     and no stale/cross-session REST response ever mutates store state.
-  val invNoStaleRestApply =
-    staleRestApplies == 0 and
-    posApplied <= posIssued and
-    ordApplied <= ordIssued and
-    balApplied <= balIssued
+  // I2 (BUG-0412 / BUG-0587 / FEAT-0026) is not expressible as a ghost counter here:
+  // `allowed` and `isStale` are complements over the same pre-state, so a
+  // "stale write happened" counter can never increment in the unmutated model.
+  // The lane ordering is instead pinned by `staleAndCrossSessionRestRejectedTest`,
+  // which fails if the `mayApply` guard is removed.
 
   // I3 (BUG-0565): Live WS pushes never contaminate paper-mode state.
   val invNoPaperContamination =
@@ -801,28 +779,30 @@ module oms_reconciliation {
   val invOpenOrdersOnlyPending =
     accOpenOrders.keys().forall(id => not(isFinalized(accOpenOrders.get(id))))
 
-  // I7 (BUG-0003): OMS order map never exceeds MAX_ORDERS.
+  // I7 (BUG-0003, BUG-0859): the venue-update path keeps the map bounded.
+  //     Production's `addOptimisticOrder` does not capacity-check
+  //     (src/services/omsService.ts:115), so over-capacity is tolerated only
+  //     while an optimistic order is resident. Remove the eviction from
+  //     `omsUpdateOrder` and this fails with no optimistic order in the map.
   val invOmsRingBufferBounded =
-    omsOrders.keys().size() <= MAX_ORDERS
+    omsOrders.keys().size() <= MAX_ORDERS or
+    omsOrders.keys().exists(id => omsOrders.get(id).isOptimistic)
 
-  // I8 (FEAT-0025): Repeated identical order status never triggers duplicate transition announcements.
-  val invTransitionObserverDedup =
-    doubleAnnouncements == 0
+  // I8 (FEAT-0025) is likewise scenario-verified, not ghost-verified: `statusChanged`
+  // and "repeat while resident" are mutually exclusive by construction, so a counter
+  // on their conjunction is dead. `omsRingBufferDedupAndWatchdogTest` fails if the
+  // status-change guard is removed.
 
   // I9: Optimistic watchdog never evicts a confirmed (non-optimistic) order.
   val invWatchdogNeverEvictsConfirmed =
     confirmedWatchdogEvictions == 0
 
-  // I10 (BUG-0565 / IDEA-0563): Qualified balance reader for a mode is only measured when
-  //     snapshotMode matches that mode and balanceKnown is true.
-  pure def isBalanceMeasuredFor(m: Mode, snapMode: Mode, known: bool): bool =
-    m != ModeNone and snapMode == m and known
-
-  val invQualifiedBalanceExclusive =
-    not(
-      isBalanceMeasuredFor(ModeLive, snapshotMode, balanceKnown) and
-      isBalanceMeasuredFor(ModePaper, snapshotMode, balanceKnown)
-    )
+  // I10 (BUG-0565 / IDEA-0563) is structural, not checkable here: `snapshotMode`
+  // is a single value, so "measured for live and for paper at the same time"
+  // cannot be expressed as a falsifiable predicate. The teeth of the balance
+  // qualification are I1 (stamp pairing) and I11 (stamp matches the active mode),
+  // plus `readUsdtBalance(mode)`'s own `snapshotMode !== mode` gate in
+  // src/stores/account.svelte.ts. No ghost counter, no invariant.
 
   // I11 (BUG-0565): Whenever a snapshot is present, its mode strictly matches activeMode.
   val invSnapshotMatchesActiveMode =
@@ -831,15 +811,12 @@ module oms_reconciliation {
   // Combined safety invariant checked across all reachable states.
   val invAllSafety = and {
     invModeStampPaired,
-    invNoStaleRestApply,
     invNoPaperContamination,
     invNoSilentPositionClose,
     invMetadataPreserved,
     invOpenOrdersOnlyPending,
     invOmsRingBufferBounded,
-    invTransitionObserverDedup,
     invWatchdogNeverEvictsConfirmed,
-    invQualifiedBalanceExclusive,
     invSnapshotMatchesActiveMode,
   }
 
@@ -927,12 +904,11 @@ module oms_reconciliation {
   run wsDisconnectDemotesLiveBalanceTest = {
     init
       .then(wsUpdateBalance)
-      .expect(isBalanceMeasuredFor(ModeLive, snapshotMode, balanceKnown))
+      .expect(snapshotMode == ModeLive and balanceKnown)
       .then(wsDisconnectDemoteBalance)
       .expect(
         snapshotMode == ModeNone and
         snapshotAt == 0 and
-        not(isBalanceMeasuredFor(ModeLive, snapshotMode, balanceKnown)) and
         invAllSafety
       )
   }
@@ -972,6 +948,28 @@ module oms_reconciliation {
       .expect(
         omsPositions.get(1).hasPosId and
         omsPositions.get(1).hasPosMode and
+        invAllSafety
+      )
+  }
+
+  // BUG-0859: the optimistic add path has no capacity check in production, so it is
+  // the only way past MAX_ORDERS. The model reproduces that instead of hiding it,
+  // which is why `invOmsRingBufferBounded` tolerates over-capacity only while an
+  // optimistic order is resident.
+  run omsOptimisticAddBypassesCapacityTest = {
+    init
+      .then(omsUpdateOrder(1, OrdPending))
+      .then(omsUpdateOrder(2, OrdPending))
+      .then(omsUpdateOrder(3, OrdPending))
+      .then(omsUpdateOrder(4, OrdPending)) // size == MAX_ORDERS, venue path bounded
+      .expect(
+        omsOrders.keys().size() == MAX_ORDERS and
+        omsOrders.keys().forall(id => not(omsOrders.get(id).isOptimistic))
+      )
+      .then(omsAddOptimisticOrder(5)) // production does not prune here
+      .expect(
+        omsOrders.keys().size() == MAX_ORDERS + 1 and
+        omsOrders.get(5).isOptimistic and
         invAllSafety
       )
   }
