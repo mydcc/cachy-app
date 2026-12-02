@@ -34,9 +34,9 @@
  * kept either way.
  */
 
-import { logger } from "../services/logger";
-import { dbService } from "../services/dbService";
-import { storageService } from "../services/storageService";
+import { logger } from "./logger";
+import { dbService } from "./dbService";
+import { storageService } from "./storageService";
 
 // Fallback for browsers without indexedDB.databases(); kept in sync with
 // DB_NAME in dbService.ts / storageService.ts and SECURE_DB_NAME in

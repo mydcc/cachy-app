@@ -47,7 +47,7 @@ vi.mock("./apiService", () => ({
 }));
 
 // Staleness has its own suite; here it must not decide the outcome.
-vi.mock("../utils/tradeStaleness", () => ({
+vi.mock("../lib/tradeStaleness", () => ({
     describeStaleness: () => ({ stale: false }),
 }));
 

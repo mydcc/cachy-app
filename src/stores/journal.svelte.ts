@@ -9,7 +9,7 @@
 
 import { browser } from "$app/env";
 import { CONSTANTS } from "../lib/constants";
-import { normalizeJournalEntry } from "../utils/utils";
+import { normalizeJournalEntry } from "../lib/journalEntry";
 import type { JournalEntry } from "./types";
 import { CLOSED_JOURNAL_STATUSES, coerceJournalStatus } from "../lib/journalStatus";
 import { calculator } from "../lib/calculator";

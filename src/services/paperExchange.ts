@@ -45,8 +45,10 @@ import {
 } from "../stores/paperTrading.svelte";
 import type { BotAttribution } from "./orderGate";
 import { isGridSlotReservedForOther } from "./alertEngine/gridBookBus";
+import type { TranslationKey } from "../locales/schema";
+import type { DisplayableError, Translate } from "../utils/errorUtils";
 
-export class PaperExchangeError extends Error {
+export class PaperExchangeError extends Error implements DisplayableError {
     constructor(
         public code: string,
         message: string,
@@ -54,6 +56,16 @@ export class PaperExchangeError extends Error {
     ) {
         super(message);
         this.name = "PaperExchangeError";
+    }
+
+    /**
+     * Paper refusals carrying interpolation values (e.g. TP/SL validator)
+     * render through the i18n catalogue; errors without values fall back to
+     * the legacy `rawMessage` / `message` path.
+     */
+    formatDisplayMessage(t: Translate): string | null {
+        if (!this.values) return null;
+        return t(this.message as TranslationKey, { values: this.values });
     }
 }
 

@@ -29,6 +29,8 @@
  */
 
 import type { ExchangeId, TradingSupport } from "./types";
+import type { TranslationKey } from "../../locales/schema";
+import type { DisplayableError, Translate } from "../../utils/errorUtils";
 
 /** The feature that is missing, named as it is in `ExchangeAdapter.supports`. */
 export type UnsupportedFeature = keyof TradingSupport;
@@ -41,7 +43,7 @@ export type UnsupportedFeature = keyof TradingSupport;
  * that resolves quietly would let a trader believe a stop moved when it did
  * not, which is the worst outcome this file has to prevent.
  */
-export class ExchangeUnsupportedError extends Error {
+export class ExchangeUnsupportedError extends Error implements DisplayableError {
     /**
      * i18n key for the message the trader sees. Resolved by
      * `getDisplayMessage`, which every call site already routes errors
@@ -58,6 +60,15 @@ export class ExchangeUnsupportedError extends Error {
         super(`${exchange} does not support ${feature} (${verb})`);
         this.name = "ExchangeUnsupportedError";
         this.translationKey = `exchange.unsupported.${feature}`;
+    }
+
+    /**
+     * FEAT-0229: the exchange id is lowercase because it is a settings value;
+     * the trader reads it as a capitalized venue name.
+     */
+    formatDisplayMessage(t: Translate): string {
+        const venue = this.exchange.charAt(0).toUpperCase() + this.exchange.slice(1);
+        return t(this.translationKey as TranslationKey, { values: { exchange: venue } });
     }
 }
 

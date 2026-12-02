@@ -1,0 +1,148 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import type { JournalEntry } from "../stores/types";
+import {
+  coerceJournalStatus,
+  CLOSED_JOURNAL_STATUSES,
+} from "./journalStatus";
+import { generateId, parseDecimal } from "../utils/utils";
+
+/**
+ * Normalizes a plain object into a properly typed JournalEntry with Decimal instances.
+ * This is crucial for data loaded from localStorage or imported via CSV.
+ *
+ * `trade` stays `any`: it's untrusted external data (localStorage, CSV import)
+ * of genuinely unknown shape, touched by name, by a dynamic-key loop, and by
+ * two nested `.map()`s below — the type safety this function actually
+ * provides is at the return boundary (`JournalEntry`), not the input. Typing
+ * the input as `unknown` would just push the same `any` onto every one of
+ * those access points without catching anything new.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function normalizeJournalEntry(trade: any): JournalEntry {
+  if (!trade || typeof trade !== "object") {
+    // Return a minimal valid dummy if completely malformed
+    return {
+      id: generateId(),
+      date: new Date().toISOString(),
+      symbol: "UNKNOWN",
+      tradeType: "long",
+      status: "Closed",
+      tags: [],
+    } as unknown as JournalEntry;
+  }
+  const newTrade = { ...trade };
+
+  // Normalize ID to string for consistent comparisons
+  if (newTrade.id !== undefined && newTrade.id !== null) {
+    newTrade.id = String(newTrade.id);
+  }
+
+  // Numerical fields that must be Decimal
+  const decimalFields = [
+    "accountSize",
+    "riskPercentage",
+    "entryPrice",
+    "exitPrice",
+    "stopLossPrice",
+    "leverage",
+    "fees",
+    "atrValue",
+    "atrMultiplier",
+    "totalRR",
+    "totalNetProfit",
+    "netLoss",
+    "riskAmount",
+    "totalFees",
+    "entryFee",
+    "exitFee",
+    "maxPotentialProfit",
+    "positionSize",
+    "fundingFee",
+    "tradingFee",
+    "realizedPnl",
+    "mae",
+    "mfe",
+    "efficiency",
+  ];
+
+  decimalFields.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(newTrade, key)) {
+      newTrade[key] = parseDecimal(newTrade[key]);
+    }
+  });
+
+  // Handle nested targets array
+  if (newTrade.targets && Array.isArray(newTrade.targets)) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same reasoning as normalizeJournalEntry's trade param above
+    newTrade.targets = newTrade.targets.map((tp: any) => ({
+      ...tp,
+      price: parseDecimal(tp.price),
+      percent: parseDecimal(tp.percent),
+      isLocked: !!tp.isLocked,
+    }));
+  } else {
+    newTrade.targets = [];
+  }
+
+  // Handle nested calculatedTpDetails
+  if (
+    newTrade.calculatedTpDetails &&
+    Array.isArray(newTrade.calculatedTpDetails)
+  ) {
+    newTrade.calculatedTpDetails = newTrade.calculatedTpDetails.map(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same reasoning as normalizeJournalEntry's trade param above
+      (tp: any) => ({
+        ...tp,
+        netProfit: parseDecimal(tp.netProfit),
+        riskRewardRatio: parseDecimal(tp.riskRewardRatio),
+        priceChangePercent: parseDecimal(tp.priceChangePercent),
+        returnOnCapital: parseDecimal(tp.returnOnCapital),
+        partialVolume: parseDecimal(tp.partialVolume),
+        exitFee: parseDecimal(tp.exitFee),
+        percentSold: parseDecimal(tp.percentSold),
+      }),
+    );
+  } else {
+    newTrade.calculatedTpDetails = [];
+  }
+
+  // Default flags and arrays
+  if (newTrade.isManual === undefined) newTrade.isManual = true;
+  if (!Array.isArray(newTrade.tags)) newTrade.tags = [];
+
+  // BUG-0499: a status no counter understands must not flow through as a
+  // string the union never named — coerce it to the legacy terminal status
+  // so amount and close-day completeness apply instead of silent exclusion.
+  newTrade.status = coerceJournalStatus(newTrade.status);
+
+  // BUG-0499: `exitDate` is newer than the journal, so legacy rows predate
+  // it. A closed entry loaded without one gets its row date as close day —
+  // the same attribution the gate used implicitly before, now explicit and
+  // measurable, so history cannot poison today. Open entries are left
+  // alone: they have no close day yet.
+  if (
+    !newTrade.exitDate &&
+    CLOSED_JOURNAL_STATUSES.has(newTrade.status) &&
+    newTrade.date
+  ) {
+    newTrade.exitDate = newTrade.date;
+  }
+
+  return newTrade as JournalEntry;
+}

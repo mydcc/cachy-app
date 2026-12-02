@@ -53,13 +53,8 @@ export const servicesToStoresAllowlist = [
 ];
 
 /*
- * Grandfathered `utils -> services` imports. Same burn-down rules as above:
- * these predate the utils gate and are infrastructure reads (logger, db,
- * storage, order-refusal formatting) rather than state. Fix with a port and
- * delete the path here once the util no longer needs the service.
+ * Grandfathered `utils -> services` imports — burned down to zero.
+ * Kept as an empty export so `boundary_allowlist.test.ts` pins that no new
+ * exceptions are added back.
  */
-export const utilsToServicesAllowlist = [
-  "src/utils/appReset.ts",
-  "src/utils/errorUtils.ts",
-  "src/utils/retryPolicy.ts",
-];
+export const utilsToServicesAllowlist = [];

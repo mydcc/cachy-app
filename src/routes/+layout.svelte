@@ -41,7 +41,7 @@ import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { trackPageView } from "../services/trackingService";
   import { initZoomPlugin } from "../lib/chartSetup";
-  import { registerResetCoordinator } from "../utils/appReset";
+  import { registerResetCoordinator } from "../services/appReset";
   import { applyDensityAttribute } from "../lib/ui/density";
   import BackgroundRenderer from "../components/shared/BackgroundRenderer.svelte";
 

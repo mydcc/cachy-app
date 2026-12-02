@@ -6,9 +6,7 @@
       "lib->components": 6,
       "lib->services": 14,
       "lib->stores": 39,
-      "services->stores": 111,
-      "utils->lib": 2,
-      "utils->services": 7
+      "services->stores": 111
     }
   },
   "lazy": {
@@ -19,7 +17,7 @@
   "combined": {
     "sccs": [
       {
-        "size": 76,
+        "size": 74,
         "sample": "src/components/shared/AcademyContent.svelte"
       }
     ]

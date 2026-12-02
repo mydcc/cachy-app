@@ -71,6 +71,8 @@ import { capabilitiesOf, isKnownExchange } from "./exchangeCapabilities";
 import { canCarryStopLoss, stopLossPlacement } from "./exchange/stopLossPlacement";
 import type { OrderEntryType, TimeInForce } from "./exchangeCapabilities";
 import { cachyAction } from "../utils/exchange/restSigningPlan";
+import type { TranslationKey } from "../locales/schema";
+import type { DisplayableError, Translate } from "../utils/errorUtils";
 
 // ---------------------------------------------------------------------------
 // Gate pass
@@ -229,12 +231,24 @@ export interface BotAttribution {
  */
 export const BOT_PAPER_ONLY_MESSAGE_KEY = "orderGate.botPaperOnly";
 
-export class OrderRefusedError extends Error {
+export class OrderRefusedError extends Error implements DisplayableError {
     public readonly refusal: OrderRefusal;
     constructor(refusal: OrderRefusal) {
         super(`Order refused: ${refusal.field} (${refusal.reason})`);
         this.name = "OrderRefusedError";
         this.refusal = refusal;
+    }
+
+    /**
+     * FEAT-0011: renders the trader-facing refusal message via `translateRefusal`.
+     * The `orderGate.*` message keys are all in the schema; per-field keys
+     * (`orderGate.fields.<field>`) are assembled at runtime and deliberately
+     * allowed to miss (`translateRefusal` falls back to the raw field name).
+     */
+    formatDisplayMessage(t: Translate): string {
+        return translateRefusal(this.refusal, (key, options) =>
+            t(key as TranslationKey, options),
+        );
     }
 }
 

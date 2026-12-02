@@ -42,7 +42,7 @@ import { paperJournalService } from "./paperJournalService";
 import { paperState } from "../stores/paperTrading.svelte";
 import { CONSTANTS } from "../lib/constants";
 import { journalState } from "../stores/journal.svelte";
-import { normalizeJournalEntry } from "../utils/utils";
+import { normalizeJournalEntry } from "../lib/journalEntry";
 
 const PRICE = new Decimal(50000);
 const HASH = "ab".repeat(32);

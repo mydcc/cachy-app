@@ -16,8 +16,8 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { dbService } from "../services/dbService";
-import { storageService } from "../services/storageService";
+import { dbService } from "./dbService";
+import { storageService } from "./storageService";
 import {
     registerResetCoordinator,
     RESET_CHANNEL_NAME,

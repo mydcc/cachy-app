@@ -93,9 +93,10 @@ const utilsToServices = extractArray(boundariesText, "utilsToServicesAllowlist")
 describe("architecture boundary allowlist is not stale", () => {
 	it("parsed both allowlists", () => {
 		// Guards against a regex that silently returns nothing and makes every
-		// assertion below vacuous.
+		// assertion below vacuous. `utilsToServices` is burned down to zero and
+		// must stay empty.
 		expect(servicesToStores.length).toBeGreaterThan(0);
-		expect(utilsToServices.length).toBeGreaterThan(0);
+		expect(utilsToServices).toEqual([]);
 	});
 
 	it.each(servicesToStores)(
@@ -106,18 +107,6 @@ describe("architecture boundary allowlist is not stale", () => {
 			expect(
 				hasValueImportFrom(readFileSync(file, "utf-8"), "stores"),
 				`${relativePath} no longer value-imports stores — drop it from servicesToStoresAllowlist (burn-down only)`,
-			).toBe(true);
-		},
-	);
-
-	it.each(utilsToServices)(
-		"%s still imports a service (else remove it from utilsToServicesAllowlist)",
-		(relativePath) => {
-			const file = path.join(REPO_ROOT, relativePath);
-			expect(existsSync(file), `${relativePath} is listed but does not exist`).toBe(true);
-			expect(
-				hasValueImportFrom(readFileSync(file, "utf-8"), "services"),
-				`${relativePath} no longer value-imports services — drop it from utilsToServicesAllowlist (burn-down only)`,
 			).toBe(true);
 		},
 	);

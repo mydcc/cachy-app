@@ -16,8 +16,8 @@
  */
 
 import { Decimal } from "decimal.js";
-import { parseDecimal } from "./utils";
-import { effectiveRiskPercentage } from "../lib/risk";
+import { parseDecimal } from "../utils/utils";
+import { effectiveRiskPercentage } from "./risk";
 
 /**
  * BUG-0648 — one predicate for "the form no longer states what the last

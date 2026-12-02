@@ -17,14 +17,17 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { RetryPolicy, type RetryConfig } from './retryPolicy';
-import { logger } from '../services/logger';
+import { RetryPolicy, type RetryConfig, type RetryLogger } from './retryPolicy';
 
 describe('RetryPolicy', () => {
+    let mockLogger: RetryLogger;
+
     beforeEach(() => {
         vi.useFakeTimers();
-        vi.spyOn(logger, 'warn').mockImplementation(() => {});
-        vi.spyOn(logger, 'error').mockImplementation(() => {});
+        mockLogger = {
+            warn: vi.fn(),
+            error: vi.fn(),
+        };
         // Mock Math.random to return a fixed value (0.5) so jitter factor is deterministic
         // 0.8 + 0.5 * 0.4 = 1.0 (no jitter effectively, or strictly controlled)
         vi.spyOn(Math, 'random').mockReturnValue(0.5);
@@ -41,15 +44,16 @@ describe('RetryPolicy', () => {
             maxAttempts: 3,
             initialDelayMs: 100,
             maxDelayMs: 1000,
-            jitter: false
+            jitter: false,
+            logger: mockLogger,
         };
 
         const result = await RetryPolicy.execute(fn, config);
 
         expect(result).toBe('success');
         expect(fn).toHaveBeenCalledTimes(1);
-        expect(logger.warn).not.toHaveBeenCalled();
-        expect(logger.error).not.toHaveBeenCalled();
+        expect(mockLogger.warn).not.toHaveBeenCalled();
+        expect(mockLogger.error).not.toHaveBeenCalled();
     });
 
     it('should retry on failure and succeed', async () => {
@@ -63,7 +67,8 @@ describe('RetryPolicy', () => {
             initialDelayMs: 100,
             maxDelayMs: 1000,
             backoffFactor: 2,
-            jitter: false
+            jitter: false,
+            logger: mockLogger,
         };
 
         const promise = RetryPolicy.execute(fn, config);
@@ -77,7 +82,7 @@ describe('RetryPolicy', () => {
 
         expect(result).toBe('success');
         expect(fn).toHaveBeenCalledTimes(3);
-        expect(logger.warn).toHaveBeenCalledTimes(2);
+        expect(mockLogger.warn).toHaveBeenCalledTimes(2);
     });
 
     it('should fail after max attempts', async () => {
@@ -88,7 +93,8 @@ describe('RetryPolicy', () => {
             maxAttempts: 3,
             initialDelayMs: 100,
             maxDelayMs: 1000,
-            jitter: false
+            jitter: false,
+            logger: mockLogger,
         };
 
         const promise = RetryPolicy.execute(fn, config);
@@ -106,8 +112,7 @@ describe('RetryPolicy', () => {
         expect(fn).toHaveBeenCalledTimes(3);
 
         if (import.meta.env.DEV) {
-            expect(logger.error).toHaveBeenCalledWith(
-                "market",
+            expect(mockLogger.error).toHaveBeenCalledWith(
                 expect.stringContaining("failed after 3 attempts"),
                 error
             );
@@ -121,7 +126,8 @@ describe('RetryPolicy', () => {
             initialDelayMs: 100,
             maxDelayMs: 10000,
             backoffFactor: 3,
-            jitter: false
+            jitter: false,
+            logger: mockLogger,
         };
 
         RetryPolicy.execute(fn, config).catch(() => {});
@@ -137,9 +143,9 @@ describe('RetryPolicy', () => {
 
         expect(fn).toHaveBeenCalledTimes(4);
 
-        expect(logger.warn).toHaveBeenNthCalledWith(1, "market", expect.stringContaining("Retrying in 100ms"), expect.any(Error));
-        expect(logger.warn).toHaveBeenNthCalledWith(2, "market", expect.stringContaining("Retrying in 300ms"), expect.any(Error));
-        expect(logger.warn).toHaveBeenNthCalledWith(3, "market", expect.stringContaining("Retrying in 900ms"), expect.any(Error));
+        expect(mockLogger.warn).toHaveBeenNthCalledWith(1, expect.stringContaining("Retrying in 100ms"), expect.any(Error));
+        expect(mockLogger.warn).toHaveBeenNthCalledWith(2, expect.stringContaining("Retrying in 300ms"), expect.any(Error));
+        expect(mockLogger.warn).toHaveBeenNthCalledWith(3, expect.stringContaining("Retrying in 900ms"), expect.any(Error));
     });
 
     it('should cap delay at maxDelayMs', async () => {
@@ -149,7 +155,8 @@ describe('RetryPolicy', () => {
             initialDelayMs: 100,
             maxDelayMs: 250,
             backoffFactor: 2,
-            jitter: false
+            jitter: false,
+            logger: mockLogger,
         };
 
         RetryPolicy.execute(fn, config).catch(() => {});
@@ -167,7 +174,7 @@ describe('RetryPolicy', () => {
         await vi.advanceTimersByTimeAsync(250);
 
         expect(fn).toHaveBeenCalledTimes(5);
-        expect(logger.warn).toHaveBeenLastCalledWith("market", expect.stringContaining("Retrying in 250ms"), expect.any(Error));
+        expect(mockLogger.warn).toHaveBeenLastCalledWith(expect.stringContaining("Retrying in 250ms"), expect.any(Error));
     });
 
     it('should apply jitter', async () => {
@@ -176,7 +183,8 @@ describe('RetryPolicy', () => {
             maxAttempts: 2,
             initialDelayMs: 100,
             maxDelayMs: 1000,
-            jitter: true
+            jitter: true,
+            logger: mockLogger,
         };
 
         // Mock random to 0 -> jitter factor = 0.8
@@ -188,7 +196,7 @@ describe('RetryPolicy', () => {
         await vi.advanceTimersByTimeAsync(80);
 
         expect(fn).toHaveBeenCalledTimes(2);
-        expect(logger.warn).toHaveBeenCalledWith("market", expect.stringContaining("Retrying in 80ms"), expect.any(Error));
+        expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining("Retrying in 80ms"), expect.any(Error));
     });
 
     it('should stop retrying if shouldRetry returns false', async () => {
@@ -198,13 +206,31 @@ describe('RetryPolicy', () => {
             maxAttempts: 5,
             initialDelayMs: 100,
             maxDelayMs: 1000,
-            shouldRetry
+            shouldRetry,
+            logger: mockLogger,
         };
 
         await expect(RetryPolicy.execute(fn, config)).rejects.toThrow('fatal error');
 
         expect(fn).toHaveBeenCalledTimes(1);
         expect(shouldRetry).toHaveBeenCalledWith(expect.any(Error));
-        expect(logger.warn).not.toHaveBeenCalled();
+        expect(mockLogger.warn).not.toHaveBeenCalled();
+    });
+
+    it('works without a logger configured', async () => {
+        const fn = vi.fn()
+            .mockRejectedValueOnce(new Error('transient'))
+            .mockResolvedValue('ok');
+
+        const promise = RetryPolicy.execute(fn, {
+            maxAttempts: 2,
+            initialDelayMs: 50,
+            maxDelayMs: 500,
+            jitter: false,
+        });
+
+        await vi.advanceTimersByTimeAsync(50);
+        await expect(promise).resolves.toBe('ok');
+        expect(fn).toHaveBeenCalledTimes(2);
     });
 });

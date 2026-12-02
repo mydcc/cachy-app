@@ -74,7 +74,7 @@
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { formatDynamicDecimal, parseDecimal } from "../../utils/utils";
-  import { describeStaleness } from "../../utils/tradeStaleness";
+  import { describeStaleness } from "../../lib/tradeStaleness";
   import { tradeCalculator } from "../../services/tradeCalculator.svelte";
   import type { TranslationKey } from "../../locales/schema";
 

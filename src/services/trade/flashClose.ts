@@ -380,7 +380,11 @@ async function flashClosePosition(
                         maxAttempts: 5,
                         initialDelayMs: 500,
                         maxDelayMs: 5000,
-                        name: "FlashClose Recovery Sync"
+                        name: "FlashClose Recovery Sync",
+                        logger: {
+                            warn: (msg, err) => logger.warn("market", msg, err),
+                            error: (msg, err) => logger.error("market", msg, err),
+                        },
                     });
                 } catch (err) {
                     logger.error("market", `[FlashClose] CRITICAL: All recovery sync attempts failed.`, err);

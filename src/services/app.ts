@@ -31,7 +31,7 @@ import { CONSTANTS } from "../lib/constants";
 import { modalState } from "../stores/modal.svelte";
 import { setSymbolPickerSelectHandler } from "../lib/windows/symbolPickerBridge";
 import { parseDecimal, generateId } from "../utils/utils";
-import { describeStaleness } from "../utils/tradeStaleness";
+import { describeStaleness } from "../lib/tradeStaleness";
 import { effectiveRiskPercentage } from "../lib/risk";
 import { safeJsonParse } from "../utils/safeJson";
 import type { JournalEntry } from "../stores/types";
