@@ -32,6 +32,7 @@
 import type { Component } from "svelte";
 import type { WindowType } from "../../../lib/windows/types";
 import { handleLazyLoadFailure } from "../../../lib/staleDeploymentRecovery";
+import DialogView from "./DialogView.svelte";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type WindowViewComponent = Component<any>;
@@ -39,6 +40,15 @@ export type WindowViewComponent = Component<any>;
 export type WindowViewLoaderMap = Partial<
   Record<WindowType, () => Promise<{ default: WindowViewComponent }>>
 >;
+
+/**
+ * Lightweight views that must render synchronously on the first frame (e.g.
+ * confirmation dialogs opened from user actions, which must never flash an
+ * empty frame while fetching a lazy chunk).
+ */
+const EAGER_VIEWS: Partial<Record<WindowType, WindowViewComponent>> = {
+  dialog: DialogView,
+};
 
 const loadMarkdownView = () => import("./MarkdownView.svelte");
 
@@ -49,7 +59,6 @@ const DEFAULT_LOADERS: WindowViewLoaderMap = {
   chart: () => import("./CandleChartView.svelte"),
   controlcenter: () =>
     import("../../alerts/controlcenter/ControlCenterView.svelte"),
-  dialog: () => import("./DialogView.svelte"),
   iframe: () => import("./IframeView.svelte"),
   symbolpicker: () => import("./SymbolPickerView.svelte"),
   guide: loadMarkdownView,
@@ -59,7 +68,9 @@ const DEFAULT_LOADERS: WindowViewLoaderMap = {
 };
 
 let activeLoaders: WindowViewLoaderMap = DEFAULT_LOADERS;
-const resolvedViews = new Map<WindowType, WindowViewComponent>();
+const resolvedViews = new Map<WindowType, WindowViewComponent>(
+  Object.entries(EAGER_VIEWS) as [WindowType, WindowViewComponent][],
+);
 const inflightLoads = new Map<WindowType, Promise<WindowViewComponent | null>>();
 
 export function getCachedWindowView(
@@ -103,5 +114,13 @@ export function resetWindowViewLoadersForTests(
 ): void {
   resolvedViews.clear();
   inflightLoads.clear();
+  if (!overrides) {
+    for (const [type, view] of Object.entries(EAGER_VIEWS) as [
+      WindowType,
+      WindowViewComponent,
+    ][]) {
+      resolvedViews.set(type, view);
+    }
+  }
   activeLoaders = overrides ?? DEFAULT_LOADERS;
 }
