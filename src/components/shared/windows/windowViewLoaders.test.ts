@@ -23,6 +23,13 @@ vi.mock("../../../lib/staleDeploymentRecovery", () => ({
   handleLazyLoadFailure: handleLazyLoadFailureMock,
 }));
 
+const FakeDefaultView = vi.hoisted(() => (() => null) as unknown);
+vi.mock("../AcademyContent.svelte", () => ({ default: FakeDefaultView }));
+vi.mock("../../alerts/controlcenter/ControlCenterView.svelte", () => ({
+  default: FakeDefaultView,
+}));
+vi.mock("./CandleChartView.svelte", () => ({ default: FakeDefaultView }));
+
 import {
   getCachedWindowView,
   loadWindowView,
@@ -84,5 +91,34 @@ describe("windowViewLoaders", () => {
 
     await expect(loadWindowView("chart")).resolves.toBe(FakeView);
     expect(getCachedWindowView("chart")).toBe(FakeView);
+  });
+
+  it("clears inflight state when concurrent callers await a rejecting load", async () => {
+    const err = new Error("concurrent failure");
+    const loader = vi
+      .fn<() => Promise<{ default: WindowViewComponent }>>()
+      .mockRejectedValueOnce(err)
+      .mockResolvedValueOnce({ default: FakeView });
+    resetWindowViewLoadersForTests({ controlcenter: loader });
+
+    const [a, b] = await Promise.all([
+      loadWindowView("controlcenter"),
+      loadWindowView("controlcenter"),
+    ]);
+    expect(a).toBeNull();
+    expect(b).toBeNull();
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(handleLazyLoadFailureMock).toHaveBeenCalledTimes(1);
+
+    await expect(loadWindowView("controlcenter")).resolves.toBe(FakeView);
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it("resolves academy, controlcenter, and chart through DEFAULT_LOADERS", async () => {
+    resetWindowViewLoadersForTests();
+    for (const type of ["academy", "controlcenter", "chart"] as const) {
+      await expect(loadWindowView(type)).resolves.toBe(FakeDefaultView);
+      expect(getCachedWindowView(type)).toBe(FakeDefaultView);
+    }
   });
 });

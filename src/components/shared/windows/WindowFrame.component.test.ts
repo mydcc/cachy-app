@@ -84,6 +84,8 @@ import { Z_LAYERS } from "../../../lib/windows/zLayers";
 import { settingsState } from "../../../stores/settings.svelte";
 import { DEFAULT_WINDOW_FONT_SIZE } from "../../../lib/constants";
 import EmptyStub from "../../../tests/helpers/EmptyStub.svelte";
+import ModalHostContent from "../../../tests/helpers/ModalHostContent.svelte";
+import { loadWindowView, resetWindowViewLoadersForTests } from "./windowViewLoaders";
 
 /** A window that opts into the font-size control, as the readers and the Academy do. */
 class ProbeWindow extends WindowBase {
@@ -3247,5 +3249,62 @@ describe("BUG-0712 — a chrome control at its bound is unavailable, not silent"
             }),
         );
         expect(decreaseAtMax.hasAttribute("aria-disabled")).toBe(false);
+    });
+});
+
+describe("Lazy view resolution (WindowFrame)", () => {
+    class LazyProbeWindow extends WindowBase {
+        constructor(windowType: "academy" | "window" = "academy") {
+            super({ title: "Lazy Probe", windowType });
+        }
+
+        get component() {
+            return null;
+        }
+    }
+
+    afterEach(() => {
+        resetWindowViewLoadersForTests();
+    });
+
+    it("mounts synchronously from cache without re-invoking the loader", async () => {
+        const loader = vi.fn(async () => ({ default: ModalHostContent }));
+        resetWindowViewLoadersForTests({ academy: loader });
+        await loadWindowView("academy");
+        expect(loader).toHaveBeenCalledTimes(1);
+
+        mountFrame(new LazyProbeWindow("academy"));
+        expect(host?.textContent).toContain("Open confirm");
+        expect(loader).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores late resolution after unmount (cancellation)", async () => {
+        let resolveLoad!: (mod: { default: typeof ModalHostContent }) => void;
+        const loader = vi.fn(
+            () =>
+                new Promise<{ default: typeof ModalHostContent }>((resolve) => {
+                    resolveLoad = resolve;
+                }),
+        );
+        resetWindowViewLoadersForTests({ academy: loader });
+
+        mountFrame(new LazyProbeWindow("academy"));
+        expect(loader).toHaveBeenCalledTimes(1);
+
+        unmount(component as never);
+        component = null;
+        resolveLoad({ default: ModalHostContent });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(host?.textContent).not.toContain("Open confirm");
+    });
+
+    it("renders cleanly without throwing when loadWindowView resolves to null", async () => {
+        resetWindowViewLoadersForTests({});
+        const { content } = mountFrame(new LazyProbeWindow("window"));
+        await Promise.resolve();
+        flushSync();
+        expect(content()).not.toBeNull();
+        expect(content().querySelector(".content-wrapper")?.children.length).toBe(0);
     });
 });

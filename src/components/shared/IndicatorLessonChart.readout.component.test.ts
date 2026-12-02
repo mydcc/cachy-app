@@ -67,7 +67,7 @@ vi.mock("../../services/marketWatcher", () => ({
 
 vi.mock("../../stores/market.svelte", async () => {
   const { marketState } = await import(
-    "../../lib/windows/implementations/marketState.helper.svelte"
+    "./windows/marketState.helper.svelte"
   );
   return { marketState };
 });

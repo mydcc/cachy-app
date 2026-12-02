@@ -87,8 +87,8 @@
     );
 
     $effect(() => {
+        lazyViewComponent = null;
         if (win.component || getCachedWindowView(win.windowType)) {
-            lazyViewComponent = null;
             return;
         }
         let cancelled = false;
@@ -757,6 +757,7 @@
      */
     $effect(() => {
         if (!win.fitContentOnce) return;
+        if (!resolvedComponent) return;
         if (fittedWin === win) return;
         const header = headerEl;
         const inner = contentInnerEl;
