@@ -3,7 +3,7 @@
   "static": {
     "sccs": [],
     "uphillPairs": {
-      "lib->stores": 16,
+      "lib->stores": 6,
       "services->stores": 111
     }
   },
