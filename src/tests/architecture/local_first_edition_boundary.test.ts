@@ -274,6 +274,7 @@ const CLASS_A_MODULES = [
     "src/stores/settings/secretsLoader",
     "src/stores/settings/accounts",
     "src/stores/settings/aiProviders",
+    "src/lib/ai/aiProviders",
     "src/services/tradeService",
     "src/services/omsService",
     "src/services/orderGate",

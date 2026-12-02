@@ -25,7 +25,7 @@
  * a network or a DOM.
  */
 
-import type { AiApiFlavor } from "../../stores/settings/aiProviders";
+import type { AiApiFlavor } from "./aiProviders";
 
 /** Token counts a provider reports for a request, when it reports any. */
 export interface StreamUsage {

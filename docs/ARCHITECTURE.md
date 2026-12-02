@@ -67,10 +67,11 @@ browser                                                 server (SvelteKit node a
   `PositionsSidebar.svelte` and the chart/iframe windows), so treat it as
   client code, not as a server boundary.
 - **`physics/`, `pets/`** — the 3D/visual layer.
-- `presets.ts`, `constants.ts`, `version.ts`, `chartSetup.ts`, plus the Svelte
-  action directories `actions/` (click-outside, input enhancements, portal,
-  tooltip) and `src/actions/` (burn, markdown, tracking, viewport) — there is no
-  flat `actions.ts`.
+- `constants.ts`, `version.ts`, `chartSetup.ts`, plus the Svelte action
+  directories `lib/actions/` (click-outside, portal, tooltip) and `src/actions/`
+  (burn, markdown, tracking, viewport, input enhancements) — there is no flat
+  `actions.ts`. `presets.ts` used to live here and now sits in `src/stores/`
+  because it reads and writes `presetState`/`tradeState`.
 
 ### `src/stores/` — Svelte 5 rune state
 
@@ -79,13 +80,18 @@ One store per topic, tests beside them. `*.svelte.ts` because they use runes.
 `trade`, `results`, `market` (plus `market/` helpers), `account`,
 `accountVerification`, `journal`,
 `settings` (plus `settings/` helpers — `settingsTypes`, `persistenceSchema`,
-`tracking`, `secretsLoader`, `migrations`, `accounts`, `aiProviders`,
+`tracking`, `secretsLoader`, `migrations`, `accounts`, `aiProviders` (a
+re-export barrel for the pure registry in `src/lib/ai/aiProviders.ts`),
 `resets`, `sourceScan`, and the `core`/`display` sub-stores), `preset`, `notes`, `favorites`,
 `analysis`, `indicator`, `news`, `ai`, `chat`, `modal`, `ui`, `effects`,
 `quiz`, `fireStore`, `alerts`, `alertPanel`, `drawings`, `externalChannels`,
 `externalDeliveryLog`, `confirmationPolicy`, `entitlement`,
 `notifications`, `notificationSound`, `onboarding`, `paperTrading`,
 `riskLimits`, `tpsl`.
+
+Imperative adapters that only orchestrate stores live here too rather than in
+`src/lib/`: `presets.ts`, `navigation/open-entry.ts`, `alerts/openAlertPanel.ts`,
+`alerts/openAutomationDesk.ts`, `academy/useLiveExplanation.svelte.ts`.
 
 `settings/secretsLoader.ts` is the sensitive one: it holds `SENSITIVE_KEYS`, the
 credentials encrypted with the device key (IndexedDB-backed, with a canary that

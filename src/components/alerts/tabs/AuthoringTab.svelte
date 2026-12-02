@@ -21,12 +21,13 @@
   ## Why the state lives here and not in a `.svelte.ts` beside the port
 
   `useLiveExplanation.svelte.ts` is the obvious model, and copying it would
-  have been wrong: it sits in `src/lib/academy/` and imports `aiState`, which
-  is `lib -> stores` — an **uphill** edge, the direction `arch-cycles.mjs`
-  freezes. That particular edge is grandfathered in the baseline; a second one
-  would turn the ratchet red. A component is layer `components`, from which
-  every import here is downhill, so the state belongs in the component and the
-  logic stays in the pure modules under `lib/ai/ruleAuthoring/`.
+  have been wrong: when this was written it sat in `src/lib/academy/` and
+  imported `aiState`, which is `lib -> stores` — an **uphill** edge, the
+  direction `arch-cycles.mjs` freezes. (It has since moved to
+  `src/stores/academy/`, where that read is legal; the shape below is still the
+  one this tab wants.) A component is layer `components`, from which every
+  import here is downhill, so the state belongs in the component and the logic
+  stays in the pure modules under `lib/ai/ruleAuthoring/`.
 
   ## What this component is careful about
 

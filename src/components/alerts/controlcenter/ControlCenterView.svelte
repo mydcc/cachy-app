@@ -47,7 +47,7 @@
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { windowManager } from "../../../lib/windows/WindowManager.svelte";
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
-    import { openAlertPanelWith } from "../../../lib/alerts/openAlertPanel";
+    import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
     import { controlCenterUnread } from "../../../stores/controlCenterUnread.svelte";
     import { tradeState } from "../../../stores/trade.svelte";
     import type { TranslationKey } from "../../../locales/schema";

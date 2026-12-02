@@ -28,16 +28,16 @@
  * an abort instead of writing `error`.
  */
 
-import { aiState } from "../../stores/ai.svelte";
-import type { CatalogueEntry } from "../alerts/indicatorCatalogue";
-import { isAbortError } from "../ai/completion";
-import type { LessonSeries } from "./indicatorLessonSeries";
+import { aiState } from "../ai.svelte";
+import type { CatalogueEntry } from "../../lib/alerts/indicatorCatalogue";
+import { isAbortError } from "../../lib/ai/completion";
+import type { LessonSeries } from "../../lib/academy/indicatorLessonSeries";
 import {
     buildExplanationContext,
     buildExplanationMessages,
     type ExplanationLocale,
-} from "./liveExplanation";
-import type { ParamValue, PriceField } from "../rules/types";
+} from "../../lib/academy/liveExplanation";
+import type { ParamValue, PriceField } from "../../lib/rules/types";
 
 export type ExplanationStatus = "idle" | "streaming" | "done" | "error";
 

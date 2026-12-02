@@ -97,7 +97,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     // FEAT-0395 -- creating an alert from the chart.
     import { conditionFromChartClick, ruleTimeframeFor } from "../../../lib/alerts/chartAlertSeed";
-    import { openAlertPanelWith } from "../../../lib/alerts/openAlertPanel";
+    import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
     import { DEFAULT_RULE_TIMEFRAME } from "../../../stores/alertPanel.svelte";
 
     interface Props {
@@ -573,7 +573,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // Indicator overlay/sub-pane layer (EMA, SMA, oscillators, volume…).
         // Replaces the old EMA-only trio. Height-gated sub-panes keep a small
         // chart window from being cluttered with unusable mini-panes.
-        indicatorLayer = new IndicatorLayer(chart, getVar, candleSeries, syncPaneHeaders);
+        indicatorLayer = new IndicatorLayer(chart, getVar, indicatorState, candleSeries, syncPaneHeaders);
         // Seed the real height straight away: the layer defaults to the
         // minimum, and waiting for the ResizeObserver's first callback means
         // the initial render can lay out sub-panes for a chart far shorter
@@ -1539,8 +1539,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
                         try {
                             // Render the full indicator layer (overlays + sub-panes).
-                            // The layer reads indicatorState itself, so no extra
-                            // wiring beyond passing the aligned candle rows.
+                            // The layer was handed indicatorState at
+                            // construction, so passing the aligned candle rows
+                            // is all the wiring a render needs.
                             indicatorLayer?.render(rows);
                         } catch (e) {
                             console.error("[CandleChartView] Indicator render failed; candles stay live:", e);

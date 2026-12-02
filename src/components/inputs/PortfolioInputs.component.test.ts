@@ -120,7 +120,7 @@ vi.mock("../../services/paperAccountFeed", () => ({
 }));
 
 vi.mock("../../utils/inputUtils", () => ({ numberInput: () => ({ destroy() {} }) }));
-vi.mock("../../lib/actions/inputEnhancements", () => ({
+vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
 vi.mock("../../utils/safeJson", () => ({

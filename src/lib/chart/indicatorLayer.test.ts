@@ -179,7 +179,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("does not open sub-panes when the chart is too short (height gating)", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(200); // below MIN_CHART_HEIGHT (360)
         Object.assign(indicatorState, makeState({ rsi: on({ length: 14, source: "close" }) }));
         layer.render(makeRows(60));
@@ -188,7 +188,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("opens exactly the chart-enabled sub-panes when tall enough (showInChart gating)", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({ rsi: on({ length: 14, source: "close" }) }));
         layer.render(makeRows(60));
@@ -201,7 +201,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("tears down previously managed series before re-rendering", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({ rsi: on({ length: 14, source: "close" }) }));
         layer.render(makeRows(60));
@@ -213,7 +213,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("skips hidden indicators so they do not consume a slot", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState()); // everything off
         layer.render(makeRows(60));
@@ -225,7 +225,7 @@ describe("IndicatorLayer", () => {
 
     it("reports the visible sub-panes, with their settings, via onPanesChanged", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({ rsi: on({ length: 14, source: "close" }) }));
         layer.render(makeRows(60));
@@ -239,7 +239,7 @@ describe("IndicatorLayer", () => {
 
     it("reports multi-value settings so the label can read like 'MACD 12 26 9'", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({
             volume: { enabled: false, showInChart: false },
@@ -255,7 +255,7 @@ describe("IndicatorLayer", () => {
 
     it("omits the volume pane from onPanesChanged when volume is hidden from the chart", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({ volume: { enabled: true, showInChart: false } }));
         layer.render(makeRows(60));
@@ -269,7 +269,7 @@ describe("IndicatorLayer", () => {
         // fitted 3 panes and silently dropped StochRSI and CCI even though
         // they were switched on in Settings.
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(451);
         Object.assign(indicatorState, makeState({
             rsi: on({ length: 14, source: "close" }),
@@ -290,7 +290,7 @@ describe("IndicatorLayer", () => {
 
     it("caps at what fits once the panes would fall below the readable floor", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(400); // budget 260 -> floor(260/56) = 4 panes
         Object.assign(indicatorState, makeState({
             rsi: on({ length: 14, source: "close" }),
@@ -311,7 +311,7 @@ describe("IndicatorLayer", () => {
         // threshold was crossed, so enlarging a already-tall chart never
         // gained panes until the next full data render.
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(400);
         Object.assign(indicatorState, makeState({
             rsi: on({ length: 14, source: "close" }),
@@ -331,7 +331,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("resizes existing panes without rebuilding them when only the height changes", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(451);
         Object.assign(indicatorState, makeState({
             rsi: on({ length: 14, source: "close" }),
@@ -351,7 +351,7 @@ describe("IndicatorLayer", () => {
 
     it("renders collapsed indicator as materialized strip without series", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({
             rsi: { ...on({ length: 14, source: "close" }), visible: false },
@@ -370,7 +370,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("keeps the strip pane alive when its neighbors' series are removed", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({
             rsi: { ...on({ length: 14, source: "close" }), visible: false },
@@ -388,7 +388,7 @@ describe("IndicatorLayer", () => {
 
     it("keeps indices stable when a collapsed pane sits between open ones", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({
             rsi: { ...on({ length: 14, source: "close" }), visible: false },
@@ -408,7 +408,7 @@ describe("IndicatorLayer", () => {
 
     it("draws no pane at all for indicators hidden via showInChart", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({
             rsi: { ...on({ length: 14, source: "close" }), showInChart: false },
@@ -426,7 +426,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("assigns heights in one stretch-factor pass after all panes materialize", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({
             rsi: { ...on({ length: 14, source: "close" }), visible: false },
@@ -449,7 +449,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("keeps collapsed strips at 20px when the window grows past the capped pane height", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({
             rsi: { ...on({ length: 14, source: "close" }), visible: false },
@@ -471,7 +471,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("draws no bollinger lines when hidden via showInChart, all three when shown", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         const addSeries = env.chart.addSeries as ReturnType<typeof vi.fn>;
         Object.assign(indicatorState, makeState({
@@ -493,7 +493,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("draws the bollinger bands over the card's configured source", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         const addSeries = env.chart.addSeries as ReturnType<typeof vi.fn>;
         const rows = makeRows(60);
@@ -531,7 +531,7 @@ describe("IndicatorLayer", () => {
 
     it("draws no pivot price lines when hidden via showInChart", () => {
         const candle = makeSeries();
-        const layer = new IndicatorLayer(env.chart, getColor, candle);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, candle);
         layer.setAvailableHeight(1000);
         const createPriceLine = candle.createPriceLine as ReturnType<typeof vi.fn>;
         Object.assign(indicatorState, makeState({
@@ -556,7 +556,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("draws indicator lines with the configured width (default 1px)", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         const addSeries = env.chart.addSeries as ReturnType<typeof vi.fn>;
         Object.assign(indicatorState, makeState({ rsi: on({ length: 14, source: "close" }) }));
@@ -581,7 +581,7 @@ describe("IndicatorLayer", () => {
 
     it("draws a sub-pane when disabled for Technicals but enabled for the chart", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1000);
         Object.assign(indicatorState, makeState({
             volume: { enabled: true, showInChart: false },
@@ -597,7 +597,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("draws overlays when disabled for Technicals but enabled for the chart", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         const addSeries = env.chart.addSeries as ReturnType<typeof vi.fn>;
         Object.assign(indicatorState, makeState({
@@ -612,7 +612,7 @@ describe("IndicatorLayer", () => {
     });
 
     it("hides an overlay when showInChart is false despite enabled", () => {
-        const layer = new IndicatorLayer(env.chart, getColor);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
         layer.setAvailableHeight(1000);
         const addSeries = env.chart.addSeries as ReturnType<typeof vi.fn>;
         Object.assign(indicatorState, makeState({
@@ -626,7 +626,7 @@ describe("IndicatorLayer", () => {
 
     it("clears reported panes when the indicator layer is destroyed", () => {
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1000);
         layer.render(makeRows(60));
         onPanesChanged.mockClear();
@@ -682,7 +682,7 @@ describe("IndicatorLayer — pane headers on a live tick", () => {
     function headersAfterTick(rows: ChartRow[]): PaneInfo[] {
         const env = makeChart();
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1400);
         layer.render(rows.map((r) => ({ ...r })));
         layer.updateHeaderValues(TICK);
@@ -692,7 +692,7 @@ describe("IndicatorLayer — pane headers on a live tick", () => {
     function fullRender(rows: ChartRow[]) {
         const env = makeChart();
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1400);
         layer.render(rows);
         return { panes: reportedPanes(onPanesChanged), chartPanes: env.panes };
@@ -760,7 +760,7 @@ describe("IndicatorLayer — oscillator lines follow their cards", () => {
     function paneLines(key: string): number[][] {
         const env = makeChart();
         const onPanesChanged = vi.fn();
-        const layer = new IndicatorLayer(env.chart, getColor, null, onPanesChanged);
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);
         layer.setAvailableHeight(1400);
         const rows = makeRows(120).map((r, i) => ({ ...r, high: r.close + (i % 3) * 1.5, low: r.close - (i % 7) * 0.8 }));
         layer.render(rows);
@@ -829,7 +829,7 @@ describe("IndicatorLayer — the Ichimoku lines an alert reads are the lines dra
     function drawnLines(card: Record<string, unknown>): Map<number, number>[] {
         Object.assign(indicatorState, makeState({ volume: { enabled: false, showInChart: false }, ichimoku: on(card) }));
         const env = makeChart();
-        const layer = new IndicatorLayer(env.chart, getColor, null, vi.fn());
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, vi.fn());
         layer.setAvailableHeight(1400);
         layer.render(rows);
         const byTime = new Map(rows.map((r, i) => [r.time as unknown as number, i]));

@@ -6,7 +6,10 @@ import type {
 } from "lightweight-charts";
 import { LineSeries, HistogramSeries } from "lightweight-charts";
 import { JSIndicators, calculatePivotsFromValues } from "../../utils/indicators";
-import { indicatorState } from "../../stores/indicator.svelte";
+import type { indicatorState } from "../../stores/indicator.svelte";
+
+/** Reactive indicator settings object injected from the store layer. */
+export type IndicatorLayerSettings = typeof indicatorState;
 import {
     type ChartRow,
     type SourceKind,
@@ -110,8 +113,8 @@ interface SubPaneContent {
  * indicator is computed at all (Technical Panel, alarms), `visible` only
  * whether the chart draws it as an open pane or as a collapsed strip.
  */
-function isCollapsed(key: string): boolean {
-    const s = indicatorState as unknown as Record<string, { visible?: boolean } | undefined>;
+function isCollapsed(settings: IndicatorLayerSettings, key: string): boolean {
+    const s = settings as unknown as Record<string, { visible?: boolean } | undefined>;
     const entry = s[key];
     return entry !== undefined && entry.visible === false;
 }
@@ -125,8 +128,8 @@ function isCollapsed(key: string): boolean {
  * the store's opt-in default (every stored entry carries the key
  * explicitly after migration).
  */
-function isShownInChart(key: string): boolean {
-    const s = indicatorState as unknown as Record<string, { showInChart?: boolean } | undefined>;
+function isShownInChart(settings: IndicatorLayerSettings, key: string): boolean {
+    const s = settings as unknown as Record<string, { showInChart?: boolean } | undefined>;
     return s[key]?.showInChart === true;
 }
 
@@ -161,6 +164,7 @@ interface ManagedSeries {
 export class IndicatorLayer {
     private chart: IChartApi;
     private getColor: ColorResolver;
+    private settings: IndicatorLayerSettings;
     private candleSeries: ISeriesApi<"Candlestick"> | null;
 
     private managed: ManagedSeries[] = [];
@@ -178,11 +182,13 @@ export class IndicatorLayer {
     constructor(
         chart: IChartApi,
         getColor: ColorResolver,
+        settings: IndicatorLayerSettings,
         candleSeries?: ISeriesApi<"Candlestick"> | null,
         onPanesChanged?: (panes: IndicatorPaneInfo[]) => void,
     ) {
         this.chart = chart;
         this.getColor = getColor;
+        this.settings = settings;
         this.candleSeries = candleSeries ?? null;
         this.onPanesChanged = onPanesChanged;
     }
@@ -306,7 +312,7 @@ export class IndicatorLayer {
                 titleKey,
                 params: content.params,
                 value: this.headerValue(content),
-                collapsed: isCollapsed(key),
+                collapsed: isCollapsed(this.settings, key),
             });
         }
     }
@@ -370,14 +376,14 @@ export class IndicatorLayer {
         const none: PaneLayout = { count: 0, height: PREFERRED_PANE_HEIGHT, strips: 0 };
         if (this.availableHeight < MIN_CHART_HEIGHT) return none;
 
-        const shown = SUB_PANES.filter((p) => isShownInChart(p.key));
+        const shown = SUB_PANES.filter((p) => isShownInChart(this.settings, p.key));
         if (shown.length === 0) return none;
 
         const budget = this.availableHeight - PRICE_PANE_MIN;
 
         // Collapsed panes claim their strip first — a strip is the cheapest
         // thing we can show — then the open panes share what is left over.
-        const collapsedCount = shown.filter((p) => isCollapsed(p.key)).length;
+        const collapsedCount = shown.filter((p) => isCollapsed(this.settings, p.key)).length;
         const stripCapacity = Math.floor(budget / STRIP_HEIGHT);
         const strips = Math.min(collapsedCount, stripCapacity);
 
@@ -531,18 +537,18 @@ export class IndicatorLayer {
      * 1-4 would trip the chart library — so both fall back to 1.
      */
     private indicatorLineWidth(): 1 | 2 | 3 | 4 {
-        const w = (indicatorState as unknown as { lineWidth?: unknown }).lineWidth;
+        const w = (this.settings as unknown as { lineWidth?: unknown }).lineWidth;
         return w === 2 || w === 3 || w === 4 ? w : 1;
     }
 
     // ---- overlays (price pane, shared right scale) ----------------------
 
     private renderOverlays(rows: ChartRow[], a: CandleColumns): void {
-        const s = indicatorState;
+        const s = this.settings;
         const P0 = 0;
 
         // Pivot points (horizontal levels on the price pane, from prior bar)
-        if (s.pivots && isShownInChart("pivots") && this.candleSeries && rows.length >= 2) {
+        if (s.pivots && isShownInChart(s, "pivots") && this.candleSeries && rows.length >= 2) {
             const prev = rows[rows.length - 2];
             const res = calculatePivotsFromValues(
                 prev.high,
@@ -577,7 +583,7 @@ export class IndicatorLayer {
         }
 
         // EMA (1-3)
-        if (isShownInChart("ema")) {
+        if (isShownInChart(s, "ema")) {
             const srcE = this.src(s.ema.source);
             const dE = getSourceData(rows, srcE);
             if (s.ema.ema1?.length)
@@ -589,7 +595,7 @@ export class IndicatorLayer {
         }
 
         // SMA (1-3)
-        if (isShownInChart("sma")) {
+        if (isShownInChart(s, "sma")) {
             if (s.sma.sma1?.length)
                 this.addLine(rows, JSIndicators.sma(a.closes, s.sma.sma1.length), P0, "--success-color", "#26a69a");
             if (s.sma.sma2?.length)
@@ -599,11 +605,11 @@ export class IndicatorLayer {
         }
 
         // WMA / HMA / VWMA
-        if (isShownInChart("wma") && s.wma.length)
+        if (isShownInChart(s, "wma") && s.wma.length)
             this.addLine(rows, JSIndicators.wma(a.closes, s.wma.length), P0, "--accent-color", "#2962ff");
-        if (isShownInChart("hma") && s.hma.length)
+        if (isShownInChart(s, "hma") && s.hma.length)
             this.addLine(rows, JSIndicators.hma(a.closes, s.hma.length), P0, "--text-tertiary", "#9aa0a6");
-        if (isShownInChart("vwma") && s.vwma.length)
+        if (isShownInChart(s, "vwma") && s.vwma.length)
             this.addLine(
                 rows,
                 JSIndicators.vwma(a.closes, a.volume, s.vwma.length),
@@ -613,7 +619,7 @@ export class IndicatorLayer {
             );
 
         // Bollinger Bands
-        if (isShownInChart("bollingerBands") && s.bollingerBands.length) {
+        if (isShownInChart(s, "bollingerBands") && s.bollingerBands.length) {
             const bbSource = getSourceData(rows, this.src(s.bollingerBands.source));
             const bb = JSIndicators.bb(bbSource, s.bollingerBands.length, s.bollingerBands.stdDev ?? 2);
             this.addLine(rows, bb.upper, P0, "--accent-color", "#2962ff");
@@ -622,7 +628,7 @@ export class IndicatorLayer {
         }
 
         // VWAP (session/fixed anchored)
-        if (isShownInChart("vwap") && s.vwap.length) {
+        if (isShownInChart(s, "vwap") && s.vwap.length) {
             const times = rows.map((r) => Number(r.time) as UTCTimestamp);
             const vw = JSIndicators.vwap(a.highs, a.lows, a.closes, a.volume, times, {
                 mode: s.vwap.anchor ?? "session",
@@ -631,7 +637,7 @@ export class IndicatorLayer {
         }
 
         // Ichimoku
-        if (isShownInChart("ichimoku")) {
+        if (isShownInChart(s, "ichimoku")) {
             const ich = JSIndicators.ichimoku(
                 a.highs,
                 a.lows,
@@ -649,19 +655,19 @@ export class IndicatorLayer {
         }
 
         // SuperTrend
-        if (isShownInChart("superTrend") && s.superTrend.period) {
+        if (isShownInChart(s, "superTrend") && s.superTrend.period) {
             const st = JSIndicators.superTrend(a.highs, a.lows, a.closes, s.superTrend.period, s.superTrend.factor ?? 3);
             this.addLine(rows, st.value, P0, "--accent-color", "#2962ff");
         }
 
         // Parabolic SAR
-        if (isShownInChart("parabolicSar")) {
+        if (isShownInChart(s, "parabolicSar")) {
             const ps = JSIndicators.psar(a.highs, a.lows, s.parabolicSar.start ?? 0.02, s.parabolicSar.increment ?? 0.02, s.parabolicSar.max ?? 0.2);
             this.addLine(rows, ps, P0, "--warning-color", "#ffb300");
         }
 
         // ATR Trailing Stop (buy/sell)
-        if (isShownInChart("atrTrailingStop") && s.atrTrailingStop.period) {
+        if (isShownInChart(s, "atrTrailingStop") && s.atrTrailingStop.period) {
             const ats = JSIndicators.atrTrailingStop(
                 a.highs,
                 a.lows,
@@ -680,8 +686,8 @@ export class IndicatorLayer {
         // SUB_PANES order is the claiming order: volume first, as it has the
         // highest priority when room runs out.
         for (const { key } of SUB_PANES) {
-            if (!isShownInChart(key)) continue;
-            const collapsed = isCollapsed(key);
+            if (!isShownInChart(this.settings, key)) continue;
+            const collapsed = isCollapsed(this.settings, key);
             const idx = this.openSubPane(collapsed, key);
             if (idx === null) continue;
             const content = this.subPaneContent(key, rows, a);
@@ -702,7 +708,7 @@ export class IndicatorLayer {
      * oscillators over the close whatever the card's source (BUG-0457).
      */
     private subPaneContent(key: SubPaneKey, rows: ChartRow[], a: CandleColumns): SubPaneContent {
-        const s = indicatorState;
+        const s = this.settings;
         const line = (values: ArrayLike<number>, colorKey: string, fallback: string): PaneLine => ({
             values,
             colorKey,

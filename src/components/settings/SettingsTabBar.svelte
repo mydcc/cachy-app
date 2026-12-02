@@ -19,7 +19,7 @@
   import TabBar from "./TabBar.svelte";
   import { _ } from "../../locales/i18n";
   import { resolveEntryIcon } from "../../lib/navigation/icons";
-  import { openEntry } from "../../lib/navigation/open-entry";
+  import { openEntry } from "../../stores/navigation/open-entry";
   import {
     getSettingsTabEntries,
     getSettingsTabId,

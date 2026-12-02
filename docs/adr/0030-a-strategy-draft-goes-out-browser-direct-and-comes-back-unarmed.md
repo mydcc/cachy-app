@@ -28,7 +28,7 @@ Four facts constrain the answer, and the first two narrow it a long way:
 2. **The transport question is mostly already decided.**
    [`ADR-0019`](0019-multi-provider-registry-and-credential-transit.md) turned AI
    providers into a registry (`ProviderConfig`,
-   [`aiProviders.ts:58`](../../src/stores/settings/aiProviders.ts)) whose default
+   [`aiProviders.ts:58`](../../src/lib/ai/aiProviders.ts)) whose default
    transport is browser-direct ([`directRequest.ts`](../../src/lib/ai/directRequest.ts)),
    with a per-provider, default-off server relay as the only sanctioned
    exception, and loopback entries (Ollama, OmniRoute — `isLoopbackBaseUrl`,
@@ -304,4 +304,4 @@ recipient the trader configured.
 - [`IDEA-0829`](../backlog/ideas/IDEA-0829-ai-agent-bot-authoring-and-audit.md)
   — the wider agent proposal this ADR covers one quarter of
 - `technicals-wasm/src/rule/document.rs`, `src/lib/rules/ruleSchema.ts`,
-  `src/stores/settings/aiProviders.ts`, `src/lib/ai/directRequest.ts`
+  `src/lib/ai/aiProviders.ts`, `src/lib/ai/directRequest.ts`

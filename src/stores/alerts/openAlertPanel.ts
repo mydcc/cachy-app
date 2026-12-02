@@ -32,9 +32,9 @@ import {
   type AlertPanelSeed,
   type LoadForEditOutcome,
   type LoadGridOutcome,
-} from "../../stores/alertPanel.svelte";
-import { uiState } from "../../stores/ui.svelte";
-import { windowManager } from "../windows/WindowManager.svelte";
+} from "../alertPanel.svelte";
+import { uiState } from "../ui.svelte";
+import { windowManager } from "../../lib/windows/WindowManager.svelte";
 
 /**
  * Opens the alert composer with the seeded draft filled in.

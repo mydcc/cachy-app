@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { settingsState } from "../../stores/settings.svelte";
+import { settingsState } from "../stores/settings.svelte";
 import { Decimal } from "decimal.js";
 
 export function enhancedInput(

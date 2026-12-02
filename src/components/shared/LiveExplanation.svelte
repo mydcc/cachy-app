@@ -36,7 +36,7 @@
     import type { TranslationKey } from "../../locales/schema";
     import { aiState } from "../../stores/ai.svelte";
     import { tradeState } from "../../stores/trade.svelte";
-    import { createLiveExplanation } from "../../lib/academy/useLiveExplanation.svelte";
+    import { createLiveExplanation } from "../../stores/academy/useLiveExplanation.svelte";
     import type { CatalogueEntry } from "../../lib/alerts/indicatorCatalogue";
     import type { LessonSeries } from "../../lib/academy/indicatorLessonSeries";
     import type { ParamValue, PriceField } from "../../lib/rules/types";

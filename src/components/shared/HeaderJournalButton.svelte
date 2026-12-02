@@ -19,7 +19,7 @@
   import Button from "./Button.svelte";
   import { trackClick, type TrackClickParams } from "../../actions/tracking";
   import { _ } from "../../locales/i18n";
-  import { openEntry } from "../../lib/navigation/open-entry";
+  import { openEntry } from "../../stores/navigation/open-entry";
   import type { Entry } from "../../lib/navigation/entry-points";
 
   interface Props {

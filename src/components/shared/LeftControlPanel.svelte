@@ -33,7 +33,12 @@
     WindowState,
   } from "../../lib/navigation/entry-points";
   import { resolveEntryIcon } from "../../lib/navigation/icons";
-  import { openEntry } from "../../lib/navigation/open-entry";
+  import { openEntry } from "../../stores/navigation/open-entry";
+  import { controlCenterUnreadCount } from "../../stores/controlCenterUnread.svelte";
+
+  const COUNT_PROVIDERS: Record<"controlCenterUnread", () => number> = {
+    controlCenterUnread: controlCenterUnreadCount,
+  };
 
   let viewportWidth = $state(
     typeof window === "undefined" ? 1280 : window.innerWidth,
@@ -113,7 +118,7 @@
   style="top: 38vh;"
 >
   {#snippet railControl(item: SurfaceEntry)}
-    {@const count = item.entry.countProvider?.() ?? 0}
+    {@const count = item.entry.countKey ? COUNT_PROVIDERS[item.entry.countKey]() : 0}
     <!--
       BUG-0715 — an unavailable control says why and keeps its tab stop
       (`aria-disabled`, not native `disabled`): the reason is the whole point,

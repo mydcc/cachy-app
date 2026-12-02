@@ -52,11 +52,13 @@ import {
     referenceFieldFor,
     type AlertPathSource,
 } from "../rules/alertPathIndicators";
-import type { IndicatorRef, ParamValue, PriceField } from "../rules/types";
 import {
     DEFAULT_RULE_TIMEFRAME,
-    type AlertPanelSeed,
-} from "../../stores/alertPanel.svelte";
+    type IndicatorRef,
+    type ParamValue,
+    type PriceField,
+} from "../rules/types";
+import type { AlertPanelSeed } from "../../stores/alertPanel.svelte";
 
 /** A settings card, as it comes out of the store. */
 type SettingsCard = Record<string, unknown>;

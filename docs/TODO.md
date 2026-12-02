@@ -76,7 +76,7 @@ Callers pass numbers:
 | --- | --- |
 | `src/services/app.ts:130` | `targets: [{ price: 120000, percent: 50 }]` |
 | `src/components/shared/MarketOverview.svelte:356` | `newState.entryPrice = new Decimal(...).toNumber()` |
-| `src/lib/presets.ts:97` | a snapshot whose fields disagree the same way |
+| `src/stores/presets.ts:97` | a snapshot whose fields disagree the same way |
 
 **Why it is not merely cosmetic.** `trade.svelte.ts` filters targets with:
 

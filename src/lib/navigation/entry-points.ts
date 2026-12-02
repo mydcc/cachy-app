@@ -27,7 +27,8 @@
 import type { TranslationKey } from "../../locales/schema";
 import type { Settings } from "../../stores/settings/settingsTypes";
 import type { WindowType } from "../windows/types";
-import { controlCenterUnreadCount } from "../../stores/controlCenterUnread.svelte";
+
+export type EntryCountKey = "controlCenterUnread";
 
 export type EntryId = string;
 export type SurfaceId = "rail" | "header" | "journal-tabs" | "settings-rail";
@@ -125,12 +126,12 @@ export interface Entry {
     parent?: EntryId;
     telemetryName?: string;
     /**
-     * Optional live count rendered on the rail entry — FEAT-0749.
+     * Optional live count key rendered on the rail entry — FEAT-0749.
      *
-     * A function rather than a number so the surface re-reads it when the
-     * underlying store changes; entries without one render as before.
+     * Kept as a pure data key so the registry imports no Svelte rune store;
+     * the rail surface adapter resolves the live count from its store.
      */
-    countProvider?: () => number;
+    countKey?: EntryCountKey;
     /** How the counted state is announced; `{label}` and `{count}` are filled. */
     countLabel?: TranslationKey;
     placements: Placement[];
@@ -414,7 +415,7 @@ const GLOBAL_DESTINATIONS: Entry[] = [
         // FEAT-0749 — the bell opens the operating desk, not the builder. The
         // builder is one click away through "New alert" inside it.
         opener: { kind: "window", windowType: "controlcenter" },
-        countProvider: controlCenterUnreadCount,
+        countKey: "controlCenterUnread",
         countLabel: "dashboard.controlCenter.unreadAria",
         placements: [rail(30, "destinations")],
     },
