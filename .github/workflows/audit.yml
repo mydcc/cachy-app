@@ -310,3 +310,22 @@ jobs:
       # (including either of those two) fails the build. No more ratchet.
       - name: Run ESLint
         run: npx eslint .
+
+  quint-formal:
+    name: Formal Specs (Quint)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify Quint formal models
+        run: npm run verify:quint

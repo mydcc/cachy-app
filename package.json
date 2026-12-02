@@ -52,12 +52,14 @@
     "arch:build": "node scripts/archify.mjs build",
     "check:cycles": "node scripts/arch-cycles.mjs",
     "check:cycles:baseline": "node scripts/arch-baseline-guard.mjs",
+    "verify:quint": "node scripts/verify-quint.mjs",
     "shadow:run": "node scripts/shadow-run.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@eslint/js": "^10.0.1",
+    "@informalsystems/quint": "^0.35.0",
     "@playwright/test": "^1.64.1",
     "@semantic-release/git": "^11.0.1",
     "@types/jsdom": "^30.0.0",
