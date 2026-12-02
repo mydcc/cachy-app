@@ -67,7 +67,7 @@ export class DialogWindow extends WindowBase {
         }
     }
 
-    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
+    /** Resolved eagerly by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
         return null;
     }

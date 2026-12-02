@@ -53,8 +53,16 @@ describe("windowViewLoaders", () => {
 
   it("returns null when no loader is registered for a windowType", async () => {
     resetWindowViewLoadersForTests({});
-    expect(getCachedWindowView("modal")).toBeNull();
-    await expect(loadWindowView("modal")).resolves.toBeNull();
+    expect(getCachedWindowView("journal")).toBeNull();
+    await expect(loadWindowView("journal")).resolves.toBeNull();
+  });
+
+  it("serves the eager views before any load, and keeps them on overrides", () => {
+    // The dialog must be renderable on the first frame (it is a confirmation
+    // the caller already awaited), so it is cached at module load rather than
+    // fetched. A reset with an override map must not undo that.
+    resetWindowViewLoadersForTests({ academy: () => Promise.resolve({ default: FakeView }) });
+    expect(getCachedWindowView("dialog")).toBe(FakeDefaultView);
   });
 
   it("deduplicates concurrent loads and caches the resolved component", async () => {
@@ -120,7 +128,7 @@ describe("windowViewLoaders", () => {
     expect(loader).toHaveBeenCalledTimes(2);
   });
 
-  it("resolves every registered windowType through DEFAULT_LOADERS", async () => {
+  it("resolves every lazily registered windowType through DEFAULT_LOADERS", async () => {
     resetWindowViewLoadersForTests();
     for (const type of [
       "academy",
@@ -128,13 +136,13 @@ describe("windowViewLoaders", () => {
       "channel",
       "chart",
       "controlcenter",
-      "dialog",
       "iframe",
       "symbolpicker",
       "guide",
       "changelog",
       "privacy",
       "whitepaper",
+      "modal",
     ] as const) {
       await expect(loadWindowView(type)).resolves.toBe(FakeDefaultView);
       expect(getCachedWindowView(type)).toBe(FakeDefaultView);
