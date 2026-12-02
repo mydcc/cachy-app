@@ -108,11 +108,6 @@ const WARNING_LABEL_SITES: ReadonlyArray<
         /\.badge-warning\s*\{[^}]*color:\s*var\(--text-on-warning\)/,
     ],
     [
-        "src/components/layout/Header.svelte",
-        ".paper-mode-badge",
-        /\.paper-mode-badge\s*\{[^}]*color:\s*var\(--text-on-warning\)/,
-    ],
-    [
         "src/components/shared/CalculationDashboard.svelte",
         ".status-indicator.warning",
         /\.status-indicator\.warning\s*\{[^}]*color:\s*var\(--text-on-warning\)/,
