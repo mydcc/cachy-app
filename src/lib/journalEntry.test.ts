@@ -1,0 +1,75 @@
+// @vitest-environment node
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { describe, it, expect } from "vitest";
+import Decimal from "decimal.js";
+import { normalizeJournalEntry } from "./journalEntry";
+
+describe("normalizeJournalEntry", () => {
+  it("returns a minimal fallback entry for non-object inputs", () => {
+    const entry = normalizeJournalEntry(null);
+    expect(entry.symbol).toBe("UNKNOWN");
+    expect(entry.tradeType).toBe("long");
+    expect(entry.status).toBe("Closed");
+    expect(entry.tags).toEqual([]);
+    expect(typeof entry.id).toBe("string");
+  });
+
+  it("normalizes id, decimal fields, nested targets, and defaults", () => {
+    const entry = normalizeJournalEntry({
+      id: 42,
+      date: "2026-01-10T00:00:00.000Z",
+      symbol: "BTCUSDT",
+      tradeType: "long",
+      entryPrice: "50000.5",
+      exitPrice: 51000,
+      positionSize: "0.25",
+      targets: [{ price: "52000", percent: 50, isLocked: 1 }],
+      calculatedTpDetails: [{ netProfit: "125.5", riskRewardRatio: "2.5" }],
+    });
+
+    expect(entry.id).toBe("42");
+    expect(entry.entryPrice).toBeInstanceOf(Decimal);
+    expect(entry.entryPrice?.toString()).toBe("50000.5");
+    expect(entry.exitPrice?.toString()).toBe("51000");
+    expect(entry.positionSize?.toString()).toBe("0.25");
+    expect(entry.targets?.[0].price).toBeInstanceOf(Decimal);
+    expect(entry.targets?.[0].isLocked).toBe(true);
+    expect(entry.calculatedTpDetails?.[0].netProfit).toBeInstanceOf(Decimal);
+    expect(entry.isManual).toBe(true);
+    expect(entry.tags).toEqual([]);
+  });
+
+  it("coerces unknown status to Closed and backfills exitDate only for closed entries", () => {
+    const closed = normalizeJournalEntry({
+      id: "1",
+      date: "2026-01-10",
+      status: "legacy-unknown-status",
+    });
+    expect(closed.status).toBe("Closed");
+    expect(closed.exitDate).toBe("2026-01-10");
+
+    const open = normalizeJournalEntry({
+      id: "2",
+      date: "2026-01-10",
+      status: "Open",
+    });
+    expect(open.status).toBe("Open");
+    expect(open.exitDate).toBeUndefined();
+  });
+});

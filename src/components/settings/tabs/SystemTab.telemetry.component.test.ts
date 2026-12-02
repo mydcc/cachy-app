@@ -93,7 +93,7 @@ vi.mock("../../../services/backupService", () => ({
   createBackup: vi.fn(),
   restoreFromBackup: vi.fn(),
 }));
-vi.mock("../../../utils/appReset", () => ({ wipeLocalData: vi.fn() }));
+vi.mock("../../../services/appReset", () => ({ wipeLocalData: vi.fn() }));
 vi.mock("../../../services/hotkeyService", () => ({
   HOTKEY_ACTIONS: [],
   HOTKEY_CATEGORY_KEYS: {},

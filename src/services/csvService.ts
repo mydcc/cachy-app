@@ -20,9 +20,9 @@ import { _ } from "../locales/i18n";
 import {
   parseDecimal,
   parseDateString,
-  normalizeJournalEntry,
   generateId,
 } from "../utils/utils";
+import { normalizeJournalEntry } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import {
   coerceJournalStatus,

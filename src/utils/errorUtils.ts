@@ -15,13 +15,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { OrderRefusedError, translateRefusal } from "../services/orderGate";
-import { PaperExchangeError } from "../services/paperExchange";
-import { ExchangeUnsupportedError } from "../services/exchange/errors";
 import type { TranslationKey } from "../locales/schema";
 
 /** The shape of svelte-i18n's `$_`, so call sites can pass it unchanged. */
-type Translate = (key: TranslationKey, vars?: Record<string, unknown>) => string;
+export type Translate = (key: TranslationKey, vars?: Record<string, unknown>) => string;
+
+/**
+ * Optional protocol implemented by domain errors that know how to render a
+ * localized, trader-facing message without `utils/` importing service classes.
+ * Return `null` to fall back to the default `rawMessage` / `message` path.
+ */
+export interface DisplayableError {
+    formatDisplayMessage(t: Translate): string | null;
+}
 
 export function getErrorMessage(e: unknown): string {
     if (e instanceof Error) return e.message;
@@ -40,34 +46,15 @@ export function getErrorMessage(e: unknown): string {
  * non-API errors (e.g. "tradeErrors.positionNotFound").
  */
 export function getDisplayMessage(e: unknown, t?: Translate): string {
-    // FEAT-0011: a gate refusal already knows which field disagreed and by
-    // how much. Its `.message` is an English developer string; the
-    // translated form is the one the trader needs, so render it when a
-    // translate function is available.
-    if (t && e instanceof OrderRefusedError) {
-        // The `orderGate.*` message keys are all in the schema; the per-field
-        // ones (`orderGate.fields.<field>`) are assembled at runtime and
-        // deliberately allowed to miss — translateRefusal falls back to the
-        // raw field name. That is the only reason this cast exists.
-        return translateRefusal(e.refusal, (key, options) =>
-            t(key as TranslationKey, options),
-        );
-    }
-    // A paper refusal that carries its interpolation values (currently the
-    // TP/SL validator) renders through the same catalogue as a gate refusal
-    // instead of surfacing the bare key. Paper errors without values keep the
-    // legacy path below.
-    if (t && e instanceof PaperExchangeError && e.values) {
-        return t(e.message as TranslationKey, { values: e.values });
-    }
-    // FEAT-0229: refused locally because the venue cannot do it. `.message`
-    // is an English developer string naming the adapter method; the trader
-    // needs to know which exchange, and what it cannot do.
-    if (t && e instanceof ExchangeUnsupportedError) {
-        // The id is lowercase because it is a settings value; the trader reads
-        // it as a venue name.
-        const venue = e.exchange.charAt(0).toUpperCase() + e.exchange.slice(1);
-        return t(e.translationKey as TranslationKey, { values: { exchange: venue } });
+    if (
+        t &&
+        e &&
+        typeof e === 'object' &&
+        'formatDisplayMessage' in e &&
+        typeof (e as Partial<DisplayableError>).formatDisplayMessage === 'function'
+    ) {
+        const formatted = (e as DisplayableError).formatDisplayMessage(t);
+        if (typeof formatted === 'string' && formatted.length > 0) return formatted;
     }
     if (e && typeof e === 'object' && 'rawMessage' in e) {
         const raw = (e as { rawMessage?: unknown }).rawMessage;

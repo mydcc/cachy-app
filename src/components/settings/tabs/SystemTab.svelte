@@ -51,7 +51,7 @@
         createBackup,
         restoreFromBackup,
     } from "../../../services/backupService";
-    import { wipeLocalData } from "../../../utils/appReset";
+    import { wipeLocalData } from "../../../services/appReset";
     import type { TranslationKey } from "../../../locales/schema";
     import HotkeySettings from "../HotkeySettings.svelte";
     import {

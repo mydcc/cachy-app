@@ -21,10 +21,7 @@ import tsPlugin from "@typescript-eslint/eslint-plugin";
 import tsParser from "@typescript-eslint/parser";
 import svelteParser from "svelte-eslint-parser";
 import globals from "globals";
-import {
-  servicesToStoresAllowlist,
-  utilsToServicesAllowlist,
-} from "./eslint.architecture.boundaries.js";
+import { servicesToStoresAllowlist } from "./eslint.architecture.boundaries.js";
 
 // Svelte 5 runes are compiler-provided globals. They are resolved by
 // svelte-eslint-parser inside .svelte files, but plain `.svelte.ts` modules need
@@ -130,22 +127,20 @@ export default [
                 "**/stores/*",
                 "**/services/**",
                 "**/services/*",
+                "**/lib/**",
+                "**/lib/*",
+                "$lib/**",
+                "$lib/*",
+                "**/components/**",
+                "**/components/*",
               ],
               allowTypeImports: true,
               message:
-                "Architecture: utils is a leaf layer and must not import from stores or services. Pass a callback/port instead.",
+                "Architecture: utils is a leaf layer and must not import from stores, services, lib, or components. Pass a callback/port instead.",
             },
           ],
         },
       ],
-    },
-  },
-
-  {
-    files: utilsToServicesAllowlist,
-    rules: {
-      // Grandfathered: see eslint.architecture.boundaries.js.
-      "@typescript-eslint/no-restricted-imports": "off",
     },
   },
 

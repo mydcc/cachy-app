@@ -31,7 +31,7 @@ import { CONSTANTS } from "../lib/constants";
 import { modalState } from "../stores/modal.svelte";
 import { setSymbolPickerSelectHandler } from "../lib/windows/symbolPickerBridge";
 import { parseDecimal, generateId } from "../utils/utils";
-import { describeStaleness } from "../utils/tradeStaleness";
+import { describeStaleness } from "../lib/tradeStaleness";
 import { effectiveRiskPercentage } from "../lib/risk";
 import { safeJsonParse } from "../utils/safeJson";
 import type { JournalEntry } from "../stores/types";
@@ -240,7 +240,7 @@ export const app = {
     /*
      * BUG-0648 — journal what was calculated, not what the form has since
      * become. Same predicate the order panel refuses on
-     * (`utils/tradeStaleness.ts`): recording the stale figures — including a
+     * (`lib/tradeStaleness.ts`): recording the stale figures — including a
      * stop the trader removed — would file a record later risk review trusts.
      * Fail closed like the panel; the trader recalculates or restores the
      * inputs, then journals.

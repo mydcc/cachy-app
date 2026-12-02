@@ -48,10 +48,13 @@ vi.mock("../logger", () => ({
 }));
 
 // The recovery sync retries with backoff; the lane only needs to know it is
-// kicked off, so it runs synchronously here.
+// kicked off, so it runs synchronously here while capturing config for wiring assertions.
+const retryExecuteMock = vi.hoisted(() =>
+    vi.fn((fn: () => Promise<unknown>, _config?: unknown) => fn()),
+);
 vi.mock("../../utils/retryPolicy", () => ({
     RetryPolicy: {
-        execute: (fn: () => Promise<unknown>) => fn(),
+        execute: retryExecuteMock,
     },
 }));
 
@@ -207,6 +210,14 @@ describe("flashClose lane", () => {
         const [order] = [...omsState.orders.values()];
         expect(order["_isUnconfirmed"]).toBe(true);
         expect(refreshPositionsForProvider).toHaveBeenCalled();
+
+        const retryConfig = retryExecuteMock.mock.calls.at(-1)?.[1] as {
+            logger?: { warn: (m: string, d?: unknown) => void; error: (m: string, d?: unknown) => void };
+        };
+        retryConfig.logger?.warn("retry warn", { attempt: 1 });
+        retryConfig.logger?.error("retry error", { attempt: 3 });
+        expect(loggerMock.warn).toHaveBeenCalledWith("market", "retry warn", { attempt: 1 });
+        expect(loggerMock.error).toHaveBeenCalledWith("market", "retry error", { attempt: 3 });
     });
 
     it("still reports success when the post-close stop cancel fails", async () => {

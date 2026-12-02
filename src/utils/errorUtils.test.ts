@@ -16,10 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { getBitunixErrorKey, getErrorMessage, getDisplayMessage, mapApiErrorToLabel } from "./errorUtils";
 import { BitunixApiError } from "../services/tradeService";
 import { PaperExchangeError } from "../services/paperExchange";
+import { OrderRefusedError } from "../services/orderGate";
 
 describe("errorUtils", () => {
   describe("getBitunixErrorKey", () => {
@@ -106,6 +107,45 @@ describe("errorUtils", () => {
       const err = new PaperExchangeError("PAPER_NO_POSITION", "tradeErrors.positionNotFound");
       const t = (key: string) => key;
       expect(getDisplayMessage(err, t as never)).toBe("tradeErrors.positionNotFound");
+    });
+
+    it("renders an OrderRefusedError through translateRefusal when t is provided", () => {
+      const err = new OrderRefusedError({
+        field: "stopLoss",
+        reason: "mismatch",
+        messageKey: "orderGate.stopLossMismatch",
+        values: { actual: "50000" },
+      });
+      const t = (key: string, options?: { values?: Record<string, unknown> }) =>
+        `${key}:${JSON.stringify(options?.values ?? {})}`;
+      expect(getDisplayMessage(err, t as never)).toBe(
+        'orderGate.stopLossMismatch:{"actual":"50000"}',
+      );
+    });
+
+    it("skips formatDisplayMessage when t is omitted on a DisplayableError", () => {
+      const formatDisplayMessage = vi.fn(() => "formatted");
+      const err = { message: "raw fallback", formatDisplayMessage };
+      expect(getDisplayMessage(err)).toBe("raw fallback");
+      expect(formatDisplayMessage).not.toHaveBeenCalled();
+    });
+
+    it("falls back to message when formatDisplayMessage returns an empty string", () => {
+      const err = {
+        message: "fallback message",
+        formatDisplayMessage: () => "",
+      };
+      const t = (key: string) => key;
+      expect(getDisplayMessage(err, t as never)).toBe("fallback message");
+    });
+
+    it("ignores a non-function formatDisplayMessage property", () => {
+      const err = {
+        message: "plain message",
+        formatDisplayMessage: "not-a-function",
+      };
+      const t = (key: string) => key;
+      expect(getDisplayMessage(err, t as never)).toBe("plain message");
     });
   });
 

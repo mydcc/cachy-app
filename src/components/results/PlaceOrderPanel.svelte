@@ -74,7 +74,7 @@
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { formatDynamicDecimal, parseDecimal } from "../../utils/utils";
-  import { describeStaleness } from "../../utils/tradeStaleness";
+  import { describeStaleness } from "../../lib/tradeStaleness";
   import { tradeCalculator } from "../../services/tradeCalculator.svelte";
   import type { TranslationKey } from "../../locales/schema";
 
@@ -124,7 +124,7 @@
    * Everywhere else the gate is the right place; this is the exception, and the
    * reason is structural rather than a matter of taste.
    *
-   * The comparison itself lives in `utils/tradeStaleness.ts`, shared with the
+   * The comparison itself lives in `lib/tradeStaleness.ts`, shared with the
    * journal path (`app.addTrade`), so the two can never disagree on what
    * counts as stale. It covers every field the calculation *consumes*, not
    * the ones that happened to come to mind. `positionSize` and

@@ -7,7 +7,10 @@
  * License, or (at your option) any later version.
  */
 
-import { logger } from "../services/logger";
+export interface RetryLogger {
+    warn(message: string, error?: unknown): void;
+    error(message: string, error?: unknown): void;
+}
 
 export interface RetryConfig {
     maxAttempts: number;
@@ -17,6 +20,7 @@ export interface RetryConfig {
     jitter?: boolean; // default true
     name?: string; // For logging
     shouldRetry?: (error: unknown) => boolean; // Optional predicate
+    logger?: RetryLogger;
 }
 
 /**
@@ -39,7 +43,7 @@ export class RetryPolicy {
             } catch (error) {
                 if (attempt >= config.maxAttempts) {
                     if (import.meta.env.DEV) {
-                        logger.error("market", `[RetryPolicy] ${name} failed after ${attempt} attempts.`, error);
+                        config.logger?.error(`[RetryPolicy] ${name} failed after ${attempt} attempts.`, error);
                     }
                     throw error;
                 }
@@ -59,7 +63,7 @@ export class RetryPolicy {
                 // Cap delay
                 nextDelay = Math.min(nextDelay, config.maxDelayMs);
 
-                logger.warn("market", `[RetryPolicy] ${name} failed (Attempt ${attempt}/${config.maxAttempts}). Retrying in ${Math.round(nextDelay)}ms...`, error);
+                config.logger?.warn(`[RetryPolicy] ${name} failed (Attempt ${attempt}/${config.maxAttempts}). Retrying in ${Math.round(nextDelay)}ms...`, error);
 
                 await new Promise(resolve => setTimeout(resolve, nextDelay));
 
