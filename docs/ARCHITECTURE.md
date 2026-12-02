@@ -70,8 +70,7 @@ browser                                                 server (SvelteKit node a
 - `constants.ts`, `version.ts`, `chartSetup.ts`, plus the Svelte action
   directories `lib/actions/` (click-outside, portal, tooltip) and `src/actions/`
   (burn, markdown, tracking, viewport, input enhancements) — there is no flat
-  `actions.ts`. `presets.ts` used to live here and now sits in `src/stores/`
-  because it reads and writes `presetState`/`tradeState`.
+  `actions.ts`.
 
 ### `src/stores/` — Svelte 5 rune state
 
@@ -90,7 +89,7 @@ re-export barrel for the pure registry in `src/lib/ai/aiProviders.ts`),
 `riskLimits`, `tpsl`.
 
 Imperative adapters that only orchestrate stores live here too rather than in
-`src/lib/`: `presets.ts`, `navigation/open-entry.ts`, `alerts/openAlertPanel.ts`,
+`src/lib/`: `navigation/open-entry.ts`, `alerts/openAlertPanel.ts`,
 `alerts/openAutomationDesk.ts`, `academy/useLiveExplanation.svelte.ts`.
 
 `settings/secretsLoader.ts` is the sensitive one: it holds `SENSITIVE_KEYS`, the
