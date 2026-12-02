@@ -49,6 +49,7 @@ and this repository has already paid for that once — see
 | --- | --- |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Directory-by-directory map, the data classes, the rules that have enforcement |
 | [`architecture/`](architecture/README.md) | Visual architecture overview as a dataflow diagram (`cachy-architecture.dataflow.html`, generated from JSON; regenerate with `npm run arch`) |
+| [`verification/invariants.md`](verification/invariants.md) | Formal verification & invariant catalog (PBT, Z3 SMT proofs, Quint state-machine specs, static architecture guards) |
 | [`adr/`](adr/README.md) | Architecture Decision Records — the boundaries |
 | [`BRAND.md`](BRAND.md) | Palette, typography, logo. Verified against `src/themes.css` |
 | [`alert-system.md`](alert-system.md) | The alert and rule system: the consequence ladder, evaluation on candle close, where a trader arms a rule; bots and promotion in [ADR-0020](adr/0020-automation-envelope-promotion-and-simulate-bots.md) |

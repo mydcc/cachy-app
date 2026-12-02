@@ -152,6 +152,7 @@ build_old_*/
 *_tpmp/
 *_tmp/
 verification/
+!docs/verification/
 info/
 
 # Review scratch written by the opencode agent during a PR review. The findings
