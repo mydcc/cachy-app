@@ -16,8 +16,8 @@
 -->
 
 <script lang="ts">
-    import type { WindowBase } from "../WindowBase.svelte";
-    import { getIframeNewsOpenBehavior, type IframeNewsOpenBehavior } from "../iframeNewsSettings.svelte";
+    import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
+    import { getIframeNewsOpenBehavior, type IframeNewsOpenBehavior } from "../../../lib/windows/iframeNewsSettings.svelte";
     import { _ } from "../../../locales/i18n";
     import { appFetch } from "../../../lib/appAuth";
 

@@ -25,10 +25,16 @@ vi.mock("../../../lib/staleDeploymentRecovery", () => ({
 
 const FakeDefaultView = vi.hoisted(() => (() => null) as unknown);
 vi.mock("../AcademyContent.svelte", () => ({ default: FakeDefaultView }));
+vi.mock("./AssistantView.svelte", () => ({ default: FakeDefaultView }));
+vi.mock("./ChannelView.svelte", () => ({ default: FakeDefaultView }));
+vi.mock("./CandleChartView.svelte", () => ({ default: FakeDefaultView }));
 vi.mock("../../alerts/controlcenter/ControlCenterView.svelte", () => ({
   default: FakeDefaultView,
 }));
-vi.mock("./CandleChartView.svelte", () => ({ default: FakeDefaultView }));
+vi.mock("./DialogView.svelte", () => ({ default: FakeDefaultView }));
+vi.mock("./IframeView.svelte", () => ({ default: FakeDefaultView }));
+vi.mock("./MarkdownView.svelte", () => ({ default: FakeDefaultView }));
+vi.mock("./SymbolPickerView.svelte", () => ({ default: FakeDefaultView }));
 
 import {
   getCachedWindowView,
@@ -47,8 +53,16 @@ describe("windowViewLoaders", () => {
 
   it("returns null when no loader is registered for a windowType", async () => {
     resetWindowViewLoadersForTests({});
-    expect(getCachedWindowView("modal")).toBeNull();
-    await expect(loadWindowView("modal")).resolves.toBeNull();
+    expect(getCachedWindowView("journal")).toBeNull();
+    await expect(loadWindowView("journal")).resolves.toBeNull();
+  });
+
+  it("serves the eager views before any load, and keeps them on overrides", () => {
+    // The dialog must be renderable on the first frame (it is a confirmation
+    // the caller already awaited), so it is cached at module load rather than
+    // fetched. A reset with an override map must not undo that.
+    resetWindowViewLoadersForTests({ academy: () => Promise.resolve({ default: FakeView }) });
+    expect(getCachedWindowView("dialog")).toBe(FakeDefaultView);
   });
 
   it("deduplicates concurrent loads and caches the resolved component", async () => {
@@ -114,9 +128,22 @@ describe("windowViewLoaders", () => {
     expect(loader).toHaveBeenCalledTimes(2);
   });
 
-  it("resolves academy, controlcenter, and chart through DEFAULT_LOADERS", async () => {
+  it("resolves every lazily registered windowType through DEFAULT_LOADERS", async () => {
     resetWindowViewLoadersForTests();
-    for (const type of ["academy", "controlcenter", "chart"] as const) {
+    for (const type of [
+      "academy",
+      "assistant",
+      "channel",
+      "chart",
+      "controlcenter",
+      "iframe",
+      "symbolpicker",
+      "guide",
+      "changelog",
+      "privacy",
+      "whitepaper",
+      "modal",
+    ] as const) {
       await expect(loadWindowView(type)).resolves.toBe(FakeDefaultView);
       expect(getCachedWindowView(type)).toBe(FakeDefaultView);
     }

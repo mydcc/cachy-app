@@ -335,7 +335,7 @@ const SERVER_MODULE_ALLOWLIST = new Set([
  */
 const UI_CLOUD_SHELL_MOUNTS = new Set([
     "src/components/settings/SettingsContent.svelte",
-    "src/lib/windows/implementations/AssistantView.svelte",
+    "src/components/shared/windows/AssistantView.svelte",
     "src/lib/windows/implementations/AssistantWindow.svelte.ts",
 ]);
 

@@ -16,7 +16,7 @@
 -->
 
 <script lang="ts">
-    import type { WindowBase } from "../WindowBase.svelte";
+    import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     import { _ } from "../../../locales/i18n";
 
     interface Props {

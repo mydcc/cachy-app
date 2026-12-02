@@ -21,7 +21,6 @@
 */
 
 import { WindowBase } from "../WindowBase.svelte";
-import SymbolPickerView from "./SymbolPickerView.svelte";
 import { _ } from "../../../locales/i18n";
 import { get } from "svelte/store";
 import { notifySymbolPickerSelected } from "../symbolPickerBridge";
@@ -41,8 +40,9 @@ export class SymbolPickerWindow extends WindowBase {
         if (resolve) this.resolve = resolve;
     }
 
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return SymbolPickerView;
+        return null;
     }
 
     closeWith(value: string) {

@@ -52,6 +52,7 @@ describe("DialogWindow content-sized dialogs (BUG-0411)", () => {
 
         expect(win.width).toBe(450);
         expect(win.height).toBe(250);
+        expect(win.component).toBeNull();
     });
 
     it("opts every dialog into the one-shot content fit", () => {

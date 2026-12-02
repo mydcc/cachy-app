@@ -14,7 +14,7 @@
     "src/components/settings/CalculationSettings.svelte",
     "src/components/settings/tabs/VisualsBackground.svelte",
     "src/components/settings/tabs/VisualsAppearance.svelte",
-    "src/lib/windows/implementations/AssistantView.svelte",
+    "src/components/shared/windows/AssistantView.svelte",
     "src/lib/windows/implementations/ChartWindow.svelte.ts",
     "src/lib/windows/implementations/SymbolPickerWindow.svelte.ts",
     "src/services/chart/priceLineManager.ts",

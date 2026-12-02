@@ -17,7 +17,8 @@
 
 // @vitest-environment jsdom
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
+import { waitLocale } from "svelte-i18n";
 
 // Mock the environment so we can toggle `browser`
 vi.mock("$app/env", () => {
@@ -28,6 +29,7 @@ vi.mock("$app/env", () => {
     };
 });
 
+import { i18nReady } from "../locales/i18n";
 import { modalState } from "./modal.svelte";
 import { windowManager } from "../lib/windows/WindowManager.svelte";
 import { SymbolPickerWindow } from "../lib/windows/implementations/SymbolPickerWindow.svelte";
@@ -40,6 +42,11 @@ describe("ModalManager", () => {
     let env: typeof import("$app/env");
     let originalBrowser: boolean;
     let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeAll(async () => {
+        await i18nReady;
+        await waitLocale();
+    });
 
     beforeEach(async () => {
         vi.clearAllMocks();
@@ -75,6 +82,7 @@ describe("ModalManager", () => {
         const callArgs = vi.mocked(windowManager.open).mock.calls[vi.mocked(windowManager.open).mock.calls.length - 1][0];
         expect(callArgs).toBeInstanceOf(SymbolPickerWindow);
         expect(callArgs.windowType).toBe("symbolpicker");
+        expect(callArgs.component).toBeNull();
     });
 
     it("BUG-0009: resolves with false (not null) when the symbol picker is cancelled", async () => {

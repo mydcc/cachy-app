@@ -883,13 +883,25 @@ export abstract class WindowBase {
     }
 
     /**
-     * Must be implemented by subclasses to specify the Svelte component used
-     * as content. Left as `any`: ~15 window implementations each return a
-     * different concrete component with its own specific (often required,
-     * non-optional) prop signature, so Svelte's `Component<Props>` type is
-     * not variant-compatible across all of them without widening every
-     * implementation's props to match — a much larger, unrelated change
-     * than this lint pass.
+     * The Svelte component used as this window's content.
+     *
+     * Two shapes are valid:
+     * - return a concrete component, when the view lives in the same layer as
+     *   the window class;
+     * - return `null`, when the view lives in `src/components/` and is
+     *   resolved by `WindowFrame.svelte` through
+     *   `src/components/shared/windows/windowViewLoaders.ts` (keyed by
+     *   `windowType`). This keeps `.svelte` views out of `src/lib/` without an
+     *   uphill `lib -> components` import. A class that chooses this shape
+     *   MUST have a loader registered for every `windowType` it can carry,
+     *   otherwise its window renders an empty frame.
+     *
+     * Left as `any`: ~15 window implementations each return a different
+     * concrete component with its own specific (often required, non-optional)
+     * prop signature, so Svelte's `Component<Props>` type is not
+     * variant-compatible across all of them without widening every
+     * implementation's props to match — a much larger, unrelated change than
+     * this lint pass.
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     abstract get component(): any;

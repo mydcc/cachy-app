@@ -22,7 +22,6 @@
 
 import { WindowBase, type WindowSerializedState } from "../WindowBase.svelte";
 import type { WindowOptions } from "../types";
-import IframeView from "./IframeView.svelte";
 import { getIframeNewsOpenBehavior, type IframeNewsOpenBehavior } from "../iframeNewsSettings.svelte";
 
 export class IframeWindow extends WindowBase {
@@ -72,8 +71,9 @@ export class IframeWindow extends WindowBase {
         }
     }
 
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return IframeView;
+        return null;
     }
 
     get componentProps() {

@@ -27,8 +27,8 @@
     import { marketState } from "../../../stores/market.svelte";
     import { settingsState } from "../../../stores/settings.svelte";
     import type { Ticker24h } from "../../../services/exchange";
-    import { windowManager } from "../WindowManager.svelte";
-    import type { SymbolPickerWindow } from "./SymbolPickerWindow.svelte";
+    import { windowManager } from "../../../lib/windows/WindowManager.svelte";
+    import type { SymbolPickerWindow } from "../../../lib/windows/implementations/SymbolPickerWindow.svelte";
 
     interface Props {
         window: SymbolPickerWindow;

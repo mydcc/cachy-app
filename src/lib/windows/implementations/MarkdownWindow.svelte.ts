@@ -22,7 +22,6 @@
 
 import { WindowBase } from "../WindowBase.svelte";
 import type { WindowOptions } from "../types";
-import MarkdownView from "./MarkdownView.svelte";
 
 export class MarkdownWindow extends WindowBase {
     content: string;
@@ -36,7 +35,8 @@ export class MarkdownWindow extends WindowBase {
         this.content = content;
     }
 
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return MarkdownView;
+        return null;
     }
 }

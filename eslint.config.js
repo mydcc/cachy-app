@@ -147,10 +147,9 @@ export default [
   // `lib` is the domain layer: it may be used by services and stores, and must
   // not reach up into them or into components. `services` and `components` are
   // gated here; the pre-existing `lib -> stores` reads are a separate
-  // burn-down. Remaining `.svelte` views under `lib/windows/**` are tracked by
-  // `scripts/arch-cycles.mjs`.
+  // burn-down. All window views now live under `src/components/`.
   {
-    files: ["src/lib/**/*.ts"],
+    files: ["src/lib/**/*.ts", "src/lib/**/*.svelte"],
     ignores: ["**/*.test.ts", "**/*.spec.ts", "**/tests/**"],
     rules: {
       "@typescript-eslint/no-restricted-imports": [

@@ -45,7 +45,7 @@ vi.mock("../../../locales/i18n", async () => {
 });
 
 import UnverifiedPriceWarning from "./UnverifiedPriceWarning.svelte";
-import type { UnverifiedPrice } from "../../ai/actionContextCheck";
+import type { UnverifiedPrice } from "../../../lib/ai/actionContextCheck";
 
 let host: HTMLElement;
 

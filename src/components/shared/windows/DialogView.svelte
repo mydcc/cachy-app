@@ -18,8 +18,8 @@
 <script lang="ts">
     import { untrack } from "svelte";
     import { _ } from "../../../locales/i18n";
-    import { windowManager } from "../WindowManager.svelte";
-    import type { DialogWindow } from "./DialogWindow.svelte";
+    import { windowManager } from "../../../lib/windows/WindowManager.svelte";
+    import type { DialogWindow } from "../../../lib/windows/implementations/DialogWindow.svelte";
     import { sanitizeHtml } from "#lib/utils/sanitizer.js";
     import { trackClick } from "../../../actions/tracking";
 
