@@ -22,7 +22,7 @@
 -->
 <script lang="ts">
     import { _ } from "../../../locales/i18n";
-    import type { UnverifiedPrice } from "../../ai/actionContextCheck";
+    import type { UnverifiedPrice } from "../../../lib/ai/actionContextCheck";
 
     let {
         entries = [],

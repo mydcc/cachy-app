@@ -17,14 +17,16 @@
 
 /**
  * Lazy view registry for `WindowBase` subclasses that live in `src/lib/windows/`
- * (`AcademyWindow`, `ControlCenterWindow`, `ChartWindow`) whose Svelte content
- * views live in `src/components/`.
+ * (`AcademyWindow`, `AssistantWindow`, `ChannelWindow`, `ChartWindow`,
+ * `ControlCenterWindow`, `DialogWindow`, `IframeWindow`, `MarkdownWindow`,
+ * `SymbolPickerWindow`) whose Svelte content views live in `src/components/`.
  *
  * Keeping the `import(...)` edges here (in the `components` layer, consumed by
- * `WindowFrame.svelte`) removes all `lib -> components` uphill dependencies so
- * component subtrees stay outside the `lib`/`services`/`stores` import-graph
- * dependency cycle (`scripts/arch-cycles.mjs`), while preserving code-splitting
- * and `handleLazyLoadFailure` chunk recovery.
+ * `WindowFrame.svelte`) removes all `lib -> components` and view-driven
+ * `lib -> services`/`stores` uphill dependencies so component subtrees stay
+ * outside the `lib`/`services`/`stores` import-graph dependency cycle
+ * (`scripts/arch-cycles.mjs`), while preserving code-splitting and
+ * `handleLazyLoadFailure` chunk recovery.
  */
 
 import type { Component } from "svelte";
@@ -38,11 +40,22 @@ export type WindowViewLoaderMap = Partial<
   Record<WindowType, () => Promise<{ default: WindowViewComponent }>>
 >;
 
+const loadMarkdownView = () => import("./MarkdownView.svelte");
+
 const DEFAULT_LOADERS: WindowViewLoaderMap = {
   academy: () => import("../AcademyContent.svelte"),
+  assistant: () => import("./AssistantView.svelte"),
+  channel: () => import("./ChannelView.svelte"),
+  chart: () => import("./CandleChartView.svelte"),
   controlcenter: () =>
     import("../../alerts/controlcenter/ControlCenterView.svelte"),
-  chart: () => import("./CandleChartView.svelte"),
+  dialog: () => import("./DialogView.svelte"),
+  iframe: () => import("./IframeView.svelte"),
+  symbolpicker: () => import("./SymbolPickerView.svelte"),
+  guide: loadMarkdownView,
+  changelog: loadMarkdownView,
+  privacy: loadMarkdownView,
+  whitepaper: loadMarkdownView,
 };
 
 let activeLoaders: WindowViewLoaderMap = DEFAULT_LOADERS;

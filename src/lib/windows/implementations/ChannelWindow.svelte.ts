@@ -22,7 +22,6 @@
 
 import { WindowBase, type WindowSerializedState } from "../WindowBase.svelte";
 import type { WindowOptions } from "../types";
-import ChannelView from "./ChannelView.svelte";
 
 /**
  * ChannelWindow is a specialized window for rendering external content
@@ -95,9 +94,9 @@ export class ChannelWindow extends WindowBase {
         super.destroy();
     }
 
-    /** The UI component used to display the iframe. */
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return ChannelView;
+        return null;
     }
 
     /** Mapping of logic parameters to component props. */

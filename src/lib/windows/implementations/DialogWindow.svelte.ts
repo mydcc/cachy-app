@@ -16,7 +16,6 @@
  */
 
 import { WindowBase } from "../WindowBase.svelte";
-import DialogView from "./DialogView.svelte";
 import type { WindowOptions } from "../types";
 
 /**
@@ -68,8 +67,9 @@ export class DialogWindow extends WindowBase {
         }
     }
 
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return DialogView;
+        return null;
     }
 
     /**

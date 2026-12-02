@@ -21,7 +21,6 @@
 */
 
 import { WindowBase } from "../WindowBase.svelte";
-import AssistantView from "./AssistantView.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { aiState } from "../../../stores/ai.svelte";
 import { notesState } from "../../../stores/notes.svelte";
@@ -50,8 +49,9 @@ export class AssistantWindow extends WindowBase {
         // Falls die Basisklasse versucht den Titel zu setzen, ignorieren wir dies hier.
     }
 
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return AssistantView;
+        return null;
     }
 
     // --- INTERACTIVE HOOKS ---

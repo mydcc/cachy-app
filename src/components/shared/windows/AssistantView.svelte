@@ -24,7 +24,7 @@
     import { _ } from "../../../locales/i18n";
     import type { TranslationKey } from "../../../locales/schema";
     import { assistantMarkdown } from "../../../actions/assistantMarkdown";
-    import type { WindowBase } from "../WindowBase.svelte";
+    import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     import { resolveActiveProvider } from "../../../stores/settings/aiProviders";
     import UnverifiedPriceWarning from "./UnverifiedPriceWarning.svelte";
 

@@ -19,7 +19,7 @@ import { describe, it, expect } from "vitest";
  */
 const RENDERERS = [
   "../../components/settings/tabs/CloudTab.svelte",
-  "../../lib/windows/implementations/AssistantView.svelte",
+  "../../components/shared/windows/AssistantView.svelte",
 ];
 
 describe("Global Chat rendering", () => {

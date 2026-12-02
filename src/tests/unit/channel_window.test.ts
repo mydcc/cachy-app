@@ -46,6 +46,7 @@ describe('ChannelWindow Initial Dimensions and Aspect Ratio', () => {
     const contentHeight = win.height - 44;
     expect(contentHeight).toBe(360);
     expect(win.width / contentHeight).toBeCloseTo(16 / 9);
+    expect(win.component).toBeNull();
   });
 
   it('should restrict fullscreen permission in iframe componentProps to prevent auto-fullscreen', () => {
