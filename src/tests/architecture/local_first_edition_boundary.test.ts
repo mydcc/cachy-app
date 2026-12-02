@@ -330,14 +330,17 @@ const SERVER_MODULE_ALLOWLIST = new Set([
 ]);
 
 /**
- * Audited UI shell mount points that render the optional Global Chat / Cloud
- * settings tab (gracefully no-oping when cloud is disabled). No other core or
- * Class-A file may import `chat.svelte` or `CloudTab.svelte`.
+ * Audited mount points that render the optional Global Chat (Class B) pane or
+ * hand its transcript to the assistant window — gracefully no-oping when cloud
+ * is disabled. No other core or Class-A file may import `chat.svelte` or
+ * `CloudTab.svelte`. `AssistantWindow` no longer imports the chat store: it
+ * asks `chatTranscriptPort()`, and `src/stores/chatTranscriptPort.ts` is the one
+ * adapter that binds it — imported only by the lazily loaded chat mount.
  */
 const UI_CLOUD_SHELL_MOUNTS = new Set([
     "src/components/settings/SettingsContent.svelte",
     "src/components/shared/windows/AssistantView.svelte",
-    "src/lib/windows/implementations/AssistantWindow.svelte.ts",
+    "src/stores/chatTranscriptPort.ts",
 ]);
 
 function isInSpacetimeBindings(relPath: string): boolean {

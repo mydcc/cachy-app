@@ -25,6 +25,8 @@
   import { openSettingsWindow } from "../components/settings/settingsWindow";
   import { openJournalWindow } from "../components/shared/journalWindow";
   import { registerStorageErrorHandler } from "../utils/storageWrapper";
+  import { registerWindowStorePort } from "../lib/windows/storePort";
+  import { windowStorePort } from "../stores/windowStorePort";
   import type MarketDashboardModal from "../components/shared/MarketDashboardModal.svelte";
   import type AlertPanel from "../components/alerts/AlertPanel.svelte";
   import type AutoBackupRestoreModal from "../components/shared/AutoBackupRestoreModal.svelte";
@@ -71,6 +73,10 @@ import { afterNavigate } from "$app/navigation";
   registerSettingsWindowOpener(openSettingsWindow);
   registerJournalWindowOpener(openJournalWindow);
   registerStorageErrorHandler((message) => uiState.showError(message));
+  // The window controllers (`ChartWindow`, `AssistantWindow`) read the trader's
+  // state through a port, not by importing the stores themselves: that would be
+  // a `lib -> stores` value import (see `src/lib/windows/storePort.ts`).
+  registerWindowStorePort(windowStorePort);
 
 
   import { browser } from "$app/env";

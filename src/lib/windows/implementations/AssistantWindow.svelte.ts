@@ -21,10 +21,7 @@
 */
 
 import { WindowBase } from "../WindowBase.svelte";
-import { settingsState } from "../../../stores/settings.svelte";
-import { aiState } from "../../../stores/ai.svelte";
-import { notesState } from "../../../stores/notes.svelte";
-import { chatState } from "../../../stores/chat.svelte";
+import { chatTranscriptPort, windowStorePort } from "../storePort";
 
 export class AssistantWindow extends WindowBase {
     constructor(title = "Assistant") {
@@ -35,7 +32,7 @@ export class AssistantWindow extends WindowBase {
     }
 
     override get title() {
-        const mode = settingsState.sidePanelMode;
+        const mode = windowStorePort().settings.sidePanelMode;
         const labels: Record<string, string> = {
             ai: "AI Assistant",
             notes: "Quick Notes",
@@ -70,28 +67,35 @@ export class AssistantWindow extends WindowBase {
 
     cycleMode() {
         const modes: ("ai" | "notes" | "chat")[] = ["ai", "notes", "chat"];
-        const currentIdx = modes.indexOf(settingsState.sidePanelMode);
+        const currentIdx = modes.indexOf(windowStorePort().settings.sidePanelMode);
         const nextIdx = (currentIdx + 1) % modes.length;
-        settingsState.sidePanelMode = modes[nextIdx];
+        windowStorePort().settings.sidePanelMode = modes[nextIdx];
     }
 
     exportChat() {
+        const port = windowStorePort();
+        const chat = chatTranscriptPort();
         let content: string;
-        const mode = settingsState.sidePanelMode;
+        const mode = port.settings.sidePanelMode;
         if (mode === "ai") {
-            content = aiState.messages
+            content = port.ai.messages
                 .map(m => `${m.role === "user" ? "YOU" : "AI"} (${new Date(m.timestamp).toLocaleString()}):\n${m.content}\n`)
                 .join("\n---\n\n");
         } else if (mode === "notes") {
-            content = notesState.messages
+            content = port.notes.messages
                 .map(m => `${new Date(m.timestamp).toLocaleString()}:\n${m.text}\n`)
                 .join("\n---\n\n");
+        } else if (!chat) {
+            // Global Chat is Class B and its module only loads with the chat
+            // pane; exporting an empty file would claim an empty transcript.
+            content =
+                "# Global Chat is not loaded in this view, so its transcript is not part of this export.\n";
         } else {
             // BUG-0787: the store renders only the newest window, so the export
             // must not pass a truncated transcript off as the whole record.
             content =
                 "# Only the most recent messages are included in this export.\n\n" +
-                chatState.messages
+                chat.messages
                     .map(m => `${m.senderId === "me" ? "YOU" : "USER"} (${new Date(m.timestamp).toLocaleString()}):\n${m.text}\n`)
                     .join("\n---\n\n");
         }
@@ -106,11 +110,11 @@ export class AssistantWindow extends WindowBase {
     }
 
     clearHistory() {
-        const mode = settingsState.sidePanelMode;
+        const mode = windowStorePort().settings.sidePanelMode;
         // Use svelte-i18n $_ directly if possible, or fallback
         const msg = "Clear history?";
 
-        if (settingsState.aiConfirmClear) {
+        if (windowStorePort().settings.aiConfirmClear) {
             if (confirm(msg)) {
                 this._doClear(mode);
             }
@@ -120,8 +124,11 @@ export class AssistantWindow extends WindowBase {
     }
 
     private _doClear(mode: string) {
-        if (mode === "ai") aiState.clearHistory();
-        else if (mode === "notes") notesState.clearNotes();
-        else chatState.clearHistory();
+        const port = windowStorePort();
+        if (mode === "ai") port.ai.clearHistory();
+        else if (mode === "notes") port.notes.clearNotes();
+        // A missing chat port means the chat pane never mounted, so there is no
+        // chat history in this view to clear.
+        else chatTranscriptPort()?.clearHistory();
     }
 }

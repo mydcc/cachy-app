@@ -21,6 +21,12 @@ import { windowManager, SAVE_DEBOUNCE_MS } from "./WindowManager.svelte";
 import { WindowBase } from "./WindowBase.svelte";
 import { ChartWindow } from "./implementations/ChartWindow.svelte";
 import { Z_LAYERS, MAX_SAFE_WINDOW_Z_INDEX, WINDOW_STACK_Z_SPAN } from "./zLayers";
+import { registerWindowStorePort } from "./storePort";
+import { windowStorePort } from "../../stores/windowStorePort";
+
+// `createFromData` rebuilds a ChartWindow, which reads its state through the
+// port the app layout normally registers.
+registerWindowStorePort(windowStorePort);
 
 class TestWindow extends WindowBase {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

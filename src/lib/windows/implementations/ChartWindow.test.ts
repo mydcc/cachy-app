@@ -19,6 +19,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ChartWindow } from "./ChartWindow.svelte";
 import { windowManager } from "../WindowManager.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
+import { registerWindowStorePort } from "../storePort";
+import { windowStorePort } from "../../../stores/windowStorePort";
+
+// The window controllers read trader state through the port the layout
+// registers at startup; tests stand in for the composition root.
+registerWindowStorePort(windowStorePort);
 
 describe("ChartWindow.updateHeaderControls", () => {
     beforeEach(() => {
