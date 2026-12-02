@@ -18,11 +18,13 @@
 /**
  * The wire shape of a rule document — one strategy, per ADR-0012.
  *
- * These are *types only*. There is no zod schema here and no validation, because
- * the schema is defined once, in Rust, at `technicals-wasm/src/rule/`. A second
- * validator in TypeScript is exactly the divergence ADR-0012 exists to prevent:
- * two implementations of "is this rule valid" eventually disagree, and the place
- * they disagree is between what the trader tested and what the machine sent.
+ * These are *types*, plus the one shared default constant below that both the
+ * store and the pure seed builders must agree on. There is no zod schema here
+ * and no validation, because the schema is defined once, in Rust, at
+ * `technicals-wasm/src/rule/`. A second validator in TypeScript is exactly the
+ * divergence ADR-0012 exists to prevent: two implementations of "is this rule
+ * valid" eventually disagree, and the place they disagree is between what the
+ * trader tested and what the machine sent.
  *
  * So these interfaces describe what crosses the boundary; `ruleSchema.ts` asks
  * the core whether an instance is actually acceptable.

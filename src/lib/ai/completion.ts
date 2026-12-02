@@ -62,8 +62,9 @@ import {
  * True only for the case the hosted policy actually refuses: a plain-HTTP local
  * address. `connect-src` allows `https:`, so an HTTPS loopback address passes
  * the policy and a failure there is an ordinary CORS or connection failure that
- * keeps its own guidance. Lives here, not in `providerRedirect.ts`, so that
- * module stays free of a `lib -> stores` import (cycle ratchet).
+ * keeps its own guidance. It stays next to the request policy in this module
+ * rather than moving into `providerRedirect.ts`, which owns the redirect and
+ * loopback guidance it feeds.
  */
 function isPolicyBlockedLoopback(baseUrl: string): boolean {
   return isLoopbackBaseUrl(baseUrl) && /^http:/i.test(baseUrl.trim());

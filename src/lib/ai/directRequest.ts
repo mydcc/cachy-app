@@ -21,7 +21,7 @@
  * mirroring the shape each server relay route sends.
  */
 
-import type { AiApiFlavor } from "../../stores/settings/aiProviders";
+import type { AiApiFlavor } from "./aiProviders";
 
 const DEFAULT_MAX_TOKENS = 2000;
 

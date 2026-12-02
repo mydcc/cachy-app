@@ -1539,8 +1539,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
                         try {
                             // Render the full indicator layer (overlays + sub-panes).
-                            // The layer reads indicatorState itself, so no extra
-                            // wiring beyond passing the aligned candle rows.
+                            // The layer was handed indicatorState at
+                            // construction, so passing the aligned candle rows
+                            // is all the wiring a render needs.
                             indicatorLayer?.render(rows);
                         } catch (e) {
                             console.error("[CandleChartView] Indicator render failed; candles stay live:", e);
