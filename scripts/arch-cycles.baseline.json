@@ -3,7 +3,6 @@
   "static": {
     "sccs": [],
     "uphillPairs": {
-      "lib->stores": 6,
       "services->stores": 111
     }
   },
@@ -13,8 +12,12 @@
   "combined": {
     "sccs": [
       {
-        "size": 55,
+        "size": 2,
         "sample": "src/lib/windows/WindowManager.svelte.ts"
+      },
+      {
+        "size": 2,
+        "sample": "src/services/dataRepairService.ts"
       }
     ]
   }

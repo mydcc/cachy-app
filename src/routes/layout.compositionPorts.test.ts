@@ -20,7 +20,8 @@
  *
  * `ui.svelte.ts` and `storageWrapper.ts` stay decoupled from component trees and
  * stores via registered ports (`registerSettingsWindowOpener`,
- * `registerJournalWindowOpener`, `registerStorageErrorHandler`). Without this
+ * `registerJournalWindowOpener`, `registerStorageErrorHandler`) and
+ * `src/lib/windows` reads trader state through `registerWindowStorePort`. Without this
  * guard, deleting a registration call in `+layout.svelte` would leave every
  * unit test green (each unit test registers its own stub) while silently
  * breaking journal/settings opening or storage quota errors at runtime.
@@ -34,7 +35,7 @@ function readLayout(): string {
 }
 
 describe("+layout composition-root port wiring", () => {
-  it("registers window openers and storage error handler at module scope", () => {
+  it("registers window openers, storage error handler and window store port at module scope", () => {
     const source = readLayout();
 
     expect(source).toContain("registerSettingsWindowOpener(openSettingsWindow);");
@@ -42,5 +43,6 @@ describe("+layout composition-root port wiring", () => {
     expect(source).toContain(
       "registerStorageErrorHandler((message) => uiState.showError(message));",
     );
+    expect(source).toContain("registerWindowStorePort(windowStorePort);");
   });
 });

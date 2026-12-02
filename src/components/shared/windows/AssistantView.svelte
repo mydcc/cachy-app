@@ -17,6 +17,8 @@
 
 <script lang="ts">
     import { chatState } from "../../../stores/chat.svelte";
+    import { registerChatTranscriptPort } from "../../../lib/windows/storePort";
+    import { chatTranscriptPort } from "../../../stores/chatTranscriptPort";
     import { notesState } from "../../../stores/notes.svelte";
     import { aiState } from "../../../stores/ai.svelte";
     import { settingsState } from "../../../stores/settings.svelte";
@@ -63,6 +65,14 @@
         if (usage.costUsd != null) parts.push(`$${usage.costUsd.toFixed(4)}`);
         return parts.join(" · ");
     }
+
+    // Global Chat is Class B: only this lazily loaded view pulls in its store,
+    // so it is also the place that hands the assistant window the transcript for
+    // export/clear. Registered while mounted, cleared on destroy.
+    $effect(() => {
+        registerChatTranscriptPort(chatTranscriptPort);
+        return () => registerChatTranscriptPort(null);
+    });
 
     // Scroll to bottom on new messages
     $effect(() => {

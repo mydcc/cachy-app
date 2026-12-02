@@ -22,8 +22,7 @@
 
 import { WindowBase, type HeaderControl, type WindowSerializedState } from "../WindowBase.svelte";
 import { windowManager } from "../WindowManager.svelte";
-import { tradeState } from "../../../stores/trade.svelte";
-import { settingsState } from "../../../stores/settings.svelte";
+import { windowStorePort } from "../storePort";
 
 import { safeTfToMs } from "../../../utils/timeUtils";
 import type { WindowOptions, ContextMenuAction } from "../types";
@@ -36,7 +35,7 @@ import { get } from "svelte/store";
  *
  * Features:
  * - Timeframe selection in the header.
- * - Integration with tradeState (syncing symbol selection).
+ * - Symbol sync through the window store port (a header click sets the symbol).
  * - Price-in-title display toggle via context menu.
  */
 interface ChartWindowOptions extends WindowOptions {
@@ -92,11 +91,12 @@ export class ChartWindow extends WindowBase {
 
     /**
      * Generates the timeframe buttons displayed in the window header.
-     * Dynamically pulls favorite timeframes from settingsState.
+     * Dynamically pulls the trader's favourite timeframes from the store port.
      */
     updateHeaderControls() {
-        const favs = settingsState.favoriteTimeframes && settingsState.favoriteTimeframes.length > 0
-            ? settingsState.favoriteTimeframes
+        const favorites = windowStorePort().settings.favoriteTimeframes;
+        const favs = favorites && favorites.length > 0
+            ? favorites
             : ["1m", "5m", "15m", "1h", "4h", "1d", "1w"];
 
         // Buttons read best sorted by interval size, regardless of the order
@@ -164,7 +164,7 @@ export class ChartWindow extends WindowBase {
      * Synchronizes the global application state to this symbol.
      */
     onHeaderTitleClick() {
-        tradeState.setSymbol(this.symbol);
+        windowStorePort().trade.setSymbol(this.symbol);
     }
 
     /**

@@ -144,10 +144,12 @@ export default [
     },
   },
 
-  // `lib` is the domain layer: it may be used by services and stores, and must
-  // not reach up into them or into components. `services` and `components` are
-  // gated here; the pre-existing `lib -> stores` reads are a separate
-  // burn-down. All window views now live under `src/components/`.
+  // `lib` is the domain layer: it may be used by services, stores and
+  // components, and must not reach up into any of them. All three directions
+  // are gated here now that the last `lib -> stores` reads went through ports
+  // (`src/lib/windows/storePort.ts`, the injected `IndicatorLayerSettings`).
+  // Type-only imports stay allowed: a port declared in `lib` may be typed
+  // against the store shape it will be handed, and `import type` is erased.
   {
     files: ["src/lib/**/*.ts", "src/lib/**/*.svelte"],
     ignores: ["**/*.test.ts", "**/*.spec.ts", "**/tests/**"],
@@ -158,6 +160,8 @@ export default [
           patterns: [
             {
               group: [
+                "**/stores/**",
+                "**/stores/*",
                 "**/services/**",
                 "**/services/*",
                 "**/components/**",
@@ -165,7 +169,7 @@ export default [
               ],
               allowTypeImports: true,
               message:
-                "Architecture: lib is a domain layer and must not import from services or components. Introduce a port (interface/callback) and let the caller supply the implementation.",
+                "Architecture: lib is a domain layer and must not import from stores, services or components. Introduce a port (interface/callback) and let the caller supply the implementation.",
             },
           ],
         },
