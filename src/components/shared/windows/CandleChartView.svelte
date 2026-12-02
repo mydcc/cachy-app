@@ -39,7 +39,7 @@
     import { DrawingPrimitive } from "../../../services/chart/drawingPrimitive";
     import { buildDrawingAlert } from "../../../services/alertEngine/createDrawingAlert";
     import type { ChartRow } from "../../../lib/chart/seriesMap";
-    import IndicatorPaneHeader from "../../../components/shared/IndicatorPaneHeader.svelte";
+    import IndicatorPaneHeader from "../IndicatorPaneHeader.svelte";
     import { marketState } from "../../../stores/market.svelte";
     import { indicatorState } from "../../../stores/indicator.svelte";
     import { settingsState } from "../../../stores/settings.svelte";
@@ -57,7 +57,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     import { logger } from "../../../services/logger";
     // BUG-0663: the drag obeys the modify-order confirmation policy.
     import { confirmationPolicyStore } from "../../../stores/confirmationPolicy.svelte";
-    import ConfirmActionModal from "../../../components/shared/ConfirmActionModal.svelte";
+    import ConfirmActionModal from "../ConfirmActionModal.svelte";
 
     /** One confirmed-or-immediate TP/SL modify, as the drag built it. */
     interface TpSlModifyRequest {
@@ -72,7 +72,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
     /** The awaiting-confirmation drag, or null when none is. BUG-0663. */
     let pendingTpSlModify = $state<TpSlModifyRequest | null>(null);
-    import { appFetch } from "../../appAuth";
+    import { appFetch } from "../../../lib/appAuth";
     import { exchangeSignedFetch } from "../../../utils/exchange/browserSigning";
     import {
         buildPendingOrdersQueryParams,
@@ -92,12 +92,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         type GridLevelLineInput,
         type TpSlKind,
     } from "../../../services/chart/priceLineManager";
-    import { parseGridOrderClientId } from "../../calculators/gridEditorPreview";
+    import { parseGridOrderClientId } from "../../../lib/calculators/gridEditorPreview";
     import { stripLegSuffix } from "../../../services/tpslNormalize";
-    import type { WindowBase } from "../WindowBase.svelte";
+    import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     // FEAT-0395 -- creating an alert from the chart.
-    import { conditionFromChartClick, ruleTimeframeFor } from "../../alerts/chartAlertSeed";
-    import { openAlertPanelWith } from "../../alerts/openAlertPanel";
+    import { conditionFromChartClick, ruleTimeframeFor } from "../../../lib/alerts/chartAlertSeed";
+    import { openAlertPanelWith } from "../../../lib/alerts/openAlertPanel";
     import { DEFAULT_RULE_TIMEFRAME } from "../../../stores/alertPanel.svelte";
 
     interface Props {

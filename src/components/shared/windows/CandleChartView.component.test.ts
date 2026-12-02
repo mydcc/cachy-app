@@ -188,7 +188,7 @@ vi.mock("../../../utils/indicators", () => ({
 // directly so the hydration test can assert against it without a real
 // network call.
 const appFetchMock = vi.hoisted(() => vi.fn());
-vi.mock("../../appAuth", () => ({
+vi.mock("../../../lib/appAuth", () => ({
     appFetch: appFetchMock,
 }));
 

@@ -36,7 +36,7 @@ vi.mock("../../lib/windows/WindowManager.svelte", () => ({
     windowManager: { open: openSpy, close: closeSpy },
 }));
 
-vi.mock("../../lib/windows/implementations/ModalFrameWindow.svelte", () => ({
+vi.mock("./windows/ModalFrameWindow.svelte", () => ({
     ModalFrameWindow: class {
         id = "modal-frame-1";
         title: string;

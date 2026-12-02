@@ -23,13 +23,16 @@
  * backdrop.
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 
 import WindowContainer from "./WindowContainer.svelte";
 import { WindowBase } from "../../../lib/windows/WindowBase.svelte";
+import { AcademyWindow } from "../../../lib/windows/implementations/AcademyWindow.svelte";
 import { windowManager } from "../../../lib/windows/WindowManager.svelte";
+import { resetWindowViewLoadersForTests } from "./windowViewLoaders";
 import EmptyStub from "../../../tests/helpers/EmptyStub.svelte";
+import ModalHostContent from "../../../tests/helpers/ModalHostContent.svelte";
 
 class BackdropWindow extends WindowBase {
     constructor(windowType: "modal" | "dialog" | "symbolpicker" = "modal") {
@@ -57,6 +60,7 @@ afterEach(() => {
     for (const win of [...windowManager.windows]) {
         windowManager.close(win.id);
     }
+    resetWindowViewLoadersForTests();
 });
 
 describe("WindowContainer backdrop stacking (FEAT-0742)", () => {
@@ -85,4 +89,25 @@ describe("WindowContainer backdrop stacking (FEAT-0742)", () => {
             );
         },
     );
+
+    it("lazily resolves and mounts the view for a null-component window (AcademyWindow)", async () => {
+        const loader = vi.fn(async () => ({ default: ModalHostContent }));
+        resetWindowViewLoadersForTests({ academy: loader });
+
+        const academy = new AcademyWindow("Academy Test");
+        expect(academy.component).toBeNull();
+        windowManager.open(academy);
+        flushSync();
+
+        host = document.createElement("div");
+        document.body.appendChild(host);
+        component = mount(WindowContainer, { target: host }) as never;
+        flushSync();
+
+        await vi.waitFor(() => {
+            flushSync();
+            expect(loader).toHaveBeenCalledTimes(1);
+            expect(host?.textContent).toContain("Open confirm");
+        });
+    });
 });

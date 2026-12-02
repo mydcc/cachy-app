@@ -25,8 +25,8 @@
 */
 
 import type { Snippet } from "svelte";
-import { WindowBase } from "../WindowBase.svelte";
-import ModalFrameContent from "../../../components/shared/windows/ModalFrameContent.svelte";
+import { WindowBase } from "../../../lib/windows/WindowBase.svelte";
+import ModalFrameContent from "./ModalFrameContent.svelte";
 
 export interface ModalFrameWindowOptions {
     title: string;

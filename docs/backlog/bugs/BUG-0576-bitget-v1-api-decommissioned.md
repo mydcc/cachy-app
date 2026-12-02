@@ -325,7 +325,7 @@ risks reintroducing it.
       names what Bitget really serves: `3m`, `6H` and `1M` are absent from it
       today although V2 answers `00000` for each
 - [x] A test covers a non-mapped timeframe on the Bitget path, and the list in
-      [`CandleChartView.svelte:109`](../../../src/lib/windows/implementations/CandleChartView.svelte)
+      [`CandleChartView.svelte:109`](../../../src/components/shared/windows/CandleChartView.svelte)
       is reconciled with what Bitget can serve
 - [x] A short candle series is observable rather than silent: when the venue
       returns fewer rows than requested, that is logged the way the Bitunix

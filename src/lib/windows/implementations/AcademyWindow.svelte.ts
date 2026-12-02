@@ -23,14 +23,14 @@
 */
 
 import { WindowBase } from "../WindowBase.svelte";
-import AcademyContent from "../../../components/shared/AcademyContent.svelte";
 
 export class AcademyWindow extends WindowBase {
     constructor(title: string = "Trading Academy") {
         super({ title, windowType: "academy" });
     }
 
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return AcademyContent;
+        return null;
     }
 }

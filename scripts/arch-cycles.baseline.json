@@ -3,22 +3,19 @@
   "static": {
     "sccs": [],
     "uphillPairs": {
-      "lib->components": 6,
-      "lib->services": 14,
-      "lib->stores": 39,
+      "lib->services": 3,
+      "lib->stores": 29,
       "services->stores": 111
     }
   },
   "lazy": {
-    "uphillPairs": {
-      "lib->services": 1
-    }
+    "uphillPairs": {}
   },
   "combined": {
     "sccs": [
       {
-        "size": 74,
-        "sample": "src/components/shared/AcademyContent.svelte"
+        "size": 60,
+        "sample": "src/lib/windows/WindowManager.svelte.ts"
       }
     ]
   }

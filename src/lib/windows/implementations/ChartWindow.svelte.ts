@@ -26,7 +26,6 @@ import { tradeState } from "../../../stores/trade.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 
 import { safeTfToMs } from "../../../utils/timeUtils";
-import CandleChartView from "./CandleChartView.svelte";
 import type { WindowOptions, ContextMenuAction } from "../types";
 import { _ } from "../../../locales/i18n";
 import { get } from "svelte/store";
@@ -127,9 +126,9 @@ export class ChartWindow extends WindowBase {
         this.headerControls = controls;
     }
 
-    /** The Svelte component used to render the chart content. */
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return CandleChartView;
+        return null;
     }
 
     /** Mapping of logic state to component props. */
