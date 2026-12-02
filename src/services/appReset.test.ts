@@ -151,6 +151,7 @@ describe("wipeLocalData", () => {
     });
 
     it("resolves in bounded time when a non-cooperating tab keeps a connection open", async () => {
+        const originalChannel = globalThis.BroadcastChannel;
         stubFakeChannel();
         // A raw connection no ping will ever release — like an old tab from
         // before the coordinator existed. The deletion stays pending forever;
@@ -165,11 +166,12 @@ describe("wipeLocalData", () => {
             expect(await databaseNames()).toContain("cachy_db");
         } finally {
             siblingConnection.close();
-            restoreBroadcastChannel(FakeBroadcastChannel);
+            restoreBroadcastChannel(originalChannel);
         }
     });
 
     it("deletes the database when a simulated sibling releases it on the ping", async () => {
+        const originalChannel = globalThis.BroadcastChannel;
         stubFakeChannel();
         const siblingConnection = await createDb("cachy_db");
 
@@ -192,11 +194,12 @@ describe("wipeLocalData", () => {
         } finally {
             sibling.close();
             observer.close();
-            restoreBroadcastChannel(FakeBroadcastChannel);
+            restoreBroadcastChannel(originalChannel);
         }
     });
 
     it("coordinator releases this tab's service connections on a reset ping", async () => {
+        const originalChannel = globalThis.BroadcastChannel;
         stubFakeChannel();
 
         const closeDbSpy = vi.spyOn(dbService, "close");
@@ -206,18 +209,20 @@ describe("wipeLocalData", () => {
         const dispose = registerResetCoordinator();
 
         const sender = new FakeBroadcastChannel(RESET_CHANNEL_NAME);
-        sender.postMessage({ type: "cachy-reset" });
-        expect(closeDbSpy).toHaveBeenCalledTimes(1);
-        expect(closeStorageSpy).toHaveBeenCalledTimes(1);
+        try {
+            sender.postMessage({ type: "cachy-reset" });
+            expect(closeDbSpy).toHaveBeenCalledTimes(1);
+            expect(closeStorageSpy).toHaveBeenCalledTimes(1);
 
-        closeDbSpy.mockClear();
-        sender.postMessage({ type: "something-else" });
-        expect(closeDbSpy).not.toHaveBeenCalled();
-
-        dispose();
-        closeDbSpy.mockRestore();
-        closeStorageSpy.mockRestore();
-        sender.close();
-        restoreBroadcastChannel(FakeBroadcastChannel);
+            closeDbSpy.mockClear();
+            sender.postMessage({ type: "something-else" });
+            expect(closeDbSpy).not.toHaveBeenCalled();
+        } finally {
+            dispose();
+            closeDbSpy.mockRestore();
+            closeStorageSpy.mockRestore();
+            sender.close();
+            restoreBroadcastChannel(originalChannel);
+        }
     });
 });

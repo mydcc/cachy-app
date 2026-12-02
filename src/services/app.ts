@@ -240,7 +240,7 @@ export const app = {
     /*
      * BUG-0648 — journal what was calculated, not what the form has since
      * become. Same predicate the order panel refuses on
-     * (`utils/tradeStaleness.ts`): recording the stale figures — including a
+     * (`lib/tradeStaleness.ts`): recording the stale figures — including a
      * stop the trader removed — would file a record later risk review trusts.
      * Fail closed like the panel; the trader recalculates or restores the
      * inputs, then journals.

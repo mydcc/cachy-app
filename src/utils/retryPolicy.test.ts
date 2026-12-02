@@ -233,4 +233,20 @@ describe('RetryPolicy', () => {
         await expect(promise).resolves.toBe('ok');
         expect(fn).toHaveBeenCalledTimes(2);
     });
+
+    it('rejects cleanly on exhausted attempts without a logger configured', async () => {
+        const fn = vi.fn().mockRejectedValue(new Error('always fails'));
+
+        const promise = RetryPolicy.execute(fn, {
+            maxAttempts: 2,
+            initialDelayMs: 50,
+            maxDelayMs: 500,
+            jitter: false,
+        });
+        const assertion = expect(promise).rejects.toThrow('always fails');
+
+        await vi.advanceTimersByTimeAsync(50);
+        await assertion;
+        expect(fn).toHaveBeenCalledTimes(2);
+    });
 });

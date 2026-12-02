@@ -131,10 +131,12 @@ export default [
                 "**/lib/*",
                 "$lib/**",
                 "$lib/*",
+                "**/components/**",
+                "**/components/*",
               ],
               allowTypeImports: true,
               message:
-                "Architecture: utils is a leaf layer and must not import from stores, services, or lib. Pass a callback/port instead.",
+                "Architecture: utils is a leaf layer and must not import from stores, services, lib, or components. Pass a callback/port instead.",
             },
           ],
         },
