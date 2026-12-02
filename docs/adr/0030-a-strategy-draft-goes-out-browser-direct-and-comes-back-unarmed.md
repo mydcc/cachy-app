@@ -304,4 +304,4 @@ recipient the trader configured.
 - [`IDEA-0829`](../backlog/ideas/IDEA-0829-ai-agent-bot-authoring-and-audit.md)
   — the wider agent proposal this ADR covers one quarter of
 - `technicals-wasm/src/rule/document.rs`, `src/lib/rules/ruleSchema.ts`,
-  `src/stores/settings/aiProviders.ts`, `src/lib/ai/directRequest.ts`
+  `src/lib/ai/aiProviders.ts`, `src/lib/ai/directRequest.ts`

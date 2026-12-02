@@ -73,6 +73,6 @@ Route grid creation through the inspector the way signal creation is routed:
   `GridEditorHost`)
 - `src/components/alerts/bots/GridEditorHost.svelte`,
   `src/components/alerts/bots/GridBotEditor.svelte`
-- `src/lib/alerts/openAlertPanel.ts` (`startNewInDesk`)
+- `src/stores/alerts/openAlertPanel.ts` (`startNewInDesk`)
 - `src/stores/alertPanel.svelte.ts` (`startGrid`)
 - `docs/backlog/features/FEAT-0842-one-inspector-for-alerts-and-bots.md`
