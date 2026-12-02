@@ -17,7 +17,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CONSTANTS } from "./constants";
+import { CONSTANTS } from "../lib/constants";
 import { loadPresets } from "./presets";
 
 vi.mock("$app/env", () => ({

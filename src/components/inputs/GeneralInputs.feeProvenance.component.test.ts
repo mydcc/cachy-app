@@ -91,7 +91,7 @@ vi.mock("../../services/toastService.svelte", () => ({
 }));
 vi.mock("../../services/trackingService", () => ({ trackCustomEvent: vi.fn() }));
 vi.mock("../../utils/inputUtils", () => ({ numberInput: () => ({ destroy() {} }) }));
-vi.mock("../../lib/actions/inputEnhancements", () => ({
+vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
 

@@ -38,6 +38,15 @@ export type DecimalString = string;
 /** Canonical timeframe spelling: `<positive integer><m|h|d|w>`, e.g. `4h`. */
 export type TimeframeString = string;
 
+/**
+ * The evaluation anchor a fresh rule draft starts on.
+ *
+ * Lives in `lib/rules` so both `stores/alertPanel.svelte.ts` and pure seed
+ * builders in `lib/alerts` share the single source of truth without an uphill
+ * `lib -> stores` edge.
+ */
+export const DEFAULT_RULE_TIMEFRAME: TimeframeString = "1h";
+
 export type ConsequenceLevel = "notify" | "simulate" | "send";
 export type CompareOp = "lt" | "lte" | "gt" | "gte" | "eq" | "neq";
 export type CrossDirection = "above" | "below" | "any";

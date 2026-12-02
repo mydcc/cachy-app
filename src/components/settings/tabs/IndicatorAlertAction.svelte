@@ -41,7 +41,7 @@
 -->
 
 <script lang="ts">
-    import { openAlertPanelWith } from "../../../lib/alerts/openAlertPanel";
+    import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
     import {
         cardAlertAvailability,
         cardAlertSource,

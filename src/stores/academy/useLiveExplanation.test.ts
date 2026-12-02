@@ -28,13 +28,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ askOnce: vi.fn() }));
 
-vi.mock("../../stores/ai.svelte", () => ({
+vi.mock("../ai.svelte", () => ({
     aiState: { askOnce: mocks.askOnce },
 }));
 
 import { LiveExplanationState } from "./useLiveExplanation.svelte";
-import type { CatalogueEntry } from "../alerts/indicatorCatalogue";
-import type { LessonSeries } from "./indicatorLessonSeries";
+import type { CatalogueEntry } from "../../lib/alerts/indicatorCatalogue";
+import type { LessonSeries } from "../../lib/academy/indicatorLessonSeries";
 
 const entry = {
     id: "rsi",

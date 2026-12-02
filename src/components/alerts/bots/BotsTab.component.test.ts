@@ -44,7 +44,7 @@ const mocks = vi.hoisted(() => ({
   contentHash: vi.fn((rule: RuleDocument) => `hash-${rule.id}`),
 }));
 
-vi.mock("../../../lib/alerts/openAlertPanel", () => ({
+vi.mock("../../../stores/alerts/openAlertPanel", () => ({
   showAlertInDesk: mocks.showAlertInDesk,
   showGridInDesk: mocks.showGridInDesk,
   startNewInDesk: mocks.startNewInDesk,

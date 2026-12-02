@@ -41,7 +41,7 @@ import {
   resolveActiveProvider,
   type AiApiFlavor,
   type ProviderConfig,
-} from "../../stores/settings/aiProviders";
+} from "./aiProviders";
 import type { AiProvider } from "../../stores/settings.svelte";
 import { buildDirectRequest } from "./directRequest";
 import { isOpenCodeUrl } from "./opencodeTarget";

@@ -21,7 +21,7 @@
  * cycle (cycle_ratchet.test.ts).
  */
 
-import { ENTRY_POINTS } from "../navigation/entry-points";
+import { ENTRY_POINTS } from "../../lib/navigation/entry-points";
 import { openEntry } from "../navigation/open-entry";
 
 /**

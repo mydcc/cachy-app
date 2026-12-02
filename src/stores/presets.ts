@@ -16,11 +16,11 @@
  */
 
 import { browser } from "$app/env";
-import { presetState } from "../stores/preset.svelte";
-import { tradeState } from "../stores/trade.svelte";
-import type { AppState } from "../stores/types";
-import { CONSTANTS } from "./constants";
-import { normalizeTradeDirection } from "./tradeDirection";
+import { presetState } from "./preset.svelte";
+import { tradeState } from "./trade.svelte";
+import type { AppState } from "./types";
+import { CONSTANTS } from "../lib/constants";
+import { normalizeTradeDirection } from "../lib/tradeDirection";
 
 /**
  * Loads all presets from localStorage.

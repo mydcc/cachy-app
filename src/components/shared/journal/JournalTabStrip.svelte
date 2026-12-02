@@ -23,7 +23,7 @@
     getJournalTabEntries,
     getJournalTabId,
   } from "../../../lib/navigation/journal-tabs";
-  import { openEntry } from "../../../lib/navigation/open-entry";
+  import { openEntry } from "../../../stores/navigation/open-entry";
 
   interface Props {
     activePreset: string;

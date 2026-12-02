@@ -68,7 +68,7 @@
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
     import { botExposureIds as botExposureIdsOf } from "../../../services/alertEngine/botExposure";
-    import { showAlertInDesk, showGridInDesk, startNewInDesk } from "../../../lib/alerts/openAlertPanel";
+    import { showAlertInDesk, showGridInDesk, startNewInDesk } from "../../../stores/alerts/openAlertPanel";
     import { tradeState } from "../../../stores/trade.svelte";
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { projectBotStates } from "../../../services/alertEngine/botProjection";

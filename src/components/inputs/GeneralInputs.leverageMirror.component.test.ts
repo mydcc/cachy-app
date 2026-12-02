@@ -90,7 +90,7 @@ vi.mock("../../services/trackingService", () => ({ trackCustomEvent: vi.fn() }))
 
 // The input actions are DOM sugar; a no-op keeps them out of this test's way.
 vi.mock("../../utils/inputUtils", () => ({ numberInput: () => ({ destroy() {} }) }));
-vi.mock("../../lib/actions/inputEnhancements", () => ({
+vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
 

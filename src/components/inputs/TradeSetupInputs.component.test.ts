@@ -89,7 +89,7 @@ vi.mock("../../services/app", () => ({
 
 vi.mock("../../utils/symbolUtils", () => ({ normalizeSymbol: (s: string) => s }));
 vi.mock("../../utils/inputUtils", () => ({ numberInput: () => ({ destroy() {} }) }));
-vi.mock("../../lib/actions/inputEnhancements", () => ({
+vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
 vi.mock("../../lib/actions/portal", () => ({ portal: () => ({ destroy() {} }) }));

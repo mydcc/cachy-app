@@ -56,7 +56,7 @@
     import { logger } from "../../../services/logger";
     import { sendTestAnnouncement } from "../../../stores/alertDelivery";
     import { channelsLabel } from "../../../lib/alerts/lifecycleLabels";
-    import { showAlertInDesk } from "../../../lib/alerts/openAlertPanel";
+    import { showAlertInDesk } from "../../../stores/alerts/openAlertPanel";
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { uiState } from "../../../stores/ui.svelte";
     import { renderVetoSentence, type SentenceTranslator } from "../../../lib/rules/ruleSentence";

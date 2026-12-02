@@ -45,13 +45,14 @@ import {
   RuleCoreUnavailableError,
   ruleSchema,
 } from "../lib/rules/ruleSchema";
-import type {
-  Condition,
-  EvaluationMode,
-  GridDocument,
-  RuleDocument,
-  RuleRefusal,
-  TimeframeString,
+import {
+  DEFAULT_RULE_TIMEFRAME,
+  type Condition,
+  type EvaluationMode,
+  type GridDocument,
+  type RuleDocument,
+  type RuleRefusal,
+  type TimeframeString,
 } from "../lib/rules/types";
 import { templateDocument, type AlertTemplate } from "../lib/alerts/templateLibrary";
 import { readRuleStore } from "../services/alertEngine/armRule";
@@ -130,7 +131,7 @@ export type LoadGridOutcome = "loaded" | "missing" | "unreadable";
  * is how a condition ends up on a different timeframe than the rule that
  * carries it.
  */
-export const DEFAULT_RULE_TIMEFRAME: TimeframeString = "1h";
+export { DEFAULT_RULE_TIMEFRAME };
 
 /**
  * A blank draft: notify-only, no order attached.

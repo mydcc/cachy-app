@@ -40,7 +40,7 @@ vi.mock("../../stores/settings.svelte", () => ({ settingsState: settingsStateMoc
 
 vi.mock("../../services/trackingService", () => ({ trackCustomEvent: vi.fn() }));
 vi.mock("../../actions/tracking", () => ({ trackClick: () => ({ destroy() {} }) }));
-vi.mock("../../lib/actions/inputEnhancements", () => ({
+vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
 

@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
   windows: [] as Array<{ id: string; windowType: string }>,
 }));
 
-vi.mock("../../stores/alertPanel.svelte", () => ({
+vi.mock("../alertPanel.svelte", () => ({
   alertPanelState: {
     confirmDiscard: mocks.confirm,
     get host() {
@@ -52,13 +52,13 @@ vi.mock("../../stores/alertPanel.svelte", () => ({
     startSignal: mocks.startSignal,
   },
 }));
-vi.mock("../../stores/ui.svelte", () => ({
+vi.mock("../ui.svelte", () => ({
   uiState: { toggleAlertsModal: mocks.toggleAlertsModal },
 }));
-vi.mock("../windows/WindowManager.svelte", () => ({
+vi.mock("../../lib/windows/WindowManager.svelte", () => ({
   windowManager: { windows: mocks.windows, close: mocks.close },
 }));
-vi.mock("../navigation/entry-points", () => ({ ENTRY_POINTS: [{ id: "alerts" }] }));
+vi.mock("../../lib/navigation/entry-points", () => ({ ENTRY_POINTS: [{ id: "alerts" }] }));
 vi.mock("../navigation/open-entry", () => ({ openEntry: mocks.openEntry }));
 
 import { openAlertPanelWith, showAlertInDesk, showGridInDesk, startNewInDesk } from "./openAlertPanel";

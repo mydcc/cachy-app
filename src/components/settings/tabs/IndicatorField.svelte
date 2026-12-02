@@ -16,7 +16,7 @@
 -->
 
 <script lang="ts">
-    import { enhancedInput } from "../../../lib/actions/inputEnhancements";
+    import { enhancedInput } from "../../../actions/inputEnhancements";
 
     interface Props {
         label: string;

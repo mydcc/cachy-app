@@ -60,7 +60,7 @@ const exposureSpy = vi.hoisted(() => vi.fn(() => new Set<string>()));
 vi.mock("../../../services/alertEngine/botExposure", () => ({ botExposureIds: exposureSpy }));
 
 const openDeskSpy = vi.hoisted(() => vi.fn());
-vi.mock("../../../lib/alerts/openAutomationDesk", () => ({ openAutomationDesk: openDeskSpy }));
+vi.mock("../../../stores/alerts/openAutomationDesk", () => ({ openAutomationDesk: openDeskSpy }));
 
 vi.mock("../../../services/logger", () => ({
   logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },

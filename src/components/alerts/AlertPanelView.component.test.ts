@@ -50,7 +50,7 @@ const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_was
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
 
 const openDeskSpy = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/alerts/openAutomationDesk", () => ({
+vi.mock("../../stores/alerts/openAutomationDesk", () => ({
   openAutomationDesk: openDeskSpy,
 }));
 

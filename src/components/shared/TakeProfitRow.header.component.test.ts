@@ -36,7 +36,7 @@ vi.mock("../../stores/trade.svelte", () => ({ tradeState: tradeStateMock }));
 vi.mock("../../services/app", () => ({ app: { adjustTpPercentages: vi.fn() } }));
 vi.mock("../../services/trackingService", () => ({ trackCustomEvent: vi.fn() }));
 vi.mock("../../actions/tracking", () => ({ trackClick: () => ({ destroy() {} }) }));
-vi.mock("../../lib/actions/inputEnhancements", () => ({
+vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
 

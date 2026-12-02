@@ -34,12 +34,12 @@
 
 import { get } from "svelte/store";
 import { _ } from "../../locales/i18n";
-import { settingsState } from "../../stores/settings.svelte";
-import { uiState } from "../../stores/ui.svelte";
-import { controlCenterUnread } from "../../stores/controlCenterUnread.svelte";
-import { windowManager } from "../windows/WindowManager.svelte";
-import { ControlCenterWindow } from "../windows/implementations/ControlCenterWindow.svelte";
-import type { Entry, Opener } from "./entry-points";
+import { settingsState } from "../settings.svelte";
+import { uiState } from "../ui.svelte";
+import { controlCenterUnread } from "../controlCenterUnread.svelte";
+import { windowManager } from "../../lib/windows/WindowManager.svelte";
+import { ControlCenterWindow } from "../../lib/windows/implementations/ControlCenterWindow.svelte";
+import type { Entry, Opener } from "../../lib/navigation/entry-points";
 
 type WindowOpener = Extract<Opener, { kind: "window" }>;
 type ToggleTarget = Extract<Opener, { kind: "toggle" }>["target"];

@@ -27,7 +27,7 @@
 
 import { WindowBase } from "../../lib/windows/WindowBase.svelte";
 import AlertPanelView from "./AlertPanelView.svelte";
-import { openAutomationDesk } from "../../lib/alerts/openAutomationDesk";
+import { openAutomationDesk } from "../../stores/alerts/openAutomationDesk";
 
 export interface AlertPanelWindowOptions {
   title: string;

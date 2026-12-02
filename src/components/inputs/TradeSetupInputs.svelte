@@ -19,7 +19,7 @@
   import { debounce, formatDynamicDecimal } from "../../utils/utils";
   import { untrack } from "svelte";
   import { numberInput } from "../../utils/inputUtils";
-  import { enhancedInput } from "../../lib/actions/inputEnhancements";
+  import { enhancedInput } from "../../actions/inputEnhancements";
   import { _ } from "../../locales/i18n";
   import { trackCustomEvent } from "../../services/trackingService";
   import { onboardingService } from "../../services/onboardingService";

@@ -27,11 +27,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openEntry } from "./open-entry";
-import { ENTRY_POINTS, type Entry } from "./entry-points";
-import { uiState } from "../../stores/ui.svelte";
-import { settingsState } from "../../stores/settings.svelte";
-import { windowManager } from "../windows/WindowManager.svelte";
-import { ModalWindow } from "../windows/implementations/ModalWindow.svelte";
+import { ENTRY_POINTS, type Entry } from "../../lib/navigation/entry-points";
+import { uiState } from "../ui.svelte";
+import { settingsState } from "../settings.svelte";
+import { windowManager } from "../../lib/windows/WindowManager.svelte";
+import { ModalWindow } from "../../lib/windows/implementations/ModalWindow.svelte";
 import EmptyStub from "../../tests/helpers/EmptyStub.svelte";
 
 function entry(id: string): Entry {
