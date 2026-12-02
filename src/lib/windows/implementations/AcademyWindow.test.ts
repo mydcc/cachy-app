@@ -26,6 +26,7 @@ describe("AcademyWindow (FEAT-0045)", () => {
     it("defaults to the 'Trading Academy' title", () => {
         const win = new AcademyWindow();
         expect(win.title).toBe("Trading Academy");
+        expect(win.component).toBeNull();
     });
 
     it("accepts a custom title", () => {

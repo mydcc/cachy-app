@@ -28,7 +28,7 @@
 <script lang="ts">
     import { untrack } from "svelte";
     import { windowManager } from "../../lib/windows/WindowManager.svelte";
-    import { AlertPanelWindow } from "../../lib/windows/implementations/AlertPanelWindow.svelte";
+    import { AlertPanelWindow } from "./AlertPanelWindow.svelte";
     import { alertPanelState } from "../../stores/alertPanel.svelte";
     import { tradeState } from "../../stores/trade.svelte";
     import { _ } from "../../locales/i18n";

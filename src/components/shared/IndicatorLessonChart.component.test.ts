@@ -135,12 +135,12 @@ vi.mock("../../services/marketWatcher", () => ({
 
 vi.mock("../../stores/market.svelte", async () => {
     const { marketState } = await import(
-        "../../lib/windows/implementations/marketState.helper.svelte"
+        "./windows/marketState.helper.svelte"
     );
     return { marketState };
 });
 
-import { marketState } from "../../lib/windows/implementations/marketState.helper.svelte";
+import { marketState } from "./windows/marketState.helper.svelte";
 import { marketWatcher } from "../../services/marketWatcher";
 import { tradeState } from "../../stores/trade.svelte";
 import { catalogueEntry, REGISTRY_CATALOGUE } from "../../lib/alerts/indicatorCatalogue";

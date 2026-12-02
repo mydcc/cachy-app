@@ -66,6 +66,7 @@ describe("FEAT-0749: ControlCenterView", () => {
         target = document.createElement("div");
         document.body.appendChild(target);
         win = new ControlCenterWindow({ title: "Alerts & Bots" });
+        expect(win.component).toBeNull();
         win.isFocused = true;
         // FEAT-0848: the store's host is process-wide, and a pane left open by
         // another test would mount the inspector into this one.

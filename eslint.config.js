@@ -145,9 +145,10 @@ export default [
   },
 
   // `lib` is the domain layer: it may be used by services and stores, and must
-  // not reach up into them. Only the `services` direction is gated here; the
-  // pre-existing `lib -> stores` reads are a separate burn-down. UI views that
-  // live under `lib/windows/**` are `.svelte` and stay out of this rule.
+  // not reach up into them or into components. `services` and `components` are
+  // gated here; the pre-existing `lib -> stores` reads are a separate
+  // burn-down. Remaining `.svelte` views under `lib/windows/**` are tracked by
+  // `scripts/arch-cycles.mjs`.
   {
     files: ["src/lib/**/*.ts"],
     ignores: ["**/*.test.ts", "**/*.spec.ts", "**/tests/**"],
@@ -157,10 +158,15 @@ export default [
         {
           patterns: [
             {
-              group: ["**/services/**", "**/services/*"],
+              group: [
+                "**/services/**",
+                "**/services/*",
+                "**/components/**",
+                "**/components/*",
+              ],
               allowTypeImports: true,
               message:
-                "Architecture: lib is a domain layer and must not import from services. Introduce a port (interface/callback) and let the caller supply the implementation.",
+                "Architecture: lib is a domain layer and must not import from services or components. Introduce a port (interface/callback) and let the caller supply the implementation.",
             },
           ],
         },

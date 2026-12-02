@@ -25,9 +25,9 @@
  * last left it.
  */
 
-import { WindowBase } from "../WindowBase.svelte";
-import AlertPanelView from "../../../components/alerts/AlertPanelView.svelte";
-import { openAutomationDesk } from "../../alerts/openAutomationDesk";
+import { WindowBase } from "../../lib/windows/WindowBase.svelte";
+import AlertPanelView from "./AlertPanelView.svelte";
+import { openAutomationDesk } from "../../lib/alerts/openAutomationDesk";
 
 export interface AlertPanelWindowOptions {
   title: string;

@@ -35,7 +35,7 @@
     import { untrack } from "svelte";
     import type { Snippet } from "svelte";
     import { windowManager } from "../../lib/windows/WindowManager.svelte";
-    import { ModalFrameWindow } from "../../lib/windows/implementations/ModalFrameWindow.svelte";
+    import { ModalFrameWindow } from "./windows/ModalFrameWindow.svelte";
     import { settingsState } from "../../stores/settings.svelte";
 
     interface Props {

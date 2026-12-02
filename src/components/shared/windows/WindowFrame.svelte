@@ -30,8 +30,12 @@
 -->
 
 <script lang="ts">
-    import { untrack } from "svelte";
+    import { type Component, untrack } from "svelte";
     import { _ } from "../../../locales/i18n";
+    import {
+        getCachedWindowView,
+        loadWindowView,
+    } from "./windowViewLoaders";
 
     import { windowManager, SAVE_DEBOUNCE_MS } from "../../../lib/windows/WindowManager.svelte";
     import { DEFAULT_WINDOW_FONT_SIZE } from "../../../lib/constants";
@@ -74,6 +78,27 @@
     }
 
     let { window: win, extraClasses = "" }: Props = $props();
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let lazyViewComponent = $state<Component<any> | null>(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let resolvedComponent = $derived<Component<any> | null>(
+        win.component ?? getCachedWindowView(win.windowType) ?? lazyViewComponent,
+    );
+
+    $effect(() => {
+        lazyViewComponent = null;
+        if (win.component || getCachedWindowView(win.windowType)) {
+            return;
+        }
+        let cancelled = false;
+        void loadWindowView(win.windowType).then((comp) => {
+            if (!cancelled) lazyViewComponent = comp;
+        });
+        return () => {
+            cancelled = true;
+        };
+    });
 
     /*
      * BUG-0712 — a control at its bound says so instead of accepting a click
@@ -732,6 +757,7 @@
      */
     $effect(() => {
         if (!win.fitContentOnce) return;
+        if (!resolvedComponent) return;
         if (fittedWin === win) return;
         const header = headerEl;
         const inner = contentInnerEl;
@@ -1399,7 +1425,10 @@
             style:width="{100 / win.zoomLevel}%"
             style:height="{100 / win.zoomLevel}%"
         >
-            <win.component window={win} {...win.componentProps} />
+            {#if resolvedComponent}
+                {@const ActiveView = resolvedComponent}
+                <ActiveView window={win} {...win.componentProps} />
+            {/if}
         </div>
     </div>
 

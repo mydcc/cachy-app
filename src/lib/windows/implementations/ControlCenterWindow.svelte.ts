@@ -26,7 +26,6 @@
  */
 
 import { WindowBase } from "../WindowBase.svelte";
-import ControlCenterView from "../../../components/alerts/controlcenter/ControlCenterView.svelte";
 
 export interface ControlCenterWindowOptions {
     title: string;
@@ -37,8 +36,9 @@ export class ControlCenterWindow extends WindowBase {
         super({ title: options.title, windowType: "controlcenter" });
     }
 
+    /** Resolved lazily by `WindowFrame.svelte` via `windowViewLoaders.ts`. */
     get component() {
-        return ControlCenterView;
+        return null;
     }
 
     get componentProps() {

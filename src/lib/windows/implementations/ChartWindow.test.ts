@@ -33,6 +33,7 @@ describe("ChartWindow.updateHeaderControls", () => {
         settingsState.favoriteTimeframes = ["1d", "1m", "1h"];
         const win = new ChartWindow("BTCUSDT");
 
+        expect(win.component).toBeNull();
         const labels = win.headerControls.map((c) => c.label);
         expect(labels).toEqual(["1m", "1h", "1d", "▼"]);
     });
