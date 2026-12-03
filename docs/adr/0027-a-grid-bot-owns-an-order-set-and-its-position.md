@@ -251,8 +251,10 @@ crosses the market takes the profit it was placed for.
 
 ## Amendment (2026-12-03): neutral grid, trailing, intra-candle stop, liquidation gate
 
-Decided by the owner on 2026-12-03 after the first paper test of the grid bot.
-Implementation is tracked in FEAT-0871 to FEAT-0874.
+- **Amendment status:** Accepted (2026-12-03) — decided by @mydcc on
+  2026-12-03 after the first paper test of the grid bot; accepted with the
+  review and merge of FEAT-0871 to FEAT-0874
+- **Deciders:** @mydcc
 
 ### Context
 
