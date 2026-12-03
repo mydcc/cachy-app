@@ -146,6 +146,17 @@ function requirePrice(symbol: string): Decimal {
     return price;
 }
 
+/**
+ * FEAT-0867 — the leverage a fill without a stated leverage is booked at: a
+ * resting grid level, for one. The grid editor shows its liquidation estimate
+ * at this leverage, so the estimate and the simulator agree.
+ */
+export function paperFillLeverage(symbol: string): Decimal {
+    const fed = leverageFeed(symbol);
+    if (fed !== null && fed.isFinite() && fed.gt(0)) return fed;
+    return new Decimal(1);
+}
+
 function toDecimal(value: unknown, fallback: Decimal | null = null): Decimal | null {
     if (value === null || value === undefined || value === "") return fallback;
     if (value instanceof Decimal || Decimal.isDecimal(value)) return value as Decimal;
@@ -916,9 +927,7 @@ class PaperExchange {
     private entryLeverage(symbol: string, payload: Record<string, unknown>): Decimal {
         const stated = toDecimal(payload.leverage);
         if (stated !== null && stated.gt(0)) return stated;
-        const fed = leverageFeed(symbol);
-        if (fed !== null && fed.isFinite() && fed.gt(0)) return fed;
-        return new Decimal(1);
+        return paperFillLeverage(symbol);
     }
 
     /** Writes one executed fill into the book's audit record (FEAT-0327). */

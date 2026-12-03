@@ -38,6 +38,12 @@ import {
   type GridWorstCase,
 } from "./gridLadder";
 import { computeIndicatorSeries } from "../rules/indicatorSeries";
+import {
+  gridPathLiquidation,
+  tierForNotional,
+  type GridPathLiquidation,
+} from "./gridLiquidation";
+import type { PositionTier } from "../../stores/market/types";
 import type {
   Condition,
   EvaluationCandle,
@@ -89,6 +95,10 @@ export interface GridPreviewInput {
   quantityStep?: Decimal;
   /** The live price, when known; prices the levels `open_on_start` takes at once. */
   referencePrice?: Decimal | null;
+  /** FEAT-0867 — the leverage the grid's fills will be booked at. */
+  leverage?: Decimal | null;
+  /** FEAT-0867 — the venue's position tiers for the symbol, when loaded. */
+  tiers?: readonly PositionTier[];
 }
 
 /**
@@ -124,6 +134,18 @@ export function gridImmediateEntry(
   return { levels: taken.length, quantity, notional, fee: notional.times(feeRate) };
 }
 
+/** FEAT-0867 — the venue liquidation estimate the editor shows before start. */
+export interface GridLiquidationPreview extends GridPathLiquidation {
+  leverage: Decimal;
+  /** Whether a venue tier supplied the maintenance rate; otherwise it is 0. */
+  maintenanceKnown: boolean;
+  /** The tier's highest leverage, when known. */
+  maxLeverage: Decimal | null;
+  /** The leverage is above what the venue allows for this size. */
+  aboveMaxLeverage: boolean;
+  totalLevels: number;
+}
+
 export interface GridPreviewSuccess {
   ok: true;
   lines: Decimal[];
@@ -141,6 +163,7 @@ export interface GridPreviewSuccess {
   worstCaseSharePct: Decimal | null;
   /** What `open_on_start` would take at the live price; `null` without one. */
   immediateEntry: GridImmediateEntry | null;
+  liquidation: GridLiquidationPreview | null;
 }
 
 export type GridPreviewResult =
@@ -301,6 +324,7 @@ export function computeGridPreview(input: GridPreviewInput): GridPreviewResult {
 
   return {
     ok: true,
+    liquidation: liquidationPreview(input, slotsRes.value, exposure.notional, stopOutPrice),
     lines,
     slots: slotsRes.value,
     effectiveLower,
@@ -321,6 +345,32 @@ export function computeGridPreview(input: GridPreviewInput): GridPreviewResult {
       input.referencePrice != null
         ? gridImmediateEntry(input.side, slotsRes.value, input.referencePrice, input.feeRate)
         : null,
+  };
+}
+
+function liquidationPreview(
+  input: GridPreviewInput,
+  slots: GridSlot[],
+  notional: Decimal,
+  stopOutPrice: Decimal | null,
+): GridLiquidationPreview | null {
+  const leverage = input.leverage;
+  if (leverage === undefined || leverage === null) return null;
+  const tier = tierForNotional(input.tiers, notional);
+  const res = gridPathLiquidation(input.side, slots, {
+    leverage,
+    maintenanceMarginRate: tier?.maintenanceMarginRate ?? new Decimal(0),
+    feeRate: input.feeRate,
+    stopOutPrice,
+  });
+  if (!res.ok) return null;
+  return {
+    ...res.value,
+    leverage,
+    maintenanceKnown: tier !== null,
+    maxLeverage: tier?.maxLeverage ?? null,
+    aboveMaxLeverage: tier !== null && leverage.gt(tier.maxLeverage),
+    totalLevels: slots.length,
   };
 }
 
