@@ -248,3 +248,90 @@ crosses the market takes the profit it was placed for.
 
 - An opening order that is marketable when it is placed.
 - A start that picks which levels rest without a live price.
+
+## Amendment (2026-12-03): neutral grid, trailing, intra-candle stop, liquidation gate
+
+Decided by the owner on 2026-12-03 after the first paper test of the grid bot.
+Implementation is tracked in FEAT-0871 to FEAT-0874.
+
+### Context
+
+Point 8 kept the neutral grid out, point 12 forbade moving a range after the
+start, the stop-out was read only on a close of `evaluation_timeframe`, and the
+liquidation estimate of FEAT-0867 only warned. The test showed what each costs:
+a range that the price leaves stops earning, a stop read once an hour can exit
+far beyond its price, and a paper account that never liquidates shows results
+a live account would not have.
+
+### Decision
+
+**14. A grid may be neutral.** The document may state `side: "neutral"`. A
+neutral grid reserves both `(symbol, long)` and `(symbol, short)` and owns one
+position on each, each attributed to it as ADR-0026 point 2 requires; it
+refuses to start while either side holds a position or a bot it does not own.
+Below the start price its levels open longs that close one step up; above it
+they open shorts that close one step down. **The line nearest the start price
+is a buffer:** it carries no opening order on either side, so no interval is a
+long cell and a short cell at once and no opening order collides with a
+closing one. A stop closes both positions and cancels the whole order set. The
+worst case is the larger of the two directions, each with every level on its
+side filled. This extends ADR-0026 by the second reservation only; ownership
+stays one owner per position.
+
+**15. A grid may trail in its profitable direction only.** The document may
+carry `trailing { max_shifts, limit_price }`: a long grid trails up, a short
+grid down, a neutral grid not at all. After a close of `evaluation_timeframe`
+beyond the range by one more step (`upper + step` for a long grid), the range
+moves by exactly one step: the farthest opening level on the losing side is
+withdrawn if it holds nothing, a new level is added on the winning side.
+
+- **Fixed base quantity per level.** A shifted level keeps the base quantity
+  of the level it replaces. A constant quote amount per level would sell more
+  base on the way back than it bought and turn a long grid into a short one.
+- **Bounded.** It stops shifting after `max_shifts` shifts or when the new
+  outer line would pass `limit_price`; both are required.
+- **Deterministic.** The shift count lives in the run's runtime record, not in
+  the document, and is derived only from closed candles; the range is shifted
+  by whole steps, never re-anchored. This is the one exception to "a run that
+  recomputes its range after it started" (point 12).
+- **The stop of a relative range moves with it**, by the same steps; `stop_out`
+  conditions do not move.
+- Trailing against the grid's direction (a long grid down) is not offered: it
+  buys further into a falling market, which is what the lower bound is for.
+
+**16. A price stop fires on the mark price, not at the close.** A stop that is
+a pure price threshold — the stop of a relative range, or a top-level
+`stop_out` comparison or cross of a price field against a constant — is checked
+against every settled mark price and stops the grid when it is reached. Every
+other stop condition (indicators, account values, groups) stays on the close of
+`evaluation_timeframe`, where it has a meaning.
+
+**17. A start whose liquidation comes before its stop is refused.** The
+pre-start path liquidation of FEAT-0867 becomes a gate, at the leverage the
+grid will fill at:
+
+- Liquidation before the price stop, or a leverage above the exchange limit
+  for the ladder's notional: the start is refused. The editor states the
+  highest whole leverage whose liquidation lies beyond the stop and applies it
+  with one click.
+- No price stop can be derived (indicator stops only), or the maintenance tiers
+  are unknown: the start needs an explicit confirmation naming the reason.
+- Liquidation beyond the stop: shown, as before.
+
+### Consequences
+
+- A neutral grid occupies both sides of a symbol; no manual position on either
+  side can coexist with it.
+- A trailing grid's live range differs from its document; the runtime record
+  and the UI show the shifted range and the shift count.
+- A price stop no longer waits for a close, so a wick through it stops the
+  grid. Mark price, not last price, keeps that to the moves the exchange itself
+  would liquidate on.
+
+### What is now forbidden
+
+- A neutral grid that places an opening order on the buffer line.
+- Trailing with a constant quote amount per level, without both bounds, against
+  the grid's direction, or triggered by anything but a closed candle.
+- Reading a pure price stop only at the close.
+- Starting a grid whose estimated liquidation lies before its price stop.
