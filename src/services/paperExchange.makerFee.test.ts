@@ -120,6 +120,20 @@ describe("BUG-0864 — resting limit fills pay the maker fee", () => {
         expect(lastFill().fee).toBe("27");
     });
 
+    it("keeps the taker fee on a limit that waits for a trigger price", async () => {
+        // A stop-limit executes at a venue as a market order once triggered,
+        // so it adds no liquidity however its limit sits to the market.
+        await placeLimit({ side: "BUY", price: "45000", triggerPrice: "46000" });
+
+        paperExchange.settleRestingOrders("BTCUSDT", new Decimal("46000"));
+        paperExchange.settleRestingOrders("BTCUSDT", new Decimal("45000"));
+
+        const fill = lastFill();
+        expect(fill.price).toBe("45000");
+        expect(fill.fee).toBe("27");
+        expect(paperState.orders).toHaveLength(0);
+    });
+
     it("remembers that an order rests as maker across a reload", async () => {
         await placeLimit({ side: "BUY", price: "45000" });
 
