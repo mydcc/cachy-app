@@ -34,5 +34,26 @@ export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "internal-error") return "botsList.grid.refusal.internal";
   if (reason === "range-anchor-unavailable") return "botsList.grid.refusal.rangeAnchor";
   if (reason === "price-unavailable") return "botsList.grid.refusal.priceUnavailable";
+  if (reason === "liquidation-before-stop") return "botsList.grid.refusal.liquidationBeforeStop";
+  if (reason === "leverage-above-limit") return "botsList.grid.refusal.leverageAboveLimit";
+  if (reason.startsWith("liquidation-unconfirmed:")) return "botsList.grid.refusal.liquidationUnconfirmed";
   return "botsList.grid.refusal.generic";
+}
+
+/**
+ * FEAT-0874 — the risks a `liquidation-unconfirmed:<risks>` refusal names, as
+ * the keys that explain each; `null` for any other reason. The trader may
+ * accept them by name and start anyway.
+ */
+export function liquidationRiskKeys(reason: string): TranslationKey[] | null {
+  const prefix = "liquidation-unconfirmed:";
+  if (!reason.startsWith(prefix)) return null;
+  return reason
+    .slice(prefix.length)
+    .split(",")
+    .map((risk) =>
+      risk === "no-price-stop"
+        ? "settings.automation.grid.liquidationRiskNoPriceStop"
+        : "settings.automation.grid.liquidationRiskTiersUnknown",
+    );
 }

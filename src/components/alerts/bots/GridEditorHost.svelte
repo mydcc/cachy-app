@@ -43,6 +43,7 @@
     } from "../../../services/alertEngine/editGrid";
     import { logger } from "../../../services/logger";
     import { gridRefusalKey } from "../../shared/gridRefusalKey";
+    import type { GridStartOptions } from "../../../services/alertEngine/gridRuntime";
     import GridBotEditor from "./GridBotEditor.svelte";
 
     let {
@@ -118,10 +119,13 @@
         return null;
     }
 
-    async function saveAndStart(draft: GridDocument): Promise<string | null> {
+    async function saveAndStart(
+        draft: GridDocument,
+        options?: GridStartOptions,
+    ): Promise<string | null> {
         const result = write(draft);
         if ("error" in result) return result.error;
-        const started = await context.start(result.written.id);
+        const started = await context.start(result.written.id, options);
         context.changed();
         if (!started.ok) return $_(gridRefusalKey(started.reason));
         onsaved(result.written, true);

@@ -40,6 +40,14 @@
     } from "../../../lib/calculators/gridEditorPreview";
     import type { PositionTier } from "../../../stores/market/types";
     import {
+        gridLiquidationGate,
+        type GridLiquidationRisk,
+    } from "../../../lib/calculators/gridLiquidationGate";
+    import {
+        gridPriceStops,
+        protectiveStopPrices,
+    } from "../../../services/alertEngine/gridPriceStop";
+    import {
         renderExitConditionSentence,
         type SentenceTranslator,
     } from "../../../lib/rules/ruleSentence";
@@ -81,7 +89,10 @@
         /** Validates and persists `draft`. Returns an error message on refusal, or `null` on success. */
         onsave: (draft: GridDocument) => string | null;
         /** Validates, persists, and starts `draft`. Returns an error message on refusal, or `null` on success. */
-        onsaveandstart?: (draft: GridDocument) => Promise<string | null>;
+        onsaveandstart?: (
+            draft: GridDocument,
+            options?: { confirmLiquidationRisk?: boolean },
+        ) => Promise<string | null>;
         oncancel: () => void;
     }
 
@@ -283,6 +294,30 @@
             tiers: currentTiers,
         }),
     );
+
+    /**
+     * FEAT-0874 — the start gate the runtime applies (ADR-0027 point 17), at the
+     * leverage the grid will fill at. `null` while there is no ladder or leverage.
+     */
+    let liquidationGate = $derived.by(() => {
+        if (!preview.ok || previewLeverage === null) return null;
+        return gridLiquidationGate({
+            slots: preview.slots,
+            leverage: previewLeverage,
+            feeRate,
+            tiers: currentTiers,
+            stops: protectiveStopPrices(gridPriceStops({ side, stop_out: previewStopOut })),
+        });
+    });
+    let liquidationRisks = $derived<GridLiquidationRisk[]>(
+        liquidationGate?.verdict === "confirm" ? liquidationGate.risks : [],
+    );
+    let liquidationRiskAccepted = $state(false);
+
+    function applySafeLeverage(): void {
+        if (liquidationGate?.verdict !== "refused" || liquidationGate.maxSafeLeverage === null) return;
+        leverageRaw = liquidationGate.maxSafeLeverage.toFixed(0);
+    }
 
     /** FEAT-0871 — the neutral buffer line's price in the preview, for the hint. */
     let bufferPrice = $derived(
@@ -548,7 +583,12 @@
         if (startingBusy) return;
         startingBusy = true;
         try {
-            const err = await saveAndStart(doc);
+            const err = await saveAndStart(
+                doc,
+                liquidationRisks.length > 0 && liquidationRiskAccepted
+                    ? { confirmLiquidationRisk: true }
+                    : undefined,
+            );
             if (err !== null) {
                 refusalMessage = err;
                 return;
@@ -575,6 +615,7 @@
         }
         pendingStartDoc = doc;
         pendingStartCallback = saveAndStart;
+        liquidationRiskAccepted = false;
         try {
             startDialog.showModal();
         } catch (e) {
@@ -1219,6 +1260,35 @@
             {:else if preview.liquidation}
                 {@render liquidationBlock(preview.liquidation, preview.stopOutPrice)}
             {/if}
+            {#if liquidationGate?.verdict === "refused"}
+                <!-- FEAT-0874 — the runtime refuses this start; say so before it is tried. -->
+                <div
+                    class="flex flex-col gap-1 text-[var(--danger-color)]"
+                    role="alert"
+                    data-testid="grid-liquidation-gate"
+                >
+                    <p>
+                        {liquidationGate.reason === "leverage-above-limit"
+                            ? t("settings.automation.grid.liquidationGateAboveLimit", { leverage: previewLeverage?.toFixed() ?? "" })
+                            : t("settings.automation.grid.liquidationGateBeforeStop")}
+                    </p>
+                    {#if liquidationGate.maxSafeLeverage !== null}
+                        <p class="flex flex-wrap items-center gap-2">
+                            {t("settings.automation.grid.liquidationGateSafeLeverage", { leverage: liquidationGate.maxSafeLeverage.toFixed(0) })}
+                            <button
+                                type="button"
+                                data-testid="grid-apply-safe-leverage"
+                                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                                onclick={applySafeLeverage}
+                            >
+                                {t("settings.automation.grid.liquidationGateApply", { leverage: liquidationGate.maxSafeLeverage.toFixed(0) })}
+                            </button>
+                        </p>
+                    {:else}
+                        <p>{t("settings.automation.grid.liquidationGateNoSafeLeverage")}</p>
+                    {/if}
+                </div>
+            {/if}
         </div>
     {/if}
 
@@ -1286,6 +1356,27 @@
         </h5>
         <p>{t("settings.automation.grid.trendFilterHint")}</p>
         <p>{t("settings.automation.grid.stopOutHint")}</p>
+        {#if liquidationRisks.length > 0}
+            <!-- FEAT-0874 — a liquidation nothing can check is accepted by name. -->
+            <div class="text-sm text-[var(--warning-color)]" data-testid="grid-liquidation-risk">
+                <p>{t("settings.automation.grid.liquidationRiskTitle")}</p>
+                <ul class="list-disc pl-4">
+                    {#each liquidationRisks as risk (risk)}
+                        <li>
+                            {t(risk === "no-price-stop" ? "settings.automation.grid.liquidationRiskNoPriceStop" : "settings.automation.grid.liquidationRiskTiersUnknown")}
+                        </li>
+                    {/each}
+                </ul>
+                <label class="flex items-center gap-2 text-[var(--text-primary)]">
+                    <input
+                        type="checkbox"
+                        bind:checked={liquidationRiskAccepted}
+                        data-testid="grid-liquidation-risk-accept"
+                    />
+                    {t("settings.automation.grid.liquidationRiskAccept")}
+                </label>
+            </div>
+        {/if}
         {#if refusalMessage}
             <!-- Inside the modal: while it is open everything outside is inert
                  and behind the backdrop, so a refusal rendered down there reads
@@ -1302,7 +1393,15 @@
             <Button id={`${idPrefix}-start-confirm-cancel`} variant="ghost" size="sm" onClick={cancelStart}>
                 {t("settings.automation.cancel")}
             </Button>
-            <Button id={`${idPrefix}-start-confirm-execute`} variant="accent" size="sm" onClick={confirmStart} disabled={startingBusy}>
+            <Button
+                id={`${idPrefix}-start-confirm-execute`}
+                variant="accent"
+                size="sm"
+                onClick={confirmStart}
+                disabled={startingBusy ||
+                    liquidationGate?.verdict === "refused" ||
+                    (liquidationRisks.length > 0 && !liquidationRiskAccepted)}
+            >
                 {t(triggerRow !== null ? "settings.automation.grid.saveAndArm" : "settings.automation.grid.saveAndStart")}
             </Button>
         </div>

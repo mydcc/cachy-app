@@ -654,6 +654,94 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         });
     });
 
+    describe("FEAT-0874 — the liquidation gate of a start", () => {
+        const knownTiers = [
+            { level: 1, startValue: null, endValue: null, leverage: 125, maintenanceMarginRate: new Decimal("0.004") },
+        ];
+
+        function mountGate(
+            leverage: string,
+            tiers: typeof knownTiers | undefined,
+            onsaveandstart = vi.fn(async (_doc: GridDocument, _options?: { confirmLiquidationRisk?: boolean }) => null as string | null),
+        ) {
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    leverageFor: () => new Decimal(leverage),
+                    tiersFor: () => tiers,
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave: vi.fn(() => null),
+                    onsaveandstart,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            fillCreateGrid(host);
+            return onsaveandstart;
+        }
+
+        function openStart(): HTMLDialogElement {
+            const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]')!;
+            ensureDialogMethods(dialog);
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+            flushSync();
+            return dialog;
+        }
+
+        it("refuses a start that liquidates before the stop and applies the safe leverage in one click", () => {
+            mountGate("50", knownTiers);
+
+            const gate = host.querySelector('[data-testid="grid-liquidation-gate"]');
+            expect(gate?.textContent).toContain("liquidated before its stop fires");
+            const apply = host.querySelector<HTMLButtonElement>('[data-testid="grid-apply-safe-leverage"]')!;
+            const safe = /Use (\d+)x/.exec(apply.textContent ?? "")?.[1];
+            expect(safe).toBeDefined();
+            expect(Number(safe)).toBeLessThan(50);
+
+            const dialog = openStart();
+            expect(host.querySelector<HTMLButtonElement>("#grid-create-start-confirm-execute")!.disabled).toBe(true);
+            dialog.close();
+
+            apply.click();
+            flushSync();
+            expect(host.querySelector<HTMLInputElement>("#grid-create-leverage")!.value).toBe(safe);
+            expect(host.querySelector('[data-testid="grid-liquidation-gate"]')).toBeNull();
+        });
+
+        it("starts without a confirmation when the liquidation lies beyond the stop", async () => {
+            const onsaveandstart = mountGate("2", knownTiers);
+            openStart();
+
+            expect(host.querySelector('[data-testid="grid-liquidation-risk"]')).toBeNull();
+            host.querySelector<HTMLButtonElement>("#grid-create-start-confirm-execute")!.click();
+            await vi.waitFor(() => expect(onsaveandstart).toHaveBeenCalledTimes(1));
+            expect(onsaveandstart.mock.calls[0][1]).toBeUndefined();
+        });
+
+        it("needs the named risk accepted when the tiers are unknown, and passes the acceptance on", async () => {
+            const onsaveandstart = mountGate("2", undefined);
+            openStart();
+
+            const risk = host.querySelector('[data-testid="grid-liquidation-risk"]');
+            expect(risk?.textContent).toContain("maintenance tiers are not loaded");
+            const execute = host.querySelector<HTMLButtonElement>("#grid-create-start-confirm-execute")!;
+            expect(execute.disabled).toBe(true);
+
+            const accept = host.querySelector<HTMLInputElement>('[data-testid="grid-liquidation-risk-accept"]')!;
+            accept.checked = true;
+            accept.dispatchEvent(new Event("change", { bubbles: true }));
+            flushSync();
+            expect(execute.disabled).toBe(false);
+            execute.click();
+
+            await vi.waitFor(() => expect(onsaveandstart).toHaveBeenCalledTimes(1));
+            expect(onsaveandstart.mock.calls[0][1]).toEqual({ confirmLiquidationRisk: true });
+        });
+    });
+
     describe("FEAT-0867 / FEAT-0869 — the liquidation estimate at the grid's own leverage", () => {
         function mountAt(
             leverage: string,

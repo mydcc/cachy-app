@@ -100,7 +100,7 @@
     import InfoTip from "../../shared/InfoTip.svelte";
     import GridEditorHost from "./GridEditorHost.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
-    import { gridRefusalKey } from "../../shared/gridRefusalKey";
+    import { gridRefusalKey, liquidationRiskKeys } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import { gridOwnedAmount, gridUnrealizedPnl } from "../../../lib/gridPositionShare";
 
@@ -875,15 +875,23 @@
         editingGridSnapshot = null;
     }
 
-    async function runGridStart(gridId: string): Promise<void> {
+    /** FEAT-0874 — the risks a refused start named, which the trader may accept. */
+    let gridRiskKeys = $state<Record<string, TranslationKey[]>>({});
+
+    async function runGridStart(gridId: string, acceptRisk = false): Promise<void> {
         if (pendingGridIds.has(gridId)) return;
         pendingGridIds.add(gridId);
         delete gridActionError[gridId];
+        delete gridRiskKeys[gridId];
         try {
-            const res = await startGridBot(gridId);
+            const res = acceptRisk
+                ? await startGridBot(gridId, { confirmLiquidationRisk: true })
+                : await startGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
                 gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                const risks = liquidationRiskKeys(res.reason);
+                if (risks !== null) gridRiskKeys[gridId] = risks;
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1697,6 +1705,21 @@
                                         <p class="text-xs text-[var(--danger-color)]" role="alert">
                                             {gridActionError[g.id]}
                                         </p>
+                                        {#if gridRiskKeys[g.id]}
+                                            <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
+                                                {#each gridRiskKeys[g.id] as key (key)}
+                                                    <li>{$_(key)}</li>
+                                                {/each}
+                                            </ul>
+                                            <button
+                                                type="button"
+                                                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                                                data-testid={`control-grid-start-anyway-${g.id}`}
+                                                onclick={() => runGridStart(g.id, true)}
+                                            >
+                                                {$_("botsList.grid.startAnyway")}
+                                            </button>
+                                        {/if}
                                     </td>
                                 </tr>
                             {/if}

@@ -99,7 +99,7 @@ function priceStopOf(condition: Condition): GridPriceStop | null {
  * stop, `upperRangeStop` a neutral grid's second one above the range.
  */
 export function gridPriceStops(
-  grid: GridDocument,
+  grid: Pick<GridDocument, "side" | "stop_out">,
   rangeStop?: Decimal,
   upperRangeStop?: Decimal,
 ): GridPriceStop[] {
@@ -133,4 +133,27 @@ export function priceStopReached(stops: readonly GridPriceStop[], price: Decimal
         return price.gte(line);
     }
   });
+}
+
+/**
+ * FEAT-0874 — the price at which each direction's levels are stopped first:
+ * for the long levels the highest stop the price reaches by falling, for the
+ * short levels the lowest it reaches by rising. Any stop holding stops the
+ * grid, so the first one reached is the one a liquidation must lie beyond.
+ * `null` when no pure price stop guards that direction.
+ */
+export function protectiveStopPrices(stops: readonly GridPriceStop[]): {
+  long: Decimal | null;
+  short: Decimal | null;
+} {
+  let long: Decimal | null = null;
+  let short: Decimal | null = null;
+  for (const { op, price } of stops) {
+    if (op === "lt" || op === "lte") {
+      long = long === null || price.gt(long) ? price : long;
+    } else {
+      short = short === null || price.lt(short) ? price : short;
+    }
+  }
+  return { long, short };
 }

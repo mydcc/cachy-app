@@ -92,6 +92,12 @@ export interface GridRuntimeRecord {
    * ladder into the same long and short levels.
    */
   startPrice?: string;
+  /**
+   * FEAT-0874 — the strategy hash whose liquidation risk the trader accepted
+   * when arming (no price stop, or unknown tiers). A triggered start of that
+   * exact strategy may take the risk; any edit asks again.
+   */
+  liquidationRiskAcceptedHash?: string;
   /** FEAT-0851 — why a triggered start was refused (a runtime reason code). */
   startRefusedReason?: string;
   /**
@@ -245,6 +251,12 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   }
   if (typeof obj.startPrice === "string" && isPositiveDecimal(obj.startPrice)) {
     record.startPrice = obj.startPrice;
+  }
+  if (
+    typeof obj.liquidationRiskAcceptedHash === "string" &&
+    /^[0-9a-f]{64}$/.test(obj.liquidationRiskAcceptedHash)
+  ) {
+    record.liquidationRiskAcceptedHash = obj.liquidationRiskAcceptedHash;
   }
   if (typeof obj.armedAt === "number" && Number.isFinite(obj.armedAt)) {
     record.armedAt = obj.armedAt;

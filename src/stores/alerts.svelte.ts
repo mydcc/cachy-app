@@ -75,6 +75,7 @@ import { setGridBookChangeListener } from "../services/alertEngine/gridBookBus";
 import {
     gridRuntime,
     type GridActionResult,
+    type GridStartOptions,
     type GridRuntimeEnvironment,
 } from "../services/alertEngine/gridRuntime";
 import { slotKey } from "../services/alertEngine/botState";
@@ -858,8 +859,8 @@ export const gridEditorContext: GridEditorContext = {
                     : undefined,
         };
     },
-    start(gridId) {
-        return startGridBot(gridId);
+    start(gridId, options) {
+        return startGridBot(gridId, options);
     },
     changed() {
         alertState.gridsVersion += 1;
@@ -867,9 +868,12 @@ export const gridEditorContext: GridEditorContext = {
 };
 
 /** FEAT-0820 — store-level grid lifecycle controls wired through `gridRuntime`. */
-export async function startGridBot(gridId: string): Promise<GridActionResult> {
+export async function startGridBot(
+    gridId: string,
+    options?: GridStartOptions,
+): Promise<GridActionResult> {
     try {
-        return await gridRuntime.startGrid(gridId);
+        return await gridRuntime.startGrid(gridId, options);
     } catch (e) {
         logger.error("alerts", `[GridBot] startGridBot(${gridId}) failed`, e);
         return { ok: false, reason: "internal-error" };
@@ -1151,6 +1155,17 @@ export function gridRuntimeEnvironment(
             const data = marketState.data[symbol.trim().toUpperCase()];
             const mark = data?.markPrice ?? data?.lastPrice;
             return mark instanceof Decimal && mark.isFinite() && mark.gt(0) ? mark : null;
+        },
+        // FEAT-0874 — what the liquidation gate reads: the same leverage and
+        // tiers the editor's estimate uses (`gridEditorContext`).
+        fillLeverage: (symbol) =>
+            paperFillLeverage(normalizeSymbol(symbol, settingsState.apiProvider || "bitunix")),
+        positionTiers: (symbol) =>
+            marketState.positionTiers[normalizeSymbol(symbol, settingsState.apiProvider || "bitunix")],
+        ensurePositionTiers: async (symbol) => {
+            const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
+            if (marketState.positionTiers[key]?.length) return;
+            await deps.tradeService.fetchPositionTiers(key);
         },
         placeGridOrder: (params) => deps.tradeService.placeGridOrder(params),
         cancelOrdersOwnedBy: (botId) => deps.paperExchange.cancelOrdersOwnedBy(botId),
