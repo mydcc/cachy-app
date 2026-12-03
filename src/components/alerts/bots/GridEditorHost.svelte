@@ -135,6 +135,8 @@
     accountEquity={equity}
     candlesFor={context.candlesFor}
     stepsFor={context.stepsFor}
+    leverageFor={(symbol) => context.leverageFor(symbol)}
+    tiersFor={(symbol) => context.tiersFor(symbol)}
     t={translator()}
     onsave={save}
     onsaveandstart={startable && context.paperEnabled ? saveAndStart : undefined}

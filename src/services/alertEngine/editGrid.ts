@@ -36,6 +36,7 @@
 import type { Decimal } from "decimal.js";
 import type { EvaluationCandle, GridDocument, TimeframeString } from "../../lib/rules/types";
 import type { GridActionResult } from "./gridRuntime";
+import type { PositionTier } from "../../stores/market/types";
 import { readGrids, readGridState, saveGrid } from "./gridStore";
 import { deriveGridState, type GridBook } from "./gridState";
 
@@ -51,6 +52,10 @@ export interface GridEditorContext {
   readonly feeRate: Decimal;
   /** Paper account equity in quote currency. */
   readonly equity: Decimal;
+  /** FEAT-0867 — the leverage the paper account books a grid fill at. */
+  leverageFor(symbol: string): Decimal;
+  /** FEAT-0867 — the venue's position tiers for `symbol`, when loaded. */
+  tiersFor(symbol: string): readonly PositionTier[] | undefined;
   /** Save & start needs a paper account to start on. */
   readonly paperEnabled: boolean;
   /** The paper book as `saveGridEdit` judges a grid against it. */

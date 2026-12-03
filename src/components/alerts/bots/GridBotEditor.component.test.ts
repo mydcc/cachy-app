@@ -562,4 +562,50 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             );
         });
     });
+
+    describe("FEAT-0867 — liquidation along the fill path", () => {
+            function mountAt(leverage: string) {
+                component = mount(GridBotEditor, {
+                    target: host,
+                    props: {
+                        grid: null,
+                        feeRate: new Decimal("0.0006"),
+                        accountEquity: new Decimal("10000"),
+                        leverageFor: () => new Decimal(leverage),
+                        t: makeTranslator(en as Record<string, unknown>),
+                        onsave: vi.fn(() => null),
+                        oncancel: vi.fn(),
+                    },
+                });
+                flushSync();
+                fillCreateGrid(host);
+            }
+
+            it("warns when a highly levered ladder liquidates inside its range", () => {
+                mountAt("50");
+
+                // 43 000 × (1 − 1/50) ≈ 42 166 with the fee taken from margin:
+                // liquidated before the 42 000 level fills.
+                const estimate = host.querySelector('[data-testid="grid-liquidation"]');
+                expect(estimate?.textContent).toContain("after 1 of 4 opening levels");
+                const warning = host.querySelector('[data-testid="grid-liquidation-warning"]');
+                expect(warning?.textContent).toContain(
+                    lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"),
+                );
+                expect(warning?.textContent).toContain("stop-out at 38000");
+                // No tiers were supplied, so the estimate says it assumes no maintenance.
+                expect(estimate?.textContent).toContain(
+                    lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationMaintenanceUnknown"),
+                );
+            });
+
+            it("shows the estimate without a warning when the liquidation lies beyond the stop-out", () => {
+                mountAt("2");
+
+                expect(host.querySelector('[data-testid="grid-liquidation"]')?.textContent).toContain(
+                    "after 4 of 4 opening levels",
+                );
+                expect(host.querySelector('[data-testid="grid-liquidation-warning"]')).toBeNull();
+            });
+        });
 });

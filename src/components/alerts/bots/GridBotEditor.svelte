@@ -36,6 +36,7 @@
         MIN_GRID_LEVEL_COUNT,
         suggestGridLevelsFromAtr,
     } from "../../../lib/calculators/gridEditorPreview";
+    import type { PositionTier } from "../../../stores/market/types";
     import {
         renderExitConditionSentence,
         type SentenceTranslator,
@@ -69,6 +70,10 @@
         candlesFor?: (symbol: string, timeframe: TimeframeString) => readonly EvaluationCandle[];
         /** Lookup tick/quantity step for `symbol`. */
         stepsFor?: (symbol: string) => { priceStep?: Decimal; quantityStep?: Decimal };
+        /** FEAT-0867 — the leverage the paper account books this symbol's grid fills at. */
+        leverageFor?: (symbol: string) => Decimal;
+        /** FEAT-0867 — the venue's position tiers for the symbol, when loaded. */
+        tiersFor?: (symbol: string) => readonly PositionTier[] | undefined;
         /** Locale translator passed down from host. */
         t: SentenceTranslator;
         /** Validates and persists `draft`. Returns an error message on refusal, or `null` on success. */
@@ -84,6 +89,8 @@
         accountEquity,
         candlesFor,
         stepsFor,
+        leverageFor,
+        tiersFor,
         t,
         onsave,
         onsaveandstart,
@@ -195,6 +202,8 @@
     let currentSteps = $derived(
         normalizedSym ? (stepsFor?.(normalizedSym) ?? {}) : {},
     );
+    let currentLeverage = $derived(normalizedSym ? (leverageFor?.(normalizedSym) ?? null) : null);
+    let currentTiers = $derived(normalizedSym ? tiersFor?.(normalizedSym) : undefined);
     let currentCandles = $derived(
         normalizedSym ? (candlesFor?.(normalizedSym, timeframe) ?? []) : [],
     );
@@ -246,6 +255,8 @@
             priceStep: currentSteps.priceStep,
             quantityStep: currentSteps.quantityStep,
             referencePrice: lastPrice === null ? null : new Decimal(lastPrice),
+            leverage: currentLeverage,
+            tiers: currentTiers,
         }),
     );
 
@@ -1100,6 +1111,52 @@
                         {t("settings.automation.grid.immediateEntryEstimate")}
                     {/if}
                 </p>
+            {/if}
+            {#if preview.liquidation}
+                {@const liq = preview.liquidation}
+                <p class="text-[var(--text-secondary)]" data-testid="grid-liquidation">
+                    {#if liq.price}
+                        {t("settings.automation.grid.liquidationEstimate", {
+                            leverage: liq.leverage.toFixed(),
+                            price: liq.price.toSignificantDigits(8).toFixed(),
+                            filled: liq.filledLevels,
+                            total: liq.totalLevels,
+                        })}
+                    {:else}
+                        {t("settings.automation.grid.liquidationNone", {
+                            leverage: liq.leverage.toFixed(),
+                        })}
+                    {/if}
+                    {#if !liq.maintenanceKnown}
+                        {t("settings.automation.grid.liquidationMaintenanceUnknown")}
+                    {/if}
+                </p>
+                {#if liq.insideRange || liq.beforeStopOut || liq.aboveMaxLeverage}
+                    <ul
+                        class="list-disc pl-4 text-[var(--danger-color)]"
+                        role="alert"
+                        data-testid="grid-liquidation-warning"
+                    >
+                        {#if liq.insideRange}
+                            <li>{t("settings.automation.grid.liquidationInsideRange")}</li>
+                        {/if}
+                        {#if liq.beforeStopOut && preview.stopOutPrice}
+                            <li>
+                                {t("settings.automation.grid.liquidationBeforeStop", {
+                                    stopPrice: preview.stopOutPrice.toFixed(),
+                                })}
+                            </li>
+                        {/if}
+                        {#if liq.aboveMaxLeverage && liq.maxLeverage}
+                            <li>
+                                {t("settings.automation.grid.liquidationAboveMaxLeverage", {
+                                    leverage: liq.leverage.toFixed(),
+                                    max: liq.maxLeverage.toFixed(),
+                                })}
+                            </li>
+                        {/if}
+                    </ul>
+                {/if}
             {/if}
         </div>
     {/if}
