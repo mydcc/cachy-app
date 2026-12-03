@@ -27,8 +27,8 @@
  * through `OrderGate` (`placeGridOrder` / `closePosition`), paper-only.
  */
 
-import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import { Decimal } from "decimal.js";
+import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import {
   counterOrderOf,
   gridExposure,

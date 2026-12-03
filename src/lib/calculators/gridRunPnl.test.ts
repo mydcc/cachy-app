@@ -118,6 +118,50 @@ describe("gridRunPnl", () => {
     expect(pnl.realized.toString()).toBe("10");
   });
 
+  it("counts the bot's share of a close someone else made, and only that share", () => {
+    const before = fill("open", 0, "95", "0");
+    const open = fill("open", 0, "100", "1");
+    // A flash close of the whole position: the bot's share carries its own
+    // realised PnL against the bot's entry; the manual share is not ours.
+    const flash = fill("close", 0, "90", "9", {
+      origin: "manual",
+      botId: undefined,
+      clientOrderId: undefined,
+      realizedPnl: "-180",
+      botShareQty: "1",
+      botShareFee: "9",
+      botShareRealizedPnl: "-19",
+    });
+
+    const pnl = gridRunPnl("long", "grid-1", [before, open, flash], {
+      startedAfterFillId: before.fillId,
+    });
+
+    // The run's own open fee, then the share the flash close took.
+    expect(pnl.realized.toString()).toBe("-20");
+    expect(pnl.cycles).toBe(0);
+    expect(pnl.gridProfit.toString()).toBe("0");
+  });
+
+  it("ignores a foreign close of a position this grid never touched", () => {
+    const open = fill("open", 0, "100", "0");
+    const foreign = fill("close", 0, "90", "1", {
+      origin: "manual",
+      botId: undefined,
+      clientOrderId: undefined,
+      positionId: "paper-pos-other",
+      realizedPnl: "-10",
+      botShareQty: "1",
+      botShareRealizedPnl: "-5",
+    });
+
+    const pnl = gridRunPnl("long", "grid-1", [open, foreign], {
+      startedAfterFillId: open.fillId,
+    });
+
+    expect(pnl.realized.toString()).toBe("0");
+  });
+
   it("falls back to the start time when the boundary fill was evicted", () => {
     const fills = [
       fill("open", 0, "100", "1", { createdAt: 10 }),

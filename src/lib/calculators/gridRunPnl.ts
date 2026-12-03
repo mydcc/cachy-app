@@ -80,12 +80,34 @@ export function gridRunPnl(
 ): GridRunPnl {
   const direction = side === "long" ? 1 : -1;
   const lots = new Map<number, OpenLot[]>();
+  const runFills = runFillsSince(fills, run.startedAt, run.startedAfterFillId);
   let gridProfit = new Decimal(0);
   let realized = new Decimal(0);
   let cycles = 0;
 
-  for (const f of runFillsSince(fills, run.startedAt, run.startedAfterFillId)) {
-    if (f.origin !== "bot" || f.botId !== gridId) continue;
+  // A position has exactly one bot owner, so a foreign close that carries a
+  // bot share belongs to this grid exactly when it closed the position this
+  // grid traded (BUG-0865 books the share, FEAT-0868 must count it). The
+  // positions are read from every fill, not the run: the open that names the
+  // position usually lies before the run's boundary.
+  const botPositions = new Set<string>();
+  for (const f of fills) {
+    if (f.origin === "bot" && f.botId === gridId) botPositions.add(f.positionId);
+  }
+
+  for (const f of runFills) {
+    if (f.origin !== "bot" || f.botId !== gridId) {
+      // A manual close or a flash close took part of this grid's inventory.
+      // Its own realised PnL is not ours; the share the book booked is.
+      if (
+        f.tradeSide === "CLOSE" &&
+        f.botShareQty !== undefined &&
+        botPositions.has(f.positionId)
+      ) {
+        realized = realized.plus(new Decimal(f.botShareRealizedPnl ?? 0));
+      }
+      continue;
+    }
     const qty = new Decimal(f.qty);
     const price = new Decimal(f.price);
     const fee = new Decimal(f.fee);
