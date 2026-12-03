@@ -1053,11 +1053,7 @@ impl TechnicalsCalculator {
                             min_l = std::cmp::min(min_l, lows[j]);
                         }
 
-                        let k = if max_h == min_l {
-                            dec!(50.0)
-                        } else {
-                            (closes[i] - min_l) / (max_h - min_l) * dec!(100.0)
-                        };
+                        let k = kernels::stochastic_k(max_h, min_l, closes[i]);
 
                         raw_buf.push_back(k);
                         if raw_buf.len() > smooth {
@@ -1665,17 +1661,7 @@ impl TechnicalsCalculator {
                 // not ~99.01 via rs=100 (BUG-0315). Guard `ag / al` against
                 // Decimal division overflow when Wilder smoothing decays `al`
                 // toward 1e-28 (BUG-0849).
-                let rsi_val = if al <= Decimal::ZERO {
-                    dec!(100.0)
-                } else {
-                    match ag
-                        .checked_div(al)
-                        .and_then(|rs| rs.checked_add(Decimal::ONE))
-                    {
-                        Some(denom) => dec!(100.0) - (dec!(100.0) / denom),
-                        None => dec!(100.0),
-                    }
-                };
+                let rsi_val = kernels::ratio_oscillator(ag, al);
                 out.oscillators.insert(format!("RSI{}", len), rsi_val);
             }
         }
@@ -1739,11 +1725,7 @@ impl TechnicalsCalculator {
                     max_h = std::cmp::max(max_h, hist_h[i]);
                     min_l = std::cmp::min(min_l, hist_l[i]);
                 }
-                let k = if max_h == min_l {
-                    dec!(50.0)
-                } else {
-                    (c - min_l) / (max_h - min_l) * dec!(100.0)
-                };
+                let k = kernels::stochastic_k(max_h, min_l, c);
 
                 // Smooth the candidate against the last (smooth-1) committed
                 // raw values — mirrors SMA(kSmoothing) on the raw series.
@@ -1824,11 +1806,7 @@ impl TechnicalsCalculator {
                 }
                 out.oscillators.insert(
                     format!("WR{}", len),
-                    if max_h == min_l {
-                        -dec!(50.0)
-                    } else {
-                        (max_h - c) / (max_h - min_l) * -dec!(100.0)
-                    },
+                    kernels::williams_r(max_h, min_l, c),
                 );
             }
         }
@@ -2000,17 +1978,7 @@ impl TechnicalsCalculator {
                 let sum_p: Decimal = s.pos_flow.iter().skip(1).copied().sum::<Decimal>() + p;
                 let sum_n: Decimal = s.neg_flow.iter().skip(1).copied().sum::<Decimal>() + n;
 
-                let mfi = if sum_n <= Decimal::ZERO {
-                    dec!(100.0)
-                } else {
-                    match sum_p
-                        .checked_div(sum_n)
-                        .and_then(|mr| mr.checked_add(Decimal::ONE))
-                    {
-                        Some(denom) => dec!(100.0) - (dec!(100.0) / denom),
-                        None => dec!(100.0),
-                    }
-                };
+                let mfi = kernels::ratio_oscillator(sum_p, sum_n);
                 out.oscillators.insert(format!("MFI{}", len), mfi);
             }
         }
@@ -2265,11 +2233,7 @@ impl TechnicalsCalculator {
                     max_h = std::cmp::max(max_h, self.price_history_highs[i]);
                     min_l = std::cmp::min(min_l, self.price_history_lows[i]);
                 }
-                let k = if max_h == min_l {
-                    dec!(50.0)
-                } else {
-                    (c - min_l) / (max_h - min_l) * dec!(100.0)
-                };
+                let k = kernels::stochastic_k(max_h, min_l, c);
 
                 s.k_buffer.push_back(k);
                 if s.k_buffer.len() > s.smooth {
@@ -3462,6 +3426,7 @@ mod tests {
 pub mod alert_engine;
 pub mod alert_engine_tests;
 pub mod alert_exports;
+mod kernels;
 #[cfg(test)]
 mod prop_tests;
 pub mod rule;

@@ -40,3 +40,10 @@ codegen-units = 1
 # an immediate, visible trap instead of a silent cross-boundary unwind.
 panic = "abort"
 strip = true
+
+# The exhaustive kernel tests (FEAT-0857, `src/kernels.rs`) make ~5e7
+# kernel calls. Unoptimised `rust_decimal` took 43 s + 24 s locally;
+# optimising this one dependency in dev/test builds cuts that to 35 s + 17 s.
+# Release and the WASM build use `[profile.release]` and are unaffected.
+[profile.dev.package.rust_decimal]
+opt-level = 3
