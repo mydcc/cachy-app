@@ -38,6 +38,7 @@
         suggestGridLevelsFromAtr,
         type GridLiquidationPreview,
     } from "../../../lib/calculators/gridEditorPreview";
+    import { gridTrailReach } from "../../../lib/calculators/gridLadder";
     import type { PositionTier } from "../../../stores/market/types";
     import {
         gridLiquidationGate,
@@ -173,6 +174,19 @@
     let spacing = $state<GridSpacing>(untrack(() => grid?.spacing ?? "arithmetic"));
     let quoteBudget = $state(untrack(() => grid?.sizing.amount ?? "500"));
     let openOnStart = $state(untrack(() => grid?.open_on_start === true));
+    /** FEAT-0872 — trail the range in the profitable direction; off unless chosen. */
+    let trailingOn = $state(untrack(() => grid?.trailing !== undefined));
+    let trailMaxShiftsRaw = $state(untrack(() => String(grid?.trailing?.max_shifts ?? 10)));
+    let trailLimitRaw = $state(untrack(() => grid?.trailing?.limit_price ?? ""));
+    const MAX_TRAIL_SHIFTS = 1000;
+    let trailMaxShifts = $derived.by(() => {
+        const trimmed = trailMaxShiftsRaw.trim();
+        if (!WHOLE_NUMBER.test(trimmed)) return NaN;
+        return Number(trimmed); // audit: safe — whole-number step count (core: u32), validated by WHOLE_NUMBER
+    });
+    let trailMaxShiftsValid = $derived(
+        Number.isInteger(trailMaxShifts) && trailMaxShifts >= 1 && trailMaxShifts <= MAX_TRAIL_SHIFTS,
+    );
     /** FEAT-0869 — empty means the account's leverage, as before the field existed. */
     let leverageRaw = $state(untrack(() => grid?.leverage ?? ""));
     const MAX_GRID_LEVERAGE = 125;
@@ -255,6 +269,34 @@
     let previewUpper = $derived(
         rangeMode === "relative" ? (relativeEstimate?.upper.toString() ?? "") : upperPrice,
     );
+    /** FEAT-0872 — the limit price, when it is a positive number. */
+    let trailLimit = $derived.by(() => {
+        if (trailLimitRaw.trim() === "") return null;
+        const value = decimalOrNull(trailLimitRaw);
+        return value !== null && value.gt(0) ? value : null;
+    });
+    /** FEAT-0872 — an absolute range shows at once whether the limit lies on the side it trails to. */
+    let trailLimitBeyondRange = $derived.by(() => {
+        if (trailLimit === null) return false;
+        if (rangeMode === "relative") return true;
+        const bound = decimalOrNull(side === "short" ? lowerPrice : upperPrice);
+        if (bound === null) return true;
+        return side === "short" ? trailLimit.lt(bound) : trailLimit.gt(bound);
+    });
+    let trailReach = $derived.by(() => {
+        if (!trailingOn || side === "neutral" || trailLimit === null || !trailMaxShiftsValid) return null;
+        const lower = decimalOrNull(previewLower);
+        const upper = decimalOrNull(previewUpper);
+        const levels = parsedLevelCount;
+        if (lower === null || upper === null || !Number.isInteger(levels)) return null;
+        return gridTrailReach(
+            side,
+            { lower, upper, levelCount: levels, spacing },
+            trailMaxShifts,
+            trailLimit,
+        );
+    });
+
     let previewStopOut = $derived.by<Condition[]>(() => {
         if (relativeEstimate === null) return draftStopOut;
         const stopAt = (op: CompareOp, price: Decimal): Condition => ({
@@ -475,6 +517,24 @@
             }
             return null;
         }
+        if (trailingOn && side !== "neutral") {
+            if (!trailMaxShiftsValid) {
+                refusalField = `${idPrefix}-trail-max`;
+                refusalMessage = t("settings.automation.grid.trailingMaxShiftsInvalid", {
+                    max: MAX_TRAIL_SHIFTS,
+                });
+                return null;
+            }
+            if (trailLimit === null || !trailLimitBeyondRange) {
+                refusalField = `${idPrefix}-trail-limit`;
+                refusalMessage = t(
+                    side === "short"
+                        ? "settings.automation.grid.trailingLimitInvalidShort"
+                        : "settings.automation.grid.trailingLimitInvalidLong",
+                );
+                return null;
+            }
+        }
         if (!leverageValid) {
             refusalField = `${idPrefix}-leverage`;
             refusalMessage = t("settings.automation.grid.leverageInvalid", {
@@ -555,6 +615,10 @@
             // A neutral grid splits at the price it starts at, so no level lies
             // on its losing side and there is nothing to open at once.
             ...(openOnStart && side !== "neutral" ? { open_on_start: true } : {}),
+            // A neutral grid has no profitable direction to trail in (ADR-0027 point 15).
+            ...(trailingOn && side !== "neutral" && trailLimit !== null
+                ? { trailing: { max_shifts: trailMaxShifts, limit_price: trailLimit.toString() } }
+                : {}),
             ...(leverageRaw.trim() !== "" ? { leverage: new Decimal(leverageRaw.trim()).toString() } : {}),
             ...(trendRow !== null ? { trend_filter: toCondition(trendRow, timeframe) } : {}),
             stop_out: keptStopOutRows.map((r) => toCondition(r, timeframe)),
@@ -1015,6 +1079,70 @@
         <p class="text-xs text-[var(--text-secondary)]">
             {t(side === "long" ? "settings.automation.grid.openOnStartHintLong" : "settings.automation.grid.openOnStartHintShort")}
         </p>
+    </fieldset>
+    {/if}
+
+    <!-- FEAT-0872 / ADR-0027 point 15 — off unless chosen; never on a neutral grid. -->
+    {#if side !== "neutral"}
+    <fieldset class="editor-fieldset" id={`${idPrefix}-trailing-field`}>
+        <legend>{t("settings.automation.grid.trailingTitle")}</legend>
+        <label class="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <input
+                id={`${idPrefix}-trailing`}
+                type="checkbox"
+                bind:checked={trailingOn}
+                data-testid="grid-trailing"
+            />
+            {t("settings.automation.grid.trailing")}
+        </label>
+        <p class="text-xs text-[var(--text-secondary)]">
+            {t(side === "long" ? "settings.automation.grid.trailingHintLong" : "settings.automation.grid.trailingHintShort")}
+        </p>
+        {#if trailingOn}
+            <div class="flex flex-wrap gap-3">
+                <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-trail-max`}>
+                    <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.trailingMaxShifts")}</span>
+                    <input
+                        id={`${idPrefix}-trail-max`}
+                        type="text"
+                        inputmode="numeric"
+                        bind:value={trailMaxShiftsRaw}
+                        data-testid="grid-trail-max"
+                        aria-invalid={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid ? "true" : "false"}
+                        class="w-24 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid}
+                    />
+                </label>
+                <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-trail-limit`}>
+                    <span class="text-[var(--text-secondary)]">
+                        {t(side === "long" ? "settings.automation.grid.trailingLimitPriceLong" : "settings.automation.grid.trailingLimitPriceShort")}
+                    </span>
+                    <input
+                        id={`${idPrefix}-trail-limit`}
+                        type="text"
+                        inputmode="decimal"
+                        bind:value={trailLimitRaw}
+                        data-testid="grid-trail-limit"
+                        aria-invalid={refusalField === `${idPrefix}-trail-limit` ? "true" : "false"}
+                        class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-trail-limit`}
+                    />
+                </label>
+            </div>
+            {#if trailReach !== null}
+                <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-trail-reach">
+                    {#if trailReach.shifts === 0}
+                        {t("settings.automation.grid.trailingReachNone")}
+                    {:else}
+                        {t("settings.automation.grid.trailingReach", {
+                            shifts: trailReach.shifts,
+                            lower: trailReach.lower.toSignificantDigits(8).toString(),
+                            upper: trailReach.upper.toSignificantDigits(8).toString(),
+                        })}
+                    {/if}
+                </p>
+            {/if}
+        {/if}
     </fieldset>
     {/if}
 

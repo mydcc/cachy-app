@@ -26,6 +26,7 @@
 
 import { Decimal } from "decimal.js";
 import { isRuleRefusedError, ruleSchema } from "../../lib/rules/ruleSchema";
+import { gridShiftedPrice } from "../../lib/calculators/gridLadder";
 import type { GridDocument } from "../../lib/rules/types";
 
 export type GridRunRange =
@@ -57,4 +58,34 @@ export function resolveGridRunRange(
     if (isRuleRefusedError(e)) return { ok: false, reason: e.translationKey };
     throw e;
   }
+}
+
+/**
+ * FEAT-0872 — a run range after `shifts` trailing steps (ADR-0027 point 15):
+ * up for a long grid, down for a short one, by the ladder's own step. The
+ * relative range's stop moves along, so the distance between the outer line
+ * and the stop stays what the trader configured; `stop_out` conditions do
+ * not move. Zero shifts, a neutral grid or an unresolved range answer the
+ * range unchanged.
+ */
+export function trailedRunRange(
+  grid: Pick<GridDocument, "side" | "level_count" | "spacing">,
+  range: GridRunRange,
+  shifts: number,
+): GridRunRange {
+  if (!range.ok || shifts <= 0 || grid.side === "neutral") return range;
+  const ladder = {
+    lower: range.lower,
+    upper: range.upper,
+    levelCount: grid.level_count,
+    spacing: grid.spacing,
+  };
+  const steps = grid.side === "long" ? shifts : -shifts;
+  const move = (price: Decimal) => gridShiftedPrice(ladder, price, steps);
+  return {
+    ok: true,
+    lower: move(range.lower),
+    upper: move(range.upper),
+    ...(range.stop !== undefined ? { stop: move(range.stop) } : {}),
+  };
 }

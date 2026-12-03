@@ -142,6 +142,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
                 lookup(en as Record<string, unknown>, "settings.automation.grid.groupLadder"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.startTriggerTitle"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.openOnStartTitle"),
+                lookup(en as Record<string, unknown>, "settings.automation.grid.trailingTitle"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterTitle"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutTitle"),
             ]);
@@ -151,8 +152,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(fieldsets[1].contains(host.querySelector(`#${prefix}-lower`))).toBe(true);
             expect(fieldsets[2].querySelector('[data-testid="grid-trigger-add"]')).not.toBeNull();
             expect(fieldsets[3].querySelector('[data-testid="grid-open-on-start"]')).not.toBeNull();
-            expect(fieldsets[4].querySelector('[data-testid="grid-trend-add"]')).not.toBeNull();
-            expect(fieldsets[5].contains(host.querySelector(`#${prefix}-stopout-0-value`))).toBe(true);
+            expect(fieldsets[4].querySelector('[data-testid="grid-trailing"]')).not.toBeNull();
+            expect(fieldsets[5].querySelector('[data-testid="grid-trend-add"]')).not.toBeNull();
+            expect(fieldsets[6].contains(host.querySelector(`#${prefix}-stopout-0-value`))).toBe(true);
 
             if (grid === null) {
                 setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
@@ -579,6 +581,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(short).toContain("46000");
             // Nothing lies on the losing side of the price a neutral grid splits at.
             expect(host.querySelector("#grid-create-open-on-start")).toBeNull();
+            // Nor a profitable direction to trail in (FEAT-0872).
+            expect(host.querySelector("#grid-create-trailing")).toBeNull();
 
             host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
             flushSync();
@@ -586,6 +590,108 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(saved.side).toBe("neutral");
             expect(saved.stop_out).toHaveLength(2);
             expect("open_on_start" in saved).toBe(false);
+            expect("trailing" in saved).toBe(false);
+        });
+    });
+
+    describe("FEAT-0872 — trailing", () => {
+        function mountTrailing(onsave = vi.fn((_doc: GridDocument) => null as string | null)) {
+            const close = "42500";
+            const candles: EvaluationCandle[] = [
+                { open_time_ms: 3_600_000, open: close, high: close, low: close, close, volume: "1" },
+            ];
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    candlesFor: () => candles,
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            fillCreateGrid(host);
+            return onsave;
+        }
+
+        function turnOn(): void {
+            const box = host.querySelector<HTMLInputElement>("#grid-create-trailing")!;
+            box.checked = true;
+            box.dispatchEvent(new Event("change", { bubbles: true }));
+            flushSync();
+        }
+
+        const save = () => {
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+        };
+
+        it("is off by default and saves no trailing field", () => {
+            const onsave = mountTrailing();
+            expect(host.querySelector<HTMLInputElement>("#grid-create-trailing")!.checked).toBe(false);
+            expect(host.querySelector("#grid-create-trail-limit")).toBeNull();
+            save();
+            expect("trailing" in (onsave.mock.calls[0][0] as GridDocument)).toBe(false);
+        });
+
+        it("shows how far the range can move and saves both bounds", () => {
+            const onsave = mountTrailing();
+            turnOn();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-trail-max")!, "5");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-trail-limit")!, "50000");
+            flushSync();
+            // 40000–44000 in steps of 1000: the limit allows six, max_shifts five.
+            expect(host.querySelector('[data-testid="grid-trail-reach"]')!.textContent).toContain(
+                "At most 5 steps; the range then spans about 45000 – 49000",
+            );
+            save();
+            const saved = onsave.mock.calls[0][0] as GridDocument;
+            expect(saved.trailing).toEqual({ max_shifts: 5, limit_price: "50000" });
+        });
+
+        it("refuses a limit that does not lie beyond the range in the direction it trails", () => {
+            const onsave = mountTrailing();
+            turnOn();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-trail-limit")!, "43000");
+            flushSync();
+            save();
+            expect(onsave).not.toHaveBeenCalled();
+            expect(host.querySelector('[data-testid="grid-editor-refusal"]')?.textContent?.trim()).toBe(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.trailingLimitInvalidLong"),
+            );
+        });
+
+        it("refuses a step count outside 1 to 1000", () => {
+            const onsave = mountTrailing();
+            turnOn();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-trail-max")!, "0");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-trail-limit")!, "50000");
+            flushSync();
+            save();
+            expect(onsave).not.toHaveBeenCalled();
+            expect(host.querySelector('[data-testid="grid-editor-refusal"]')?.textContent).toContain("1 to 1000");
+        });
+
+        it("drops trailing when the grid becomes neutral", () => {
+            const onsave = mountTrailing();
+            turnOn();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-trail-limit")!, "50000");
+            const side = host.querySelector<HTMLSelectElement>("#grid-create-side")!;
+            side.value = "neutral";
+            side.dispatchEvent(new Event("change", { bubbles: true }));
+            flushSync();
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-stopout-add"]')!.click();
+            flushSync();
+            const op = host.querySelector<HTMLSelectElement>("#grid-create-stopout-1-op")!;
+            op.value = "gte";
+            op.dispatchEvent(new Event("change", { bubbles: true }));
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-1-value")!, "46000");
+            flushSync();
+            save();
+            expect("trailing" in (onsave.mock.calls[0][0] as GridDocument)).toBe(false);
         });
     });
 

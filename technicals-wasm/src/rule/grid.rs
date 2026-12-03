@@ -164,6 +164,10 @@ pub struct GridDocument {
     /// normalised to absent, so stating the default does not move the hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_on_start: Option<bool>,
+    /// FEAT-0872 — trail the range in the profitable direction (ADR-0027
+    /// point 15): a long grid up, a short grid down, never a neutral one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trailing: Option<GridTrailing>,
     /// FEAT-0869 — the leverage the grid's opening fills are booked at, a
     /// whole number from 1 to [`GRID_MAX_LEVERAGE`]. Absent: the account's
     /// current leverage, as before the field existed, so a stored grid keeps
@@ -182,6 +186,21 @@ pub struct GridDocument {
     pub enabled: bool,
     pub provenance: Provenance,
 }
+
+/// How far a grid may trail — ADR-0027 point 15. Both bounds are required:
+/// a missing one is a parse refusal, not a default.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GridTrailing {
+    /// Shifts by one step a run may take at most, 1 to [`GRID_MAX_SHIFTS`].
+    pub max_shifts: u32,
+    /// The outer line may not pass this price: above it for a long grid,
+    /// below it for a short one.
+    pub limit_price: Decimal,
+}
+
+/// The most shifts a trailing grid may state.
+pub const GRID_MAX_SHIFTS: u32 = 1000;
 
 /// A range stated as percentages of the anchor price — ADR-0027 point 12.
 ///
@@ -303,6 +322,7 @@ impl GridDocument {
         self.validate_level_count(&mut out);
         self.validate_sizing(&mut out);
         self.validate_leverage(&mut out);
+        self.validate_trailing(&mut out);
         self.validate_level(&mut out);
         self.validate_conditions(&mut out);
         self.provenance.validate("provenance", &mut out);
@@ -476,6 +496,52 @@ impl GridDocument {
                 "leverage",
                 format!(
                     "leverage `{leverage}` is not a whole number from 1 to {GRID_MAX_LEVERAGE}"
+                ),
+            ));
+        }
+    }
+
+    fn validate_trailing(&self, out: &mut Vec<RuleRefusal>) {
+        let Some(trailing) = &self.trailing else { return };
+        if self.side == GridSide::Neutral {
+            out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "trailing",
+                "a neutral grid has no profitable direction to trail in",
+            ));
+        }
+        if !(1..=GRID_MAX_SHIFTS).contains(&trailing.max_shifts) {
+            out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "trailing.max_shifts",
+                format!(
+                    "a grid trails 1 to {GRID_MAX_SHIFTS} steps; got {}",
+                    trailing.max_shifts
+                ),
+            ));
+        }
+        if trailing.limit_price <= Decimal::ZERO {
+            out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "trailing.limit_price",
+                format!("limit price `{}` is not positive", trailing.limit_price),
+            ));
+            return;
+        }
+        // An absolute range shows at once whether the limit lies on the side
+        // the grid trails to; a relative one only at its start.
+        let beyond = match (self.side, self.lower_price, self.upper_price) {
+            (GridSide::Long, _, Some(upper)) => trailing.limit_price > upper,
+            (GridSide::Short, Some(lower), _) => trailing.limit_price < lower,
+            _ => true,
+        };
+        if !beyond {
+            out.push(RuleRefusal::new(
+                RefusalCode::GridInvalidRange,
+                "trailing.limit_price",
+                format!(
+                    "limit price `{}` must lie beyond the range in the direction the grid trails",
+                    trailing.limit_price
                 ),
             ));
         }
@@ -694,6 +760,9 @@ pub fn parse_grid(json: &str) -> Result<GridDocument, Refused> {
         document.open_on_start = None;
     }
     document.leverage = document.leverage.map(|l| l.normalize());
+    if let Some(trailing) = document.trailing.as_mut() {
+        trailing.limit_price = trailing.limit_price.normalize();
+    }
     // A venue symbol is one market whatever its case; the runtime reserves
     // `(symbol, side)`, so two spellings must not become two reservations.
     document.symbol = document.symbol.trim().to_ascii_uppercase();
@@ -1325,6 +1394,55 @@ mod tests {
         let long = parse_grid(&relative_json("long", range("5", "10", "8"), serde_json::json!([])))
             .unwrap();
         assert_eq!(long.resolve_range(Decimal::new(100, 0)).unwrap().upper_stop, None);
+    }
+
+    #[test]
+    fn trailing_needs_both_bounds_and_a_direction_to_trail_in() {
+        let trailing = |v: serde_json::Value| grid_json(&[("trailing", v)]);
+        let ok = parse_grid(&trailing(serde_json::json!({ "max_shifts": 5, "limit_price": "60000.0" })))
+            .unwrap();
+        assert_eq!(
+            ok.trailing,
+            Some(GridTrailing { max_shifts: 5, limit_price: Decimal::new(60000, 0) })
+        );
+        // Missing either bound is a parse refusal, not a default.
+        assert!(parse_grid(&trailing(serde_json::json!({ "max_shifts": 5 }))).is_err());
+        assert!(parse_grid(&trailing(serde_json::json!({ "limit_price": "60000" }))).is_err());
+
+        let fields = |json: String| -> Vec<String> { codes(&json).into_iter().map(|(_, f)| f).collect() };
+        assert!(fields(trailing(serde_json::json!({ "max_shifts": 0, "limit_price": "60000" })))
+            .contains(&"trailing.max_shifts".to_string()));
+        // A long grid trails up: its limit lies above the range.
+        assert!(fields(trailing(serde_json::json!({ "max_shifts": 5, "limit_price": "45000" })))
+            .contains(&"trailing.limit_price".to_string()));
+        let short = grid_json(&[
+            ("side", serde_json::json!("short")),
+            ("trailing", serde_json::json!({ "max_shifts": 5, "limit_price": "30000" })),
+        ]);
+        assert!(parse_grid(&short).is_ok());
+        let neutral = grid_json(&[
+            ("side", serde_json::json!("neutral")),
+            ("trailing", serde_json::json!({ "max_shifts": 5, "limit_price": "60000" })),
+        ]);
+        assert!(fields(neutral).contains(&"trailing".to_string()));
+    }
+
+    #[test]
+    fn trailing_is_part_of_the_strategy_hash() {
+        let plain = parse_grid(&grid_json(&[])).unwrap();
+        let trailing = parse_grid(&grid_json(&[(
+            "trailing",
+            serde_json::json!({ "max_shifts": 5, "limit_price": "60000" }),
+        )]))
+        .unwrap();
+        assert_ne!(plain.content_hash().unwrap(), trailing.content_hash().unwrap());
+        let spelled = parse_grid(&grid_json(&[(
+            "trailing",
+            serde_json::json!({ "max_shifts": 5, "limit_price": "60000.00" }),
+        )]))
+        .unwrap();
+        assert_eq!(trailing.content_hash().unwrap(), spelled.content_hash().unwrap());
+        assert!(!serialise_grid(&plain).unwrap().contains("trailing"));
     }
 
     #[test]

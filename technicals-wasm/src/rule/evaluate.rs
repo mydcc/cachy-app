@@ -2581,6 +2581,7 @@ mod tests {
                 amount: d("400"),
             },
             open_on_start: None,
+            trailing: None,
             leverage: None,
             trend_filter,
             stop_out,

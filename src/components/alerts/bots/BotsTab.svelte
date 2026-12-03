@@ -774,6 +774,8 @@
         mtmPnl: Decimal | null;
         /** FEAT-0851 — prices of the run, or a relative grid's percentages before it starts. */
         range: GridRangeView;
+        /** FEAT-0872 — steps the run has trailed, of the most it may; null without trailing. */
+        trail: { shifts: number; max: number } | null;
         /** FEAT-0851 — why a triggered start was refused, while the grid is closed on it. */
         startRefusedReason: string | null;
     }
@@ -813,7 +815,10 @@
                 unrealizedPnl: null,
                 realizedPnl,
                 mtmPnl: null,
-                range: gridRangeView(grid, rec?.rangeAnchor),
+                range: gridRangeView(grid, rec?.rangeAnchor, rec?.trailShifts),
+                trail: grid.trailing
+                    ? { shifts: rec?.trailShifts ?? 0, max: grid.trailing.max_shifts }
+                    : null,
                 startRefusedReason:
                     life.status === "closed" && rec?.stopReason === "start_refused"
                         ? (rec.startRefusedReason ?? "")
@@ -1577,6 +1582,13 @@
                                             ? $_("botsList.grid.spacingGeometric")
                                             : $_("botsList.grid.spacingArithmetic")}
                                     </span>
+                                    {#if view.trail}
+                                        <span class="grid-spacing-label" data-testid={`control-grid-trail-${g.id}`}>
+                                            {$_("botsList.grid.trailShifts", {
+                                                values: { shifts: view.trail.shifts, max: view.trail.max },
+                                            })}
+                                        </span>
+                                    {/if}
                                 </td>
                                 <td class="control-table-mono" data-testid={`control-grid-progress-${g.id}`}>
                                     {view.filledCount} / {g.level_count}

@@ -93,6 +93,11 @@ export interface GridRuntimeRecord {
    */
   startPrice?: string;
   /**
+   * FEAT-0872 — how many steps this run has trailed (ADR-0027 point 15).
+   * Stored so a reload rebuilds the shifted ladder instead of the start one.
+   */
+  trailShifts?: number;
+  /**
    * FEAT-0874 — the strategy hash whose liquidation risk the trader accepted
    * when arming (no price stop, or unknown tiers). A triggered start of that
    * exact strategy may take the risk; any edit asks again.
@@ -255,6 +260,13 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     record.startPrice = obj.startPrice;
   }
   if (
+    typeof obj.trailShifts === "number" &&
+    Number.isInteger(obj.trailShifts) &&
+    obj.trailShifts > 0
+  ) {
+    record.trailShifts = obj.trailShifts;
+  }
+  if (
     typeof obj.liquidationRiskAcceptedHash === "string" &&
     /^[0-9a-f]{64}$/.test(obj.liquidationRiskAcceptedHash)
   ) {
@@ -279,7 +291,8 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     const clean = [
       ...new Set(
         obj.openSlots.filter(
-          (idx): idx is number => typeof idx === "number" && Number.isInteger(idx) && idx >= 0,
+          // FEAT-0872: a short grid trailing down opens slots below index 0.
+          (idx): idx is number => typeof idx === "number" && Number.isInteger(idx),
         ),
       ),
     ].sort((a, b) => a - b);

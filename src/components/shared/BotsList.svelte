@@ -154,6 +154,8 @@
     side: GridSide;
     /** FEAT-0851 — prices of the run, or a relative grid's percentages before it starts. */
     range: GridRangeView;
+    /** FEAT-0872 — steps the run has trailed, of the most it may; null without trailing. */
+    trail: { shifts: number; max: number } | null;
     hasStartTrigger: boolean;
     startRefusedReason: string | null;
     spacing: "arithmetic" | "geometric";
@@ -326,7 +328,14 @@
         name: grid.name,
         symbol: grid.symbol,
         side: grid.side,
-        range: gridRangeView(grid, runtimeRecords[grid.id]?.rangeAnchor),
+        range: gridRangeView(
+          grid,
+          runtimeRecords[grid.id]?.rangeAnchor,
+          runtimeRecords[grid.id]?.trailShifts,
+        ),
+        trail: grid.trailing
+          ? { shifts: runtimeRecords[grid.id]?.trailShifts ?? 0, max: grid.trailing.max_shifts }
+          : null,
         hasStartTrigger: grid.start_trigger !== undefined,
         startRefusedReason:
           life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
@@ -905,6 +914,13 @@
                           : $_("botsList.grid.spacingArithmetic"),
                     },
                   })}
+                {/if}
+                {#if row.trail}
+                  <span data-testid="grid-trail-shifts">
+                    · {$_("botsList.grid.trailShifts", {
+                      values: { shifts: row.trail.shifts, max: row.trail.max },
+                    })}
+                  </span>
                 {/if}
               </span>
               <span class="font-mono text-[var(--text-primary)]" data-testid="grid-level-progress">

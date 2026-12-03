@@ -144,7 +144,9 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
       startedAfterFillId: "paper-fill-12",
       lastEvaluatedAnchorMs: 1700003600000,
       lastTrendFilter: true,
-      openSlots: [3, 1, 1, -1, 0],
+      // FEAT-0872: a short grid trailing down owns negative slot indices.
+      openSlots: [3, 1, 1, -1, 0, 1.5],
+      trailShifts: 2,
     });
     patchGridState("grid-1", { status: "stopping", stopReason: "stop_out" });
 
@@ -155,7 +157,8 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
       lastEvaluatedAnchorMs: 1700003600000,
       lastTrendFilter: true,
       stopReason: "stop_out",
-      openSlots: [0, 1, 3],
+      openSlots: [-1, 0, 1, 3],
+      trailShifts: 2,
     });
 
     // Corrupt entries are dropped gracefully when reading states.
@@ -172,6 +175,13 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
 
     clearGridState("grid-1");
     expect(readGridState("grid-1")).toBeUndefined();
+  });
+
+  it("FEAT-0872 — drops a shift count that is not a positive whole number", () => {
+    for (const trailShifts of [0, -1, 1.5, "2"]) {
+      writeGridState("grid-1", { status: "active", trailShifts } as never);
+      expect(readGridState("grid-1")?.trailShifts).toBeUndefined();
+    }
   });
 
   it("deletes both document and runtime state and notifies subscribers", () => {

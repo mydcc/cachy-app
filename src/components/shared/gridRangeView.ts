@@ -23,7 +23,7 @@
  * prices to show before the start.
  */
 import type { GridDocument } from "../../lib/rules/types";
-import { resolveGridRunRange } from "../../services/alertEngine/gridRange";
+import { resolveGridRunRange, trailedRunRange } from "../../services/alertEngine/gridRange";
 
 /** Prices are display only; eight significant digits keep a resolved range readable. */
 const DISPLAY_DIGITS = 8;
@@ -32,14 +32,22 @@ export type GridRangeView =
   | { kind: "prices"; lower: string; upper: string }
   | { kind: "relative"; below: string; above: string };
 
-export function gridRangeView(grid: GridDocument, rangeAnchor: string | undefined): GridRangeView {
+/**
+ * FEAT-0872 — a trailing run shows the range it has moved to, not the one it
+ * started on; `trailShifts` is the runtime record's count.
+ */
+export function gridRangeView(
+  grid: GridDocument,
+  rangeAnchor: string | undefined,
+  trailShifts = 0,
+): GridRangeView {
   const relative = grid.relative_range;
-  if (relative === undefined) {
+  if (relative === undefined && trailShifts <= 0) {
     return { kind: "prices", lower: grid.lower_price ?? "—", upper: grid.upper_price ?? "—" };
   }
-  if (rangeAnchor !== undefined) {
+  if (relative === undefined || rangeAnchor !== undefined) {
     try {
-      const run = resolveGridRunRange(grid, rangeAnchor);
+      const run = trailedRunRange(grid, resolveGridRunRange(grid, rangeAnchor), trailShifts);
       if (run.ok) {
         return {
           kind: "prices",
@@ -50,6 +58,9 @@ export function gridRangeView(grid: GridDocument, rangeAnchor: string | undefine
     } catch {
       // The core is not loaded: the percentages are still true.
     }
+  }
+  if (relative === undefined) {
+    return { kind: "prices", lower: grid.lower_price ?? "—", upper: grid.upper_price ?? "—" };
   }
   return { kind: "relative", below: relative.below_pct, above: relative.above_pct };
 }

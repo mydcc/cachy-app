@@ -217,6 +217,175 @@ export function gridSlots(
 }
 
 /**
+ * FEAT-0872 — `price` moved by `steps` ladder steps (ADR-0027 point 15):
+ * arithmetic spacing adds `steps` times the step, geometric spacing multiplies
+ * by the ratio to the power `steps`. Negative steps move down. The step and
+ * ratio are the ones `gridLines` divides the range into, before any rounding,
+ * so a trailed line continues the ladder the trader configured.
+ */
+export function gridShiftedPrice(range: GridRange, price: Decimal, steps: number): Decimal {
+  const { lower, upper, levelCount, spacing } = range;
+  if (spacing === "arithmetic") {
+    return price.plus(upper.minus(lower).div(levelCount).times(steps));
+  }
+  return price.times(upper.div(lower).pow(new Decimal(1).div(levelCount)).pow(steps));
+}
+
+/**
+ * FEAT-0872 — the line at absolute index `k` of a ladder whose base lines are
+ * `lines` (`0` is the lower bound, `levelCount` the upper). Indices inside the
+ * base keep the base line; an index beyond it continues the spacing and is
+ * rounded to the nearest price step. `null` when the line would be at or
+ * below zero, which a short grid trailing down can reach.
+ */
+export function gridLineAt(
+  range: GridRange,
+  lines: readonly Decimal[],
+  k: number,
+  priceStep?: Decimal,
+): Decimal | null {
+  if (k >= 0 && k < lines.length) return lines[k];
+  const raw = gridShiftedPrice(range, range.lower, k);
+  const line = hasStep(priceStep) ? raw.toNearest(priceStep) : raw;
+  return line.isFinite() && line.gt(0) ? line : null;
+}
+
+/** FEAT-0872 — the slots a trailed ladder places, and the ones it left behind. */
+export interface GridTrailedLadder {
+  /** The current window: `levelCount` slots, the newest at the trailing edge. */
+  slots: GridSlot[];
+  /**
+   * Slots the window has moved past. They never open again; one that still
+   * holds a position keeps its closing order until it fills.
+   */
+  retired: GridSlot[];
+}
+
+/**
+ * FEAT-0872 — the ladder of a grid after `shifts` trailing steps (ADR-0027
+ * point 15). A long grid's window moves up: after `s` shifts its slots are
+ * `s … s + n − 1`, the slots `0 … s − 1` retired. A short grid's moves down:
+ * slots `−s … n − 1 − s`, the slots `n − s … n − 1` retired. Each slot keeps
+ * the base quantity of the base slot it stands in for (`k mod n`), so a
+ * trailed grid never grows its position size. Zero shifts answer the base
+ * slots unchanged.
+ */
+export function gridTrailedSlots(
+  side: GridDirection,
+  range: GridRange,
+  lines: readonly Decimal[],
+  baseSlots: readonly GridSlot[],
+  shifts: number,
+  priceStep?: Decimal,
+): GridLadderResult<GridTrailedLadder> {
+  const n = baseSlots.length;
+  if (!Number.isInteger(shifts) || shifts < 0 || n === 0 || lines.length !== n + 1) {
+    return { ok: false, reason: "invalid-input" };
+  }
+  if (shifts === 0) return { ok: true, value: { slots: [...baseSlots], retired: [] } };
+
+  const slotAt = (k: number): GridSlot | null => {
+    const below = gridLineAt(range, lines, k, priceStep);
+    const above = gridLineAt(range, lines, k + 1, priceStep);
+    if (below === null || above === null || above.lte(below)) return null;
+    const quantity = baseSlots[((k % n) + n) % n].quantity;
+    return side === "long"
+      ? { index: k, side, openPrice: below, closePrice: above, quantity }
+      : { index: k, side, openPrice: above, closePrice: below, quantity };
+  };
+
+  const first = side === "long" ? shifts : -shifts;
+  const slots: GridSlot[] = [];
+  for (let k = first; k < first + n; k++) {
+    const slot = slotAt(k);
+    if (slot === null) return { ok: false, reason: "levels-collapse" };
+    slots.push(slot);
+  }
+  // Everything the window has passed: below it for a long grid, above it for
+  // a short one, at most the base ladder's own slots plus the shifted-in ones.
+  const retiredFrom = side === "long" ? 0 : first + n;
+  const retiredTo = side === "long" ? first : n;
+  const retired: GridSlot[] = [];
+  for (let k = retiredFrom; k < retiredTo; k++) {
+    const slot = slotAt(k);
+    if (slot === null) return { ok: false, reason: "levels-collapse" };
+    retired.push(slot);
+  }
+  return { ok: true, value: { slots, retired } };
+}
+
+/**
+ * FEAT-0872 — whether a closed candle moves a trailing grid one step
+ * (ADR-0027 point 15). A long grid shifts when `close` lies above the line
+ * one step past its upper edge, a short grid when it lies below the line one
+ * step past its lower edge. Never past `maxShifts`, and never when the new
+ * outer line would pass `limitPrice`. One call, one step at most: a candle
+ * that jumps several steps still moves the grid by one.
+ */
+export function gridTrailShiftDue(
+  side: GridDirection,
+  range: GridRange,
+  lines: readonly Decimal[],
+  shifts: number,
+  close: Decimal,
+  trailing: { maxShifts: number; limitPrice: Decimal },
+  priceStep?: Decimal,
+): boolean {
+  if (!isUsable(close) || shifts >= trailing.maxShifts) return false;
+  const n = lines.length - 1;
+  const next =
+    side === "long"
+      ? gridLineAt(range, lines, shifts + n + 1, priceStep)
+      : gridLineAt(range, lines, -shifts - 1, priceStep);
+  if (next === null) return false;
+  return side === "long"
+    ? close.gt(next) && next.lte(trailing.limitPrice)
+    : close.lt(next) && next.gte(trailing.limitPrice);
+}
+
+/**
+ * FEAT-0872 — how far a trailing grid can move at most: the steps it can take
+ * before `maxShifts` or before its outer line would pass `limitPrice`, and the
+ * range it then spans. Shown in the editor before start; the runtime decides
+ * each step on the rounded lines, so this is an estimate within one price step.
+ */
+export function gridTrailReach(
+  side: GridDirection,
+  range: GridRange,
+  maxShifts: number,
+  limitPrice: Decimal,
+): { shifts: number; lower: Decimal; upper: Decimal } | null {
+  if (
+    !isUsable(range.lower) ||
+    !isUsable(range.upper) ||
+    range.lower.lte(0) ||
+    range.upper.lte(range.lower) ||
+    !Number.isInteger(range.levelCount) ||
+    range.levelCount < 1 ||
+    !Number.isInteger(maxShifts) ||
+    maxShifts < 0 ||
+    !isUsable(limitPrice)
+  ) {
+    return null;
+  }
+  const direction = side === "long" ? 1 : -1;
+  const outerAfter = (k: number) =>
+    gridShiftedPrice(range, side === "long" ? range.upper : range.lower, direction * k);
+  let shifts = 0;
+  while (shifts < maxShifts) {
+    const outer = outerAfter(shifts + 1);
+    const within = side === "long" ? outer.lte(limitPrice) : outer.gte(limitPrice) && outer.gt(0);
+    if (!within) break;
+    shifts += 1;
+  }
+  return {
+    shifts,
+    lower: gridShiftedPrice(range, range.lower, direction * shifts),
+    upper: gridShiftedPrice(range, range.upper, direction * shifts),
+  };
+}
+
+/**
  * The slot whose opposite order a fill makes due (ADR-0027 point 4).
  *
  * An opening fill on a slot makes that slot's closing order due; a closing
