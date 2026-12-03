@@ -80,9 +80,9 @@ module grid_ownership {
   // BUG-0862: grids that accepted an order while they no longer occupied the
   // slot — the late placement across a book reset, or after the grid was
   // deleted. Recorded per grid, because the late order is not the end of it: it
-  // can fill and leave a position behind. The exemption is `staleHoldingsOnBook`
-  // below, which stays on only while such a grid still holds something, so it
-  // cannot blind G1 and G3 for grids that never took a late order.
+  // can fill into a position, and its stop then runs beside a manual position.
+  // The exemptions below follow this set instead of a stored flag, so a grid
+  // that never took a late order stays checked.
   var lateOwnerGrids: Set[int]
 
   // ---------------------------------------------------------------------------
@@ -426,20 +426,25 @@ module grid_ownership {
     GRIDS.filter(g => (status.get(g) != SDeleted and occupying(status.get(g))) or gridHolds(g))
       .union(if (manualHoldsPaper) Set(MANUAL) else Set())
 
-  // BUG-0862, and the only thing G1 and G3 exempt: a grid that took a late order
-  // still holds orders or a position on the paper book. handleBookReset writes
+  // BUG-0862, and the only thing G1 and G3 exempt. handleBookReset writes
   // `closed` without stopping calls in flight, and placeMissingOrders does not
   // re-check its grid between awaits; the paper exchange checks only other
-  // grids' reservations, so the late order can land beside a manual position —
-  // or, after the closed grid is deleted, with no owner reservedGridSlots counts,
-  // and it can fill into a position owned by the deleted grid. The exemption is
-  // per grid and ends with its last holding, so every other grid stays checked.
-  // The two `...Bug0862Test` scenarios pin that the path is reachable.
-  def staleHoldingsOnBook: bool =
-    GRIDS.exists(g => lateOwnerGrids.contains(g) and gridHolds(g))
+  // grids' reservations, so a late order can land beside a manual position, can
+  // fill into a position, and leaves a grid whose stop then runs beside a manual
+  // position. All three keep a grid that took a late order in the slot's owner
+  // set, so the exemption follows that grid rather than a stored flag:
+  // G1 exempts a slot one of whose current owners is such a grid, G3 only a
+  // deleted one that still holds. Every other grid stays checked, which a
+  // recorded boolean could not promise. The two `...Bug0862Test` scenarios pin
+  // that the path is reachable.
+  def lateOrderOwnerOnSlot: bool =
+    paperOwners.exists(o => lateOwnerGrids.contains(o))
+
+  def deletedLateOrderOwner: bool =
+    GRIDS.exists(g => lateOwnerGrids.contains(g) and status.get(g) == SDeleted and gridHolds(g))
 
   // G1 (ADR-0026 point 2, ADR-0027 points 2, 7, 8): at most one owner per slot.
-  val invSingleOwner = staleHoldingsOnBook or paperOwners.size() <= 1
+  val invSingleOwner = lateOrderOwnerOnSlot or paperOwners.size() <= 1
 
   // G2 (ADR-0028): a grid's orders sit on its own account only, and a grid's
   // cancel never removes an order it does not own or one on another account.
@@ -451,7 +456,7 @@ module grid_ownership {
   // G3: no orphan loses its owner — every grid order or position belongs to a
   // grid that still exists, so exactly one grid can adopt or clean it up.
   val invNoOwnerlessOrphan =
-    staleHoldingsOnBook or GRIDS.forall(g => gridHolds(g) implies status.get(g) != SDeleted)
+    deletedLateOrderOwner or GRIDS.forall(g => gridHolds(g) implies status.get(g) != SDeleted)
 
   // G4: one resting order per ladder slot; an opening order only on an empty
   // slot, a counter-order only on a filled one — a restart never re-opens a level.
@@ -663,7 +668,7 @@ module grid_ownership {
       .then(manualOpen(true))
       .then(placeFor(1, 0, KOpen, true))
       .expect(and {
-        staleHoldingsOnBook,
+        lateOrderOwnerOnSlot,
         paperOwners == Set(MANUAL, 1),
       })
   }
@@ -677,7 +682,8 @@ module grid_ownership {
       .then(deleteGrid(2))
       .then(placeFor(2, 1, KOpen, true))
       .expect(and {
-        staleHoldingsOnBook,
+        lateOrderOwnerOnSlot,
+        deletedLateOrderOwner,
         gridHolds(2),
         status.get(2) == SDeleted,
         not(reservedByGridOtherThan(MANUAL)),

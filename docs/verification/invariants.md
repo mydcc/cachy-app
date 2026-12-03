@@ -9,7 +9,8 @@ Central map of Cachy's verified invariants, property-based test suites, and stat
 | **1. Property-Based Testing (PBT)** | `fast-check` (TS), `prop_tests.rs` (Rust) | Calculator math, OrderGate predicates, OMS model, exchange codecs, security boundaries, alert rule evaluation, JS/WASM indicator parity | [Bug-to-Property Matrix](../testing/bug-property-matrix.md) |
 | **2. SMT Mathematical Proofs** | `z3-solver` (Z3) | Position sizing, liquidation/PnL arithmetic, monotonic account read ordering | `src/lib/calculators/calculator.smt.test.ts`, `src/services/accountReadOrder.formal.test.ts` |
 | **3. State-Machine Model Checking** | `@informalsystems/quint` (Quint) | Concurrent OMS + Account WS/REST reconciliation, session epochs, mode isolation, ring buffer, watchdog; entry placement with attached protection; grid-bot slot ownership | [`quint/oms_reconciliation.qnt`](quint/oms_reconciliation.qnt), [`quint/order_placement_attach.qnt`](quint/order_placement_attach.qnt), [`quint/grid_ownership.qnt`](quint/grid_ownership.qnt) |
-| **4. Static Architecture & Boundary Guards** | Vitest AST / regex / graph checks | Local-First Class A/B/C boundary, edition boundary, OrderGate bypass prevention, `decimal.js` enforcement, acyclic module graph | `src/tests/architecture/`, `scripts/audit-decimal.mjs`, `scripts/arch-cycles.mjs` |
+| **4. Exhaustive Enumeration** | `cargo test` (Rust) | WASM oscillator kernels: RSI/MFI, Stochastic %K, Williams %R — every input of a stated finite domain | [`technicals-wasm/src/kernels.rs`](../../technicals-wasm/src/kernels.rs) |
+| **5. Static Architecture & Boundary Guards** | Vitest AST / regex / graph checks | Local-First Class A/B/C boundary, edition boundary, OrderGate bypass prevention, `decimal.js` enforcement, acyclic module graph | `src/tests/architecture/`, `scripts/audit-decimal.mjs`, `scripts/arch-cycles.mjs` |
 
 Layer 3 is **randomized bounded model checking plus deterministic scenarios**, not an exhaustive proof: CI explores 500 traces × 30 steps per specification and replays every scripted interleaving (`run …Test`). A green run raises confidence and finds shallow violations; it does not cover every reachable state. `npm run verify:quint` additionally runs a negative control (a spec whose invariant is false from `init` must be rejected) and fails if any `run` name would be skipped by `quint test`'s default `--match '.*Test'`. `npm run verify:quint:mutations` then applies one deliberate mutation per guarded property and requires the targeted invariant to report a violation, so an invariant that no longer guards anything fails CI instead of passing quietly. Where a violation needs a chain of steps random simulation does not draw, the mutation names an invariant-only scenario instead, which must pass on the real spec and fail on the mutated one with the invariant's own `expect`.
 
@@ -76,7 +77,7 @@ Modeled and checked in [`quint/grid_ownership.qnt`](quint/grid_ownership.qnt) ag
 | `G3` | **No Ownerless Orphan:** every grid order or position belongs to a grid that still exists, so the one grid that can adopt it (by `botId` and client order id) or clean it up is still there. | Model (`invNoOwnerlessOrphan`) + scenarios (`failedStartRollbackKeepsLeftoverOwnedTest`, `deleteRefusedWhileHoldingTest`, `leftoverOrderBlocksDeletionTest`); mutation: a grid holding orders can be deleted (scenario) | `confirmDelete` in `src/components/alerts/bots/BotsTab.svelte` (calls `removeGrid`; `gridStore.deleteGrid` itself is unguarded), start rollback | ADR-0027 (3); exemption: [BUG-0862](../backlog/bugs/BUG-0862-grid-placement-survives-book-reset.md) |
 | `G4` | **No Duplicate Level:** one resting order per grid level; an opening order only on an empty level, a counter-order only on a filled one — a restart or a concurrent reconcile never re-opens a level. | Model (`invNoDuplicateLeg`) + scenarios (`restartDoesNotDuplicateLegTest`, `filledLevelGetsCounterNotReopenTest`, `restartReconcileKeepsOneOrderPerLevelTest`, `concurrentReconcileHeldByLockTest`); mutations: plan ignores resting orders (scenario), plan re-opens a filled level, reconcile without the lock (scenario) | `placeMissingOrders` (`restingByClientId`, `latestSlotFill`), `withGridLock` | ADR-0027 (4) |
 
-**Open finding.** The model found [BUG-0862](../backlog/bugs/BUG-0862-grid-placement-survives-book-reset.md): a placement in flight across a paper book reset is not re-checked and can land beside a manual position or, after the closed grid is deleted, with no owner. `G1` and `G3` exempt only a grid that took such a late order **and still holds something**: the spec records the grid id when an order is accepted while the grid no longer occupies the slot, and `staleHoldingsOnBook` asks whether that grid still has a resting order or a position. It has to be per grid rather than per order, because the late order can fill and leave a position owned by the deleted grid — a trace the model reaches. Grids that never took a late order stay checked, which is what a recorded boolean could not do: it blinded both invariants for the rest of the trace after the first late placement. The two `...Bug0862Test` scenarios pin that the path is reachable. The fix removes the exemption entirely.
+**Open finding.** The model found [BUG-0862](../backlog/bugs/BUG-0862-grid-placement-survives-book-reset.md): a placement in flight across a paper book reset is not re-checked and can land beside a manual position or, after the closed grid is deleted, with no owner. `G1` and `G3` exempt only a slot whose current owner set includes a grid that took such a late order. The spec records the grid id when an order is accepted while the grid no longer occupies the slot (`lateOwnerGrids`); `lateOrderOwnerOnSlot` asks whether any of `paperOwners` is such a grid, and `deletedLateOrderOwner` asks whether one of them is deleted and still holds. Following the grid, not a stored flag, is what the three reachable shapes need: the late order resting beside a manual position, the order filling into a position owned by a deleted grid, and that grid's stop then cancelling the order and briefly running beside the manual position. Grids that never took a late order stay checked, which a recorded boolean could not promise — it blinded both invariants for the rest of the trace after the first late placement. The two `...Bug0862Test` scenarios pin that the path is reachable. The fix removes both exemptions.
 
 ### Model Simplifications (grid)
 
@@ -85,6 +86,19 @@ Modeled and checked in [`quint/grid_ownership.qnt`](quint/grid_ownership.qnt) ag
 - **Trend filter, start trigger, stop-out.** Not modeled; they change which orders are wanted, not who owns the slot.
 - **The exchange's cross-grid check on a grid order.** In the model it is load-bearing only on the BUG-0862 path, which `G1` exempts, so it has no mutation of its own.
 - **Random reach.** Simulation reaches every witness listed in the PR but rarely the six-to-eight-step chains behind a duplicate level or a deleted holder; those mutations are caught by invariant-only scenarios.
+## Indicator Kernel Invariants
+
+Checked in [`technicals-wasm/src/kernels.rs`](../../technicals-wasm/src/kernels.rs) (`mod exhaustive`) against the kernels the WASM calculator calls from `initialize`, `update` and `shift`. Each test walks **every** input of its domain, so on that domain the property is proven, not sampled; it is not a proof for inputs outside it. Kani was tried first and could not decide `rust_decimal`'s division in useful time — [FEAT-0857](../backlog/features/FEAT-0857-kani-technicals-wasm.md) has the measurements.
+
+Domains: **grid** = every mantissa `0..=255` at every scale `0..=4` (1 280 values); **window grid** = the same with mantissas `0..=63` (320 values); **small** = every whole number `-128..=127`; **extremes** = 14 values from `0` and `1e-28` to `Decimal::MAX`.
+
+| ID | Invariant | Domain | Production Origin | Bugs |
+| :--- | :--- | :--- | :--- | :--- |
+| `K1` | **RSI/MFI bounded:** `ratio_oscillator(up, down)` never panics and lies in `[0, 100]`; reads exactly 100 when `down = 0`, exactly 0 when `up = 0 < down`, `>= 50` when `up >= down` and `<= 50` when `up <= down`. | all grid pairs, all extreme pairs | RSI in `update`, MFI in `update` | BUG-0315, BUG-0849 |
+| `K2` | **%K and %R bounded on a well-formed window:** for `low <= close <= high`, `stochastic_k` lies in `[0, 100]` and `williams_r` in `[-100, 0]`; they agree (`%K − %R = 100` within `1e-24`); a flat window reads 50 / −50, a close at the high 100 / 0 and at the low 0 / −100. | well-formed small, window-grid and extreme triples | Stochastic in `initialize`, `update`, `shift`; Williams %R in `update` | — |
+| `K3` | **%K and %R panic-free on any window of small magnitude**, well-formed or not. | all small triples | same | — |
+
+Not covered: an ill-formed window at extreme magnitude **panics** — [BUG-0863](../backlog/bugs/BUG-0863-oscillator-kernel-overflow-on-close-outside-window.md), pinned by `bug_0863_…` tests that go red once it is fixed. The window loops' slice indexing in `lib.rs` is sampled by `prop_tests.rs`, not proven. Five deliberate kernel mutations were each caught by the property they break (FEAT-0857).
 
 ## Running Formal Checks
 
@@ -98,12 +112,9 @@ QUINT_BACKEND=rust QUINT_SAMPLES=10000 QUINT_STEPS=40 npm run verify:quint
 # Prove each invariant catches a deliberate mutation of its guard
 npm run verify:quint:mutations
 
+# Walk the indicator kernels' domains exhaustively (~36 s)
+cargo test --manifest-path technicals-wasm/Cargo.toml --lib kernels::
+
 # Run Z3 SMT formal tests
 bash scripts/run-lowpri.sh npx vitest run --project=unit src/lib/calculators/calculator.smt.test.ts src/services/accountReadOrder.formal.test.ts
 ```
-
-## Planned Extensions
-
-Tracked in the backlog, not here:
-
-- [FEAT-0857](../backlog/features/FEAT-0857-kani-technicals-wasm.md) — Kani harnesses for the WASM indicator kernels.
