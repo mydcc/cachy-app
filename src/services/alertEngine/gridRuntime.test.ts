@@ -1855,3 +1855,125 @@ describe("FEAT-0870 — open position on start", () => {
     expect(restingByClientId("grid-1").has("grid:grid-1:s3:open")).toBe(false);
   });
 });
+
+describe("FEAT-0873 — a price stop fires on the mark price inside the candle", () => {
+  function tick(last: string, mark: string = last): void {
+    const entry = marketState.getOrCreateSymbol("BTCUSDT");
+    entry.lastPrice = new Decimal(last);
+    entry.markPrice = new Decimal(mark);
+    entry.lastUpdated = Date.now();
+    entry.markPriceUpdatedAt = Date.now();
+    paperTradingService.onPrice("BTCUSDT", new Decimal(last));
+  }
+
+  it("stops a long grid on a mark tick through its 38000 stop, before any close", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    tick("37990");
+
+    await vi.waitFor(() => {
+      expect(readGridState("grid-1")?.status).toBe("closed");
+    });
+    expect(readGridState("grid-1")?.stopReason).toBe("price_stop");
+    expect(paperState.orders.filter((o) => o.botId === "grid-1")).toHaveLength(0);
+    expect(
+      paperState.positions.filter((p) => p.botId === "grid-1" && new Decimal(p.amount).gt(0)),
+    ).toHaveLength(0);
+  });
+
+  it("reads the mark price, not the last price", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    tick("37990", "38500");
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(readGridState("grid-1")?.status).toBe("active");
+  });
+
+  it("leaves an indicator stop to the candle close", async () => {
+    saveGrid(
+      makeGrid({
+        stop_out: [
+          {
+            kind: "compare",
+            left: { kind: "indicator", indicator: { id: "sma", params: { period: 2 } } },
+            op: "lt",
+            right: { kind: "constant", value: "38000" },
+            timeframe: "1h",
+          },
+        ],
+      }),
+    );
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    tick("30000");
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(readGridState("grid-1")?.status).toBe("active");
+  });
+
+  it("stops once, however many ticks pass the line", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    const stopSpy = vi.spyOn(gridRuntime, "stopGrid");
+
+    tick("37990");
+    tick("37900");
+    tick("37800");
+
+    await vi.waitFor(() => {
+      expect(readGridState("grid-1")?.status).toBe("closed");
+    });
+    tick("37700");
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+    stopSpy.mockRestore();
+  });
+});
+
+describe("FEAT-0873 — a price stop belongs to a running grid only", () => {
+  // Guard, not a regression: the stopping path already finishes the stop and
+  // drops the registration. The test pins that a stale "stopping" record can
+  // never turn into a second stop.
+  it("never turns a stale stopping record into a second stop", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    // A crash between cancel and close leaves the record at "stopping"; the
+    // registration from the start must not survive a reconcile in that state.
+    patchGridState("grid-1", { status: "stopping", stopReason: "manual" });
+    await gridRuntime.reconcileGrid("grid-1");
+
+    const entry = marketState.getOrCreateSymbol("BTCUSDT");
+    entry.lastPrice = new Decimal("37990");
+    entry.markPrice = new Decimal("37990");
+    paperTradingService.onPrice("BTCUSDT", new Decimal("37990"));
+    await vi.waitFor(() => {
+      expect(readGridState("grid-1")?.stopReason).toBe("manual");
+    });
+  });
+});
+
+describe("FEAT-0873 — a symbol without a mark price still honours its price stop", () => {
+  it("stops on the last price when the feed carries no mark price", async () => {
+    const entryBefore = marketState.getOrCreateSymbol("BTCUSDT");
+    const savedMark = entryBefore.markPrice;
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    // The paper account already falls back to the last price; so must the stop.
+    const entry = marketState.getOrCreateSymbol("BTCUSDT");
+    entry.markPrice = undefined;
+    entry.lastPrice = new Decimal("37990");
+    paperTradingService.onPrice("BTCUSDT", new Decimal("37990"));
+    try {
+      await vi.waitFor(() => {
+        expect(readGridState("grid-1")?.status).toBe("closed");
+      });
+      expect(readGridState("grid-1")?.stopReason).toBe("price_stop");
+    } finally {
+      entry.markPrice = savedMark;
+    }
+  });
+});

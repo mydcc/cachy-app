@@ -1137,6 +1137,14 @@ export function gridRuntimeEnvironment(
         orders: () => paperState.orders,
         fills: () => paperState.fills,
         referencePrice: (symbol) => deps.paperExchange.referencePrice(symbol),
+        // FEAT-0873 — the stop reads the mark price, but a feed that carries
+        // only a last price must still be able to stop a grid: this mirrors
+        // `exitAccountSnapshot`, which values a position the same way.
+        markPrice: (symbol) => {
+            const data = marketState.data[symbol.trim().toUpperCase()];
+            const mark = data?.markPrice ?? data?.lastPrice;
+            return mark instanceof Decimal && mark.isFinite() && mark.gt(0) ? mark : null;
+        },
         placeGridOrder: (params) => deps.tradeService.placeGridOrder(params),
         cancelOrdersOwnedBy: (botId) => deps.paperExchange.cancelOrdersOwnedBy(botId),
         cancelOpeningOrdersOwnedBy: (botId) =>

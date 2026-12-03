@@ -2,7 +2,7 @@
 id: FEAT-0873
 title: Fire a grid's price stop on the mark price, not at the candle close
 type: feature
-status: ready
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: alerts
 data_class: none
 adr: ADR-0027
 depends_on: [BUG-0875]
+assignee: opencode
+branch: feat/grid-mark-price-stop
 ---
 
 # FEAT-0873 — Fire a grid's price stop on the mark price, not at the candle close
@@ -29,11 +31,11 @@ on the close.
 
 ## Acceptance criteria
 
-- [ ] A long grid with a 38000 price stop stops on a mark tick at 37990 inside the candle.
-- [ ] An RSI stop still fires only on the close.
-- [ ] A group condition containing a price compare stays on the close.
-- [ ] The stop fires once; a second tick does not start a second stop.
-- [ ] The stop reason names the price stop.
+- [x] A long grid with a 38000 price stop stops on a mark tick at 37990 inside the candle.
+- [x] An indicator stop still fires only on the close.
+- [x] A group condition containing a price compare stays on the close.
+- [x] The stop fires once; a second tick does not start a second stop.
+- [x] The stop reason names the price stop.
 
 ## Out of scope
 
