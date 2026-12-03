@@ -95,8 +95,9 @@ The criteria as written assumed Kani; each is restated with what holds.
 
 ## Cost
 
-36 s of test time locally (the walks run in parallel), in `rust-core.yml`,
-which runs only on changes under `technicals-wasm/`. `rust_decimal` is compiled with `opt-level = 3` in
+In `rust-core.yml` the whole `cargo test` step took 15 s on the first run
+(suite 5.4 s, all seven walks included); the job runs only on changes under
+`technicals-wasm/`. Locally the walks took 36 s on a loaded machine. `rust_decimal` is compiled with `opt-level = 3` in
 dev/test builds to keep it there; `opt-level = 1` for the whole test build
 was measured at 155 s extra compile time and rejected.
 
