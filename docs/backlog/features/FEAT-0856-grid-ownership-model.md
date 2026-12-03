@@ -2,7 +2,7 @@
 id: FEAT-0856
 title: Model grid bot position ownership and orphan recovery
 type: feature
-status: ready
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,9 @@ area: execution
 data_class: none
 adr: none
 depends_on: []
+assignee: opencode
+branch: feat/grid-ownership-quint-model
+shipped: unreleased
 ---
 
 # FEAT-0856 — Model grid bot position ownership and orphan recovery
@@ -38,15 +41,32 @@ catalogued in [`docs/verification/invariants.md`](../../verification/invariants.
 
 ## Acceptance criteria
 
-- [ ] `docs/verification/quint/grid_ownership.qnt` typechecks and runs under
+- [x] `docs/verification/quint/grid_ownership.qnt` typechecks and runs under
       `npm run verify:quint`.
-- [ ] Invariants encoded and checked: no position has two owners at the same
-      time; a bot never acts on a leg whose account epoch differs from its
-      own; an orphan is either adopted by exactly one bot or left untouched;
-      a restart never duplicates an already-placed leg.
-- [ ] Each invariant is falsified by a deliberate spec mutation.
-- [ ] `docs/verification/invariants.md` lists the new invariants with their
+- [x] Invariants encoded and checked: no position has two owners at the same
+      time (G1); a bot never acts on a leg of another account (G2, see
+      "Rewritten criterion"); an orphan is either adopted by exactly one bot or
+      left untouched (G2 + G3); a restart never duplicates an already-placed
+      leg (G4).
+- [x] Each invariant is falsified by a deliberate spec mutation
+      (`npm run verify:quint:mutations`, nine grid mutations).
+- [x] `docs/verification/invariants.md` lists the new invariants with their
       production origin and the ADRs they encode.
+
+### Rewritten criterion
+
+"A bot never acts on a leg whose account epoch differs from its own" assumed
+an epoch counter. Production has none for grids: ADR-0028 decision 1 binds a
+bot by consequence level, so a grid's account is the paper account. G2 checks
+that every grid order lands on that account and that a grid's cancel touches
+only its own paper orders.
+
+### Finding
+
+The model found [BUG-0862](../bugs/BUG-0862-grid-placement-survives-book-reset.md):
+a placement in flight across a paper book reset can land beside a manual
+position, or with a deleted owner. G1 and G3 exempt exactly that path until
+the fix; two scenarios pin it.
 
 ## Out of scope
 
