@@ -195,11 +195,6 @@ function defaultAccountSnapshot(
 }
 
 /**
- * Filter fills belonging to the current active run of a grid.
- * Uses `startedAfterFillId` when present (handles same-millisecond restarts
- * in fast tests), falling back to `startedAt` if older fills were evicted.
- */
-/**
  * BUG-0875 — the levels a grid held back because their opening order would
  * have crossed the price. `threshold` is the line the price has to pass before
  * the nearest of them can rest: above it for a long grid, below it for a short
@@ -216,6 +211,11 @@ function restsAsMaker(side: GridDocument["side"], openPrice: Decimal, price: Dec
   return side === "long" ? openPrice.lt(price) : openPrice.gt(price);
 }
 
+/**
+ * Filter fills belonging to the current active run of a grid.
+ * Uses `startedAfterFillId` when present (handles same-millisecond restarts
+ * in fast tests), falling back to `startedAt` if older fills were evicted.
+ */
 function runFillsSince(
   fills: readonly PaperFill[],
   startedAt: number | undefined,
