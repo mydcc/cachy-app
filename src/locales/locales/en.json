@@ -3426,6 +3426,7 @@
         "editInInspector": "Edit in inspector",
         "editInInspectorHint": "Opens the grid in the inspector beside the automation list.",
         "stopOutRequired": "At least one stop-out condition is required.",
+        "stopOutBothSidesNeutral": "A neutral grid opens both directions: add a price stop below the range and one above it.",
         "rangeInvalid": "Upper price must be greater than lower price, with 2 to 100 whole levels and a positive budget.",
         "levelsCollapse": "The range is too narrow for {levels} levels at this market’s tick size — levels would collapse onto one price.",
         "slotBelowStep": "Quote budget per level is smaller than one minimum quantity step on this market.",

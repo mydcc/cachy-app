@@ -1301,6 +1301,55 @@ describe("FEAT-0820 — grid position policy", () => {
     expect(paperState.config.allowManualAddsToGridPositions).toBe(false);
   });
 
+  it("names both positions of a neutral grid in the stop confirmation — FEAT-0871", async () => {
+    localStorage.clear();
+    paperState.reloadFromStorage();
+    paperState.setEnabled(true);
+    const stopAt = (op: "lt" | "gt", value: string) => ({
+      kind: "compare" as const,
+      left: { kind: "price" as const, field: "close" as const },
+      op,
+      right: { kind: "constant" as const, value },
+      timeframe: "1h" as const,
+    });
+    saveGrid({
+      ...grid("grid-a"),
+      side: "neutral",
+      stop_out: [stopAt("lt", "38000"), stopAt("gt", "46000")],
+    });
+    const position = (side: "long" | "short", positionId: string, amount: string) => ({
+      positionId,
+      symbol: "BTCUSDT",
+      side,
+      amount,
+      entryPrice: "42000",
+      leverage: "10",
+      marginMode: "cross" as const,
+      realizedPnl: "0",
+      openedAt: Date.now(),
+      origin: "bot" as const,
+      botId: "grid-a",
+      ruleId: "grid-a",
+      strategyHash: "hash-1",
+    });
+    paperState.setPositions([position("long", "pos-long", "0.02"), position("short", "pos-short", "0.03")]);
+    writeGridState("grid-a", { status: "active", startPrice: "42000" });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    const row = host.querySelector<HTMLElement>('[data-testid="control-grid-row-grid-a"]');
+    expect(row, "the grid row is missing").not.toBeNull();
+    const stop = [...row!.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Stop",
+    );
+    stop!.click();
+    flushSync();
+    const dialog = host.querySelector<HTMLElement>('[data-testid="control-grid-stop-confirm-grid-a"]');
+    expect(dialog!.textContent).toContain("LONG + SHORT");
+    expect(dialog!.textContent).toContain("0.02 + 0.03 BTCUSDT");
+  });
+
   it("names the grid share in the stop confirmation and cancels without stopping", async () => {
     localStorage.clear();
     paperState.reloadFromStorage();

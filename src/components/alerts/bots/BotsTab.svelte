@@ -520,7 +520,7 @@
             if (
                 paperState.bookUnreadable ||
                 (current.status !== "armed" && current.status !== "closed") ||
-                current.position !== null ||
+                current.positions.length > 0 ||
                 current.restingOrderCount > 0
             ) {
                 // Keep the question open: the trader can see why it was refused
@@ -766,7 +766,9 @@
         status: GridLifeStatus;
         filledCount: number;
         restingOrderCount: number;
-        position: (typeof paperState.positions)[number] | null;
+        /** FEAT-0871 — the grid's positions: one, or a long and a short on a neutral grid. */
+        positions: (typeof paperState.positions)[number][];
+        /** Over all of them; null while any is unpriced or none is open. */
         unrealizedPnl: Decimal | null;
         realizedPnl: Decimal;
         mtmPnl: Decimal | null;
@@ -791,10 +793,9 @@
         return gridRead.grids.map((grid) => {
             const rec = gridRead.states[grid.id];
             const life = deriveGridState(grid, rec, book);
-            const position =
-                paperState.positions.find(
-                    (p) => p.origin === "bot" && p.botId === grid.id,
-                ) ?? null;
+            const positions = paperState.positions.filter(
+                (p) => p.origin === "bot" && p.botId === grid.id,
+            );
             const restingOrderCount = paperState.orders.filter(
                 (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
             ).length;
@@ -808,7 +809,7 @@
                 status: life.status,
                 filledCount,
                 restingOrderCount,
-                position,
+                positions,
                 unrealizedPnl: null,
                 realizedPnl,
                 mtmPnl: null,
@@ -824,10 +825,13 @@
     /** Price ticks overlay PnL without re-deriving every grid's lifecycle. */
     let gridViews = $derived.by<ControlGridView[]>(() =>
         gridBaseViews.map((view) => {
-            if (!view.position) return view;
-            const symData = marketState.data[view.position.symbol];
+            if (view.positions.length === 0) return view;
+            const symData = marketState.data[view.grid.symbol.trim().toUpperCase()];
             const mark = symData?.markPrice ?? symData?.lastPrice;
-            const unrealizedPnl = gridUnrealizedPnl(view.position, mark);
+            const pnls = view.positions.map((position) => gridUnrealizedPnl(position, mark));
+            const unrealizedPnl = pnls.every((pnl) => pnl !== null)
+                ? pnls.reduce<Decimal>((sum, pnl) => sum.plus(pnl!), new Decimal(0))
+                : null;
             return {
                 ...view,
                 unrealizedPnl,
@@ -840,7 +844,7 @@
             (view) =>
                 view.status === "active" ||
                 view.status === "stopping" ||
-                (view.status === "paused" && (view.position !== null || view.restingOrderCount > 0)),
+                (view.status === "paused" && (view.positions.length > 0 || view.restingOrderCount > 0)),
         ).length,
     );
     let countsAvailable = $derived(!read.failure && !gridRead.failure && !paperState.bookUnreadable);
@@ -1437,12 +1441,14 @@
                     data-testid={`control-grid-stop-confirm-${g.id}`}
                 >
                     <span>
-                        {#if stoppingGrid.position}
+                        {#if stoppingGrid.positions.length > 0}
                             {$_("botsList.grid.stopConfirmWithPosition", {
                                 values: {
                                     orders: stoppingGrid.restingOrderCount,
-                                    side: stoppingGrid.position.side.toUpperCase(),
-                                    amount: formatDynamicDecimal(gridOwnedAmount(stoppingGrid.position).toString()),
+                                    side: stoppingGrid.positions.map((p) => p.side.toUpperCase()).join(" + "),
+                                    amount: stoppingGrid.positions
+                                        .map((p) => formatDynamicDecimal(gridOwnedAmount(p).toString()))
+                                        .join(" + "),
                                     symbol: g.symbol,
                                 },
                             })}
@@ -1605,7 +1611,7 @@
                                             </Button>
                                             <!-- The save refuses a grid that still holds something
                                                  (`isGridEditable`), so neither edit is offered then. -->
-                                            {#if view.restingOrderCount === 0 && !view.position}
+                                            {#if view.restingOrderCount === 0 && view.positions.length === 0}
                                                 <Button
                                                     variant="ghost"
                                                     size="xs"
@@ -1659,7 +1665,7 @@
                                                     : $_("botsList.pause")}
                                             </Button>
                                         {/if}
-                                        {#if view.status === "active" || view.status === "paused" || view.restingOrderCount > 0 || view.position !== null}
+                                        {#if view.status === "active" || view.status === "paused" || view.restingOrderCount > 0 || view.positions.length > 0}
                                             {#if view.status !== "account_unavailable"}
                                                 <Button
                                                     variant="ghost-danger"

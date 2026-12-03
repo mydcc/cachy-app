@@ -49,7 +49,7 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use super::condition::{Condition, ConditionSite};
+use super::condition::{CompareOp, Condition, ConditionSite, CrossDirection, Operand};
 use super::consequence::ConsequenceLevel;
 use super::document::{check_warmup_ceiling, Provenance};
 use super::refusal::{RefusalCode, Refused, RuleRefusal};
@@ -226,6 +226,39 @@ impl ResolvedRange {
                 _ => None,
             },
         }
+    }
+}
+
+/// FEAT-0871 — the way a stop-out condition stops on a pure price against a
+/// constant: `Some(true)` when the price falls through it (it stops a long),
+/// `Some(false)` when it rises through it (it stops a short), `None` for any
+/// other condition.
+fn price_stop_falls(condition: &Condition) -> Option<bool> {
+    let falls = |op: CompareOp| match op {
+        CompareOp::Lt | CompareOp::Lte => Some(true),
+        CompareOp::Gt | CompareOp::Gte => Some(false),
+        CompareOp::Eq | CompareOp::Neq => None,
+    };
+    match condition {
+        Condition::Compare { left, op, right, .. } => match (left, right) {
+            (Operand::Price { .. }, Operand::Constant { .. }) => falls(*op),
+            // `constant > price` is the price below the constant.
+            (Operand::Constant { .. }, Operand::Price { .. }) => falls(*op).map(|f| !f),
+            _ => None,
+        },
+        Condition::Cross { left, direction, right, .. } => {
+            let below = match direction {
+                CrossDirection::Below => true,
+                CrossDirection::Above => false,
+                CrossDirection::Any => return None,
+            };
+            match (left, right) {
+                (Operand::Price { .. }, Operand::Constant { .. }) => Some(below),
+                (Operand::Constant { .. }, Operand::Price { .. }) => Some(!below),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 
@@ -503,6 +536,23 @@ impl GridDocument {
                 "a grid accumulates exposure level by level, so it must state when \
                  it gives up; an empty stop-out is refused, with no opt-out",
             ));
+        }
+        // FEAT-0871: a neutral grid opens longs below and shorts above, so an
+        // absolute one needs a price stop on each side; a relative one carries
+        // both in its range (point 12).
+        if self.side == GridSide::Neutral
+            && self.relative_range.is_none()
+            && !self.stop_out.is_empty()
+        {
+            let falls: Vec<bool> = self.stop_out.iter().filter_map(price_stop_falls).collect();
+            if !(falls.contains(&true) && falls.contains(&false)) {
+                out.push(RuleRefusal::new(
+                    RefusalCode::GridStopOutRequired,
+                    "stop_out",
+                    "a neutral grid opens both directions, so it needs a price stop \
+                     below its range and one above it",
+                ));
+            }
         }
         for (i, rule) in self.stop_out.iter().enumerate() {
             let field = format!("stop_out[{i}]");
@@ -1188,9 +1238,63 @@ mod tests {
         assert!(!refused(range("5", "10", "12")));
     }
 
+    fn both_sides_stop() -> serde_json::Value {
+        let stop = |op: &str, value: &str| {
+            serde_json::json!({
+                "kind": "compare",
+                "left": { "kind": "price", "field": "close" },
+                "op": op,
+                "right": { "kind": "constant", "value": value },
+                "timeframe": "1h"
+            })
+        };
+        serde_json::json!([stop("lt", "38000"), stop("gt", "46000")])
+    }
+
+    #[test]
+    fn an_absolute_neutral_grid_needs_a_price_stop_on_each_side() {
+        let neutral = |stops: serde_json::Value| {
+            grid_json(&[("side", serde_json::json!("neutral")), ("stop_out", stops)])
+        };
+        // Only a stop below: the short side would grow without one.
+        let one_sided = neutral(serde_json::json!([{
+            "kind": "compare",
+            "left": { "kind": "price", "field": "close" },
+            "op": "lte",
+            "right": { "kind": "constant", "value": "39000" },
+            "timeframe": "1h"
+        }]));
+        assert!(codes(&one_sided).contains(&(RefusalCode::GridStopOutRequired, "stop_out".into())));
+        assert!(parse_grid(&neutral(both_sides_stop())).is_ok());
+        // A constant on the left and a cross count by the way the price moves.
+        let mirrored = neutral(serde_json::json!([
+            {
+                "kind": "compare",
+                "left": { "kind": "constant", "value": "38000" },
+                "op": "gt",
+                "right": { "kind": "price", "field": "close" },
+                "timeframe": "1h"
+            },
+            {
+                "kind": "cross",
+                "left": { "kind": "price", "field": "close" },
+                "direction": "above",
+                "right": { "kind": "constant", "value": "46000" },
+                "timeframe": "1h"
+            }
+        ]));
+        assert!(parse_grid(&mirrored).is_ok());
+        // A one-directional grid keeps needing only one.
+        assert!(parse_grid(&grid_json(&[])).is_ok());
+    }
+
     #[test]
     fn a_neutral_grid_validates_round_trips_and_moves_the_hash() {
-        let neutral = parse_grid(&grid_json(&[("side", serde_json::json!("neutral"))])).unwrap();
+        let neutral = parse_grid(&grid_json(&[
+            ("side", serde_json::json!("neutral")),
+            ("stop_out", both_sides_stop()),
+        ]))
+        .unwrap();
         assert_eq!(neutral.side, GridSide::Neutral);
         let canonical = serialise_grid(&neutral).unwrap();
         assert!(canonical.contains("\"side\":\"neutral\""));

@@ -532,6 +532,38 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             return onsave;
         }
 
+        it("refuses to save an absolute neutral grid with a price stop on one side only", () => {
+            const onsave = vi.fn((_doc: GridDocument) => null as string | null);
+            const candles: EvaluationCandle[] = [
+                { open_time_ms: 3_600_000, open: "42100", high: "42100", low: "42100", close: "42100", volume: "1" },
+            ];
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    candlesFor: () => candles,
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            fillCreateGrid(host);
+            const side = host.querySelector<HTMLSelectElement>("#grid-create-side")!;
+            side.value = "neutral";
+            side.dispatchEvent(new Event("change", { bubbles: true }));
+            flushSync();
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+            expect(onsave).not.toHaveBeenCalled();
+            expect(host.querySelector('[data-testid="grid-editor-refusal"]')?.textContent?.trim()).toBe(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutBothSidesNeutral"),
+            );
+        });
+
         it("shows the buffer line and the worst case of each side, and saves a neutral grid", () => {
             const onsave = mountNeutral();
 

@@ -32,6 +32,7 @@
         computeGridPreview,
         DEFAULT_GRID_ATR_PERIOD,
         estimateRelativeRange,
+        extractDirectionalStopPrices,
         MAX_GRID_LEVEL_COUNT,
         MIN_GRID_LEVEL_COUNT,
         suggestGridLevelsFromAtr,
@@ -469,6 +470,16 @@
             if (rangeMode === "absolute" && row.original === undefined && !row.value.trim()) {
                 refusalField = `${idPrefix}-stopout-${idx}-value`;
                 refusalMessage = t("settings.automation.editor.valueRequired");
+                return null;
+            }
+        }
+        // FEAT-0871: a neutral grid opens both directions, so an absolute one
+        // needs a price stop below and one above; the core holds the same rule.
+        if (side === "neutral" && rangeMode === "absolute") {
+            const stops = extractDirectionalStopPrices(draftStopOut);
+            if (stops.below === null || stops.above === null) {
+                refusalField = `${idPrefix}-stopout`;
+                refusalMessage = t("settings.automation.grid.stopOutBothSidesNeutral");
                 return null;
             }
         }

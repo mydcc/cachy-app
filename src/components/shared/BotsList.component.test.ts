@@ -810,6 +810,34 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         alertState.gridsVersion += 1;
     }
 
+    it("FEAT-0871 — shows both positions of a neutral grid and names both before stopping", async () => {
+        seedGrid("grid-1");
+        setPaperPriceFeed(() => new Decimal(91000));
+        await openAs("grid-1");
+        await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "SELL",
+            orderType: "MARKET",
+            qty: "0.01",
+            tradeSide: "OPEN",
+            origin: "bot",
+            botId: "grid-1",
+            ruleId: "grid-1",
+            strategyHash: HASH,
+        });
+        expect(paperState.positions.map((p) => p.side).sort()).toEqual(["long", "short"]);
+        setGridState("grid-1", "active");
+        render();
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        expect(row.querySelectorAll('[data-testid="grid-position-facts"]')).toHaveLength(2);
+        row.querySelector<HTMLElement>('[data-testid="grid-stop"]')!.click();
+        flushSync();
+        const confirm = row.querySelector<HTMLElement>('[data-testid="grid-stop-confirm"]')!;
+        expect(confirm.textContent).toMatch(/LONG \+ SHORT|SHORT \+ LONG/);
+    });
+
     it("starts, pauses, resumes, shows filled/total & single-source PnL, and asks before stopping with resting order count and owned position", async () => {
         seedGrid("grid-1");
         render();

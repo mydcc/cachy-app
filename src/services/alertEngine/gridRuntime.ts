@@ -206,6 +206,25 @@ function defaultAccountSnapshot(
 }
 
 /**
+ * FEAT-0871 — one account view over a neutral grid's long and short position.
+ * Size is the net signed size, PnL and exposure add up, and the percentage is
+ * the worse of the two, so a percentage stop fires on the side that is losing
+ * rather than being averaged away by the side that is winning.
+ */
+export function combineAccountSnapshots(snapshots: readonly AccountSnapshot[]): AccountSnapshot {
+  const sum = (field: keyof AccountSnapshot) =>
+    snapshots.reduce((total, s) => total.plus(new Decimal(s[field])), new Decimal(0)).toString();
+  const worstPercent = Decimal.min(...snapshots.map((s) => new Decimal(s.unrealised_pnl_percent)));
+  return {
+    position_size: sum("position_size"),
+    unrealised_pnl: sum("unrealised_pnl"),
+    unrealised_pnl_percent: worstPercent.toString(),
+    exposure: sum("exposure"),
+    available_balance: snapshots[0].available_balance,
+  };
+}
+
+/**
  * BUG-0875 — the levels a grid held back because their opening order would
  * have crossed the price. Each threshold is the line the price has to pass
  * before the nearest held-back level of that direction can rest: above
@@ -1089,6 +1108,19 @@ export class GridRuntime {
           logger.error("alerts", `[GridRuntime] Failed to close position for grid ${gridId}`, e);
           return { ok: false, reason: "close-refused" };
         }
+        // A manual stop is still the bot's exit; without this the track record
+        // drops the PnL of the very close the trader requested. Recorded per
+        // close, so a neutral grid whose second close fails keeps the first.
+        const stillOwned = env
+          .positions()
+          .some(
+            (p) =>
+              p.positionId === position.positionId &&
+              p.origin === "bot" &&
+              p.botId === grid.id &&
+              gridOwnedAmount(p).gt(0),
+          );
+        if (!stillOwned) env.recordBotExit(position.positionId);
       }
       if (owned.length > 0) {
         const leftover = env
@@ -1097,9 +1129,6 @@ export class GridRuntime {
         if (leftover) {
           return { ok: false, reason: "position-remaining" };
         }
-        // A manual stop is still the bot's exit; without this the track record
-        // drops the PnL of the very close the trader requested.
-        for (const position of owned) env.recordBotExit(position.positionId);
       }
 
       // Step 4: Only mark closed once both orders and position are clear.
@@ -1757,20 +1786,24 @@ export class GridRuntime {
       });
     }
 
-    // A neutral grid holds a long and a short position only in passing (its
-    // long levels close at or below the buffer line, its short ones at or
-    // above it), so its account conditions read the one that is open.
-    const ownedPosition = env
+    // FEAT-0871: a neutral grid can hold a long and a short position at once;
+    // its account conditions read both together.
+    const ownedPositions = env
       .positions()
-      .find((p) => p.origin === "bot" && p.botId === grid.id && new Decimal(p.amount).gt(0));
-    const account = env.accountSnapshot
-      ? env.accountSnapshot(grid, ownedPosition)
-      : defaultAccountSnapshot(
-          grid,
-          ownedPosition,
-          env.availableBalance(),
-          candles[grid.evaluation_timeframe] ?? [],
-        );
+      .filter((p) => p.origin === "bot" && p.botId === grid.id && new Decimal(p.amount).gt(0));
+    const snapshotOf = (position: PaperPosition | undefined): AccountSnapshot =>
+      env.accountSnapshot
+        ? env.accountSnapshot(grid, position)
+        : defaultAccountSnapshot(
+            grid,
+            position,
+            env.availableBalance(),
+            candles[grid.evaluation_timeframe] ?? [],
+          );
+    const account =
+      ownedPositions.length <= 1
+        ? snapshotOf(ownedPositions[0])
+        : combineAccountSnapshots(ownedPositions.map(snapshotOf));
 
     const feedNames = feedsNamedBy(grid.trend_filter);
     let feeds: Record<string, string> | undefined;

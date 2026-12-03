@@ -83,6 +83,7 @@ import { externalFeedStore } from "./externalFeedStore";
 import { RuleEvaluationLoop } from "./ruleEvaluationLoop";
 import { isGridSlotReservedForOther, setGridBookChangeListener } from "./gridBookBus";
 import {
+  combineAccountSnapshots,
   gridRuntime,
   gridSlotCloseClientId,
   gridSlotOpenClientId,
@@ -2095,6 +2096,69 @@ describe("FEAT-0871 — a neutral grid trades both directions around a buffer li
     // The long level is open again below the price, the short one is not duplicated.
     expect(gridOrders("grid-1", "OPEN")).toContain("BUY@41000");
     expect(gridOrders("grid-1", "OPEN")).not.toContain("SELL@43000");
+  });
+
+  function seedBothPositions(): void {
+    saveGrid(neutralGrid());
+    patchGridState("grid-1", { status: "active", startPrice: "42100" });
+    const position = (side: "long" | "short", positionId: string) => ({
+      positionId,
+      symbol: "BTCUSDT",
+      side,
+      amount: "0.02",
+      entryPrice: side === "long" ? "41000" : "43000",
+      leverage: "10",
+      marginMode: "cross" as const,
+      realizedPnl: "0",
+      openedAt: Date.now(),
+      origin: "bot" as const,
+      botId: "grid-1",
+      ruleId: "grid-1",
+      strategyHash: "hash-1",
+    });
+    paperState.setPositions([position("long", "pos-long"), position("short", "pos-short")]);
+  }
+
+  it("closes both positions on a stop and records each as the bot's exit", async () => {
+    seedBothPositions();
+    const closePosition = vi.fn(async (params: { positionSide: string }) => {
+      paperState.setPositions(paperState.positions.filter((p) => p.side !== params.positionSide));
+      return {};
+    });
+    const recordBotExit = vi.fn();
+    gridRuntime.configure(buildTestEnv({ closePosition, recordBotExit }));
+
+    await expect(gridRuntime.stopGrid("grid-1", "manual")).resolves.toEqual({ ok: true });
+    expect(closePosition.mock.calls.map((c) => c[0].positionSide).sort()).toEqual(["long", "short"]);
+    expect(recordBotExit.mock.calls.map((c) => c[0]).sort()).toEqual(["pos-long", "pos-short"]);
+  });
+
+  it("records the exit of the position it closed when the other close is refused", async () => {
+    seedBothPositions();
+    const closePosition = vi.fn(async (params: { positionSide: string }) => {
+      if (params.positionSide === "short") throw new Error("refused");
+      paperState.setPositions(paperState.positions.filter((p) => p.side !== params.positionSide));
+      return {};
+    });
+    const recordBotExit = vi.fn();
+    gridRuntime.configure(buildTestEnv({ closePosition, recordBotExit }));
+
+    expect((await gridRuntime.stopGrid("grid-1", "manual")).ok).toBe(false);
+    expect(recordBotExit.mock.calls.map((c) => c[0])).toEqual(["pos-long"]);
+  });
+
+  it("reads both positions as one account: net size, summed PnL, the worse percentage", () => {
+    const account = combineAccountSnapshots([
+      { position_size: "0.02", unrealised_pnl: "30", unrealised_pnl_percent: "4", exposure: "820", available_balance: "9000" },
+      { position_size: "-0.03", unrealised_pnl: "-45", unrealised_pnl_percent: "-9", exposure: "1290", available_balance: "9000" },
+    ]);
+    expect(account).toEqual({
+      position_size: "-0.01",
+      unrealised_pnl: "-15",
+      unrealised_pnl_percent: "-9",
+      exposure: "2110",
+      available_balance: "9000",
+    });
   });
 
   it("refuses to start while either direction holds a foreign position", async () => {

@@ -3426,6 +3426,7 @@
         "editInInspector": "Im Inspektor bearbeiten",
         "editInInspectorHint": "Öffnet das Grid im Inspektor neben der Automatisierungsliste.",
         "stopOutRequired": "Mindestens eine Stop-out-Bedingung ist erforderlich.",
+        "stopOutBothSidesNeutral": "Ein Neutral-Grid eröffnet in beide Richtungen: Lege einen Preis-Stop unterhalb der Spanne und einen oberhalb an.",
         "rangeInvalid": "Der obere Preis muss größer als der untere Preis sein, mit 2 bis 100 ganzen Stufen und positivem Budget.",
         "levelsCollapse": "Die Spanne ist bei der Tick-Größe dieses Marktes zu eng für {levels} Stufen — Stufen würden auf denselben Preis fallen.",
         "slotBelowStep": "Das Quote-Budget pro Stufe ist kleiner als eine minimale Mengenstufe auf diesem Markt.",

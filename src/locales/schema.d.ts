@@ -2990,6 +2990,7 @@ export type TranslationKey =
   | "settings.automation.grid.editInInspector"
   | "settings.automation.grid.editInInspectorHint"
   | "settings.automation.grid.stopOutRequired"
+  | "settings.automation.grid.stopOutBothSidesNeutral"
   | "settings.automation.grid.rangeInvalid"
   | "settings.automation.grid.levelsCollapse"
   | "settings.automation.grid.slotBelowStep"
