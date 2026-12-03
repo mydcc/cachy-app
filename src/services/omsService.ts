@@ -44,6 +44,10 @@ class OrderManagementSystem {
     private orders = new Map<string, OMSOrder>();
     private positions = new Map<string, OMSPosition>();
     private readonly MAX_ORDERS = 2000;
+    // `pruneOrders` protects the newest `PRESERVE_LATEST` (20) entries and only
+    // ever evicts outside that window, so it can make room only while this cap
+    // stays above that constant. Lower `MAX_ORDERS` to 20 or below and an
+    // insert at capacity silently overshoots instead.
     private readonly MAX_POSITIONS = 50;
     private watchdogInterval: ReturnType<typeof setInterval> | null = null;
 
