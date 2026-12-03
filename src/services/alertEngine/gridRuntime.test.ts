@@ -1931,3 +1931,49 @@ describe("FEAT-0873 — a price stop fires on the mark price inside the candle",
     stopSpy.mockRestore();
   });
 });
+
+describe("FEAT-0873 — a price stop belongs to a running grid only", () => {
+  // Guard, not a regression: the stopping path already finishes the stop and
+  // drops the registration. The test pins that a stale "stopping" record can
+  // never turn into a second stop.
+  it("never turns a stale stopping record into a second stop", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    // A crash between cancel and close leaves the record at "stopping"; the
+    // registration from the start must not survive a reconcile in that state.
+    patchGridState("grid-1", { status: "stopping", stopReason: "manual" });
+    await gridRuntime.reconcileGrid("grid-1");
+
+    const entry = marketState.getOrCreateSymbol("BTCUSDT");
+    entry.lastPrice = new Decimal("37990");
+    entry.markPrice = new Decimal("37990");
+    paperTradingService.onPrice("BTCUSDT", new Decimal("37990"));
+    await vi.waitFor(() => {
+      expect(readGridState("grid-1")?.stopReason).toBe("manual");
+    });
+  });
+});
+
+describe("FEAT-0873 — a symbol without a mark price still honours its price stop", () => {
+  it("stops on the last price when the feed carries no mark price", async () => {
+    const entryBefore = marketState.getOrCreateSymbol("BTCUSDT");
+    const savedMark = entryBefore.markPrice;
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    // The paper account already falls back to the last price; so must the stop.
+    const entry = marketState.getOrCreateSymbol("BTCUSDT");
+    entry.markPrice = undefined;
+    entry.lastPrice = new Decimal("37990");
+    paperTradingService.onPrice("BTCUSDT", new Decimal("37990"));
+    try {
+      await vi.waitFor(() => {
+        expect(readGridState("grid-1")?.status).toBe("closed");
+      });
+      expect(readGridState("grid-1")?.stopReason).toBe("price_stop");
+    } finally {
+      entry.markPrice = savedMark;
+    }
+  });
+});

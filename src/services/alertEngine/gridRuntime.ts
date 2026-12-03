@@ -103,8 +103,9 @@ export interface GridRuntimeEnvironment {
    */
   referencePrice: (symbol: string) => Decimal | null;
   /**
-   * FEAT-0873 — the current mark price of `symbol`, `null` without one. A pure
-   * price stop is read against it on every settled tick (ADR-0027 point 16).
+   * FEAT-0873 — the price a pure price stop is read against: the mark price,
+   * or the last price when the feed carries no mark, `null` without either.
+   * Read on every settled tick (ADR-0027 point 16).
    */
   markPrice: (symbol: string) => Decimal | null;
   placeGridOrder: (params: PlaceGridOrderParams) => Promise<unknown>;
