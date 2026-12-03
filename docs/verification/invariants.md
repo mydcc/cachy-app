@@ -13,6 +13,8 @@ Central map of Cachy's verified invariants, property-based test suites, and stat
 
 Layer 3 is **randomized bounded model checking plus deterministic scenarios**, not an exhaustive proof: CI explores 500 traces × 30 steps and replays eight scripted interleavings. A green run raises confidence and finds shallow violations; it does not cover every reachable state. `npm run verify:quint` additionally runs a negative control (a spec whose invariant is false from `init` must be rejected) and fails if any `run` name would be skipped by `quint test`'s default `--match '.*Test'`.
 
+Because the model-checking step picks a random seed, a red run there is a finding, not flake: it prints the counterexample and the seed to replay with (`--seed=…`). A violation on a branch that did not touch the spec is still a property of the model — or of the code it mirrors. Re-running until it passes throws away the only signal that step produces.
+
 ## OMS & Account WS/REST Reconciliation Invariants
 
 Modeled and checked in [`quint/oms_reconciliation.qnt`](quint/oms_reconciliation.qnt) against `src/services/accountReadOrder.ts`, `src/stores/account.svelte.ts`, `src/services/accountSession.svelte.ts`, and `src/services/omsService.ts`. "Checked by" names the evidence that actually fails when the property is removed.
