@@ -160,6 +160,12 @@ pub struct GridDocument {
     /// normalised to absent, so stating the default does not move the hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_on_start: Option<bool>,
+    /// FEAT-0869 — the leverage the grid's opening fills are booked at, a
+    /// whole number from 1 to [`GRID_MAX_LEVERAGE`]. Absent: the account's
+    /// current leverage, as before the field existed, so a stored grid keeps
+    /// its identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leverage: Option<Decimal>,
     /// While this reads false the grid withdraws its resting opening orders
     /// (ADR-0027 point 9). Optional: a grid without one is always willing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -195,6 +201,9 @@ pub struct ResolvedRange {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop: Option<Decimal>,
 }
+
+/// The highest leverage a grid may state; the highest any supported venue offers.
+pub const GRID_MAX_LEVERAGE: u32 = 125;
 
 /// Fields that identify or annotate the grid rather than define it.
 pub(crate) const GRID_EXCLUDED_FROM_HASH: &[&str] =
@@ -233,6 +242,7 @@ impl GridDocument {
         self.validate_range(&mut out);
         self.validate_level_count(&mut out);
         self.validate_sizing(&mut out);
+        self.validate_leverage(&mut out);
         self.validate_level(&mut out);
         self.validate_conditions(&mut out);
         self.provenance.validate("provenance", &mut out);
@@ -381,6 +391,22 @@ impl GridDocument {
                 RefusalCode::InvalidDecimal,
                 "sizing.amount",
                 format!("budget `{}` is not positive", self.sizing.amount),
+            ));
+        }
+    }
+
+    fn validate_leverage(&self, out: &mut Vec<RuleRefusal>) {
+        let Some(leverage) = self.leverage else { return };
+        if leverage < Decimal::ONE
+            || leverage > Decimal::from(GRID_MAX_LEVERAGE)
+            || leverage.fract() != Decimal::ZERO
+        {
+            out.push(RuleRefusal::new(
+                RefusalCode::InvalidDecimal,
+                "leverage",
+                format!(
+                    "leverage `{leverage}` is not a whole number from 1 to {GRID_MAX_LEVERAGE}"
+                ),
             ));
         }
     }
@@ -580,6 +606,7 @@ pub fn parse_grid(json: &str) -> Result<GridDocument, Refused> {
     if document.open_on_start == Some(false) {
         document.open_on_start = None;
     }
+    document.leverage = document.leverage.map(|l| l.normalize());
     // A venue symbol is one market whatever its case; the runtime reserves
     // `(symbol, side)`, so two spellings must not become two reservations.
     document.symbol = document.symbol.trim().to_ascii_uppercase();
@@ -793,6 +820,33 @@ mod tests {
     fn an_unknown_field_is_refused_rather_than_dropped() {
         let json = grid_json(&[("neutral", serde_json::json!(true))]);
         assert!(parse_grid(&json).is_err());
+    }
+
+    #[test]
+    fn a_leverage_must_be_a_whole_number_from_one_to_the_cap() {
+        for bad in ["0", "-2", "0.5", "10.5", "126"] {
+            let json = grid_json(&[("leverage", serde_json::json!(bad))]);
+            assert!(
+                codes(&json).contains(&(RefusalCode::InvalidDecimal, "leverage".to_string())),
+                "leverage {bad} must be refused"
+            );
+        }
+        for good in ["1", "10", "10.0", "125"] {
+            let json = grid_json(&[("leverage", serde_json::json!(good))]);
+            assert!(parse_grid(&json).is_ok(), "leverage {good} must parse");
+        }
+    }
+
+    #[test]
+    fn a_leverage_moves_the_hash_and_its_spelling_does_not() {
+        let base = parse_grid(&grid_json(&[])).unwrap();
+        // A grid without a leverage keeps the identity it had before the field existed.
+        assert!(base.canonical_value().unwrap().get("leverage").is_none());
+        let ten = parse_grid(&grid_json(&[("leverage", serde_json::json!("10"))])).unwrap();
+        let ten_point = parse_grid(&grid_json(&[("leverage", serde_json::json!("10.0"))])).unwrap();
+        assert_ne!(ten.content_hash().unwrap(), base.content_hash().unwrap());
+        assert_eq!(ten.content_hash().unwrap(), ten_point.content_hash().unwrap());
+        assert!(serialise_grid(&ten_point).unwrap().contains("\"leverage\":\"10\""));
     }
 
     #[test]

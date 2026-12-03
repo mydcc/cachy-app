@@ -1323,6 +1323,7 @@ export class GridRuntime {
                 strategyHash,
               },
               pendingGridNotional: cumulativeGridNotional,
+              ...(grid.leverage !== undefined ? { leverage: new Decimal(grid.leverage) } : {}),
             }),
           );
           cumulativeGridNotional = cumulativeGridNotional.plus(openTarget.price.times(slot.quantity));

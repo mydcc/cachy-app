@@ -67,6 +67,7 @@ import type { FeedReading } from "../../lib/rules/feedReadings";
 import type { Condition, EvaluationCandle, GridDocument } from "../../lib/rules/types";
 import { marketState } from "../../stores/market.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
+import { tradeState } from "../../stores/trade.svelte";
 import { botsState } from "../../stores/botsState.svelte";
 import {
   botOrderEnvironment,
@@ -1975,5 +1976,36 @@ describe("FEAT-0873 — a symbol without a mark price still honours its price st
     } finally {
       entry.markPrice = savedMark;
     }
+  });
+});
+
+describe("FEAT-0869 — a grid books its fills at its own leverage", () => {
+  const accountLeverage = tradeState.leverage;
+  afterEach(() => {
+    tradeState.leverage = accountLeverage;
+  });
+
+  it("rests its opening orders with the grid's leverage and opens the position at it", async () => {
+    tradeState.leverage = "20";
+    saveGrid(makeGrid({ leverage: "7" }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    const opening = paperState.orders.filter((o) => o.tradeSide === "OPEN");
+    expect(opening.length).toBeGreaterThan(0);
+    expect(opening.every((o) => o.leverage === "7")).toBe(true);
+
+    setLivePrice("42900");
+    await vi.waitFor(() => expect(paperState.positions).toHaveLength(1));
+    expect(paperState.positions[0].leverage).toBe("7");
+  });
+
+  it("keeps the account's leverage for a grid that states none", async () => {
+    tradeState.leverage = "20";
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    setLivePrice("42900");
+    await vi.waitFor(() => expect(paperState.positions).toHaveLength(1));
+    expect(paperState.positions[0].leverage).toBe("20");
   });
 });

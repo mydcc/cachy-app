@@ -532,6 +532,11 @@ export interface GridDocument {
    * until the price passes their line.
    */
   open_on_start?: boolean;
+  /**
+   * FEAT-0869 — the leverage the grid's opening fills are booked at, a whole
+   * number from 1 to 125. Absent: the account's leverage, as before.
+   */
+  leverage?: DecimalString;
   /** While false, the grid withdraws its resting opening orders. */
   trend_filter?: Condition;
   /** Any one holding stops the grid. Non-empty unless a relative range carries its own stop. */
