@@ -10,7 +10,7 @@ area: alerts
 data_class: none
 adr: none
 depends_on: []
-assignee: claude
+assignee: opencode
 branch: fix/mfi-rolling-sum-bound
 shipped: unreleased
 ---
