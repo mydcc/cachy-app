@@ -134,9 +134,8 @@ function rangelessWindows(upper: Float64Array, lower: Float64Array, period: numb
 
 /**
  * Where no money flowed either way over the `period` typical-price changes
- * ending at each index — MFI's `0 / 0`. Decided from the inputs rather than
- * from the running sums `JSIndicators.mfi` slides, which need not return to
- * exactly zero.
+ * ending at each index — MFI's `0 / 0`, for which `JSIndicators.mfi` returns
+ * its chart stand-in of 50.
  */
 function moneylessWindows(typical: Float64Array, volume: Float64Array, period: number): boolean[] {
   const out: boolean[] = new Array(typical.length).fill(false);

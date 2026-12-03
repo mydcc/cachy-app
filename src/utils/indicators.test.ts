@@ -418,3 +418,26 @@ describe("JSIndicators", () => {
   });
 });
 
+describe("JSIndicators.mfi window sums (BUG-0861)", () => {
+  // Typical price moves one way twice, then the other way for a full 3-bar
+  // window. A sum that is slid (add new, subtract aged-out) keeps a rounding
+  // residue of the first two moves instead of returning to zero.
+  const volume = new Float64Array([1, 13.3, 0.1, 1, 1, 1]);
+
+  it("reads exactly 100 once every falling bar has left the window", () => {
+    const price = new Float64Array([10, 9, 8, 9, 10, 11]);
+
+    const result = JSIndicators.mfi(price, price, price, volume, 3);
+
+    expect(result[5]).toBe(100);
+  });
+
+  it("reads exactly 0 once every rising bar has left the window", () => {
+    const price = new Float64Array([8, 9, 10, 9, 8, 7]);
+    const risingVolume = new Float64Array([1, 1.1, 0.7, 1, 1, 1]);
+
+    const result = JSIndicators.mfi(price, price, price, risingVolume, 3);
+
+    expect(result[5]).toBe(0);
+  });
+});
