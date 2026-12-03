@@ -136,12 +136,21 @@ module order_placement_attach {
 
   pure def tag(carry: bool, p: PlanPos): PlanPos = if (carry) p else PosNone
 
-  def stopCandidates: Set[Cand] = Set(
-    { kind: KindOwn, isNew: true, priceSideOk: true, pos: tag(plansCarryPosId, PosOwn), present: ownStop == PlanResting },
-    { kind: KindForeign, isNew: true, priceSideOk: true, pos: tag(plansCarryPosId, PosOther), present: foreignStop },
-    { kind: KindStale, isNew: false, priceSideOk: true, pos: tag(plansCarryPosId, PosOther), present: staleStop },
-    { kind: KindMismatch, isNew: true, priceSideOk: false, pos: tag(plansCarryPosId, PosOwn), present: mismatchStop },
-  ).filter(c => c.present).map(c => { kind: c.kind, isNew: c.isNew, priceSideOk: c.priceSideOk, pos: c.pos })
+  // The plans visible at the venue, from this request's point of view. Only a
+  // plan that is there becomes a candidate; `matchesIntent` then decides which
+  // of them may settle the check.
+  pure def stopCandidates: Set[Cand] = {
+    val own = { kind: KindOwn, isNew: true, priceSideOk: true, pos: tag(plansCarryPosId, PosOwn) }
+    val foreignPlan = { kind: KindForeign, isNew: true, priceSideOk: true, pos: tag(plansCarryPosId, PosOther) }
+    val stalePlan = { kind: KindStale, isNew: false, priceSideOk: true, pos: tag(plansCarryPosId, PosOther) }
+    val mismatchedPlan = { kind: KindMismatch, isNew: true, priceSideOk: false, pos: tag(plansCarryPosId, PosOwn) }
+    Set(
+      if (ownStop == PlanResting) Set(own) else Set(),
+      if (foreignStop) Set(foreignPlan) else Set(),
+      if (staleStop) Set(stalePlan) else Set(),
+      if (mismatchStop) Set(mismatchedPlan) else Set(),
+    ).flatten()
+  }
 
   pure def settledProt(isAttached: bool): Prot = if (isAttached) ProtAttached else ProtPlaced
 
@@ -328,6 +337,11 @@ module order_placement_attach {
 
   // replaceStop then the retry delay. `positionResolved` is replaceStop's own
   // resolvePositionId (not the memoised one); `placeOk` is placePositionTpSl.
+  //
+  // Deliberately guarded by the phase alone: only `confirmRead` can enter
+  // PReplace, and only after checking `replacePossible` (BUG-0503). A second
+  // guard here would turn a retry on a venue without a standalone path into a
+  // deadlock instead of a bounded-retry violation, and P3 would stop seeing it.
   action replaceStop(positionResolved: bool, placeOk: bool): bool = all {
     phase == PReplace,
     phase' = PConfirm,
@@ -452,11 +466,22 @@ module order_placement_attach {
       resTarget == ProtNone,
     }
 
+  // P5: the take-profit half makes the same claim as the stop half, so it needs
+  // the same evidence: this request's own target resting at the venue.
+  val invTargetClaimHasRestingOwnTarget =
+    (phase == PDone and wantsTarget and (resTarget == ProtAttached or resTarget == ProtPlaced))
+      implies ownTarget == PlanResting
+
+  // P6: "the entry was placed" describes an entry that is there.
+  val invEntryClaimHasEntry = resEntryPlaced implies entryOpen
+
   val invAllSafety = and {
     invProtectedClaimHasOwnStop,
     invOpenEntryNeverSilent,
     invEntryOnceNeverClosedRetriesBounded,
     invRejectedEntryLeavesNothing,
+    invTargetClaimHasRestingOwnTarget,
+    invEntryClaimHasEntry,
   }
 
   // ---------------------------------------------------------------------------

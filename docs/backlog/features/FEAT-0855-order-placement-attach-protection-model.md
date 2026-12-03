@@ -1,6 +1,6 @@
 ---
 id: FEAT-0855
-title: Model order placement and attach-protection rollback as a state machine
+title: Model order placement and protection confirmation as a state machine
 type: feature
 status: done
 priority: P1
@@ -15,7 +15,7 @@ branch: feat/order-placement-quint-model
 shipped: unreleased
 ---
 
-# FEAT-0855 — Model order placement and attach-protection rollback as a state machine
+# FEAT-0855 — Model order placement and protection confirmation as a state machine
 
 ## Problem
 
@@ -24,20 +24,23 @@ protocol: the entry reaches the venue first, the protection orders follow, and
 any step can fail independently (rejected SL, timeout, partial fill, venue
 desync). Today the failure paths are covered by unit tests around
 `orderPlacementService`, but nothing proves the *interleavings* — in
-particular that an entry is never marked protected while its stop is not
-actually resting at the venue, and that a rollback or emergency close cannot
-run twice for the same position.
+particular that an entry is never reported placed or protected while neither is
+actually at the venue, and that a stop which never lands is retried only a
+bounded number of times and then surfaced loudly, rather than the position
+being closed on the app's own initiative.
 
 ## Proposal
 
-Add a second Quint specification next to
+A second Quint specification next to
 [`docs/verification/quint/oms_reconciliation.qnt`](../../verification/quint/oms_reconciliation.qnt)
-that models the placement protocol as a state machine:
+models the placement protocol as a state machine:
 
-- entry submit → entry acknowledged / rejected
-- SL and TP attach, each independently succeeding, failing, or timing out
-- rollback on partial failure, emergency close as the last resort
-- the position record's `protected` flag and the venue's actual resting orders
+- entry submit → entry acknowledged, rejected, or unknown (request timed out)
+- SL and TP attach, each independently landing or not
+- the bounded standalone stop retry, and giving up loudly as the last resort —
+  there is no rollback and no emergency close, by design
+- the reported `stopLoss` / `takeProfit` state and the venue's actual resting
+  orders
 
 `npm run verify:quint` picks the file up automatically (it globs
 `docs/verification/quint/*.qnt`). The invariant catalog gains the corresponding

@@ -98,6 +98,20 @@ const MUTATIONS = [
     to: "      entrySends' = entrySends,\n      autoCloses' = if (not(stopSettled) and not(retry)) autoCloses + 1 else autoCloses,\n      replaceCalls' = replaceCalls,\n      unchangedConfig,\n      unchangedVenue,",
   },
   {
+    name: "a take-profit is reported attached without a resting target",
+    spec: PLACEMENT,
+    invariant: "invTargetClaimHasRestingOwnTarget",
+    from: "val targetFound = wantsTarget and ownTarget == PlanResting",
+    to: "val targetFound = wantsTarget",
+  },
+  {
+    name: "a rejected entry is reported as placed",
+    spec: PLACEMENT,
+    invariant: "invEntryClaimHasEntry",
+    from: "resEntryPlaced' = (accepted and not(wantsStop) and not(wantsTarget)),",
+    to: "resEntryPlaced' = true,",
+  },
+  {
     name: "a rejected entry opens a position",
     spec: PLACEMENT,
     invariant: "invRejectedEntryLeavesNothing",
