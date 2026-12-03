@@ -12,7 +12,8 @@
 //   - src/services/alertEngine/gridState.ts    (findGridSlotConflict, reservedGridSlots,
 //                                                isGridOccupyingSlot)
 //   - src/services/paperExchange.ts            (PAPER_GRID_SLOT_RESERVED on every opening order)
-//   - src/services/alertEngine/gridStore.ts    (deleteGrid) + BotsTab.svelte (delete guard)
+//   - src/components/alerts/bots/BotsTab.svelte (confirmDelete; gridStore.deleteGrid
+//                                                 itself is unguarded)
 //
 // Decisions encoded:
 //   - ADR-0026 point 2 / ADR-0027 points 2, 7, 8: a (symbol, side) has one owner;
@@ -76,13 +77,13 @@ module grid_ownership {
   // on another account.
   var foreignTouches: int
 
-  // Ghost, BUG-0862: a grid order was booked while its grid no longer occupied
-  // the slot. handleBookReset writes `closed` without stopping calls in flight,
-  // and placeMissingOrders does not re-check its grid between awaits. The paper
-  // exchange then checks only other grids' reservations, so the order lands on
-  // a slot a manual trade may have taken meanwhile — or, after the closed grid
-  // is deleted, with an owner reservedGridSlots no longer counts.
-  var staleGridOrderBooked: bool
+  // BUG-0862: grids that accepted an order while they no longer occupied the
+  // slot — the late placement across a book reset, or after the grid was
+  // deleted. Recorded per grid, because the late order is not the end of it: it
+  // can fill and leave a position behind. The exemption is `staleHoldingsOnBook`
+  // below, which stays on only while such a grid still holds something, so it
+  // cannot blind G1 and G3 for grids that never took a late order.
+  var lateOwnerGrids: Set[int]
 
   // ---------------------------------------------------------------------------
   // Helpers mirroring production predicates
@@ -124,7 +125,8 @@ module grid_ownership {
   // withGridLock: one in-flight call per grid.
   def lockFree(g: int): bool = ops.get(g) == Set()
 
-  // BotsTab confirmDelete: an armed or closed grid without orders or a position.
+  // BotsTab confirmDelete (src/components/alerts/bots/BotsTab.svelte): an armed or
+  // closed grid without orders or a position.
   def deletable(g: int): bool =
     (status.get(g) == SArmed or status.get(g) == SClosed) and not(gridHolds(g))
 
@@ -144,7 +146,7 @@ module grid_ownership {
     ops' = GRIDS.mapBy(_ => Set()),
     seq' = 0,
     foreignTouches' = 0,
-    staleGridOrderBooked' = false,
+    lateOwnerGrids' = Set(),
   }
 
   // ---------------------------------------------------------------------------
@@ -166,7 +168,7 @@ module grid_ownership {
     manualPos' = manualPos,
     paperOn' = paperOn,
     seq' = seq + 1,
-    foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // reconcileGridUnlocked for an active or paused grid (restart, resume, fills).
@@ -181,7 +183,7 @@ module grid_ownership {
     manualPos' = manualPos,
     paperOn' = paperOn,
     seq' = seq + 1,
-    foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // One placeGridOrder through OrderGate into the exchange. The order is routed
@@ -211,7 +213,8 @@ module grid_ownership {
       manualPos' = manualPos,
       paperOn' = paperOn,
       foreignTouches' = foreignTouches,
-      staleGridOrderBooked' = (staleGridOrderBooked or (accepted and not(occupying(status.get(g))))),
+      lateOwnerGrids' = if (accepted and not(occupying(status.get(g))))
+        lateOwnerGrids.union(Set(g)) else lateOwnerGrids,
     }
   }
 
@@ -227,8 +230,9 @@ module grid_ownership {
       op.pending == Set(),
       ops' = ops.set(g, ops.get(g).exclude(Set(op))),
       legs' = legs.exclude(removed),
-      foreignTouches' = foreignTouches + removed.filter(l => not(l.owner == g and l.acct == Paper)).size(),
-      staleGridOrderBooked' = staleGridOrderBooked,
+      foreignTouches' =
+        foreignTouches + removed.filter(l => not(l.owner == g and l.acct == Paper)).size(),
+      lateOwnerGrids' = lateOwnerGrids,
       status' =
         if (rollingBack and status.get(g) != SDeleted) status.set(g, op.prev) else status,
       filled' = filled,
@@ -243,7 +247,7 @@ module grid_ownership {
     status.get(g) == SActive,
     status' = status.set(g, SPaused),
     legs' = legs, filled' = filled, manualPos' = manualPos, paperOn' = paperOn,
-    ops' = ops, seq' = seq, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    ops' = ops, seq' = seq, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   action resume(g: int): bool = all {
@@ -253,7 +257,7 @@ module grid_ownership {
     status' = status.set(g, SActive),
     ops' = ops.set(g, ops.get(g).union(Set({ id: seq, kind: OpReconcile, pending: plan(g, SActive), failed: false, prev: SPaused }))),
     legs' = legs, filled' = filled, manualPos' = manualPos, paperOn' = paperOn,
-    seq' = seq + 1, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    seq' = seq + 1, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // stopGridInternal, first half: persist `stopping`, then cancel synchronously.
@@ -267,8 +271,9 @@ module grid_ownership {
       occupying(status.get(g)) or (status.get(g) == SClosed and gridHolds(g)),
       status' = status.set(g, SStopping),
       legs' = legs.exclude(removed),
-      foreignTouches' = foreignTouches + removed.filter(l => not(l.owner == g and l.acct == Paper)).size(),
-      staleGridOrderBooked' = staleGridOrderBooked,
+      foreignTouches' =
+        foreignTouches + removed.filter(l => not(l.owner == g and l.acct == Paper)).size(),
+      lateOwnerGrids' = lateOwnerGrids,
       ops' = if (cancelOk) ops.set(g, ops.get(g).union(Set({ id: seq, kind: OpStop, pending: Set(), failed: false, prev: status.get(g) }))) else ops,
       filled' = filled,
       manualPos' = manualPos,
@@ -292,7 +297,7 @@ module grid_ownership {
       manualPos' = manualPos,
       paperOn' = paperOn,
       seq' = seq,
-      foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+      foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
     }
   }
 
@@ -310,7 +315,7 @@ module grid_ownership {
       if (l.owner == MANUAL) filled
       else if (l.kind == KOpen) filled.set(l.owner, filled.get(l.owner).union(Set(l.slot)))
       else filled.set(l.owner, filled.get(l.owner).exclude(Set(l.slot))),
-    status' = status, paperOn' = paperOn, ops' = ops, seq' = seq, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    status' = status, paperOn' = paperOn, ops' = ops, seq' = seq, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // The manual trader opens on whichever account is executing. On paper the
@@ -324,7 +329,7 @@ module grid_ownership {
         if (market) legs
         else legs.union(Set({ seq: seq, owner: MANUAL, slot: 0, kind: KOpen, acct: acct })),
       seq' = if (market) seq else seq + 1,
-      status' = status, filled' = filled, paperOn' = paperOn, ops' = ops, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+      status' = status, filled' = filled, paperOn' = paperOn, ops' = ops, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
     }
   }
 
@@ -332,7 +337,7 @@ module grid_ownership {
     manualPos.contains(acct) or legs.exists(l => l.owner == MANUAL and l.acct == acct),
     manualPos' = manualPos.exclude(Set(acct)),
     legs' = legs.filter(l => not(l.owner == MANUAL and l.acct == acct)),
-    status' = status, filled' = filled, paperOn' = paperOn, ops' = ops, seq' = seq, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    status' = status, filled' = filled, paperOn' = paperOn, ops' = ops, seq' = seq, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // The trader switches paper trading on or off (gridRuntime.configure bumps
@@ -340,7 +345,7 @@ module grid_ownership {
   action togglePaper = all {
     paperOn' = not(paperOn),
     status' = status, legs' = legs, filled' = filled, manualPos' = manualPos,
-    ops' = ops, seq' = seq, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    ops' = ops, seq' = seq, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // Reload or crash: every in-flight call and lock is gone, the persisted
@@ -348,7 +353,7 @@ module grid_ownership {
   action crash = all {
     ops' = GRIDS.mapBy(_ => Set()),
     status' = status, legs' = legs, filled' = filled, manualPos' = manualPos,
-    paperOn' = paperOn, seq' = seq, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    paperOn' = paperOn, seq' = seq, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // paperTradingService.resetBook → handleBookReset: the paper book is wiped and
@@ -358,7 +363,7 @@ module grid_ownership {
     filled' = GRIDS.mapBy(_ => Set()),
     manualPos' = manualPos.exclude(Set(Paper)),
     status' = GRIDS.mapBy(g => if (occupying(status.get(g))) SClosed else status.get(g)),
-    paperOn' = paperOn, ops' = ops, seq' = seq, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    paperOn' = paperOn, ops' = ops, seq' = seq, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // BotsTab confirmDelete: only an armed or closed grid without a position or
@@ -367,7 +372,7 @@ module grid_ownership {
     deletable(g),
     status' = status.set(g, SDeleted),
     legs' = legs, filled' = filled, manualPos' = manualPos, paperOn' = paperOn,
-    ops' = ops, seq' = seq, foreignTouches' = foreignTouches, staleGridOrderBooked' = staleGridOrderBooked,
+    ops' = ops, seq' = seq, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   action step = any {
@@ -421,10 +426,20 @@ module grid_ownership {
     GRIDS.filter(g => (status.get(g) != SDeleted and occupying(status.get(g))) or gridHolds(g))
       .union(if (manualHoldsPaper) Set(MANUAL) else Set())
 
+  // BUG-0862, and the only thing G1 and G3 exempt: a grid that took a late order
+  // still holds orders or a position on the paper book. handleBookReset writes
+  // `closed` without stopping calls in flight, and placeMissingOrders does not
+  // re-check its grid between awaits; the paper exchange checks only other
+  // grids' reservations, so the late order can land beside a manual position —
+  // or, after the closed grid is deleted, with no owner reservedGridSlots counts,
+  // and it can fill into a position owned by the deleted grid. The exemption is
+  // per grid and ends with its last holding, so every other grid stays checked.
+  // The two `...Bug0862Test` scenarios pin that the path is reachable.
+  def staleHoldingsOnBook: bool =
+    GRIDS.exists(g => lateOwnerGrids.contains(g) and gridHolds(g))
+
   // G1 (ADR-0026 point 2, ADR-0027 points 2, 7, 8): at most one owner per slot.
-  // G1 and G3 exempt only the BUG-0862 path; the two `...Bug0862Test` scenarios
-  // pin that it is reachable, so the exemption cannot quietly outlive the fix.
-  val invSingleOwner = staleGridOrderBooked or paperOwners.size() <= 1
+  val invSingleOwner = staleHoldingsOnBook or paperOwners.size() <= 1
 
   // G2 (ADR-0028): a grid's orders sit on its own account only, and a grid's
   // cancel never removes an order it does not own or one on another account.
@@ -436,7 +451,7 @@ module grid_ownership {
   // G3: no orphan loses its owner — every grid order or position belongs to a
   // grid that still exists, so exactly one grid can adopt or clean it up.
   val invNoOwnerlessOrphan =
-    staleGridOrderBooked or GRIDS.forall(g => gridHolds(g) implies status.get(g) != SDeleted)
+    staleHoldingsOnBook or GRIDS.forall(g => gridHolds(g) implies status.get(g) != SDeleted)
 
   // G4: one resting order per ladder slot; an opening order only on an empty
   // slot, a counter-order only on a filled one — a restart never re-opens a level.
@@ -492,8 +507,7 @@ module grid_ownership {
 
   action stutter = all {
     status' = status, legs' = legs, filled' = filled, manualPos' = manualPos,
-    paperOn' = paperOn, ops' = ops, seq' = seq, foreignTouches' = foreignTouches,
-    staleGridOrderBooked' = staleGridOrderBooked,
+    paperOn' = paperOn, ops' = ops, seq' = seq, foreignTouches' = foreignTouches, lateOwnerGrids' = lateOwnerGrids,
   }
 
   // Advance grid g's in-flight work by one deterministic step: place the next
@@ -649,7 +663,7 @@ module grid_ownership {
       .then(manualOpen(true))
       .then(placeFor(1, 0, KOpen, true))
       .expect(and {
-        staleGridOrderBooked,
+        staleHoldingsOnBook,
         paperOwners == Set(MANUAL, 1),
       })
   }
@@ -663,7 +677,7 @@ module grid_ownership {
       .then(deleteGrid(2))
       .then(placeFor(2, 1, KOpen, true))
       .expect(and {
-        staleGridOrderBooked,
+        staleHoldingsOnBook,
         gridHolds(2),
         status.get(2) == SDeleted,
         not(reservedByGridOtherThan(MANUAL)),

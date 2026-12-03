@@ -46,8 +46,10 @@ catalogued in [`docs/verification/invariants.md`](../../verification/invariants.
 - [x] Invariants encoded and checked: no position has two owners at the same
       time (G1); a bot never acts on a leg of another account (G2, see
       "Rewritten criterion"); an orphan is either adopted by exactly one bot or
-      left untouched (G2 + G3); a restart never duplicates an already-placed
-      leg (G4).
+      left untouched (G2 + G3 — the model has no adoption *action*, so this
+      reads as: the owner still exists, so exactly one grid can reconcile or
+      clean it up, and no other grid's cancel touches it); a restart never
+      duplicates an already-placed leg (G4).
 - [x] Each invariant is falsified by a deliberate spec mutation
       (`npm run verify:quint:mutations`, nine grid mutations).
 - [x] `docs/verification/invariants.md` lists the new invariants with their
@@ -65,8 +67,14 @@ only its own paper orders.
 
 The model found [BUG-0862](../bugs/BUG-0862-grid-placement-survives-book-reset.md):
 a placement in flight across a paper book reset can land beside a manual
-position, or with a deleted owner. G1 and G3 exempt exactly that path until
-the fix; two scenarios pin it.
+position, or with a deleted owner. G1 and G3 exempt only a grid that accepted
+such a late order and still holds something: the spec records the grid id at
+acceptance and `staleHoldingsOnBook` asks whether that grid still has a resting
+order or a position. Per grid rather than per order, because the late order can
+fill and leave a position owned by the deleted grid — random simulation reached
+exactly that trace. Grids that never took a late order stay checked; a recorded
+boolean would have blinded both invariants for the rest of the trace. Two
+scenarios pin that the path is reachable.
 
 ## Out of scope
 

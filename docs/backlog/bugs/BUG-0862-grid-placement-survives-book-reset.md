@@ -39,6 +39,13 @@ scenarios:
 - `deletedGridLateOrderBug0862Test`: start → reset → delete → late grid order.
   The order's owner is deleted and the slot reads as unreserved.
 
+A randomized trace (seed `0x1629545c9d184d`, 500 × 30) shows the consequence
+outliving the order: the late order fills and leaves a position whose owner is
+the deleted grid — a holding that no stop can reach, because `stopGridInternal`
+refuses a deleted grid. Random simulation only reached it once the model's
+exemption was narrowed to a grid that still holds something; the boolean
+exemption it replaced went blind for the rest of the trace.
+
 The code paths that disagree:
 
 - `src/services/alertEngine/gridRuntime.ts` `handleBookReset` writes
@@ -76,8 +83,8 @@ Proposed, not decided:
 - [ ] A test reproduces both orderings and fails without the fix
 - [ ] The test passes with the fix
 - [ ] The two `...Bug0862Test` scenarios are inverted (the late order is
-      refused) and the `staleGridOrderBooked` exemption is removed from
-      `invSingleOwner` and `invNoOwnerlessOrphan`
+      refused) and the `staleHoldingsOnBook` exemption is removed from
+      `invSingleOwner` and `invNoOwnerlessOrphan`, along with `lateOwnerGrids`
 
 ## Out of scope
 
