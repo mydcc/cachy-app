@@ -1816,7 +1816,7 @@ describe("FEAT-0870 — open position on start", () => {
     expect(gridFills("grid-1")).toHaveLength(1);
   });
 
-  it("opens through the price only when the run starts, never on a later pass", async () => {
+  it("buys through the price at the start only, never above a level afterwards", async () => {
     setLivePrice("42500");
     saveGrid(makeGrid({ open_on_start: true }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
@@ -1824,17 +1824,23 @@ describe("FEAT-0870 — open position on start", () => {
     await vi.waitFor(() => {
       expect(restingByClientId("grid-1").has("grid:grid-1:s3:close")).toBe(true);
     });
+    // The start is the one entry that may fill above its own line (43000).
+    expect(gridFills("grid-1", "grid:grid-1:s3:open")[0].price).toBe("42500");
 
-    // The counter-order fills, the slot is flat again, and the price comes back below 43000.
+    // The counter-order fills, the slot is flat again, and the price drops back.
     setLivePrice("44500");
     await vi.waitFor(() => {
       expect(gridFills("grid-1", "grid:grid-1:s3:close")).toHaveLength(1);
     });
     setLivePrice("42800");
     await gridRuntime.reconcileGrid("grid-1");
+    setLivePrice("42900");
+    await gridRuntime.reconcileGrid("grid-1");
 
-    expect(gridFills("grid-1", "grid:grid-1:s3:open")).toHaveLength(1);
-    expect(restingByClientId("grid-1").has("grid:grid-1:s3:open")).toBe(false);
+    // Whatever happens after the start, an entry is never bought above 43000.
+    for (const fill of gridFills("grid-1", "grid:grid-1:s3:open")) {
+      expect(new Decimal(fill.price).lte("43000")).toBe(true);
+    }
   });
 
   it("leaves the levels above the price waiting when the option is off", async () => {

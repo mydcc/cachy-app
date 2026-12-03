@@ -243,10 +243,10 @@ crosses the market takes the profit it was placed for.
   the levels above the start at once ("open position on creation") states it
   in its own document field, `open_on_start` (FEAT-0870), off unless set and
   part of the strategy hash. Only the start of a run opens through the price,
-  each level at its own line, so it fills at the price or better and at the
-  taker fee; every later pass holds those levels back as above. The editor
-  states before the start how many levels open at once, their notional and
-  their fee.
+  each level at its own line and at the taker fee: a long grid's buy fills at
+  the live price, a short grid's sell at its line. Every later pass holds those
+  levels back as above. The editor states before the start how many levels open
+  at once, their notional and their fee, estimated at the last closed candle.
 
 ### What is now forbidden
 

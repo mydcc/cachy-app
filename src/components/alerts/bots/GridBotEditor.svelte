@@ -873,7 +873,11 @@
                 <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.startTriggerHint")}</p>
             </div>
         {/if}
-        <!-- FEAT-0870 / ADR-0027 point 13 — off unless the user opts in. -->
+    </fieldset>
+
+    <!-- FEAT-0870 / ADR-0027 point 13 — off unless the user opts in. -->
+    <fieldset class="editor-fieldset" id={`${idPrefix}-open-on-start-field`}>
+        <legend>{t("settings.automation.grid.openOnStartTitle")}</legend>
         <label class="flex items-center gap-2 text-xs text-[var(--text-primary)]">
             <input
                 id={`${idPrefix}-open-on-start`}
@@ -1091,6 +1095,9 @@
                             notional: formatDec(preview.immediateEntry.notional),
                             fee: formatDec(preview.immediateEntry.fee),
                         })}
+                    {/if}
+                    {#if preview.immediateEntry !== null && preview.immediateEntry.levels > 0}
+                        {t("settings.automation.grid.immediateEntryEstimate")}
                     {/if}
                 </p>
             {/if}

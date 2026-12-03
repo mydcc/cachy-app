@@ -2995,6 +2995,8 @@ export type TranslationKey =
   | "settings.automation.grid.stopOutOptionalRelative"
   | "settings.automation.grid.worstCaseEstimate"
   | "settings.automation.grid.openOnStart"
+  | "settings.automation.grid.openOnStartTitle"
+  | "settings.automation.grid.immediateEntryEstimate"
   | "settings.automation.grid.openOnStartHintLong"
   | "settings.automation.grid.openOnStartHintShort"
   | "settings.automation.grid.immediateEntry"

@@ -141,6 +141,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
                 lookup(en as Record<string, unknown>, "settings.automation.grid.groupMarket"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.groupLadder"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.startTriggerTitle"),
+                lookup(en as Record<string, unknown>, "settings.automation.grid.openOnStartTitle"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterTitle"),
                 lookup(en as Record<string, unknown>, "settings.automation.grid.stopOutTitle"),
             ]);
@@ -149,8 +150,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(fieldsets[0].contains(host.querySelector(`#${prefix}-name`))).toBe(true);
             expect(fieldsets[1].contains(host.querySelector(`#${prefix}-lower`))).toBe(true);
             expect(fieldsets[2].querySelector('[data-testid="grid-trigger-add"]')).not.toBeNull();
-            expect(fieldsets[3].querySelector('[data-testid="grid-trend-add"]')).not.toBeNull();
-            expect(fieldsets[4].contains(host.querySelector(`#${prefix}-stopout-0-value`))).toBe(true);
+            expect(fieldsets[3].querySelector('[data-testid="grid-open-on-start"]')).not.toBeNull();
+            expect(fieldsets[4].querySelector('[data-testid="grid-trend-add"]')).not.toBeNull();
+            expect(fieldsets[5].contains(host.querySelector(`#${prefix}-stopout-0-value`))).toBe(true);
 
             if (grid === null) {
                 setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
@@ -542,8 +544,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
             const entry = host.querySelector<HTMLElement>('[data-testid="grid-immediate-entry"]');
             expect(entry).not.toBeNull();
-            expect(entry!.textContent).toContain("at once at the current price");
             expect(entry!.textContent).toContain("taker fee");
+            expect(entry!.textContent).not.toContain("nothing opens");
+            expect(entry!.textContent).toContain("Estimated at the last closed candle");
 
             host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
             flushSync();
