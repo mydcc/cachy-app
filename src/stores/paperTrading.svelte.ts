@@ -205,6 +205,19 @@ export interface PaperOrder {
     slStopType?: string;
     slOrderType?: string;
     /**
+     * FEAT-0869 — the leverage a resting opening order was placed with. A
+     * grid states its own; absent means the account's leverage when it fills.
+     */
+    leverage?: string;
+    /**
+     * BUG-0864 — whether a plain limit order rested in the book when it was
+     * placed (`maker`: it adds liquidity, trades at its own price and pays
+     * the maker fee) or crossed the market at once (`taker`). Absent on
+     * trigger and plan orders and on orders persisted before the field
+     * existed; those are charged as takers.
+     */
+    liquidity?: "maker" | "taker";
+    /**
      * FEAT-0819 — who placed this order, in the same four fields the
      * position and the opening fill carry (FEAT-0806), so a resting entry
      * that the feed fills later is attributed exactly like a market fill.
@@ -266,6 +279,15 @@ export interface PaperFill {
      * the bot's stop.
      */
     exitBy?: "plan";
+    /**
+     * BUG-0865 — on a close nobody attributed to the bot (a flash close, a
+     * manual close), the part of the bot's share it took: quantity, fee and
+     * realised PnL against the bot's own entry. Lets the journal end the
+     * bot's entry with the close that actually ended it.
+     */
+    botShareQty?: string;
+    botShareFee?: string;
+    botShareRealizedPnl?: string;
 }
 
 /**
@@ -352,6 +374,10 @@ const PaperFillSchema = z.object({
     // FEAT-0812 — unknown keys are stripped, so a fill reloaded without this
     // would lose the one fact that tells a fired stop from a manual close.
     exitBy: z.literal("plan").optional().catch(undefined),
+    // BUG-0865 — the bot's share of a close made by someone else.
+    botShareQty: decimalString.optional().catch(undefined),
+    botShareFee: decimalString.optional().catch(undefined),
+    botShareRealizedPnl: decimalString.optional().catch(undefined),
 });
 
 const PaperOrderSchema = z.object({
@@ -379,6 +405,10 @@ const PaperOrderSchema = z.object({
     slPrice: decimalString.optional().catch(undefined),
     slStopType: z.string().optional().catch(undefined),
     slOrderType: z.string().optional().catch(undefined),
+    // FEAT-0869 — an unreadable value falls back to the account's leverage.
+    leverage: decimalString.optional().catch(undefined),
+    // BUG-0864 — an unreadable value falls back to the taker fee.
+    liquidity: z.enum(["maker", "taker"]).optional().catch(undefined),
     // FEAT-0819 — see PaperPositionSchema's origin note on the catch.
     origin: z.enum(["bot", "manual"]).optional().catch(undefined),
     botId: z.string().optional(),

@@ -22,7 +22,9 @@ import { SENSITIVE_KEYS } from "../stores/settings/secretsLoader";
 import { cryptoService } from "./cryptoService";
 import { safeLocalStorage } from "../utils/storageWrapper";
 
-export const BACKUP_VERSION = 4; // Version 4: PBKDF2 600k Iterations + Strict Data Validation
+// Version 4: PBKDF2 600k Iterations + Strict Data Validation
+// Version 5: bots, rules and grids (BUG-0866)
+export const BACKUP_VERSION = 5;
 export const APP_NAME = "R-Calculator";
 
 // The structure for the data payload in the backup
@@ -36,6 +38,50 @@ export interface BackupData {
   riskLimits?: string | null; // Optional: FEAT-0013 risk limits & kill switch
   paperTrading?: string | null; // Optional: FEAT-0012 paper trading state
   orderAudit?: string | null; // Optional: FEAT-0015 order audit log
+  // BUG-0866 — bots, rules and grids. A paper book restored without the
+  // grids that own its orders would leave those orders and positions
+  // without an owner.
+  rules?: string | null;
+  ruleState?: string | null;
+  ruleOrigin?: string | null;
+  grids?: string | null;
+  gridState?: string | null;
+}
+
+/**
+ * BUG-0866 — the alert engine's stores, by backup section. Literal strings
+ * rather than imports: the stores sit in the import graph's frozen cycle and
+ * this module does not. A test pins them to the stores' own constants.
+ */
+export const BOT_STORAGE_KEYS = {
+  rules: "cachy_rules_v1",
+  ruleState: "cachy_rule_state_v1",
+  ruleOrigin: "cachy_rule_origin_v1",
+  grids: "cachy_grids_v1",
+  gridState: "cachy_grid_state_v1",
+} as const;
+
+type BotSection = keyof typeof BOT_STORAGE_KEYS;
+const BOT_SECTIONS = Object.keys(BOT_STORAGE_KEYS) as BotSection[];
+
+/** The JSON shape each store's reader accepts: a list or a keyed object. */
+const BOT_SECTION_SHAPE: Record<BotSection, "array" | "object"> = {
+  rules: "array",
+  ruleState: "object",
+  ruleOrigin: "object",
+  grids: "array",
+  gridState: "object",
+};
+
+export function validateBotSection(section: BotSection, raw: unknown): boolean {
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (BOT_SECTION_SHAPE[section] === "array") return Array.isArray(parsed);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
 }
 
 // The overall structure of the backup file
@@ -353,6 +399,12 @@ export function validateBackupSections(data: BackupData): {
   if (data.orderAudit !== null && data.orderAudit !== undefined) {
     if (!validateOrderAudit(data.orderAudit)) rejectedSections.push("orderAudit");
   }
+  for (const section of BOT_SECTIONS) {
+    const raw = data[section];
+    if (raw !== null && raw !== undefined && !validateBotSection(section, raw)) {
+      rejectedSections.push(section);
+    }
+  }
 
   return {
     valid: rejectedSections.length === 0,
@@ -540,6 +592,11 @@ export async function getBackupPayload(password?: string): Promise<BackupFile | 
     riskLimits: getValidatedData(CONSTANTS.LOCAL_STORAGE_RISK_KEY),
     paperTrading: getValidatedData(CONSTANTS.LOCAL_STORAGE_PAPER_KEY),
     orderAudit: getValidatedData(CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY),
+    rules: getValidatedData(BOT_STORAGE_KEYS.rules),
+    ruleState: getValidatedData(BOT_STORAGE_KEYS.ruleState),
+    ruleOrigin: getValidatedData(BOT_STORAGE_KEYS.ruleOrigin),
+    grids: getValidatedData(BOT_STORAGE_KEYS.grids),
+    gridState: getValidatedData(BOT_STORAGE_KEYS.gridState),
   };
 
   const backupFile: BackupFile = {
@@ -766,6 +823,9 @@ export async function restoreFromBackup(
     restoreField(data.riskLimits, CONSTANTS.LOCAL_STORAGE_RISK_KEY);
     restoreField(data.paperTrading, CONSTANTS.LOCAL_STORAGE_PAPER_KEY);
     restoreField(data.orderAudit, CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY);
+    for (const section of BOT_SECTIONS) {
+      restoreField(data[section], BOT_STORAGE_KEYS[section]);
+    }
 
     return {
       success: true,

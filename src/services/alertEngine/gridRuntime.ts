@@ -28,6 +28,7 @@
  */
 
 import { Decimal } from "decimal.js";
+import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import {
   counterOrderOf,
   gridExposure,
@@ -59,6 +60,7 @@ import {
   setGridWatchedSymbols,
 } from "./gridBookBus";
 import { resolveGridRunRange } from "./gridRange";
+import { gridPriceStops, priceStopReached, type GridPriceStop } from "./gridPriceStop";
 import {
   findGridSlotConflict,
   isClosingOrder,
@@ -101,6 +103,12 @@ export interface GridRuntimeEnvironment {
    * the maker side of this price; anything else would fill on the next tick.
    */
   referencePrice: (symbol: string) => Decimal | null;
+  /**
+   * FEAT-0873 — the price a pure price stop is read against: the mark price,
+   * or the last price when the feed carries no mark, `null` without either.
+   * Read on every settled tick (ADR-0027 point 16).
+   */
+  markPrice: (symbol: string) => Decimal | null;
   placeGridOrder: (params: PlaceGridOrderParams) => Promise<unknown>;
   cancelOrdersOwnedBy: (botId: string) => number;
   cancelOpeningOrdersOwnedBy: (botId: string) => number;
@@ -211,26 +219,6 @@ function restsAsMaker(side: GridDocument["side"], openPrice: Decimal, price: Dec
   return side === "long" ? openPrice.lt(price) : openPrice.gt(price);
 }
 
-/**
- * Filter fills belonging to the current active run of a grid.
- * Uses `startedAfterFillId` when present (handles same-millisecond restarts
- * in fast tests), falling back to `startedAt` if older fills were evicted.
- */
-function runFillsSince(
-  fills: readonly PaperFill[],
-  startedAt: number | undefined,
-  startedAfterFillId: string | undefined,
-): readonly PaperFill[] {
-  if (startedAfterFillId !== undefined) {
-    const idx = fills.findIndex((f) => f.fillId === startedAfterFillId);
-    if (idx !== -1) return fills.slice(idx + 1);
-  }
-  if (startedAt !== undefined) {
-    return fills.filter((f) => f.createdAt >= startedAt);
-  }
-  return fills;
-}
-
 export class GridRuntime {
   private env: GridRuntimeEnvironment | null = null;
   private generation = 0;
@@ -242,6 +230,10 @@ export class GridRuntime {
   private readonly droppedTrendFilters = new Map<string, string>();
   private readonly pendingMarkAnchors = new Map<string, number>();
   private readonly heldBack = new Map<string, HeldBackLevels>();
+  /** FEAT-0873 — pure price stops of every running grid, by grid id. */
+  private readonly priceStops = new Map<string, { symbol: string; stops: GridPriceStop[] }>();
+  /** Grids whose price stop has fired and whose stop has not finished yet. */
+  private readonly firingPriceStops = new Set<string>();
 
   public configure(env: GridRuntimeEnvironment | null): void {
     this.generation += 1;
@@ -249,6 +241,8 @@ export class GridRuntime {
     this.droppedTrendFilters.clear();
     this.pendingMarkAnchors.clear();
     this.heldBack.clear();
+    this.priceStops.clear();
+    this.firingPriceStops.clear();
     if (env === null) {
       setGridSlotReservationCheck(null);
       setGridBookResetListener(null);
@@ -265,7 +259,12 @@ export class GridRuntime {
       );
       setGridBookResetListener(() => this.handleBookReset());
       setGridPriceListener((symbol, price) => this.notifyPrice(symbol, price));
-      setGridWatchedSymbols(() => [...new Set([...this.heldBack.values()].map((h) => h.symbol))]);
+      setGridWatchedSymbols(() => [
+        ...new Set([
+          ...[...this.heldBack.values()].map((h) => h.symbol),
+          ...[...this.priceStops.values()].map((p) => p.symbol),
+        ]),
+      ]);
     }
   }
 
@@ -275,10 +274,11 @@ export class GridRuntime {
    * level is placed as a resting order rather than one that crosses the book.
    */
   public notifyPrice(symbol: string, price: Decimal): void {
-    if (!this.env || this.heldBack.size === 0) return;
+    if (!this.env) return;
     const normSym = symbol.trim().toUpperCase();
+    const stopped = this.firePriceStops(normSym, this.env);
     for (const [gridId, held] of this.heldBack) {
-      if (held.symbol !== normSym || this.locks.has(gridId)) continue;
+      if (held.symbol !== normSym || stopped.has(gridId) || this.locks.has(gridId)) continue;
       const due =
         held.threshold === null ||
         (held.side === "long" ? price.gt(held.threshold) : price.lt(held.threshold));
@@ -289,6 +289,33 @@ export class GridRuntime {
         }
       });
     }
+  }
+
+  /**
+   * FEAT-0873 — stop every grid on `symbol` whose pure price stop the mark
+   * price has reached (ADR-0027 point 16). Each fires once: it leaves the
+   * watch list before its stop is queued and stays out until the stop ends.
+   */
+  private firePriceStops(symbol: string, env: GridRuntimeEnvironment): Set<string> {
+    const fired = new Set<string>();
+    if (this.priceStops.size === 0) return fired;
+    const mark = env.markPrice(symbol);
+    if (mark === null) return fired;
+    for (const [gridId, entry] of this.priceStops) {
+      if (entry.symbol !== symbol || this.firingPriceStops.has(gridId)) continue;
+      if (!priceStopReached(entry.stops, mark)) continue;
+      this.priceStops.delete(gridId);
+      this.firingPriceStops.add(gridId);
+      fired.add(gridId);
+      void this.stopGrid(gridId, "price_stop")
+        .then((res) => {
+          if (!res.ok) {
+            logger.warn("alerts", `[GridRuntime] Price stop of ${gridId} refused: ${res.reason}`);
+          }
+        })
+        .finally(() => this.firingPriceStops.delete(gridId));
+    }
+    return fired;
   }
 
   private isSlotReservedForOther(
@@ -504,7 +531,7 @@ export class GridRuntime {
   private resolveRange(
     grid: GridDocument,
     rangeAnchor: string | undefined,
-  ): { ok: true; lower: Decimal; upper: Decimal } | { ok: false; reason: string } {
+  ): { ok: true; lower: Decimal; upper: Decimal; stop?: Decimal } | { ok: false; reason: string } {
     try {
       return resolveGridRunRange(grid, rangeAnchor);
     } catch (e) {
@@ -1018,6 +1045,7 @@ export class GridRuntime {
       patchGridState(gridId, { status: "closed", stopReason: reason, openSlots: [] });
       this.pendingMarkAnchors.delete(gridId);
       this.heldBack.delete(gridId);
+      this.priceStops.delete(gridId);
       this.droppedTrendFilters.delete(gridId);
       env.syncSubscriptions?.();
       return { ok: true };
@@ -1068,6 +1096,7 @@ export class GridRuntime {
       runtime.status === "waiting"
     ) {
       this.heldBack.delete(grid.id);
+      this.priceStops.delete(grid.id);
       return { ok: true };
     }
 
@@ -1177,6 +1206,19 @@ export class GridRuntime {
     if (!range.ok) return { placed: 0, failed: 1, firstError: range.reason };
     const lowerBound = range.lower;
     const upperBound = range.upper;
+    // FEAT-0873: a running grid (paused included: its stop stays armed) is
+    // watched for its pure price stops from here on.
+    if (
+      (runtime?.status === "active" || runtime?.status === "paused") &&
+      !this.firingPriceStops.has(grid.id)
+    ) {
+      const stops = gridPriceStops(grid, range.stop);
+      if (stops.length > 0) {
+        this.priceStops.set(grid.id, { symbol: grid.symbol.trim().toUpperCase(), stops });
+      } else {
+        this.priceStops.delete(grid.id);
+      }
+    }
     const canPlaceOpen =
       runtime?.status === "active" && runtime.lastTrendFilter !== false;
 
@@ -1281,6 +1323,7 @@ export class GridRuntime {
                 strategyHash,
               },
               pendingGridNotional: cumulativeGridNotional,
+              ...(grid.leverage !== undefined ? { leverage: new Decimal(grid.leverage) } : {}),
             }),
           );
           cumulativeGridNotional = cumulativeGridNotional.plus(openTarget.price.times(slot.quantity));

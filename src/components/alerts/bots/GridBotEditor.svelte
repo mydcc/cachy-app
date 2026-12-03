@@ -36,6 +36,7 @@
         MIN_GRID_LEVEL_COUNT,
         suggestGridLevelsFromAtr,
     } from "../../../lib/calculators/gridEditorPreview";
+    import type { PositionTier } from "../../../stores/market/types";
     import {
         renderExitConditionSentence,
         type SentenceTranslator,
@@ -69,6 +70,10 @@
         candlesFor?: (symbol: string, timeframe: TimeframeString) => readonly EvaluationCandle[];
         /** Lookup tick/quantity step for `symbol`. */
         stepsFor?: (symbol: string) => { priceStep?: Decimal; quantityStep?: Decimal };
+        /** FEAT-0867 — the leverage the paper account books this symbol's grid fills at. */
+        leverageFor?: (symbol: string) => Decimal;
+        /** FEAT-0867 — the venue's position tiers for the symbol, when loaded. */
+        tiersFor?: (symbol: string) => readonly PositionTier[] | undefined;
         /** Locale translator passed down from host. */
         t: SentenceTranslator;
         /** Validates and persists `draft`. Returns an error message on refusal, or `null` on success. */
@@ -84,6 +89,8 @@
         accountEquity,
         candlesFor,
         stepsFor,
+        leverageFor,
+        tiersFor,
         t,
         onsave,
         onsaveandstart,
@@ -153,6 +160,16 @@
     let spacing = $state<GridSpacing>(untrack(() => grid?.spacing ?? "arithmetic"));
     let quoteBudget = $state(untrack(() => grid?.sizing.amount ?? "500"));
     let openOnStart = $state(untrack(() => grid?.open_on_start === true));
+    /** FEAT-0869 — empty means the account's leverage, as before the field existed. */
+    let leverageRaw = $state(untrack(() => grid?.leverage ?? ""));
+    const MAX_GRID_LEVERAGE = 125;
+    let leverageValid = $derived.by(() => {
+        const trimmed = leverageRaw.trim();
+        if (trimmed === "") return true;
+        if (!WHOLE_NUMBER.test(trimmed)) return false;
+        const value = Number(trimmed); // audit: safe — whole-number leverage, validated by WHOLE_NUMBER and bounded below
+        return value >= 1 && value <= MAX_GRID_LEVERAGE;
+    });
 
     let trendRow = $state<ConditionRowState | null>(
         untrack(() =>
@@ -195,6 +212,15 @@
     let currentSteps = $derived(
         normalizedSym ? (stepsFor?.(normalizedSym) ?? {}) : {},
     );
+    let currentLeverage = $derived(normalizedSym ? (leverageFor?.(normalizedSym) ?? null) : null);
+    // FEAT-0869 — the estimate follows the leverage the grid will fill at: the
+    // one typed here, or the account's while the field is empty.
+    let previewLeverage = $derived(
+        leverageValid && leverageRaw.trim() !== ""
+            ? new Decimal(leverageRaw.trim())
+            : currentLeverage,
+    );
+    let currentTiers = $derived(normalizedSym ? tiersFor?.(normalizedSym) : undefined);
     let currentCandles = $derived(
         normalizedSym ? (candlesFor?.(normalizedSym, timeframe) ?? []) : [],
     );
@@ -246,6 +272,8 @@
             priceStep: currentSteps.priceStep,
             quantityStep: currentSteps.quantityStep,
             referencePrice: lastPrice === null ? null : new Decimal(lastPrice),
+            leverage: previewLeverage,
+            tiers: currentTiers,
         }),
     );
 
@@ -397,6 +425,13 @@
             }
             return null;
         }
+        if (!leverageValid) {
+            refusalField = `${idPrefix}-leverage`;
+            refusalMessage = t("settings.automation.grid.leverageInvalid", {
+                max: MAX_GRID_LEVERAGE,
+            });
+            return null;
+        }
         if (triggerRow !== null && triggerRow.original === undefined && !triggerRow.value.trim()) {
             refusalField = `${idPrefix}-trigger-value`;
             refusalMessage = t("settings.automation.editor.valueRequired");
@@ -458,6 +493,7 @@
                 amount: quoteBudget.trim(),
             },
             ...(openOnStart ? { open_on_start: true } : {}),
+            ...(leverageRaw.trim() !== "" ? { leverage: new Decimal(leverageRaw.trim()).toString() } : {}),
             ...(trendRow !== null ? { trend_filter: toCondition(trendRow, timeframe) } : {}),
             stop_out: keptStopOutRows.map((r) => toCondition(r, timeframe)),
             consequence_level: "simulate",
@@ -728,6 +764,24 @@
                 class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-budget`}
             />
+        </label>
+
+        <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-leverage`}>
+            <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.leverage")}</span>
+            <input
+                id={`${idPrefix}-leverage`}
+                type="text"
+                inputmode="numeric"
+                placeholder={t("settings.automation.grid.leverageAccount")}
+                bind:value={leverageRaw}
+                aria-invalid={refusalField === `${idPrefix}-leverage` || !leverageValid ? "true" : "false"}
+                aria-describedby={`${idPrefix}-leverage-hint`}
+                class="w-24 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-leverage` || !leverageValid}
+            />
+            <span id={`${idPrefix}-leverage-hint`} class="text-xs text-[var(--text-secondary)]">
+                {t("settings.automation.grid.leverageHint")}
+            </span>
         </label>
         </div>
         {#if rangeMode === "relative"}
@@ -1100,6 +1154,52 @@
                         {t("settings.automation.grid.immediateEntryEstimate")}
                     {/if}
                 </p>
+            {/if}
+            {#if preview.liquidation}
+                {@const liq = preview.liquidation}
+                <p class="text-[var(--text-secondary)]" data-testid="grid-liquidation">
+                    {#if liq.price}
+                        {t("settings.automation.grid.liquidationEstimate", {
+                            leverage: liq.leverage.toFixed(),
+                            price: liq.price.toSignificantDigits(8).toFixed(),
+                            filled: liq.filledLevels,
+                            total: liq.totalLevels,
+                        })}
+                    {:else}
+                        {t("settings.automation.grid.liquidationNone", {
+                            leverage: liq.leverage.toFixed(),
+                        })}
+                    {/if}
+                    {#if !liq.maintenanceKnown}
+                        {t("settings.automation.grid.liquidationMaintenanceUnknown")}
+                    {/if}
+                </p>
+                {#if liq.insideRange || liq.beforeStopOut || liq.aboveMaxLeverage}
+                    <ul
+                        class="list-disc pl-4 text-[var(--danger-color)]"
+                        role="alert"
+                        data-testid="grid-liquidation-warning"
+                    >
+                        {#if liq.insideRange}
+                            <li>{t("settings.automation.grid.liquidationInsideRange")}</li>
+                        {/if}
+                        {#if liq.beforeStopOut && preview.stopOutPrice}
+                            <li>
+                                {t("settings.automation.grid.liquidationBeforeStop", {
+                                    stopPrice: preview.stopOutPrice.toFixed(),
+                                })}
+                            </li>
+                        {/if}
+                        {#if liq.aboveMaxLeverage && liq.maxLeverage}
+                            <li>
+                                {t("settings.automation.grid.liquidationAboveMaxLeverage", {
+                                    leverage: liq.leverage.toFixed(),
+                                    max: liq.maxLeverage.toFixed(),
+                                })}
+                            </li>
+                        {/if}
+                    </ul>
+                {/if}
             {/if}
         </div>
     {/if}

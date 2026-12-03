@@ -69,7 +69,8 @@ export type GridLifecycleStatus =
   | "stopping"
   | "closed";
 /** `start_refused`: the start trigger fired and the start was refused; not retried. */
-export type GridStopReason = "manual" | "stop_out" | "start_refused";
+/** `price_stop`: a pure price stop reached by the mark price (FEAT-0873). */
+export type GridStopReason = "manual" | "stop_out" | "price_stop" | "start_refused";
 
 export interface GridRuntimeRecord {
   status: GridLifecycleStatus;
@@ -228,6 +229,7 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   if (
     obj.stopReason === "manual" ||
     obj.stopReason === "stop_out" ||
+    obj.stopReason === "price_stop" ||
     obj.stopReason === "start_refused"
   ) {
     record.stopReason = obj.stopReason;

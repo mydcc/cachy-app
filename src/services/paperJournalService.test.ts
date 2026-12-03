@@ -372,3 +372,55 @@ describe("FEAT-0327 Bug Fix — Fill-cap eviction recovery", () => {
         // verify entry fee is preserved and journal link is cleared.
     });
 });
+
+describe("BUG-0865 — a bot entry ended by a close nobody attributed", () => {
+  const bot = {
+    origin: "bot",
+    botId: "grid-1",
+    ruleId: "grid-1",
+    strategyHash: "hash-1",
+  };
+
+  beforeEach(() => {
+    paperState.setConfig("partialFillRatio", "1");
+  });
+
+  async function flashClose() {
+    await paperExchange.handle("/api/orders", {
+      type: "flash-close-position",
+      positionId: paperState.positions[0].positionId,
+    });
+    paperJournalService.reconcile();
+  }
+
+  it("counts the flash close that ended a bot position", async () => {
+    await open("1", bot);
+    feed.BTCUSDT = new Decimal(55000);
+    await trade({ side: "BUY", qty: "0.5", reduceOnly: true, tradeSide: "CLOSE", ...bot });
+    feed.BTCUSDT = new Decimal(60000);
+    await flashClose();
+
+    const entry = journalState.entries.find((e) => e.origin === "bot");
+    expect(entry?.status).toBe("Won");
+    expect(entry?.positionSize?.toString()).toBe("1");
+    // 0.5 × 5 000 + 0.5 × 10 000
+    expect(entry?.totalNetProfit.toString()).toBe("7500");
+    expect(entry?.exitPrice?.toString()).toBe("57500");
+    const flashFill = paperState.fills[paperState.fills.length - 1];
+    expect(entry?.exitDate).toBe(new Date(flashFill.createdAt).toISOString());
+  });
+
+  it("gives the bot entry only its own share of a flash close after a manual add", async () => {
+    await open("1", bot);
+    feed.BTCUSDT = new Decimal(60000);
+    await open("1");
+    feed.BTCUSDT = new Decimal(70000);
+    await flashClose();
+
+    const entry = journalState.entries.find((e) => e.origin === "bot");
+    expect(entry?.positionSize?.toString()).toBe("1");
+    expect(entry?.exitPrice?.toString()).toBe("70000");
+    // The bot bought at 50 000, not at the netted 55 000.
+    expect(entry?.totalNetProfit.toString()).toBe("20000");
+  });
+});

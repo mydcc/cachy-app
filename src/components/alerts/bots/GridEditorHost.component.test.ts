@@ -114,6 +114,8 @@ function context(overrides: Partial<GridEditorContext> = {}): GridEditorContext 
         book: () => ({ executingAccount: PAPER_ACCOUNT, positions: [], orders: [] }),
         candlesFor: () => [],
         stepsFor: () => ({}),
+        leverageFor: () => new Decimal(1),
+        tiersFor: () => undefined,
         start: vi.fn(async () => ({ ok: true }) as never),
         changed: vi.fn(),
         ...overrides,

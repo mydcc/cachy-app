@@ -44,6 +44,8 @@ export interface PlaceGridOrderParams {
   positionId?: string;
   positionAmount?: Decimal;
   pendingGridNotional?: Decimal;
+  /** FEAT-0869 — the grid's own leverage for an opening leg; absent: the account's. */
+  leverage?: Decimal;
   effect?: PlaceOrderParams["effect"];
 }
 
@@ -161,6 +163,7 @@ export function createGridOrderService(ports: GridOrderPorts) {
       clientId: params.clientId,
       effect,
       tradeSide: "OPEN",
+      ...(params.leverage !== undefined ? { leverage: formatApiNum(params.leverage) } : {}),
       ...(venue === "bitget" ? ports.bitgetUtaOpenFields(openSide) : {}),
     };
 
@@ -177,7 +180,7 @@ export function createGridOrderService(ports: GridOrderPorts) {
         gridQuantity: qty,
         pendingGridNotional: params.pendingGridNotional,
         accountSize: ports.accountSize(),
-        leverage: ports.leverage(),
+        leverage: params.leverage ?? ports.leverage(),
         availableMargin: balanceForMode?.available,
         availableMarginAt: balanceForMode?.at,
         stepSize,

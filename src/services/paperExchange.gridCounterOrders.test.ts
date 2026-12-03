@@ -44,6 +44,7 @@ describe("paperExchange — resting grid counter-orders and clientId attribution
     paperState.setConfig("failureMode", "none");
     paperState.setConfig("slippageBps", "0");
     paperState.setConfig("takerFeeBps", "0");
+    paperState.setConfig("makerFeeBps", "0");
     paperState.setConfig("startingBalance", "10000");
     paperState.resetBook();
     paperState.setEnabled(true);

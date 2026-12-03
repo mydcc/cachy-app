@@ -309,9 +309,11 @@ withdrawn if it holds nothing, a new level is added on the winning side.
 **16. A price stop fires on the mark price, not at the close.** A stop that is
 a pure price threshold — the stop of a relative range, or a top-level
 `stop_out` comparison or cross of a price field against a constant — is checked
-against every settled mark price and stops the grid when it is reached. Every
-other stop condition (indicators, account values, groups) stays on the close of
-`evaluation_timeframe`, where it has a meaning.
+against every settled mark price and stops the grid when it is reached. Where
+the feed carries no mark price, the last price is read instead, the way the
+paper account values a position. Every other stop condition (indicators,
+account values, groups) stays on the close of `evaluation_timeframe`, where it
+has a meaning.
 
 **17. A start whose liquidation comes before its stop is refused.** The
 pre-start path liquidation of FEAT-0867 becomes a gate, at the leverage the

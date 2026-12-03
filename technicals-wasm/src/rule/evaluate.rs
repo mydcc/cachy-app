@@ -2589,6 +2589,7 @@ mod tests {
                 amount: d("400"),
             },
             open_on_start: None,
+            leverage: None,
             trend_filter,
             stop_out,
             consequence_level: ConsequenceLevel::Simulate,

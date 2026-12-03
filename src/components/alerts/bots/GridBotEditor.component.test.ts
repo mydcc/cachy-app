@@ -562,4 +562,100 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             );
         });
     });
+
+    describe("FEAT-0867 / FEAT-0869 — the liquidation estimate at the grid's own leverage", () => {
+        function mountAt(
+            leverage: string,
+            onsave = vi.fn((_doc: GridDocument) => null as string | null),
+        ) {
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    leverageFor: () => new Decimal(leverage),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            fillCreateGrid(host);
+            return onsave;
+        }
+
+        function save(): void {
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+        }
+
+        it("warns when a highly levered ladder liquidates inside its range", () => {
+            mountAt("50");
+
+            // 43 000 x (1 - 1/50) is about 42 166 with the fee taken from margin:
+            // liquidated before the 42 000 level fills.
+            const estimate = host.querySelector('[data-testid="grid-liquidation"]');
+            expect(estimate?.textContent).toContain("after 1 of 4 opening levels");
+            const warning = host.querySelector('[data-testid="grid-liquidation-warning"]');
+            expect(warning?.textContent).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"),
+            );
+            expect(warning?.textContent).toContain("stop-out at 38000");
+            // No tiers were supplied, so the estimate says it assumes no maintenance.
+            expect(estimate?.textContent).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationMaintenanceUnknown"),
+            );
+        });
+
+        it("shows the estimate without a warning when the liquidation lies beyond the stop-out", () => {
+            mountAt("2");
+
+            expect(host.querySelector('[data-testid="grid-liquidation"]')?.textContent).toContain(
+                "after 4 of 4 opening levels",
+            );
+            expect(host.querySelector('[data-testid="grid-liquidation-warning"]')).toBeNull();
+        });
+
+        it("estimates at the leverage typed into the grid, not the account's", () => {
+            mountAt("2");
+            expect(host.querySelector('[data-testid="grid-liquidation"]')?.textContent).toContain(
+                "after 4 of 4 opening levels",
+            );
+
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "50");
+
+            const estimate = host.querySelector('[data-testid="grid-liquidation"]');
+            expect(estimate?.textContent).toContain("after 1 of 4 opening levels");
+            expect(estimate?.textContent).toContain("at 50x");
+        });
+
+        it("writes the stated leverage into the document", () => {
+            const onsave = mountAt("10");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "7");
+            save();
+
+            expect(onsave).toHaveBeenCalledTimes(1);
+            expect((onsave.mock.calls[0][0] as GridDocument).leverage).toBe("7");
+        });
+
+        it("leaves the field out when it is empty, so the account's leverage applies", () => {
+            const onsave = mountAt("10");
+            save();
+
+            expect(onsave).toHaveBeenCalledTimes(1);
+            expect("leverage" in (onsave.mock.calls[0][0] as GridDocument)).toBe(false);
+        });
+
+        it.each(["0", "126", "2.5", "x"])("refuses leverage %s and saves nothing", (value) => {
+            const onsave = mountAt("10");
+            const input = host.querySelector<HTMLInputElement>("#grid-create-leverage")!;
+            setInput(input, value);
+            save();
+
+            expect(onsave).not.toHaveBeenCalled();
+            expect(input.getAttribute("aria-invalid")).toBe("true");
+            expect(host.textContent).toContain("Leverage must be a whole number from 1 to 125");
+        });
+    });
 });

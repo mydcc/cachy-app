@@ -65,7 +65,7 @@
     {
       key: "makerFeeBps",
       label: $_("settings.paper.makerFee"),
-      hint: $_("settings.paper.feeHint"),
+      hint: $_("settings.paper.makerFeeHint"),
       unit: "bps",
     },
     {

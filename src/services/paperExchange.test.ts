@@ -31,6 +31,7 @@ vi.mock("$app/env", () => ({ browser: true, dev: true }));
 import {
     paperExchange,
     setPaperPriceFeed,
+    setPaperLeverageFeed,
     PaperExchangeError,
 } from "./paperExchange";
 import { paperState } from "../stores/paperTrading.svelte";
@@ -46,6 +47,7 @@ beforeEach(() => {
     paperState.setConfig("failureMode", "none");
     paperState.setConfig("slippageBps", "0");
     paperState.setConfig("takerFeeBps", "0");
+    paperState.setConfig("makerFeeBps", "0");
     paperState.setConfig("startingBalance", "10000");
     paperState.resetBook();
     feed = { BTCUSDT: PRICE };
@@ -378,6 +380,46 @@ describe("paperExchange — resting orders", () => {
         expect(paperState.positions[0].side).toBe("short");
     });
 
+    it("opens a resting limit at the leverage it was placed with (FEAT-0869)", async () => {
+        setPaperLeverageFeed(() => new Decimal(20));
+        try {
+            await paperExchange.handle("/api/orders", {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                orderType: "LIMIT",
+                qty: "1",
+                price: "45000",
+                leverage: "5",
+            });
+            expect(paperState.orders[0].leverage).toBe("5");
+            paperState.reloadFromStorage();
+
+            paperExchange.settleRestingOrders("BTCUSDT", new Decimal(45000));
+            expect(paperState.positions[0].leverage).toBe("5");
+        } finally {
+            setPaperLeverageFeed(() => null);
+        }
+    });
+
+    it("opens a resting limit without a leverage at the account's (FEAT-0869)", async () => {
+        setPaperLeverageFeed(() => new Decimal(20));
+        try {
+            await paperExchange.handle("/api/orders", {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                orderType: "LIMIT",
+                qty: "1",
+                price: "45000",
+            });
+            paperExchange.settleRestingOrders("BTCUSDT", new Decimal(45000));
+            expect(paperState.positions[0].leverage).toBe("20");
+        } finally {
+            setPaperLeverageFeed(() => null);
+        }
+    });
+
     it("leaves another symbol's orders alone", async () => {
         await paperExchange.handle("/api/orders", {
             type: "place-order",
@@ -666,7 +708,8 @@ describe("paperExchange — the fill record", () => {
 
         paperExchange.settleRestingOrders("BTCUSDT", new Decimal(48900));
         expect(paperState.fills).toHaveLength(1);
-        expect(paperState.fills[0].price).toBe("48900");
+        // BUG-0864 — a resting limit trades at its own price.
+        expect(paperState.fills[0].price).toBe("49000");
     });
 
     it("answers a history request from the record, newest first", async () => {
