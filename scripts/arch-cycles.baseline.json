@@ -3,22 +3,13 @@
   "static": {
     "sccs": [],
     "uphillPairs": {
-      "services->stores": 111
+      "services->stores": 110
     }
   },
   "lazy": {
     "uphillPairs": {}
   },
   "combined": {
-    "sccs": [
-      {
-        "size": 2,
-        "sample": "src/lib/windows/WindowManager.svelte.ts"
-      },
-      {
-        "size": 2,
-        "sample": "src/services/dataRepairService.ts"
-      }
-    ]
+    "sccs": []
   }
 }
