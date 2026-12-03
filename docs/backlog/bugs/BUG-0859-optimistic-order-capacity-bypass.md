@@ -12,6 +12,7 @@ adr: none
 depends_on: []
 assignee: opencode
 branch: fix/optimistic-order-capacity
+shipped: unreleased
 ---
 
 # BUG-0859 — Optimistic order adds bypass the OMS ring-buffer capacity check

@@ -393,6 +393,12 @@ describe("OrderManagementSystem state-machine properties", () => {
   });
 
   it("maintains order, optimistic-cleanup, observer, and position-merge invariants across arbitrary interleavings", () => {
+    // Scope: this model cannot reach MAX_ORDERS (six ids against a 2000-entry
+    // buffer), so the eviction branch of `insertOrder` — including that an
+    // optimistic add may now evict a confirmed pending entry — is never
+    // exercised here. Leave the capacity path unreachable and the assertions
+    // below stay sound; the eviction itself is pinned by the example tests in
+    // `omsService.test.ts` (BUG-0859).
     const orderIdArb = fc.constantFrom("ord-1", "ord-2", "ord-3", "ord-4", "ord-5", "ord-6");
     const statusArb = fc.constantFrom(...ORDER_STATUSES);
     const symbolArb = fc.constantFrom(...SYMBOLS);
