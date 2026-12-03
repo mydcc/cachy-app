@@ -329,3 +329,6 @@ jobs:
 
       - name: Verify Quint formal models
         run: npm run verify:quint
+
+      - name: Prove each Quint invariant catches its mutation
+        run: npm run verify:quint:mutations
