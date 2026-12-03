@@ -1137,6 +1137,10 @@ export function gridRuntimeEnvironment(
         orders: () => paperState.orders,
         fills: () => paperState.fills,
         referencePrice: (symbol) => deps.paperExchange.referencePrice(symbol),
+        markPrice: (symbol) => {
+            const mark = marketState.data[symbol.trim().toUpperCase()]?.markPrice;
+            return mark instanceof Decimal && mark.isFinite() && mark.gt(0) ? mark : null;
+        },
         placeGridOrder: (params) => deps.tradeService.placeGridOrder(params),
         cancelOrdersOwnedBy: (botId) => deps.paperExchange.cancelOrdersOwnedBy(botId),
         cancelOpeningOrdersOwnedBy: (botId) =>
