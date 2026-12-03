@@ -233,6 +233,12 @@ interface FillResult {
     realizedPnl: Decimal;
     /** The position this fill opened, added to or reduced. */
     positionId: string;
+    /**
+     * BUG-0865 — the part of a bot's share that a close by someone else
+     * (a flash close, a manual close) took with it, priced against the bot's
+     * own entry. Absent when the close was the bot's own or touched no share.
+     */
+    botShare?: { qty: Decimal; fee: Decimal; realizedPnl: Decimal };
 }
 
 class PaperExchange {
@@ -961,6 +967,14 @@ class PaperExchange {
             ...(context.origin !== undefined
                 ? { origin: context.origin, ...context.attribution }
                 : {}),
+            // BUG-0865 — what a close by someone else took from a bot's share.
+            ...(fill.botShare !== undefined && context.origin !== "bot"
+                ? {
+                      botShareQty: fill.botShare.qty.toString(),
+                      botShareFee: fill.botShare.fee.toString(),
+                      botShareRealizedPnl: fill.botShare.realizedPnl.toString(),
+                  }
+                : {}),
         };
         paperState.addFill(record);
     }
@@ -1294,12 +1308,27 @@ class PaperExchange {
 
         paperState.setPositions(positions);
         paperState.setBalance(paperState.balance.plus(net));
+        const shareClosed = matchesBot ? new Decimal(0) : gridOwned.minus(remainingGrid);
+        let botShare: FillResult["botShare"];
+        if (shareClosed.gt(0)) {
+            const shareFee = fee.times(shareClosed).div(closing);
+            const shareGross =
+                positionSide === "long"
+                    ? price.minus(gridEntry).times(shareClosed)
+                    : gridEntry.minus(price).times(shareClosed);
+            botShare = {
+                qty: shareClosed,
+                fee: shareFee,
+                realizedPnl: shareGross.minus(shareFee),
+            };
+        }
         return {
             price,
             qty: closing,
             fee,
             realizedPnl: net,
             positionId: position.positionId,
+            ...(botShare !== undefined ? { botShare } : {}),
         };
     }
 

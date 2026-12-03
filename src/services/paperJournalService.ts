@@ -74,13 +74,10 @@ function sumFills(
 
     for (const fill of paperState.fills as readonly PaperFill[]) {
         if (fill.positionId !== positionId) continue;
-        if (filter?.origin === "bot" && (fill.origin !== "bot" || fill.botId !== filter.botId)) {
-            continue;
-        }
-        if (filter?.origin === "manual" && fill.origin === "bot") continue;
-        const qty = new Decimal(fill.qty);
+        const share = splitBotShare(fill, filter);
+        if (share === null) continue;
+        const { qty, fee, realizedPnl } = share;
         const price = new Decimal(fill.price);
-        const fee = new Decimal(fill.fee);
         if (fill.tradeSide === "OPEN") {
             totals.openQty = totals.openQty.plus(qty);
             totals.openNotional = totals.openNotional.plus(price.times(qty));
@@ -89,7 +86,7 @@ function sumFills(
             totals.closeQty = totals.closeQty.plus(qty);
             totals.closeNotional = totals.closeNotional.plus(price.times(qty));
             totals.exitFee = totals.exitFee.plus(fee);
-            totals.closeRealized = totals.closeRealized.plus(fill.realizedPnl);
+            totals.closeRealized = totals.closeRealized.plus(realizedPnl);
             // FEAT-0812 — the latest close wins, and a tie goes to the fill
             // recorded later: what ended the trade is the last thing that
             // happened to it, not the first.
@@ -110,6 +107,58 @@ function sumFills(
     }
 
     return totals;
+}
+
+interface FillShare {
+    qty: Decimal;
+    fee: Decimal;
+    realizedPnl: Decimal;
+}
+
+/**
+ * The part of one fill that belongs to the share a filter asks for, or null
+ * when none does. A close nobody attributed to the bot can still have taken
+ * part of the bot's share (BUG-0865): that part goes to the bot, the rest to
+ * the manual share.
+ */
+function splitBotShare(
+    fill: PaperFill,
+    filter?: { origin: "bot" | "manual"; botId?: string },
+): FillShare | null {
+    const whole: FillShare = {
+        qty: new Decimal(fill.qty),
+        fee: new Decimal(fill.fee),
+        realizedPnl: new Decimal(fill.realizedPnl),
+    };
+    if (filter === undefined) return whole;
+    if (fill.origin === "bot") {
+        return filter.origin === "bot" && fill.botId === filter.botId ? whole : null;
+    }
+    const botPart: FillShare | null =
+        fill.tradeSide === "CLOSE" && fill.botShareQty !== undefined
+            ? {
+                  qty: new Decimal(fill.botShareQty),
+                  fee: new Decimal(fill.botShareFee ?? 0),
+                  realizedPnl: new Decimal(fill.botShareRealizedPnl ?? 0),
+              }
+            : null;
+    if (filter.origin === "bot") return botPart;
+    if (botPart === null) return whole;
+    const rest: FillShare = {
+        qty: whole.qty.minus(botPart.qty),
+        fee: whole.fee.minus(botPart.fee),
+        realizedPnl: whole.realizedPnl.minus(botPart.realizedPnl),
+    };
+    return rest.qty.gt(0) ? rest : null;
+}
+
+/** Fills belonging to the share an entry describes, by the entry's own attribution. */
+function totalsForEntry(positionId: string, entry: JournalEntry): FillTotals {
+    if (entry.origin === "bot" && entry.botId) {
+        return sumFills(positionId, { origin: "bot", botId: entry.botId });
+    }
+    if (entry.origin === "manual") return sumFills(positionId, { origin: "manual" });
+    return sumFills(positionId);
 }
 
 /** Fills belonging to the share represented by the current position. */
@@ -424,13 +473,16 @@ class PaperJournalService {
     private completeEntry(
         positionId: string,
         entryId: string,
-        totals: FillTotals = sumFills(positionId),
+        given?: FillTotals,
     ): void {
         const existing = journalState.entries.find((e) => e.id === entryId);
         if (existing === undefined) {
             paperState.clearJournalLink(positionId);
             return;
         }
+        // BUG-0865 — an entry describes one share of the position; the fills
+        // it is completed from are that share's, whoever closed the position.
+        const totals = given ?? totalsForEntry(positionId, existing);
 
         if (totals.closeQty.lte(0)) {
             // Nothing closed, yet the position is gone. Not a state the

@@ -266,6 +266,15 @@ export interface PaperFill {
      * the bot's stop.
      */
     exitBy?: "plan";
+    /**
+     * BUG-0865 — on a close nobody attributed to the bot (a flash close, a
+     * manual close), the part of the bot's share it took: quantity, fee and
+     * realised PnL against the bot's own entry. Lets the journal end the
+     * bot's entry with the close that actually ended it.
+     */
+    botShareQty?: string;
+    botShareFee?: string;
+    botShareRealizedPnl?: string;
 }
 
 /**
@@ -352,6 +361,10 @@ const PaperFillSchema = z.object({
     // FEAT-0812 — unknown keys are stripped, so a fill reloaded without this
     // would lose the one fact that tells a fired stop from a manual close.
     exitBy: z.literal("plan").optional().catch(undefined),
+    // BUG-0865 — the bot's share of a close made by someone else.
+    botShareQty: decimalString.optional().catch(undefined),
+    botShareFee: decimalString.optional().catch(undefined),
+    botShareRealizedPnl: decimalString.optional().catch(undefined),
 });
 
 const PaperOrderSchema = z.object({
