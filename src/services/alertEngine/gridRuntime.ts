@@ -52,7 +52,12 @@ import type { PlaceGridOrderParams } from "../trade/gridOrder";
 import { safeTfToMs } from "../../utils/timeUtils";
 import { executingBotAccount, gridAccountUnavailable, isGridPaperOnly } from "./botAccount";
 import type { BotCloseParams } from "./botExits";
-import { setGridBookResetListener, setGridSlotReservationCheck } from "./gridBookBus";
+import {
+  setGridBookResetListener,
+  setGridPriceListener,
+  setGridSlotReservationCheck,
+  setGridWatchedSymbols,
+} from "./gridBookBus";
 import { resolveGridRunRange } from "./gridRange";
 import {
   findGridSlotConflict,
@@ -90,6 +95,12 @@ export interface GridRuntimeEnvironment {
   positions: () => readonly PaperPosition[];
   orders: () => readonly PaperOrder[];
   fills: () => readonly PaperFill[];
+  /**
+   * BUG-0875 — the price the paper book settles resting orders against, or
+   * `null` without one. An opening order is placed only where it rests on
+   * the maker side of this price; anything else would fill on the next tick.
+   */
+  referencePrice: (symbol: string) => Decimal | null;
   placeGridOrder: (params: PlaceGridOrderParams) => Promise<unknown>;
   cancelOrdersOwnedBy: (botId: string) => number;
   cancelOpeningOrdersOwnedBy: (botId: string) => number;
@@ -184,6 +195,23 @@ function defaultAccountSnapshot(
 }
 
 /**
+ * BUG-0875 — the levels a grid held back because their opening order would
+ * have crossed the price. `threshold` is the line the price has to pass before
+ * the nearest of them can rest: above it for a long grid, below it for a short
+ * one. `null` means the grid had no price at all and waits for any.
+ */
+interface HeldBackLevels {
+  symbol: string;
+  side: GridDocument["side"];
+  threshold: Decimal | null;
+}
+
+/** True when an opening order at `openPrice` rests instead of filling at `price`. */
+function restsAsMaker(side: GridDocument["side"], openPrice: Decimal, price: Decimal): boolean {
+  return side === "long" ? openPrice.lt(price) : openPrice.gt(price);
+}
+
+/**
  * Filter fills belonging to the current active run of a grid.
  * Uses `startedAfterFillId` when present (handles same-millisecond restarts
  * in fast tests), falling back to `startedAt` if older fills were evicted.
@@ -213,15 +241,19 @@ export class GridRuntime {
   private reconcileQueued = false;
   private readonly droppedTrendFilters = new Map<string, string>();
   private readonly pendingMarkAnchors = new Map<string, number>();
+  private readonly heldBack = new Map<string, HeldBackLevels>();
 
   public configure(env: GridRuntimeEnvironment | null): void {
     this.generation += 1;
     this.env = env;
     this.droppedTrendFilters.clear();
     this.pendingMarkAnchors.clear();
+    this.heldBack.clear();
     if (env === null) {
       setGridSlotReservationCheck(null);
       setGridBookResetListener(null);
+      setGridPriceListener(null);
+      setGridWatchedSymbols(null);
       this.locks.clear();
       this.selfMutationDepth = 0;
       this.ownSyncDepth = 0;
@@ -232,6 +264,30 @@ export class GridRuntime {
         this.isSlotReservedForOther(symbol, side, botId, env, positionId),
       );
       setGridBookResetListener(() => this.handleBookReset());
+      setGridPriceListener((symbol, price) => this.notifyPrice(symbol, price));
+      setGridWatchedSymbols(() => [...new Set([...this.heldBack.values()].map((h) => h.symbol))]);
+    }
+  }
+
+  /**
+   * BUG-0875 — a price the paper book settled against. A grid holding back
+   * levels is reconciled once the price has passed the nearest of them, so the
+   * level is placed as a resting order rather than one that crosses the book.
+   */
+  public notifyPrice(symbol: string, price: Decimal): void {
+    if (!this.env || this.heldBack.size === 0) return;
+    const normSym = symbol.trim().toUpperCase();
+    for (const [gridId, held] of this.heldBack) {
+      if (held.symbol !== normSym || this.locks.has(gridId)) continue;
+      const due =
+        held.threshold === null ||
+        (held.side === "long" ? price.gt(held.threshold) : price.lt(held.threshold));
+      if (!due) continue;
+      void this.reconcileGrid(gridId).then((res) => {
+        if (!res.ok) {
+          logger.warn("alerts", `[GridRuntime] Held-back level placement refused for ${gridId}: ${res.reason}`);
+        }
+      });
     }
   }
 
@@ -676,6 +732,12 @@ export class GridRuntime {
       const slotsRes = this.computeSlots(canonical, env, rangeAnchor);
       if (!slotsRes.ok) return slotsRes;
 
+      // BUG-0875: without a price nothing tells a resting level from one that
+      // crosses the book, so the start is refused rather than placed blind.
+      if (env.referencePrice(canonical.symbol) === null) {
+        return { ok: false, reason: "price-unavailable" };
+      }
+
       const exposure = gridExposure(slotsRes.slots, env.feeRate());
       const reservedByOthers = this.reservedBalanceByOtherGrids(canonical.id, env);
       const freeForGrid = Decimal.max(0, env.availableBalance().minus(reservedByOthers));
@@ -952,6 +1014,7 @@ export class GridRuntime {
       // Step 4: Only mark closed once both orders and position are clear.
       patchGridState(gridId, { status: "closed", stopReason: reason, openSlots: [] });
       this.pendingMarkAnchors.delete(gridId);
+      this.heldBack.delete(gridId);
       this.droppedTrendFilters.delete(gridId);
       env.syncSubscriptions?.();
       return { ok: true };
@@ -1001,6 +1064,7 @@ export class GridRuntime {
       runtime.status === "armed" ||
       runtime.status === "waiting"
     ) {
+      this.heldBack.delete(grid.id);
       return { ok: true };
     }
 
@@ -1115,6 +1179,10 @@ export class GridRuntime {
     let placed = 0;
     let failed = 0;
     let firstError: string | undefined;
+    // BUG-0875: read once per pass, from the price the paper book fills against.
+    const referencePrice = env.referencePrice(grid.symbol);
+    let heldBackThreshold: Decimal | null = null;
+    let heldBackAny = false;
 
     await this.runSelfMutation(async () => {
       for (const slot of slots) {
@@ -1171,6 +1239,22 @@ export class GridRuntime {
         const openTarget = counterOrderOf(slot, "close");
         if (openTarget.price.lt(lowerBound) || openTarget.price.gt(upperBound)) continue;
 
+        // BUG-0875: an opening order on the wrong side of the price is not a
+        // grid level, it is a market order at a taker fee. Hold it back until
+        // the price has passed its line, so every level enters as a maker.
+        if (referencePrice === null || !restsAsMaker(grid.side, openTarget.price, referencePrice)) {
+          heldBackAny = true;
+          if (referencePrice !== null) {
+            heldBackThreshold =
+              heldBackThreshold === null
+                ? openTarget.price
+                : grid.side === "long"
+                  ? Decimal.min(heldBackThreshold, openTarget.price)
+                  : Decimal.max(heldBackThreshold, openTarget.price);
+          }
+          continue;
+        }
+
         try {
           await this.callOwnOrderOp(env, ownedPosition?.positionId, () =>
             env.placeGridOrder({
@@ -1206,6 +1290,16 @@ export class GridRuntime {
         this.runOwnSync(() => env.syncBook?.());
       }
     });
+
+    if (heldBackAny && canPlaceOpen) {
+      this.heldBack.set(grid.id, {
+        symbol: grid.symbol.trim().toUpperCase(),
+        side: grid.side,
+        threshold: referencePrice === null ? null : heldBackThreshold,
+      });
+    } else {
+      this.heldBack.delete(grid.id);
+    }
 
     return { placed, failed, firstError };
   }

@@ -44,7 +44,12 @@ import { tradeState } from "../stores/trade.svelte";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { logger } from "./logger";
 import type { OMSPosition } from "./omsTypes";
-import { notifyGridBookChanged, notifyGridBookReset } from "./alertEngine/gridBookBus";
+import {
+    gridWatchedSymbols,
+    notifyGridBookChanged,
+    notifyGridBookReset,
+    notifyGridPrice,
+} from "./alertEngine/gridBookBus";
 
 /**
  * How often the whole book is marked to market — FEAT-0327.
@@ -166,6 +171,9 @@ class PaperTradingService {
         const symbols = new Set<string>([
             ...paperState.positions.map((p) => p.symbol),
             ...paperState.orders.map((o) => o.symbol),
+            // BUG-0875 — a grid waiting for the price to reach a held-back
+            // level may hold no order on its symbol yet.
+            ...gridWatchedSymbols(),
         ]);
         if (symbols.size === 0) return;
 
@@ -177,6 +185,7 @@ class PaperTradingService {
             } catch (e) {
                 logger.debug("market", "[Paper] Resting-order settlement failed", e);
             }
+            notifyGridPrice(symbol, price);
         }
         this.syncToStores();
     }
@@ -193,6 +202,7 @@ class PaperTradingService {
         } catch (e) {
             logger.debug("market", "[Paper] Resting-order settlement failed", e);
         }
+        notifyGridPrice(symbol, price);
         this.syncToStores();
     }
 

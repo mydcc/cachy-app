@@ -1142,6 +1142,9 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
       sizing: { basis: "quote_budget", amount: "2000" },
     });
     saveGrid(smallB);
+    // BUG-0875: a short level rests only above the price, so the short grid
+    // starts inside its range: slot 1 (42000) rests, slot 0 (41000) is held back.
+    setLivePrice("41500");
     expect(await gridRuntime.startGrid("grid-b-small")).toEqual({ ok: true });
 
     const gridC = makeGrid({
@@ -1180,8 +1183,8 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
           const out = await realPlace(params);
           if (!injectedFill && params.attribution.botId === "grid-c-eth") {
             injectedFill = true;
-            // Price rises to 41200 -> fills smallB short slot while gridRuntime.isSelfMutating() is true!
-            setLivePrice("41200");
+            // Price rises to 42100 -> fills smallB short slot 1 while gridRuntime.isSelfMutating() is true!
+            setLivePrice("42100");
           }
           return out;
         },
@@ -1192,7 +1195,7 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     await vi.waitFor(() => {
       expect(
         paperState.orders.some(
-          (o) => o.clientOrderId === gridSlotCloseClientId("grid-b-small", 0),
+          (o) => o.clientOrderId === gridSlotCloseClientId("grid-b-small", 1),
         ),
       ).toBe(true);
     });
@@ -1647,5 +1650,104 @@ describe("FEAT-0851 — one-shot start trigger and relative range (ADR-0027 poin
 
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
     expect(readGridState("grid-1")?.rangeAnchor).toBe("45000");
+  });
+});
+
+describe("BUG-0875 — a grid start never buys or sells through the market", () => {
+  /** Opening orders of a grid, by the price of the line they rest on. */
+  function restingOpens(gridId: string): string[] {
+    return paperState.orders
+      .filter((o) => o.botId === gridId && o.tradeSide === "OPEN")
+      .map((o) => o.price ?? "")
+      .sort();
+  }
+
+  it("places a long grid's opening orders only below the price it starts at", async () => {
+    // Lines 40000 / 41000 / 42000 / 43000 / 44000; long slots open on 40000..43000.
+    setLivePrice("42500");
+    saveGrid(makeGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(restingOpens("grid-1")).toEqual(["40000", "41000", "42000"]);
+    setLivePrice("42500");
+    expect(paperState.fills.filter((f) => f.botId === "grid-1")).toHaveLength(0);
+    expect(paperState.positions.filter((p) => p.botId === "grid-1")).toHaveLength(0);
+  });
+
+  it("places a short grid's opening orders only above the price it starts at", async () => {
+    // Short slots open on the upper lines 41000..44000.
+    setLivePrice("41500");
+    saveGrid(
+      makeGrid({
+        side: "short",
+        stop_out: [
+          {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gt",
+            right: { kind: "constant", value: "46000" },
+            timeframe: "1h",
+          },
+        ],
+      }),
+    );
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(restingOpens("grid-1")).toEqual(["42000", "43000", "44000"]);
+    setLivePrice("41500");
+    expect(paperState.fills.filter((f) => f.botId === "grid-1")).toHaveLength(0);
+  });
+
+  it("places a skipped level once the price has moved past its line, as a resting order", async () => {
+    setLivePrice("42500");
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(restingOpens("grid-1")).not.toContain("43000");
+
+    setLivePrice("43500");
+
+    await vi.waitFor(() => {
+      expect(restingOpens("grid-1")).toContain("43000");
+    });
+    expect(paperState.fills.filter((f) => f.botId === "grid-1")).toHaveLength(0);
+  });
+
+  it("refuses to start while the symbol has no price to place against", async () => {
+    marketState.symbolMeta["SOLUSDT"] = {
+      symbol: "SOLUSDT",
+      basePrecision: 2,
+      quotePrecision: 2,
+      minTradeVolume: new Decimal("0.01"),
+      maxLimitOrderVolume: new Decimal("100000"),
+      symbolStatus: "OPEN",
+      isApiSupported: true,
+    };
+    saveGrid(
+      makeGrid({
+        id: "grid-sol",
+        symbol: "SOLUSDT",
+        lower_price: "60",
+        upper_price: "70",
+        sizing: { basis: "quote_budget", amount: "400" },
+        stop_out: [
+          {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "lt",
+            right: { kind: "constant", value: "55" },
+            timeframe: "1h",
+          },
+        ],
+      }),
+    );
+
+    expect(await gridRuntime.startGrid("grid-sol")).toEqual({
+      ok: false,
+      reason: "price-unavailable",
+    });
+    expect(paperState.orders.filter((o) => o.botId === "grid-sol")).toHaveLength(0);
+    expect(readGridState("grid-sol")?.status ?? "armed").not.toBe("active");
   });
 });

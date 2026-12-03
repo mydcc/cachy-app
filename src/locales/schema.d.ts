@@ -1096,6 +1096,7 @@ export type TranslationKey =
   | "botsList.grid.refusal.noOwnedPosition"
   | "botsList.grid.refusal.generic"
   | "botsList.grid.refusal.rangeAnchor"
+  | "botsList.grid.refusal.priceUnavailable"
   | "botsList.grid.arm"
   | "botsList.grid.armNamed"
   | "botsList.grid.disarm"
