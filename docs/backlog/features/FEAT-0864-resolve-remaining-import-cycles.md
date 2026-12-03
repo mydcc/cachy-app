@@ -2,7 +2,8 @@
 id: FEAT-0864
 title: Resolve the two remaining dependency cycles
 type: feature
-status: in-progress
+status: done
+shipped: unreleased
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -10,7 +11,6 @@ area: architecture
 data_class: none
 adr: none
 depends_on: []
-assignee: opencode
 ---
 
 # FEAT-0864 — Resolve the two remaining dependency cycles
@@ -54,11 +54,11 @@ an unregistered port throws instead of silently doing nothing.
 
 ## Acceptance criteria
 
-- [ ] `npm run check:cycles` reports no dependency cycle at all (static and combined)
-- [ ] `scripts/arch-cycles.baseline.json` carries `combined.sccs: []` and the lowered `services->stores` count
-- [ ] `eslint.architecture.boundaries.js` no longer lists `src/services/dataRepairService.ts`
-- [ ] `cycle_ratchet.test.ts` and `boundary_allowlist.test.ts` pass, including their "has not drifted" halves
-- [ ] The window and journal suites that cover the two paths still pass
+- [x] `npm run check:cycles` reports no dependency cycle at all (static and combined)
+- [x] `scripts/arch-cycles.baseline.json` carries `combined.sccs: []` and the lowered `services->stores` count
+- [x] `eslint.architecture.boundaries.js` no longer lists `src/services/dataRepairService.ts`
+- [x] `cycle_ratchet.test.ts` and `boundary_allowlist.test.ts` pass, including their "has not drifted" halves
+- [x] The window and journal suites that cover the two paths still pass
 
 ## Out of scope
 
