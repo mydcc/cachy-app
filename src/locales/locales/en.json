@@ -3058,6 +3058,7 @@
       "takerFee": "Taker fee",
       "makerFee": "Maker fee",
       "feeHint": "Basis points. 6 bps = 0.06 %.",
+      "makerFeeHint": "Basis points. Charged when a limit order rested in the book before it filled. A limit that crosses the market when it is placed pays the taker fee.",
       "partialRatio": "Partial fill ratio",
       "partialRatioHint": "Share of the requested quantity a partial fill delivers, when that failure mode is selected.",
       "invalidValue": "That value was not stored. It has to be a number of zero or more.",
