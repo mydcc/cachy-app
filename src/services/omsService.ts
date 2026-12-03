@@ -72,16 +72,8 @@ class OrderManagementSystem {
 
     public updateOrder(order: OMSOrder) {
         const previous = this.orders.get(order.id);
-        const isKnown = previous !== undefined;
 
-        // Ring Buffer Logic:
-        // If we are at capacity and this is a NEW order, we must make space.
-        // We do NOT reject new orders. We evict the oldest ones.
-        if (!isKnown && this.orders.size >= this.MAX_ORDERS) {
-            this.pruneOrders(true); // Force prune one item
-        }
-
-        this.orders.set(order.id, order);
+        this.insertOrder(order);
         logger.log("market", `[OMS] Order Updated: ${order.id} (${order.status})`);
 
         /*
@@ -112,9 +104,23 @@ class OrderManagementSystem {
         }
     }
 
+    /**
+     * Ring Buffer Logic, shared by every write into `orders`. At capacity, a
+     * NEW id makes space by evicting the oldest entry; new orders are never
+     * rejected. Both entry points go through here — when the check lived in
+     * `updateOrder` alone, an optimistic add pushed the map past `MAX_ORDERS`
+     * and it never came back down (BUG-0859).
+     */
+    private insertOrder(order: OMSOrder) {
+        if (!this.orders.has(order.id) && this.orders.size >= this.MAX_ORDERS) {
+            this.pruneOrders(true); // Force prune one item
+        }
+        this.orders.set(order.id, order);
+    }
+
     public addOptimisticOrder(order: OMSOrder) {
         order._isOptimistic = true;
-        this.orders.set(order.id, order);
+        this.insertOrder(order);
         logger.log("market", `[OMS] Optimistic Order Added: ${order.id}`);
     }
 

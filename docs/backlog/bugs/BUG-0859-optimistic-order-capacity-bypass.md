@@ -2,7 +2,7 @@
 id: BUG-0859
 title: Optimistic order adds bypass the OMS ring-buffer capacity check
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: execution
 data_class: none
 adr: none
 depends_on: []
+assignee: opencode
+branch: fix/optimistic-order-capacity
 ---
 
 # BUG-0859 — Optimistic order adds bypass the OMS ring-buffer capacity check
@@ -50,15 +52,16 @@ cannot grow the map without limit.
 
 ## Acceptance criteria
 
-- [ ] A test fills the map to `MAX_ORDERS` via `updateOrder`, adds an
+- [x] A test fills the map to `MAX_ORDERS` via `updateOrder`, adds an
       optimistic order, and asserts the size stays at `MAX_ORDERS`.
-- [ ] The test fails without the fix.
-- [ ] The optimistic order that was added survives the eviction of an older
+- [x] The test fails without the fix.
+- [x] The optimistic order that was added survives the eviction of an older
       entry, and the watchdog still removes it after its TTL.
-- [ ] The formal model in
+- [x] The formal model in
       [`docs/verification/quint/oms_reconciliation.qnt`](../../verification/quint/oms_reconciliation.qnt)
-      drops its `optimisticCapacityBypass` marker once the code enforces the
-      bound.
+      drops its over-capacity tolerance once the code enforces the bound
+      (the shipped model expressed it as "an optimistic order is resident"
+      rather than a separate marker).
 
 ## Links
 

@@ -18,7 +18,8 @@
 //   - FEAT-0057: REST balance hydration preserves WS-only margin fields; WS preserves REST position fields
 //   - IDEA-0563: Private WS teardown demotes live balance to unmeasured without touching paper snapshots
 //   - BUG-0858: Bitget terminal order statuses are lowercase (model scope: Bitunix's close set)
-//   - BUG-0859: addOptimisticOrder bypasses the ring-buffer capacity check
+//   - BUG-0859: addOptimisticOrder bypassed the ring-buffer capacity check; both
+//     entry points now share one capacity-checked insert
 //
 // One module on purpose: the eight checked invariants and the eight scenarios
 // share a single state schema, so splitting the file would split the state
@@ -611,13 +612,15 @@ module oms_reconciliation {
 
   // OMS addOptimisticOrder: marks order optimistic without announcing a venue transition.
   //
-  // Production does NOT check capacity here — `omsService.addOptimisticOrder` is a
-  // bare `orders.set(...)` (src/services/omsService.ts:115), unlike `updateOrder`,
-  // which prunes at MAX_ORDERS. The model reproduces that gap instead of closing it:
-  // an over-capacity state can therefore only originate here, which is what
-  // `invOmsRingBufferBounded` asserts. Closing the gap is BUG-0859.
+  // Goes through the same capacity-checked insert as `updateOrder`
+  // (`omsService.insertOrder`, BUG-0859), so a new id at capacity evicts first.
   action omsAddOptimisticOrder(orderId: int): bool = {
     val isKnown = omsOrders.keys().contains(orderId)
+    val needsEvict = omsOrders.keys().size() >= MAX_ORDERS
+    val evictId = if (needsEvict) pickEvictionCandidate(omsOrders) else -1
+    val afterEvict =
+      if (evictId != -1) mapRemove(omsOrders, evictId)
+      else omsOrders
     val nextSeq = omsInsertCounter + 1
     val newEntry: OmsOrder = {
       status: OrdPending,
@@ -631,7 +634,7 @@ module oms_reconciliation {
       clock' = clock + 1,
       unchangedReadOrder,
       unchangedAccount,
-      omsOrders' = omsOrders.put(orderId, newEntry),
+      omsOrders' = afterEvict.put(orderId, newEntry),
       omsInsertCounter' = nextSeq,
       omsPositions' = omsPositions,
       announcedCount' = announcedCount,
@@ -779,14 +782,11 @@ module oms_reconciliation {
   val invOpenOrdersOnlyPending =
     accOpenOrders.keys().forall(id => not(isFinalized(accOpenOrders.get(id))))
 
-  // I7 (BUG-0003, BUG-0859): the venue-update path keeps the map bounded.
-  //     Production's `addOptimisticOrder` does not capacity-check
-  //     (src/services/omsService.ts:115), so over-capacity is tolerated only
-  //     while an optimistic order is resident. Remove the eviction from
-  //     `omsUpdateOrder` and this fails with no optimistic order in the map.
+  // I7 (BUG-0003, BUG-0859): every write path keeps the map at or below
+  //     MAX_ORDERS. Remove the eviction from either `omsUpdateOrder` or
+  //     `omsAddOptimisticOrder` and this fails.
   val invOmsRingBufferBounded =
-    omsOrders.keys().size() <= MAX_ORDERS or
-    omsOrders.keys().exists(id => omsOrders.get(id).isOptimistic)
+    omsOrders.keys().size() <= MAX_ORDERS
 
   // I8 (FEAT-0025) is likewise scenario-verified, not ghost-verified: `statusChanged`
   // and "repeat while resident" are mutually exclusive by construction, so a counter
@@ -952,11 +952,9 @@ module oms_reconciliation {
       )
   }
 
-  // BUG-0859: the optimistic add path has no capacity check in production, so it is
-  // the only way past MAX_ORDERS. The model reproduces that instead of hiding it,
-  // which is why `invOmsRingBufferBounded` tolerates over-capacity only while an
-  // optimistic order is resident.
-  run omsOptimisticAddBypassesCapacityTest = {
+  // BUG-0859: an optimistic add at capacity evicts the oldest entry outside the
+  // preserve window and keeps the order it just added.
+  run omsOptimisticAddRespectsCapacityTest = {
     init
       .then(omsUpdateOrder(1, OrdPending))
       .then(omsUpdateOrder(2, OrdPending))
@@ -966,10 +964,11 @@ module oms_reconciliation {
         omsOrders.keys().size() == MAX_ORDERS and
         omsOrders.keys().forall(id => not(omsOrders.get(id).isOptimistic))
       )
-      .then(omsAddOptimisticOrder(5)) // production does not prune here
+      .then(omsAddOptimisticOrder(5)) // evicts order 1, the oldest outside PRESERVE_LATEST
       .expect(
-        omsOrders.keys().size() == MAX_ORDERS + 1 and
+        omsOrders.keys().size() == MAX_ORDERS and
         omsOrders.get(5).isOptimistic and
+        not(omsOrders.keys().contains(1)) and
         invAllSafety
       )
   }

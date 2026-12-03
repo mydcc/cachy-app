@@ -267,6 +267,60 @@ describe('OrderManagementSystem', () => {
     expect(omsService.getAllOrders().length).toBe(limit);
   });
 
+  describe('optimistic adds respect the ring-buffer bound (BUG-0859)', () => {
+    const pending = (id: string, timestamp = Date.now()): OMSOrder => ({
+      id,
+      symbol: 'BTCUSDT',
+      side: 'buy',
+      type: 'limit',
+      price: new Decimal(100),
+      amount: new Decimal(1),
+      filledAmount: new Decimal(0),
+      status: 'pending',
+      timestamp,
+    });
+
+    function fillToCapacity() {
+      for (let i = 0; i < oms.MAX_ORDERS; i++) omsService.updateOrder(pending(`venue-${i}`));
+    }
+
+    it('keeps the map at MAX_ORDERS when an optimistic order arrives at capacity', () => {
+      fillToCapacity();
+
+      omsService.addOptimisticOrder(pending('optimistic-1'));
+
+      expect(omsService.getAllOrders().length).toBe(oms.MAX_ORDERS);
+    });
+
+    it('evicts an older entry, not the optimistic order it just added', () => {
+      fillToCapacity();
+
+      omsService.addOptimisticOrder(pending('optimistic-1'));
+
+      expect(omsService.getOrder('optimistic-1')).toBeDefined();
+      expect(omsService.getOrder('venue-0')).toBeUndefined();
+    });
+
+    it('lets the watchdog remove the optimistic order once its TTL has passed', () => {
+      fillToCapacity();
+      omsService.addOptimisticOrder(pending('optimistic-1', Date.now() - 60_000));
+
+      omsService.removeOrphanedOptimistic(30_000);
+
+      expect(omsService.getOrder('optimistic-1')).toBeUndefined();
+      expect(omsService.getAllOrders().length).toBe(oms.MAX_ORDERS - 1);
+    });
+
+    it('does not evict anything when the optimistic id is already known', () => {
+      fillToCapacity();
+
+      omsService.addOptimisticOrder(pending('venue-5'));
+
+      expect(omsService.getAllOrders().length).toBe(oms.MAX_ORDERS);
+      expect(omsService.getOrder('venue-0')).toBeDefined();
+    });
+  });
+
   describe('updatePosition preserves positionId/positionMode across partial pushes (BUG-0064)', () => {
     it('keeps a previously known positionId/positionMode when a later push omits them', () => {
       omsService.updatePosition({
