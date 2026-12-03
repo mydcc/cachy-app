@@ -25,6 +25,7 @@ import { Z_LAYERS, WINDOW_STACK_Z_SPAN } from "./zLayers";
 import { isReservedBandWindow } from "./windowBands";
 import { isRuleTarget } from "./windowRules";
 import { WINDOW_SWITCHER_CLASS } from "./windowSwitcher";
+import { registerWindowSessionPort } from "./windowSessionPort";
 import { ModalWindow } from "./implementations/ModalWindow.svelte";
 import { IframeWindow } from "./implementations/IframeWindow.svelte";
 // ChartWindow and ChannelWindow are imported dynamically in createFromData 
@@ -611,3 +612,12 @@ class WindowManager {
 }
 
 export const windowManager = new WindowManager();
+
+// The controllers in `implementations/` must not import this module: that
+// would complete the `ChartWindow <-> WindowManager` cycle the arch ratchet
+// freezes. They ask the port instead, and it calls the singleton lazily so a
+// spy on either method still intercepts.
+registerWindowSessionPort({
+    requestSessionSave: () => windowManager.requestSessionSave(),
+    close: (id) => windowManager.close(id),
+});
