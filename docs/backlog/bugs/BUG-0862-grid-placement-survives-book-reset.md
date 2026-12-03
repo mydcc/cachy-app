@@ -46,6 +46,11 @@ refuses a deleted grid. Random simulation only reached it once the model's
 exemption was narrowed to a grid that still holds something; the boolean
 exemption it replaced went blind for the rest of the trace.
 
+A second trace (seed `0x1db027884cf476`) adds the third shape. The grid's stop
+cancels the late order, and while the stop runs its close it still counts as
+occupying the slot — beside the manual position that is already there. Both
+shapes are consequences the fix has to cover, not separate bugs.
+
 The code paths that disagree:
 
 - `src/services/alertEngine/gridRuntime.ts` `handleBookReset` writes
@@ -83,8 +88,9 @@ Proposed, not decided:
 - [ ] A test reproduces both orderings and fails without the fix
 - [ ] The test passes with the fix
 - [ ] The two `...Bug0862Test` scenarios are inverted (the late order is
-      refused) and the `staleHoldingsOnBook` exemption is removed from
-      `invSingleOwner` and `invNoOwnerlessOrphan`, along with `lateOwnerGrids`
+      refused) and the `lateOrderOwnerOnSlot` and `deletedLateOrderOwner`
+      exemptions are removed from `invSingleOwner` and `invNoOwnerlessOrphan`,
+      along with `lateOwnerGrids`
 
 ## Out of scope
 
