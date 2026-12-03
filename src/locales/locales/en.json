@@ -1264,7 +1264,8 @@
         "manualAddBlocked": "Manual adds to this grid position are blocked. Enable “Manual adds to grid positions” in the bots panel to allow them.",
         "noOwnedPosition": "This grid no longer owns a share of the position.",
         "generic": "The grid action was refused.",
-        "rangeAnchor": "There is no closed candle yet to anchor the range on. Try again after the next close."
+        "rangeAnchor": "There is no closed candle yet to anchor the range on. Try again after the next close.",
+        "priceUnavailable": "There is no live price for this symbol yet, so the grid cannot tell which levels may rest below and above it. Try again once the price is shown."
       },
       "arm": "Arm",
       "armNamed": "Arm {name}",

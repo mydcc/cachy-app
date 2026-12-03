@@ -1264,7 +1264,8 @@
         "manualAddBlocked": "Manuelle Zukäufe zu dieser Grid-Position sind blockiert. Aktiviere „Manuelle Zukäufe zu Grid-Positionen“ im Bots-Tab, um sie zu erlauben.",
         "noOwnedPosition": "Dieses Grid besitzt keinen Anteil der Position mehr.",
         "generic": "Die Grid-Aktion wurde abgelehnt.",
-        "rangeAnchor": "Noch keine geschlossene Kerze, an der die Range verankert werden kann. Nach dem nächsten Schluss erneut versuchen."
+        "rangeAnchor": "Noch keine geschlossene Kerze, an der die Range verankert werden kann. Nach dem nächsten Schluss erneut versuchen.",
+        "priceUnavailable": "Für dieses Symbol gibt es noch keinen Live-Kurs, daher kann das Grid nicht bestimmen, welche Stufen darunter und darüber ruhen dürfen. Erneut versuchen, sobald der Kurs angezeigt wird."
       },
       "arm": "Scharf schalten",
       "armNamed": "{name} scharf schalten",

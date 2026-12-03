@@ -1681,6 +1681,17 @@ class PaperExchange {
         );
     }
 
+    /**
+     * BUG-0875 — the price the simulator settles resting orders against, or
+     * `null` when the feed has none. A grid asks this before it places an
+     * opening order, so "rests as a maker" is judged on the same price that
+     * would otherwise fill the order on the next tick.
+     */
+    public referencePrice(symbol: string): Decimal | null {
+        const price = priceFeed(symbol);
+        return price !== null && price.isFinite() && price.gt(0) ? price : null;
+    }
+
     private hasCrossed(order: PaperOrder, price: Decimal): boolean {
         const level = toDecimal(order.price) ?? toDecimal(order.triggerPrice);
         if (level === null) return false;

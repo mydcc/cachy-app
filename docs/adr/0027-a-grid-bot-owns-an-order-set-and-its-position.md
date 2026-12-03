@@ -211,3 +211,40 @@ The range resolution is a core function: anchor and document in, `lower`,
 - A relative range without a stop beyond it, or one whose anchor is a live
   price rather than a closed candle.
 - A run that recomputes its range after it started.
+
+## Amendment (2026-12-03): opening orders rest on the maker side (BUG-0875)
+
+- **Amendment status:** Accepted (2026-12-03) — decided by @mydcc on
+  2026-12-03; accepted with the review and merge of BUG-0875
+- **Deciders:** @mydcc
+
+### Context
+
+Point 4 says how the ladder rebalances, but not where it may rest. The runtime
+placed the opening order of every level, including buy levels above the market
+of a long grid. Those orders are marketable, so a start bought most of the
+ladder at once, at the taker fee and above the market — a position nobody
+asked for (BUG-0875).
+
+### Decision
+
+**13. An opening order rests on the maker side of the live price.** A long
+grid places a level's buy only below the paper exchange's live price, a short
+grid a level's sell only above it. A level on the other side is held back and
+placed when the price passes it. Closing orders are not held back: a close that
+crosses the market takes the profit it was placed for.
+
+- **The live price decides placement, not the range.** The anchor of a
+  relative range stays a closed candle (point 12); the live price only decides
+  which of the resolved levels may rest now.
+- **No live price, no start.** A start without a live price for the symbol is
+  refused (`price-unavailable`); the runtime does not guess a side.
+- **Opening at the start on purpose is a separate decision.** A grid that buys
+  the levels above the start at once ("open position on creation") needs its
+  own document field and its own worst-case display; until then it is not
+  possible.
+
+### What is now forbidden
+
+- An opening order that is marketable when it is placed.
+- A start that picks which levels rest without a live price.

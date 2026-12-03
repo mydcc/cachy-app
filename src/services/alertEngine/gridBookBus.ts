@@ -20,6 +20,8 @@
  * and `gridRuntime` (matching `botSubmissionBus.ts` so services stay out of import cycles).
  */
 
+import type { Decimal } from "decimal.js";
+
 type GridBookChangeListener = () => void;
 type GridBookResetListener = () => void;
 export type GridSlotReservationCheck = (
@@ -48,6 +50,37 @@ export function setGridBookResetListener(next: GridBookResetListener | null): vo
 
 export function notifyGridBookReset(): void {
   resetListener?.();
+}
+
+type GridPriceListener = (symbol: string, price: Decimal) => void;
+
+let priceListener: GridPriceListener | null = null;
+let watchedSymbols: () => readonly string[] = () => [];
+
+/**
+ * BUG-0875 — a grid holds back the levels it cannot place as resting orders
+ * and places them once the price has moved past their line. The paper book
+ * reports each price it settles against here.
+ */
+export function setGridPriceListener(next: GridPriceListener | null): void {
+  priceListener = next;
+}
+
+export function notifyGridPrice(symbol: string, price: Decimal): void {
+  priceListener?.(symbol, price);
+}
+
+/**
+ * Symbols a grid is waiting on. The paper book only ticks symbols it holds
+ * orders or positions in, and a grid started below its whole range holds
+ * neither, so it names the symbols it still needs prices for.
+ */
+export function setGridWatchedSymbols(next: (() => readonly string[]) | null): void {
+  watchedSymbols = next ?? (() => []);
+}
+
+export function gridWatchedSymbols(): readonly string[] {
+  return watchedSymbols();
 }
 
 export function setGridSlotReservationCheck(next: GridSlotReservationCheck | null): void {

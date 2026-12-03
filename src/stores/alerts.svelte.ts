@@ -1136,6 +1136,7 @@ export function gridRuntimeEnvironment(
         positions: () => paperState.positions,
         orders: () => paperState.orders,
         fills: () => paperState.fills,
+        referencePrice: (symbol) => deps.paperExchange.referencePrice(symbol),
         placeGridOrder: (params) => deps.tradeService.placeGridOrder(params),
         cancelOrdersOwnedBy: (botId) => deps.paperExchange.cancelOrdersOwnedBy(botId),
         cancelOpeningOrdersOwnedBy: (botId) =>
