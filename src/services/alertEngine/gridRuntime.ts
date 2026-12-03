@@ -28,6 +28,7 @@
  */
 
 import { Decimal } from "decimal.js";
+import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import {
   counterOrderOf,
   gridExposure,
@@ -216,26 +217,6 @@ interface HeldBackLevels {
 /** True when an opening order at `openPrice` rests instead of filling at `price`. */
 function restsAsMaker(side: GridDocument["side"], openPrice: Decimal, price: Decimal): boolean {
   return side === "long" ? openPrice.lt(price) : openPrice.gt(price);
-}
-
-/**
- * Filter fills belonging to the current active run of a grid.
- * Uses `startedAfterFillId` when present (handles same-millisecond restarts
- * in fast tests), falling back to `startedAt` if older fills were evicted.
- */
-function runFillsSince(
-  fills: readonly PaperFill[],
-  startedAt: number | undefined,
-  startedAfterFillId: string | undefined,
-): readonly PaperFill[] {
-  if (startedAfterFillId !== undefined) {
-    const idx = fills.findIndex((f) => f.fillId === startedAfterFillId);
-    if (idx !== -1) return fills.slice(idx + 1);
-  }
-  if (startedAt !== undefined) {
-    return fills.filter((f) => f.createdAt >= startedAt);
-  }
-  return fills;
 }
 
 export class GridRuntime {
