@@ -922,6 +922,31 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         await vi.waitFor(() => expect(stopGridBotMock).toHaveBeenCalledWith("grid-1"));
     });
 
+    it("splits the run's PnL into grid profit and realised result (FEAT-0868)", () => {
+        seedGrid("grid-1");
+        localStorage.setItem(
+            "cachy_grid_state_v1",
+            JSON.stringify({ "grid-1": { status: "active", openSlots: [1], startedAt: 1 } }),
+        );
+        const bot = { origin: "bot" as const, botId: "grid-1", ruleId: "grid-1", strategyHash: HASH };
+        const base = { symbol: "BTCUSDT", side: "BUY" as const, orderType: "LIMIT", qty: "0.01", positionId: "paper-pos-1" };
+        paperState.addFill({ ...base, ...bot, fillId: "f1", orderId: "o1", clientOrderId: "grid:grid-1:s0:open", tradeSide: "OPEN", price: "90000", fee: "0.18", realizedPnl: "0", createdAt: 10 });
+        paperState.addFill({ ...base, ...bot, fillId: "f2", orderId: "o2", clientOrderId: "grid:grid-1:s0:close", tradeSide: "CLOSE", price: "92500", fee: "0.185", realizedPnl: "24.815", createdAt: 20 });
+        paperState.addFill({ ...base, ...bot, fillId: "f3", orderId: "o3", clientOrderId: "grid:grid-1:s1:open", tradeSide: "OPEN", price: "92500", fee: "0.185", realizedPnl: "0", createdAt: 30 });
+        alertState.gridsVersion += 1;
+        render();
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        const line = row.querySelector<HTMLElement>('[data-testid="grid-run-pnl"]');
+        expect(line?.textContent).toContain("Grid profit (");
+        // 25 − 0.18 − 0.185
+        expect(row.querySelector('[data-testid="grid-run-profit"]')?.textContent?.trim()).toBe("+24.635");
+        // 24.815 − both opening fees: the open level has already cost its fee
+        expect(row.querySelector('[data-testid="grid-run-realized"]')?.textContent?.trim()).toBe("+24.45");
+        // No priced position, so no total is claimed.
+        expect(row.querySelector('[data-testid="grid-run-total"]')).toBeNull();
+    });
+
     it("reads account_unavailable when paper trading is off and states both ladder and stop-out are frozen", () => {
         seedGrid("grid-frozen");
         setGridState("grid-frozen", "active", [0]);

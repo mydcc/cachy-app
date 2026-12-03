@@ -63,6 +63,7 @@
   import { gridRefusalKey } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
+  import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
   import { botsState } from "../../stores/botsState.svelte";
   import {
     PAPER_ACCOUNT,
@@ -162,6 +163,8 @@
     life: GridLifeState;
     position: PaperPosition | null;
     pnl: Decimal | null;
+    /** FEAT-0868 — completed cycles and realised result of the current run. */
+    runPnl: GridRunPnl | null;
   }
 
   type Row = BotRow | GridRow | LingeringRow;
@@ -332,6 +335,7 @@
         life,
         position,
         pnl: null,
+        runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
       });
     }
 
@@ -372,6 +376,22 @@
    * Price ticks only overlay grid PnL. The static rows above keep their store
    * reads and guard-ledger parsing off this hot path.
    */
+  /**
+   * FEAT-0868 — null until the run has a fill, so an idle grid shows no
+   * zeroes it never earned. Fills change on fills, not on ticks.
+   */
+  function runPnlOf(
+    grid: GridDocument,
+    record: ReturnType<typeof readGridStates>[string] | undefined,
+  ): GridRunPnl | null {
+    if (record?.startedAt === undefined && record?.startedAfterFillId === undefined) return null;
+    const pnl = gridRunPnl(grid.side, grid.id, paperState.fills, {
+      startedAt: record.startedAt,
+      startedAfterFillId: record.startedAfterFillId,
+    });
+    return pnl.cycles === 0 && pnl.realized.isZero() ? null : pnl;
+  }
+
   let rows = $derived.by<Row[]>(() => {
     if (botsState.executingAccount !== PAPER_ACCOUNT) return baseRows;
     const pricedById = new Map(
@@ -894,6 +914,41 @@
                 {$_("botsList.grid.startRefused", {
                   values: { reason: $_(gridRefusalKey(row.startRefusedReason)) },
                 })}
+              </p>
+            {/if}
+
+            {#if row.runPnl}
+              {@const total = row.pnl !== null ? row.runPnl.realized.plus(row.pnl) : null}
+              <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-run-pnl">
+                {$_("botsList.grid.gridProfit", { values: { cycles: row.runPnl.cycles } })}
+                <span
+                  class="font-mono"
+                  class:text-[var(--success-color)]={row.runPnl.gridProfit.gt(0)}
+                  class:text-[var(--danger-color)]={row.runPnl.gridProfit.isNegative()}
+                  data-testid="grid-run-profit"
+                >
+                  {row.runPnl.gridProfit.gt(0) ? "+" : ""}{formatDynamicDecimal(row.runPnl.gridProfit)}
+                </span>
+                · {$_("botsList.grid.realized")}
+                <span
+                  class="font-mono"
+                  class:text-[var(--success-color)]={row.runPnl.realized.gt(0)}
+                  class:text-[var(--danger-color)]={row.runPnl.realized.isNegative()}
+                  data-testid="grid-run-realized"
+                >
+                  {row.runPnl.realized.gt(0) ? "+" : ""}{formatDynamicDecimal(row.runPnl.realized)}
+                </span>
+                {#if total !== null}
+                  · {$_("botsList.grid.total")}
+                  <span
+                    class="font-mono"
+                    class:text-[var(--success-color)]={total.gt(0)}
+                    class:text-[var(--danger-color)]={total.isNegative()}
+                    data-testid="grid-run-total"
+                  >
+                    {total.gt(0) ? "+" : ""}{formatDynamicDecimal(total)}
+                  </span>
+                {/if}
               </p>
             {/if}
 
