@@ -19,6 +19,7 @@ import { settingsState } from "./settings.svelte";
 import { untrack } from "svelte";
 import { safeJsonParse } from "../utils/safeJson";
 import { serializationService } from "../services/serializationService";
+import { registerJournalRepairPort } from "../services/journalRepairPort";
 import { safeLocalStorage } from "../utils/storageWrapper";
 
 export class JournalManager {
@@ -463,6 +464,16 @@ export class JournalManager {
 }
 
 export const journalState = new JournalManager();
+
+// `dataRepairService` repairs entries in place. It asks this port instead of
+// importing the store: the store already imports it (lazily) to fill missing
+// ATR values after load, and the direct import would complete that cycle.
+registerJournalRepairPort({
+  get entries() {
+    return journalState.entries;
+  },
+  updateEntry: (entry) => journalState.updateEntry(entry),
+});
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {
