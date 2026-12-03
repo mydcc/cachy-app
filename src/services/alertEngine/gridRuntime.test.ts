@@ -192,6 +192,7 @@ beforeEach(() => {
   paperState.setConfig("failureMode", "none");
   paperState.setConfig("slippageBps", "0");
   paperState.setConfig("takerFeeBps", "0");
+  paperState.setConfig("makerFeeBps", "0");
   paperState.setConfig("startingBalance", "10000");
   paperState.resetBook();
   paperTradingService.install();
@@ -544,8 +545,10 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     });
   });
 
-  it("rebalances filled levels into reduce-only counter-orders with Decimal taker fees, and re-opens on close", async () => {
+  it("rebalances filled levels into reduce-only counter-orders with Decimal maker fees, and re-opens on close", async () => {
     paperState.setConfig("takerFeeBps", "6"); // 0.06%
+    // BUG-0864 — both legs rest in the book, so both pay the maker rate.
+    paperState.setConfig("makerFeeBps", "2"); // 0.02%
     paperTradingService.resetBook();
 
     // 2 levels on [40000, 42000] -> slot 0: open 40000 / close 41000, slot 1: open 41000 / close 42000.
@@ -575,9 +578,11 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     expect(openFill).toBeDefined();
     expect(openFill?.origin).toBe("bot");
     expect(openFill?.botId).toBe("grid-1");
-    // Open fill fee: 40900 * 0.02 * 0.0006 = 0.4908
+    // BUG-0864 — the resting level trades at its own price, 41000, not at
+    // the 40900 the feed jumped to. Fee: 41000 * 0.02 * 0.0002 = 0.164
+    expect(openFill?.price).toBe("41000");
     expect(openFill?.fee).toBe(
-      new Decimal("40900").times("0.02").times("0.0006").toString(),
+      new Decimal("41000").times("0.02").times("0.0002").toString(),
     );
 
     const counterOrder = paperState.orders.find(
@@ -603,10 +608,10 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     expect(closeFill?.tradeSide).toBe("CLOSE");
     expect(paperState.positions).toHaveLength(0);
 
-    const expectedCloseFee = new Decimal("42000").times("0.02").times("0.0006");
+    const expectedCloseFee = new Decimal("42000").times("0.02").times("0.0002");
     expect(closeFill?.fee).toBe(expectedCloseFee.toString());
     const expectedNet = new Decimal("42000")
-      .minus("40900")
+      .minus("41000")
       .times("0.02")
       .minus(expectedCloseFee);
     expect(closeFill?.realizedPnl).toBe(expectedNet.toString());

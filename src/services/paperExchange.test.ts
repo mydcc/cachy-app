@@ -47,6 +47,7 @@ beforeEach(() => {
     paperState.setConfig("failureMode", "none");
     paperState.setConfig("slippageBps", "0");
     paperState.setConfig("takerFeeBps", "0");
+    paperState.setConfig("makerFeeBps", "0");
     paperState.setConfig("startingBalance", "10000");
     paperState.resetBook();
     feed = { BTCUSDT: PRICE };
@@ -707,7 +708,8 @@ describe("paperExchange — the fill record", () => {
 
         paperExchange.settleRestingOrders("BTCUSDT", new Decimal(48900));
         expect(paperState.fills).toHaveLength(1);
-        expect(paperState.fills[0].price).toBe("48900");
+        // BUG-0864 — a resting limit trades at its own price.
+        expect(paperState.fills[0].price).toBe("49000");
     });
 
     it("answers a history request from the record, newest first", async () => {

@@ -2681,6 +2681,7 @@ export type TranslationKey =
   | "settings.paper.takerFee"
   | "settings.paper.makerFee"
   | "settings.paper.feeHint"
+  | "settings.paper.makerFeeHint"
   | "settings.paper.partialRatio"
   | "settings.paper.partialRatioHint"
   | "settings.paper.invalidValue"

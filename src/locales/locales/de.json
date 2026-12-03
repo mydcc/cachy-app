@@ -3058,6 +3058,7 @@
       "takerFee": "Taker-Gebühr",
       "makerFee": "Maker-Gebühr",
       "feeHint": "Basispunkte. 6 bps = 0,06 %.",
+      "makerFeeHint": "Basispunkte. Fällt an, wenn eine Limit-Order im Orderbuch lag, bevor sie ausgeführt wurde. Ein Limit, das beim Platzieren den Markt kreuzt, zahlt die Taker-Gebühr.",
       "partialRatio": "Teilausführungs-Anteil",
       "partialRatioHint": "Anteil der angefragten Menge, den eine Teilausführung liefert, wenn dieser Fehlermodus gewählt ist.",
       "invalidValue": "Dieser Wert wurde nicht gespeichert. Er muss eine Zahl ab null sein.",

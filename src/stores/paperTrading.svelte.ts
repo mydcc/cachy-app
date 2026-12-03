@@ -210,6 +210,14 @@ export interface PaperOrder {
      */
     leverage?: string;
     /**
+     * BUG-0864 — whether a plain limit order rested in the book when it was
+     * placed (`maker`: it adds liquidity, trades at its own price and pays
+     * the maker fee) or crossed the market at once (`taker`). Absent on
+     * trigger and plan orders and on orders persisted before the field
+     * existed; those are charged as takers.
+     */
+    liquidity?: "maker" | "taker";
+    /**
      * FEAT-0819 — who placed this order, in the same four fields the
      * position and the opening fill carry (FEAT-0806), so a resting entry
      * that the feed fills later is attributed exactly like a market fill.
@@ -399,6 +407,8 @@ const PaperOrderSchema = z.object({
     slOrderType: z.string().optional().catch(undefined),
     // FEAT-0869 — an unreadable value falls back to the account's leverage.
     leverage: decimalString.optional().catch(undefined),
+    // BUG-0864 — an unreadable value falls back to the taker fee.
+    liquidity: z.enum(["maker", "taker"]).optional().catch(undefined),
     // FEAT-0819 — see PaperPositionSchema's origin note on the catch.
     origin: z.enum(["bot", "manual"]).optional().catch(undefined),
     botId: z.string().optional(),

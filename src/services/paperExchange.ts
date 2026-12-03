@@ -163,6 +163,26 @@ function statedLeverage(payload: Record<string, unknown>): Decimal | null {
     return stated !== null && stated.isFinite() && stated.gt(0) ? stated : null;
 }
 
+function flip(side: "BUY" | "SELL"): "BUY" | "SELL" {
+    return side === "BUY" ? "SELL" : "BUY";
+}
+
+/**
+ * BUG-0864 — a limit order rests as a maker when it does not cross the price
+ * at placement: a buy below it, a sell above it. Without a price the order is
+ * charged as a taker, the side that costs the trader more.
+ */
+function restingLiquidity(
+    symbol: string,
+    execSide: "BUY" | "SELL",
+    limit: Decimal,
+): "maker" | "taker" {
+    const price = priceFeed(symbol);
+    if (price === null || !price.isFinite() || price.lte(0)) return "taker";
+    const rests = execSide === "BUY" ? limit.lt(price) : limit.gt(price);
+    return rests ? "maker" : "taker";
+}
+
 function toDecimal(value: unknown, fallback: Decimal | null = null): Decimal | null {
     if (value === null || value === undefined || value === "") return fallback;
     if (value instanceof Decimal || Decimal.isDecimal(value)) return value as Decimal;
@@ -803,6 +823,9 @@ class PaperExchange {
         // immediately would make every strategy that uses limits look better
         // than it is.
         if (orderType !== "MARKET") {
+            const limitPrice = toDecimal(payload.price);
+            const triggerPrice =
+                toDecimal(payload.triggerPrice) ?? toDecimal(payload.stopPrice);
             const resting: PaperOrder = {
                 orderId,
                 clientOrderId,
@@ -810,10 +833,8 @@ class PaperExchange {
                 side,
                 orderType,
                 qty: requested.toString(),
-                price: toDecimal(payload.price)?.toString(),
-                triggerPrice: (
-                    toDecimal(payload.triggerPrice) ?? toDecimal(payload.stopPrice)
-                )?.toString(),
+                price: limitPrice?.toString(),
+                triggerPrice: triggerPrice?.toString(),
                 reduceOnly: closes || payload.reduceOnly === true,
                 tradeSide: payload.tradeSide === "CLOSE" ? "CLOSE" : "OPEN",
                 positionId:
@@ -847,6 +868,10 @@ class PaperExchange {
                                   ? payload.slOrderType
                                   : undefined,
                       }
+                    : {}),
+                // BUG-0864 — decided once, against the price at placement.
+                ...(orderType === "LIMIT" && limitPrice !== null && triggerPrice === null
+                    ? { liquidity: restingLiquidity(symbol, closes ? flip(side) : side, limitPrice) }
                     : {}),
                 // FEAT-0819 — the owner rests with the order, so the fill the
                 // feed delivers later is attributed like a market fill, and a
@@ -1097,8 +1122,10 @@ class PaperExchange {
         return Decimal.min(requested.times(ratio), requested);
     }
 
-    private takerFee(notional: Decimal): Decimal {
-        return notional.times(paperState.numeric("takerFeeBps")).div(BPS);
+    /** BUG-0864 — a resting maker fill pays the maker rate, everything else the taker rate. */
+    private fee(notional: Decimal, liquidity: "maker" | "taker"): Decimal {
+        const bps = liquidity === "maker" ? "makerFeeBps" : "takerFeeBps";
+        return notional.times(paperState.numeric(bps)).div(BPS);
     }
 
     // -- position maths -----------------------------------------------------
@@ -1113,10 +1140,11 @@ class PaperExchange {
         origin?: "bot" | "manual",
         attribution?: BotAttribution,
         applySlippage = true,
+        liquidity: "maker" | "taker" = "taker",
     ): FillResult {
         const price = applySlippage ? this.fillPrice(reference, side) : reference;
         const notional = price.times(qty);
-        const fee = this.takerFee(notional);
+        const fee = this.fee(notional, liquidity);
         const positionSide: "long" | "short" = side === "BUY" ? "long" : "short";
 
         const positions = [...paperState.positions];
@@ -1225,6 +1253,7 @@ class PaperExchange {
         applySlippage = true,
         origin?: "bot" | "manual",
         attribution?: BotAttribution,
+        liquidity: "maker" | "taker" = "taker",
     ): FillResult {
         // Bitunix's close shape carries the *position's* side, not the
         // execution direction (see buildCloseOrderFields in tradeService), so
@@ -1273,7 +1302,7 @@ class PaperExchange {
             positionSide === "long"
                 ? price.minus(entryForClose).times(closing)
                 : entryForClose.minus(price).times(closing);
-        const fee = this.takerFee(price.times(closing));
+        const fee = this.fee(price.times(closing), liquidity);
         const net = gross.minus(fee);
 
         const remaining = held.minus(closing);
@@ -1583,7 +1612,13 @@ class PaperExchange {
                         : null;
                 let fillRef = price;
                 const useSlippage = limitLevel === null;
-                if (limitLevel !== null) {
+                // BUG-0864 — an order that rested in the book trades at its
+                // own price, never at a better one the feed jumped to.
+                const liquidity: "maker" | "taker" =
+                    limitLevel !== null && order.liquidity === "maker" ? "maker" : "taker";
+                if (limitLevel !== null && liquidity === "maker") {
+                    fillRef = limitLevel;
+                } else if (limitLevel !== null) {
                     const execSide: "BUY" | "SELL" = closes
                         ? order.side === "BUY"
                             ? "SELL"
@@ -1605,6 +1640,7 @@ class PaperExchange {
                           useSlippage,
                           origin,
                           attribution,
+                          liquidity,
                       )
                     : this.applyOpen(
                           order.symbol,
@@ -1615,6 +1651,7 @@ class PaperExchange {
                           origin,
                           attribution,
                           useSlippage,
+                          liquidity,
                       );
                 this.recordFill(fill, {
                     orderId: order.orderId,
