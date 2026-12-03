@@ -15,6 +15,12 @@
  * Each mutation replaces exactly one snippet (the run fails if the snippet is
  * missing or ambiguous, so a refactor of the spec cannot silently retire a
  * mutation) and checks the one invariant it targets, under a fixed seed.
+ *
+ * Some violations need a chain of six to eight specific steps that random
+ * simulation practically never draws. Those mutations name a `scenario`: a
+ * `run …Test` in the spec that drives that chain and asserts nothing but the
+ * targeted invariant. The scenario must pass on the real spec (verify:quint
+ * runs it) and must fail on the mutated one.
  */
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -30,6 +36,7 @@ const SAMPLES = "2000";
 const STEPS = "30";
 
 const PLACEMENT = join(ROOT, "docs", "verification", "quint", "order_placement_attach.qnt");
+const GRID = join(ROOT, "docs", "verification", "quint", "grid_ownership.qnt");
 
 const MUTATIONS = [
   {
@@ -118,6 +125,72 @@ const MUTATIONS = [
     from: "val opened = accepted or outcome == EntryUnknownLanded",
     to: "val opened = outcome != EntryUnknownLost",
   },
+  {
+    name: "a grid starts beside another grid on the same slot",
+    spec: GRID,
+    invariant: "invSingleOwner",
+    from: "    GRIDS.exists(h => h != g and status.get(h) != SDeleted and occupying(status.get(h))),\n    manualPos.contains(Paper),",
+    to: "    false,\n    manualPos.contains(Paper),",
+  },
+  {
+    name: "a grid starts over a manual position",
+    spec: GRID,
+    invariant: "invSingleOwner",
+    from: "    manualPos.contains(Paper),\n    GRIDS.exists(h => h != g and filled",
+    to: "    false,\n    GRIDS.exists(h => h != g and filled",
+  },
+  {
+    name: "the paper exchange books a manual order on a grid's slot",
+    spec: GRID,
+    invariant: "invSingleOwner",
+    from: "acct == Paper implies not(reservedByGridOtherThan(MANUAL)),",
+    to: "true,",
+  },
+  {
+    name: "the gate routes a bot order to the live account",
+    spec: GRID,
+    invariant: "invGridActsOnOwnAccountOnly",
+    from: "      gateOk,\n      paperOn,\n",
+    to: "      gateOk,\n",
+  },
+  {
+    name: "a stop cancels every order on the symbol, not only its own",
+    spec: GRID,
+    invariant: "invGridActsOnOwnAccountOnly",
+    from: "pure def cancels(g: int, l: Leg): bool = l.owner == g and l.acct == Paper",
+    to: "pure def cancels(g: int, l: Leg): bool = true",
+  },
+  {
+    name: "a grid holding orders can be deleted",
+    spec: GRID,
+    invariant: "invNoOwnerlessOrphan",
+    scenario: "leftoverOrderBlocksDeletionTest",
+    from: "(status.get(g) == SArmed or status.get(g) == SClosed) and not(gridHolds(g))",
+    to: "(status.get(g) == SArmed or status.get(g) == SClosed)",
+  },
+  {
+    name: "the placement plan ignores orders already resting (restart duplicates)",
+    spec: GRID,
+    invariant: "invNoDuplicateLeg",
+    scenario: "restartReconcileKeepsOneOrderPerLevelTest",
+    from: ".filter(s => not(legs.exists(l => l.owner == g and l.slot == s and l.acct == Paper)))",
+    to: ".filter(s => true)",
+  },
+  {
+    name: "the placement plan re-opens a filled level",
+    spec: GRID,
+    invariant: "invNoDuplicateLeg",
+    from: ".map(s => if (filled.get(g).contains(s)) (s, KClose) else (s, KOpen))",
+    to: ".map(s => (s, KOpen))",
+  },
+  {
+    name: "two reconciles of one grid run without its lock",
+    spec: GRID,
+    invariant: "invNoDuplicateLeg",
+    scenario: "concurrentReconcileHeldByLockTest",
+    from: "def lockFree(g: int): bool = ops.get(g) == Set()",
+    to: "def lockFree(g: int): bool = true",
+  },
 ];
 
 function replaceOnce(source, from, to, label) {
@@ -142,24 +215,41 @@ try {
     const mutated = join(workDir, basename(mutation.spec));
     writeFileSync(mutated, source);
 
-    const result = spawnSync(
-      QUINT_BIN,
-      [
-        "run",
-        "--backend=typescript",
-        `--invariant=${mutation.invariant}`,
-        `--seed=${SEED}`,
-        `--max-samples=${SAMPLES}`,
-        `--max-steps=${STEPS}`,
-        "--verbosity=1",
-        mutated,
-      ],
-      { cwd: ROOT, encoding: "utf8", env: process.env, timeout: STEP_TIMEOUT_MS },
-    );
+    const typecheck = spawnSync(QUINT_BIN, ["typecheck", mutated], {
+      cwd: ROOT, encoding: "utf8", env: process.env, timeout: STEP_TIMEOUT_MS,
+    });
+    if (typecheck.status !== 0) {
+      console.log(`FAIL ${mutation.invariant} <- ${mutation.name} (mutated spec does not typecheck)`);
+      process.stdout.write(`${typecheck.stdout ?? ""}${typecheck.stderr ?? ""}`);
+      failures += 1;
+      continue;
+    }
+    const args = mutation.scenario
+      ? ["test", "--backend=typescript", `--match=^${mutation.scenario}$`, "--verbosity=2", mutated]
+      : [
+          "run",
+          "--backend=typescript",
+          `--invariant=${mutation.invariant}`,
+          `--seed=${SEED}`,
+          `--max-samples=${SAMPLES}`,
+          `--max-steps=${STEPS}`,
+          "--verbosity=1",
+          mutated,
+        ];
+    const result = spawnSync(QUINT_BIN, args, {
+      cwd: ROOT, encoding: "utf8", env: process.env, timeout: STEP_TIMEOUT_MS,
+    });
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-    // Only a reported violation counts: a typecheck error also exits non-zero.
-    const violated = result.status !== 0 && /\[violation\]|invariant violated/i.test(output);
-    console.log(`${violated ? "ok  " : "FAIL"} ${mutation.invariant} <- ${mutation.name}`);
+    // Only a reported violation counts. For a scenario that is QNT508 on an
+    // `expect`: a step that merely became disabled (QNT511) proves nothing
+    // about the invariant.
+    const violated = mutation.scenario
+      ? result.status !== 0 &&
+        output.includes("QNT508") &&
+        new RegExp(`\\.expect\\(${mutation.invariant}\\)`).test(output)
+      : result.status !== 0 && /\[violation\]|invariant violated/i.test(output);
+    const via = mutation.scenario ? ` [${mutation.scenario}]` : "";
+    console.log(`${violated ? "ok  " : "FAIL"} ${mutation.invariant} <- ${mutation.name}${via}`);
     if (!violated) {
       failures += 1;
       process.stdout.write(output);
