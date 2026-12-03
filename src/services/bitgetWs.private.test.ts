@@ -474,10 +474,13 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       expect(normalizeBitgetOrderStatus(undefined)).toBeUndefined();
     });
 
-    it("stores a resting order under the canonical NEW status", () => {
-      pushOrder("o-4", "live");
+    it.each(["live", "new"])(
+      "stores a resting order pushed as %s under the canonical NEW status",
+      (resting) => {
+        pushOrder("o-4", resting);
 
-      expect(accountState.openOrders.map((o) => o.status)).toEqual(["NEW"]);
-    });
+        expect(accountState.openOrders.map((o) => o.status)).toEqual(["NEW"]);
+      },
+    );
   });
 });

@@ -12,6 +12,7 @@ adr: none
 depends_on: []
 assignee: opencode
 branch: fix/bitget-terminal-status-case
+shipped: unreleased
 ---
 
 # BUG-0858 — Bitget terminal order pushes never leave the open-orders book
