@@ -31,11 +31,16 @@
  * exactly `levelCount` opening orders, every counter-order lies inside the
  * range (ADR-0027 point 4), and the quote budget is split evenly across the
  * levels (point 10). The code calls a level a slot.
+ *
+ * **Neutral.** A neutral grid (ADR-0027 point 14) has one buffer line, the
+ * line nearest its start price. Levels below it are long, levels above it
+ * short, so the buffer line carries no opening order and every level keeps
+ * one direction for the whole run.
  */
 
 import { Decimal } from "decimal.js";
 
-import type { GridSide, GridSpacing } from "../rules/types";
+import type { GridDirection, GridSide, GridSpacing } from "../rules/types";
 
 /**
  * `decimal.js` rounds a quotient half-up at 20 significant digits, which can
@@ -68,6 +73,8 @@ export type GridLadderResult<T> = { ok: true; value: T } | { ok: false; reason: 
 export interface GridSlot {
   /** Index of the slot, 0 at the bottom of the range. */
   index: number;
+  /** FEAT-0871 — the direction this slot opens: the grid's, or by the buffer line on a neutral grid. */
+  side: GridDirection;
   /** The line the opening order rests on. */
   openPrice: Decimal;
   /** The line the counter-order rests on, one step away. */
@@ -128,8 +135,43 @@ export function gridLines(
 }
 
 /**
+ * FEAT-0871 — the index of the line nearest `startPrice`: a neutral grid's
+ * buffer line (ADR-0027 point 14). On a tie the lower line wins, so the same
+ * lines and price always give the same buffer. A price outside the range
+ * gives the bound it lies beyond: the whole ladder then trades one direction.
+ * `null` when the price is not usable or there are no lines.
+ */
+export function gridBufferLine(lines: readonly Decimal[], startPrice: Decimal): number | null {
+  if (lines.length === 0 || !isUsable(startPrice) || startPrice.lte(0)) return null;
+  let nearest = 0;
+  let nearestDistance = lines[0].minus(startPrice).abs();
+  for (let i = 1; i < lines.length; i++) {
+    const distance = lines[i].minus(startPrice).abs();
+    if (distance.lt(nearestDistance)) {
+      nearest = i;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+/**
+ * The direction of slot `index`: the grid's own, or on a neutral grid long
+ * below the buffer line and short above it. A long slot's upper line is at
+ * most the buffer line and a short slot's lower line at least it, so neither
+ * opens on the buffer line.
+ */
+function slotDirection(side: GridSide, index: number, bufferLine: number): GridDirection {
+  if (side !== "neutral") return side;
+  return index < bufferLine ? "long" : "short";
+}
+
+/**
  * The opening slots of a ladder, each sized from an even share of the quote
  * budget and rounded down to the quantity step.
+ *
+ * A neutral grid needs its `bufferLine` (see `gridBufferLine`); without a
+ * valid one the call is refused, because the side of each slot is unknown.
  *
  * Rounding down is what keeps the ladder inside its budget (ADR-0027 point
  * 10): `Σ quantity × openPrice ≤ budget` holds because each slot spends at
@@ -142,8 +184,16 @@ export function gridSlots(
   lines: Decimal[],
   budget: Decimal,
   quantityStep?: Decimal,
+  bufferLine?: number,
 ): GridLadderResult<GridSlot[]> {
   if (!isUsable(budget) || lines.some((line) => !isUsable(line))) {
+    return { ok: false, reason: "invalid-input" };
+  }
+  const buffer = bufferLine ?? -1;
+  if (
+    side === "neutral" &&
+    (!Number.isInteger(buffer) || buffer < 0 || buffer > lines.length - 1)
+  ) {
     return { ok: false, reason: "invalid-input" };
   }
   if (lines.length < 2 || budget.lte(0)) return { ok: false, reason: "invalid-range" };
@@ -156,11 +206,12 @@ export function gridSlots(
   for (let index = 0; index < slotCount; index++) {
     const below = lines[index];
     const above = lines[index + 1];
-    const openPrice = side === "long" ? below : above;
-    const closePrice = side === "long" ? above : below;
+    const slotSide = slotDirection(side, index, buffer);
+    const openPrice = slotSide === "long" ? below : above;
+    const closePrice = slotSide === "long" ? above : below;
     const quantity = roundDownToStep(share.div(openPrice), quantityStep);
     if (quantity.lte(0)) return { ok: false, reason: "slot-below-step" };
-    slots.push({ index, openPrice, closePrice, quantity });
+    slots.push({ index, side: slotSide, openPrice, closePrice, quantity });
   }
   return { ok: true, value: slots };
 }
@@ -265,9 +316,13 @@ export interface GridWorstCase {
  * numbers, or the call is refused. An account of zero or less has no
  * meaningful share, so it answers `null` rather than a division the trader
  * cannot read.
+ *
+ * One direction at a time: a neutral grid's worst case is the larger of its
+ * long slots against the stop below and its short slots against the stop
+ * above (ADR-0027 point 14), each computed here.
  */
 export function gridWorstCase(
-  side: GridSide,
+  side: GridDirection,
   slots: GridSlot[],
   stopOutPrice: Decimal,
   feeRate: Decimal,

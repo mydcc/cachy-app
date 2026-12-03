@@ -29,7 +29,6 @@
  */
 
 import { Decimal } from "decimal.js";
-import type { GridSide } from "../rules/types";
 import type { PaperFill } from "../../stores/paperTrading.svelte";
 import { parseGridOrderClientId } from "./gridEditorPreview";
 
@@ -70,15 +69,20 @@ interface OpenLot {
   qty: Decimal;
   price: Decimal;
   fee: Decimal;
+  /** 1 for a long lot, −1 for a short one: read off the opening fill. */
+  direction: 1 | -1;
 }
 
+/**
+ * The PnL of one run. Each level's direction is the one its opening fill
+ * traded (a buy opens a long), so a neutral grid's long and short levels
+ * are each counted their own way (FEAT-0871).
+ */
 export function gridRunPnl(
-  side: GridSide,
   gridId: string,
   fills: readonly PaperFill[],
   run: GridRunBoundary,
 ): GridRunPnl {
-  const direction = side === "long" ? 1 : -1;
   const lots = new Map<number, OpenLot[]>();
   const runFills = runFillsSince(fills, run.startedAt, run.startedAfterFillId);
   let gridProfit = new Decimal(0);
@@ -117,7 +121,8 @@ export function gridRunPnl(
     if (f.tradeSide === "OPEN") {
       realized = realized.minus(fee);
       if (slotIndex !== null && qty.gt(0)) {
-        lots.set(slotIndex, [...(lots.get(slotIndex) ?? []), { qty, price, fee }]);
+        const direction = f.side === "BUY" ? 1 : -1;
+        lots.set(slotIndex, [...(lots.get(slotIndex) ?? []), { qty, price, fee, direction }]);
       }
       continue;
     }
@@ -134,7 +139,7 @@ export function gridRunPnl(
       const openFee = lot.fee.times(matched).div(lot.qty);
       const closeFee = fee.times(matched).div(qty);
       gridProfit = gridProfit
-        .plus(price.minus(lot.price).times(matched).times(direction))
+        .plus(price.minus(lot.price).times(matched).times(lot.direction))
         .minus(openFee)
         .minus(closeFee);
       matchedAny = true;
@@ -146,6 +151,7 @@ export function gridRunPnl(
           qty: lot.qty.minus(matched),
           price: lot.price,
           fee: lot.fee.minus(openFee),
+          direction: lot.direction,
         };
       }
     }

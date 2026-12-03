@@ -94,12 +94,23 @@ function priceStopOf(condition: Condition): GridPriceStop | null {
   return null;
 }
 
-/** Every pure price stop of `grid`; `rangeStop` is the run's resolved relative stop. */
-export function gridPriceStops(grid: GridDocument, rangeStop?: Decimal): GridPriceStop[] {
+/**
+ * Every pure price stop of `grid`; `rangeStop` is the run's resolved relative
+ * stop, `upperRangeStop` a neutral grid's second one above the range.
+ */
+export function gridPriceStops(
+  grid: GridDocument,
+  rangeStop?: Decimal,
+  upperRangeStop?: Decimal,
+): GridPriceStop[] {
   const stops: GridPriceStop[] = [];
   if (rangeStop !== undefined) {
     // A relative stop fires on a close at or through it (ADR-0027 point 12).
-    stops.push({ op: grid.side === "long" ? "lte" : "gte", price: rangeStop });
+    // A neutral grid's `stop` is the one below its range (point 14).
+    stops.push({ op: grid.side === "short" ? "gte" : "lte", price: rangeStop });
+  }
+  if (upperRangeStop !== undefined && grid.side === "neutral") {
+    stops.push({ op: "gte", price: upperRangeStop });
   }
   for (const condition of grid.stop_out) {
     const stop = priceStopOf(condition);

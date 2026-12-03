@@ -1534,7 +1534,7 @@
                                     </button>
                                 </th>
                                 <td>{g.symbol}</td>
-                                <td>{g.side === "long" ? $_("settings.automation.grid.sideLong") : $_("settings.automation.grid.sideShort")}</td>
+                                <td>{g.side === "long" ? $_("settings.automation.grid.sideLong") : g.side === "short" ? $_("settings.automation.grid.sideShort") : $_("settings.automation.grid.sideNeutral")}</td>
                                 <td>
                                     <span
                                         class="status-badge"

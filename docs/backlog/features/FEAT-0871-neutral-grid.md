@@ -2,7 +2,7 @@
 id: FEAT-0871
 title: Neutral grid with a buffer line at the start price
 type: feature
-status: ready
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: alerts
 data_class: none
 adr: ADR-0027
 depends_on: [BUG-0875]
+assignee: opencode
+branch: feat/grid-neutral-side
 ---
 
 # FEAT-0871 — Neutral grid with a buffer line at the start price
@@ -29,12 +31,12 @@ direction, PnL split per side.
 
 ## Acceptance criteria
 
-- [ ] Core accepts `neutral`; a relative neutral range states its stop on both sides.
-- [ ] A neutral start refuses while either side holds a foreign position or bot.
-- [ ] No opening order is ever placed on the buffer line (test at several start prices).
-- [ ] Long cells counter one step up, short cells one step down; fills attribute to the right position.
-- [ ] A stop cancels every order and closes both positions.
-- [ ] The editor offers neutral and shows the worst case of each direction.
+- [x] Core accepts `neutral`; a relative neutral range states its stop on both sides.
+- [x] A neutral start refuses while either side holds a foreign position or bot.
+- [x] No opening order is ever placed on the buffer line (test at several start prices).
+- [x] Long cells counter one step up, short cells one step down; fills attribute to the right position.
+- [x] A stop cancels every order and closes both positions.
+- [x] The editor offers neutral and shows the worst case of each direction.
 
 ## Out of scope
 

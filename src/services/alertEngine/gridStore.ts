@@ -86,6 +86,12 @@ export interface GridRuntimeRecord {
    * start and read on every reload, so the ladder is rebuilt from the same prices.
    */
   rangeAnchor?: string;
+  /**
+   * FEAT-0871 — the live price a neutral run started at. Its nearest line is
+   * the buffer line (ADR-0027 point 14); stored so every reload splits the
+   * ladder into the same long and short levels.
+   */
+  startPrice?: string;
   /** FEAT-0851 — why a triggered start was refused (a runtime reason code). */
   startRefusedReason?: string;
   /**
@@ -236,6 +242,9 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   }
   if (typeof obj.rangeAnchor === "string" && isPositiveDecimal(obj.rangeAnchor)) {
     record.rangeAnchor = obj.rangeAnchor;
+  }
+  if (typeof obj.startPrice === "string" && isPositiveDecimal(obj.startPrice)) {
+    record.startPrice = obj.startPrice;
   }
   if (typeof obj.armedAt === "number" && Number.isFinite(obj.armedAt)) {
     record.armedAt = obj.armedAt;

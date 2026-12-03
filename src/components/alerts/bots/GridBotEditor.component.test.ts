@@ -498,6 +498,65 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         });
     });
 
+    describe("FEAT-0871 — a neutral grid", () => {
+        function mountNeutral(onsave = vi.fn((_doc: GridDocument) => null as string | null)) {
+            const close = "42100";
+            const candles: EvaluationCandle[] = [
+                { open_time_ms: 3_600_000, open: close, high: close, low: close, close, volume: "1" },
+            ];
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    candlesFor: () => candles,
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            fillCreateGrid(host);
+            const side = host.querySelector<HTMLSelectElement>("#grid-create-side")!;
+            side.value = "neutral";
+            side.dispatchEvent(new Event("change", { bubbles: true }));
+            flushSync();
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-stopout-add"]')!.click();
+            flushSync();
+            const op = host.querySelector<HTMLSelectElement>("#grid-create-stopout-1-op")!;
+            op.value = "gte";
+            op.dispatchEvent(new Event("change", { bubbles: true }));
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-1-value")!, "46000");
+            flushSync();
+            return onsave;
+        }
+
+        it("shows the buffer line and the worst case of each side, and saves a neutral grid", () => {
+            const onsave = mountNeutral();
+
+            expect(host.querySelector('[data-testid="grid-buffer-line"]')!.textContent).toContain(
+                "Buffer line at 42000",
+            );
+            const long = host.querySelector('[data-testid="grid-worst-case-long"]')!.textContent!;
+            const short = host.querySelector('[data-testid="grid-worst-case-short"]')!.textContent!;
+            // The test translator leaves ICU plurals unresolved; the app resolves them.
+            expect(long).toContain("Long side");
+            expect(long).toContain("38000");
+            expect(short).toContain("Short side");
+            expect(short).toContain("46000");
+            // Nothing lies on the losing side of the price a neutral grid splits at.
+            expect(host.querySelector("#grid-create-open-on-start")).toBeNull();
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+            const saved = onsave.mock.calls[0][0] as GridDocument;
+            expect(saved.side).toBe("neutral");
+            expect(saved.stop_out).toHaveLength(2);
+            expect("open_on_start" in saved).toBe(false);
+        });
+    });
+
     describe("FEAT-0870 — open position on start", () => {
         function mountAt(close: string, onsave = vi.fn(() => null)) {
             const candles: EvaluationCandle[] = [

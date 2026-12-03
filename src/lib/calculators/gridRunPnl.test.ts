@@ -55,7 +55,7 @@ describe("gridRunPnl", () => {
       fill("close", 0, "101", "0.0202", { realizedPnl: "0.9798" }),
     ];
 
-    const pnl = gridRunPnl("long", "grid-1", fills, {});
+    const pnl = gridRunPnl("grid-1", fills, {});
 
     expect(pnl.gridProfit.toString()).toBe("0.9598");
     expect(pnl.cycles).toBe(1);
@@ -70,7 +70,7 @@ describe("gridRunPnl", () => {
       fill("close", 0, "100", "0.02", { realizedPnl: "0.48" }),
     ];
 
-    const pnl = gridRunPnl("long", "grid-1", fills, {});
+    const pnl = gridRunPnl("grid-1", fills, {});
 
     // (100 − 99) − 0.0198 − 0.02
     expect(pnl.gridProfit.toString()).toBe("0.9602");
@@ -85,7 +85,7 @@ describe("gridRunPnl", () => {
       fill("close", 0, "99", "0", { realizedPnl: "1" }),
     ];
 
-    expect(gridRunPnl("short", "grid-1", fills, {}).gridProfit.toString()).toBe("1");
+    expect(gridRunPnl("grid-1", fills, {}).gridProfit.toString()).toBe("1");
   });
 
   it("matches the newest open of a slot first", () => {
@@ -96,7 +96,7 @@ describe("gridRunPnl", () => {
       fill("close", 0, "100", "0"),
     ];
 
-    const pnl = gridRunPnl("long", "grid-1", fills, {});
+    const pnl = gridRunPnl("grid-1", fills, {});
 
     expect(pnl.cycles).toBe(2);
     expect(pnl.gridProfit.toString()).toBe("2");
@@ -110,7 +110,7 @@ describe("gridRunPnl", () => {
       fill("close", 0, "100", "0", { realizedPnl: "10" }),
     ];
 
-    const pnl = gridRunPnl("long", "grid-1", fills, { startedAfterFillId: before.fillId });
+    const pnl = gridRunPnl("grid-1", fills, { startedAfterFillId: before.fillId });
 
     // The close's open lies before the run: realised, but no cycle.
     expect(pnl.cycles).toBe(0);
@@ -133,7 +133,7 @@ describe("gridRunPnl", () => {
       botShareRealizedPnl: "-19",
     });
 
-    const pnl = gridRunPnl("long", "grid-1", [before, open, flash], {
+    const pnl = gridRunPnl("grid-1", [before, open, flash], {
       startedAfterFillId: before.fillId,
     });
 
@@ -155,7 +155,7 @@ describe("gridRunPnl", () => {
       botShareRealizedPnl: "-5",
     });
 
-    const pnl = gridRunPnl("long", "grid-1", [open, foreign], {
+    const pnl = gridRunPnl("grid-1", [open, foreign], {
       startedAfterFillId: open.fillId,
     });
 
@@ -168,11 +168,27 @@ describe("gridRunPnl", () => {
       fill("open", 1, "101", "1", { createdAt: 20 }),
     ];
 
-    const pnl = gridRunPnl("long", "grid-1", fills, {
+    const pnl = gridRunPnl("grid-1", fills, {
       startedAfterFillId: "paper-fill-evicted",
       startedAt: 20,
     });
 
     expect(pnl.realized.toString()).toBe("-1");
+  });
+});
+
+describe("FEAT-0871 — the run PnL of a neutral grid", () => {
+  it("counts each level in the direction its opening fill traded", () => {
+    const fills = [
+      fill("open", 0, "100", "0"), // long level: buy 100
+      fill("close", 0, "125", "0"), // … sell 125: +25
+      fill("open", 2, "175", "0", { side: "SELL" }), // short level: sell 175
+      fill("close", 2, "150", "0"), // … buy 150: +25
+    ];
+
+    const pnl = gridRunPnl("grid-1", fills, {});
+
+    expect(pnl.gridProfit.toString()).toBe("50");
+    expect(pnl.cycles).toBe(2);
   });
 });

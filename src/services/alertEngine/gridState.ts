@@ -20,7 +20,7 @@
  * reservation for grid bots (ADR-0027, ADR-0028).
  */
 
-import type { GridDocument, GridSide } from "../../lib/rules/types";
+import { gridDirections, type GridDirection, type GridDocument, type GridSide } from "../../lib/rules/types";
 import type { PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
 import { gridAccountUnavailable, type BotAccount } from "./botAccount";
 import { slotKey } from "./botState";
@@ -143,10 +143,26 @@ export function deriveGridState(
  * Checks whether `(symbol, side)` is already occupied by a manual position,
  * a single-entry bot, or another grid. A position or bot on the opposite side
  * does not block.
+ *
+ * A neutral grid needs both directions free (ADR-0027 point 14), and a neutral
+ * grid elsewhere occupies both.
  */
 export function findGridSlotConflict(
   symbol: string,
   side: GridSide,
+  gridId: string,
+  book: GridBook,
+): GridSlotConflict | null {
+  for (const direction of gridDirections(side)) {
+    const conflict = findDirectionConflict(symbol, direction, gridId, book);
+    if (conflict !== null) return conflict;
+  }
+  return null;
+}
+
+function findDirectionConflict(
+  symbol: string,
+  side: GridDirection,
   gridId: string,
   book: GridBook,
 ): GridSlotConflict | null {
@@ -157,7 +173,7 @@ export function findGridSlotConflict(
     otherGrids.set(entry.grid.id, entry.status);
     if (
       normSymbol(entry.grid.symbol) === targetSymbol &&
-      entry.grid.side === side &&
+      gridDirections(entry.grid.side).includes(side) &&
       isGridOccupyingSlot(entry.status)
     ) {
       return { reason: "other-grid", ownerId: entry.grid.id };
@@ -223,7 +239,9 @@ export function reservedGridSlots(
   for (const grid of grids) {
     const status = runtimeStates[grid.id]?.status ?? "armed";
     if (isGridOccupyingSlot(status) || positionOwners.has(grid.id) || orderOwners.has(grid.id)) {
-      reserved.add(slotKey(normSymbol(grid.symbol), grid.side));
+      for (const direction of gridDirections(grid.side)) {
+        reserved.add(slotKey(normSymbol(grid.symbol), direction));
+      }
     }
   }
   return reserved;

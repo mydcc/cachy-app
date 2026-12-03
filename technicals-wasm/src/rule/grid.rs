@@ -84,11 +84,15 @@ pub enum GridKind {
 ///
 /// A long grid opens with buy levels and closes with sell levels; a short
 /// grid is the mirror. It reserves exactly this `(symbol, side)`.
+///
+/// A neutral grid (point 14) opens longs below its start price and shorts
+/// above it, and reserves both `(symbol, long)` and `(symbol, short)`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GridSide {
     Long,
     Short,
+    Neutral,
 }
 
 /// How the levels are spaced between the bounds.
@@ -183,7 +187,8 @@ pub struct GridDocument {
 ///
 /// `lower = anchor × (1 − below_pct / 100)`, `upper = anchor × (1 + above_pct / 100)`.
 /// The stop lies beyond the range on the losing side: `anchor × (1 − stop_pct / 100)`
-/// for a long grid, `anchor × (1 + stop_pct / 100)` for a short one.
+/// for a long grid, `anchor × (1 + stop_pct / 100)` for a short one. A neutral
+/// grid loses on both sides, so it carries both stops at the same distance.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct RelativeRange {
@@ -194,12 +199,34 @@ pub struct RelativeRange {
 
 /// A range in prices. `stop` is the price a close at or through stops the
 /// grid; only a relative range has one, an absolute range relies on `stop_out`.
+///
+/// For a long grid `stop` lies below the range, for a short one above it. A
+/// neutral grid has a stop on each side: `stop` below and `upper_stop` above.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedRange {
     pub lower: Decimal,
     pub upper: Decimal,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upper_stop: Option<Decimal>,
+}
+
+impl ResolvedRange {
+    /// True when `close` is at or through a stop of this range on `side`.
+    /// `None` when the range carries no stop to read.
+    pub fn stop_reached(&self, side: GridSide, close: Decimal) -> Option<bool> {
+        let below = |stop: Decimal| close <= stop;
+        let above = |stop: Decimal| close >= stop;
+        match side {
+            GridSide::Long => self.stop.map(below),
+            GridSide::Short => self.stop.map(above),
+            GridSide::Neutral => match (self.stop, self.upper_stop) {
+                (Some(low), Some(high)) => Some(below(low) || above(high)),
+                _ => None,
+            },
+        }
+    }
 }
 
 /// The highest leverage a grid may state; the highest any supported venue offers.
@@ -283,15 +310,20 @@ impl GridDocument {
                 format!("`{}` % above the start is not positive", range.above_pct),
             ));
         }
-        // The stop lies beyond the range on the side a grid loses on.
+        // The stop lies beyond the range on the side a grid loses on; a
+        // neutral grid loses on both, so its stop lies beyond both edges.
+        let below_lower = range.stop_pct > range.below_pct && range.stop_pct < hundred;
+        let above_upper = range.stop_pct > range.above_pct;
         let beyond = match self.side {
-            GridSide::Long => range.stop_pct > range.below_pct && range.stop_pct < hundred,
-            GridSide::Short => range.stop_pct > range.above_pct,
+            GridSide::Long => below_lower,
+            GridSide::Short => above_upper,
+            GridSide::Neutral => below_lower && above_upper,
         };
         if !beyond {
             let edge = match self.side {
                 GridSide::Long => "below the lower edge, and under 100",
                 GridSide::Short => "above the upper edge",
+                GridSide::Neutral => "beyond both edges, and under 100",
             };
             out.push(RuleRefusal::new(
                 RefusalCode::GridInvalidRange,
@@ -315,14 +347,18 @@ impl GridDocument {
                 ));
             }
             let pct = |p: Decimal| anchor * p / Decimal::ONE_HUNDRED;
-            let stop = match self.side {
-                GridSide::Long => anchor - pct(range.stop_pct),
-                GridSide::Short => anchor + pct(range.stop_pct),
+            let stop_below = (anchor - pct(range.stop_pct)).normalize();
+            let stop_above = (anchor + pct(range.stop_pct)).normalize();
+            let (stop, upper_stop) = match self.side {
+                GridSide::Long => (stop_below, None),
+                GridSide::Short => (stop_above, None),
+                GridSide::Neutral => (stop_below, Some(stop_above)),
             };
             return Ok(ResolvedRange {
                 lower: (anchor - pct(range.below_pct)).normalize(),
                 upper: (anchor + pct(range.above_pct)).normalize(),
-                stop: Some(stop.normalize()),
+                stop: Some(stop),
+                upper_stop,
             });
         }
         match (self.lower_price, self.upper_price) {
@@ -330,6 +366,7 @@ impl GridDocument {
                 lower,
                 upper,
                 stop: None,
+                upper_stop: None,
             }),
             _ => Err(RuleRefusal::new(
                 RefusalCode::GridInvalidRange,
@@ -1133,6 +1170,57 @@ mod tests {
         assert!(refused("short", range("5", "5", "5")));
         assert!(!refused("short", range("50", "5", "6")));
         assert!(!refused("short", range("5", "5", "150")));
+    }
+
+    #[test]
+    fn a_neutral_relative_stop_must_lie_beyond_both_edges() {
+        let refused = |r: serde_json::Value| {
+            parse_grid(&relative_json("neutral", r, serde_json::json!([]))).is_err_and(|e| {
+                e.refusals.iter().any(|x| {
+                    x.code == RefusalCode::GridInvalidRange && x.field == "relative_range.stop_pct"
+                })
+            })
+        };
+        // Beyond the lower edge only, or the upper edge only, is not enough.
+        assert!(refused(range("5", "10", "8")));
+        assert!(refused(range("10", "5", "8")));
+        assert!(refused(range("5", "5", "100")));
+        assert!(!refused(range("5", "10", "12")));
+    }
+
+    #[test]
+    fn a_neutral_grid_validates_round_trips_and_moves_the_hash() {
+        let neutral = parse_grid(&grid_json(&[("side", serde_json::json!("neutral"))])).unwrap();
+        assert_eq!(neutral.side, GridSide::Neutral);
+        let canonical = serialise_grid(&neutral).unwrap();
+        assert!(canonical.contains("\"side\":\"neutral\""));
+        assert_eq!(parse_grid(&canonical).unwrap(), neutral);
+        let long = parse_grid(&grid_json(&[])).unwrap();
+        assert_ne!(neutral.content_hash().unwrap(), long.content_hash().unwrap());
+    }
+
+    #[test]
+    fn a_neutral_relative_range_resolves_a_stop_on_each_side() {
+        let neutral =
+            parse_grid(&relative_json("neutral", range("5", "10", "12"), serde_json::json!([])))
+                .unwrap();
+        let r = neutral.resolve_range(Decimal::new(100, 0)).unwrap();
+        assert_eq!(
+            (r.lower, r.upper, r.stop, r.upper_stop),
+            (
+                Decimal::new(95, 0),
+                Decimal::new(110, 0),
+                Some(Decimal::new(88, 0)),
+                Some(Decimal::new(112, 0))
+            )
+        );
+        assert_eq!(r.stop_reached(GridSide::Neutral, Decimal::new(100, 0)), Some(false));
+        assert_eq!(r.stop_reached(GridSide::Neutral, Decimal::new(88, 0)), Some(true));
+        assert_eq!(r.stop_reached(GridSide::Neutral, Decimal::new(112, 0)), Some(true));
+        // A one-sided grid never carries the upper stop.
+        let long = parse_grid(&relative_json("long", range("5", "10", "8"), serde_json::json!([])))
+            .unwrap();
+        assert_eq!(long.resolve_range(Decimal::new(100, 0)).unwrap().upper_stop, None);
     }
 
     #[test]

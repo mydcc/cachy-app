@@ -11,7 +11,7 @@ const priceVsConst = (op: "lt" | "lte" | "gt" | "gte", value: string): Condition
   timeframe: "1h",
 });
 
-function grid(stopOut: Condition[], side: "long" | "short" = "long"): GridDocument {
+function grid(stopOut: Condition[], side: GridDocument["side"] = "long"): GridDocument {
   return {
     kind: "grid",
     schema_version: 1,
@@ -100,5 +100,20 @@ describe("FEAT-0873 — pure price stops of a grid", () => {
       ]),
     );
     expect(stops).toEqual([]);
+  });
+});
+
+describe("FEAT-0871 — a neutral grid's relative stops", () => {
+  it("watches the stop below and the one above its range", () => {
+    const stops = gridPriceStops(grid([], "neutral"), d("88"), d("112"));
+    expect(stops.map((s) => `${s.op}:${s.price}`)).toEqual(["lte:88", "gte:112"]);
+    expect(priceStopReached(stops, d("100"))).toBe(false);
+    expect(priceStopReached(stops, d("88"))).toBe(true);
+    expect(priceStopReached(stops, d("112"))).toBe(true);
+  });
+
+  it("ignores an upper stop on a one-sided grid", () => {
+    const stops = gridPriceStops(grid([], "long"), d("88"), d("112"));
+    expect(stops.map((s) => `${s.op}:${s.price}`)).toEqual(["lte:88"]);
   });
 });

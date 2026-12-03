@@ -479,7 +479,17 @@ export type TriggerFrequency = "once" | "every_time" | "once_per_candle_close";
  * The core (`technicals-wasm/src/rule/grid.rs`) is the only validator; these
  * types describe what it accepts.
  */
-export type GridSide = "long" | "short";
+export type GridSide = "long" | "short" | "neutral";
+/**
+ * FEAT-0871 — the direction of one position or one level. A long or short
+ * grid trades one; a neutral grid trades both (ADR-0027 point 14).
+ */
+export type GridDirection = "long" | "short";
+
+/** The directions a grid of `side` trades and reserves: both for a neutral grid. */
+export function gridDirections(side: GridSide): readonly GridDirection[] {
+  return side === "neutral" ? ["long", "short"] : [side];
+}
 export type GridSpacing = "arithmetic" | "geometric";
 /** `percent_risk` exists only so the core can refuse it by name. */
 export type GridSizeBasis = "quote_budget" | "percent_risk";
@@ -492,7 +502,8 @@ export interface GridSizing {
 
 /**
  * FEAT-0851 — a range in percent of the anchor close. Mirrors `grid::RelativeRange`.
- * The stop lies beyond the range on the losing side: below for long, above for short.
+ * The stop lies beyond the range on the losing side: below for long, above for
+ * short, and on both sides at the same distance for neutral.
  */
 export interface GridRelativeRange {
   below_pct: DecimalString;
@@ -500,11 +511,15 @@ export interface GridRelativeRange {
   stop_pct: DecimalString;
 }
 
-/** A range in prices. Mirrors `grid::ResolvedRange`; only a relative range has a `stop`. */
+/**
+ * A range in prices. Mirrors `grid::ResolvedRange`; only a relative range has a
+ * `stop`. A neutral grid's `stop` lies below the range and `upper_stop` above it.
+ */
 export interface GridResolvedRange {
   lower: DecimalString;
   upper: DecimalString;
   stop?: DecimalString;
+  upper_stop?: DecimalString;
 }
 
 export interface GridDocument {

@@ -31,6 +31,7 @@ import { Decimal } from "decimal.js";
 import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import {
   counterOrderOf,
+  gridBufferLine,
   gridExposure,
   gridLines,
   gridSlots,
@@ -40,12 +41,14 @@ import { feedsNamedBy, freshReadings, type FeedReading } from "../../lib/rules/f
 import { collectGridIndicators } from "../../lib/rules/indicatorRequests";
 import { computeIndicatorSeries } from "../../lib/rules/indicatorSeries";
 import { isRuleRefusedError, ruleSchema } from "../../lib/rules/ruleSchema";
-import type {
-  AccountSnapshot,
-  EvaluationCandle,
-  EvaluationContext,
-  EvaluationIndicatorSeries,
-  GridDocument,
+import {
+  gridDirections,
+  type AccountSnapshot,
+  type EvaluationCandle,
+  type EvaluationContext,
+  type EvaluationIndicatorSeries,
+  type GridDirection,
+  type GridDocument,
 } from "../../lib/rules/types";
 import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
 import { logger } from "../logger";
@@ -59,7 +62,7 @@ import {
   setGridSlotReservationCheck,
   setGridWatchedSymbols,
 } from "./gridBookBus";
-import { resolveGridRunRange } from "./gridRange";
+import { resolveGridRunRange, type GridRunRange } from "./gridRange";
 import { gridPriceStops, priceStopReached, type GridPriceStop } from "./gridPriceStop";
 import {
   findGridSlotConflict,
@@ -204,19 +207,48 @@ function defaultAccountSnapshot(
 
 /**
  * BUG-0875 — the levels a grid held back because their opening order would
- * have crossed the price. `threshold` is the line the price has to pass before
- * the nearest of them can rest: above it for a long grid, below it for a short
- * one. `null` means the grid had no price at all and waits for any.
+ * have crossed the price. Each threshold is the line the price has to pass
+ * before the nearest held-back level of that direction can rest: above
+ * `longThreshold`, below `shortThreshold`. A neutral grid can hold back both
+ * (FEAT-0871). `unpriced` means the grid had no price at all and waits for any.
  */
 interface HeldBackLevels {
   symbol: string;
-  side: GridDocument["side"];
-  threshold: Decimal | null;
+  longThreshold: Decimal | null;
+  shortThreshold: Decimal | null;
+  unpriced: boolean;
 }
 
 /** True when an opening order at `openPrice` rests instead of filling at `price`. */
-function restsAsMaker(side: GridDocument["side"], openPrice: Decimal, price: Decimal): boolean {
+function restsAsMaker(side: GridDirection, openPrice: Decimal, price: Decimal): boolean {
   return side === "long" ? openPrice.lt(price) : openPrice.gt(price);
+}
+
+/**
+ * The direction of the position a grid order belongs to. A closing order
+ * carries the position's side, as the paper book reads it (BUY closes a
+ * long); an opening order its own.
+ */
+function orderDirection(order: Pick<PaperOrder, "side">): GridDirection {
+  return order.side === "BUY" ? "long" : "short";
+}
+
+/** The amount of `position` that belongs to the grid: its share, or all of it. */
+function gridOwnedAmount(position: PaperPosition): Decimal {
+  return position.gridOwnedAmount ? new Decimal(position.gridOwnedAmount) : new Decimal(position.amount);
+}
+
+/** FEAT-0871 — the grid's positions by direction: one, or two for a neutral grid. */
+function ownedPositionsOf(
+  gridId: string,
+  positions: readonly PaperPosition[],
+): Map<GridDirection, PaperPosition> {
+  const owned = new Map<GridDirection, PaperPosition>();
+  for (const position of positions) {
+    if (position.origin !== "bot" || position.botId !== gridId) continue;
+    if (!owned.has(position.side)) owned.set(position.side, position);
+  }
+  return owned;
 }
 
 export class GridRuntime {
@@ -280,8 +312,9 @@ export class GridRuntime {
     for (const [gridId, held] of this.heldBack) {
       if (held.symbol !== normSym || stopped.has(gridId) || this.locks.has(gridId)) continue;
       const due =
-        held.threshold === null ||
-        (held.side === "long" ? price.gt(held.threshold) : price.lt(held.threshold));
+        held.unpriced ||
+        (held.longThreshold !== null && price.gt(held.longThreshold)) ||
+        (held.shortThreshold !== null && price.lt(held.shortThreshold));
       if (!due) continue;
       void this.reconcileGrid(gridId).then((res) => {
         if (!res.ok) {
@@ -339,7 +372,9 @@ export class GridRuntime {
           const owner = grids.find((g) => g.id === target.botId);
           if (
             owner &&
-            slotKey(owner.symbol, owner.side) === slotKey(symbol, side)
+            gridDirections(owner.side).some(
+              (direction) => slotKey(owner.symbol, direction) === slotKey(symbol, side),
+            )
           ) {
             // The add targets the grid's own position, so it is not a competing
             // entry. The simulator preserves the grid-owned share separately.
@@ -516,7 +551,12 @@ export class GridRuntime {
       if (other.id === excludeGridId) continue;
       const status = states[other.id]?.status ?? "armed";
       if (!isGridOccupyingSlot(status)) continue;
-      const otherSlots = this.computeSlots(other, env, states[other.id]?.rangeAnchor);
+      const otherSlots = this.computeSlots(
+        other,
+        env,
+        states[other.id]?.rangeAnchor,
+        states[other.id]?.startPrice,
+      );
       if (!otherSlots.ok) continue;
       total = total.plus(gridExposure(otherSlots.slots, feeRate).reserveWithFees);
     }
@@ -531,7 +571,7 @@ export class GridRuntime {
   private resolveRange(
     grid: GridDocument,
     rangeAnchor: string | undefined,
-  ): { ok: true; lower: Decimal; upper: Decimal; stop?: Decimal } | { ok: false; reason: string } {
+  ): GridRunRange {
     try {
       return resolveGridRunRange(grid, rangeAnchor);
     } catch (e) {
@@ -588,10 +628,16 @@ export class GridRuntime {
     return this.lastClosedClose(grid, env);
   }
 
+  /**
+   * The slots of this run. A neutral grid splits its ladder at the line nearest
+   * `startPrice`, the live price its run started at (FEAT-0871); without one
+   * it has no ladder.
+   */
   private computeSlots(
     grid: GridDocument,
     env: GridRuntimeEnvironment,
     rangeAnchor?: string,
+    startPrice?: string,
   ): { ok: true; slots: GridSlot[] } | { ok: false; reason: string } {
     const range = this.resolveRange(grid, rangeAnchor);
     if (!range.ok) return range;
@@ -607,11 +653,20 @@ export class GridRuntime {
     );
     if (!linesRes.ok) return { ok: false, reason: linesRes.reason };
 
+    let bufferLine: number | undefined;
+    if (grid.side === "neutral") {
+      const buffer =
+        startPrice === undefined ? null : gridBufferLine(linesRes.value, new Decimal(startPrice));
+      if (buffer === null) return { ok: false, reason: "start-price-missing" };
+      bufferLine = buffer;
+    }
+
     const slotsRes = gridSlots(
       grid.side,
       linesRes.value,
       new Decimal(grid.sizing.amount),
       steps.quantityStep,
+      bufferLine,
     );
     if (!slotsRes.ok) return { ok: false, reason: slotsRes.reason };
 
@@ -715,6 +770,7 @@ export class GridRuntime {
           stopReason: undefined,
           startRefusedReason: undefined,
           rangeAnchor: undefined,
+          startPrice: undefined,
           lastEvaluatedAnchorMs: undefined,
           lastTrendFilter: null,
           openSlots: [],
@@ -756,12 +812,20 @@ export class GridRuntime {
       if (canonical.relative_range !== undefined && rangeAnchor === undefined) {
         return { ok: false, reason: "range-anchor-unavailable" };
       }
-      const slotsRes = this.computeSlots(canonical, env, rangeAnchor);
-      if (!slotsRes.ok) return slotsRes;
-
       // BUG-0875: without a price nothing tells a resting level from one that
       // crosses the book, so the start is refused rather than placed blind.
-      if (env.referencePrice(canonical.symbol) === null) {
+      // FEAT-0871: a neutral run also splits its ladder at this price, so it
+      // is read before the slots are built.
+      const livePrice = env.referencePrice(canonical.symbol);
+      if (canonical.side === "neutral" && livePrice === null) {
+        return { ok: false, reason: "price-unavailable" };
+      }
+      const startPrice =
+        canonical.side === "neutral" && livePrice !== null ? livePrice.toString() : undefined;
+      const slotsRes = this.computeSlots(canonical, env, rangeAnchor, startPrice);
+      if (!slotsRes.ok) return slotsRes;
+
+      if (livePrice === null) {
         return { ok: false, reason: "price-unavailable" };
       }
 
@@ -785,6 +849,7 @@ export class GridRuntime {
         stopReason: undefined,
         openSlots: [],
         rangeAnchor,
+        startPrice,
         armedAt: undefined,
         startRefusedReason: undefined,
       });
@@ -897,7 +962,12 @@ export class GridRuntime {
       }
 
       await env.ensureSymbolMeta?.(canonical.symbol);
-      const precheckSlots = this.computeSlots(canonical, env, state.rangeAnchor);
+      const precheckSlots = this.computeSlots(
+        canonical,
+        env,
+        state.rangeAnchor,
+        state.startPrice,
+      );
       if (!precheckSlots.ok) return precheckSlots;
 
       const openOrdersBefore = env
@@ -969,11 +1039,9 @@ export class GridRuntime {
 
     const hasOwnedExposure =
       env.orders().some((o) => o.origin === "bot" && o.botId === grid.id) ||
-      env.positions().some((p) => {
-        if (p.origin !== "bot" || p.botId !== grid.id) return false;
-        const ownedAmount = p.gridOwnedAmount ? new Decimal(p.gridOwnedAmount) : new Decimal(p.amount);
-        return ownedAmount.gt(0);
-      });
+      env
+        .positions()
+        .some((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0));
     if (existingState?.status === "closed" && !hasOwnedExposure) {
       return { ok: true };
     }
@@ -993,23 +1061,19 @@ export class GridRuntime {
         return { ok: false, reason: "cancel-failed" };
       }
 
-      // Step 3: Close owned position SECOND via OrderGate.
+      // Step 3: Close owned positions SECOND via OrderGate — both of a neutral
+      // grid (ADR-0027 point 14), each only for the grid's share.
       const owned = env
         .positions()
-        .find((p) => p.origin === "bot" && p.botId === grid.id);
-      const ownedAmount = owned
-        ? owned.gridOwnedAmount
-          ? new Decimal(owned.gridOwnedAmount)
-          : new Decimal(owned.amount)
-        : new Decimal(0);
-      if (owned && ownedAmount.gt(0)) {
+        .filter((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0));
+      for (const position of owned) {
         try {
-          await this.callOwnOrderOp(env, owned.positionId, () =>
+          await this.callOwnOrderOp(env, position.positionId, () =>
             env.closePosition({
-              symbol: owned.symbol,
-              positionSide: owned.side,
+              symbol: position.symbol,
+              positionSide: position.side,
               // Only the grid's share. A permitted manual add stays open.
-              amount: ownedAmount,
+              amount: gridOwnedAmount(position),
               // Stamped like the ladder's close legs: a paper toggle that races this
               // close is refused by the bot-provenance checks instead of going live.
               origin: "bot",
@@ -1025,20 +1089,17 @@ export class GridRuntime {
           logger.error("alerts", `[GridRuntime] Failed to close position for grid ${gridId}`, e);
           return { ok: false, reason: "close-refused" };
         }
-
-        const leftover = env.positions().find((p) => {
-          if (p.origin !== "bot" || p.botId !== grid.id) return false;
-          const remainingOwned = p.gridOwnedAmount
-            ? new Decimal(p.gridOwnedAmount)
-            : new Decimal(p.amount);
-          return remainingOwned.gt(0);
-        });
+      }
+      if (owned.length > 0) {
+        const leftover = env
+          .positions()
+          .find((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0));
         if (leftover) {
           return { ok: false, reason: "position-remaining" };
         }
         // A manual stop is still the bot's exit; without this the track record
         // drops the PnL of the very close the trader requested.
-        env.recordBotExit(owned.positionId);
+        for (const position of owned) env.recordBotExit(position.positionId);
       }
 
       // Step 4: Only mark closed once both orders and position are clear.
@@ -1101,7 +1162,7 @@ export class GridRuntime {
     }
 
     await env.ensureSymbolMeta?.(canonical.symbol);
-    const slotsRes = this.computeSlots(canonical, env, runtime.rangeAnchor);
+    const slotsRes = this.computeSlots(canonical, env, runtime.rangeAnchor, runtime.startPrice);
     if (!slotsRes.ok) return slotsRes;
 
     const strategyHash = ruleSchema.gridContentHash(canonical);
@@ -1130,12 +1191,18 @@ export class GridRuntime {
       .orders()
       .filter((o) => o.origin === "bot" && o.botId === grid.id);
     const restingByClientId = new Map<string, PaperOrder>();
-    let allocatedCloseQty = new Decimal(0);
+    // FEAT-0871: counter-orders and positions are kept per direction, because
+    // a neutral grid closes a long and a short position from one ladder.
+    const allocatedCloseQty = new Map<GridDirection, Decimal>();
     let cumulativeOpeningNotional = new Decimal(0);
     for (const order of ownedOrders) {
       if (order.clientOrderId) restingByClientId.set(order.clientOrderId, order);
       if (isCounterOrder(order)) {
-        allocatedCloseQty = allocatedCloseQty.plus(new Decimal(order.qty));
+        const direction = orderDirection(order);
+        allocatedCloseQty.set(
+          direction,
+          (allocatedCloseQty.get(direction) ?? new Decimal(0)).plus(new Decimal(order.qty)),
+        );
       } else if (!isClosingOrder(order) && order.price && order.qty) {
         cumulativeOpeningNotional = cumulativeOpeningNotional.plus(
           new Decimal(order.price).times(new Decimal(order.qty)),
@@ -1143,14 +1210,21 @@ export class GridRuntime {
       }
     }
 
-    const ownedPosition = env
-      .positions()
-      .find((p) => p.origin === "bot" && p.botId === grid.id);
-    const positionAmount = ownedPosition ? new Decimal(ownedPosition.amount) : new Decimal(0);
-    let cumulativeGridNotional = ownedPosition
-      ? positionAmount.times(new Decimal(ownedPosition.entryPrice)).plus(cumulativeOpeningNotional)
-      : cumulativeOpeningNotional;
-    let remainingCloseQty = Decimal.max(0, positionAmount.minus(allocatedCloseQty));
+    const ownedPositions = ownedPositionsOf(grid.id, env.positions());
+    let totalPositionAmount = new Decimal(0);
+    let cumulativeGridNotional = cumulativeOpeningNotional;
+    const remainingCloseQty = new Map<GridDirection, Decimal>();
+    for (const [direction, position] of ownedPositions) {
+      const amount = new Decimal(position.amount);
+      totalPositionAmount = totalPositionAmount.plus(amount);
+      cumulativeGridNotional = cumulativeGridNotional.plus(
+        amount.times(new Decimal(position.entryPrice)),
+      );
+      remainingCloseQty.set(
+        direction,
+        Decimal.max(0, amount.minus(allocatedCloseQty.get(direction) ?? new Decimal(0))),
+      );
+    }
 
     const runFills = runFillsSince(
       env.fills(),
@@ -1179,7 +1253,7 @@ export class GridRuntime {
     const prevOpenSlots = runtime?.openSlots ?? [];
     const openSlotSet = new Set<number>(prevOpenSlots);
     const hasCounterOrders = ownedOrders.some(isCounterOrder);
-    if (positionAmount.lte(0) && !hasCounterOrders) {
+    if (totalPositionAmount.lte(0) && !hasCounterOrders) {
       openSlotSet.clear();
     } else {
       for (const slot of slots) {
@@ -1212,7 +1286,7 @@ export class GridRuntime {
       (runtime?.status === "active" || runtime?.status === "paused") &&
       !this.firingPriceStops.has(grid.id)
     ) {
-      const stops = gridPriceStops(grid, range.stop);
+      const stops = gridPriceStops(grid, range.stop, range.upperStop);
       if (stops.length > 0) {
         this.priceStops.set(grid.id, { symbol: grid.symbol.trim().toUpperCase(), stops });
       } else {
@@ -1227,7 +1301,8 @@ export class GridRuntime {
     let firstError: string | undefined;
     // BUG-0875: read once per pass, from the price the paper book fills against.
     const referencePrice = env.referencePrice(grid.symbol);
-    let heldBackThreshold: Decimal | null = null;
+    let heldBackLong: Decimal | null = null;
+    let heldBackShort: Decimal | null = null;
     let heldBackAny = false;
 
     await this.runSelfMutation(async () => {
@@ -1238,16 +1313,19 @@ export class GridRuntime {
 
         const lastFill = latestSlotFill.get(slot.index);
         const slotIsOpen = lastFill === "open" || openSlotSet.has(slot.index);
+        const ownedPosition = ownedPositions.get(slot.side);
         if (slotIsOpen) {
-          if (ownedPosition && remainingCloseQty.gt(0)) {
+          const remaining = remainingCloseQty.get(slot.side) ?? new Decimal(0);
+          if (ownedPosition && remaining.gt(0)) {
             const counter = counterOrderOf(slot, "open");
             if (counter.price.gte(lowerBound) && counter.price.lte(upperBound)) {
-              const closeQty = Decimal.min(slot.quantity, remainingCloseQty);
+              const closeQty = Decimal.min(slot.quantity, remaining);
+              const positionAmount = new Decimal(ownedPosition.amount);
               try {
                 await this.callOwnOrderOp(env, ownedPosition.positionId, () =>
                   env.placeGridOrder({
                     symbol: grid.symbol,
-                    gridSide: grid.side,
+                    gridSide: slot.side,
                     leg: "close",
                     price: counter.price,
                     qty: closeQty,
@@ -1261,7 +1339,7 @@ export class GridRuntime {
                     positionAmount,
                   }),
                 );
-                remainingCloseQty = remainingCloseQty.minus(closeQty);
+                remainingCloseQty.set(slot.side, remaining.minus(closeQty));
                 placed += 1;
               } catch (e) {
                 failed += 1;
@@ -1294,16 +1372,17 @@ export class GridRuntime {
         const opensThroughPrice = options.openThroughPrice === true && referencePrice !== null;
         if (
           !opensThroughPrice &&
-          (referencePrice === null || !restsAsMaker(grid.side, openTarget.price, referencePrice))
+          (referencePrice === null || !restsAsMaker(slot.side, openTarget.price, referencePrice))
         ) {
           heldBackAny = true;
           if (referencePrice !== null) {
-            heldBackThreshold =
-              heldBackThreshold === null
-                ? openTarget.price
-                : grid.side === "long"
-                  ? Decimal.min(heldBackThreshold, openTarget.price)
-                  : Decimal.max(heldBackThreshold, openTarget.price);
+            if (slot.side === "long") {
+              heldBackLong =
+                heldBackLong === null ? openTarget.price : Decimal.min(heldBackLong, openTarget.price);
+            } else {
+              heldBackShort =
+                heldBackShort === null ? openTarget.price : Decimal.max(heldBackShort, openTarget.price);
+            }
           }
           continue;
         }
@@ -1312,7 +1391,7 @@ export class GridRuntime {
           await this.callOwnOrderOp(env, ownedPosition?.positionId, () =>
             env.placeGridOrder({
               symbol: grid.symbol,
-              gridSide: grid.side,
+              gridSide: slot.side,
               leg: "open",
               price: openTarget.price,
               qty: slot.quantity,
@@ -1348,8 +1427,9 @@ export class GridRuntime {
     if (heldBackAny && canPlaceOpen) {
       this.heldBack.set(grid.id, {
         symbol: grid.symbol.trim().toUpperCase(),
-        side: grid.side,
-        threshold: referencePrice === null ? null : heldBackThreshold,
+        longThreshold: heldBackLong,
+        shortThreshold: heldBackShort,
+        unpriced: referencePrice === null,
       });
     } else {
       this.heldBack.delete(grid.id);
@@ -1677,9 +1757,12 @@ export class GridRuntime {
       });
     }
 
+    // A neutral grid holds a long and a short position only in passing (its
+    // long levels close at or below the buffer line, its short ones at or
+    // above it), so its account conditions read the one that is open.
     const ownedPosition = env
       .positions()
-      .find((p) => p.origin === "bot" && p.botId === grid.id);
+      .find((p) => p.origin === "bot" && p.botId === grid.id && new Decimal(p.amount).gt(0));
     const account = env.accountSnapshot
       ? env.accountSnapshot(grid, ownedPosition)
       : defaultAccountSnapshot(

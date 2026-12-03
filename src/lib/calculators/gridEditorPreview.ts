@@ -26,6 +26,7 @@
 import { Decimal } from "decimal.js";
 
 import {
+  gridBufferLine,
   gridExposure,
   gridLines,
   gridSlots,
@@ -47,6 +48,7 @@ import type { PositionTier } from "../../stores/market/types";
 import type {
   Condition,
   EvaluationCandle,
+  GridDirection,
   GridDocument,
   GridSide,
   GridSpacing,
@@ -118,17 +120,18 @@ export interface GridImmediateEntry {
 }
 
 export function gridImmediateEntry(
-  side: GridSide,
   slots: readonly GridSlot[],
   price: Decimal,
   feeRate: Decimal,
 ): GridImmediateEntry {
+  // Each level by its own direction: a neutral grid's levels never lie on the
+  // losing side of the price they split at, so it takes none (FEAT-0871).
   const taken = slots.filter((slot) =>
-    side === "long" ? slot.openPrice.gte(price) : slot.openPrice.lte(price),
+    slot.side === "long" ? slot.openPrice.gte(price) : slot.openPrice.lte(price),
   );
   const quantity = taken.reduce((sum, slot) => sum.plus(slot.quantity), new Decimal(0));
   const notional = taken.reduce(
-    (sum, slot) => sum.plus(slot.quantity.times(side === "long" ? price : slot.openPrice)),
+    (sum, slot) => sum.plus(slot.quantity.times(slot.side === "long" ? price : slot.openPrice)),
     new Decimal(0),
   );
   return { levels: taken.length, quantity, notional, fee: notional.times(feeRate) };
@@ -136,6 +139,8 @@ export function gridImmediateEntry(
 
 /** FEAT-0867 — the venue liquidation estimate the editor shows before start. */
 export interface GridLiquidationPreview extends GridPathLiquidation {
+  /** The position this estimate is for. */
+  direction: GridDirection;
   leverage: Decimal;
   /** Whether a venue tier supplied the maintenance rate; otherwise it is 0. */
   maintenanceKnown: boolean;
@@ -146,10 +151,31 @@ export interface GridLiquidationPreview extends GridPathLiquidation {
   totalLevels: number;
 }
 
+/**
+ * FEAT-0871 — what one direction of the ladder risks: its levels, the stop on
+ * its losing side, its worst case and its liquidation. A long or short grid
+ * has one; a neutral grid one per direction, each its own position.
+ */
+export interface GridDirectionPreview {
+  direction: GridDirection;
+  levels: number;
+  stopOutPrice: Decimal | null;
+  worstCase: GridWorstCase | null;
+  liquidation: GridLiquidationPreview | null;
+}
+
 export interface GridPreviewSuccess {
   ok: true;
   lines: Decimal[];
   slots: GridSlot[];
+  /**
+   * FEAT-0871 — a neutral grid's buffer line: the index of the line nearest
+   * the live price, or the range's middle while there is none. The run fixes
+   * it at the price it starts at. `null` for a long or short grid.
+   */
+  bufferLine: number | null;
+  /** Every direction the ladder trades, long first. */
+  directions: GridDirectionPreview[];
   effectiveLower: Decimal;
   effectiveUpper: Decimal;
   lowerMovedInward: boolean;
@@ -158,11 +184,17 @@ export interface GridPreviewSuccess {
   minViableSpacingPct: Decimal | null;
   spacingBelowFee: boolean;
   exposure: GridExposure;
+  /**
+   * The stop the worst case is measured against. For a neutral grid, the stop
+   * of the direction with the larger worst case (ADR-0027 point 14).
+   */
   stopOutPrice: Decimal | null;
+  /** For a neutral grid the larger of its two directions; `null` unless both are known. */
   worstCase: GridWorstCase | null;
   worstCaseSharePct: Decimal | null;
   /** What `open_on_start` would take at the live price; `null` without one. */
   immediateEntry: GridImmediateEntry | null;
+  /** A long or short grid's liquidation; a neutral grid's are in `directions`. */
   liquidation: GridLiquidationPreview | null;
 }
 
@@ -195,7 +227,7 @@ export function estimateRelativeRange(input: {
   belowPct: string;
   abovePct: string;
   stopPct: string;
-}): { lower: Decimal; upper: Decimal; stop: Decimal } | null {
+}): { lower: Decimal; upper: Decimal; stop: Decimal; upperStop?: Decimal } | null {
   const reference = input.reference === null ? null : parsePositiveDecimal(input.reference);
   const below = parsePositiveDecimal(input.belowPct);
   const above = parsePositiveDecimal(input.abovePct);
@@ -205,8 +237,58 @@ export function estimateRelativeRange(input: {
   return {
     lower: reference.minus(pct(below)),
     upper: reference.plus(pct(above)),
-    stop: input.side === "long" ? reference.minus(pct(stop)) : reference.plus(pct(stop)),
+    // A neutral grid's `stop` is the one below, as the core resolves it.
+    stop: input.side === "short" ? reference.plus(pct(stop)) : reference.minus(pct(stop)),
+    ...(input.side === "neutral" ? { upperStop: reference.plus(pct(stop)) } : {}),
   };
+}
+
+/**
+ * FEAT-0871 — the price stops of `conditions` split by the side they guard:
+ * a stop the price reaches by falling (`lt`, `lte`, a cross below) guards the
+ * long levels, one it reaches by rising guards the short levels. Of several,
+ * the farthest, so a worst case is never understated. Groups are read like
+ * `extractStopOutPrice` reads them.
+ */
+export function extractDirectionalStopPrices(
+  conditions: readonly Condition[],
+): { below: Decimal | null; above: Decimal | null } {
+  let below: Decimal | null = null;
+  let above: Decimal | null = null;
+  const take = (falling: boolean, value: string): void => {
+    const price = parsePositiveDecimal(value);
+    if (price === null) return;
+    if (falling) below = below === null || price.lt(below) ? price : below;
+    else above = above === null || price.gt(above) ? price : above;
+  };
+  const visit = (cond: Condition): void => {
+    if (cond.kind === "compare") {
+      const falls = cond.op === "lt" || cond.op === "lte";
+      const rises = cond.op === "gt" || cond.op === "gte";
+      if (!falls && !rises) return;
+      if (cond.left.kind === "price" && cond.right.kind === "constant") {
+        take(falls, cond.right.value);
+      } else if (cond.right.kind === "price" && cond.left.kind === "constant") {
+        // `constant > price` is the price falling below it.
+        take(rises, cond.left.value);
+      }
+      return;
+    }
+    if (cond.kind === "cross") {
+      if (cond.direction === "any") return;
+      if (cond.left.kind === "price" && cond.right.kind === "constant") {
+        take(cond.direction === "below", cond.right.value);
+      } else if (cond.right.kind === "price" && cond.left.kind === "constant") {
+        take(cond.direction === "above", cond.left.value);
+      }
+      return;
+    }
+    if (cond.kind === "group") {
+      for (const child of cond.of) visit(child);
+    }
+  };
+  for (const c of conditions) visit(c);
+  return { below, above };
 }
 
 /**
@@ -300,7 +382,23 @@ export function computeGridPreview(input: GridPreviewInput): GridPreviewResult {
   const lowerMovedInward = effectiveLower.gt(lower);
   const upperMovedInward = effectiveUpper.lt(upper);
 
-  const slotsRes = gridSlots(input.side, lines, budget, input.quantityStep);
+  // FEAT-0871: a neutral ladder splits at the line nearest the live price; the
+  // run fixes it at the price it starts at, so this is an estimate.
+  const bufferLine =
+    input.side === "neutral"
+      ? gridBufferLine(
+          lines,
+          input.referencePrice ??
+            effectiveLower.plus(effectiveUpper).div(2),
+        )
+      : null;
+  const slotsRes = gridSlots(
+    input.side,
+    lines,
+    budget,
+    input.quantityStep,
+    bufferLine ?? undefined,
+  );
   if (!slotsRes.ok) return slotsRes;
 
   const narrowest = narrowestSpacing(lines);
@@ -309,22 +407,34 @@ export function computeGridPreview(input: GridPreviewInput): GridPreviewResult {
     narrowest !== null && minViable !== null && narrowest.lte(minViable);
 
   const exposure = gridExposure(slotsRes.value, input.feeRate);
-  const stopOutPrice = extractStopOutPrice(input.side, input.stopOut);
-  let worstCase: GridWorstCase | null = null;
-  if (stopOutPrice !== null) {
-    const wcRes = gridWorstCase(
-      input.side,
-      slotsRes.value,
-      stopOutPrice,
-      input.feeRate,
-      input.accountEquity,
-    );
-    if (wcRes.ok) worstCase = wcRes.value;
+  const directions = directionPreviews(input, slotsRes.value);
+  let stopOutPrice: Decimal | null;
+  let worstCase: GridWorstCase | null;
+  if (input.side === "neutral") {
+    // ADR-0027 point 14: the larger of the two directions, known only when both are.
+    const known = directions.filter((d) => d.levels === 0 || d.worstCase !== null);
+    const larger =
+      known.length === directions.length
+        ? directions
+            .filter((d) => d.worstCase !== null)
+            .reduce<GridDirectionPreview | null>(
+              (max, d) =>
+                max === null || d.worstCase!.loss.gt(max.worstCase!.loss) ? d : max,
+              null,
+            )
+        : null;
+    stopOutPrice = larger?.stopOutPrice ?? null;
+    worstCase = larger?.worstCase ?? null;
+  } else {
+    stopOutPrice = directions[0].stopOutPrice;
+    worstCase = directions[0].worstCase;
   }
 
   return {
     ok: true,
-    liquidation: liquidationPreview(input, slotsRes.value, exposure.notional, stopOutPrice),
+    liquidation: input.side === "neutral" ? null : directions[0].liquidation,
+    bufferLine,
+    directions,
     lines,
     slots: slotsRes.value,
     effectiveLower,
@@ -343,21 +453,60 @@ export function computeGridPreview(input: GridPreviewInput): GridPreviewResult {
         : null,
     immediateEntry:
       input.referencePrice != null
-        ? gridImmediateEntry(input.side, slotsRes.value, input.referencePrice, input.feeRate)
+        ? gridImmediateEntry(slotsRes.value, input.referencePrice, input.feeRate)
         : null,
   };
 }
 
+/**
+ * One preview per direction the ladder trades. A long or short grid keeps its
+ * stop rule as before (the farthest price stop of any kind); a neutral grid
+ * reads the stop below for its long levels and the one above for its shorts.
+ */
+function directionPreviews(
+  input: GridPreviewInput,
+  slots: readonly GridSlot[],
+): GridDirectionPreview[] {
+  const directional =
+    input.side === "neutral" ? extractDirectionalStopPrices(input.stopOut) : null;
+  const directions: readonly GridDirection[] =
+    input.side === "neutral" ? ["long", "short"] : [input.side];
+  return directions.map((direction) => {
+    const own = slots.filter((slot) => slot.side === direction);
+    const stopOutPrice =
+      directional === null
+        ? extractStopOutPrice(input.side, input.stopOut)
+        : direction === "long"
+          ? directional.below
+          : directional.above;
+    let worstCase: GridWorstCase | null = null;
+    if (stopOutPrice !== null) {
+      const wcRes = gridWorstCase(direction, own, stopOutPrice, input.feeRate, input.accountEquity);
+      if (wcRes.ok) worstCase = wcRes.value;
+    }
+    const notional = own.reduce((sum, s) => sum.plus(s.quantity.times(s.openPrice)), new Decimal(0));
+    return {
+      direction,
+      levels: own.length,
+      stopOutPrice,
+      worstCase,
+      liquidation:
+        own.length === 0 ? null : liquidationPreview(input, direction, own, notional, stopOutPrice),
+    };
+  });
+}
+
 function liquidationPreview(
   input: GridPreviewInput,
-  slots: GridSlot[],
+  direction: GridDirection,
+  slots: readonly GridSlot[],
   notional: Decimal,
   stopOutPrice: Decimal | null,
 ): GridLiquidationPreview | null {
   const leverage = input.leverage;
   if (leverage === undefined || leverage === null) return null;
   const tier = tierForNotional(input.tiers, notional);
-  const res = gridPathLiquidation(input.side, slots, {
+  const res = gridPathLiquidation(direction, slots, {
     leverage,
     maintenanceMarginRate: tier?.maintenanceMarginRate ?? new Decimal(0),
     feeRate: input.feeRate,
@@ -366,6 +515,7 @@ function liquidationPreview(
   if (!res.ok) return null;
   return {
     ...res.value,
+    direction,
     leverage,
     maintenanceKnown: tier !== null,
     maxLeverage: tier?.maxLeverage ?? null,
@@ -482,6 +632,8 @@ export function deriveGridChartLevels(input: {
   priceStep?: Decimal;
   /** The run's range in prices. Required for a relative grid (FEAT-0851); defaults to the document's. */
   range?: { lower: Decimal; upper: Decimal };
+  /** FEAT-0871 — the live price a neutral run started at; its nearest line is the buffer. */
+  startPrice?: Decimal;
 }): GridChartLevelDescriptor[] {
   if (input.status !== "active" && input.status !== "paused") {
     return [];
@@ -523,9 +675,16 @@ export function deriveGridChartLevels(input: {
   }
 
   // A long slot `i` opens on `lines[i]`; a short slot `i` opens on `lines[i + 1]`.
+  // On a neutral grid the slots below the buffer line are long (FEAT-0871).
+  const bufferLine =
+    input.grid.side === "neutral" && input.startPrice !== undefined
+      ? gridBufferLine(linesRes.value, input.startPrice)
+      : null;
+  const slotIsLong = (slotIdx: number): boolean =>
+    input.grid.side === "neutral" ? bufferLine !== null && slotIdx < bufferLine : input.grid.side === "long";
   const filledLineIndices = new Set<number>();
   for (const slotIdx of filledSlots) {
-    const lineIdx = input.grid.side === "long" ? slotIdx : slotIdx + 1;
+    const lineIdx = slotIsLong(slotIdx) ? slotIdx : slotIdx + 1;
     if (lineIdx >= 0 && lineIdx < linesRes.value.length) {
       filledLineIndices.add(lineIdx);
     }

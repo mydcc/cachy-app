@@ -303,6 +303,9 @@ class PaperAccountFeed {
                         restingClientIds,
                         priceStep,
                         range,
+                        ...(rec?.startPrice !== undefined
+                            ? { startPrice: new Decimal(rec.startPrice) }
+                            : {}),
                     }),
                 );
             }

@@ -44,7 +44,7 @@
     renderOrderSentence,
     type SentenceTranslator,
   } from "../../lib/rules/ruleSentence";
-  import type { GridDocument, RuleDocument } from "../../lib/rules/types";
+  import type { GridDocument, GridSide, RuleDocument } from "../../lib/rules/types";
   import type { BotLifeState } from "../../services/alertEngine/botState";
   import type { GridLifeState, GridLifeStatus } from "../../services/alertEngine/gridState";
   import { readBots, setBotEnabled } from "../../services/alertEngine/botStore";
@@ -151,7 +151,7 @@
     id: string;
     name: string;
     symbol: string;
-    side: "long" | "short";
+    side: GridSide;
     /** FEAT-0851 — prices of the run, or a relative grid's percentages before it starts. */
     range: GridRangeView;
     hasStartTrigger: boolean;
@@ -306,8 +306,13 @@
       // When paper trading is off, closed grids stay out of the unavailable view;
       // non-closed grids render their `account_unavailable` row per FEAT-0819 AC 17.
       if (executing !== PAPER_ACCOUNT && life.status === "closed") continue;
+      // FEAT-0871: a neutral grid's long levels close by its buffer line before
+      // its short levels open, so it holds one open position at a time.
       const position =
-        positions.find((p) => p.origin === "bot" && p.botId === grid.id) ?? null;
+        positions.find(
+          (p) =>
+            p.origin === "bot" && p.botId === grid.id && parseDecimal(p.amount).gt(0),
+        ) ?? null;
       const restingOrderCount = paperState.orders.filter(
         (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
       ).length;
@@ -385,7 +390,7 @@
     record: ReturnType<typeof readGridStates>[string] | undefined,
   ): GridRunPnl | null {
     if (record?.startedAt === undefined && record?.startedAfterFillId === undefined) return null;
-    const pnl = gridRunPnl(grid.side, grid.id, paperState.fills, {
+    const pnl = gridRunPnl(grid.id, paperState.fills, {
       startedAt: record.startedAt,
       startedAfterFillId: record.startedAfterFillId,
     });
@@ -746,7 +751,7 @@
                 </span>
                 <span class="text-xs text-[var(--text-secondary)]">
                   {row.symbol}
-                  {row.side === "long" ? $_("botsList.grid.sideLong") : $_("botsList.grid.sideShort")}
+                  {row.side === "long" ? $_("botsList.grid.sideLong") : row.side === "short" ? $_("botsList.grid.sideShort") : $_("botsList.grid.sideNeutral")}
                 </span>
                 <span
                   class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
