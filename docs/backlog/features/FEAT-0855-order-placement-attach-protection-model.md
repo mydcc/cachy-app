@@ -2,7 +2,7 @@
 id: FEAT-0855
 title: Model order placement and attach-protection rollback as a state machine
 type: feature
-status: ready
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,9 @@ area: execution
 data_class: none
 adr: none
 depends_on: []
+assignee: opencode
+branch: feat/order-placement-quint-model
+shipped: unreleased
 ---
 
 # FEAT-0855 — Model order placement and attach-protection rollback as a state machine
@@ -42,19 +45,35 @@ entries in [`docs/verification/invariants.md`](../../verification/invariants.md)
 
 ## Acceptance criteria
 
-- [ ] `docs/verification/quint/order_placement_attach.qnt` typechecks and is
+- [x] `docs/verification/quint/order_placement_attach.qnt` typechecks and is
       picked up by `npm run verify:quint` without a script change.
-- [ ] At least these invariants are encoded and checked: a position is never
-      marked protected without a resting SL at the venue; a rollback never
-      leaves an unprotected entry open without an emergency close; an emergency
-      close runs at most once per position; a rejected entry leaves no
-      position record behind.
-- [ ] Each invariant is falsified by a deliberate mutation of the spec (prove
-      the guard is load-bearing, not that the model agrees with itself).
-- [ ] At least four deterministic `quint test` scenarios cover the historical
-      failure modes named in `orderPlacementService`'s tests.
-- [ ] `docs/verification/invariants.md` lists the new invariants with their
+- [x] At least these invariants are encoded and checked: a position is never
+      marked protected without a resting SL at the venue (P1); a rejected entry
+      leaves no position record behind (P4); and, in place of the two
+      rollback / emergency-close properties, their production counterparts —
+      an open entry without a confirmed stop is always reported loudly (P2),
+      and the entry is sent once, never closed by the placement, with bounded
+      stop retries (P3). See "Rewritten criterion" below.
+- [x] Each invariant is falsified by a deliberate mutation of the spec (prove
+      the guard is load-bearing, not that the model agrees with itself):
+      `npm run verify:quint:mutations`, ten mutations, run in CI.
+- [x] At least four deterministic `quint test` scenarios cover the historical
+      failure modes named in `orderPlacementService`'s tests (nine scenarios).
+- [x] `docs/verification/invariants.md` lists the new invariants with their
       production origin.
+
+### Rewritten criterion
+
+The original second criterion asked for "a rollback never leaves an
+unprotected entry open without an emergency close" and "an emergency close runs
+at most once per position". Production has neither: `orderPlacementService.ts`
+states that the entry is never closed automatically (FEAT-0013, FEAT-0021), and
+no other caller of `placeEntryGroup` closes on an unprotected result. Modeling
+those two properties would have checked a protocol that does not exist. They
+were replaced by the properties the real protocol relies on instead — loud
+reporting (P2) and no automatic close (P3) — and P3's mutation set includes
+adding an automatic close, so introducing one later fails CI until the model
+and this decision are revisited together.
 
 ## Out of scope
 
