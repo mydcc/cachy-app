@@ -87,6 +87,41 @@ export interface GridPreviewInput {
   accountEquity: Decimal;
   priceStep?: Decimal;
   quantityStep?: Decimal;
+  /** The live price, when known; prices the levels `open_on_start` takes at once. */
+  referencePrice?: Decimal | null;
+}
+
+/**
+ * FEAT-0870 — what `open_on_start` buys (long) or sells (short) when the run
+ * starts: every level whose opening line is at or beyond the price on the
+ * losing side. All of them fill on the first tick, at the taker fee.
+ *
+ * `notional` prices each level the way the paper book books it: a long grid's
+ * buy at the live price (`min(limit, price)`), a short grid's sell at its own
+ * line, which is the maker price a bot sell is booked at.
+ */
+export interface GridImmediateEntry {
+  levels: number;
+  quantity: Decimal;
+  notional: Decimal;
+  fee: Decimal;
+}
+
+export function gridImmediateEntry(
+  side: GridSide,
+  slots: readonly GridSlot[],
+  price: Decimal,
+  feeRate: Decimal,
+): GridImmediateEntry {
+  const taken = slots.filter((slot) =>
+    side === "long" ? slot.openPrice.gte(price) : slot.openPrice.lte(price),
+  );
+  const quantity = taken.reduce((sum, slot) => sum.plus(slot.quantity), new Decimal(0));
+  const notional = taken.reduce(
+    (sum, slot) => sum.plus(slot.quantity.times(side === "long" ? price : slot.openPrice)),
+    new Decimal(0),
+  );
+  return { levels: taken.length, quantity, notional, fee: notional.times(feeRate) };
 }
 
 export interface GridPreviewSuccess {
@@ -104,6 +139,8 @@ export interface GridPreviewSuccess {
   stopOutPrice: Decimal | null;
   worstCase: GridWorstCase | null;
   worstCaseSharePct: Decimal | null;
+  /** What `open_on_start` would take at the live price; `null` without one. */
+  immediateEntry: GridImmediateEntry | null;
 }
 
 export type GridPreviewResult =
@@ -279,6 +316,10 @@ export function computeGridPreview(input: GridPreviewInput): GridPreviewResult {
     worstCaseSharePct:
       worstCase?.shareOfAccount !== null && worstCase?.shareOfAccount !== undefined
         ? worstCase.shareOfAccount.times(100)
+        : null,
+    immediateEntry:
+      input.referencePrice != null
+        ? gridImmediateEntry(input.side, slotsRes.value, input.referencePrice, input.feeRate)
         : null,
   };
 }

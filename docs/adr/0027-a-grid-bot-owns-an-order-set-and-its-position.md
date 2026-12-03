@@ -240,13 +240,18 @@ crosses the market takes the profit it was placed for.
 - **No live price, no start.** A start without a live price for the symbol is
   refused (`price-unavailable`); the runtime does not guess a side.
 - **Opening at the start on purpose is a separate decision.** A grid that buys
-  the levels above the start at once ("open position on creation") needs its
-  own document field and its own worst-case display; until then it is not
-  possible.
+  the levels above the start at once ("open position on creation") states it
+  in its own document field, `open_on_start` (FEAT-0870), off unless set and
+  part of the strategy hash. Only the start of a run opens through the price,
+  each level at its own line and at the taker fee: a long grid's buy fills at
+  the live price, a short grid's sell at its line. Every later pass holds those
+  levels back as above. The editor states before the start how many levels open
+  at once, their notional and their fee, estimated at the last closed candle.
 
 ### What is now forbidden
 
-- An opening order that is marketable when it is placed.
+- An opening order that is marketable when it is placed, except at the start
+  of a run whose document states `open_on_start`.
 - A start that picks which levels rest without a live price.
 
 ## Amendment (2026-12-03): neutral grid, trailing, intra-candle stop, liquidation gate

@@ -526,6 +526,12 @@ export interface GridDocument {
   level_count: number;
   spacing: GridSpacing;
   sizing: GridSizing;
+  /**
+   * ADR-0027 point 13: open the levels on the losing side of the price at once
+   * when the run starts, at a taker fee. Absent means off: those levels wait
+   * until the price passes their line.
+   */
+  open_on_start?: boolean;
   /** While false, the grid withdraws its resting opening orders. */
   trend_filter?: Condition;
   /** Any one holding stops the grid. Non-empty unless a relative range carries its own stop. */

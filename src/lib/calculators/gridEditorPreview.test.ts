@@ -219,3 +219,53 @@ describe("gridEditorPreview — parseGridOrderClientId & deriveGridChartLevels",
     ).toEqual([]);
   });
 });
+
+describe("FEAT-0870 — immediate entry of open-on-start", () => {
+  const input = {
+    lowerPrice: "40000",
+    upperPrice: "44000",
+    levelCount: 4,
+    spacing: "arithmetic" as const,
+    budgetAmount: "4000",
+    feeRate: new Decimal("0.0006"),
+    accountEquity: new Decimal("10000"),
+  };
+
+  it("counts a long grid's levels at or above the price and prices them at the price", () => {
+    const res = computeGridPreview({
+      ...input,
+      side: "long",
+      stopOut: [priceStopOut("38000")],
+      referencePrice: new Decimal("42500"),
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const entry = res.immediateEntry;
+    expect(entry?.levels).toBe(1);
+    const qty = res.slots[3].quantity;
+    expect(entry?.quantity.toString()).toBe(qty.toString());
+    expect(entry?.notional.toString()).toBe(qty.times("42500").toString());
+    expect(entry?.fee.toString()).toBe(qty.times("42500").times("0.0006").toString());
+  });
+
+  it("prices a short grid's immediate entry at its own line, as the book books it", () => {
+    const res = computeGridPreview({
+      ...input,
+      side: "short",
+      stopOut: [priceStopOut("46000", "gte")],
+      referencePrice: new Decimal("41500"),
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    // Short slot 0 opens on 41000, below the price, and the book books a bot's
+    // opening sell at its own line rather than at the live price.
+    const qty = res.slots[0].quantity;
+    expect(res.immediateEntry?.levels).toBe(1);
+    expect(res.immediateEntry?.notional.toString()).toBe(qty.times("41000").toString());
+  });
+
+  it("states nothing while the price is unknown", () => {
+    const res = computeGridPreview({ ...input, side: "long", stopOut: [priceStopOut("38000")] });
+    expect(res.ok && res.immediateEntry).toBeNull();
+  });
+});

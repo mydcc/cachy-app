@@ -154,6 +154,12 @@ pub struct GridDocument {
     pub level_count: u32,
     pub spacing: GridSpacing,
     pub sizing: GridSizing,
+    /// ADR-0027 point 13: buy (long) or sell (short) the levels on the losing
+    /// side of the price at once when the run starts, instead of holding them
+    /// back until the price passes their line. Off unless stated; `false` is
+    /// normalised to absent, so stating the default does not move the hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_on_start: Option<bool>,
     /// While this reads false the grid withdraws its resting opening orders
     /// (ADR-0027 point 9). Optional: a grid without one is always willing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -571,6 +577,9 @@ pub fn parse_grid(json: &str) -> Result<GridDocument, Refused> {
         range.stop_pct = range.stop_pct.normalize();
     }
     document.sizing.amount = document.sizing.amount.normalize();
+    if document.open_on_start == Some(false) {
+        document.open_on_start = None;
+    }
     // A venue symbol is one market whatever its case; the runtime reserves
     // `(symbol, side)`, so two spellings must not become two reservations.
     document.symbol = document.symbol.trim().to_ascii_uppercase();
@@ -1122,4 +1131,26 @@ mod tests {
             .any(|(_, field)| field.starts_with("start_trigger")));
     }
 
+    #[test]
+    fn open_on_start_is_part_of_the_strategy_and_stating_false_changes_nothing() {
+        let hash = |overrides: &[(&str, serde_json::Value)]| {
+            parse_grid(&grid_json(overrides)).unwrap().content_hash().unwrap()
+        };
+        let absent = hash(&[]);
+        assert_eq!(hash(&[("open_on_start", serde_json::json!(false))]), absent);
+        assert_ne!(hash(&[("open_on_start", serde_json::json!(true))]), absent);
+
+        let parsed = parse_grid(&grid_json(&[("open_on_start", serde_json::json!(true))])).unwrap();
+        assert_eq!(parsed.open_on_start, Some(true));
+        let canonical = serialise_grid(&parsed).unwrap();
+        assert_eq!(parse_grid(&canonical).unwrap(), parsed);
+
+        let off = parse_grid(&grid_json(&[("open_on_start", serde_json::json!(false))])).unwrap();
+        assert!(!serialise_grid(&off).unwrap().contains("open_on_start"));
+    }
+
+    #[test]
+    fn open_on_start_must_be_a_boolean() {
+        assert!(parse_grid(&grid_json(&[("open_on_start", serde_json::json!("yes"))])).is_err());
+    }
 }
