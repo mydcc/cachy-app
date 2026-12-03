@@ -157,6 +157,12 @@ export function paperFillLeverage(symbol: string): Decimal {
     return new Decimal(1);
 }
 
+/** FEAT-0869 — the positive leverage a payload states, or null. */
+function statedLeverage(payload: Record<string, unknown>): Decimal | null {
+    const stated = toDecimal(payload.leverage);
+    return stated !== null && stated.isFinite() && stated.gt(0) ? stated : null;
+}
+
 function toDecimal(value: unknown, fallback: Decimal | null = null): Decimal | null {
     if (value === null || value === undefined || value === "") return fallback;
     if (value instanceof Decimal || Decimal.isDecimal(value)) return value as Decimal;
@@ -813,6 +819,11 @@ class PaperExchange {
                 positionId:
                     typeof payload.positionId === "string" ? payload.positionId : undefined,
                 createdAt: Date.now(),
+                // FEAT-0869 — an opening order fills later at the leverage it
+                // was placed with, not at whatever the account says by then.
+                ...(!closes && statedLeverage(payload) !== null
+                    ? { leverage: statedLeverage(payload)!.toString() }
+                    : {}),
                 // BUG-0839 — carry attached TP/SL levels on opening entries
                 // until the feed fills them, matching the MARKET branch.
                 ...(!closes
@@ -925,8 +936,8 @@ class PaperExchange {
      * otherwise, since Bitunix's place_order never carries the field.
      */
     private entryLeverage(symbol: string, payload: Record<string, unknown>): Decimal {
-        const stated = toDecimal(payload.leverage);
-        if (stated !== null && stated.gt(0)) return stated;
+        const stated = statedLeverage(payload);
+        if (stated !== null) return stated;
         return paperFillLeverage(symbol);
     }
 
@@ -1600,7 +1611,7 @@ class PaperExchange {
                           order.side,
                           qty,
                           fillRef,
-                          this.entryLeverage(order.symbol, {}),
+                          this.entryLeverage(order.symbol, { leverage: order.leverage }),
                           origin,
                           attribution,
                           useSlippage,

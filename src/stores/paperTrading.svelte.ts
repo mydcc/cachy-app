@@ -205,6 +205,11 @@ export interface PaperOrder {
     slStopType?: string;
     slOrderType?: string;
     /**
+     * FEAT-0869 — the leverage a resting opening order was placed with. A
+     * grid states its own; absent means the account's leverage when it fills.
+     */
+    leverage?: string;
+    /**
      * FEAT-0819 — who placed this order, in the same four fields the
      * position and the opening fill carry (FEAT-0806), so a resting entry
      * that the feed fills later is attributed exactly like a market fill.
@@ -392,6 +397,8 @@ const PaperOrderSchema = z.object({
     slPrice: decimalString.optional().catch(undefined),
     slStopType: z.string().optional().catch(undefined),
     slOrderType: z.string().optional().catch(undefined),
+    // FEAT-0869 — an unreadable value falls back to the account's leverage.
+    leverage: decimalString.optional().catch(undefined),
     // FEAT-0819 — see PaperPositionSchema's origin note on the catch.
     origin: z.enum(["bot", "manual"]).optional().catch(undefined),
     botId: z.string().optional(),
