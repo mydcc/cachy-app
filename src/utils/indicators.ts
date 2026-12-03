@@ -604,41 +604,25 @@ export const JSIndicators = {
       }
     }
 
-    // 2. Sum over period (Sliding Window Optimization)
-    // Initialize first window sums (indices 1 to period)
-    let sumPos = 0;
-    let sumNeg = 0;
-    for (let i = 1; i <= period; i++) {
-        sumPos += posFlow[i];
-        sumNeg += negFlow[i];
-    }
+    // 2. Sum each window from its own flows (BUG-0861). A slid sum
+    // (add new, subtract aged-out) keeps a rounding residue once one side has
+    // left the window, which pushes MFI outside 0..100.
+    for (let i = period; i < close.length; i++) {
+      let sumPos = 0;
+      let sumNeg = 0;
+      for (let k = i - period + 1; k <= i; k++) {
+        sumPos += posFlow[k];
+        sumNeg += negFlow[k];
+      }
 
-    // Set first point
-    if (close.length > period) {
-        if (sumPos + sumNeg === 0) {
-            result[period] = 50;
-        } else if (sumNeg === 0) {
-            result[period] = 100;
-        } else {
-            const mfr = sumPos / sumNeg;
-            result[period] = 100 - 100 / (1 + mfr);
-        }
-    }
-
-    // Sliding window
-    for (let i = period + 1; i < close.length; i++) {
-        // Add new, remove old
-        sumPos = sumPos + posFlow[i] - posFlow[i - period];
-        sumNeg = sumNeg + negFlow[i] - negFlow[i - period];
-
-        if (sumPos + sumNeg === 0) {
-            result[i] = 50;
-        } else if (sumNeg === 0) {
-            result[i] = 100;
-        } else {
-            const mfr = sumPos / sumNeg;
-            result[i] = 100 - 100 / (1 + mfr);
-        }
+      if (sumPos + sumNeg === 0) {
+        result[i] = 50;
+      } else if (sumNeg === 0) {
+        result[i] = 100;
+      } else {
+        const mfr = sumPos / sumNeg;
+        result[i] = 100 - 100 / (1 + mfr);
+      }
     }
 
     return result;
