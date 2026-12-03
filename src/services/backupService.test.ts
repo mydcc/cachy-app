@@ -54,7 +54,7 @@ describe("backupService", () => {
 
   const validSettings = JSON.stringify({ theme: "dark" });
 
-  it("should create a valid V4 backup", async () => {
+  it("should create a valid current-version backup", async () => {
     localStorage.setItem(CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY, validSettings);
 
     // Mock URL.createObjectURL to capture the blob
@@ -84,7 +84,7 @@ describe("backupService", () => {
     const backupText = await (capturedBlob as unknown as Blob).text();
     const backupData = JSON.parse(backupText);
 
-    expect(backupData.backupVersion).toBe(4);
+    expect(backupData.backupVersion).toBe(backupService.BACKUP_VERSION);
     expect(backupData.encryptedData).toBeDefined();
     expect(backupData.salt).toBeDefined();
     expect(backupData.iv).toBeDefined();
@@ -639,6 +639,79 @@ describe("backupService", () => {
       expect(localStorage.getItem(tradeKey)).toBe(JSON.stringify({ symbol: "BTCUSDT" }));
       expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_THEME_KEY)).toBe("light");
       expect(localStorage.getItem("theme")).toBe("light");
+    });
+  });
+
+  describe("BUG-0866 — bots, rules and grids survive a backup round trip", () => {
+    const stores = {
+      rules: ["cachy_rules_v1", JSON.stringify([{ id: "rule-1", kind: "rule" }])],
+      ruleState: ["cachy_rule_state_v1", JSON.stringify({ "rule-1": { armed: true } })],
+      ruleOrigin: ["cachy_rule_origin_v1", JSON.stringify({ entries: {} })],
+      grids: ["cachy_grids_v1", JSON.stringify([{ id: "grid-1", kind: "grid" }])],
+      gridState: ["cachy_grid_state_v1", JSON.stringify({ "grid-1": { status: "active" } })],
+    } as const;
+
+    it("uses the keys the alert engine stores write", async () => {
+      const { RULES_STORAGE_KEY } = await import("./alertEngine/migrateAlertsToRules");
+      const { RULE_STATE_STORAGE_KEY } = await import("./alertEngine/ruleStateStore");
+      const { RULE_ORIGIN_STORAGE_KEY } = await import("./alertEngine/ruleOriginLedger");
+      const { GRIDS_STORAGE_KEY, GRID_STATE_STORAGE_KEY } = await import(
+        "./alertEngine/gridStore"
+      );
+      expect(backupService.BOT_STORAGE_KEYS).toEqual({
+        rules: RULES_STORAGE_KEY,
+        ruleState: RULE_STATE_STORAGE_KEY,
+        ruleOrigin: RULE_ORIGIN_STORAGE_KEY,
+        grids: GRIDS_STORAGE_KEY,
+        gridState: GRID_STATE_STORAGE_KEY,
+      });
+    });
+
+    it("exports and restores every bot store", async () => {
+      for (const [key, value] of Object.values(stores)) localStorage.setItem(key, value);
+
+      const backup = await backupService.getBackupPayload();
+      localStorageMock.clear();
+      const result = await backupService.restoreFromBackup(JSON.stringify(backup));
+
+      expect(result.success).toBe(true);
+      for (const [key, value] of Object.values(stores)) {
+        expect(localStorage.getItem(key)).toBe(value);
+      }
+    });
+
+    it("rejects a backup whose grid list is not an array", async () => {
+      const result = await backupService.restoreFromBackup(
+        JSON.stringify({
+          appName: backupService.APP_NAME,
+          backupVersion: backupService.BACKUP_VERSION,
+          timestamp: new Date().toISOString(),
+          isEncrypted: false,
+          data: { grids: JSON.stringify({ id: "grid-1" }) },
+        }),
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.rejectedSections).toEqual(["grids"]);
+    });
+
+    it("leaves the bot stores alone when an older backup predates them", async () => {
+      for (const [key, value] of Object.values(stores)) localStorage.setItem(key, value);
+
+      const result = await backupService.restoreFromBackup(
+        JSON.stringify({
+          appName: backupService.APP_NAME,
+          backupVersion: 4,
+          timestamp: new Date().toISOString(),
+          isEncrypted: false,
+          data: { settings: JSON.stringify({ theme: "dark" }) },
+        }),
+      );
+
+      expect(result.success).toBe(true);
+      for (const [key, value] of Object.values(stores)) {
+        expect(localStorage.getItem(key)).toBe(value);
+      }
     });
   });
 });
