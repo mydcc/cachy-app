@@ -98,6 +98,8 @@ export interface GridRuntimeRecord {
    * exact strategy may take the risk; any edit asks again.
    */
   liquidationRiskAcceptedHash?: string;
+  /** FEAT-0874 — the risks accepted with that hash; a triggered start with another asks again. */
+  liquidationRisksAccepted?: string[];
   /** FEAT-0851 — why a triggered start was refused (a runtime reason code). */
   startRefusedReason?: string;
   /**
@@ -257,6 +259,15 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     /^[0-9a-f]{64}$/.test(obj.liquidationRiskAcceptedHash)
   ) {
     record.liquidationRiskAcceptedHash = obj.liquidationRiskAcceptedHash;
+  }
+  if (Array.isArray(obj.liquidationRisksAccepted)) {
+    record.liquidationRisksAccepted = [
+      ...new Set(
+        obj.liquidationRisksAccepted.filter(
+          (risk): risk is string => risk === "no-price-stop" || risk === "tiers-unknown",
+        ),
+      ),
+    ];
   }
   if (typeof obj.armedAt === "number" && Number.isFinite(obj.armedAt)) {
     record.armedAt = obj.armedAt;

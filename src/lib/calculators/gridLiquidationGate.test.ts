@@ -54,12 +54,30 @@ describe("FEAT-0874 — the liquidation gate of a grid start", () => {
   });
 
   it("refuses a start that liquidates before its stop and names the highest safe leverage", () => {
-    // 20x: liquidation at 95, above the stop at 90. Safe while 100 / L ≥ 10, so up to 10x.
+    // 20x: liquidation at 95, above the stop at 90. Safe while 100 / L > 10, so up to 9x:
+    // at 10x the liquidation sits on the stop itself.
     const res = gate({ leverage: d(20) });
     expect(res.verdict).toBe("refused");
     if (res.verdict !== "refused") return;
     expect(res.reason).toBe("liquidation-before-stop");
-    expect(res.maxSafeLeverage?.toString()).toBe("10");
+    expect(res.maxSafeLeverage?.toString()).toBe("9");
+  });
+
+  it("refuses a liquidation exactly on the stop: the price reaches it first", () => {
+    // 10x: liquidation at 90, the stop at 90.
+    const res = gate({ leverage: d(10) });
+    expect(res.verdict).toBe("refused");
+    expect(res.checks[0].liquidationPrice?.toString()).toBe("90");
+  });
+
+  it("asks for confirmation when the liquidation cannot be computed from the venue's figures", () => {
+    // A maintenance rate of 100 % is no figure a venue states: the estimate is
+    // unknown, which is a risk to confirm, never a clear start.
+    const bad: PositionTier[] = [
+      { level: 1, startValue: null, endValue: null, leverage: 50, maintenanceMarginRate: d(1) },
+    ];
+    const res = gate({ tiers: bad });
+    expect(res.verdict === "confirm" && res.risks).toEqual(["tiers-unknown"]);
   });
 
   it("refuses a leverage above the tier's limit", () => {
@@ -86,8 +104,8 @@ describe("FEAT-0874 — the liquidation gate of a grid start", () => {
   });
 
   it("checks each direction of a neutral grid against its own stop", () => {
-    // Long safe up to 10x (stop 90); short liquidates at 100 + 100 / L, safe while
-    // that is at least the stop at 105, so up to 20x. Together: 10x.
+    // Long safe below 10x (stop 90); short liquidates at 100 + 100 / L, safe while
+    // that lies beyond the stop at 105, so below 20x. Together: 9x.
     const input = {
       slots: [longSlot, shortSlot],
       leverage: d(15),
@@ -101,7 +119,7 @@ describe("FEAT-0874 — the liquidation gate of a grid start", () => {
       "long:true",
       "short:false",
     ]);
-    expect(maxSafeGridLeverage(input)?.toString()).toBe("10");
+    expect(maxSafeGridLeverage(input)?.toString()).toBe("9");
   });
 
   it("has no safe leverage when even 1x liquidates before the stop", () => {

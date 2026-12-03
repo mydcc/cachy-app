@@ -48,6 +48,12 @@ export interface GridLiquidationCheck {
   stopPrice: Decimal | null;
   /** `null` when the path cannot be computed or reaches no liquidation. */
   liquidationPrice: Decimal | null;
+  /**
+   * False when the venue's figures do not let the path be computed (a
+   * maintenance rate outside 0–100 %, for one): the estimate is unknown, a
+   * risk to confirm, never a clear start.
+   */
+  computed: boolean;
   beforeStop: boolean;
   tier: GridTier | null;
   aboveLimit: boolean;
@@ -99,6 +105,7 @@ function check(
     direction,
     stopPrice,
     liquidationPrice: path.ok ? path.value.price : null,
+    computed: path.ok,
     beforeStop: path.ok && path.value.beforeStopOut === true,
     tier,
     aboveLimit: tier !== null && leverage.gt(tier.maxLeverage),
@@ -116,7 +123,7 @@ function checksAt(input: GridLiquidationGateInput, leverage: Decimal): GridLiqui
  */
 export function maxSafeGridLeverage(input: GridLiquidationGateInput): Decimal | null {
   const safe = (leverage: number): boolean =>
-    checksAt(input, new Decimal(leverage)).every((c) => !c.beforeStop && !c.aboveLimit);
+    checksAt(input, new Decimal(leverage)).every((c) => c.computed && !c.beforeStop && !c.aboveLimit);
   if (!safe(1)) return null;
   let low = 1;
   let high = GRID_MAX_LEVERAGE;
@@ -140,7 +147,7 @@ export function gridLiquidationGate(input: GridLiquidationGateInput): GridLiquid
   }
   const risks: GridLiquidationRisk[] = [];
   if (checks.some((c) => c.stopPrice === null)) risks.push("no-price-stop");
-  if (checks.some((c) => c.tier === null)) risks.push("tiers-unknown");
+  if (checks.some((c) => c.tier === null || !c.computed)) risks.push("tiers-unknown");
   return risks.length > 0 ? { verdict: "confirm", risks, checks } : { verdict: "clear", checks };
 }
 
