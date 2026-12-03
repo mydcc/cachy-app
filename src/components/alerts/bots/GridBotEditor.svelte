@@ -152,6 +152,7 @@
     let levelCountRaw = $state(untrack(() => String(grid?.level_count ?? 5)));
     let spacing = $state<GridSpacing>(untrack(() => grid?.spacing ?? "arithmetic"));
     let quoteBudget = $state(untrack(() => grid?.sizing.amount ?? "500"));
+    let openOnStart = $state(untrack(() => grid?.open_on_start === true));
 
     let trendRow = $state<ConditionRowState | null>(
         untrack(() =>
@@ -244,6 +245,7 @@
             accountEquity,
             priceStep: currentSteps.priceStep,
             quantityStep: currentSteps.quantityStep,
+            referencePrice: lastPrice === null ? null : new Decimal(lastPrice),
         }),
     );
 
@@ -455,6 +457,7 @@
                 basis: "quote_budget",
                 amount: quoteBudget.trim(),
             },
+            ...(openOnStart ? { open_on_start: true } : {}),
             ...(trendRow !== null ? { trend_filter: toCondition(trendRow, timeframe) } : {}),
             stop_out: keptStopOutRows.map((r) => toCondition(r, timeframe)),
             consequence_level: "simulate",
@@ -870,6 +873,19 @@
                 <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.startTriggerHint")}</p>
             </div>
         {/if}
+        <!-- FEAT-0870 / ADR-0027 point 13 — off unless the user opts in. -->
+        <label class="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+            <input
+                id={`${idPrefix}-open-on-start`}
+                type="checkbox"
+                bind:checked={openOnStart}
+                data-testid="grid-open-on-start"
+            />
+            {t("settings.automation.grid.openOnStart")}
+        </label>
+        <p class="text-xs text-[var(--text-secondary)]">
+            {t(side === "long" ? "settings.automation.grid.openOnStartHintLong" : "settings.automation.grid.openOnStartHintShort")}
+        </p>
     </fieldset>
 
     <!-- Optional Trend Filter -->
@@ -1063,6 +1079,21 @@
                     {t("settings.automation.grid.worstCaseEstimate")}
                 {/if}
             </p>
+            {#if openOnStart}
+                <p class="text-[var(--warning-color)]" data-testid="grid-immediate-entry">
+                    {#if preview.immediateEntry === null}
+                        {t("settings.automation.grid.immediateEntryUnpriced")}
+                    {:else if preview.immediateEntry.levels === 0}
+                        {t("settings.automation.grid.immediateEntryNone")}
+                    {:else}
+                        {t("settings.automation.grid.immediateEntry", {
+                            count: preview.immediateEntry.levels,
+                            notional: formatDec(preview.immediateEntry.notional),
+                            fee: formatDec(preview.immediateEntry.fee),
+                        })}
+                    {/if}
+                </p>
+            {/if}
         </div>
     {/if}
 

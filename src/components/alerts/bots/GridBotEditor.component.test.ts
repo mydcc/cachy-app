@@ -495,4 +495,68 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(estimate).toContain("last closed candle");
         });
     });
+
+    describe("FEAT-0870 — open position on start", () => {
+        function mountAt(close: string, onsave = vi.fn(() => null)) {
+            const candles: EvaluationCandle[] = [
+                { open_time_ms: 3_600_000, open: close, high: close, low: close, close, volume: "1" },
+            ];
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    candlesFor: () => candles,
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            fillCreateGrid(host);
+            return onsave;
+        }
+
+        function checkOpenOnStart(): void {
+            const box = host.querySelector<HTMLInputElement>("#grid-create-open-on-start")!;
+            box.checked = true;
+            box.dispatchEvent(new Event("change", { bubbles: true }));
+            flushSync();
+        }
+
+        it("is off by default and saves no open_on_start field", () => {
+            const onsave = mountAt("42500");
+            expect(host.querySelector<HTMLInputElement>("#grid-create-open-on-start")!.checked).toBe(false);
+            expect(host.querySelector('[data-testid="grid-immediate-entry"]')).toBeNull();
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+            const saved = onsave.mock.calls[0][0] as GridDocument;
+            expect("open_on_start" in saved).toBe(false);
+        });
+
+        it("shows what opens at once at the current price and saves the option", () => {
+            const onsave = mountAt("42500");
+            checkOpenOnStart();
+
+            const entry = host.querySelector<HTMLElement>('[data-testid="grid-immediate-entry"]');
+            expect(entry).not.toBeNull();
+            expect(entry!.textContent).toContain("at once at the current price");
+            expect(entry!.textContent).toContain("taker fee");
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+            const saved = onsave.mock.calls[0][0] as GridDocument;
+            expect(saved.open_on_start).toBe(true);
+        });
+
+        it("says nothing opens when the price is above every long level", () => {
+            mountAt("45000");
+            checkOpenOnStart();
+            expect(host.querySelector('[data-testid="grid-immediate-entry"]')!.textContent).toContain(
+                "nothing opens at once",
+            );
+        });
+    });
 });

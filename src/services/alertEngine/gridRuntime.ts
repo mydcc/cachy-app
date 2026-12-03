@@ -771,12 +771,15 @@ export class GridRuntime {
       rollback = restorePrevState;
 
       const strategyHash = ruleSchema.gridContentHash(canonical);
+      // ADR-0027 point 13: only the start may open through the price, and only
+      // when the document says so. Every later pass holds those levels back.
       const placement = await this.placeMissingOrders(
         canonical,
         slotsRes.slots,
         startedState,
         strategyHash,
         env,
+        { openThroughPrice: canonical.open_on_start === true },
       );
       if (placement.failed > 0) {
         await this.runSelfMutation(() => {
@@ -1092,6 +1095,7 @@ export class GridRuntime {
     runtime: GridRuntimeRecord | undefined,
     strategyHash: string,
     env: GridRuntimeEnvironment,
+    options: { openThroughPrice?: boolean } = {},
   ): Promise<{ placed: number; failed: number; firstError?: string }> {
     const ownedOrders = env
       .orders()
@@ -1242,7 +1246,14 @@ export class GridRuntime {
         // BUG-0875: an opening order on the wrong side of the price is not a
         // grid level, it is a market order at a taker fee. Hold it back until
         // the price has passed its line, so every level enters as a maker.
-        if (referencePrice === null || !restsAsMaker(grid.side, openTarget.price, referencePrice)) {
+        // A grid started with `open_on_start` takes those levels at once instead:
+        // its opening order is placed at the level's own line, so it fills at the
+        // price or better and never beyond the level it stands for.
+        const opensThroughPrice = options.openThroughPrice === true && referencePrice !== null;
+        if (
+          !opensThroughPrice &&
+          (referencePrice === null || !restsAsMaker(grid.side, openTarget.price, referencePrice))
+        ) {
           heldBackAny = true;
           if (referencePrice !== null) {
             heldBackThreshold =

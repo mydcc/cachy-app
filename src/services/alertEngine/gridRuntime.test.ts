@@ -1751,3 +1751,101 @@ describe("BUG-0875 — a grid start never buys or sells through the market", () 
     expect(readGridState("grid-sol")?.status ?? "armed").not.toBe("active");
   });
 });
+
+describe("FEAT-0870 — open position on start", () => {
+  function gridFills(gridId: string, clientOrderId?: string) {
+    return paperState.fills.filter(
+      (f) => f.botId === gridId && (clientOrderId === undefined || f.clientOrderId === clientOrderId),
+    );
+  }
+
+  function restingByClientId(gridId: string): Map<string, string> {
+    return new Map(
+      paperState.orders
+        .filter((o) => o.botId === gridId && o.clientOrderId)
+        .map((o) => [o.clientOrderId as string, o.price ?? ""]),
+    );
+  }
+
+  it("opens a long grid's levels above the start price at once and counters them", async () => {
+    // Lines 40000..44000; slot 3 opens on 43000, above the 42500 start price.
+    setLivePrice("42500");
+    saveGrid(makeGrid({ open_on_start: true }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    // The paper book settles on the next price tick, as it does for any order.
+    setLivePrice("42500");
+
+    await vi.waitFor(() => {
+      expect(gridFills("grid-1", "grid:grid-1:s3:open")).toHaveLength(1);
+      expect(restingByClientId("grid-1").get("grid:grid-1:s3:close")).toBe("44000");
+    });
+    const resting = restingByClientId("grid-1");
+    expect(resting.get("grid:grid-1:s0:open")).toBe("40000");
+    expect(resting.get("grid:grid-1:s1:open")).toBe("41000");
+    expect(resting.get("grid:grid-1:s2:open")).toBe("42000");
+    expect(gridFills("grid-1")).toHaveLength(1);
+  });
+
+  it("opens a short grid's levels below the start price at once", async () => {
+    setLivePrice("41500");
+    saveGrid(
+      makeGrid({
+        side: "short",
+        open_on_start: true,
+        stop_out: [
+          {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gt",
+            right: { kind: "constant", value: "46000" },
+            timeframe: "1h",
+          },
+        ],
+      }),
+    );
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    setLivePrice("41500");
+
+    // Short slot 0 opens on 41000, below 41500, and closes on 40000.
+    await vi.waitFor(() => {
+      expect(gridFills("grid-1", "grid:grid-1:s0:open")).toHaveLength(1);
+      expect(restingByClientId("grid-1").get("grid:grid-1:s0:close")).toBe("40000");
+    });
+    expect(gridFills("grid-1")).toHaveLength(1);
+  });
+
+  it("opens through the price only when the run starts, never on a later pass", async () => {
+    setLivePrice("42500");
+    saveGrid(makeGrid({ open_on_start: true }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    setLivePrice("42500");
+    await vi.waitFor(() => {
+      expect(restingByClientId("grid-1").has("grid:grid-1:s3:close")).toBe(true);
+    });
+
+    // The counter-order fills, the slot is flat again, and the price comes back below 43000.
+    setLivePrice("44500");
+    await vi.waitFor(() => {
+      expect(gridFills("grid-1", "grid:grid-1:s3:close")).toHaveLength(1);
+    });
+    setLivePrice("42800");
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(gridFills("grid-1", "grid:grid-1:s3:open")).toHaveLength(1);
+    expect(restingByClientId("grid-1").has("grid:grid-1:s3:open")).toBe(false);
+  });
+
+  it("leaves the levels above the price waiting when the option is off", async () => {
+    setLivePrice("42500");
+    saveGrid(makeGrid({ open_on_start: false }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    setLivePrice("42500");
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(gridFills("grid-1")).toHaveLength(0);
+    expect(restingByClientId("grid-1").has("grid:grid-1:s3:open")).toBe(false);
+  });
+});
