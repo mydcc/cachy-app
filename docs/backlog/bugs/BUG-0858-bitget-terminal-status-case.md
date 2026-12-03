@@ -2,7 +2,7 @@
 id: BUG-0858
 title: Bitget terminal order pushes never leave the open-orders book
 type: bug
-status: specced
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,9 @@ area: execution
 data_class: none
 adr: none
 depends_on: []
+assignee: opencode
+branch: fix/bitget-terminal-status-case
+shipped: unreleased
 ---
 
 # BUG-0858 — Bitget terminal order pushes never leave the open-orders book
@@ -55,17 +58,20 @@ Normalize in `normalizeOrderData`: uppercase the status and map
 paper over the missing translation and leave the next venue free to invent a
 third casing.
 
-Add a Bitget-shaped case to `src/services/omsService.model.test.ts` so the
-regression is pinned by the state-machine model, not only by a unit test.
+The regression is pinned in `src/services/bitgetWs.private.test.ts`, which
+drives the real private-socket handler into the account store. The first plan
+was a Bitget-shaped case in `src/services/omsService.model.test.ts`, but the
+OMS never had the defect: `mappers.ts` uppercases the status before its own
+lookup. The store did, so the test sits on the store path.
 
 ## Acceptance criteria
 
-- [ ] A test feeds a lowercase `filled` / `canceled` push through
+- [x] A test feeds a lowercase `filled` / `canceled` push through
       `normalizeOrderData` and asserts the order leaves `openOrders` and
       `orderCloseCallback` fires.
-- [ ] The test fails without the adapter change.
-- [ ] `partially_filled` maps to a non-terminal status and stays in the book.
-- [ ] Bitunix's uppercase path is unchanged.
+- [x] The test fails without the adapter change.
+- [x] `partially_filled` maps to a non-terminal status and stays in the book.
+- [x] Bitunix's uppercase path is unchanged.
 
 ## Links
 

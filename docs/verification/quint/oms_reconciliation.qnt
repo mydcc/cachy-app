@@ -17,7 +17,10 @@
 //   - FEAT-0025: Transition observer deduplicates repeated terminal status reports
 //   - FEAT-0057: REST balance hydration preserves WS-only margin fields; WS preserves REST position fields
 //   - IDEA-0563: Private WS teardown demotes live balance to unmeasured without touching paper snapshots
-//   - BUG-0858: Bitget terminal order statuses are lowercase (model scope: Bitunix's close set)
+//   - BUG-0858: Bitget sends lowercase order statuses; the adapter now maps them
+//     into the store's close set, so the model's single vocabulary is faithful
+//     where it mirrors the WS path (REST hydration still stores the venue
+//     spelling, display-only, BUG-0860)
 //   - BUG-0859: addOptimisticOrder bypassed the ring-buffer capacity check; both
 //     entry points now share one capacity-checked insert
 //
