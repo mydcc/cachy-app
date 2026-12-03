@@ -33,7 +33,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { BitgetWebSocketService } from "./bitgetWs";
+import { BitgetWebSocketService, normalizeBitgetOrderStatus } from "./bitgetWs";
 import { accountState } from "../stores/account.svelte";
 import { marketState } from "../stores/market.svelte";
 import { settingsState } from "../stores/settings.svelte";
@@ -402,6 +402,82 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       expect(cycleInternals.ws).not.toBeNull();
 
       cycle.destroy();
+    });
+  });
+
+  /**
+   * BUG-0858: the `orders` channel reports `live` / `partially_filled` /
+   * `filled` / `canceled` in lowercase (`07_websocket_private.md`, mismatch
+   * table 2). The store closes an order only on its canonical uppercase set,
+   * so the adapter has to translate — a verbatim pass-through left every
+   * terminal Bitget order in the open-orders book.
+   */
+  describe("order status vocabulary (BUG-0858)", () => {
+    function pushOrder(orderId: string, status: string) {
+      internals.handleMessage({
+        action: "snapshot",
+        arg: { instType: "USDT-FUTURES", channel: "orders", instId: "default" },
+        data: [{
+          orderId,
+          instId: "BTCUSDT",
+          status,
+          price: "50000",
+          size: "0.01",
+          accFillSize: "0",
+          side: "buy",
+          orderType: "limit",
+        }],
+      });
+    }
+
+    beforeEach(() => {
+      withCredentials();
+      openPrivateSocket();
+    });
+
+    afterEach(() => {
+      accountState.registerOrderCloseCallback(null);
+    });
+
+    it.each(["filled", "canceled", "cancelled"])(
+      "removes an open order and fires the close callback on a lowercase %s push",
+      (terminal) => {
+        const onClose = vi.fn();
+        accountState.registerOrderCloseCallback(onClose);
+        pushOrder("o-1", "live");
+        expect(accountState.openOrders.map((o) => o.orderId)).toEqual(["o-1"]);
+
+        pushOrder("o-1", terminal);
+
+        expect(accountState.openOrders).toHaveLength(0);
+        expect(onClose).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("does not insert an order it first hears about as filled", () => {
+      pushOrder("o-2", "filled");
+
+      expect(accountState.openOrders).toHaveLength(0);
+    });
+
+    it("keeps a partially filled order in the book under the canonical status", () => {
+      pushOrder("o-3", "partially_filled");
+
+      expect(accountState.openOrders.map((o) => [o.orderId, o.status])).toEqual([
+        ["o-3", "PART_FILLED"],
+      ]);
+    });
+
+    it("uppercases an undocumented status and leaves an absent one absent", () => {
+      expect(normalizeBitgetOrderStatus("some_new_state")).toBe("SOME_NEW_STATE");
+      expect(normalizeBitgetOrderStatus("FILLED")).toBe("FILLED");
+      expect(normalizeBitgetOrderStatus(undefined)).toBeUndefined();
+    });
+
+    it("stores a resting order under the canonical NEW status", () => {
+      pushOrder("o-4", "live");
+
+      expect(accountState.openOrders.map((o) => o.status)).toEqual(["NEW"]);
     });
   });
 });

@@ -48,6 +48,31 @@ interface BitgetWSOrderData {
   orderType?: string;
 }
 
+/**
+ * BUG-0858: Bitget's `orders` channel reports `live` / `partially_filled` /
+ * `filled` / `canceled` (`07_websocket_private.md`, mismatch table 2), while
+ * the account store speaks the canonical uppercase vocabulary and closes an
+ * order only on `FILLED` / `CANCELED` / `PART_FILLED_CANCELED`. Translating
+ * here keeps the store on one vocabulary; a verbatim pass-through left every
+ * terminal Bitget order in the open-orders book. `cancelled` is accepted
+ * because the plan-order channels spell it that way. An undocumented value is
+ * uppercased so it still lands in the store's casing, and an absent one stays
+ * absent.
+ */
+const BITGET_ORDER_STATUS: Readonly<Record<string, string>> = {
+  live: "NEW",
+  partially_filled: "PART_FILLED",
+  filled: "FILLED",
+  canceled: "CANCELED",
+  cancelled: "CANCELED",
+};
+
+export function normalizeBitgetOrderStatus(status: string | undefined): string | undefined {
+  if (!status) return status;
+  const lower = status.toLowerCase();
+  return BITGET_ORDER_STATUS[lower] ?? status.toUpperCase();
+}
+
 interface BitgetWSPositionData {
   instId?: string;
   total?: string;
@@ -1252,7 +1277,7 @@ export class BitgetWebSocketService {
     return {
       orderId: order.orderId,
       symbol: order.instId,
-      orderStatus: order.status,
+      orderStatus: normalizeBitgetOrderStatus(order.status),
       price: order.price,
       qty: order.size,
       dealAmount: order.accFillSize,
