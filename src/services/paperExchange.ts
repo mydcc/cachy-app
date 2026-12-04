@@ -836,8 +836,8 @@ class PaperExchange {
                 isGridEntryRefused(gridOrder.gridId, symbol, posSide)
             ) {
                 throw new PaperExchangeError(
-                    "PAPER_GRID_SLOT_RESERVED",
-                    "botsList.grid.refusal.slotConflict",
+                    "PAPER_GRID_PLACEMENT_STALE",
+                    "botsList.grid.refusal.stalePlacement",
                 );
             }
         }

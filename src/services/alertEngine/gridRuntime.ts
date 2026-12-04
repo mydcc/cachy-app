@@ -97,7 +97,9 @@ import {
   readGrids,
   readGridState,
   readGridStates,
+  readGridStoreSnapshot,
   writeGridState,
+  type GridStoreSnapshot,
   type GridRuntimeRecord,
   type GridStopReason,
 } from "./gridStore";
@@ -318,11 +320,15 @@ function ownedPositionsOf(
   return owned;
 }
 
+/** BUG-0862 — a book reset, a delete or a reconfigure ended the run's pass. */
+const GRID_INTERRUPTED = "invalid-state:interrupted";
+
 export class GridRuntime {
   private env: GridRuntimeEnvironment | null = null;
   private generation = 0;
   /** BUG-0862 — bumped by every paper book reset; a placement begun before one stops. */
   private bookEpoch = 0;
+  private checkSnapshot: GridStoreSnapshot | null = null;
   private readonly locks = new Map<string, Promise<unknown>>();
   private selfMutationDepth = 0;
   private ownSyncDepth = 0;
@@ -338,6 +344,7 @@ export class GridRuntime {
 
   public configure(env: GridRuntimeEnvironment | null): void {
     this.generation += 1;
+    this.checkSnapshot = null;
     this.env = env;
     this.droppedTrendFilters.clear();
     this.pendingMarkAnchors.clear();
@@ -431,8 +438,9 @@ export class GridRuntime {
   ): boolean {
     if (this.env !== env) return false;
     try {
-      const grids = readGrids().filter((g) => g.id !== botId);
-      const states = readGridStates();
+      const snapshot = this.storeForChecks();
+      const grids = snapshot.grids.filter((g) => g.id !== botId);
+      const states = snapshot.states;
       const orders = botId ? env.orders().filter((o) => o.botId !== botId) : env.orders();
       const positions = botId
         ? env.positions().filter((p) => p.botId !== botId)
@@ -473,15 +481,35 @@ export class GridRuntime {
     side: "long" | "short",
     env: GridRuntimeEnvironment,
   ): boolean {
-    if (this.env !== env) return false;
+    if (this.env !== env) return true;
     try {
-      if (!readGrids().some((g) => g.id === gridId)) return true;
-      if (readGridStates()[gridId]?.status !== "active") return true;
-      const book = { executingAccount: null, positions: env.positions(), orders: env.orders() };
+      const { grids, states } = this.storeForChecks();
+      if (!grids.some((g) => g.id === gridId)) return true;
+      if (states[gridId]?.status !== "active") return true;
+      const activeGrids = grids.flatMap((grid) => {
+        const status = states[grid.id]?.status;
+        return status === undefined ? [] : [{ grid, status }];
+      });
+      const book: GridBook = {
+        executingAccount: null,
+        positions: env.positions(),
+        orders: env.orders(),
+        activeGrids,
+      };
       return findGridSlotConflict(symbol, side, gridId, book) !== null;
     } catch {
       return true;
     }
+  }
+
+  /**
+   * BUG-0862 — the stored grids and records the exchange's two slot checks
+   * read, parsed once while neither stored blob changes. Both checks run for
+   * every opening order; read-only, so sharing the parsed values is safe.
+   */
+  private storeForChecks(): GridStoreSnapshot {
+    this.checkSnapshot = readGridStoreSnapshot(this.checkSnapshot);
+    return this.checkSnapshot;
   }
 
   /**
@@ -1152,7 +1180,7 @@ export class GridRuntime {
           ok: false,
           reason:
             placement.aborted === true
-              ? "invalid-state:interrupted"
+              ? GRID_INTERRUPTED
               : (placement.firstError ?? "start-order-refused"),
         };
       }
@@ -1211,6 +1239,9 @@ export class GridRuntime {
       if (state?.status !== "paused") {
         return { ok: false, reason: `invalid-state:${state?.status ?? "armed"}` };
       }
+      // BUG-0862: a book reset does not take this lock; it may close the grid
+      // while the awaits below yield, and a resume must not undo it.
+      const resumeEpoch = this.bookEpoch;
       const accountErr = this.checkGridAccount(grid, env);
       if (accountErr) return accountErr;
 
@@ -1234,6 +1265,9 @@ export class GridRuntime {
       if (!current) return { ok: false, reason: "grid-not-found" };
       if (JSON.stringify(ruleSchema.validateGrid(current)) !== JSON.stringify(canonical)) {
         return { ok: false, reason: "grid-changed" };
+      }
+      if (this.bookEpoch !== resumeEpoch || readGridState(gridId)?.status !== "paused") {
+        return { ok: false, reason: GRID_INTERRUPTED };
       }
 
       const book = this.buildBook(env);
@@ -1286,7 +1320,8 @@ export class GridRuntime {
         const openOrdersAfter = env
           .orders()
           .filter((o) => o.origin === "bot" && o.botId === gridId && !isClosingOrder(o)).length;
-        if (openOrdersAfter === openOrdersBefore) {
+        // A reset since closed the run; reverting would reopen it as paused.
+        if (openOrdersAfter === openOrdersBefore && this.bookEpoch === resumeEpoch) {
           patchGridState(gridId, {
             status: "paused",
             liquidationRiskAcceptedHash: state.liquidationRiskAcceptedHash,
@@ -1503,6 +1538,7 @@ export class GridRuntime {
       env,
       { retired: slotsRes.retired },
     );
+    if (placement.aborted === true) return { ok: false, reason: GRID_INTERRUPTED };
     if (placement.failed > 0) {
       return { ok: false, reason: placement.firstError ?? "reconcile-order-refused" };
     }
@@ -1798,6 +1834,10 @@ export class GridRuntime {
         this.runOwnSync(() => env.syncBook?.());
       }
     });
+    // A reset after the last placement still ends this run (BUG-0862).
+    if (!aborted && !this.placementStillValid(grid.id, placementGen, placementEpoch)) {
+      aborted = true;
+    }
 
     if (aborted) {
       this.heldBack.delete(grid.id);

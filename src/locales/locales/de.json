@@ -1267,6 +1267,7 @@
         "slotConflict": "Ein anderer Bot hält bereits dieses Symbol und diese Seite.",
         "state": "Das Grid befindet sich in einem Zustand, der diese Aktion nicht erlaubt.",
         "internal": "Unerwarteter Fehler. Die Details stehen im Log.",
+        "stalePlacement": "Das Grid wurde gestoppt oder entfernt, während diese Order unterwegs war; sie wurde nicht platziert.",
         "manualAddBlocked": "Manuelle Zukäufe zu dieser Grid-Position sind blockiert. Aktiviere „Manuelle Zukäufe zu Grid-Positionen“ im Bots-Tab, um sie zu erlauben.",
         "noOwnedPosition": "Dieses Grid besitzt keinen Anteil der Position mehr.",
         "generic": "Die Grid-Aktion wurde abgelehnt.",

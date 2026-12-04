@@ -213,7 +213,8 @@ module grid_ownership {
 
   // The call returns. A start with a refused placement cancels what it owns and
   // restores the previous record — even when that cancel throws (the rollback in
-  // the catch block runs regardless).
+  // the catch block runs regardless). Since BUG-0862 only while the record is
+  // still the `active` the start wrote: a book reset's `closed` and a delete stand.
   action finishPlacement(g: int, op: Op, cancelOk: bool): bool = {
     val rollingBack = op.kind == OpStart and op.failed
     val removed = if (rollingBack and cancelOk) legs.filter(l => cancels(g, l)) else Set()
@@ -226,7 +227,7 @@ module grid_ownership {
       foreignTouches' =
         foreignTouches + removed.filter(l => not(l.owner == g and l.acct == Paper)).size(),
       status' =
-        if (rollingBack and status.get(g) != SDeleted) status.set(g, op.prev) else status,
+        if (rollingBack and status.get(g) == SActive) status.set(g, op.prev) else status,
       filled' = filled,
       manualPos' = manualPos,
       paperOn' = paperOn,

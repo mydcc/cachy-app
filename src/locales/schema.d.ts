@@ -1098,6 +1098,7 @@ export type TranslationKey =
   | "botsList.grid.refusal.slotConflict"
   | "botsList.grid.refusal.state"
   | "botsList.grid.refusal.internal"
+  | "botsList.grid.refusal.stalePlacement"
   | "botsList.grid.refusal.manualAddBlocked"
   | "botsList.grid.refusal.noOwnedPosition"
   | "botsList.grid.refusal.generic"

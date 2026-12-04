@@ -332,6 +332,28 @@ export function readGridStates(): Record<string, GridRuntimeRecord> {
   return result;
 }
 
+/** Both stored grid blobs, parsed; see {@link readGridStoreSnapshot}. */
+export interface GridStoreSnapshot {
+  readonly gridsRaw: string | null;
+  readonly statesRaw: string | null;
+  readonly grids: readonly GridDocument[];
+  readonly states: Readonly<Record<string, GridRuntimeRecord>>;
+}
+
+/**
+ * The stored grids and runtime records, reusing `previous` while neither
+ * stored blob changed. For read-only callers that ask on every order: the
+ * returned values are shared and must not be mutated.
+ */
+export function readGridStoreSnapshot(previous: GridStoreSnapshot | null): GridStoreSnapshot {
+  const gridsRaw = readStorageRaw(GRIDS_STORAGE_KEY);
+  const statesRaw = readStorageRaw(GRID_STATE_STORAGE_KEY);
+  if (previous !== null && previous.gridsRaw === gridsRaw && previous.statesRaw === statesRaw) {
+    return previous;
+  }
+  return { gridsRaw, statesRaw, grids: readGrids(), states: readGridStates() };
+}
+
 export function readGridState(gridId: string): GridRuntimeRecord | undefined {
   return readGridStates()[gridId];
 }
