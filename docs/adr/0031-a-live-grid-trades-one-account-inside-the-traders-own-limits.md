@@ -86,10 +86,13 @@ them.
 
 4. **Every order goes through the gate; the gate learns the live grid.**
    Provenance stays `origin: "bot"`. The gate and the trade service admit a
-   bot-origin `grid` or `reduce` intent outside paper only when it names a live
-   grid whose stored account is the executing account and whose readiness
-   (decision 6) holds at approval time. That is a narrower check, not a
-   bypass: everything else the gate checks still runs. FEAT-0013's limits and
+   bot-origin `grid` or `reduce` intent outside paper only when it names a
+   running live grid whose stored account is the executing account. An
+   opening (`grid`) also needs the run active and its readiness (decision 6)
+   to hold at approval time; a close (`reduce`) does not, so switching live
+   grids off or unsetting a limit mid-run stops new openings without trapping
+   the position — as the kill switch lets closes through. That is a narrower
+   check, not a bypass: everything else the gate checks still runs. FEAT-0013's limits and
    the kill switch apply as described above; the switch stops new openings
    mid-run, lets closes and cancels through, and does not unwind the
    position.

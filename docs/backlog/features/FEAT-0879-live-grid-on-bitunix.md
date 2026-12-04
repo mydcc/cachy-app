@@ -54,7 +54,13 @@ in stages, each its own PR with human review:
   (`src/services/alertEngine/liveGridReadiness.ts`), shown in the risk
   settings. Nothing reads them yet; no live path exists.
 - Stage 2 in progress on `feat/live-grid-binding`: the core accepts `send`
-  grids and refuses a live grid without a price stop on its losing side.
+  grids and refuses a live grid without a price stop on its losing side; the
+  derived live copy (`deriveLiveGrid`); the account binding in the runtime
+  record; the live start, arming and resume checks
+  (`src/services/alertEngine/liveGrid.ts`) in the grid runtime; the gate's
+  live grid admission and its transport counterpart. Production wires no
+  live ports and registers no admission, so every live start is refused
+  with `live-runtime-missing` until stage 3.
 - Open: stages 2–4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.
@@ -92,7 +98,8 @@ Gate and execution
 - [ ] Every live grid order passes `orderGate`, proven by a test that adds a
       bypassing path and fails
 - [ ] The gate refuses a live grid intent whose bound account is not the
-      executing one, or whose readiness fails at approval time
+      executing one, and an opening whose readiness fails at approval time;
+      a close of a running live grid still passes
 - [ ] The kill switch stops new openings mid-run and lets closes and cancels
       through, without unwinding the position
 - [ ] Openings are `POST_ONLY`, closes reduce-only
