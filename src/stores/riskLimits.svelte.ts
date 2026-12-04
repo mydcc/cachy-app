@@ -40,6 +40,7 @@ import { safeJsonParse } from "../utils/safeJson";
 import { StorageHelper } from "../utils/storageHelper";
 import { uiState } from "./ui.svelte";
 import { safeLocalStorage } from "../utils/storageWrapper";
+import type { LiveGridLimits } from "../services/alertEngine/liveGridReadiness";
 
 /** The raw, user-entered form of each limit. `null` = not configured. */
 export interface RiskLimitInputs {
@@ -49,6 +50,10 @@ export interface RiskLimitInputs {
     maxLossPerTradeUsdt: string | null;
     maxDailyLossUsdt: string | null;
     maxOpenPositions: number | null;
+    /** FEAT-0879 — largest quote budget one live grid may run with. */
+    maxLiveGridBudgetUsdt: string | null;
+    /** FEAT-0879 — largest quote budget all live grids together may run with. */
+    maxLiveGridsTotalBudgetUsdt: string | null;
 }
 
 export const INITIAL_RISK_LIMITS: RiskLimitInputs = {
@@ -58,6 +63,8 @@ export const INITIAL_RISK_LIMITS: RiskLimitInputs = {
     maxLossPerTradeUsdt: null,
     maxDailyLossUsdt: null,
     maxOpenPositions: null,
+    maxLiveGridBudgetUsdt: null,
+    maxLiveGridsTotalBudgetUsdt: null,
 };
 
 /**
@@ -175,7 +182,15 @@ const RiskStateSchema = z.object({
             maxLeverage: numericLimit,
             maxLossPerTradeUsdt: numericLimit,
             maxDailyLossUsdt: numericLimit,
+            maxLiveGridBudgetUsdt: numericLimit,
+            maxLiveGridsTotalBudgetUsdt: numericLimit,
         })
+        .partial()
+        .catch({}),
+    // FEAT-0879 / ADR-0031 decision 13: live grids are opt-in. Absent or
+    // unreadable reads as off — the safe side of a money switch.
+    liveGrids: z
+        .object({ enabled: z.boolean().catch(false) })
         .partial()
         .catch({}),
     // FEAT-0526: what the switch blocks and whether it arms itself. Absent
@@ -221,6 +236,7 @@ class RiskManager {
     private _killSwitchAutoEngageSuppressedFor = $state<number | null>(null);
     /** Set when a persist attempt failed, so the UI can stop lying about it. */
     private _persistFailed = $state(false);
+    private _liveGridsEnabled = $state(false);
 
     constructor() {
         if (browser) this.load();
@@ -228,6 +244,31 @@ class RiskManager {
 
     get limits(): Readonly<RiskLimitInputs> {
         return this._limits;
+    }
+
+    /** FEAT-0879 — whether the trader opted into live grids at all. Off by default. */
+    get liveGridsEnabled(): boolean {
+        return this._liveGridsEnabled;
+    }
+
+    public setLiveGridsEnabled(enabled: boolean): void {
+        this._liveGridsEnabled = enabled === true;
+        this.persist();
+    }
+
+    /**
+     * FEAT-0879 — the limits a live grid runs under, for `liveGridReadiness`.
+     * An invalid auto-engage threshold is unset here as it is at the gate.
+     */
+    public liveGridLimits(): LiveGridLimits {
+        return {
+            enabled: this._liveGridsEnabled,
+            maxLeverage: this.limit("maxLeverage"),
+            maxDailyLossUsdt: this.limit("maxDailyLossUsdt"),
+            autoEngageDailyLossUsdt: this.killSwitchAutoEngageLimit(),
+            maxLiveGridBudgetUsdt: this.limit("maxLiveGridBudgetUsdt"),
+            maxLiveGridsTotalBudgetUsdt: this.limit("maxLiveGridsTotalBudgetUsdt"),
+        };
     }
 
     get killSwitchEngagedAt(): number | null {
@@ -483,6 +524,7 @@ class RiskManager {
                     killSwitch: this._killSwitchConfig,
                     killSwitchAutoEngageSuppressedFor:
                         this._killSwitchAutoEngageSuppressedFor,
+                    liveGrids: { enabled: this._liveGridsEnabled },
                 }),
                 () => uiState.showError("storage.quotaExceeded"),
             );
@@ -522,6 +564,7 @@ class RiskManager {
             };
             this._killSwitchAutoEngageSuppressedFor =
                 parsed.data.killSwitchAutoEngageSuppressedFor ?? null;
+            this._liveGridsEnabled = parsed.data.liveGrids.enabled ?? false;
         } catch {
             // A wholly corrupt blob leaves the defaults in place. A corrupt
             // maxOpenPositions value is handled above: new positions fail
@@ -540,6 +583,7 @@ class RiskManager {
         this._killSwitchConfig = { ...DEFAULT_KILL_SWITCH_CONFIG };
         this._killSwitchAutoEngageSuppressedFor = null;
         this._persistFailed = false;
+        this._liveGridsEnabled = false;
         if (browser) this.load();
     }
 }

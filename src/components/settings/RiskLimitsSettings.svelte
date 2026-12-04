@@ -36,6 +36,7 @@
   import InfoTip from "../shared/InfoTip.svelte";
   import Toggle from "../shared/Toggle.svelte";
   import { onMount } from "svelte";
+  import { liveGridReadiness } from "../../services/alertEngine/liveGridReadiness";
 
   const config = $derived(riskState.killSwitchConfig);
   const scope = $derived(rmsService.killSwitchScope());
@@ -142,7 +143,7 @@
 
   type DecimalLimitKey = Exclude<keyof RiskLimitInputs, "maxOpenPositions">;
 
-  const fields: Array<{ key: DecimalLimitKey; label: string; hint: string; unit: string }> = [
+  const fields: LimitField[] = [
     {
       key: "maxPositionSizeUsdt",
       label: $_("settings.risk.maxPositionSize"),
@@ -174,6 +175,37 @@
       unit: "USDT",
     },
   ];
+
+  type LimitField = { key: DecimalLimitKey; label: string; hint: string; unit: string };
+
+  // FEAT-0879 / ADR-0031 decision 6 — the budgets only a live grid reads.
+  const liveGridFields: LimitField[] = [
+    {
+      key: "maxLiveGridBudgetUsdt",
+      label: $_("settings.risk.liveGrids.maxLiveGridBudget"),
+      hint: $_("settings.risk.liveGrids.maxLiveGridBudgetHint"),
+      unit: "USDT",
+    },
+    {
+      key: "maxLiveGridsTotalBudgetUsdt",
+      label: $_("settings.risk.liveGrids.maxLiveGridsTotalBudget"),
+      hint: $_("settings.risk.liveGrids.maxLiveGridsTotalBudgetHint"),
+      unit: "USDT",
+    },
+  ];
+
+  // Without a grid the check names only what is missing from the setup.
+  const liveGridMissing = $derived(
+    liveGridReadiness(riskState.liveGridLimits()).map((refusal) =>
+      refusal.code === "limit-unset"
+        ? $_(`settings.risk.liveGrids.missing.${refusal.limit}`)
+        : $_("settings.risk.liveGrids.missing.off"),
+    ),
+  );
+
+  function onLiveGridsToggle(event: Event) {
+    riskState.setLiveGridsEnabled((event.currentTarget as HTMLInputElement).checked);
+  }
 
   type RejectedKey = DecimalLimitKey | "maxOpenPositions";
   let rejected = $state<Partial<Record<RejectedKey, boolean>>>({});
@@ -302,6 +334,43 @@
     }
   }
 </script>
+
+{#snippet limitField(field: LimitField)}
+  <div class="field-group">
+    <div class="flex items-center gap-1.5">
+      <label for={`risk-${field.key}`}>{field.label}</label>
+      <InfoTip text={field.hint} />
+    </div>
+    <div class="flex items-center gap-2">
+      <input
+        id={`risk-${field.key}`}
+        type="text"
+        inputmode="decimal"
+        class="input-field w-full min-w-0"
+        class:border-danger={rejected[field.key] === true}
+        aria-invalid={rejected[field.key] === true}
+        aria-describedby={rejected[field.key] === true
+          ? `risk-${field.key}-error`
+          : undefined}
+        placeholder={$_("settings.risk.notConfigured")}
+        value={riskState.limits[field.key] ?? ""}
+        oninput={(e) => onLimitInput(field.key, e)}
+      />
+      <span class="text-[11px] text-[var(--text-secondary)] w-10 shrink-0"
+        >{field.unit}</span
+      >
+    </div>
+    {#if rejected[field.key] === true}
+      <p
+        id={`risk-${field.key}-error`}
+        role="alert"
+        class="text-[10px] font-semibold text-[var(--danger-color)]"
+      >
+        {$_("settings.risk.invalidValue")}
+      </p>
+    {/if}
+  </div>
+{/snippet}
 
 <div class="space-y-6">
   <!-- Kill switch -->
@@ -530,40 +599,7 @@
 
     <SettingsGrid gap="gap-4">
       {#each fields as field (field.key)}
-        <div class="field-group">
-          <div class="flex items-center gap-1.5">
-            <label for={`risk-${field.key}`}>{field.label}</label>
-            <InfoTip text={field.hint} />
-          </div>
-          <div class="flex items-center gap-2">
-            <input
-              id={`risk-${field.key}`}
-              type="text"
-              inputmode="decimal"
-              class="input-field w-full min-w-0"
-              class:border-danger={rejected[field.key] === true}
-              aria-invalid={rejected[field.key] === true}
-              aria-describedby={rejected[field.key] === true
-                ? `risk-${field.key}-error`
-                : undefined}
-              placeholder={$_("settings.risk.notConfigured")}
-              value={riskState.limits[field.key] ?? ""}
-              oninput={(e) => onLimitInput(field.key, e)}
-            />
-            <span class="text-[11px] text-[var(--text-secondary)] w-10 shrink-0"
-              >{field.unit}</span
-            >
-          </div>
-          {#if rejected[field.key] === true}
-            <p
-              id={`risk-${field.key}-error`}
-              role="alert"
-              class="text-[10px] font-semibold text-[var(--danger-color)]"
-            >
-              {$_("settings.risk.invalidValue")}
-            </p>
-          {/if}
-        </div>
+        {@render limitField(field)}
       {/each}
 
       <div class="field-group">
@@ -627,6 +663,55 @@
     >
       {$_("settings.risk.resetLimits")}
     </Button>
+  </section>
+
+  <!-- FEAT-0879 — what a live grid needs before it may start (ADR-0031). -->
+  <section class="settings-section">
+    <div class="flex items-center gap-1.5 mb-3">
+      <h3 class="section-title">{$_("settings.risk.liveGrids.title")}</h3>
+      <InfoTip text={$_("settings.risk.liveGrids.description")} />
+    </div>
+
+    <div class="flex items-start justify-between gap-3 mb-4">
+      <div class="flex items-start gap-1.5">
+        <label class="cursor-pointer text-xs font-semibold" for="risk-liveGridsEnabled">
+          {$_("settings.risk.liveGrids.enabled")}
+        </label>
+        <InfoTip text={$_("settings.risk.liveGrids.enabledHint")} />
+      </div>
+      <Toggle
+        id="risk-liveGridsEnabled"
+        checked={riskState.liveGridsEnabled}
+        onchange={onLiveGridsToggle}
+      />
+    </div>
+
+    <SettingsGrid gap="gap-4">
+      {#each liveGridFields as field (field.key)}
+        {@render limitField(field)}
+      {/each}
+    </SettingsGrid>
+
+    {#if liveGridMissing.length > 0}
+      <div class="mt-4" data-testid="live-grid-missing">
+        <p class="text-[11px] font-semibold text-[var(--text-secondary)]">
+          {$_("settings.risk.liveGrids.missingTitle")}
+        </p>
+        <ul class="mt-1 list-disc pl-5 text-[11px] text-[var(--text-secondary)]">
+          {#each liveGridMissing as reason (reason)}
+            <li>{reason}</li>
+          {/each}
+        </ul>
+      </div>
+    {:else}
+      <p class="mt-4 text-[11px] font-semibold text-[var(--success-color)]">
+        {$_("settings.risk.liveGrids.ready")}
+      </p>
+    {/if}
+
+    <p class="text-[11px] mt-3 text-[var(--text-secondary)]">
+      {$_("settings.risk.liveGrids.notYet")}
+    </p>
   </section>
 </div>
 

@@ -155,3 +155,63 @@ describe("FEAT-0526 — kill-switch config persistence", () => {
         expect(riskState.killSwitchAutoEngageSuppressedFor).toBe(Date.UTC(2026, 9, 28));
     });
 });
+
+describe("FEAT-0879 — live grid limits and opt-in", () => {
+    it("starts with live grids off and both budgets unset", () => {
+        writeLegacy({ limits: {}, killSwitchEngagedAt: null, lastHistorySyncAt: null });
+        riskState.reloadFromStorage();
+
+        expect(riskState.liveGridsEnabled).toBe(false);
+        expect(riskState.limit("maxLiveGridBudgetUsdt")).toBeNull();
+        expect(riskState.limit("maxLiveGridsTotalBudgetUsdt")).toBeNull();
+    });
+
+    it("keeps both budgets and the opt-in across a reload", () => {
+        expect(riskState.setLimit("maxLiveGridBudgetUsdt", "1000")).toBe(true);
+        expect(riskState.setLimit("maxLiveGridsTotalBudgetUsdt", "2500")).toBe(true);
+        riskState.setLiveGridsEnabled(true);
+
+        riskState.reloadFromStorage();
+
+        expect(riskState.limit("maxLiveGridBudgetUsdt")?.toString()).toBe("1000");
+        expect(riskState.limit("maxLiveGridsTotalBudgetUsdt")?.toString()).toBe("2500");
+        expect(riskState.liveGridsEnabled).toBe(true);
+    });
+
+    it("refuses a budget that is not a number instead of storing it", () => {
+        expect(riskState.setLimit("maxLiveGridBudgetUsdt", "abc")).toBe(false);
+        expect(riskState.limit("maxLiveGridBudgetUsdt")).toBeNull();
+    });
+
+    it("clears the budgets with the other limits but leaves the opt-in", () => {
+        riskState.setLimit("maxLiveGridBudgetUsdt", "1000");
+        riskState.setLiveGridsEnabled(true);
+
+        riskState.resetLimits();
+
+        expect(riskState.limit("maxLiveGridBudgetUsdt")).toBeNull();
+        expect(riskState.liveGridsEnabled).toBe(true);
+        riskState.setLiveGridsEnabled(false);
+    });
+
+    it("hands the readiness check every live limit, an invalid threshold as unset", () => {
+        riskState.setLimit("maxLeverage", "10");
+        riskState.setLimit("maxDailyLossUsdt", "200");
+        riskState.setLimit("maxLiveGridBudgetUsdt", "1000");
+        writeLegacy({
+            limits: { maxLeverage: "10", maxDailyLossUsdt: "200", maxLiveGridBudgetUsdt: "1000" },
+            killSwitch: { autoEngageDailyLossUsdt: "-5" },
+            liveGrids: { enabled: true },
+        });
+        riskState.reloadFromStorage();
+
+        const limits = riskState.liveGridLimits();
+        expect(limits.enabled).toBe(true);
+        expect(limits.maxLeverage?.toString()).toBe("10");
+        expect(limits.maxDailyLossUsdt?.toString()).toBe("200");
+        expect(limits.autoEngageDailyLossUsdt).toBeNull();
+        expect(limits.maxLiveGridBudgetUsdt?.toString()).toBe("1000");
+        expect(limits.maxLiveGridsTotalBudgetUsdt).toBeNull();
+        riskState.setLiveGridsEnabled(false);
+    });
+});

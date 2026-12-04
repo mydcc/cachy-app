@@ -2,7 +2,8 @@
 id: FEAT-0879
 title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
-status: specced
+status: in-progress
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -44,6 +45,13 @@ in stages, each its own PR with human review:
 4. **Surfaces.** The live start confirmation (account, budget, venue stop,
    limits in force); the bot lists show live grids only under their account
    (ADR-0028); the account-unavailable state.
+
+## Progress
+
+- Stage 1 (branch `feat/live-grid-limits`): the two budget limits, the
+  opt-in (off by default) and the pure readiness check
+  (`src/services/alertEngine/liveGridReadiness.ts`), shown in the risk
+  settings. Nothing reads them yet; no live path exists.
 
 ## Acceptance criteria
 
