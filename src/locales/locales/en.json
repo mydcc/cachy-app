@@ -1267,6 +1267,7 @@
         "slotConflict": "Another bot already holds this symbol and side.",
         "state": "The grid is not in a state that allows this action.",
         "internal": "Unexpected error. The details are in the log.",
+        "stalePlacement": "The grid stopped or was removed while this order was on its way, so it was not placed.",
         "manualAddBlocked": "Manual adds to this grid position are blocked. Enable “Manual adds to grid positions” in the bots panel to allow them.",
         "noOwnedPosition": "This grid no longer owns a share of the position.",
         "generic": "The grid action was refused.",

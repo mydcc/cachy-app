@@ -2,7 +2,7 @@
 id: BUG-0862
 title: A grid order placement in flight across a paper book reset lands on a slot the grid no longer holds
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -85,12 +85,23 @@ Proposed, not decided:
 
 ## Acceptance criteria
 
-- [ ] A test reproduces both orderings and fails without the fix
-- [ ] The test passes with the fix
-- [ ] The two `...Bug0862Test` scenarios are inverted (the late order is
+- [x] A test reproduces both orderings and fails without the fix
+- [x] The test passes with the fix
+- [x] The two `...Bug0862Test` scenarios are inverted (the late order is
       refused) and the `lateOrderOwnerOnSlot` and `deletedLateOrderOwner`
       exemptions are removed from `invSingleOwner` and `invNoOwnerlessOrphan`,
       along with `lateOwnerGrids`
+- [x] A late order of a running grid's reconcile, which rolls nothing back,
+      is refused by the paper exchange itself (`isGridEntryRefused`)
+
+## Resolution
+
+Both proposals, as decided: a book reset bumps an epoch that ends a placement
+pass begun before it (with the runtime's generation and the grid still stored
+and occupying), and the paper exchange refuses a grid's opening order unless
+its grid is stored, active and alone on the slot. A start that loses its pass
+this way fails with `invalid-state:interrupted` and leaves the reset's
+`closed`, or the delete, standing instead of restoring its previous record.
 
 ## Out of scope
 

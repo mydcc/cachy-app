@@ -81,7 +81,7 @@ import { paperTradingService } from "../paperTradingService";
 import { tradeService } from "../tradeService";
 import { externalFeedStore } from "./externalFeedStore";
 import { RuleEvaluationLoop } from "./ruleEvaluationLoop";
-import { isGridSlotReservedForOther, setGridBookChangeListener } from "./gridBookBus";
+import { isGridEntryRefused, isGridSlotReservedForOther, setGridBookChangeListener } from "./gridBookBus";
 import {
   combineAccountSnapshots,
   gridRuntime,
@@ -423,6 +423,254 @@ describe("FEAT-0819 — a grid changed while its start is pending", () => {
     await expect(pending).resolves.toEqual({ ok: false, reason: "grid-changed" });
     expect(paperState.orders.filter((o) => o.origin === "bot")).toHaveLength(0);
     expect(readGridState("grid-1")).toBeUndefined();
+  });
+});
+
+describe("BUG-0862 — a placement in flight across a book reset", () => {
+  /**
+   * Holds the `held`-th `placeGridOrder`, after the runtime has decided to
+   * place it, so a book reset lands between the decision and the exchange.
+   * `calls` counts every placement the runtime attempts.
+   */
+  function holdFirstPlacement(held = 1, options: { afterBooking?: boolean } = {}): {
+    reached: Promise<void>;
+    release: () => void;
+    calls: () => number;
+    env: GridRuntimeEnvironment;
+  } {
+    let release = (): void => {};
+    let markReached = (): void => {};
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    const reached = new Promise<void>((resolveReached) => {
+      markReached = resolveReached;
+    });
+    let count = 0;
+    const base = buildTestEnv();
+    return {
+      reached,
+      release,
+      calls: () => count,
+      env: {
+        ...base,
+        placeGridOrder: async (params) => {
+          count += 1;
+          if (count === held && options.afterBooking !== true) {
+            markReached();
+            await gate;
+          }
+          const result = await base.placeGridOrder(params);
+          // The exchange has booked it; the reset lands before the runtime hears back.
+          if (count === held && options.afterBooking === true) {
+            markReached();
+            await gate;
+          }
+          return result;
+        },
+      },
+    };
+  }
+
+  const gridOrders = () => paperState.orders.filter((o) => o.origin === "bot");
+
+  it("refuses the late order beside a manual position opened after the reset", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    const held = holdFirstPlacement();
+    gridRuntime.configure(held.env);
+
+    const pending = gridRuntime.startGrid("grid-1");
+    await held.reached;
+    paperTradingService.resetBook();
+    setLivePrice("44500");
+    await paperExchange.handle("/api/orders", {
+      type: "place-order",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      orderType: "MARKET",
+      qty: "0.01",
+      tradeSide: "OPEN",
+      origin: "manual",
+    });
+    held.release();
+
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(gridOrders()).toHaveLength(0);
+    expect(paperState.positions.map((p) => p.origin)).toEqual(["manual"]);
+    expect(readGridState("grid-1")?.status).toBe("closed");
+    // The runtime stops at the reset instead of trying the rest of the ladder.
+    expect(held.calls()).toBe(1);
+  });
+
+  it("refuses the late order of a grid deleted after the reset", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    const held = holdFirstPlacement();
+    gridRuntime.configure(held.env);
+
+    const pending = gridRuntime.startGrid("grid-1");
+    await held.reached;
+    paperTradingService.resetBook();
+    expect(deleteGrid("grid-1")).toBe(true);
+    held.release();
+
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(gridOrders()).toHaveLength(0);
+    expect(readGridState("grid-1")).toBeUndefined();
+    expect(held.calls()).toBe(1);
+  });
+
+  it("reports a resume whose reconcile a reset interrupted after a booked order as not done", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    const held = holdFirstPlacement(5, { afterBooking: true });
+    gridRuntime.configure(held.env);
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+    // A paused grid places no openings, so the resume has to place them again.
+    paperExchange.cancelOrdersOwnedBy("grid-1");
+    await gridRuntime.reconcileAllGrids();
+    expect(gridOrders()).toHaveLength(0);
+
+    // The resume's reconcile books its first order, then the reset lands.
+    const pending = gridRuntime.resumeGrid("grid-1");
+    await held.reached;
+    paperTradingService.resetBook();
+    held.release();
+
+    expect(await pending).toEqual({ ok: false, reason: "invalid-state:interrupted" });
+    expect(readGridState("grid-1")?.status).toBe("closed");
+  });
+
+  it("reports a start that a reset closed after its last order as not started", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    const held = holdFirstPlacement(4, { afterBooking: true });
+    gridRuntime.configure(held.env);
+
+    const pending = gridRuntime.startGrid("grid-1");
+    await held.reached;
+    paperTradingService.resetBook();
+    held.release();
+
+    expect(await pending).toEqual({ ok: false, reason: "invalid-state:interrupted" });
+    expect(readGridState("grid-1")?.status).toBe("closed");
+    expect(gridOrders()).toHaveLength(0);
+  });
+
+  it("lets a reset during a resume stand instead of reactivating the grid", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    let release = (): void => {};
+    let markReached = (): void => {};
+    let holding = false;
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    const reached = new Promise<void>((resolveReached) => {
+      markReached = resolveReached;
+    });
+    gridRuntime.configure(
+      buildTestEnv({
+        ensureSymbolMeta: async () => {
+          if (!holding) return;
+          markReached();
+          await gate;
+        },
+      }),
+    );
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+
+    holding = true;
+    const pending = gridRuntime.resumeGrid("grid-1");
+    await reached;
+    paperTradingService.resetBook();
+    release();
+
+    expect((await pending).ok).toBe(false);
+    expect(readGridState("grid-1")?.status).toBe("closed");
+    expect(gridOrders()).toHaveLength(0);
+  });
+
+  it("leaves a grid deleted during its start without a record, whatever it held before", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    patchGridState("grid-1", { status: "closed", stopReason: "manual", openSlots: [] });
+    const held = holdFirstPlacement();
+    gridRuntime.configure(held.env);
+
+    const pending = gridRuntime.startGrid("grid-1");
+    await held.reached;
+    expect(deleteGrid("grid-1")).toBe(true);
+    held.release();
+
+    expect((await pending).ok).toBe(false);
+    expect(readGridState("grid-1")).toBeUndefined();
+    expect(gridOrders()).toHaveLength(0);
+  });
+
+  it("refuses a grid's entry on a slot another grid occupies", () => {
+    gridRuntime.configure(buildTestEnv());
+    saveGrid(makeGrid());
+    saveGrid(makeGrid({ id: "grid-2", name: "other" }));
+    patchGridState("grid-1", { status: "active", openSlots: [] });
+    patchGridState("grid-2", { status: "active", openSlots: [] });
+
+    expect(isGridEntryRefused("grid-1", "BTCUSDT", "long")).toBe(true);
+  });
+
+  it("names a stale placement as such, not as another bot's slot", async () => {
+    setLivePrice("44500");
+    gridRuntime.configure(buildTestEnv());
+    await expect(
+      paperExchange.handle("/api/orders", {
+        type: "place-order",
+        symbol: "BTCUSDT",
+        side: "BUY",
+        orderType: "LIMIT",
+        qty: "0.01",
+        price: "40000",
+        tradeSide: "OPEN",
+        clientId: "grid:gone:s0:open",
+        origin: "bot",
+        attribution: { botId: "gone", ruleId: "gone", strategyHash: "h" },
+      }),
+    ).rejects.toThrow("botsList.grid.refusal.stalePlacement");
+  });
+
+  it("refuses the late order of a running grid's reconcile, which rolls nothing back", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    const held = holdFirstPlacement(5);
+    gridRuntime.configure(held.env);
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(gridOrders()).toHaveLength(4);
+
+    paperExchange.cancelOrdersOwnedBy("grid-1");
+    const pending = gridRuntime.reconcileGrid("grid-1");
+    await held.reached;
+    paperTradingService.resetBook();
+    setLivePrice("44500");
+    await paperExchange.handle("/api/orders", {
+      type: "place-order",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      orderType: "MARKET",
+      qty: "0.01",
+      tradeSide: "OPEN",
+      origin: "manual",
+    });
+    held.release();
+    await pending;
+    await gridRuntime.reconcileAllGrids();
+
+    expect(gridOrders()).toHaveLength(0);
+    expect(paperState.positions.map((p) => p.origin)).toEqual(["manual"]);
+    expect(readGridState("grid-1")?.status).toBe("closed");
   });
 });
 

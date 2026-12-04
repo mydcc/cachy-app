@@ -38,6 +38,7 @@ export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "liquidation-before-stop") return "botsList.grid.refusal.liquidationBeforeStop";
   if (reason === "leverage-above-limit") return "botsList.grid.refusal.leverageAboveLimit";
   if (reason === "leverage-required") return "botsList.grid.refusal.leverageRequired";
+  if (reason === "botsList.grid.refusal.stalePlacement") return "botsList.grid.refusal.stalePlacement";
   if (reason.startsWith("liquidation-unconfirmed:")) return "botsList.grid.refusal.liquidationUnconfirmed";
   return "botsList.grid.refusal.generic";
 }

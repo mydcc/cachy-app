@@ -38,6 +38,7 @@ import {
   readGrids,
   readGridState,
   readGridStates,
+  readGridStoreSnapshot,
   saveGrid,
   subscribeGridStore,
   writeGridState,
@@ -221,5 +222,29 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
       stopReason: "start_refused",
       startRefusedReason: "insufficient-balance",
     });
+  });
+});
+
+describe("BUG-0862 — the snapshot the exchange's slot checks read", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("reuses the parsed store while neither stored blob changed", () => {
+    saveGrid(makeGrid());
+    patchGridState("grid-1", { status: "active", openSlots: [] });
+    const first = readGridStoreSnapshot(null);
+    expect(readGridStoreSnapshot(first)).toBe(first);
+  });
+
+  it("reads again once a grid or a runtime record changed", () => {
+    saveGrid(makeGrid());
+    const first = readGridStoreSnapshot(null);
+    patchGridState("grid-1", { status: "active", openSlots: [] });
+    const second = readGridStoreSnapshot(first);
+    expect(second).not.toBe(first);
+    expect(second.states["grid-1"]?.status).toBe("active");
+    saveGrid(makeGrid({ name: "renamed" }));
+    const third = readGridStoreSnapshot(second);
+    expect(third).not.toBe(second);
+    expect(third.grids[0].name).toBe("renamed");
   });
 });

@@ -147,6 +147,22 @@ const MUTATIONS = [
     to: "true,",
   },
   {
+    name: "the paper exchange books a grid's late order beside a manual position (BUG-0862)",
+    spec: GRID,
+    invariant: "invSingleOwner",
+    scenario: "lateOrderAfterBookResetKeepsOneOwnerTest",
+    from: "entry._2 == KOpen implies (status.get(g) == SActive and not(manualHoldsPaper)),",
+    to: "true,",
+  },
+  {
+    name: "the paper exchange books the late order of a deleted grid (BUG-0862)",
+    spec: GRID,
+    invariant: "invNoOwnerlessOrphan",
+    scenario: "lateOrderOfDeletedGridLeavesNoOrphanTest",
+    from: "entry._2 == KOpen implies (status.get(g) == SActive and not(manualHoldsPaper)),",
+    to: "entry._2 == KOpen implies not(manualHoldsPaper),",
+  },
+  {
     name: "the gate routes a bot order to the live account",
     spec: GRID,
     invariant: "invGridActsOnOwnAccountOnly",
