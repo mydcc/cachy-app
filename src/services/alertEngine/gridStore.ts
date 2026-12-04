@@ -72,6 +72,9 @@ export type GridLifecycleStatus =
 /** `price_stop`: a pure price stop reached by the mark price (FEAT-0873). */
 export type GridStopReason = "manual" | "stop_out" | "price_stop" | "start_refused";
 
+/** FEAT-0872 — the most shifts any grid document may state (core: `GRID_MAX_SHIFTS`). */
+export const GRID_MAX_TRAIL_SHIFTS = 1000;
+
 export interface GridRuntimeRecord {
   status: GridLifecycleStatus;
   startedAt?: number;
@@ -92,6 +95,13 @@ export interface GridRuntimeRecord {
    * ladder into the same long and short levels.
    */
   startPrice?: string;
+  /**
+   * FEAT-0872 — how many steps this run has trailed (ADR-0027 point 15).
+   * Stored so a reload rebuilds the shifted ladder instead of the start one.
+   */
+  trailShifts?: number;
+  /** FEAT-0872 — the close that last moved (or held) the window; a replay of it does not move again. */
+  lastTrailAnchorMs?: number;
   /**
    * FEAT-0874 — the strategy hash whose liquidation risk the trader accepted
    * when arming (no price stop, or unknown tiers). A triggered start of that
@@ -255,6 +265,19 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     record.startPrice = obj.startPrice;
   }
   if (
+    typeof obj.trailShifts === "number" &&
+    Number.isInteger(obj.trailShifts) &&
+    obj.trailShifts > 0 &&
+    // No document trails further (the core caps max_shifts); a larger count
+    // is a corrupt record, and building it would stall every reconcile.
+    obj.trailShifts <= GRID_MAX_TRAIL_SHIFTS
+  ) {
+    record.trailShifts = obj.trailShifts;
+  }
+  if (typeof obj.lastTrailAnchorMs === "number" && Number.isFinite(obj.lastTrailAnchorMs)) {
+    record.lastTrailAnchorMs = obj.lastTrailAnchorMs;
+  }
+  if (
     typeof obj.liquidationRiskAcceptedHash === "string" &&
     /^[0-9a-f]{64}$/.test(obj.liquidationRiskAcceptedHash)
   ) {
@@ -279,7 +302,8 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     const clean = [
       ...new Set(
         obj.openSlots.filter(
-          (idx): idx is number => typeof idx === "number" && Number.isInteger(idx) && idx >= 0,
+          // FEAT-0872: a short grid trailing down opens slots below index 0.
+          (idx): idx is number => typeof idx === "number" && Number.isInteger(idx),
         ),
       ),
     ].sort((a, b) => a - b);

@@ -522,6 +522,14 @@ export interface GridResolvedRange {
   upper_stop?: DecimalString;
 }
 
+/** FEAT-0872 — how far a grid may trail. Both bounds are required. */
+export interface GridTrailing {
+  /** Shifts by one step a run may take at most, 1 to 1000. */
+  max_shifts: number;
+  /** The outer line may not pass this price: above it for a long grid, below it for a short one. */
+  limit_price: DecimalString;
+}
+
 export interface GridDocument {
   kind: "grid";
   schema_version: number;
@@ -547,6 +555,12 @@ export interface GridDocument {
    * until the price passes their line.
    */
   open_on_start?: boolean;
+  /**
+   * FEAT-0872 — trail the range in the profitable direction (ADR-0027 point
+   * 15): a long grid up, a short grid down, never a neutral one. Absent: the
+   * range stays where it started.
+   */
+  trailing?: GridTrailing;
   /**
    * FEAT-0869 — the leverage the grid's opening fills are booked at, a whole
    * number from 1 to 125. Absent: the account's leverage, as before.

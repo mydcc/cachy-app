@@ -177,6 +177,21 @@ describe("gridRunPnl", () => {
   });
 });
 
+describe("FEAT-0872 — the run PnL of a trailed short grid", () => {
+  it("books a cycle on a slot below index 0", () => {
+    const fills = [
+      fill("open", -1, "100", "0.02", { side: "SELL" }),
+      fill("close", -1, "99", "0.0198", { side: "SELL", realizedPnl: "0.9802" }),
+    ];
+
+    const pnl = gridRunPnl("grid-1", fills, {});
+
+    // (100 − 99) − 0.02 − 0.0198
+    expect(pnl.cycles).toBe(1);
+    expect(pnl.gridProfit.toString()).toBe("0.9602");
+  });
+});
+
 describe("FEAT-0871 — the run PnL of a neutral grid", () => {
   it("counts each level in the direction its opening fill traded", () => {
     const fills = [

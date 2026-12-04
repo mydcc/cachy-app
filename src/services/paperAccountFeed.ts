@@ -306,6 +306,7 @@ class PaperAccountFeed {
                         ...(rec?.startPrice !== undefined
                             ? { startPrice: new Decimal(rec.startPrice) }
                             : {}),
+                        trailShifts: rec?.trailShifts,
                     }),
                 );
             }

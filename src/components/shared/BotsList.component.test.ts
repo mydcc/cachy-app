@@ -838,6 +838,45 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         expect(confirm.textContent).toMatch(/LONG \+ SHORT|SHORT \+ LONG/);
     });
 
+    it("FEAT-0872 — shows the moved range and how many steps the grid has trailed", () => {
+        const grid = seedGrid("grid-1");
+        localStorage.setItem(
+            "cachy_grids_v1",
+            JSON.stringify([{ ...grid, trailing: { max_shifts: 5, limit_price: "110000" } }]),
+        );
+        localStorage.setItem(
+            "cachy_grid_state_v1",
+            JSON.stringify({ "grid-1": { status: "active", openSlots: [], trailShifts: 2 } }),
+        );
+        alertState.gridsVersion += 1;
+        render();
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        // 90000–100000 in five steps of 2000, moved up two.
+        expect(row.textContent).toContain("94000 – 104000");
+        expect(row.querySelector('[data-testid="grid-trail-shifts"]')!.textContent).toContain("trailed 2/5");
+    });
+
+    it("FEAT-0872 — counts filled levels inside the moved window only", () => {
+        const grid = seedGrid("grid-1");
+        localStorage.setItem(
+            "cachy_grids_v1",
+            JSON.stringify([{ ...grid, trailing: { max_shifts: 5, limit_price: "110000" } }]),
+        );
+        // Slot 0 is behind the window (2–6) and still holds; slots 2 and 3 are in it.
+        localStorage.setItem(
+            "cachy_grid_state_v1",
+            JSON.stringify({ "grid-1": { status: "active", openSlots: [0, 2, 3], trailShifts: 2 } }),
+        );
+        alertState.gridsVersion += 1;
+        render();
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        expect(row.querySelector('[data-testid="grid-level-progress"]')!.textContent).toContain(
+            "2 / 5 levels filled",
+        );
+    });
+
     it("FEAT-0874 — offers to start anyway when the liquidation cannot be checked, naming why", async () => {
         seedGrid("grid-1");
         render();

@@ -608,6 +608,18 @@ describe("BotsTab order intent", () => {
     expect(labels).not.toContain(text("settings.automation.edit"));
   });
 
+  it("shows how many steps a trailing grid has moved — FEAT-0872", () => {
+    saveGrid({ ...grid("grid-a"), trailing: { max_shifts: 4, limit_price: "999999" } });
+    writeGridState("grid-a", { status: "active", trailShifts: 1 });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    const trail = host.querySelector('[data-testid="control-grid-trail-grid-a"]');
+    expect(trail, "the shift count is not shown").not.toBeNull();
+    expect(trail!.textContent).toContain("trailed 1/4");
+  });
+
   it("says why a triggered start was refused — FEAT-0851", () => {
     saveGrid(grid("grid-a"));
     writeGridState("grid-a", {

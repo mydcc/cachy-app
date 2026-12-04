@@ -62,6 +62,7 @@
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
   import { gridRefusalKey, liquidationRiskKeys } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
+  import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
   import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
   import { botsState } from "../../stores/botsState.svelte";
@@ -154,6 +155,8 @@
     side: GridSide;
     /** FEAT-0851 — prices of the run, or a relative grid's percentages before it starts. */
     range: GridRangeView;
+    /** FEAT-0872 — steps the run has trailed, of the most it may; null without trailing. */
+    trail: { shifts: number; max: number } | null;
     hasStartTrigger: boolean;
     startRefusedReason: string | null;
     spacing: "arithmetic" | "geometric";
@@ -316,9 +319,19 @@
         (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
       ).length;
       const openSlotsCount = runtimeRecords[grid.id]?.openSlots?.length ?? 0;
+      const trailShifts = runtimeRecords[grid.id]?.trailShifts ?? 0;
+      // FEAT-0872: once trailed, the closes of levels left behind are not the
+      // window's, so only the window's open slots count.
       const filledCount = Math.min(
         grid.level_count,
-        Math.max(openSlotsCount, life.counterOrderCount),
+        trailShifts > 0
+          ? gridFilledInWindow(
+              grid.side,
+              grid.level_count,
+              trailShifts,
+              runtimeRecords[grid.id]?.openSlots ?? [],
+            )
+          : Math.max(openSlotsCount, life.counterOrderCount),
       );
       gridRows.push({
         kind: "grid",
@@ -326,7 +339,14 @@
         name: grid.name,
         symbol: grid.symbol,
         side: grid.side,
-        range: gridRangeView(grid, runtimeRecords[grid.id]?.rangeAnchor),
+        range: gridRangeView(
+          grid,
+          runtimeRecords[grid.id]?.rangeAnchor,
+          runtimeRecords[grid.id]?.trailShifts,
+        ),
+        trail: grid.trailing
+          ? { shifts: runtimeRecords[grid.id]?.trailShifts ?? 0, max: grid.trailing.max_shifts }
+          : null,
         hasStartTrigger: grid.start_trigger !== undefined,
         startRefusedReason:
           life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
@@ -905,6 +925,13 @@
                           : $_("botsList.grid.spacingArithmetic"),
                     },
                   })}
+                {/if}
+                {#if row.trail}
+                  <span data-testid="grid-trail-shifts">
+                    · {$_("botsList.grid.trailShifts", {
+                      values: { shifts: row.trail.shifts, max: row.trail.max },
+                    })}
+                  </span>
                 {/if}
               </span>
               <span class="font-mono text-[var(--text-primary)]" data-testid="grid-level-progress">

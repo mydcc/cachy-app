@@ -30,7 +30,11 @@ import {
   gridBufferLine,
   gridExposure,
   gridLines,
+  gridLineAt,
   gridSlots,
+  gridTrailReach,
+  gridTrailShiftDue,
+  gridTrailedSlots,
   gridWorstCase,
   minimumViableSpacing,
   narrowestSpacing,
@@ -371,5 +375,119 @@ describe("FEAT-0871 — a neutral ladder splits at its buffer line", () => {
   it("gives a one-sided ladder its own side on every slot", () => {
     const short = gridSlots("short", linesOf(), d("1000"));
     expect(short.ok && short.value.every((s) => s.side === "short")).toBe(true);
+  });
+});
+
+describe("FEAT-0872 — a trailing ladder moves one step at a time", () => {
+  const qtyStep = d("0.001");
+  function slotsOf(side: "long" | "short", overrides: Partial<GridRange> = {}) {
+    const result = gridSlots(side, linesOf(overrides), d("1000"), qtyStep);
+    if (!result.ok) throw new Error(`expected slots, got ${result.reason}`);
+    return result.value;
+  }
+  const view = (slots: { index: number; openPrice: Decimal; closePrice: Decimal; quantity: Decimal }[]) =>
+    slots.map((s) => [s.index, s.openPrice.toString(), s.closePrice.toString(), s.quantity.toString()]);
+
+  it("continues the spacing beyond the base lines and keeps the base lines inside", () => {
+    const lines = linesOf();
+    expect(gridLineAt(range(), lines, 2)?.toString()).toBe("150");
+    expect(gridLineAt(range(), lines, 5)?.toString()).toBe("225");
+    expect(gridLineAt(range(), lines, -2)?.toString()).toBe("50");
+    expect(gridLineAt(range(), lines, -4)).toBeNull();
+    const geometric = range({ lower: d("100"), upper: d("400"), levelCount: 2, spacing: "geometric" });
+    const geometricLines = linesOf({ lower: d("100"), upper: d("400"), levelCount: 2, spacing: "geometric" });
+    expect(gridLineAt(geometric, geometricLines, 3)?.toString()).toBe("800");
+    expect(gridLineAt(geometric, geometricLines, -1)?.toString()).toBe("50");
+  });
+
+  it("answers the base slots unchanged before the first shift", () => {
+    const base = slotsOf("long");
+    const result = gridTrailedSlots("long", range(), linesOf(), base, 0);
+    expect(result).toEqual({ ok: true, value: { slots: base, retired: [] } });
+  });
+
+  it("moves a long window up and gives the new top slot the base quantity it replaces", () => {
+    const result = gridTrailedSlots("long", range(), linesOf(), slotsOf("long"), 1, undefined);
+    if (!result.ok) throw new Error(result.reason);
+    expect(view(result.value.slots)).toEqual([
+      [1, "125", "150", "2"],
+      [2, "150", "175", "1.666"],
+      [3, "175", "200", "1.428"],
+      [4, "200", "225", "2.5"],
+    ]);
+    expect(view(result.value.retired)).toEqual([[0, "100", "125", "2.5"]]);
+  });
+
+  it("moves a short window down with negative slot indices", () => {
+    const result = gridTrailedSlots("short", range(), linesOf(), slotsOf("short"), 2);
+    if (!result.ok) throw new Error(result.reason);
+    expect(view(result.value.slots)).toEqual([
+      [-2, "75", "50", "1.428"],
+      [-1, "100", "75", "1.25"],
+      [0, "125", "100", "2"],
+      [1, "150", "125", "1.666"],
+    ]);
+    expect(view(result.value.retired)).toEqual([
+      [2, "175", "150", "1.428"],
+      [3, "200", "175", "1.25"],
+    ]);
+  });
+
+  it("refuses a short window that would reach a price at or below zero", () => {
+    const narrow = { lower: d("10"), upper: d("20"), levelCount: 2 };
+    const base = gridSlots("short", linesOf(narrow), d("100"));
+    if (!base.ok) throw new Error(base.reason);
+    expect(gridTrailedSlots("short", range(narrow), linesOf(narrow), base.value, 2)).toEqual({
+      ok: false,
+      reason: "levels-collapse",
+    });
+  });
+
+  it("shifts a long grid only on a close beyond the next line, within both bounds", () => {
+    const lines = linesOf();
+    const trailing = { maxShifts: 3, limitPrice: d("300") };
+    expect(gridTrailShiftDue("long", range(), lines, 0, d("225"), trailing)).toBe(false);
+    expect(gridTrailShiftDue("long", range(), lines, 0, d("225.01"), trailing)).toBe(true);
+    // The new outer line would pass the limit.
+    expect(
+      gridTrailShiftDue("long", range(), lines, 0, d("230"), { maxShifts: 3, limitPrice: d("224") }),
+    ).toBe(false);
+    // All shifts used.
+    expect(gridTrailShiftDue("long", range(), lines, 3, d("400"), trailing)).toBe(false);
+    // Two shifts in: the next line is 275.
+    expect(gridTrailShiftDue("long", range(), lines, 2, d("270"), trailing)).toBe(false);
+    expect(gridTrailShiftDue("long", range(), lines, 2, d("276"), trailing)).toBe(true);
+  });
+
+  it("shifts a short grid only on a close below the next line, not past its limit", () => {
+    const lines = linesOf();
+    expect(gridTrailShiftDue("short", range(), lines, 0, d("74"), { maxShifts: 2, limitPrice: d("50") })).toBe(true);
+    expect(gridTrailShiftDue("short", range(), lines, 0, d("75"), { maxShifts: 2, limitPrice: d("50") })).toBe(false);
+    expect(gridTrailShiftDue("short", range(), lines, 0, d("74"), { maxShifts: 2, limitPrice: d("76") })).toBe(false);
+  });
+
+  it("estimates how far the window can move before either bound", () => {
+    // Long 100–200 in steps of 25: the top line may reach 260, so two steps.
+    const reach = gridTrailReach("long", range(), 10, d("260"));
+    expect(reach && [reach.shifts, reach.lower.toString(), reach.upper.toString()]).toEqual([2, "150", "250"]);
+    expect(gridTrailReach("long", range(), 1, d("1000"))?.shifts).toBe(1);
+    const down = gridTrailReach("short", range(), 10, d("40"));
+    expect(down && [down.shifts, down.lower.toString(), down.upper.toString()]).toEqual([2, "50", "150"]);
+  });
+
+  it("builds only the retired slots asked for", () => {
+    const result = gridTrailedSlots("long", range(), linesOf(), slotsOf("long"), 3, undefined, new Set([1]));
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.value.retired.map((slot) => slot.index)).toEqual([1]);
+    expect(result.value.slots.map((slot) => slot.index)).toEqual([3, 4, 5, 6]);
+  });
+
+  it("stops the estimate where rounding to the price step would merge two lines", () => {
+    // Geometric 1–4 in two levels: the lines below 1 are 0.5, 0.25, … and on a
+    // step of 0.5 the second one rounds onto the first.
+    const geometric = { lower: d("1"), upper: d("4"), levelCount: 2, spacing: "geometric" as const };
+    // Unrounded: 0.5, 0.25, 0.125 all stay above the 0.1 limit.
+    expect(gridTrailReach("short", geometric, 10, d("0.1"))?.shifts).toBe(3);
+    expect(gridTrailReach("short", geometric, 10, d("0.1"), d("0.5"))?.shifts).toBe(1);
   });
 });

@@ -194,6 +194,38 @@ describe("gridEditorPreview — parseGridOrderClientId & deriveGridChartLevels",
       leg: "close",
     });
     expect(parseGridOrderClientId("manual-order-1")).toBeNull();
+    // FEAT-0872: a short grid trailing down owns slots below 0.
+    expect(parseGridOrderClientId("grid:g-1:s-2:close")).toEqual({
+      gridId: "g-1",
+      slotIndex: -2,
+      leg: "close",
+    });
+  });
+
+  it("FEAT-0872 — draws a trailed window's lines and marks its filled levels", () => {
+    const long = sampleGrid({ level_count: 4, lower_price: "90000", upper_price: "98000" });
+    const up = deriveGridChartLevels({ grid: long, status: "active", openSlots: [0, 2], trailShifts: 1 });
+    expect(up.map((l) => [l.levelIndex, l.price.toString(), l.filled])).toEqual([
+      [1, "92000", false],
+      [2, "94000", true],
+      [3, "96000", false],
+      [4, "98000", false],
+      [5, "100000", false],
+    ]);
+    const short = sampleGrid({ side: "short", level_count: 4, lower_price: "90000", upper_price: "98000" });
+    const down = deriveGridChartLevels({
+      grid: short,
+      status: "active",
+      restingClientIds: new Set(["grid:grid-alpha:s-2:close"]),
+      trailShifts: 2,
+    });
+    expect(down.map((l) => [l.levelIndex, l.price.toString(), l.filled])).toEqual([
+      [-2, "86000", false],
+      [-1, "88000", true],
+      [0, "90000", false],
+      [1, "92000", false],
+      [2, "94000", false],
+    ]);
   });
 
   it("renders all level_count + 1 lines for active/paused grids, marks filled levels, and clears on stop", () => {

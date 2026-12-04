@@ -27,6 +27,7 @@ import { Decimal } from "decimal.js";
 
 import {
   gridBufferLine,
+  gridLineAt,
   gridExposure,
   gridLines,
   gridSlots,
@@ -65,7 +66,8 @@ export interface ParsedGridClientId {
   leg: "open" | "close";
 }
 
-const GRID_CLIENT_ID_RE = /^grid:(.+):s(\d+):(open|close)$/;
+// FEAT-0872: a short grid trailing down places slots below index 0.
+const GRID_CLIENT_ID_RE = /^grid:(.+):s(-?\d+):(open|close)$/;
 
 /** Parse deterministic `grid:<gridId>:s<slotIndex>:(open|close)` client IDs. */
 export function parseGridOrderClientId(
@@ -75,7 +77,7 @@ export function parseGridOrderClientId(
   const match = GRID_CLIENT_ID_RE.exec(clientOrderId);
   if (!match) return null;
   const slotIndex = Number(match[2]); // audit: safe — regex-verified integer slot index, not a financial value
-  if (!Number.isSafeInteger(slotIndex) || slotIndex < 0) return null;
+  if (!Number.isSafeInteger(slotIndex)) return null;
   return {
     gridId: match[1],
     slotIndex,
@@ -634,6 +636,8 @@ export function deriveGridChartLevels(input: {
   range?: { lower: Decimal; upper: Decimal };
   /** FEAT-0871 — the live price a neutral run started at; its nearest line is the buffer. */
   startPrice?: Decimal;
+  /** FEAT-0872 — steps a trailing run has moved; its lines are the moved window's. */
+  trailShifts?: number;
 }): GridChartLevelDescriptor[] {
   if (input.status !== "active" && input.status !== "paused") {
     return [];
@@ -653,16 +657,25 @@ export function deriveGridChartLevels(input: {
     }
   }
 
-  const linesRes = gridLines(
-    {
-      lower,
-      upper,
-      levelCount: input.grid.level_count,
-      spacing: input.grid.spacing,
-    },
-    input.priceStep,
-  );
+  const ladder = {
+    lower,
+    upper,
+    levelCount: input.grid.level_count,
+    spacing: input.grid.spacing,
+  };
+  const linesRes = gridLines(ladder, input.priceStep);
   if (!linesRes.ok) return [];
+
+  // FEAT-0872: a trailed window's lines run from absolute index `first`, up
+  // for a long grid and down (below 0) for a short one.
+  const shifts = input.grid.side === "neutral" ? 0 : Math.max(0, input.trailShifts ?? 0);
+  const first = input.grid.side === "short" ? -shifts : shifts;
+  const windowLines: { index: number; price: Decimal }[] = [];
+  for (let k = first; k <= first + input.grid.level_count; k++) {
+    const price = gridLineAt(ladder, linesRes.value, k, input.priceStep);
+    if (price === null) return [];
+    windowLines.push({ index: k, price });
+  }
 
   const filledSlots = new Set<number>(input.openSlots ?? []);
   if (input.restingClientIds) {
@@ -674,7 +687,7 @@ export function deriveGridChartLevels(input: {
     }
   }
 
-  // A long slot `i` opens on `lines[i]`; a short slot `i` opens on `lines[i + 1]`.
+  // A long slot `i` opens on line `i`; a short slot `i` opens on line `i + 1`.
   // On a neutral grid the slots below the buffer line are long (FEAT-0871).
   const bufferLine =
     input.grid.side === "neutral" && input.startPrice !== undefined
@@ -684,13 +697,10 @@ export function deriveGridChartLevels(input: {
     input.grid.side === "neutral" ? bufferLine !== null && slotIdx < bufferLine : input.grid.side === "long";
   const filledLineIndices = new Set<number>();
   for (const slotIdx of filledSlots) {
-    const lineIdx = slotIsLong(slotIdx) ? slotIdx : slotIdx + 1;
-    if (lineIdx >= 0 && lineIdx < linesRes.value.length) {
-      filledLineIndices.add(lineIdx);
-    }
+    filledLineIndices.add(slotIsLong(slotIdx) ? slotIdx : slotIdx + 1);
   }
 
-  return linesRes.value.map((price, index) => ({
+  return windowLines.map(({ index, price }) => ({
     id: `grid-line:${input.grid.id}:${index}`,
     gridId: input.grid.id,
     gridName: input.grid.name,

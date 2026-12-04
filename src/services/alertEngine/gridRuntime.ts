@@ -28,6 +28,7 @@
  */
 
 import { Decimal } from "decimal.js";
+import { parseGridOrderClientId } from "../../lib/calculators/gridEditorPreview";
 import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import {
   counterOrderOf,
@@ -35,6 +36,9 @@ import {
   gridExposure,
   gridLines,
   gridSlots,
+  gridTrailedSlots,
+  gridTrailShiftDue,
+  type GridRange,
   type GridSlot,
 } from "../../lib/calculators/gridLadder";
 import {
@@ -68,7 +72,7 @@ import {
   setGridSlotReservationCheck,
   setGridWatchedSymbols,
 } from "./gridBookBus";
-import { resolveGridRunRange, type GridRunRange } from "./gridRange";
+import { resolveGridRunRange, trailedRunRange, type GridRunRange } from "./gridRange";
 import {
   gridPriceStops,
   priceStopReached,
@@ -233,6 +237,9 @@ function defaultAccountSnapshot(
     available_balance: availableBalance.toString(),
   };
 }
+
+/** What of a run fixes its ladder: anchor, neutral start price, trailed steps. */
+type GridRunPlacement = Pick<GridRuntimeRecord, "rangeAnchor" | "startPrice" | "trailShifts">;
 
 /**
  * FEAT-0871 — one account view over a neutral grid's long and short position.
@@ -599,12 +606,7 @@ export class GridRuntime {
       if (other.id === excludeGridId) continue;
       const status = states[other.id]?.status ?? "armed";
       if (!isGridOccupyingSlot(status)) continue;
-      const otherSlots = this.computeSlots(
-        other,
-        env,
-        states[other.id]?.rangeAnchor,
-        states[other.id]?.startPrice,
-      );
+      const otherSlots = this.computeSlots(other, env, states[other.id]);
       if (!otherSlots.ok) continue;
       total = total.plus(gridExposure(otherSlots.slots, feeRate).reserveWithFees);
     }
@@ -677,34 +679,44 @@ export class GridRuntime {
   }
 
   /**
-   * The slots of this run. A neutral grid splits its ladder at the line nearest
+   * The ladder of this run. A neutral grid splits it at the line nearest
    * `startPrice`, the live price its run started at (FEAT-0871); without one
-   * it has no ladder.
+   * it has no ladder. A trailing grid's window has moved `trailShifts` steps
+   * (FEAT-0872); the slots it moved past are `retired`.
    */
-  private computeSlots(
+  private ladderOf(
     grid: GridDocument,
     env: GridRuntimeEnvironment,
-    rangeAnchor?: string,
-    startPrice?: string,
-  ): { ok: true; slots: GridSlot[] } | { ok: false; reason: string } {
-    const range = this.resolveRange(grid, rangeAnchor);
-    if (!range.ok) return range;
+    run: GridRunPlacement = {},
+    retiredWanted: ReadonlySet<number> = new Set(),
+  ):
+    | {
+        ok: true;
+        range: GridRange;
+        lines: Decimal[];
+        priceStep?: Decimal;
+        slots: GridSlot[];
+        retired: GridSlot[];
+      }
+    | { ok: false; reason: string } {
+    const resolved = this.resolveRange(grid, run.rangeAnchor);
+    if (!resolved.ok) return resolved;
     const steps = env.symbolSteps(grid.symbol);
-    const linesRes = gridLines(
-      {
-        lower: range.lower,
-        upper: range.upper,
-        levelCount: grid.level_count,
-        spacing: grid.spacing,
-      },
-      steps.priceStep,
-    );
+    const range: GridRange = {
+      lower: resolved.lower,
+      upper: resolved.upper,
+      levelCount: grid.level_count,
+      spacing: grid.spacing,
+    };
+    const linesRes = gridLines(range, steps.priceStep);
     if (!linesRes.ok) return { ok: false, reason: linesRes.reason };
 
     let bufferLine: number | undefined;
     if (grid.side === "neutral") {
       const buffer =
-        startPrice === undefined ? null : gridBufferLine(linesRes.value, new Decimal(startPrice));
+        run.startPrice === undefined
+          ? null
+          : gridBufferLine(linesRes.value, new Decimal(run.startPrice));
       if (buffer === null) return { ok: false, reason: "start-price-missing" };
       bufferLine = buffer;
     }
@@ -718,7 +730,43 @@ export class GridRuntime {
     );
     if (!slotsRes.ok) return { ok: false, reason: slotsRes.reason };
 
-    return { ok: true, slots: slotsRes.value };
+    const base = {
+      ok: true as const,
+      range,
+      lines: linesRes.value,
+      priceStep: steps.priceStep,
+    };
+    // FEAT-0872: never more than the document allows, whatever the record says.
+    const shifts = Math.min(run.trailShifts ?? 0, grid.trailing?.max_shifts ?? 0);
+    if (shifts === 0 || grid.side === "neutral") {
+      return { ...base, slots: slotsRes.value, retired: [] };
+    }
+    const trailed = gridTrailedSlots(
+      grid.side,
+      range,
+      linesRes.value,
+      slotsRes.value,
+      shifts,
+      steps.priceStep,
+      retiredWanted,
+    );
+    if (!trailed.ok) return { ok: false, reason: trailed.reason };
+    return { ...base, slots: trailed.value.slots, retired: trailed.value.retired };
+  }
+
+  /**
+   * The slots of this run's current window; see `ladderOf`. Retired slots are
+   * built only for the indices in `retiredWanted`.
+   */
+  private computeSlots(
+    grid: GridDocument,
+    env: GridRuntimeEnvironment,
+    run: GridRunPlacement = {},
+    retiredWanted?: ReadonlySet<number>,
+  ): { ok: true; slots: GridSlot[]; retired: GridSlot[] } | { ok: false; reason: string } {
+    const ladder = this.ladderOf(grid, env, run, retiredWanted);
+    if (!ladder.ok) return ladder;
+    return { ok: true, slots: ladder.slots, retired: ladder.retired };
   }
 
   /**
@@ -919,6 +967,8 @@ export class GridRuntime {
           startRefusedReason: undefined,
           rangeAnchor: undefined,
           startPrice: undefined,
+          trailShifts: undefined,
+          lastTrailAnchorMs: undefined,
           // FEAT-0874: what the trader accepted holds for this strategy and
           // these risks only; any edit, or a new risk at the trigger, asks again.
           liquidationRiskAcceptedHash: confirmed ? ruleSchema.gridContentHash(canonical) : undefined,
@@ -948,7 +998,7 @@ export class GridRuntime {
       }
       const startPrice =
         canonical.side === "neutral" && livePrice !== null ? livePrice.toString() : undefined;
-      const slotsRes = this.computeSlots(canonical, env, rangeAnchor, startPrice);
+      const slotsRes = this.computeSlots(canonical, env, { rangeAnchor, startPrice });
       if (!slotsRes.ok) return slotsRes;
 
       if (livePrice === null) {
@@ -991,6 +1041,8 @@ export class GridRuntime {
         openSlots: [],
         rangeAnchor,
         startPrice,
+        trailShifts: undefined,
+        lastTrailAnchorMs: undefined,
         liquidationRiskAcceptedHash: undefined,
         liquidationRisksAccepted: undefined,
         armedAt: undefined,
@@ -1104,12 +1156,7 @@ export class GridRuntime {
       }
 
       await env.ensureSymbolMeta?.(canonical.symbol);
-      const precheckSlots = this.computeSlots(
-        canonical,
-        env,
-        state.rangeAnchor,
-        state.startPrice,
-      );
+      const precheckSlots = this.computeSlots(canonical, env, state);
       if (!precheckSlots.ok) return precheckSlots;
 
       const openOrdersBefore = env
@@ -1314,7 +1361,12 @@ export class GridRuntime {
     }
 
     await env.ensureSymbolMeta?.(canonical.symbol);
-    const slotsRes = this.computeSlots(canonical, env, runtime.rangeAnchor, runtime.startPrice);
+    const slotsRes = this.computeSlots(
+      canonical,
+      env,
+      runtime,
+      this.slotsInUse(canonical.id, runtime, env),
+    );
     if (!slotsRes.ok) return slotsRes;
 
     const strategyHash = ruleSchema.gridContentHash(canonical);
@@ -1324,11 +1376,36 @@ export class GridRuntime {
       runtime,
       strategyHash,
       env,
+      { retired: slotsRes.retired },
     );
     if (placement.failed > 0) {
       return { ok: false, reason: placement.firstError ?? "reconcile-order-refused" };
     }
     return { ok: true };
+  }
+
+  /**
+   * FEAT-0872 — the slot indices a run still has something on: open per its
+   * record, an order resting, or a fill this run. A trailed window rebuilds
+   * only these of the slots it moved past.
+   */
+  private slotsInUse(
+    gridId: string,
+    runtime: GridRuntimeRecord,
+    env: GridRuntimeEnvironment,
+  ): Set<number> {
+    const inUse = new Set<number>(runtime.openSlots ?? []);
+    const note = (clientOrderId: string | undefined | null): void => {
+      const parsed = parseGridOrderClientId(clientOrderId);
+      if (parsed !== null && parsed.gridId === gridId) inUse.add(parsed.slotIndex);
+    };
+    for (const order of env.orders()) {
+      if (order.origin === "bot" && order.botId === gridId) note(order.clientOrderId);
+    }
+    for (const fill of runFillsSince(env.fills(), runtime.startedAt, runtime.startedAfterFillId)) {
+      note(fill.clientOrderId);
+    }
+    return inUse;
   }
 
   private async placeMissingOrders(
@@ -1337,8 +1414,13 @@ export class GridRuntime {
     runtime: GridRuntimeRecord | undefined,
     strategyHash: string,
     env: GridRuntimeEnvironment,
-    options: { openThroughPrice?: boolean } = {},
+    options: { openThroughPrice?: boolean; retired?: readonly GridSlot[] } = {},
   ): Promise<{ placed: number; failed: number; firstError?: string }> {
+    // FEAT-0872: slots a trailing window moved past never open again, but one
+    // still holding a position keeps (or regains) its closing order.
+    const retired = options.retired ?? [];
+    const retiredIndices = new Set(retired.map((slot) => slot.index));
+    const allSlots = retired.length === 0 ? slots : [...retired, ...slots];
     const ownedOrders = env
       .orders()
       .filter((o) => o.origin === "bot" && o.botId === grid.id);
@@ -1383,20 +1465,12 @@ export class GridRuntime {
       runtime?.startedAt,
       runtime?.startedAfterFillId,
     );
+    // One pass over the run's fills, oldest first, so each slot keeps its latest leg.
     const latestSlotFill = new Map<number, "open" | "close">();
-    for (const slot of slots) {
-      const openId = gridSlotOpenClientId(grid.id, slot.index);
-      const closeId = gridSlotCloseClientId(grid.id, slot.index);
-      for (let i = runFills.length - 1; i >= 0; i -= 1) {
-        const clientOrderId = runFills[i].clientOrderId;
-        if (clientOrderId === openId) {
-          latestSlotFill.set(slot.index, "open");
-          break;
-        }
-        if (clientOrderId === closeId) {
-          latestSlotFill.set(slot.index, "close");
-          break;
-        }
+    for (const fill of runFills) {
+      const parsed = parseGridOrderClientId(fill.clientOrderId);
+      if (parsed !== null && parsed.gridId === grid.id) {
+        latestSlotFill.set(parsed.slotIndex, parsed.leg);
       }
     }
 
@@ -1408,7 +1482,7 @@ export class GridRuntime {
     if (totalPositionAmount.lte(0) && !hasCounterOrders) {
       openSlotSet.clear();
     } else {
-      for (const slot of slots) {
+      for (const slot of allSlots) {
         const openId = gridSlotOpenClientId(grid.id, slot.index);
         const closeId = gridSlotCloseClientId(grid.id, slot.index);
         const fill = latestSlotFill.get(slot.index);
@@ -1430,15 +1504,27 @@ export class GridRuntime {
 
     const range = this.resolveRange(grid, runtime?.rangeAnchor);
     if (!range.ok) return { placed: 0, failed: 1, firstError: range.reason };
-    const lowerBound = range.lower;
-    const upperBound = range.upper;
+    // A trailed ladder reaches past the start range (FEAT-0872); its bounds
+    // are the outer lines of every slot it still places, retired ones included.
+    let lowerBound = range.lower;
+    let upperBound = range.upper;
+    for (const slot of allSlots) {
+      lowerBound = Decimal.min(lowerBound, slot.openPrice, slot.closePrice);
+      upperBound = Decimal.max(upperBound, slot.openPrice, slot.closePrice);
+    }
+    // The relative range's stop moves with the window; `stop_out` does not.
+    const stopRange = trailedRunRange(grid, range, runtime?.trailShifts ?? 0);
     // FEAT-0873: a running grid (paused included: its stop stays armed) is
     // watched for its pure price stops from here on.
     if (
       (runtime?.status === "active" || runtime?.status === "paused") &&
       !this.firingPriceStops.has(grid.id)
     ) {
-      const stops = gridPriceStops(grid, range.stop, range.upperStop);
+      const stops = gridPriceStops(
+        grid,
+        stopRange.ok ? stopRange.stop : undefined,
+        stopRange.ok ? stopRange.upperStop : undefined,
+      );
       if (stops.length > 0) {
         this.priceStops.set(grid.id, { symbol: grid.symbol.trim().toUpperCase(), stops });
       } else {
@@ -1458,7 +1544,7 @@ export class GridRuntime {
     let heldBackAny = false;
 
     await this.runSelfMutation(async () => {
-      for (const slot of slots) {
+      for (const slot of allSlots) {
         const openId = gridSlotOpenClientId(grid.id, slot.index);
         const closeId = gridSlotCloseClientId(grid.id, slot.index);
         if (restingByClientId.has(openId) || restingByClientId.has(closeId)) continue;
@@ -1510,7 +1596,7 @@ export class GridRuntime {
           continue;
         }
 
-        if (!canPlaceOpen) continue;
+        if (!canPlaceOpen || retiredIndices.has(slot.index)) continue;
 
         const openTarget = counterOrderOf(slot, "close");
         if (openTarget.price.lt(lowerBound) || openTarget.price.gt(upperBound)) continue;
@@ -1737,6 +1823,23 @@ export class GridRuntime {
             return;
           }
 
+          // FEAT-0872 (ADR-0027 point 15): a trailing grid reads its moved stop
+          // and its next step on the close the core has just evaluated.
+          if (
+            grid.trailing !== undefined &&
+            freshState.status === "active" &&
+            verdict.anchor_close !== null &&
+            (await this.trailOnClose(
+              grid,
+              freshState,
+              new Decimal(verdict.anchor_close),
+              anchorMs,
+              env,
+            )) === "stopped"
+          ) {
+            return;
+          }
+
           if (unavailableFeeds.length > 0) {
             if (freshState.lastTrendFilter === false) {
               patchGridState(grid.id, { lastTrendFilter: true });
@@ -1776,6 +1879,85 @@ export class GridRuntime {
     }
 
     await Promise.all(tasks);
+  }
+
+  /**
+   * FEAT-0872 — one closed candle of a trailing grid (ADR-0027 point 15).
+   *
+   * Once the window has moved, the relative range's stop has moved with it;
+   * the core still reads the stop where the run started, which lies further
+   * away, so the moved stop is read here on the same close. Then the window
+   * moves one step if the close lies beyond the line past its outer edge,
+   * within `max_shifts` and `limit_price`. Never on a tick: only this close
+   * moves it, and by one step however far the candle went.
+   *
+   * A shift withdraws the opening orders and places the new window. The slot
+   * it moved past never opens again; if it holds a position, its closing
+   * order stays. Runs under the grid's lock.
+   */
+  private async trailOnClose(
+    grid: GridDocument,
+    state: GridRuntimeRecord,
+    close: Decimal,
+    anchorMs: number,
+    env: GridRuntimeEnvironment,
+  ): Promise<"stopped" | "shifted" | "held"> {
+    const trailing = grid.trailing;
+    if (trailing === undefined || grid.side === "neutral") return "held";
+    const shifts = state.trailShifts ?? 0;
+    if (shifts > 0) {
+      const moved = trailedRunRange(grid, this.resolveRange(grid, state.rangeAnchor), shifts);
+      if (moved.ok && moved.stop !== undefined) {
+        const reached = grid.side === "long" ? close.lte(moved.stop) : close.gte(moved.stop);
+        if (reached) {
+          await this.stopGridInternal(grid.id, "stop_out");
+          return "stopped";
+        }
+      }
+    }
+
+    // A close is evaluated again when its verdict was indeterminate (mark
+    // candles still loading); it may read the stop again, never move twice.
+    if (state.lastTrailAnchorMs !== undefined && anchorMs <= state.lastTrailAnchorMs) {
+      return "held";
+    }
+    const ladder = this.ladderOf(grid, env, state);
+    if (!ladder.ok) return "held";
+    const due = gridTrailShiftDue(
+      grid.side,
+      ladder.range,
+      ladder.lines,
+      shifts,
+      close,
+      { maxShifts: trailing.max_shifts, limitPrice: new Decimal(trailing.limit_price) },
+      ladder.priceStep,
+    );
+    if (!due) return "held";
+    // A window that cannot be built (a short grid reaching zero, or two lines
+    // rounding onto one price) stays put.
+    const next = this.ladderOf(grid, env, { ...state, trailShifts: shifts + 1 });
+    if (!next.ok) {
+      logger.log(
+        "alerts",
+        `[GridRuntime] Grid ${grid.id} holds at shift ${shifts}: the next window is not buildable (${next.reason})`,
+      );
+      patchGridState(grid.id, { lastTrailAnchorMs: anchorMs });
+      return "held";
+    }
+
+    patchGridState(grid.id, { trailShifts: shifts + 1, lastTrailAnchorMs: anchorMs });
+    logger.log("alerts", `[GridRuntime] Grid ${grid.id} trailed to shift ${shifts + 1}`);
+    await this.runSelfMutation(() => {
+      this.runOwnSync(() => {
+        env.cancelOpeningOrdersOwnedBy(grid.id);
+        env.syncBook?.();
+      });
+    });
+    const placed = await this.reconcileGridUnlocked(grid, env);
+    if (!placed.ok) {
+      logger.warn("alerts", `[GridRuntime] Trailed window of ${grid.id} not placed: ${placed.reason}`);
+    }
+    return "shifted";
   }
 
   /**
