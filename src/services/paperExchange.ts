@@ -44,7 +44,8 @@ import {
     type PaperPosition,
 } from "../stores/paperTrading.svelte";
 import type { BotAttribution } from "./orderGate";
-import { isGridSlotReservedForOther } from "./alertEngine/gridBookBus";
+import { isGridEntryRefused, isGridSlotReservedForOther } from "./alertEngine/gridBookBus";
+import { parseGridOrderClientId } from "../lib/calculators/gridEditorPreview";
 import type { TranslationKey } from "../locales/schema";
 import type { DisplayableError, Translate } from "../utils/errorUtils";
 
@@ -823,6 +824,20 @@ class PaperExchange {
                     target?.origin === "bot"
                         ? "botsList.grid.refusal.manualAddBlocked"
                         : "settings.automation.orderRefusedPositionOpen",
+                );
+            }
+            // BUG-0862 — a grid's opening order only while its grid still
+            // holds the slot alone; a book reset may have run since it was sent.
+            const gridOrder = parseGridOrderClientId(clientOrderId);
+            if (
+                origin === "bot" &&
+                gridOrder !== null &&
+                gridOrder.leg === "open" &&
+                isGridEntryRefused(gridOrder.gridId, symbol, posSide)
+            ) {
+                throw new PaperExchangeError(
+                    "PAPER_GRID_SLOT_RESERVED",
+                    "botsList.grid.refusal.slotConflict",
                 );
             }
         }

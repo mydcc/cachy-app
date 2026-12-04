@@ -68,6 +68,7 @@ import { executingBotAccount, gridAccountUnavailable, isGridPaperOnly } from "./
 import type { BotCloseParams } from "./botExits";
 import {
   setGridBookResetListener,
+  setGridEntryCheck,
   setGridPriceListener,
   setGridSlotReservationCheck,
   setGridWatchedSymbols,
@@ -320,6 +321,8 @@ function ownedPositionsOf(
 export class GridRuntime {
   private env: GridRuntimeEnvironment | null = null;
   private generation = 0;
+  /** BUG-0862 — bumped by every paper book reset; a placement begun before one stops. */
+  private bookEpoch = 0;
   private readonly locks = new Map<string, Promise<unknown>>();
   private selfMutationDepth = 0;
   private ownSyncDepth = 0;
@@ -343,6 +346,7 @@ export class GridRuntime {
     this.firingPriceStops.clear();
     if (env === null) {
       setGridSlotReservationCheck(null);
+      setGridEntryCheck(null);
       setGridBookResetListener(null);
       setGridPriceListener(null);
       setGridWatchedSymbols(null);
@@ -355,6 +359,7 @@ export class GridRuntime {
       setGridSlotReservationCheck((symbol, side, botId, positionId) =>
         this.isSlotReservedForOther(symbol, side, botId, env, positionId),
       );
+      setGridEntryCheck((gridId, symbol, side) => this.isEntryRefused(gridId, symbol, side, env));
       setGridBookResetListener(() => this.handleBookReset());
       setGridPriceListener((symbol, price) => this.notifyPrice(symbol, price));
       setGridWatchedSymbols(() => [
@@ -457,7 +462,46 @@ export class GridRuntime {
     }
   }
 
+  /**
+   * BUG-0862 — whether `gridId` may no longer open on `(symbol, side)`: it is
+   * not stored, not active, or anyone else holds the slot. Fails closed when
+   * the stored state cannot be read.
+   */
+  private isEntryRefused(
+    gridId: string,
+    symbol: string,
+    side: "long" | "short",
+    env: GridRuntimeEnvironment,
+  ): boolean {
+    if (this.env !== env) return false;
+    try {
+      if (!readGrids().some((g) => g.id === gridId)) return true;
+      if (readGridStates()[gridId]?.status !== "active") return true;
+      const book = { executingAccount: null, positions: env.positions(), orders: env.orders() };
+      return findGridSlotConflict(symbol, side, gridId, book) !== null;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * BUG-0862 — a placement pass begun under `gen` and `epoch` may go on: the
+   * runtime was not reconfigured, the book not reset, and the grid is still
+   * stored and occupying its slot.
+   */
+  private placementStillValid(gridId: string, gen: number, epoch: number): boolean {
+    if (this.generation !== gen || this.bookEpoch !== epoch) return false;
+    try {
+      if (!readGrids().some((g) => g.id === gridId)) return false;
+      const status = readGridStates()[gridId]?.status;
+      return status !== undefined && isGridOccupyingSlot(status);
+    } catch {
+      return false;
+    }
+  }
+
   private handleBookReset(): void {
+    this.bookEpoch += 1;
     try {
       const states = readGridStates();
       let changed = false;
@@ -1055,6 +1099,7 @@ export class GridRuntime {
       const startedAfterFillId =
         allFills.length > 0 ? allFills[allFills.length - 1].fillId : undefined;
 
+      const startEpoch = this.bookEpoch;
       const startedState = patchGridState(canonical.id, {
         status: "active",
         startedAt: nowMs,
@@ -1074,6 +1119,9 @@ export class GridRuntime {
         startRefusedReason: undefined,
       });
       const restorePrevState = (): void => {
+        // BUG-0862: a book reset since closed this run and a delete removed it;
+        // a failed start undoes neither.
+        if (this.bookEpoch !== startEpoch || getGrid(canonical.id) === undefined) return;
         if (prevState) {
           writeGridState(canonical.id, prevState);
         } else {
@@ -1092,7 +1140,7 @@ export class GridRuntime {
         env,
         { openThroughPrice: canonical.open_on_start === true },
       );
-      if (placement.failed > 0) {
+      if (placement.failed > 0 || placement.aborted === true) {
         await this.runSelfMutation(() => {
           this.runOwnSync(() => {
             env.cancelOrdersOwnedBy(canonical.id);
@@ -1102,7 +1150,10 @@ export class GridRuntime {
         restorePrevState();
         return {
           ok: false,
-          reason: placement.firstError ?? "start-order-refused",
+          reason:
+            placement.aborted === true
+              ? "invalid-state:interrupted"
+              : (placement.firstError ?? "start-order-refused"),
         };
       }
       env.syncSubscriptions?.();
@@ -1489,7 +1540,9 @@ export class GridRuntime {
     strategyHash: string,
     env: GridRuntimeEnvironment,
     options: { openThroughPrice?: boolean; retired?: readonly GridSlot[] } = {},
-  ): Promise<{ placed: number; failed: number; firstError?: string }> {
+  ): Promise<{ placed: number; failed: number; firstError?: string; aborted?: boolean }> {
+    const placementGen = this.generation;
+    const placementEpoch = this.bookEpoch;
     // FEAT-0872: slots a trailing window moved past never open again, but one
     // still holding a position keeps (or regains) its closing order.
     const retired = options.retired ?? [];
@@ -1619,12 +1672,19 @@ export class GridRuntime {
     let heldBackLong: Decimal | null = null;
     let heldBackShort: Decimal | null = null;
     let heldBackAny = false;
+    let aborted = false;
 
     await this.runSelfMutation(async () => {
       for (const slot of allSlots) {
         const openId = gridSlotOpenClientId(grid.id, slot.index);
         const closeId = gridSlotCloseClientId(grid.id, slot.index);
         if (restingByClientId.has(openId) || restingByClientId.has(closeId)) continue;
+        // BUG-0862: every order is awaited; a book reset or a delete in between
+        // ends this pass, whose plan was made for a book that is gone.
+        if (!this.placementStillValid(grid.id, placementGen, placementEpoch)) {
+          aborted = true;
+          break;
+        }
 
         const lastFill = latestSlotFill.get(slot.index);
         const slotIsOpen = lastFill === "open" || openSlotSet.has(slot.index);
@@ -1739,6 +1799,10 @@ export class GridRuntime {
       }
     });
 
+    if (aborted) {
+      this.heldBack.delete(grid.id);
+      return { placed, failed, firstError, aborted: true };
+    }
     if (heldBackAny && canPlaceOpen) {
       this.heldBack.set(grid.id, {
         symbol: grid.symbol.trim().toUpperCase(),

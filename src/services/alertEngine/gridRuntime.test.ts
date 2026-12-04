@@ -426,6 +426,129 @@ describe("FEAT-0819 — a grid changed while its start is pending", () => {
   });
 });
 
+describe("BUG-0862 — a placement in flight across a book reset", () => {
+  /**
+   * Holds the `held`-th `placeGridOrder`, after the runtime has decided to
+   * place it, so a book reset lands between the decision and the exchange.
+   * `calls` counts every placement the runtime attempts.
+   */
+  function holdFirstPlacement(held = 1): {
+    reached: Promise<void>;
+    release: () => void;
+    calls: () => number;
+    env: GridRuntimeEnvironment;
+  } {
+    let release = (): void => {};
+    let markReached = (): void => {};
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    const reached = new Promise<void>((resolveReached) => {
+      markReached = resolveReached;
+    });
+    let count = 0;
+    const base = buildTestEnv();
+    return {
+      reached,
+      release,
+      calls: () => count,
+      env: {
+        ...base,
+        placeGridOrder: async (params) => {
+          count += 1;
+          if (count === held) {
+            markReached();
+            await gate;
+          }
+          return base.placeGridOrder(params);
+        },
+      },
+    };
+  }
+
+  const gridOrders = () => paperState.orders.filter((o) => o.origin === "bot");
+
+  it("refuses the late order beside a manual position opened after the reset", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    const held = holdFirstPlacement();
+    gridRuntime.configure(held.env);
+
+    const pending = gridRuntime.startGrid("grid-1");
+    await held.reached;
+    paperTradingService.resetBook();
+    setLivePrice("44500");
+    await paperExchange.handle("/api/orders", {
+      type: "place-order",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      orderType: "MARKET",
+      qty: "0.01",
+      tradeSide: "OPEN",
+      origin: "manual",
+    });
+    held.release();
+
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(gridOrders()).toHaveLength(0);
+    expect(paperState.positions.map((p) => p.origin)).toEqual(["manual"]);
+    expect(readGridState("grid-1")?.status).toBe("closed");
+    // The runtime stops at the reset instead of trying the rest of the ladder.
+    expect(held.calls()).toBe(1);
+  });
+
+  it("refuses the late order of a grid deleted after the reset", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    const held = holdFirstPlacement();
+    gridRuntime.configure(held.env);
+
+    const pending = gridRuntime.startGrid("grid-1");
+    await held.reached;
+    paperTradingService.resetBook();
+    expect(deleteGrid("grid-1")).toBe(true);
+    held.release();
+
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(gridOrders()).toHaveLength(0);
+    expect(readGridState("grid-1")).toBeUndefined();
+    expect(held.calls()).toBe(1);
+  });
+
+  it("refuses the late order of a running grid's reconcile, which rolls nothing back", async () => {
+    setLivePrice("44500");
+    saveGrid(makeGrid());
+    const held = holdFirstPlacement(5);
+    gridRuntime.configure(held.env);
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(gridOrders()).toHaveLength(4);
+
+    paperExchange.cancelOrdersOwnedBy("grid-1");
+    const pending = gridRuntime.reconcileGrid("grid-1");
+    await held.reached;
+    paperTradingService.resetBook();
+    setLivePrice("44500");
+    await paperExchange.handle("/api/orders", {
+      type: "place-order",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      orderType: "MARKET",
+      qty: "0.01",
+      tradeSide: "OPEN",
+      origin: "manual",
+    });
+    held.release();
+    await pending;
+    await gridRuntime.reconcileAllGrids();
+
+    expect(gridOrders()).toHaveLength(0);
+    expect(paperState.positions.map((p) => p.origin)).toEqual(["manual"]);
+    expect(readGridState("grid-1")?.status).toBe("closed");
+  });
+});
+
 describe("gridRuntime (FEAT-0819 stage 4)", () => {
   it("places exactly level_count attributed opening LIMIT orders within range and budget", async () => {
     const grid = makeGrid();

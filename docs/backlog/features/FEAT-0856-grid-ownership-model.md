@@ -66,16 +66,9 @@ only its own paper orders.
 ### Finding
 
 The model found [BUG-0862](../bugs/BUG-0862-grid-placement-survives-book-reset.md):
-a placement in flight across a paper book reset can land beside a manual
-position, or with a deleted owner. G1 and G3 exempt only a slot whose current
-owner set includes a grid that accepted such a late order (recorded per grid in
-`lateOwnerGrids`). Per grid, because the order can fill into a position, and the
-grid's stop then cancels it and runs beside the manual position — random
-simulation reached both shapes after the exemption was narrowed, and the first
-version, a stored boolean, had masked them. `lateOrderOwnerOnSlot` exempts G1,
-`deletedLateOrderOwner` G3. Grids that never took a late order stay checked. Two
-scenarios pin that the path is reachable.
-scenarios pin that the path is reachable.
+a placement in flight across a paper book reset could land beside a manual
+position, or with a deleted owner. The fix refuses such a late order at the
+paper exchange and ends the placement pass; G1 and G3 hold without exemption.
 
 ## Out of scope
 

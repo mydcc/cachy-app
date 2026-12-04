@@ -32,7 +32,16 @@ export type GridSlotReservationCheck = (
   positionId?: string,
 ) => boolean;
 
+/**
+ * BUG-0862 — refuses a grid's opening order the grid may no longer place: the
+ * grid is gone, no longer active, or another owner holds the slot. A book reset
+ * can land between the runtime's decision and the exchange, so the exchange
+ * asks again at the last point.
+ */
+export type GridEntryCheck = (gridId: string, symbol: string, side: "long" | "short") => boolean;
+
 let listener: GridBookChangeListener | null = null;
+let entryCheck: GridEntryCheck | null = null;
 let resetListener: GridBookResetListener | null = null;
 let slotReservationCheck: GridSlotReservationCheck | null = null;
 
@@ -85,6 +94,14 @@ export function gridWatchedSymbols(): readonly string[] {
 
 export function setGridSlotReservationCheck(next: GridSlotReservationCheck | null): void {
   slotReservationCheck = next;
+}
+
+export function setGridEntryCheck(next: GridEntryCheck | null): void {
+  entryCheck = next;
+}
+
+export function isGridEntryRefused(gridId: string, symbol: string, side: "long" | "short"): boolean {
+  return entryCheck ? entryCheck(gridId, symbol, side) : false;
 }
 
 export function isGridSlotReservedForOther(
