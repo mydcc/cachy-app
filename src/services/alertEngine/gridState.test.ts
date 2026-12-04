@@ -18,7 +18,7 @@
 import { describe, expect, it } from "vitest";
 import type { GridDocument } from "../../lib/rules/types";
 import type { PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
-import { PAPER_ACCOUNT } from "./botAccount";
+import { PAPER_ACCOUNT, liveBotAccount } from "./botAccount";
 import {
   deriveGridState,
   findGridSlotConflict,
@@ -117,6 +117,20 @@ describe("gridState (FEAT-0819 stage 4)", () => {
       status: "closed",
       stopReason: "stop_out",
     });
+  });
+
+  it("reads a live grid available only on the account bound beside it (ADR-0031)", () => {
+    const live = gridDoc({ consequence_level: "send" });
+    const bound: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1" };
+
+    const onItsAccount = emptyBook({ executingAccount: liveBotAccount("acc-1") });
+    const onPaper = emptyBook({ executingAccount: PAPER_ACCOUNT });
+    const onAnother = emptyBook({ executingAccount: liveBotAccount("acc-2") });
+
+    expect(deriveGridState(live, bound, onItsAccount).status).toBe("active");
+    expect(deriveGridState(live, bound, onPaper).status).toBe("account_unavailable");
+    expect(deriveGridState(live, bound, onAnother).status).toBe("account_unavailable");
+    expect(deriveGridState(live, { status: "active" }, onPaper).status).toBe("account_unavailable");
   });
 
   it("counts owned opening orders, counter-orders, and position presence accurately", () => {

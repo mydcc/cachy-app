@@ -61,11 +61,22 @@ export function isBot(rule: RuleDocument): boolean {
 export const PAPER_ACCOUNT = "paper" as const;
 
 /**
- * Every account a bot can be bound to. One member until FEAT-0035 adds the
- * exchange accounts; a union of one is still a type, so a second member
- * makes every exhaustive switch over it fail to compile until it is handled.
+ * ADR-0031 decision 3 — an exchange account a live grid is bound to, by the
+ * account's stable id (FEAT-0333). Only a `send` grid ever carries one.
  */
-export type BotAccount = typeof PAPER_ACCOUNT;
+export type LiveBotAccount = `live:${string}`;
+
+/** The live account for an exchange account id. */
+export function liveBotAccount(accountId: string): LiveBotAccount {
+    return `live:${accountId}`;
+}
+
+/**
+ * Every account a bot can be bound to: the paper account, or — for a live
+ * grid only (ADR-0031) — one exchange account. A rule bot is always bound to
+ * paper, so it never sees a live account as its own.
+ */
+export type BotAccount = typeof PAPER_ACCOUNT | LiveBotAccount;
 
 /**
  * The account this bot executes against, or `null` for a rule that is not a
@@ -77,11 +88,16 @@ export function botAccountOf(rule: RuleDocument): BotAccount | null {
 
 /**
  * The account bots may execute against right now: the paper account while
- * paper trading is on, none while a live exchange account is active — no bot
- * reaches a live account before FEAT-0035.
+ * paper trading is on; otherwise the active exchange account when the caller
+ * names it (ADR-0031 — only the live grid runtime does), else none. A rule
+ * bot is bound to paper, so a live account never makes it executing.
  */
-export function executingBotAccount(paperEnabled: boolean): BotAccount | null {
-    return paperEnabled ? PAPER_ACCOUNT : null;
+export function executingBotAccount(
+    paperEnabled: boolean,
+    liveAccountId: string | null = null,
+): BotAccount | null {
+    if (paperEnabled) return PAPER_ACCOUNT;
+    return liveAccountId ? liveBotAccount(liveAccountId) : null;
 }
 
 /**
@@ -126,28 +142,46 @@ export function isGridPaperOnly(grid: GridDocument): boolean {
     return grid.consequence_level === BOT_CONSEQUENCE_LEVEL;
 }
 
-/** The account a grid bot executes against, or `null` if non-paper. */
-export function gridAccountOf(grid: GridDocument): BotAccount | null {
-    return isGridPaperOnly(grid) ? PAPER_ACCOUNT : null;
+/** ADR-0031 — whether a grid is a live grid (`send`). */
+export function isLiveGrid(grid: GridDocument): boolean {
+    return grid.consequence_level === "send";
+}
+
+/**
+ * The account a grid executes against: paper for a paper grid; for a live
+ * grid the exchange account stored beside it (`boundAccountId`, ADR-0031
+ * decision 3), or `null` while it is unbound. Never the active account.
+ */
+export function gridAccountOf(
+    grid: GridDocument,
+    boundAccountId?: string,
+): BotAccount | null {
+    if (isGridPaperOnly(grid)) return PAPER_ACCOUNT;
+    if (isLiveGrid(grid) && boundAccountId) return liveBotAccount(boundAccountId);
+    return null;
 }
 
 /** Whether a grid bot's bound account is currently executing. */
 export function isGridAccountExecuting(
     grid: GridDocument,
     executing: BotAccount | null,
+    boundAccountId?: string,
 ): boolean {
-    const account = gridAccountOf(grid);
+    const account = gridAccountOf(grid, boundAccountId);
     return account !== null && account === executing;
 }
 
 /**
- * FEAT-0819 / ADR-0028 — `true` when no bot account is executing (paper is
- * off, so ladder and stop-out are frozen with the paper book) or the grid's
- * account disagrees with the active executing account.
+ * FEAT-0819 / ADR-0028 — `true` unless the grid's own account is the
+ * executing one: no account executes (paper is off, so ladder and stop-out
+ * are frozen with the paper book), the grid is an unbound live grid, or its
+ * account disagrees with the executing one. Unlike a rule bot's lane check,
+ * a grid without an account is never read as available.
  */
 export function gridAccountUnavailable(
     grid: GridDocument,
     executing: BotAccount | null,
+    boundAccountId?: string,
 ): boolean {
-    return accountUnavailableFor(gridAccountOf(grid), executing);
+    return !isGridAccountExecuting(grid, executing, boundAccountId);
 }
