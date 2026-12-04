@@ -22,6 +22,7 @@ import {
   orderGate,
   registerConfirmationCheck,
   registerKillSwitch,
+  registerLiveGridAdmission,
   registerRiskLimitCheck,
   type OrderIntent,
 } from "./orderGate";
@@ -159,5 +160,77 @@ describe("orderGate — grid intents (FEAT-0819)", () => {
     expect(res.approved).toBe(false);
     expect(res.refusal?.field).toBe("maxPositionSize");
     expect(seenPending?.toString()).toBe("1600");
+  });
+});
+
+describe("orderGate — a live grid intent (FEAT-0879, ADR-0031 decision 4)", () => {
+  const live = (overrides: Partial<OrderIntent> = {}): OrderIntent => {
+    const base = gridIntent(overrides);
+    return {
+      ...base,
+      displayed: { ...base.displayed, paperMode: false, accountId: "acc-1", accountStateAt: Date.now() },
+    };
+  };
+
+  beforeEach(() => {
+    registerKillSwitch(null);
+    registerRiskLimitCheck(null);
+    registerConfirmationCheck(null);
+    registerLiveGridAdmission(null);
+  });
+
+  it("refuses a live grid intent while no admission is registered", () => {
+    expect(orderGate.verify(live())).toMatchObject({
+      approved: false,
+      refusal: { field: "mode", messageKey: BOT_PAPER_ONLY_MESSAGE_KEY },
+    });
+  });
+
+  it("approves a bot grid or reduce intent outside paper that the admission names", () => {
+    const seen: OrderIntent[] = [];
+    registerLiveGridAdmission((intent) => {
+      seen.push(intent);
+      return true;
+    });
+
+    expect(orderGate.verify(live())).toMatchObject({ approved: true });
+    const close = live();
+    expect(
+      orderGate.verify({
+        ...close,
+        kind: "reduce",
+        payload: { ...close.payload, reduceOnly: true, tradeSide: "CLOSE", clientId: "grid:grid-1:s0:close" },
+      }),
+    ).toMatchObject({ approved: true });
+    expect(seen.map((i) => i.attribution?.botId)).toEqual(["grid-1", "grid-1"]);
+  });
+
+  it("refuses what the admission refuses", () => {
+    registerLiveGridAdmission(() => false);
+
+    expect(orderGate.verify(live())).toMatchObject({
+      approved: false,
+      refusal: { messageKey: BOT_PAPER_ONLY_MESSAGE_KEY },
+    });
+  });
+
+  it("admits nothing but a bot's grid or reduce intent", () => {
+    registerLiveGridAdmission(() => true);
+
+    const paperOnly = { approved: false, refusal: { messageKey: BOT_PAPER_ONLY_MESSAGE_KEY } };
+    // A rule bot's entry stays paper-only: the admission is for live grids.
+    expect(orderGate.verify(live({ kind: "open" }))).toMatchObject(paperOnly);
+    // A manual grid intent is never a grid's.
+    expect(orderGate.verify(live({ origin: "manual" }))).toMatchObject(paperOnly);
+  });
+
+  it("still runs every other check on an admitted intent", () => {
+    registerLiveGridAdmission(() => true);
+    registerKillSwitch(() => true);
+
+    expect(orderGate.verify(live())).toMatchObject({
+      approved: false,
+      refusal: { field: "killSwitch" },
+    });
   });
 });

@@ -98,6 +98,11 @@ interface PassRecord {
     symbol?: string;
     /** Paper or live, as it stood when the gate approved (FEAT-0012). */
     paperMode: boolean;
+    /**
+     * FEAT-0879 — a bot intent the gate approved outside paper, which only a
+     * live grid's admission can be. The transport's provenance check reads it.
+     */
+    liveGrid: boolean;
 }
 
 const issuedPasses = new WeakMap<object, PassRecord>();
@@ -614,6 +619,31 @@ let riskLimitCheck: RiskLimitCheck | null = null;
 let killSwitchCheck: KillSwitchCheck | null = null;
 
 /**
+ * FEAT-0879 / ADR-0031 decision 4 — whether a bot's `grid` or `reduce` intent
+ * outside paper belongs to a live grid bound to the executing account, ready
+ * to trade. Asked at approval time, for nothing else; every other check still
+ * runs. Unregistered means no live grid is admitted.
+ */
+export type LiveGridAdmission = (intent: OrderIntent) => boolean;
+
+let liveGridAdmission: LiveGridAdmission | null = null;
+
+/** The live grid runtime registers its admission here (FEAT-0879). */
+export function registerLiveGridAdmission(fn: LiveGridAdmission | null): void {
+    liveGridAdmission = fn;
+}
+
+/** Whether an intent is a bot's grid order outside paper that a live grid's admission names. */
+function admittedLiveGrid(intent: OrderIntent): boolean {
+    return (
+        intent.origin === "bot" &&
+        intent.displayed.paperMode !== true &&
+        (intent.kind === "grid" || intent.kind === "reduce") &&
+        liveGridAdmission?.(intent) === true
+    );
+}
+
+/**
  * FEAT-0013 registers the limits here. The gate calls them; it does not
  * define them. Unregistered means "no limits configured", not "limits pass".
  */
@@ -881,7 +911,10 @@ class OrderGate {
         // comparison in `assertGatePass`; the transport repeats this refusal
         // as defence in depth. Pure: both inputs ride the intent already.
         checked.push("provenance");
-        if (intent.origin === "bot" && displayed.paperMode !== true) {
+        // FEAT-0879 (ADR-0031 decision 4): the one exception, narrower than a
+        // bypass — a live grid's own order on its bound, executing account.
+        const liveGrid = admittedLiveGrid(intent);
+        if (intent.origin === "bot" && displayed.paperMode !== true && !liveGrid) {
             return refuse({
                 field: "mode",
                 reason: "unsupported",
@@ -889,7 +922,10 @@ class OrderGate {
                 values: {},
             });
         }
-        if (kind === "grid" && (intent.origin !== "bot" || displayed.paperMode !== true)) {
+        if (
+            kind === "grid" &&
+            (intent.origin !== "bot" || (displayed.paperMode !== true && !liveGrid))
+        ) {
             return refuse({
                 field: "mode",
                 reason: "unsupported",
@@ -2091,6 +2127,8 @@ class OrderGate {
             action,
             symbol: typeof intent.payload.symbol === "string" ? intent.payload.symbol : undefined,
             paperMode: intent.displayed.paperMode === true,
+            // Approved, so a bot intent outside paper was admitted as a live grid's.
+            liveGrid: intent.origin === "bot" && intent.displayed.paperMode !== true,
         });
 
         let fingerprint: string | null = null;
@@ -2261,6 +2299,14 @@ function discriminatorMismatch(ctx: TransportContext): OrderRefusal | null {
         return mismatch("action", endpointAction, payloadAction);
     }
     return null;
+}
+
+/**
+ * FEAT-0879 — whether a pass was minted for a live grid's order. Does not
+ * consume the pass; `assertGatePass` still validates it at transmit time.
+ */
+export function isLiveGridPass(pass?: GatePass): boolean {
+    return pass !== undefined && issuedPasses.get(pass as unknown as object)?.liveGrid === true;
 }
 
 export function assertGatePass(ctx: TransportContext, pass?: GatePass): void {
