@@ -28,6 +28,11 @@ import type { GridLiquidationRisk } from "../../lib/calculators/gridLiquidationG
 export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "grid-not-found") return "botsList.grid.refusal.notFound";
   if (reason === "grid-changed") return "botsList.grid.refusal.changed";
+  // A store that cannot be read says nothing about the grid; "the details are
+  // in the log" is the honest sentence for both.
+  if (reason === "state-unreadable" || reason === "start-failed") {
+    return "botsList.grid.refusal.internal";
+  }
   if (reason === "insufficient-balance") return "botsList.grid.refusal.balance";
   if (reason === "paper-trading-off") return "botsList.grid.refusal.paperOff";
   if (reason.startsWith("slot-conflict:")) return "botsList.grid.refusal.slotConflict";
@@ -70,9 +75,19 @@ function liveGridRefusalKey(reason: string): TranslationKey | null {
     case "live-not-ready:leverage-above-limit":
       return "botsList.grid.refusal.liveLeverageAboveLimit";
   }
-  return reason.startsWith("live-not-ready:limit-unset:")
-    ? "botsList.grid.refusal.liveLimitUnset"
-    : null;
+  if (reason.startsWith("live-not-ready:limit-unset:")) {
+    const limit = reason.slice("live-not-ready:limit-unset:".length);
+    const known: Record<string, string> = {
+      maxLeverage: "maxLeverage",
+      maxDailyLossUsdt: "maxDailyLossUsdt",
+      autoEngageDailyLossUsdt: "autoEngageDailyLossUsdt",
+      maxLiveGridBudgetUsdt: "maxLiveGridBudgetUsdt",
+      maxLiveGridsTotalBudgetUsdt: "maxLiveGridsTotalBudgetUsdt",
+    };
+    const suffix = known[limit] ?? "other";
+    return `botsList.grid.refusal.liveLimitUnset.${suffix}` as TranslationKey;
+  }
+  return null;
 }
 
 /**

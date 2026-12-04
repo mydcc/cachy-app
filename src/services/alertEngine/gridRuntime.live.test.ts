@@ -71,7 +71,7 @@ import { paperExchange } from "../paperExchange";
 import { paperTradingService } from "../paperTradingService";
 import { tradeService } from "../tradeService";
 import { externalFeedStore } from "./externalFeedStore";
-import { setGridBookChangeListener } from "./gridBookBus";
+import { notifyGridBookReset, setGridBookChangeListener } from "./gridBookBus";
 import { gridRuntime, type GridRuntimeEnvironment, type LiveGridPorts } from "./gridRuntime";
 import { patchGridState, readGridState, saveGrid } from "./gridStore";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
@@ -267,6 +267,9 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
 
   beforeEach(() => {
     clockMs = 2.5 * HOUR_MS;
+    // A live grid runs while an exchange account executes, never next to the
+    // paper book (ADR-0031 decision 3).
+    paperTradingService.setEnabled(false);
   });
 
   const configure = (live?: LiveGridPorts) =>
@@ -392,5 +395,94 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       ok: false,
       reason: "account_unavailable",
     });
+  });
+});
+
+describe("FEAT-0879 — a live grid through a paper book action", () => {
+  beforeEach(() => {
+    paperTradingService.setEnabled(false);
+    gridRuntime.configure(buildTestEnv({ live: livePorts() }));
+  });
+
+  it("keeps a running live grid open when the paper book is reset", async () => {
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [0] });
+
+    notifyGridBookReset();
+
+    expect(readGridState("grid-1")).toMatchObject({
+      status: "active",
+      liveAccountId: "acc-1",
+      openSlots: [0],
+    });
+  });
+
+  it("still closes a paper grid on the same reset", () => {
+    saveGrid(makeGrid());
+    patchGridState("grid-1", { status: "active", openSlots: [0] });
+
+    notifyGridBookReset();
+
+    expect(readGridState("grid-1")?.status).toBe("closed");
+  });
+
+  it("evaluates a running live grid's candles with paper off", async () => {
+    const close = (value: string) => ({
+      kind: "compare" as const,
+      left: { kind: "price" as const, field: "close" as const },
+      op: "gt" as const,
+      right: { kind: "constant" as const, value },
+      timeframe: "1h",
+    });
+    saveGrid(liveGrid({ trend_filter: close("99999") }));
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+
+    testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 1 * HOUR_MS);
+
+    // The trend filter reads false, so the run's openings are withdrawn.
+    expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
+  });
+
+  it("stops a live grid with paper off", async () => {
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+
+    expect((await gridRuntime.stopGrid("grid-1")).ok).toBe(true);
+    expect(readGridState("grid-1")?.status).toBe("closed");
+  });
+
+  it("refuses a live start while the paper book executes", async () => {
+    paperTradingService.setEnabled(true);
+    gridRuntime.configure(buildTestEnv({ live: livePorts() }));
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "account_unavailable",
+    });
+    expect(readGridState("grid-1")).toBeUndefined();
+  });
+
+  it("asks the venue nothing when a limit is unset", async () => {
+    let reads = 0;
+    gridRuntime.configure(
+      buildTestEnv({
+        live: livePorts({
+          limits: () => ({ ...readyLimits(), maxDailyLossUsdt: null }),
+          venueSettings: async () => {
+            reads += 1;
+            return null;
+          },
+        }),
+      }),
+    );
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "live-not-ready:limit-unset:maxDailyLossUsdt",
+    });
+    expect(reads).toBe(0);
   });
 });

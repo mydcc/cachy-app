@@ -81,9 +81,10 @@ function context(overrides: Partial<LiveGridContext> = {}): LiveGridContext {
     return {
         limits: readyLimits(),
         otherLiveBudgets: new Decimal(0),
+        paperEnabled: false,
         executing: { id: "acc-1", venue: "bitunix" },
         bind: true,
-        policy: { "place-order": false, "cancel-order": false, "close-position": false },
+        policy: { "place-order": false, "cancel-order": false },
         venue: { marginMode: "ISOLATION", leverage: new Decimal(5), positionMode: "ONE_WAY" },
         ...overrides,
     };
@@ -103,6 +104,21 @@ describe("ADR-0031 decision 2 — Run live writes a derived copy", () => {
         expect({ ...live, id: paper.id, consequence_level: "simulate", provenance: paper.provenance }).toEqual(
             paper,
         );
+    });
+
+    it("keeps a model's authorship on the copy", () => {
+        const paper = paperGrid({
+            provenance: { source: "model", model: "m-1", created_at_ms: 1 },
+        });
+
+        const live = deriveLiveGrid(paper, { id: "live-1", nowMs: 99, paperHash: "a".repeat(64) });
+
+        expect(live.provenance).toEqual({
+            source: "model",
+            model: "m-1",
+            created_at_ms: 99,
+            derived_from_hash: "a".repeat(64),
+        });
     });
 
     it("leaves the paper grid untouched", () => {
@@ -194,14 +210,23 @@ describe("ADR-0031 — the checks before a live start, arming or resume", () => 
     });
 
     it("refuses while the confirmation policy would ask per order the run needs (decision 11)", () => {
-        for (const action of ["place-order", "cancel-order", "close-position"] as const) {
-            const policy = { "place-order": false, "cancel-order": false, "close-position": false, [action]: true };
+        for (const action of ["place-order", "cancel-order"] as const) {
+            const policy = { "place-order": false, "cancel-order": false, [action]: true };
 
             expect(checkLiveGrid(liveGrid(), context({ policy })), action).toEqual({
                 ok: false,
                 reason: "live-confirmation-per-order",
             });
         }
+    });
+
+    it("refuses while paper is on, whatever the port says (decision 3)", () => {
+        // The runtime binds live accounts only while paper is off; a port that
+        // named one anyway must not start a grid that would trade the paper book.
+        expect(checkLiveGrid(liveGrid(), context({ paperEnabled: true }))).toEqual({
+            ok: false,
+            reason: "account_unavailable",
+        });
     });
 
     it("refuses when the venue's settings for the symbol are unknown (decision 7)", () => {
@@ -264,6 +289,7 @@ describe("ADR-0031 decision 4 — admitting a live grid's order at the gate", ()
             grid: (id) => (id === "live-1" ? liveGrid() : id === "paper-1" ? paperGrid() : undefined),
             record: () => record,
             limits: readyLimits,
+            otherLiveBudgets: () => new Decimal(0),
             executingAccount: () => ({ id: "acc-1", venue: "bitunix" }),
             ...overrides,
         });
@@ -278,6 +304,26 @@ describe("ADR-0031 decision 4 — admitting a live grid's order at the gate", ()
 
     it("admits no other kind of bot order", () => {
         expect(admission()(intent("open"))).toBe(false);
+    });
+
+    it("admits a cancel of a live grid's own order, running or closed (decision 9)", () => {
+        const at = (status: GridRuntimeRecord["status"]) =>
+            admission({ record: () => ({ status, liveAccountId: "acc-1" }) });
+
+        expect(admission()(intent("cancel"))).toBe(true);
+        expect(at("closed")(intent("cancel"))).toBe(true);
+        expect(at("armed")(intent("cancel"))).toBe(true);
+        expect(admission({ executingAccount: () => ({ id: "acc-2", venue: "bitunix" }) })(intent("cancel"))).toBe(
+            false,
+        );
+    });
+
+    it("admits nothing whose attribution names another rule than its grid", () => {
+        expect(
+            admission()(
+                intent("grid", { attribution: { botId: "live-1", ruleId: "other", strategyHash: "ab".repeat(32) } }),
+            ),
+        ).toBe(false);
     });
 
     it("admits nothing for a paper grid, an unknown grid or an order without a bot", () => {
@@ -311,6 +357,18 @@ describe("ADR-0031 decision 4 — admitting a live grid's order at the gate", ()
 
         expect(admit(intent("grid"))).toBe(false);
         expect(admit(intent("reduce"))).toBe(true);
+    });
+
+    it("checks the opening's budget, total and leverage too (decision 6)", () => {
+        const limits = { ...readyLimits(), maxLiveGridBudgetUsdt: new Decimal(500) };
+        const budget = admission({ limits: () => limits, otherLiveBudgets: () => new Decimal(600) });
+
+        // The grid's own budget is 1000: above the per-grid limit and over the total.
+        expect(budget(intent("grid"))).toBe(false);
+        expect(budget(intent("reduce"))).toBe(true);
+
+        const roomy = admission({ limits: () => ({ ...limits, maxLiveGridBudgetUsdt: new Decimal(100000) }) });
+        expect(roomy(intent("grid"))).toBe(true);
     });
 
     it("opens only while the run is active and closes only while it runs", () => {

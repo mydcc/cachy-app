@@ -1286,7 +1286,13 @@
         "liveLeverageMismatch": "The account's leverage for this symbol differs from the grid's. Set them equal; Cachy does not change it for you.",
         "liveHedgeModeRequired": "A neutral live grid needs the account in hedge mode. Cachy does not change it for you.",
         "liveGridsOff": "Live grids are switched off in Settings → Risk & Kill Switch.",
-        "liveLimitUnset": "A live-grid limit is not set. Set every limit under Settings → Risk & Kill Switch → Live grids.",
+        "liveLimitUnset": {
+          "maxLeverage": "The maximum leverage is not set. Set it under Settings → Risk & Kill Switch.",
+          "maxDailyLossUsdt": "The maximum daily loss is not set. Set it under Settings → Risk & Kill Switch.",
+          "autoEngageDailyLossUsdt": "The automatic kill switch on daily loss is not set. Set it under Settings → Risk & Kill Switch.",
+          "maxLiveGridBudgetUsdt": "The budget limit per live grid is not set. Set it under Settings → Risk & Kill Switch → Live grids.",
+          "maxLiveGridsTotalBudgetUsdt": "The total budget limit of all live grids is not set. Set it under Settings → Risk & Kill Switch → Live grids.",
+          "other": "A limit a live grid needs is not set. Check Settings → Risk & Kill Switch."},
         "liveBudgetAboveLimit": "This grid's budget is above your live-grid budget limit, alone or together with the other live grids.",
         "liveLeverageAboveLimit": "This grid's leverage is above your maximum leverage in Settings → Risk & Kill Switch."
       },

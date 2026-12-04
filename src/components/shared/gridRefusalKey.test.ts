@@ -43,14 +43,25 @@ const LIVE_REASONS: Record<string, string> = {
   "live-leverage-mismatch": "botsList.grid.refusal.liveLeverageMismatch",
   "live-hedge-mode-required": "botsList.grid.refusal.liveHedgeModeRequired",
   "live-not-ready:live-grids-off": "botsList.grid.refusal.liveGridsOff",
-  "live-not-ready:limit-unset:maxDailyLossUsdt": "botsList.grid.refusal.liveLimitUnset",
-  "live-not-ready:limit-unset:maxLiveGridBudgetUsdt": "botsList.grid.refusal.liveLimitUnset",
+  "live-not-ready:limit-unset:maxLeverage": "botsList.grid.refusal.liveLimitUnset.maxLeverage",
+  "live-not-ready:limit-unset:maxDailyLossUsdt": "botsList.grid.refusal.liveLimitUnset.maxDailyLossUsdt",
+  "live-not-ready:limit-unset:autoEngageDailyLossUsdt":
+    "botsList.grid.refusal.liveLimitUnset.autoEngageDailyLossUsdt",
+  "live-not-ready:limit-unset:maxLiveGridBudgetUsdt":
+    "botsList.grid.refusal.liveLimitUnset.maxLiveGridBudgetUsdt",
+  "live-not-ready:limit-unset:maxLiveGridsTotalBudgetUsdt":
+    "botsList.grid.refusal.liveLimitUnset.maxLiveGridsTotalBudgetUsdt",
+  "live-not-ready:limit-unset:something-new": "botsList.grid.refusal.liveLimitUnset.other",
   "live-not-ready:budget-above-grid-limit": "botsList.grid.refusal.liveBudgetAboveLimit",
   "live-not-ready:budget-above-total-limit": "botsList.grid.refusal.liveBudgetAboveLimit",
   "live-not-ready:leverage-above-limit": "botsList.grid.refusal.liveLeverageAboveLimit",
 };
 
 describe("gridRefusalKey — live grid refusals (FEAT-0879)", () => {
+  it.each(["state-unreadable", "start-failed"])("sends %s to the log sentence, not the generic one", (reason) => {
+    expect(gridRefusalKey(reason)).toBe("botsList.grid.refusal.internal");
+  });
+
   it.each(Object.entries(LIVE_REASONS))("names %s in both languages", (reason, key) => {
     expect(gridRefusalKey(reason)).toBe(key);
     expect(lookup(en, key), `en: ${key}`).toEqual(expect.any(String));

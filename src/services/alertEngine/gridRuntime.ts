@@ -72,9 +72,12 @@ import {
   type BotAccount,
 } from "./botAccount";
 import {
+  LIVE_GRID_RUNNING,
   checkLiveGrid,
+  liveGridPrecheck,
   type LiveExecutingAccount,
   type LiveGridCheck,
+  type LiveGridContext,
   type LiveRunConfirmations,
   type LiveVenueSettings,
 } from "./liveGrid";
@@ -114,7 +117,6 @@ import {
   readGridStoreSnapshot,
   writeGridState,
   type GridStoreSnapshot,
-  type GridLifecycleStatus,
   type GridRuntimeRecord,
   type GridStopReason,
 } from "./gridStore";
@@ -222,8 +224,7 @@ export const GRID_LEVERAGE_REQUIRED = "leverage-required";
 /** FEAT-0879 — a live grid with no venue runtime to run it (stage 3 builds one). */
 export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
 
-/** Lifecycle states in which a live grid holds its budget (ADR-0031 decision 6). */
-const LIVE_BUDGET_HOLDING = new Set<GridLifecycleStatus>(["active", "paused", "stopping"]);
+
 
 export interface GridStartOptions {
   /**
@@ -571,8 +572,20 @@ export class GridRuntime {
     this.bookEpoch += 1;
     try {
       const states = readGridStates();
+      let grids: GridDocument[] = [];
+      try {
+        grids = readGrids();
+      } catch {
+        // Without the documents nothing is known to be live; a paper reset
+        // then closes what it may, and the live gate still refuses any start.
+      }
       let changed = false;
+      const liveGrids: GridDocument[] = grids;
       for (const [gridId, rec] of Object.entries(states)) {
+        // ADR-0031: a live grid's book is the venue's. Resetting the paper
+        // book says nothing about its orders or position, so it keeps its
+        // record and its stop-out instead of being closed by a paper action.
+        if (liveGrids.some((g) => g.id === gridId && isLiveGrid(g))) continue;
         if (rec.status === "active" || rec.status === "paused" || rec.status === "stopping") {
           patchGridState(gridId, { status: "closed", stopReason: "manual", openSlots: [] });
           changed = true;
@@ -983,6 +996,15 @@ export class GridRuntime {
     }
     return null;
   }
+  /**
+   * Whether the runtime may act at all. A tick or a stop used to need the
+   * paper book; a live grid runs while an exchange account executes instead
+   * (ADR-0031). Each grid's own account check still decides whether it may.
+   */
+  private runtimeExecuting(env: GridRuntimeEnvironment): boolean {
+    return env.paperEnabled() || env.live?.executingAccount() != null;
+  }
+
   /** ADR-0031 decision 3 — the account bots execute on, live accounts included. */
   private executingAccountOf(env: GridRuntimeEnvironment): BotAccount | null {
     return executingBotAccount(env.paperEnabled(), env.live?.executingAccount()?.id ?? null);
@@ -1004,6 +1026,19 @@ export class GridRuntime {
     const otherLiveBudgets = this.otherLiveBudgets(grid.id);
     if (otherLiveBudgets === null) return { ok: false, reason: "state-unreadable" };
     const executing = live.executingAccount();
+    const shape: LiveGridContext = {
+      limits: live.limits(),
+      otherLiveBudgets,
+      paperEnabled: env.paperEnabled(),
+      executing,
+      bind,
+      boundAccountId,
+      policy: live.confirmations(),
+      venue: null,
+    };
+    // The checks that need no venue run first, so a refused start costs no
+    // request and names its cause at once.
+    if (liveGridPrecheck(grid, shape) !== null) return checkLiveGrid(grid, shape);
     let venue: LiveVenueSettings | null = null;
     if (executing !== null) {
       try {
@@ -1012,15 +1047,7 @@ export class GridRuntime {
         logger.warn("alerts", `[GridRuntime] Venue settings of ${grid.symbol} could not be read`, e);
       }
     }
-    return checkLiveGrid(grid, {
-      limits: live.limits(),
-      otherLiveBudgets,
-      executing,
-      bind,
-      boundAccountId,
-      policy: live.confirmations(),
-      venue,
-    });
+    return checkLiveGrid(grid, { ...shape, venue });
   }
 
   /** A running live grid acts only on its own bound, executing account. */
@@ -1047,7 +1074,7 @@ export class GridRuntime {
           (g) =>
             g.id !== gridId &&
             isLiveGrid(g) &&
-            LIVE_BUDGET_HOLDING.has(states[g.id]?.status ?? "armed"),
+            LIVE_GRID_RUNNING.has(states[g.id]?.status ?? "armed"),
         )
         .reduce((sum, g) => sum.plus(new Decimal(g.sizing.amount)), new Decimal(0));
     } catch {
@@ -1512,7 +1539,7 @@ export class GridRuntime {
       env.syncSubscriptions?.();
       return { ok: true };
     }
-    if (!env.paperEnabled()) return { ok: false, reason: "paper-trading-off" };
+    if (!this.runtimeExecuting(env)) return { ok: false, reason: "paper-trading-off" };
     if (env.bookUnreadable()) return { ok: false, reason: "book-unreadable" };
 
     const hasOwnedExposure =
@@ -2026,7 +2053,7 @@ export class GridRuntime {
    */
   public async notifyMarkCandlesUpdated(symbol: string, _timeframe: string): Promise<void> {
     const env = this.env;
-    if (!env || !env.paperEnabled() || env.bookUnreadable()) return;
+    if (!env || !this.runtimeExecuting(env) || env.bookUnreadable()) return;
     if (this.pendingMarkAnchors.size === 0) return;
 
     let grids: GridDocument[];
@@ -2052,7 +2079,7 @@ export class GridRuntime {
     anchorMs: number,
   ): Promise<void> {
     const env = this.env;
-    if (!env || !env.paperEnabled() || env.bookUnreadable()) return;
+    if (!env || !this.runtimeExecuting(env) || env.bookUnreadable()) return;
 
     let grids: GridDocument[];
     let allStates: Record<string, GridRuntimeRecord>;
@@ -2088,7 +2115,7 @@ export class GridRuntime {
       tasks.push(
         this.withGridLock(grid.id, async () => {
           if (this.env !== env || this.generation !== capturedGen) return;
-          if (!env.paperEnabled() || env.bookUnreadable()) return;
+          if (!this.runtimeExecuting(env) || env.bookUnreadable()) return;
           let freshState: GridRuntimeRecord | undefined;
           try {
             freshState = readGridState(grid.id);
@@ -2459,7 +2486,7 @@ export class GridRuntime {
     const includeStopping = options?.includeStopping ?? true;
     const env = this.env;
     const capturedGen = this.generation;
-    if (!env || !env.paperEnabled() || env.bookUnreadable()) return;
+    if (!env || !this.runtimeExecuting(env) || env.bookUnreadable()) return;
 
     let grids: GridDocument[];
     let allStates: Record<string, GridRuntimeRecord>;
@@ -2471,7 +2498,12 @@ export class GridRuntime {
     }
 
     for (const grid of grids) {
-      if (this.env !== env || this.generation !== capturedGen || !env.paperEnabled() || env.bookUnreadable()) {
+      if (
+        this.env !== env ||
+        this.generation !== capturedGen ||
+        !this.runtimeExecuting(env) ||
+        env.bookUnreadable()
+      ) {
         return;
       }
       const runtime = allStates[grid.id];

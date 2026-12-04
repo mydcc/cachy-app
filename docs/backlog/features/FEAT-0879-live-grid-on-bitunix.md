@@ -41,8 +41,13 @@ in stages, each its own PR with human review:
    closes), fills from the private `order` channel matched by `clientId`, REST
    reconciliation before any placement after a gap, restart, refusal or
    rate-limit answer, the venue position stop at each first fill, journal
-   writes per fill and close, the stop-out by `clientId`, and the budget
-   reservation with one owner tab.
+   writes per fill and close, the stop-out by `clientId`, the budget
+   reservation with one owner tab, and registration of the gate's live grid
+   admission (`createLiveGridAdmission`) with its `otherLiveBudgets` port.
+   The stage also switches the book the runtime reads: `positions`, `orders`,
+   `fills`, the cancel and close ports, and the slot-conflict check must read
+   the venue's book for a live grid instead of the paper book, and a paper
+   book reset must not touch a live grid's record.
 4. **Surfaces.** The live start confirmation (account, budget, venue stop,
    limits in force); the bot lists show live grids only under their account
    (ADR-0028); the account-unavailable state.
@@ -53,14 +58,16 @@ in stages, each its own PR with human review:
   default) and the pure readiness check
   (`src/services/alertEngine/liveGridReadiness.ts`), shown in the risk
   settings. Nothing reads them yet; no live path exists.
-- Stage 2 in progress on `feat/live-grid-binding`: the core accepts `send`
+- Stage 2 in review (#4753): the core accepts `send`
   grids and refuses a live grid without a price stop on its losing side; the
   derived live copy (`deriveLiveGrid`); the account binding in the runtime
   record; the live start, arming and resume checks
   (`src/services/alertEngine/liveGrid.ts`) in the grid runtime; the gate's
   live grid admission and its transport counterpart. Production wires no
   live ports and registers no admission, so every live start is refused
-  with `live-runtime-missing` until stage 3.
+  with `live-runtime-missing` until stage 3. The runtime no longer needs the
+  paper book to tick or to stop: it runs while paper or an exchange account
+  executes, and each grid's own account check decides.
 - Open: stages 2–4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.

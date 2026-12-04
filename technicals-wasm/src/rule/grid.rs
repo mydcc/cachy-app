@@ -282,6 +282,43 @@ fn price_stop_falls(condition: &Condition) -> Option<bool> {
     }
 }
 
+/// The direction a price stop reads and the price it reads it against:
+/// `Some((true, v))` when the price falling through `v` stops the grid,
+/// `Some((false, v))` when rising through it does.
+fn price_stop_at(condition: &Condition) -> Option<(bool, Decimal)> {
+    let constant = |operand: &Operand| match operand {
+        Operand::Constant { value } => Some(*value),
+        _ => None,
+    };
+    match condition {
+        Condition::Compare { left, op, right, .. } => {
+            let falls = match op {
+                CompareOp::Lt | CompareOp::Lte => true,
+                CompareOp::Gt | CompareOp::Gte => false,
+                CompareOp::Eq | CompareOp::Neq => return None,
+            };
+            match (left, right) {
+                (Operand::Price { .. }, right) => constant(right).map(|v| (falls, v)),
+                (left, Operand::Price { .. }) => constant(left).map(|v| (!falls, v)),
+                _ => None,
+            }
+        }
+        Condition::Cross { left, direction, right, .. } => {
+            let falls = match direction {
+                CrossDirection::Below => true,
+                CrossDirection::Above => false,
+                CrossDirection::Any => return None,
+            };
+            match (left, right) {
+                (Operand::Price { .. }, right) => constant(right).map(|v| (falls, v)),
+                (left, Operand::Price { .. }) => constant(left).map(|v| (!falls, v)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// The highest leverage a grid may state; the highest any supported venue offers.
 pub const GRID_MAX_LEVERAGE: u32 = 125;
 
@@ -572,11 +609,26 @@ impl GridDocument {
         if self.consequence_level != ConsequenceLevel::Send || self.relative_range.is_some() {
             return;
         }
-        let falls: Vec<bool> = self.stop_out.iter().filter_map(price_stop_falls).collect();
+        let stops: Vec<(bool, Decimal)> = self.stop_out.iter().filter_map(price_stop_at).collect();
+        let (Some(lower), Some(upper)) = (self.lower_price, self.upper_price) else {
+            // `validate_range` refuses a grid with neither prices nor a
+            // relative range, so this is unreachable; refuse rather than guess.
+            return;
+        };
+        // The venue stop sits at the price stop, so it has to lie beyond the
+        // range on the losing side and name a real, positive price. A stop
+        // inside or on the far side of the range would fire at once and
+        // protect nothing the ladder opens.
+        let below = stops
+            .iter()
+            .any(|(falls, value)| *falls && value.gt(&Decimal::ZERO) && *value < lower);
+        let above = stops
+            .iter()
+            .any(|(falls, value)| !*falls && value.gt(&Decimal::ZERO) && *value > upper);
         let covered = match self.side {
-            GridSide::Long => falls.contains(&true),
-            GridSide::Short => falls.contains(&false),
-            GridSide::Neutral => falls.contains(&true) && falls.contains(&false),
+            GridSide::Long => below,
+            GridSide::Short => above,
+            GridSide::Neutral => below && above,
         };
         if !covered {
             out.push(RuleRefusal::new(
@@ -1377,6 +1429,19 @@ mod tests {
         // A short stopped only below its range would grow unprotected above.
         let wrong_side = live("short", serde_json::json!([price_stop("lt", "38000")]));
         assert!(codes(&wrong_side).contains(&refused));
+
+        // The venue stop sits at the price stop, so it must lie beyond the
+        // range on the losing side: a long stopped *above* its range would be
+        // stopped out at once, and never protect what the ladder opens.
+        let inside = live("long", serde_json::json!([price_stop("lt", "42000")]));
+        assert!(codes(&inside).contains(&refused));
+        let above = live("long", serde_json::json!([price_stop("lt", "60000")]));
+        assert!(codes(&above).contains(&refused));
+        // A constant that is not a positive price gives the venue nothing.
+        for invalid in ["0", "-38000"] {
+            let invalid = live("long", serde_json::json!([price_stop("lt", invalid)]));
+            assert!(codes(&invalid).contains(&refused), "{invalid}");
+        }
 
         assert!(parse_grid(&live("long", serde_json::json!([price_stop("lt", "38000")]))).is_ok());
         assert!(parse_grid(&live("short", serde_json::json!([price_stop("gt", "52000")]))).is_ok());

@@ -91,8 +91,11 @@ them.
    opening (`grid`) also needs the run active and its readiness (decision 6)
    to hold at approval time; a close (`reduce`) does not, so switching live
    grids off or unsetting a limit mid-run stops new openings without trapping
-   the position — as the kill switch lets closes through. That is a narrower
-   check, not a bypass: everything else the gate checks still runs. FEAT-0013's limits and
+   the position — as the kill switch lets closes through. A cancel (`cancel`)
+   is admitted on a live grid in any state, because withdrawing its resting
+   orders is the last thing a stop-out or an account switch does; the gate
+   still checks the order identity it carries. That is a narrower check, not
+   a bypass: everything else the gate checks still runs. FEAT-0013's limits and
    the kill switch apply as described above; the switch stops new openings
    mid-run, lets closes and cancels through, and does not unwind the
    position.
@@ -134,7 +137,8 @@ them.
 9. **Openings rest as `POST_ONLY`; closes are reduce-only; cancels name the
    order.** ADR-0027 point 13 holds on the venue. A stop-out cancels exactly
    the grid's own resting orders by `clientId` (never `cancel-all`) and closes
-   the grid's own position.
+   the grid's own position. Those cancels keep `origin: "bot"`: they are
+   admitted by the same check as decision 4.
 
 10. **Every live fill and close is journalled at once.** The runtime writes
     the journal entry itself (`origin: "bot"`, the grid's `botId`, not
