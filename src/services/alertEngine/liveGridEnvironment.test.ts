@@ -1,0 +1,311 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU Affero General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option) any
+ * later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 stage 3 — the environment a live grid runs on (ADR-0031
+ * decisions 4, 5, 8, 9, 10 and 12).
+ *
+ * It wraps the paper environment and, while an exchange account executes,
+ * swaps the book for the venue's: positions and orders come from the venue,
+ * fills are read off the order channel by `clientId`, a cancel names this
+ * grid's own orders, a close is reduce-only, the position stop goes out after
+ * the first fill of a direction, and every fill is journalled at once.
+ */
+
+import { describe, expect, it, vi } from "vitest";
+import { Decimal } from "decimal.js";
+
+import type { GridDocument } from "../../lib/rules/types";
+import type { JournalEntry } from "../../stores/types";
+import type { GridRuntimeEnvironment } from "./gridRuntime";
+import { createLiveGridEnvironment, type LiveEnvironmentDeps } from "./liveGridEnvironment";
+import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
+import type { LiveSlotFill } from "./liveGridVenue";
+
+function live(over: Partial<GridDocument> = {}): GridDocument {
+    return {
+        kind: "grid",
+        schema_version: 1,
+        id: "g-1",
+        name: "BTC range",
+        symbol: "BTCUSDT",
+        side: "long",
+        evaluation_timeframe: "1h",
+        lower_price: "40000",
+        upper_price: "44000",
+        level_count: 4,
+        spacing: "arithmetic",
+        sizing: { basis: "quote_budget", amount: "4000" },
+        leverage: "5",
+        stop_out: [
+            {
+                kind: "compare",
+                left: { kind: "price", field: "close" },
+                op: "lt",
+                right: { kind: "constant", value: "38000" },
+                timeframe: "1h",
+            },
+        ],
+        consequence_level: "send",
+        enabled: true,
+        provenance: { source: "human", created_at_ms: 0 },
+        ...over,
+    } as GridDocument;
+}
+
+function baseEnv(): GridRuntimeEnvironment {
+    return {
+        paperEnabled: () => false,
+        bookUnreadable: () => false,
+        availableBalance: () => new Decimal(10000),
+        feeRate: () => new Decimal("0.0006"),
+        symbolSteps: () => ({ priceStep: new Decimal("0.1"), quantityStep: new Decimal("0.001") }),
+        positions: () => [],
+        orders: () => [],
+        fills: () => [],
+        referencePrice: () => new Decimal(42000),
+        markPrice: () => new Decimal(42000),
+        positionTiers: () => undefined,
+        placeGridOrder: vi.fn(async () => ({ orderId: "o-new" })),
+        cancelOrdersOwnedBy: () => 0,
+        cancelOpeningOrdersOwnedBy: () => 0,
+        closePosition: vi.fn(async () => undefined),
+        recordBotExit: vi.fn(),
+        readCandles: () => [],
+        readMarkCandles: () => [],
+        now: () => 1000,
+        live: {
+            limits: () => ({}) as never,
+            executingAccount: () => ({ id: "acc-1", venue: "bitunix" }),
+            confirmations: () => ({ "place-order": false, "cancel-order": false }),
+            venueSettings: async () => null,
+        },
+    } as unknown as GridRuntimeEnvironment;
+}
+
+function deps(over: Partial<LiveEnvironmentDeps> = {}) {
+    const orders: LiveBookOrder[] = [];
+    const positions: LiveBookPosition[] = [];
+    const fills: LiveSlotFill[] = [];
+    const cancelOrders = vi.fn(async () => ({ failed: [] as string[] }));
+    const placePositionStop = vi.fn(async () => undefined);
+    const addEntry = vi.fn((_e: JournalEntry) => true);
+    const journalEntries: JournalEntry[] = [];
+    addEntry.mockImplementation((entry: JournalEntry) => {
+        journalEntries.push(entry);
+        return true;
+    });
+
+    const value: LiveEnvironmentDeps = {
+        isLiveActive: () => true,
+        venue: {
+            orders: () => orders,
+            positions: () => positions,
+            bookUnreadable: () => false,
+            drainFills: (gridId) => {
+                const mine = fills.filter((f) => f.gridId === gridId);
+                for (const fill of mine) fills.splice(fills.indexOf(fill), 1);
+                return mine;
+            },
+        },
+        grids: () => [live()],
+        records: () => ({ "g-1": { status: "active", liveAccountId: "acc-1" } }),
+        cancelOrders,
+        placePositionStop,
+        journal: { addEntry },
+        accountSize: () => new Decimal(10000),
+        accountId: () => "acc-1",
+        strategyHash: () => "ab".repeat(32),
+        nextJournalId: () => `j-${journalEntries.length + 1}`,
+        ...over,
+    };
+    return { value, orders, positions, fills, cancelOrders, placePositionStop, addEntry, journalEntries };
+}
+
+describe("ADR-0031 decision 8 — the book a live grid reads", () => {
+    it("maps a venue position to the running live grid that owns the slot", () => {
+        const d = deps();
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.positions()).toEqual([
+            expect.objectContaining({
+                symbol: "BTCUSDT",
+                side: "long",
+                amount: "0.05",
+                origin: "bot",
+                botId: "g-1",
+            }),
+        ]);
+    });
+
+    it("keeps a position no live grid owns out of the book", () => {
+        const d = deps();
+        d.positions.push({ symbol: "ETHUSDT", side: "long", qty: "1" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.positions()).toEqual([]);
+    });
+
+    it("maps only the grid's own orders, by clientId", () => {
+        const d = deps();
+        d.orders.push(
+            {
+                orderId: "o-1",
+                clientId: "grid:g-1:s0:open",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                tradeSide: "OPEN",
+                qty: "0.01",
+                price: "41000",
+                status: "NEW",
+            },
+            {
+                orderId: "o-2",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                tradeSide: "OPEN",
+                qty: "0.02",
+                price: "40000",
+                status: "NEW",
+            },
+        );
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.orders().map((o) => o.orderId)).toEqual(["o-1"]);
+        expect(env.orders()[0]).toMatchObject({
+            origin: "bot",
+            botId: "g-1",
+            clientOrderId: "grid:g-1:s0:open",
+        });
+    });
+
+    it("falls through to the paper environment while paper executes", () => {
+        const d = deps({ isLiveActive: () => false });
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        expect(env).toBe(base);
+    });
+});
+
+describe("ADR-0031 decisions 9 and 12 — cancels name the grid's own orders", () => {
+    it("talks to the venue and returns how many it withdrew", async () => {
+        const d = deps();
+        d.orders.push(
+            {
+                orderId: "o-1",
+                clientId: "grid:g-1:s0:open",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                tradeSide: "OPEN",
+                qty: "0.01",
+                status: "NEW",
+            },
+            {
+                orderId: "o-9",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                tradeSide: "OPEN",
+                qty: "0.01",
+                status: "NEW",
+            },
+        );
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.cancelOpeningOrdersOwnedBy("g-1")).toBe(1);
+        expect(d.cancelOrders).toHaveBeenCalledWith([
+            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT" },
+        ]);
+    });
+});
+
+describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
+    const openFill = (over: Partial<LiveSlotFill> = {}): LiveSlotFill => ({
+        gridId: "g-1",
+        slotIndex: 0,
+        leg: "open",
+        orderId: "o-1",
+        qty: new Decimal("0.01"),
+        price: new Decimal("41000"),
+        at: 1000,
+        ...over,
+    });
+
+    it("journals each fill exactly once and hands it to the runtime", () => {
+        const d = deps();
+        d.fills.push(openFill());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        const first = env.fills();
+        const second = env.fills();
+
+        expect(first).toHaveLength(1);
+        expect(second).toHaveLength(0);
+        expect(d.addEntry).toHaveBeenCalledTimes(1);
+        expect(d.journalEntries[0]).toMatchObject({
+            isPaper: false,
+            origin: "bot",
+            botId: "g-1",
+            symbol: "BTCUSDT",
+            status: "Open",
+            entryPrice: new Decimal(41000),
+        });
+    });
+
+    it("places the venue stop after the first fill of the direction, once", async () => {
+        const d = deps();
+        d.fills.push(openFill());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        expect(d.placePositionStop).toHaveBeenCalledWith({
+            side: "long",
+            price: new Decimal(38000),
+        });
+
+        d.fills.push(openFill({ slotIndex: 1, orderId: "o-2" }));
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(d.placePositionStop).toHaveBeenCalledTimes(1);
+    });
+
+    it("journals a close as a closed entry with its opening price", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        d.fills.push(openFill());
+        env.fills();
+        d.fills.push(
+            openFill({
+                leg: "close",
+                orderId: "o-2",
+                price: new Decimal("42000"),
+                at: 2000,
+            }),
+        );
+        env.fills();
+
+        const close = d.journalEntries[1];
+        expect(close.status).toBe("Won");
+        expect(close.entryPrice.toString()).toBe("41000");
+        expect(close.exitPrice?.toString()).toBe("42000");
+        expect(close.exitOrigin).toBe("bot");
+        expect(close.isPaper).toBe(false);
+    });
+});
