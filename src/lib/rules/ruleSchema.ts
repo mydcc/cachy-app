@@ -202,9 +202,9 @@ class RuleSchemaService {
   /**
    * Validate a document and return its canonical form.
    *
-   * Store what comes back, not what went in: the core normalises on the way out
-   * (`240m` becomes `4h`), and a stored non-canonical spelling would hash
-   * differently from the rule it names.
+   * Store what comes back, not what went in: the core normalises timeframes on
+   * the way out (`240m` becomes `4h`). A decimal keeps the scale it was written
+   * with (`30.00`); the hash normalises it instead (BUG-0838).
    */
   validate(document: RuleDocument): RuleDocument {
     const core = this.require();

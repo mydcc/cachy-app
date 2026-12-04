@@ -33,6 +33,7 @@
  * index — one malformed document costs its own lineage, never the list's.
  */
 
+import { isRuleRefusedError } from "../rules/ruleSchema";
 import type { RuleDocument } from "../rules/types";
 
 /** How many hex characters an unresolved origin shows. */
@@ -55,25 +56,63 @@ function nameOf(rule: RuleDocument): string | null {
 
 /**
  * BUG-0838 — the legacy hash of every rule whose hash moved when decimals were
- * normalised, mapped to its current hash. A rule the legacy hash function
- * refuses, or whose hash did not move, has no entry.
+ * normalised, mapped to its current hash. A rule the core refuses, or whose
+ * hash did not move, has no entry. Any other failure is thrown: an empty set
+ * would quietly split every padded strategy in two again.
  */
 export function legacyHashAliases(
   rules: readonly RuleDocument[],
   hashOf: (rule: RuleDocument) => string,
   legacyHashOf: (rule: RuleDocument) => string,
 ): Map<string, string> {
-  const aliases = new Map<string, string>();
+  return aliasesOf(rules, hashesOf(rules, hashOf), legacyHashOf);
+}
+
+/**
+ * Each rule's current hash by id. A rule that cannot be hashed — refused, or
+ * the core not loaded yet — has none and is left out of the lineage (FEAT-0847).
+ */
+function hashesOf(
+  rules: readonly RuleDocument[],
+  hashOf: (rule: RuleDocument) => string,
+): Map<string, string> {
+  const hashById = new Map<string, string>();
   for (const rule of rules) {
     try {
-      const current = hashOf(rule);
-      const legacy = legacyHashOf(rule);
-      if (legacy !== current) aliases.set(legacy, current);
+      hashById.set(rule.id, hashOf(rule));
     } catch {
-      continue;
+      continue; // an unhashable rule names no origin and has no children
     }
   }
+  return hashById;
+}
+
+function aliasesOf(
+  rules: readonly RuleDocument[],
+  hashById: ReadonlyMap<string, string>,
+  legacyHashOf: (rule: RuleDocument) => string,
+): Map<string, string> {
+  const aliases = new Map<string, string>();
+  for (const rule of rules) {
+    const current = hashById.get(rule.id);
+    if (current === undefined) continue;
+    const legacy = refusedAsNull(() => legacyHashOf(rule));
+    if (legacy !== null && legacy !== current) aliases.set(legacy, current);
+  }
   return aliases;
+}
+
+/**
+ * The legacy hash of a rule the current hash accepted: only a refusal is
+ * expected, so anything else (a missing core export) is thrown.
+ */
+function refusedAsNull(hash: () => string): string | null {
+  try {
+    return hash();
+  } catch (e) {
+    if (isRuleRefusedError(e)) return null;
+    throw e;
+  }
 }
 
 export function buildRuleLineage(
@@ -83,20 +122,30 @@ export function buildRuleLineage(
   /** BUG-0838 — the hash a rule was recorded under before normalisation. */
   legacyHashOf?: (rule: RuleDocument) => string,
 ): RuleLineage {
-  const aliases = legacyHashOf ? legacyHashAliases(rules, hashOf, legacyHashOf) : new Map<string, string>();
+  const hashById = hashesOf(rules, hashOf);
+  const aliases = legacyHashOf
+    ? aliasesOf(rules, hashById, legacyHashOf)
+    : new Map<string, string>();
   const currentOf = (hash: string): string => aliases.get(hash) ?? hash;
   const byHash = new Map<string, RuleDocument[]>();
-  const hashById = new Map<string, string>();
   for (const rule of rules) {
-    let hash: string;
-    try {
-      hash = hashOf(rule);
-    } catch {
-      continue;
-    }
-    byHash.set(hash, [...(byHash.get(hash) ?? []), rule]);
-    hashById.set(rule.id, hash);
+    const hash = hashById.get(rule.id);
+    if (hash !== undefined) byHash.set(hash, [...(byHash.get(hash) ?? []), rule]);
   }
+
+  /**
+   * Only a rule that is alone at this hash can be named. A duplicate shares it
+   * (the hash ignores `id`), and picking one would attribute the bot to
+   * whichever happened to be stored last — unless the recorded hash is a
+   * legacy one, which only one spelling had.
+   */
+  const parentOf = (recorded: string): RuleDocument | null => {
+    const candidates = byHash.get(currentOf(recorded)) ?? [];
+    if (candidates.length === 1) return candidates[0];
+    if (!aliases.has(recorded) || !legacyHashOf) return null;
+    const spelled = candidates.filter((c) => refusedAsNull(() => legacyHashOf(c)) === recorded);
+    return spelled.length === 1 ? spelled[0] : null;
+  };
 
   const childrenByHash = new Map<string, RuleDocument[]>();
   for (const rule of rules) {
@@ -111,11 +160,7 @@ export function buildRuleLineage(
     originOf(rule) {
       const hash = rule.provenance?.derived_from_hash;
       if (!hash) return null;
-      // Only a rule that is alone at this hash can be named. A duplicate
-      // shares it (the hash ignores `id`), and picking one of the two would
-      // attribute the bot to whichever happened to be stored last.
-      const candidates = byHash.get(currentOf(hash)) ?? [];
-      const parent = candidates.length === 1 ? candidates[0] : null;
+      const parent = parentOf(hash);
       if (!parent || parent.id === rule.id) {
         return { kind: "unknown", shortHash: hash.slice(0, SHORT_HASH_LENGTH) };
       }

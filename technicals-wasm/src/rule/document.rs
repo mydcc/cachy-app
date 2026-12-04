@@ -821,14 +821,7 @@ impl RuleDocument {
 
     /// Canonical JSON: sorted keys, no whitespace, decimals as strings.
     pub fn canonical_json(&self) -> Result<String, RuleRefusal> {
-        let value = self.canonical_value()?;
-        serde_json::to_string(&value).map_err(|e| {
-            RuleRefusal::new(
-                RefusalCode::UnknownField,
-                "",
-                format!("canonical form could not be serialised: {e}"),
-            )
-        })
+        serialise_canonical(&self.canonical_value()?)
     }
 
     /// Lowercase hex SHA-256 of the canonical form — the identity a journal entry
@@ -842,14 +835,7 @@ impl RuleDocument {
     /// document carrying a decimal at a non-canonical scale (`30.00`), and lets
     /// a journal entry or a derived bot recorded under it still find its rule.
     pub fn legacy_content_hash(&self) -> Result<String, RuleRefusal> {
-        let value = self.legacy_canonical_value()?;
-        let json = serde_json::to_string(&value).map_err(|e| {
-            RuleRefusal::new(
-                RefusalCode::UnknownField,
-                "",
-                format!("canonical form could not be serialised: {e}"),
-            )
-        })?;
+        let json = serialise_canonical(&self.legacy_canonical_value()?)?;
         Ok(sha256_hex(json.as_bytes()))
     }
 
@@ -900,9 +886,26 @@ impl RuleDocument {
     }
 }
 
+/// The canonical form as JSON text, the bytes both hashes are taken over.
+fn serialise_canonical(value: &serde_json::Value) -> Result<String, RuleRefusal> {
+    serde_json::to_string(value).map_err(|e| {
+        RuleRefusal::new(
+            RefusalCode::UnknownField,
+            "",
+            format!("canonical form could not be serialised: {e}"),
+        )
+    })
+}
+
 /// Hashed keys whose value is text, never a decimal, even when it reads like
 /// one: a venue symbol, a feed id, a session's `HH:MM` and timezone, an
 /// indicator's id, output and price field.
+///
+/// The walk below decides by key, not by type, so it holds only while every
+/// string field of a [`RuleDocument`] is either a decimal, listed here, or
+/// never a plain decimal (`1h`, `lt`, `close`). A new text field that can hold
+/// one belongs in this list. The grid's hash (`grid.rs`) allowlists its two
+/// decimal keys instead, because a grid has few and a rule has many.
 const HASHED_TEXT_KEYS: &[&str] = &[
     "symbol", "feed", "from", "to", "timezone", "id", "output", "field",
 ];
@@ -924,12 +927,27 @@ fn normalise_hashed_decimals(node: &mut serde_json::Value) {
             }
         }
         serde_json::Value::String(text) => {
+            if !is_plain_decimal(text) {
+                return;
+            }
             if let Ok(decimal) = text.parse::<rust_decimal::Decimal>() {
                 *text = decimal.normalize().to_string();
             }
         }
         _ => {}
     }
+}
+
+/// `-?digits[.digits]` — the only spelling a stored decimal has (validation
+/// writes no sign, exponent or bare point). Anything else is left as text, so
+/// `1e5` cannot be read lossily as `100000`.
+fn is_plain_decimal(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, "0"));
+    !whole.is_empty()
+        && !fraction.is_empty()
+        && whole.bytes().all(|b| b.is_ascii_digit())
+        && fraction.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Fields that identify or annotate the rule rather than define it.
@@ -1178,6 +1196,35 @@ mod tests {
             value,
             serde_json::json!({ "feed": "1.0", "value": "2.5", "nested": [{ "id": "3.0", "x": "4" }] })
         );
+    }
+
+    /// BUG-0838 — a feed id is text in a real document too: `1.0` and `1`
+    /// name two feeds, and keep two identities.
+    #[test]
+    fn a_numeric_looking_feed_id_keeps_its_own_identity() {
+        let with_feed = |feed: &str| {
+            let mut doc = rsi_dip();
+            doc.veto = Some(Condition::ExternalFeed {
+                feed: feed.to_string(),
+                op: CompareOp::Gt,
+                value: d("1"),
+            });
+            doc
+        };
+        assert_ne!(
+            with_feed("1.0").content_hash().unwrap(),
+            with_feed("1").content_hash().unwrap()
+        );
+    }
+
+    /// BUG-0838 — only a plain decimal is normalised. Scientific notation
+    /// parses lossily (`1e5` → `100000`), so a future text field holding one
+    /// would otherwise share an identity with a different spelling.
+    #[test]
+    fn scientific_notation_is_not_read_as_a_decimal() {
+        let mut value = serde_json::json!({ "x": "1e5", "y": "+30.0", "z": "-0.50" });
+        normalise_hashed_decimals(&mut value);
+        assert_eq!(value, serde_json::json!({ "x": "1e5", "y": "+30.0", "z": "-0.5" }));
     }
 
     /// The two halves of the hashing decision, asserted rather than assumed.

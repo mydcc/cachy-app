@@ -58,8 +58,13 @@ a rule is live (see `EXCLUDED_FROM_HASH` in `document.rs`).
 Decided 2026-12-04: normalise, and keep the old identity reachable instead of
 rewriting stored data.
 
-- Stored rules can carry a non-canonical spelling: the combo condition's
-  constant field and the bot exit editor store what the trader typed.
+- Stored rules carry non-canonical spellings: the alert migration writes
+  `50000.0` (pinned in `migrateAlertsToRules.test.ts`), and the combo
+  condition's constant field and the bot exit editor store what the trader
+  typed. The legacy alias is load-bearing for those, not defensive.
+- Only a plain decimal (`-?digits[.digits]`) is normalised. Scientific
+  notation parses lossily (`1e5` → `100000`) and is left as text, so a text
+  field could not share an identity with a different spelling.
 - `RuleDocument::content_hash` normalises every decimal of the hashed form
   (text fields such as `symbol`, `feed`, session times and indicator ids are
   left alone). The stored document keeps its spelling, and every canonical
@@ -68,7 +73,10 @@ rewriting stored data.
 - `legacy_content_hash` (`ruleSchema.legacyContentHash`) is the hash before
   the fix. The rule lineage and the journal's track record map it to the
   current hash (`legacyHashAliases`), so a bot derived from such a rule and
-  the trades recorded under it still find their rule.
+  the trades recorded under it still find their rule. The journal reads the
+  aliases from `alertState.botHashAliases`, which follows the core coming up
+  and every rule write. Two rules that now share a hash are told apart by the
+  legacy hash a bot recorded.
 
 ## Acceptance criteria
 
