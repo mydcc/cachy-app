@@ -294,7 +294,14 @@
      * core that cannot hash leaves every origin as its short hash: the index
      * skips what it cannot hash, it never empties the list.
      */
-    let lineage = $derived(buildRuleLineage(read.rules, (rule) => ruleSchema.contentHash(rule), isBot));
+    let lineage = $derived(
+        buildRuleLineage(
+            read.rules,
+            (rule) => ruleSchema.contentHash(rule),
+            isBot,
+            (rule) => ruleSchema.legacyContentHash(rule),
+        ),
+    );
 
     function originLabel(origin: LineageOrigin): string {
         if (origin.kind === "unknown") {

@@ -52,6 +52,7 @@ interface RuleWasmExports {
   rule_schema_version(): number;
   rule_validate(documentJson: string): string;
   rule_content_hash(documentJson: string): string;
+  rule_legacy_content_hash(documentJson: string): string;
   rule_authorise(documentJson: string, requestedLevel: string): void;
   rule_warmup_candles(documentJson: string): number;
   rule_timeframes(documentJson: string): string[];
@@ -201,9 +202,9 @@ class RuleSchemaService {
   /**
    * Validate a document and return its canonical form.
    *
-   * Store what comes back, not what went in: the core normalises on the way out
-   * (`240m` becomes `4h`), and a stored non-canonical spelling would hash
-   * differently from the rule it names.
+   * Store what comes back, not what went in: the core normalises timeframes on
+   * the way out (`240m` becomes `4h`). A decimal keeps the scale it was written
+   * with (`30.00`); the hash normalises it instead (BUG-0838).
    */
   validate(document: RuleDocument): RuleDocument {
     const core = this.require();
@@ -309,6 +310,19 @@ class RuleSchemaService {
     const core = this.require();
     try {
       return core.rule_content_hash(JSON.stringify(document));
+    } catch (e) {
+      throw toRefusedError(e);
+    }
+  }
+
+  /**
+   * BUG-0838 — the hash this strategy was recorded under before decimals were
+   * normalised; equal to `contentHash` unless it carries a decimal like `30.00`.
+   */
+  legacyContentHash(document: RuleDocument): string {
+    const core = this.require();
+    try {
+      return core.rule_legacy_content_hash(JSON.stringify(document));
     } catch (e) {
       throw toRefusedError(e);
     }

@@ -88,6 +88,8 @@ export function rule_from_alert_json(alert_json: string, timeframe: string, crea
  */
 export function rule_indicator_registry(): string;
 
+export function rule_legacy_content_hash(document_json: string): string;
+
 export function rule_mark_timeframes(document_json: string): any;
 
 export function rule_promote(document_json: string, new_id: string, order_json: string, created_at_ms: number): string;
@@ -137,6 +139,7 @@ export interface InitOutput {
     readonly rule_evaluate_exits: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly rule_from_alert_json: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly rule_indicator_registry: (a: number) => void;
+    readonly rule_legacy_content_hash: (a: number, b: number, c: number) => void;
     readonly rule_mark_timeframes: (a: number, b: number, c: number) => void;
     readonly rule_promote: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly rule_schema_version: () => number;

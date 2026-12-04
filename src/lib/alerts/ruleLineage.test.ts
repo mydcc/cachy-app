@@ -17,7 +17,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { RuleDocument } from "../rules/types";
-import { buildRuleLineage } from "./ruleLineage";
+import { RuleRefusedError } from "../rules/ruleSchema";
+import { buildRuleLineage, legacyHashAliases } from "./ruleLineage";
 
 function rule(id: string, opts: { bot?: boolean; from?: string; name?: string } = {}): RuleDocument {
   return {
@@ -145,5 +146,65 @@ describe("listing what was derived from a rule", () => {
 
   it("lists nothing for an unknown id", () => {
     expect(buildRuleLineage([], hashOf, isBot).derivedBotsOf("nope")).toEqual([]);
+  });
+});
+
+describe("BUG-0838 — an origin recorded under its legacy hash", () => {
+  // A rule written with `100.0` was hashed at that scale before the fix; the
+  // core now hashes it as `100` and offers the old hash as its legacy one.
+  const legacyOf = (r: RuleDocument) => (r.id === "a1" ? "legacy-of-a1-0123456789" : hashOf(r));
+
+  it("names the alarm a bot derived from before decimals were normalised", () => {
+    const alarm = rule("a1", { name: "breakout" });
+    const bot = rule("b1", { bot: true, from: "legacy-of-a1-0123456789" });
+
+    const lineage = buildRuleLineage([alarm, bot], hashOf, isBot, legacyOf);
+    expect(lineage.originOf(bot)).toEqual({ kind: "alarm", id: "a1", name: "breakout" });
+    expect(lineage.derivedBotsOf("a1").map((r) => r.id)).toEqual(["b1"]);
+  });
+
+  it("names the duplicate a bot was derived from by the legacy hash it recorded", () => {
+    // `30` and `30.00` hashed apart before the fix and share one hash now.
+    const shared = (r: RuleDocument) => (r.id.startsWith("a") ? "shared-0123456789" : hashOf(r));
+    const legacy = (r: RuleDocument) => (r.id === "a2" ? "legacy-of-a2-0123456789" : shared(r));
+    const plain = rule("a1", { name: "plain" });
+    const padded = rule("a2", { name: "padded" });
+    const fromPadded = rule("b1", { bot: true, from: "legacy-of-a2-0123456789" });
+    const fromShared = rule("b2", { bot: true, from: "shared-0123456789" });
+
+    const lineage = buildRuleLineage([plain, padded, fromPadded, fromShared], shared, isBot, legacy);
+
+    expect(lineage.originOf(fromPadded)).toEqual({ kind: "alarm", id: "a2", name: "padded" });
+    // A current hash still names two rules; picking one would be a guess.
+    expect(lineage.originOf(fromShared)?.kind).toBe("unknown");
+  });
+
+  it("hashes each rule once", () => {
+    let calls = 0;
+    const counted = (r: RuleDocument) => {
+      calls += 1;
+      return hashOf(r);
+    };
+    buildRuleLineage([rule("a1"), rule("b1", { bot: true, from: "x" })], counted, isBot, legacyOf);
+    expect(calls).toBe(2);
+  });
+});
+
+describe("BUG-0838 — building the legacy aliases", () => {
+  it("skips a rule the core refuses", () => {
+    const refused = (r: RuleDocument) => {
+      if (r.id === "a1") throw new RuleRefusedError([]);
+      return `legacy-${r.id}`;
+    };
+    expect(legacyHashAliases([rule("a1"), rule("a2")], hashOf, refused)).toEqual(
+      new Map([["legacy-a2", hashOf(rule("a2"))]]),
+    );
+  });
+
+  it("does not hide a broken core behind an empty alias set", () => {
+    const broken = () => {
+      throw new TypeError("legacyContentHash is not a function");
+    };
+    expect(() => legacyHashAliases([rule("a1")], hashOf, broken)).toThrow(TypeError);
   });
 });

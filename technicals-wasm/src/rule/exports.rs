@@ -85,6 +85,15 @@ pub fn content_hash_json(document_json: &str) -> Result<String, Refused> {
         .map_err(|e| Refused { refusals: vec![e] })
 }
 
+/// BUG-0838 — the hash a document was recorded under before decimals were
+/// normalised; equal to [`content_hash_json`] for a canonical spelling.
+pub fn legacy_content_hash_json(document_json: &str) -> Result<String, Refused> {
+    let document = parse_document(document_json)?;
+    document
+        .legacy_content_hash()
+        .map_err(|e| Refused { refusals: vec![e] })
+}
+
 /// Whether a document authorises `requested_level`, refusing by name otherwise.
 ///
 /// This is the check an executor makes before doing anything, and the one that
@@ -489,6 +498,11 @@ pub fn rule_validate(document_json: &str) -> Result<String, JsValue> {
 #[wasm_bindgen]
 pub fn rule_content_hash(document_json: &str) -> Result<String, JsValue> {
     content_hash_json(document_json).map_err(refused_to_js)
+}
+
+#[wasm_bindgen]
+pub fn rule_legacy_content_hash(document_json: &str) -> Result<String, JsValue> {
+    legacy_content_hash_json(document_json).map_err(refused_to_js)
 }
 
 #[wasm_bindgen]

@@ -475,7 +475,10 @@
     });
 
     let botRecordsBase = $derived(
-        botTrackRecordsBase(entriesForTradeMode(journalState.entries, tradeMode)),
+        botTrackRecordsBase(
+            entriesForTradeMode(journalState.entries, tradeMode),
+            alertState.botHashAliases,
+        ),
     );
     let botRecords = $derived(applyGridMarks(botRecordsBase, gridMarks));
 

@@ -110,6 +110,8 @@ export interface GridMarkInput {
 export interface BotTrackRecordOptions {
     /** Grid bots keyed by `gridId`, so grid review surfaces always include mark-to-market equity. */
     gridMarks?: ReadonlyMap<string, GridMarkInput>;
+    /** BUG-0838 — a rule's legacy hash mapped to its current one (`legacyHashAliases`). */
+    hashAliases?: ReadonlyMap<string, string>;
 }
 
 /** Which population of the journal a view wants. */
@@ -243,7 +245,7 @@ export function botTrackRecords(
     entries: JournalEntry[],
     options?: BotTrackRecordOptions,
 ): BotTrackRecord[] {
-    return applyGridMarks(botTrackRecordsBase(entries), options?.gridMarks);
+    return applyGridMarks(botTrackRecordsBase(entries, options?.hashAliases), options?.gridMarks);
 }
 
 /**
@@ -251,13 +253,20 @@ export function botTrackRecords(
  * update live marks on every tick can keep this result stable and apply the
  * marks to the existing records instead of re-reading the whole journal.
  */
-export function botTrackRecordsBase(entries: JournalEntry[]): BotTrackRecord[] {
+export function botTrackRecordsBase(
+    entries: JournalEntry[],
+    hashAliases?: ReadonlyMap<string, string>,
+): BotTrackRecord[] {
     const buckets = new Map<string, Bucket>();
 
     for (const entry of entries) {
         if (!isBotEntry(entry)) continue;
         const botId = entry.botId as string;
-        const strategyHash = entry.strategyHash ?? null;
+        const recordedHash = entry.strategyHash ?? null;
+        // BUG-0838: a trade recorded under a rule's legacy hash is that rule's
+        // current version, not an older one.
+        const strategyHash =
+            recordedHash === null ? null : (hashAliases?.get(recordedHash) ?? recordedHash);
         const key = `${botId}\u0000${strategyHash ?? ""}`;
 
         let bucket = buckets.get(key);

@@ -87,6 +87,7 @@ import { submitBotExit, type BotExitEnvironment, type BotExitRefusal, type BotCl
 import type { AccountSnapshot, RuleDocument } from "../lib/rules/types";
 import type { PaperPosition } from "./paperTrading.svelte";
 import { logger } from "../services/logger";
+import { legacyHashAliases } from "../lib/alerts/ruleLineage";
 import { toastService } from "../services/toastService.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { marketState } from "./market.svelte";
@@ -127,6 +128,33 @@ class AlertsManager {
      * step.
      */
     rulesVersion = $state(0);
+
+    /**
+     * BUG-0838 — legacy → current hash of every stored bot, so the journal
+     * counts a trade recorded before decimals were normalised under its
+     * strategy's current version.
+     *
+     * Re-read on every rule write and when the engine comes up: the journal
+     * loads synchronously, the core does not, and a set read before the core
+     * would stay empty. Empty while the core is not loaded.
+     */
+    botHashAliases = $derived.by((): ReadonlyMap<string, string> => {
+        void this.rulesVersion;
+        void this.engineStatus;
+        if (!ruleSchema.isReady()) return new Map();
+        let bots: RuleDocument[];
+        try {
+            bots = readBots();
+        } catch (e) {
+            logger.warn("alerts", "[alerts] rule store unreadable; journal keeps recorded hashes", e);
+            return new Map();
+        }
+        return legacyHashAliases(
+            bots,
+            (rule) => ruleSchema.contentHash(rule),
+            (rule) => ruleSchema.legacyContentHash(rule),
+        );
+    });
 
     /**
      * Bumped by every announcement, so the firing log re-reads its ledger.

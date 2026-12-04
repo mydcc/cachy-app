@@ -85,6 +85,8 @@ vi.mock("../../../lib/rules/ruleSchema", () => ({
     validate: mocks.validate,
     validateGrid: mocks.validateGrid,
     contentHash: mocks.contentHash,
+    // BUG-0838: no rule here has a legacy hash of its own.
+    legacyContentHash: mocks.contentHash,
     // FEAT-0848: the store now loads with this file (BotsTab imports it), and
     // `blankDraft` asks the core for its schema version on construction.
     isReady: () => false,
