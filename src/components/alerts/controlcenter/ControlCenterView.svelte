@@ -39,7 +39,7 @@
 -->
 
 <script lang="ts">
-    import { onDestroy, onMount, tick } from "svelte";
+    import { onDestroy, onMount, tick, untrack } from "svelte";
     import { _ } from "../../../locales/i18n";
     import ManagePanel from "../manage/ManagePanel.svelte";
     import BotsTab from "../bots/BotsTab.svelte";
@@ -206,6 +206,18 @@
      */
     $effect(() => {
         if (!inspectorOpen) return;
+        void tick().then(() => inspectorPane?.focus());
+    });
+
+    /*
+     * FEAT-0853 — a create from the desk replaces what an open pane shows; the
+     * pane takes focus once for it, so the keyboard follows the new form.
+     */
+    let seenFocusRequest = untrack(() => alertPanelState.deskFocusRequest);
+    $effect(() => {
+        const request = alertPanelState.deskFocusRequest;
+        if (request === seenFocusRequest) return;
+        seenFocusRequest = request;
         void tick().then(() => inspectorPane?.focus());
     });
 

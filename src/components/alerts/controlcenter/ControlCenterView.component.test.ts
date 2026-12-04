@@ -27,7 +27,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPaperLeverageFeed } from "../../../services/paperExchange";
 import { Decimal } from "decimal.js";
-import { flushSync, mount, unmount } from "svelte";
+import { flushSync, mount, tick, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import ControlCenterView from "./ControlCenterView.svelte";
 import { ControlCenterWindow } from "../../../lib/windows/implementations/ControlCenterWindow.svelte";
@@ -114,7 +114,8 @@ describe("FEAT-0749: ControlCenterView", () => {
         flushSync();
     }
 
-    function openGridStartConfirmation(): HTMLDialogElement {
+    /** FEAT-0853 — the desk's create opens the grid in its own inspector pane. */
+    async function openGridStartConfirmation(): Promise<HTMLDialogElement> {
         target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']")[2].click();
         flushSync();
         target.querySelector<HTMLButtonElement>('[id$="-grids"]')!.click();
@@ -124,7 +125,10 @@ describe("FEAT-0749: ControlCenterView", () => {
         );
         if (!create) throw new Error("create grid button missing");
         create.click();
-        flushSync();
+        await vi.waitFor(() => {
+            flushSync();
+            if (!target.querySelector("#grid-create-name")) throw new Error("grid editor not mounted yet");
+        });
         setInput("grid-create-name", "Escape grid");
         setInput("grid-create-lower", "40000");
         setInput("grid-create-upper", "44000");
@@ -322,25 +326,57 @@ describe("FEAT-0749: ControlCenterView", () => {
         expect(close).toHaveBeenCalledWith(win.id);
     });
 
-    it("leaves Escape to a real grid start dialog instead of closing the desk", () => {
+    it("leaves Escape to a real grid start dialog instead of closing the desk", async () => {
         const close = vi.spyOn(windowManager, "close");
         localStorage.clear();
         paperState.setEnabled(true);
         try {
             render();
-            const dialog = openGridStartConfirmation();
+            const dialog = await openGridStartConfirmation();
             expect(dialog.open).toBe(true);
 
-            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            const underDialog = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+            window.dispatchEvent(underDialog);
+            // The desk steps back entirely: neither it nor its inspector takes the key.
+            expect(underDialog.defaultPrevented, "the desk handled Escape under a dialog").toBe(false);
             expect(dialog.open).toBe(true);
             expect(close).not.toHaveBeenCalled();
+            expect(alertPanelState.host).toBe("desk");
 
+            // FEAT-0853: the grid is open in the desk's inspector, so with the
+            // dialog gone Escape goes there first, innermost, not to the desk.
             dialog.close();
-            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-            expect(close).toHaveBeenCalledWith(win.id);
+            const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+            window.dispatchEvent(escape);
+            expect(escape.defaultPrevented).toBe(true);
+            expect(close).not.toHaveBeenCalled();
+            expect(alertPanelState.host).toBe("composer");
         } finally {
             paperState.setEnabled(false);
         }
+    });
+
+    it("moves focus into an already open inspector when a new grid starts there — FEAT-0853", async () => {
+        localStorage.clear();
+        render();
+        target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']")[2].click();
+        flushSync();
+        target.querySelector<HTMLButtonElement>('[id$="-grids"]')!.click();
+        flushSync();
+        alertPanelState.startSignal("BTCUSDT");
+        alertPanelState.takeDeskHost();
+        flushSync();
+        await tick();
+        const create = [...target.querySelectorAll<HTMLButtonElement>("button")].find(
+            (element) => element.textContent?.trim() === "Create grid bot",
+        )!;
+        create.focus();
+
+        create.click();
+        await vi.waitFor(() => {
+            flushSync();
+            expect(document.activeElement).toBe(target.querySelector('[data-testid="cc-inspector"]'));
+        });
     });
 
     it("still closes on Escape when the engine does not support :popover-open", () => {

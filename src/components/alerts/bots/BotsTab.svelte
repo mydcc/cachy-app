@@ -68,7 +68,12 @@
     } from "../../../services/alertEngine/botAccount";
     import { paperState } from "../../../stores/paperTrading.svelte";
     import { botExposureIds as botExposureIdsOf } from "../../../services/alertEngine/botExposure";
-    import { showAlertInDesk, showGridInDesk, startNewInDesk } from "../../../stores/alerts/openAlertPanel";
+    import {
+        showAlertInDesk,
+        showGridInDesk,
+        startGridInDesk,
+        startNewInDesk,
+    } from "../../../stores/alerts/openAlertPanel";
     import { tradeState } from "../../../stores/trade.svelte";
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { projectBotStates } from "../../../services/alertEngine/botProjection";
@@ -84,7 +89,6 @@
     import {
         alertState,
         disarmGridBot,
-        gridEditorContext,
         pauseGridBot,
         resumeGridBot,
         startGridBot,
@@ -98,7 +102,6 @@
     import { intlTagFor } from "../../../lib/i18n/intlTag";
     import Toggle from "../../shared/Toggle.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
-    import GridEditorHost from "./GridEditorHost.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
     import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
@@ -230,9 +233,6 @@
     });
 
     /** FEAT-0819 / FEAT-0820 — grid creation, editing, and stop confirmation state. */
-    let creatingGrid = $state(false);
-    let editingGridId = $state<string | null>(null);
-    let editingGridSnapshot = $state<GridDocument | null>(null);
     let gridStopConfirmId = $state<string | null>(null);
     /**
      * A delete waiting for its answer. Deleting a bot or a grid throws its
@@ -750,14 +750,6 @@
         }
     });
 
-    $effect(() => {
-        const id = editingGridId;
-        if (id !== null && !gridRead.grids.some((grid) => grid.id === id)) {
-            editingGridId = null;
-            editingGridSnapshot = null;
-        }
-    });
-
     let gridRealizedById = $derived.by(() => {
         const records = botTrackRecords(
             entriesForTradeMode(journalState.entries, "paper"),
@@ -884,11 +876,12 @@
         account_unavailable: "botsList.state.account_unavailable",
     };
 
-    /** FEAT-0850 — the shared host wrote the grid; close the inline form. */
-    function finishGridEdit(): void {
-        creatingGrid = false;
-        editingGridId = null;
-        editingGridSnapshot = null;
+    /**
+     * FEAT-0853 — a new grid starts in the inspector, on the market the desk
+     * shows; the desk keeps no grid form of its own.
+     */
+    async function createGridInInspector() {
+        await startGridInDesk(tradeState.symbol);
     }
 
     /** FEAT-0874/0876 — the risks a refused start or resume named, which the trader may accept. */
@@ -987,9 +980,16 @@
         try {
             const removed = deleteGrid(gridId);
             if (!removed) return false;
-            if (editingGridId === gridId) {
-                editingGridId = null;
-                editingGridSnapshot = null;
+            // FEAT-0853: the desk's inspector shows what the desk lists, so it
+            // closes on a grid that is gone. A composer's form stays: its save
+            // is refused (`saveGridEdit`), and the trader's input is not
+            // dropped unasked.
+            if (
+                alertPanelState.host === "desk" &&
+                alertPanelState.gridMode &&
+                alertPanelState.openId === gridId
+            ) {
+                alertPanelState.closeDeskHost();
             }
             alertState.gridsVersion += 1;
             return true;
@@ -1007,7 +1007,6 @@
             {$_(read.failure as TranslationKey)}
         </p>
     {/if}
-
 
     {#snippet signalActions()}
             {#if bots.length > 0}
@@ -1127,19 +1126,9 @@
     {/snippet}
 
     {#snippet gridActions()}
-            {#if !creatingGrid}
-                <Button
-                    variant="outline-accent"
-                    size="xs"
-                    onClick={() => {
-                        editingGridId = null;
-                        editingGridSnapshot = null;
-                        creatingGrid = true;
-                    }}
-                >
-                    {$_("settings.automation.grid.createButton")}
-                </Button>
-            {/if}
+            <Button variant="outline-accent" size="xs" onClick={() => void createGridInInspector()}>
+                {$_("settings.automation.grid.createButton")}
+            </Button>
             <div class="popover-anchor">
                 <button
                     bind:this={gridSettingsButton}
@@ -1426,28 +1415,6 @@
                 </p>
             {/if}
 
-            {#if creatingGrid}
-                <GridEditorHost
-                    grid={null}
-                    context={gridEditorContext}
-                    onsaved={finishGridEdit}
-                    oncancel={() => (creatingGrid = false)}
-                />
-            {:else if editingGridId && editingGridSnapshot}
-                {#key editingGridId}
-                    <GridEditorHost
-                        grid={editingGridSnapshot}
-                        context={gridEditorContext}
-                        startable={false}
-                        onsaved={finishGridEdit}
-                        oncancel={() => {
-                            editingGridId = null;
-                            editingGridSnapshot = null;
-                        }}
-                    />
-                {/key}
-            {/if}
-
             {#if !paperState.enabled && gridViews.some((v) => v.status === "account_unavailable")}
                 <p
                     class="status-banner warning"
@@ -1518,11 +1485,7 @@
                     <Button
                         variant="outline-accent"
                         size="xs"
-                        onClick={() => {
-                            editingGridId = null;
-                            editingGridSnapshot = null;
-                            creatingGrid = true;
-                        }}
+                        onClick={() => void createGridInInspector()}
                     >
                         {$_("settings.automation.grid.createButton")}
                     </Button>
@@ -1649,20 +1612,8 @@
                                                 {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
                                             </Button>
                                             <!-- The save refuses a grid that still holds something
-                                                 (`isGridEditable`), so neither edit is offered then. -->
+                                                 (`isGridEditable`), so the edit is not offered then. -->
                                             {#if view.restingOrderCount === 0 && view.positions.length === 0}
-                                                <Button
-                                                    variant="ghost"
-                                                    size="xs"
-                                                    onClick={() => {
-                                                        creatingGrid = false;
-                                                        editingGridId = g.id;
-                                                        editingGridSnapshot = g;
-                                                    }}
-                                                    disabled={pendingGridIds.has(g.id)}
-                                                >
-                                                    {$_("settings.automation.edit")}
-                                                </Button>
                                                 <Button
                                                     variant="ghost"
                                                     size="xs"

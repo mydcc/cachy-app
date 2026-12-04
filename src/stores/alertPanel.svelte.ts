@@ -323,6 +323,22 @@ class AlertPanelStore {
   /** Set by the grid editor's wrapper: its fields are local to that component. */
   gridTouched = $state(false);
 
+  /**
+   * FEAT-0853 — bumped whenever a grid form starts or loads, so the editor
+   * remounts even when one new grid (`gridSnapshot === null`) replaces another.
+   */
+  gridRunId = $state(0);
+
+  /**
+   * FEAT-0853 — bumped when the desk hands its inspector new work, so a pane
+   * that is already open takes focus once; reading it is not a focus request.
+   */
+  deskFocusRequest = $state(0);
+
+  requestDeskFocus() {
+    this.deskFocusRequest += 1;
+  }
+
   /** Whether replacing the draft now would throw away the trader's input. */
   get hasUnsavedDraft(): boolean {
     return this.gridMode ? this.gridTouched : this.serializeDraft() !== this.pristine;
@@ -487,10 +503,14 @@ class AlertPanelStore {
     this.mode = "build";
   }
 
-  /** FEAT-0850 — an empty grid editor, on the market the composer is on. */
-  startGrid() {
-    this.reset(this.draft.symbol);
+  /**
+   * FEAT-0850 — an empty grid editor, on the market the composer is on, or on
+   * `symbol` when the desk names the one it shows (FEAT-0853).
+   */
+  startGrid(symbol: string = this.draft.symbol) {
+    this.reset(symbol);
     this.gridMode = true;
+    this.gridRunId += 1;
     this.mode = "build";
   }
 
@@ -515,8 +535,10 @@ class AlertPanelStore {
     this.gridSnapshot = structuredClone(grid);
     this.isEditing = true;
     this.mode = "build";
-    // As `loadForEdit`: the desk loads before it hands the host over.
-    this.seedPending = !this.panelMounted;
+    this.gridRunId += 1;
+    // As `loadForEdit`: the desk loads before it hands the host over. A grid
+    // the desk's own pane reopens after a save is no seed for the composer.
+    this.seedPending = this.host !== "desk" && !this.panelMounted;
     return "loaded";
   }
 

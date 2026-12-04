@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   validateGrid: vi.fn((doc: unknown) => doc),
   showAlertInDesk: vi.fn(),
   startNewInDesk: vi.fn(),
+  startGridInDesk: vi.fn(),
   showGridInDesk: vi.fn(),
   // FEAT-0847 — a stand-in for the core's content hash: one per id.
   contentHash: vi.fn((rule: RuleDocument) => `hash-${rule.id}`),
@@ -50,6 +51,7 @@ vi.mock("../../../stores/alerts/openAlertPanel", () => ({
   showAlertInDesk: mocks.showAlertInDesk,
   showGridInDesk: mocks.showGridInDesk,
   startNewInDesk: mocks.startNewInDesk,
+  startGridInDesk: mocks.startGridInDesk,
 }));
 
 vi.mock("../../../services/alertEngine/armRule", () => ({
@@ -120,6 +122,7 @@ import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
 import { alertState } from "../../../stores/alerts.svelte";
 import { uiState } from "../../../stores/ui.svelte";
 import { tradeState } from "../../../stores/trade.svelte";
+import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
 import { readGrids, saveGrid, writeGridState } from "../../../services/alertEngine/gridStore";
@@ -732,49 +735,59 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(revealedHelp("promote-popover")).toContain(text("settings.automation.promoteHint"));
   });
 
-  it("resets the grid editor when switching directly between two grids", () => {
+  it("edits a grid in the inspector, not in a form of its own — FEAT-0853", () => {
     localStorage.clear();
     saveGrid(grid("grid-a"));
-    saveGrid(grid("grid-b", { lower_price: "50000", upper_price: "54000" }));
     alertState.gridsVersion += 1;
     render();
     showBotView("grids");
 
-    expect(host.querySelector('[data-testid="control-grid-row-grid-a"]')?.textContent).toContain(
-      text("botsList.grid.spacingArithmetic"),
-    );
-    rowButton("control-grid-row-grid-a", text("settings.automation.edit")).click();
-    flushSync();
-    setInput(host.querySelector<HTMLInputElement>("#grid-edit-grid-a-lower")!, "41000");
-    rowButton("control-grid-row-grid-b", text("settings.automation.edit")).click();
+    const row = host.querySelector<HTMLElement>('[data-testid="control-grid-row-grid-a"]')!;
+    const labels = [...row.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(labels).not.toContain(text("settings.automation.edit"));
+    rowButton("control-grid-row-grid-a", text("settings.automation.grid.editInInspector")).click();
     flushSync();
 
-    expect(host.querySelector<HTMLInputElement>("#grid-edit-grid-b-lower")?.value).toBe("50000");
-    setInput(host.querySelector<HTMLInputElement>("#grid-edit-grid-b-lower")!, "51000");
-    host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
-    flushSync();
-
-    expect(readGrids().find((entry) => entry.id === "grid-a")?.lower_price).toBe("40000");
-    expect(readGrids().find((entry) => entry.id === "grid-b")?.lower_price).toBe("51000");
+    expect(mocks.showGridInDesk).toHaveBeenCalledExactlyOnceWith("grid-a");
+    expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
   });
 
-  it("closes the grid editor when its grid is deleted", () => {
+  it("closes the desk's inspector when the grid open there is deleted — FEAT-0853", () => {
     localStorage.clear();
     saveGrid(grid("grid-a"));
     alertState.gridsVersion += 1;
     render();
     showBotView("grids");
+    expect(alertPanelState.loadGridForEdit("grid-a")).toBe("loaded");
+    alertPanelState.takeDeskHost();
 
-    rowButton("control-grid-row-grid-a", text("settings.automation.edit")).click();
-    flushSync();
-    expect(host.querySelector('[data-testid="grid-bot-editor"]')).not.toBeNull();
     rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
     flushSync();
-    expect(readGrids().some((entry) => entry.id === "grid-a"), "deleted before the answer").toBe(true);
+    expect(alertPanelState.gridMode, "left before the answer").toBe(true);
     confirmDelete("grid", "grid-a");
 
-    expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
+    expect(alertPanelState.host).toBe("composer");
+    expect(alertPanelState.gridMode).toBe(false);
     expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
+  });
+
+  it("leaves a composer's grid draft alone when its grid is deleted — FEAT-0853", () => {
+    localStorage.clear();
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    alertPanelState.takeComposerHost();
+    expect(alertPanelState.loadGridForEdit("grid-a")).toBe("loaded");
+    alertPanelState.gridTouched = true;
+
+    rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
+    flushSync();
+    confirmDelete("grid", "grid-a");
+
+    // Its save is refused (`saveGridEdit`); the trader's input is not dropped unasked.
+    expect(alertPanelState.gridMode).toBe(true);
+    expect(alertPanelState.hasUnsavedDraft).toBe(true);
   });
 
   it("refuses a grid delete when exposure appears while the question is open", () => {
@@ -990,20 +1003,36 @@ describe("FEAT-0841 — compact automation desk", () => {
     toast.mockRestore();
   });
 
-  it("keeps grid draft fields while switching bot panels", () => {
+  it("starts a new grid in the inspector, on the desk's market, with no form of its own — FEAT-0853", () => {
     localStorage.clear();
+    tradeState.symbol = "ETHUSDT";
     render();
     showBotView("grids");
+
     button(text("settings.automation.grid.createButton")).click();
     flushSync();
-    setInput(host.querySelector<HTMLInputElement>("#grid-create-name")!, "Draft grid");
-    setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "41000");
 
-    showBotView("signals");
+    expect(mocks.startGridInDesk).toHaveBeenCalledExactlyOnceWith("ETHUSDT");
+    expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
+  });
+
+  it("offers the same grid start from the empty grid list — FEAT-0853", () => {
+    localStorage.clear();
+    tradeState.symbol = "BTCUSDT";
+    render();
     showBotView("grids");
 
-    expect(host.querySelector<HTMLInputElement>("#grid-create-name")?.value).toBe("Draft grid");
-    expect(host.querySelector<HTMLInputElement>("#grid-create-lower")?.value).toBe("41000");
+    const createLabel = text("settings.automation.grid.createButton");
+    const rows = [...host.querySelectorAll<HTMLElement>(".empty-row")];
+    const create = rows
+      .flatMap((row) => [...row.querySelectorAll<HTMLButtonElement>("button")])
+      .find((element) => element.textContent?.trim() === createLabel);
+    expect(create, "the empty grid row offers no create").toBeDefined();
+    create!.click();
+    flushSync();
+
+    expect(mocks.startGridInDesk).toHaveBeenCalledExactlyOnceWith("BTCUSDT");
+    expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
   });
 
   it("calls a paused bot paused, the word its own button used", () => {
@@ -1076,49 +1105,6 @@ describe("FEAT-0841 — compact automation desk", () => {
     render(onactive);
 
     expect(onactive).toHaveBeenLastCalledWith(expect.objectContaining({ active: 0, available: false }));
-  });
-
-  it("keeps start guidance visible when tooltips are disabled", () => {
-    const previousTooltips = settingsState.showTooltips;
-    settingsState.showTooltips = false;
-    paperState.setEnabled(true);
-    localStorage.clear();
-    try {
-      render();
-      showBotView("grids");
-      button(text("settings.automation.grid.createButton")).click();
-      flushSync();
-      setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "40000");
-      setInput(host.querySelector<HTMLInputElement>("#grid-create-upper")!, "44000");
-      setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
-      setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
-      setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
-      const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]');
-      expect(dialog).not.toBeNull();
-      if (typeof dialog!.showModal !== "function") {
-        Object.defineProperty(dialog!, "showModal", {
-          configurable: true,
-          value: () => dialog!.setAttribute("open", ""),
-        });
-      }
-      if (typeof dialog!.close !== "function") {
-        Object.defineProperty(dialog!, "close", {
-          configurable: true,
-          value: () => dialog!.removeAttribute("open"),
-        });
-      }
-
-      host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
-      flushSync();
-
-      expect(dialog!.open).toBe(true);
-      expect(dialog!.textContent).toContain(text("settings.automation.grid.trendFilterHint"));
-      expect(dialog!.textContent).toContain(text("settings.automation.grid.stopOutHint"));
-      expect(dialog!.querySelector(".info-tip")).toBeNull();
-    } finally {
-      settingsState.showTooltips = previousTooltips;
-      paperState.setEnabled(false);
-    }
   });
 });
 
@@ -1503,31 +1489,14 @@ describe("FEAT-0842 — a new bot starts in the inspector", () => {
     expect(mocks.startNewInDesk).toHaveBeenCalledExactlyOnceWith("BTCUSDT");
   });
 
-  it("creates a grid bot from the control panel, shows mark-to-market summary, and renders account_unavailable when paper is off", () => {
+  it("shows a stored grid's mark-to-market summary, and renders account_unavailable when paper is off", () => {
     localStorage.clear();
     paperState.setEnabled(true);
+    saveGrid(grid("grid-eth", { name: "ETH Ladder", symbol: "ETHUSDT" }));
     render();
     showBotView("grids");
 
-    button(translation(en as Record<string, unknown>, "settings.automation.grid.createButton")).click();
-    flushSync();
-
-    setInput(host.querySelector("#grid-create-name") as HTMLInputElement, "ETH Ladder");
-    setInput(host.querySelector("#grid-create-symbol") as HTMLInputElement, "ETHUSDT");
-    setInput(host.querySelector("#grid-create-lower") as HTMLInputElement, "2500");
-    setInput(host.querySelector("#grid-create-upper") as HTMLInputElement, "3000");
-    setInput(host.querySelector("#grid-create-levels") as HTMLInputElement, "5");
-    setInput(host.querySelector("#grid-create-budget") as HTMLInputElement, "500");
-    setInput(host.querySelector("#grid-create-stopout-0-value") as HTMLInputElement, "2300");
-
-    host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
-    flushSync();
-
-    expect(mocks.validateGrid).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
-    const createdGrid = readGrids().find((entry) => entry.name === "ETH Ladder");
-    expect(createdGrid).toBeDefined();
-    const id = createdGrid!.id;
+    const id = "grid-eth";
     expect(host.querySelector(`[data-testid="grid-realized-${id}"]`)?.textContent?.trim()).toBe("0.00");
     expect(host.querySelector(`[data-testid="grid-unrealized-${id}"]`)?.textContent?.trim()).toMatch(
       /^(—|-?\d+\.\d{2})$/,

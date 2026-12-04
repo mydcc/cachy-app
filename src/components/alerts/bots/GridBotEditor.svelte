@@ -96,6 +96,13 @@
             options?: { confirmLiquidationRisk?: boolean },
         ) => Promise<string | null>;
         oncancel: () => void;
+        /** FEAT-0853 — the market a new grid starts on; a stored grid keeps its own. */
+        defaultSymbol?: string;
+        /**
+         * FEAT-0853 — called on an edit no input or change event reports: a row
+         * or filter added or removed, a suggestion applied.
+         */
+        onedit?: () => void;
     }
 
     let {
@@ -110,6 +117,8 @@
         onsave,
         onsaveandstart,
         oncancel,
+        defaultSymbol,
+        onedit,
     }: Props = $props();
 
     const creating = untrack(() => grid === null);
@@ -157,7 +166,7 @@
     }
 
     let name = $state(untrack(() => grid?.name ?? ""));
-    let symbol = $state(untrack(() => grid?.symbol ?? "BTCUSDT"));
+    let symbol = $state(untrack(() => grid?.symbol ?? defaultSymbol ?? "BTCUSDT"));
     let side = $state<GridSide>(untrack(() => grid?.side ?? "long"));
     let timeframe = $state<TimeframeString>(
         untrack(() => grid?.evaluation_timeframe ?? "1h"),
@@ -364,6 +373,7 @@
     function applySafeLeverage(): void {
         if (liquidationGate?.verdict !== "refused" || liquidationGate.maxSafeLeverage === null) return;
         leverageTyped = liquidationGate.maxSafeLeverage.toFixed(0);
+        onedit?.();
     }
 
     /** FEAT-0871 — the neutral buffer line's price in the preview, for the hint. */
@@ -394,9 +404,11 @@
     function applyAtrSuggestion(): void {
         if (!atrSuggestion) return;
         levelCountRaw = String(atrSuggestion.suggestedLevels);
+        onedit?.();
     }
 
     function addTrendFilter(): void {
+        onedit?.();
         trendRow = {
             field: "close",
             op: side === "short" ? "lte" : "gte",
@@ -405,10 +417,12 @@
     }
 
     function removeTrendFilter(): void {
+        onedit?.();
         trendRow = null;
     }
 
     function addStartTrigger(): void {
+        onedit?.();
         triggerRow = {
             field: "close",
             op: side === "short" ? "lte" : "gte",
@@ -417,6 +431,7 @@
     }
 
     function removeStartTrigger(): void {
+        onedit?.();
         triggerRow = null;
     }
 
@@ -459,6 +474,7 @@
     }
 
     function addStopOutRow(): void {
+        onedit?.();
         stopOutRows.push({
             field: "close",
             op: side === "short" ? "gte" : "lte",
@@ -467,6 +483,7 @@
     }
 
     function removeStopOutRow(index: number): void {
+        onedit?.();
         stopOutRows.splice(index, 1);
     }
 
