@@ -142,8 +142,10 @@
   }
 
   type DecimalLimitKey = Exclude<keyof RiskLimitInputs, "maxOpenPositions">;
+  type LimitField = { key: DecimalLimitKey; label: string; hint: string; unit: string };
 
-  const fields: LimitField[] = [
+  // Derived so the labels follow a language switch while the panel is open.
+  const fields: LimitField[] = $derived([
     {
       key: "maxPositionSizeUsdt",
       label: $_("settings.risk.maxPositionSize"),
@@ -174,12 +176,10 @@
       hint: $_("settings.risk.maxDailyLossHint"),
       unit: "USDT",
     },
-  ];
-
-  type LimitField = { key: DecimalLimitKey; label: string; hint: string; unit: string };
+  ]);
 
   // FEAT-0879 / ADR-0031 decision 6 — the budgets only a live grid reads.
-  const liveGridFields: LimitField[] = [
+  const liveGridFields: LimitField[] = $derived([
     {
       key: "maxLiveGridBudgetUsdt",
       label: $_("settings.risk.liveGrids.maxLiveGridBudget"),
@@ -192,14 +192,20 @@
       hint: $_("settings.risk.liveGrids.maxLiveGridsTotalBudgetHint"),
       unit: "USDT",
     },
-  ];
+  ]);
 
-  // Without a grid the check names only what is missing from the setup.
+  type MissingItem = { key: string; text: string };
+
+  // Without a grid the check names only the setup: the opt-in and the
+  // unset limits. Keyed by refusal, translated per item, so two refusals
+  // can never collide on the same text.
   const liveGridMissing = $derived(
-    liveGridReadiness(riskState.liveGridLimits()).map((refusal) =>
+    liveGridReadiness(riskState.liveGridLimits()).flatMap((refusal): MissingItem[] =>
       refusal.code === "limit-unset"
-        ? $_(`settings.risk.liveGrids.missing.${refusal.limit}`)
-        : $_("settings.risk.liveGrids.missing.off"),
+        ? [{ key: refusal.limit, text: $_(`settings.risk.liveGrids.missing.${refusal.limit}`) }]
+        : refusal.code === "live-grids-off"
+          ? [{ key: refusal.code, text: $_("settings.risk.liveGrids.missing.off") }]
+          : [],
     ),
   );
 
@@ -698,8 +704,8 @@
           {$_("settings.risk.liveGrids.missingTitle")}
         </p>
         <ul class="mt-1 list-disc pl-5 text-[11px] text-[var(--text-secondary)]">
-          {#each liveGridMissing as reason (reason)}
-            <li>{reason}</li>
+          {#each liveGridMissing as reason (reason.key)}
+            <li>{reason.text}</li>
           {/each}
         </ul>
       </div>

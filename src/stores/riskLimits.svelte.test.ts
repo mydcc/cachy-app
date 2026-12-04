@@ -214,4 +214,25 @@ describe("FEAT-0879 — live grid limits and opt-in", () => {
         expect(limits.maxLiveGridsTotalBudgetUsdt).toBeNull();
         riskState.setLiveGridsEnabled(false);
     });
+
+    it.each([["junk"], [{ enabled: "true" }], [null], [{ enabled: 1 }]])(
+        "reads a corrupt stored opt-in %j as off",
+        (liveGrids) => {
+            writeLegacy({ limits: {}, liveGrids });
+            riskState.reloadFromStorage();
+            expect(riskState.liveGridsEnabled).toBe(false);
+        },
+    );
+
+    it("reads a corrupt stored budget as unset, which refuses a live grid", () => {
+        writeLegacy({
+            limits: { maxLiveGridBudgetUsdt: "abc", maxLiveGridsTotalBudgetUsdt: "-5" },
+            liveGrids: { enabled: true },
+        });
+        riskState.reloadFromStorage();
+
+        expect(riskState.limit("maxLiveGridBudgetUsdt")).toBeNull();
+        expect(riskState.limit("maxLiveGridsTotalBudgetUsdt")).toBeNull();
+        riskState.setLiveGridsEnabled(false);
+    });
 });

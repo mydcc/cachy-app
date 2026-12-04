@@ -46,7 +46,8 @@ function lookup(
     const value = key
         .split(".")
         .reduce<unknown>((node, part) => (node as Record<string, unknown>)?.[part], bundle);
-    if (typeof value !== "string") return key;
+    // A missing key must fail the test, not compare the raw key with itself.
+    if (typeof value !== "string") throw new Error(`missing translation: ${key}`);
     return Object.entries(values).reduce(
         (text, [name, replacement]) => text.split(`{${name}}`).join(String(replacement)),
         value,

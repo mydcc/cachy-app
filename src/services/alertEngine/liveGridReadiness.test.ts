@@ -59,6 +59,12 @@ describe("FEAT-0879 — live grid readiness", () => {
         ]);
     });
 
+    it("refuses on the opt-in alone when every limit is set", () => {
+        expect(liveGridReadiness({ ...ALL_SET, enabled: false }, GRID)).toEqual([
+            { code: "live-grids-off" },
+        ]);
+    });
+
     it("is ready when every limit is set and the grid stays inside them", () => {
         expect(liveGridReadiness(ALL_SET, GRID)).toEqual([]);
         expect(liveGridReadiness(ALL_SET)).toEqual([]);

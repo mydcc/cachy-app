@@ -457,7 +457,11 @@ class RiskManager {
         return true;
     }
 
-    /** Clears every limit. Does not touch the kill switch or the sync stamp. */
+    /**
+     * Clears every limit, the live-grid budgets included. Does not touch the
+     * kill switch, the sync stamp or the live-grids opt-in: with the budgets
+     * unset a live grid is refused anyway.
+     */
     public resetLimits(): void {
         this._limits = { ...INITIAL_RISK_LIMITS };
         this._maxOpenPositionsInvalid = false;

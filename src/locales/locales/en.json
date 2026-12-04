@@ -3042,7 +3042,7 @@
       "maxOpenPositionsHint": "Adding to a position you already hold does not count as a new one.",
       "resetLimits": "Clear all limits",
       "resetTitle": "Clear all limits?",
-      "resetMessage": "Every limit will be switched off. The kill switch is not affected. Continue?",
+      "resetMessage": "Every limit will be switched off, the live-grid budgets included, so no live grid can start. The kill switch and the “Allow live grids” switch are not affected. Continue?",
       "liveGrids": {
         "title": "Live grids",
         "description": "A grid may run on an exchange account only inside limits you set yourself. Every limit below must be set before a live grid can start; Cachy ships no default for any of them.",
@@ -3052,7 +3052,7 @@
         "maxLiveGridBudgetHint": "Largest quote budget (the ladder's total order value) one live grid may run with.",
         "maxLiveGridsTotalBudget": "Max budget of all live grids",
         "maxLiveGridsTotalBudgetHint": "Largest quote budget all live grids together may run with.",
-        "missingTitle": "A live grid cannot start yet. Missing:",
+        "missingTitle": "Not ready for a live grid yet:",
         "missing": {
           "off": "Live grids are switched off",
           "maxLeverage": "Max leverage (limits above)",

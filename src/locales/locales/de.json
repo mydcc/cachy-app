@@ -3042,7 +3042,7 @@
       "maxOpenPositionsHint": "Das Aufstocken einer bereits gehaltenen Position zählt nicht als neue.",
       "resetLimits": "Alle Limits löschen",
       "resetTitle": "Alle Limits löschen?",
-      "resetMessage": "Jedes Limit wird ausgeschaltet. Der Kill Switch ist davon nicht betroffen. Fortfahren?",
+      "resetMessage": "Jedes Limit wird ausgeschaltet, auch die Live-Grid-Budgets, sodass kein Live-Grid starten kann. Der Kill Switch und der Schalter „Live-Grids erlauben“ sind davon nicht betroffen. Fortfahren?",
       "liveGrids": {
         "title": "Live-Grids",
         "description": "Ein Grid darf auf einem Börsenkonto nur innerhalb von Limits laufen, die du selbst setzt. Jedes Limit unten muss gesetzt sein, bevor ein Live-Grid starten kann; Cachy gibt für keines einen Standardwert vor.",
@@ -3052,12 +3052,12 @@
         "maxLiveGridBudgetHint": "Größtes Quote-Budget (Gesamtwert der Orders der Leiter), mit dem ein einzelnes Live-Grid laufen darf.",
         "maxLiveGridsTotalBudget": "Max. Budget aller Live-Grids",
         "maxLiveGridsTotalBudgetHint": "Größtes Quote-Budget, mit dem alle Live-Grids zusammen laufen dürfen.",
-        "missingTitle": "Ein Live-Grid kann noch nicht starten. Es fehlt:",
+        "missingTitle": "Für ein Live-Grid noch nicht bereit:",
         "missing": {
           "off": "Live-Grids sind ausgeschaltet",
           "maxLeverage": "Max. Hebel (Limits oben)",
           "maxDailyLossUsdt": "Max. Verlust pro Tag (Limits oben)",
-          "autoEngageDailyLossUsdt": "Automatischer Not-Aus bei Tagesverlust (Not-Aus oben)",
+          "autoEngageDailyLossUsdt": "Automatischer Kill Switch bei Tagesverlust (Kill Switch oben)",
           "maxLiveGridBudgetUsdt": "Max. Budget pro Live-Grid",
           "maxLiveGridsTotalBudgetUsdt": "Max. Budget aller Live-Grids"
         },
