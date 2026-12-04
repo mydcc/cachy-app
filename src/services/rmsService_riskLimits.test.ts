@@ -1044,6 +1044,8 @@ describe("FEAT-0013 — Class A", () => {
                 autoEngageDailyLossUsdt: null,
             },
             killSwitchAutoEngageSuppressedFor: null,
+            // FEAT-0879: the live-grid opt-in, local like the rest.
+            liveGrids: { enabled: false },
         });
     });
 });

@@ -46,7 +46,8 @@ function lookup(
     const value = key
         .split(".")
         .reduce<unknown>((node, part) => (node as Record<string, unknown>)?.[part], bundle);
-    if (typeof value !== "string") return key;
+    // A missing key must fail the test, not compare the raw key with itself.
+    if (typeof value !== "string") throw new Error(`missing translation: ${key}`);
     return Object.entries(values).reduce(
         (text, [name, replacement]) => text.split(`{${name}}`).join(String(replacement)),
         value,
@@ -622,5 +623,57 @@ describe("FEAT-0800 — the guarantees stay visible, the explanations do not", (
             (candidate) => candidate.getAttribute("for") === "kill-switch-confirm-engage",
         );
         expect(label?.querySelector(".info-tip")).toBeNull();
+    });
+});
+
+describe("FEAT-0879 — live grids in the risk settings", () => {
+    const missingList = () => host.querySelector('[data-testid="live-grid-missing"]');
+
+    it("shows live grids off and names every missing limit", () => {
+        const toggle = input("risk-liveGridsEnabled");
+        expect(toggle.checked).toBe(false);
+        const text = missingList()?.textContent ?? "";
+        for (const key of [
+            "settings.risk.liveGrids.missing.off",
+            "settings.risk.liveGrids.missing.maxLeverage",
+            "settings.risk.liveGrids.missing.maxDailyLossUsdt",
+            "settings.risk.liveGrids.missing.autoEngageDailyLossUsdt",
+            "settings.risk.liveGrids.missing.maxLiveGridBudgetUsdt",
+            "settings.risk.liveGrids.missing.maxLiveGridsTotalBudgetUsdt",
+        ]) {
+            expect(text, key).toContain(lookup(en, key));
+        }
+    });
+
+    it("stores both budgets and drops them from the missing list", () => {
+        typeInto(input("risk-maxLiveGridBudgetUsdt"), "1000");
+        typeInto(input("risk-maxLiveGridsTotalBudgetUsdt"), "2500");
+
+        expect(riskState.limit("maxLiveGridBudgetUsdt")?.toString()).toBe("1000");
+        expect(riskState.limit("maxLiveGridsTotalBudgetUsdt")?.toString()).toBe("2500");
+        const text = missingList()?.textContent ?? "";
+        expect(text).not.toContain(lookup(en, "settings.risk.liveGrids.missing.maxLiveGridBudgetUsdt"));
+        expect(text).not.toContain(
+            lookup(en, "settings.risk.liveGrids.missing.maxLiveGridsTotalBudgetUsdt"),
+        );
+    });
+
+    it("says live grids are ready once everything is set and switched on", () => {
+        riskState.setLimit("maxLeverage", "10");
+        riskState.setLimit("maxDailyLossUsdt", "200");
+        riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "150");
+        riskState.setLimit("maxLiveGridBudgetUsdt", "1000");
+        riskState.setLimit("maxLiveGridsTotalBudgetUsdt", "2500");
+        flushSync();
+
+        const toggle = input("risk-liveGridsEnabled");
+        toggle.checked = true;
+        toggle.dispatchEvent(new Event("change", { bubbles: true }));
+        flushSync();
+
+        expect(riskState.liveGridsEnabled).toBe(true);
+        expect(missingList()).toBeNull();
+        expect(host.textContent).toContain(lookup(en, "settings.risk.liveGrids.ready"));
+        riskState.setLiveGridsEnabled(false);
     });
 });
