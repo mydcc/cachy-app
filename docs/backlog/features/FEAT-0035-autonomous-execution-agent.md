@@ -76,7 +76,6 @@ backlog that could do real harm if built early.
 
 - [ADR-0031](../../adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md)
   — a live grid is trader-authored and decided there, not here
-
 - [`docs/MILESTONES.md`](../../MILESTONES.md) — M9
 - [`docs/VISION.md`](../../VISION.md) — commitment 2
 - [`docs/adr/0004-spacetimedb-data-scope.md`](../../adr/0004-spacetimedb-data-scope.md) §4

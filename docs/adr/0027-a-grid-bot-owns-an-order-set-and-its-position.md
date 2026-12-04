@@ -118,7 +118,8 @@ both legs included — as an amount and as a share of the paper account.
 - A pause that leaves the ladder placing new orders.
 - A stop that cancels the ladder but leaves the position open, or closes the
   position but leaves orders resting.
-- Live grid execution before FEAT-0035 and its own gate decision.
+- Live grid execution outside the gate decision of
+  [ADR-0031](0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md).
 
 ## Alternatives considered
 
