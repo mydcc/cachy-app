@@ -38,6 +38,8 @@ export interface LiveBookOrder {
   reduceOnly?: boolean;
   qty: string;
   price?: string;
+  /** Cumulative quantity filled so far, as the venue reports it. */
+  filledQty?: string;
   status: string;
 }
 
