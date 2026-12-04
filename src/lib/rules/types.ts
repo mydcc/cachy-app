@@ -563,7 +563,8 @@ export interface GridDocument {
   trailing?: GridTrailing;
   /**
    * FEAT-0869 — the leverage the grid's opening fills are booked at, a whole
-   * number from 1 to 125. Absent: the account's leverage, as before.
+   * number from 1 to 125. Every grid states one (FEAT-0876, ADR-0027 point
+   * 18); absent only on a grid stored before, which cannot start or resume.
    */
   leverage?: DecimalString;
   /** While false, the grid withdraws its resting opening orders. */

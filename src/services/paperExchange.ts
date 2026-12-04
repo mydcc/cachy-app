@@ -152,9 +152,17 @@ function requirePrice(symbol: string): Decimal {
  * at this leverage, so the estimate and the simulator agree.
  */
 export function paperFillLeverage(symbol: string): Decimal {
+    return paperFedLeverage(symbol) ?? new Decimal(1);
+}
+
+/**
+ * FEAT-0876 — the leverage the trader works at, or `null` without a usable
+ * feed. The grid editor prefills a grid's own leverage from it, and would
+ * rather leave the field empty than write a 1x nobody chose.
+ */
+export function paperFedLeverage(symbol: string): Decimal | null {
     const fed = leverageFeed(symbol);
-    if (fed !== null && fed.isFinite() && fed.gt(0)) return fed;
-    return new Decimal(1);
+    return fed !== null && fed.isFinite() && fed.gt(0) ? fed : null;
 }
 
 /** FEAT-0869 — the positive leverage a payload states, or null. */

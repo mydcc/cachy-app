@@ -136,6 +136,8 @@ function makeGrid(overrides: Partial<GridDocument> = {}): GridDocument {
     consequence_level: "simulate",
     enabled: true,
     provenance: { source: "human", created_at_ms: 1700000000000 },
+    // FEAT-0876: every grid states its own leverage; the account default is 10.
+    leverage: "10",
     ...overrides,
   };
 }
@@ -2058,17 +2060,6 @@ describe("FEAT-0869 — a grid books its fills at its own leverage", () => {
     await vi.waitFor(() => expect(paperState.positions).toHaveLength(1));
     expect(paperState.positions[0].leverage).toBe("7");
   });
-
-  it("keeps the account's leverage for a grid that states none", async () => {
-    // 5x: at 20x this ladder would liquidate before its 38000 stop (FEAT-0874).
-    tradeState.leverage = "5";
-    saveGrid(makeGrid());
-    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
-
-    setLivePrice("42900");
-    await vi.waitFor(() => expect(paperState.positions).toHaveLength(1));
-    expect(paperState.positions[0].leverage).toBe("5");
-  });
 });
 
 describe("FEAT-0871 — a neutral grid trades both directions around a buffer line", () => {
@@ -2390,7 +2381,8 @@ describe("FEAT-0874 — a start whose liquidation comes before its stop is refus
     await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
 
     expect(readGridState("grid-1")?.status).toBe("active");
-    expect(readGridState("grid-1")?.liquidationRiskAcceptedHash).toBeUndefined();
+    // FEAT-0876: the run keeps what was accepted, so a resume does not ask again.
+    expect(readGridState("grid-1")?.liquidationRisksAccepted).toEqual(["no-price-stop"]);
   });
 
   const above46000: Condition = {
@@ -2458,6 +2450,211 @@ describe("FEAT-0874 — a start whose liquidation comes before its stop is refus
     expect(state?.stopReason).toBe("start_refused");
     expect(state?.startRefusedReason).toBe("liquidation-unconfirmed:no-price-stop,tiers-unknown");
     expect(ownOrders()).toHaveLength(0);
+  });
+});
+
+describe("FEAT-0876 — a grid states its own leverage, and a resume is gated", () => {
+  const indicatorStop: Condition = {
+    kind: "compare",
+    left: { kind: "indicator", indicator: { id: "sma", params: { period: 2 } } },
+    op: "lt",
+    right: { kind: "constant", value: "38000" },
+    timeframe: "1h",
+  };
+  const above46000: Condition = {
+    kind: "compare",
+    left: { kind: "price", field: "close" },
+    op: "gt",
+    right: { kind: "constant", value: "46000" },
+    timeframe: "1h",
+  };
+  const ownOrders = () => paperState.orders.filter((o) => o.botId === "grid-1");
+  const opening = () => ownOrders().filter((o) => (o.clientOrderId ?? "").endsWith(":open"));
+  const closing = () => ownOrders().filter((o) => (o.clientOrderId ?? "").endsWith(":close"));
+
+  it("refuses to start a grid that states no leverage", async () => {
+    saveGrid(makeGrid({ leverage: undefined }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "leverage-required" });
+    expect(ownOrders()).toHaveLength(0);
+    expect(readGridState("grid-1")?.status ?? "armed").toBe("armed");
+  });
+
+  it("refuses to arm a grid that states no leverage", async () => {
+    gridRuntime.configure(buildTestEnv({ now: () => 2.5 * HOUR_MS }));
+    saveGrid(makeGrid({ leverage: undefined, start_trigger: above46000 }));
+
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: false,
+      reason: "leverage-required",
+    });
+    expect(readGridState("grid-1")?.status ?? "armed").toBe("armed");
+  });
+
+  it("opens nothing new for a running grid that states no leverage, but keeps closing", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    setLivePrice("42900");
+    await vi.waitFor(() => expect(closing()).toHaveLength(1));
+
+    // A run stored before every grid had to state its leverage: its resting
+    // openings carry none and would fill at the account's.
+    expect(opening().length).toBeGreaterThan(0);
+    saveGrid(makeGrid({ leverage: undefined }));
+    expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: true });
+
+    expect(opening()).toHaveLength(0);
+    expect(closing()).toHaveLength(1);
+  });
+
+  it("refuses to arm a relative grid that states no leverage, before any gate — FEAT-0876 D8", async () => {
+    gridRuntime.configure(buildTestEnv({ now: () => 2.5 * HOUR_MS }));
+    const { lower_price: _lower, upper_price: _upper, ...relative } = makeGrid({
+      leverage: undefined,
+      start_trigger: above46000,
+      relative_range: { below_pct: "5", above_pct: "5", stop_pct: "10" },
+      stop_out: [],
+    });
+    saveGrid(relative);
+
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: false,
+      reason: "leverage-required",
+    });
+  });
+
+  it("refuses to start a grid that states no leverage before it reads the price", async () => {
+    gridRuntime.configure(buildTestEnv({ referencePrice: () => null }));
+    saveGrid(makeGrid({ leverage: undefined }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "leverage-required" });
+  });
+
+  it("accepts only the risks the trader was shown", async () => {
+    saveGrid(makeGrid({ stop_out: [indicatorStop] }));
+
+    expect(
+      await gridRuntime.startGrid("grid-1", {
+        confirmLiquidationRisk: true,
+        acceptedRisks: ["tiers-unknown"],
+      }),
+    ).toEqual({ ok: false, reason: "liquidation-unconfirmed:no-price-stop" });
+    expect(
+      await gridRuntime.startGrid("grid-1", {
+        confirmLiquidationRisk: true,
+        acceptedRisks: ["no-price-stop"],
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  it("accepts on resume only the risks the trader was shown", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+    saveGrid(makeGrid({ stop_out: [indicatorStop] }));
+
+    expect(
+      await gridRuntime.resumeGrid("grid-1", {
+        confirmLiquidationRisk: true,
+        acceptedRisks: ["tiers-unknown"],
+      }),
+    ).toEqual({ ok: false, reason: "liquidation-unconfirmed:no-price-stop" });
+    expect(readGridState("grid-1")?.status).toBe("paused");
+  });
+
+  it("keeps what was accepted for the run when a resume fails", async () => {
+    saveGrid(makeGrid({ stop_out: [indicatorStop] }));
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: true,
+    });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+    const acceptedHash = readGridState("grid-1")?.liquidationRiskAcceptedHash;
+
+    // The tiers are gone, and the reconcile after the gate throws.
+    marketState.setPositionTiers("BTCUSDT", []);
+    let metaCalls = 0;
+    gridRuntime.configure(
+      buildTestEnv({
+        ensurePositionTiers: async () => {},
+        ensureSymbolMeta: async () => {
+          metaCalls += 1;
+          if (metaCalls >= 2) throw new Error("metadata unavailable mid-reconcile");
+        },
+      }),
+    );
+    expect(await gridRuntime.resumeGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: false,
+      reason: "resume-failed",
+    });
+
+    expect(readGridState("grid-1")?.status).toBe("paused");
+    expect(readGridState("grid-1")?.liquidationRisksAccepted).toEqual(["no-price-stop"]);
+    expect(readGridState("grid-1")?.liquidationRiskAcceptedHash).toBe(acceptedHash);
+  });
+
+  it("refuses to resume a grid that states no leverage", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+    saveGrid(makeGrid({ leverage: undefined }));
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({ ok: false, reason: "leverage-required" });
+    expect(readGridState("grid-1")?.status).toBe("paused");
+  });
+
+  it("refuses a resume whose liquidation comes before its stop", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+    saveGrid(makeGrid({ leverage: "50" }));
+
+    expect(await gridRuntime.resumeGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: false,
+      reason: "liquidation-before-stop",
+    });
+    expect(readGridState("grid-1")?.status).toBe("paused");
+  });
+
+  it("asks before a resume whose risk cannot be checked, and resumes once given", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+    marketState.setPositionTiers("BTCUSDT", []);
+    gridRuntime.configure(buildTestEnv({ ensurePositionTiers: async () => {} }));
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "liquidation-unconfirmed:tiers-unknown",
+    });
+    expect(readGridState("grid-1")?.status).toBe("paused");
+    expect(await gridRuntime.resumeGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: true,
+    });
+    expect(readGridState("grid-1")?.status).toBe("active");
+  });
+
+  it("does not ask again on resume for the risk the trader accepted at start", async () => {
+    saveGrid(makeGrid({ stop_out: [indicatorStop] }));
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: true,
+    });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({ ok: true });
+  });
+
+  it("asks again on resume once the strategy was edited", async () => {
+    saveGrid(makeGrid({ stop_out: [indicatorStop] }));
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: true,
+    });
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+    saveGrid(makeGrid({ stop_out: [indicatorStop], leverage: "9" }));
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "liquidation-unconfirmed:no-price-stop",
+    });
   });
 });
 
@@ -2669,6 +2866,14 @@ describe("FEAT-0872 — a trailing relative range moves its stop along", () => {
     await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
     expect(readGridState("grid-1")?.trailShifts).toBe(1);
   }
+
+  it("gates a resume against the moved stop, not the one it started with — FEAT-0876", async () => {
+    await shiftOnce();
+    expect(await gridRuntime.pauseGrid("grid-1")).toEqual({ ok: true });
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({ ok: true });
+    expect(readGridState("grid-1")?.status).toBe("active");
+  });
 
   it("fires the moved stop on the mark price", async () => {
     await shiftOnce();

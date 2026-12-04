@@ -25,6 +25,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setPaperLeverageFeed } from "../../../services/paperExchange";
+import { Decimal } from "decimal.js";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
@@ -184,6 +186,8 @@ function grid(id: string, overrides: Partial<GridDocument> = {}): GridDocument {
     consequence_level: "simulate",
     enabled: true,
     provenance: { source: "human", created_at_ms: 1 },
+    // FEAT-0876: every grid states its own leverage.
+    leverage: "10",
     ...overrides,
   };
 }
@@ -331,6 +335,11 @@ afterEach(() => {
   paperState.setConfig("allowManualAddsToGridPositions", previousManualAdds);
   paperState.setEnabled(false);
 });
+
+// FEAT-0876: the grid editor prefills a grid's own leverage from the account's;
+// the app always has one, so the tests feed one too.
+beforeEach(() => setPaperLeverageFeed(() => new Decimal(10)));
+afterEach(() => setPaperLeverageFeed(() => null));
 
 describe("FEAT-0825 — the desk shows only the executing account's bots", () => {
   it("hides paper bots while a live account is active and says how many", () => {
@@ -618,6 +627,22 @@ describe("BotsTab order intent", () => {
     const trail = host.querySelector('[data-testid="control-grid-trail-grid-a"]');
     expect(trail, "the shift count is not shown").not.toBeNull();
     expect(trail!.textContent).toContain("trailed 1/4");
+  });
+
+  it("names a grid that states no leverage, and only that one — FEAT-0876", () => {
+    const { leverage: _omitted, ...withoutLeverage } = grid("grid-a");
+    saveGrid(withoutLeverage);
+    saveGrid(grid("grid-b"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    const note = host.querySelector('[data-testid="control-grid-leverage-missing-grid-a"]');
+    expect(note, "the missing leverage is not named").not.toBeNull();
+    expect(note!.textContent).toContain(
+      translation(en as Record<string, unknown>, "botsList.grid.leverageMissing"),
+    );
+    expect(host.querySelector('[data-testid="control-grid-leverage-missing-grid-b"]')).toBeNull();
   });
 
   it("says why a triggered start was refused — FEAT-0851", () => {

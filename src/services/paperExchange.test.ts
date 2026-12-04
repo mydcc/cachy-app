@@ -32,6 +32,7 @@ import {
     paperExchange,
     setPaperPriceFeed,
     setPaperLeverageFeed,
+    paperFedLeverage,
     PaperExchangeError,
 } from "./paperExchange";
 import { paperState } from "../stores/paperTrading.svelte";
@@ -378,6 +379,19 @@ describe("paperExchange — resting orders", () => {
         paperExchange.settleRestingOrders("BTCUSDT", new Decimal(55001));
         expect(paperState.positions).toHaveLength(1);
         expect(paperState.positions[0].side).toBe("short");
+    });
+
+    it("reports no leverage without a feed instead of inventing 1x (FEAT-0876)", () => {
+        setPaperLeverageFeed(() => null);
+        expect(paperFedLeverage("BTCUSDT")).toBeNull();
+        setPaperLeverageFeed(() => new Decimal(0));
+        expect(paperFedLeverage("BTCUSDT")).toBeNull();
+        setPaperLeverageFeed(() => new Decimal(20));
+        try {
+            expect(paperFedLeverage("BTCUSDT")?.toString()).toBe("20");
+        } finally {
+            setPaperLeverageFeed(() => null);
+        }
     });
 
     it("opens a resting limit at the leverage it was placed with (FEAT-0869)", async () => {

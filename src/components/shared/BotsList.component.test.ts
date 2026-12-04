@@ -770,7 +770,7 @@ describe("FEAT-0822 — firing limits and the kill switch", () => {
 });
 
 describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confirmation, and account_unavailable", () => {
-    function seedGrid(id = "grid-1") {
+    function seedGrid(id = "grid-1", { withoutLeverage = false } = {}) {
         const grid = {
             kind: "grid" as const,
             schema_version: 1,
@@ -796,6 +796,8 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             consequence_level: "simulate" as const,
             enabled: true,
             provenance: { source: "human" as const, created_at_ms: 1700000000000 },
+            // FEAT-0876: every grid states its own leverage.
+            ...(withoutLeverage ? {} : { leverage: "10" }),
         };
         localStorage.setItem("cachy_grids_v1", JSON.stringify([grid]));
         alertState.gridsVersion += 1;
@@ -877,6 +879,81 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         );
     });
 
+    it("FEAT-0876 — offers to resume anyway when the liquidation cannot be checked", async () => {
+        seedGrid("grid-1");
+        setGridState("grid-1", "paused");
+        render();
+        resumeGridBotMock.mockResolvedValueOnce({
+            ok: false,
+            reason: "liquidation-unconfirmed:tiers-unknown",
+        });
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        row.querySelector<HTMLElement>('[data-testid="grid-pause-toggle"]')!.click();
+
+        const anyway = await vi.waitFor(() => {
+            const button = row.querySelector<HTMLButtonElement>('[data-testid="grid-start-anyway-grid-1"]');
+            expect(button).not.toBeNull();
+            return button!;
+        });
+        expect(anyway.textContent).toContain(lookup(en, "botsList.grid.resumeAnyway"));
+        expect(row.textContent).toContain(lookup(en, "settings.automation.grid.liquidationRiskTiersUnknown"));
+
+        anyway.click();
+        await vi.waitFor(() =>
+            expect(resumeGridBotMock).toHaveBeenLastCalledWith("grid-1", {
+                confirmLiquidationRisk: true,
+                acceptedRisks: ["tiers-unknown"],
+            }),
+        );
+        expect(startGridBotMock).not.toHaveBeenCalled();
+    });
+
+    it("FEAT-0876 — drops the offer to confirm once the grid's state changed", async () => {
+        seedGrid("grid-1");
+        setGridState("grid-1", "paused");
+        render();
+        resumeGridBotMock.mockResolvedValueOnce({
+            ok: false,
+            reason: "liquidation-unconfirmed:tiers-unknown",
+        });
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        row.querySelector<HTMLElement>('[data-testid="grid-pause-toggle"]')!.click();
+        await vi.waitFor(() =>
+            expect(row.querySelector('[data-testid="grid-start-anyway-grid-1"]')).not.toBeNull(),
+        );
+
+        // Stopped out meanwhile: the offer was for a resume, not for a start.
+        setGridState("grid-1", "closed");
+        flushSync();
+        expect(row.querySelector('[data-testid="grid-start-anyway-grid-1"]')).toBeNull();
+    });
+
+    it("FEAT-0876 — names a grid that states no leverage, and the refusal of its start", async () => {
+        seedGrid("grid-1", { withoutLeverage: true });
+        render();
+        startGridBotMock.mockResolvedValueOnce({ ok: false, reason: "leverage-required" });
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        row.querySelector<HTMLElement>('[data-testid="grid-start"]')!.click();
+        await vi.waitFor(() => expect(startGridBotMock).toHaveBeenCalledWith("grid-1"));
+        expect(row.querySelector('[data-testid="grid-leverage-missing"]')?.textContent).toContain(
+            lookup(en, "botsList.grid.leverageMissing"),
+        );
+        await vi.waitFor(() =>
+            expect(row.textContent).toContain(lookup(en, "botsList.grid.refusal.leverageRequired")),
+        );
+    });
+
+    it("FEAT-0876 — says nothing about leverage for a grid that states one", () => {
+        seedGrid("grid-1");
+        render();
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        expect(row.querySelector('[data-testid="grid-leverage-missing"]')).toBeNull();
+    });
+
     it("FEAT-0874 — offers to start anyway when the liquidation cannot be checked, naming why", async () => {
         seedGrid("grid-1");
         render();
@@ -899,7 +976,10 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
 
         anyway.click();
         await vi.waitFor(() =>
-            expect(startGridBotMock).toHaveBeenLastCalledWith("grid-1", { confirmLiquidationRisk: true }),
+            expect(startGridBotMock).toHaveBeenLastCalledWith("grid-1", {
+                confirmLiquidationRisk: true,
+                acceptedRisks: ["no-price-stop", "tiers-unknown"],
+            }),
         );
     });
 

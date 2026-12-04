@@ -169,9 +169,10 @@ pub struct GridDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trailing: Option<GridTrailing>,
     /// FEAT-0869 — the leverage the grid's opening fills are booked at, a
-    /// whole number from 1 to [`GRID_MAX_LEVERAGE`]. Absent: the account's
-    /// current leverage, as before the field existed, so a stored grid keeps
-    /// its identity.
+    /// whole number from 1 to [`GRID_MAX_LEVERAGE`]. Every grid states one
+    /// (ADR-0027 point 18); it stays optional here only so a grid stored
+    /// before keeps loading and keeps its identity. The runtime refuses to
+    /// start or resume such a grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leverage: Option<Decimal>,
     /// While this reads false the grid withdraws its resting opening orders
