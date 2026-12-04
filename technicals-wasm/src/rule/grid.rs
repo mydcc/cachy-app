@@ -326,6 +326,7 @@ impl GridDocument {
         self.validate_trailing(&mut out);
         self.validate_level(&mut out);
         self.validate_conditions(&mut out);
+        self.validate_live_stop(&mut out);
         self.provenance.validate("provenance", &mut out);
 
         if out.is_empty() {
@@ -556,19 +557,41 @@ impl GridDocument {
                 "consequence_level",
                 "a grid places orders; `notify` cannot. Author it at `simulate`",
             )),
-            ConsequenceLevel::Send => out.push(RuleRefusal::new(
-                RefusalCode::GridPaperOnly,
-                "consequence_level",
-                "a grid runs on the paper account only; live execution waits for \
-                 its own gate decision (FEAT-0035)",
-            )),
+            // ADR-0031 decision 2: a live grid is a `send` copy of a paper
+            // grid. What it needs beyond a paper grid is refused by
+            // `validate_live_stop` here and by the runtime's live gate.
+            ConsequenceLevel::Send => {}
+        }
+    }
+
+    /// ADR-0031 decision 5 — the venue stop of a live position sits at the
+    /// grid's price stop, so a live grid states one on every side it opens:
+    /// below for a long, above for a short, both for a neutral one. A
+    /// relative range carries both in its range (point 12).
+    fn validate_live_stop(&self, out: &mut Vec<RuleRefusal>) {
+        if self.consequence_level != ConsequenceLevel::Send || self.relative_range.is_some() {
+            return;
+        }
+        let falls: Vec<bool> = self.stop_out.iter().filter_map(price_stop_falls).collect();
+        let covered = match self.side {
+            GridSide::Long => falls.contains(&true),
+            GridSide::Short => falls.contains(&false),
+            GridSide::Neutral => falls.contains(&true) && falls.contains(&false),
+        };
+        if !covered {
+            out.push(RuleRefusal::new(
+                RefusalCode::GridLiveNeedsPriceStop,
+                "stop_out",
+                "a live grid needs a price stop on the side it loses on; the venue \
+                 stop of its position sits there",
+            ));
         }
     }
 
     fn validate_conditions(&self, out: &mut Vec<RuleRefusal>) {
-        // `simulate` is the only level that passes, and it may read account
-        // state; validating as if it could keeps an account condition from
-        // being refused twice on a document already refused for its level.
+        // `simulate` and `send` pass and both may read account state;
+        // validating as if it could keeps an account condition from being
+        // refused twice on a `notify` document already refused for its level.
         const MAY_READ_ACCOUNT: bool = true;
 
         if let Some(filter) = &self.trend_filter {
@@ -896,9 +919,14 @@ mod tests {
     }
 
     #[test]
-    fn a_send_level_grid_is_refused_as_paper_only_and_notify_as_too_low() {
+    fn a_send_level_grid_validates_with_its_own_hash_and_notify_is_too_low() {
+        // ADR-0031 decision 2: a live grid is a derived `send` copy; the core
+        // accepts it, and it hashes apart from the paper grid it came from.
         let send = grid_json(&[("consequence_level", serde_json::json!("send"))]);
-        assert!(codes(&send).contains(&(RefusalCode::GridPaperOnly, "consequence_level".into())));
+        let live = parse_grid(&send).unwrap();
+        let paper = parse_grid(&grid_json(&[])).unwrap();
+        assert_ne!(live.content_hash().unwrap(), paper.content_hash().unwrap());
+        assert_eq!(parse_grid(&serialise_grid(&live).unwrap()).unwrap(), live);
         let notify = grid_json(&[("consequence_level", serde_json::json!("notify"))]);
         assert!(codes(&notify).contains(&(
             RefusalCode::ConsequenceLevelTooLow,
@@ -1319,6 +1347,51 @@ mod tests {
             })
         };
         serde_json::json!([stop("lt", "38000"), stop("gt", "46000")])
+    }
+
+    /// ADR-0031 decision 5: the venue stop sits at the grid's price stop, so a
+    /// live grid must state one on the side it loses on.
+    #[test]
+    fn a_live_grid_without_a_price_stop_on_its_losing_side_is_refused() {
+        let price_stop = |op: &str, value: &str| {
+            serde_json::json!({
+                "kind": "compare",
+                "left": { "kind": "price", "field": "close" },
+                "op": op,
+                "right": { "kind": "constant", "value": value },
+                "timeframe": "1h"
+            })
+        };
+        let live = |side: &str, stops: serde_json::Value| {
+            grid_json(&[
+                ("consequence_level", serde_json::json!("send")),
+                ("side", serde_json::json!(side)),
+                ("stop_out", stops),
+            ])
+        };
+        let refused = (RefusalCode::GridLiveNeedsPriceStop, "stop_out".to_string());
+
+        // A stop that reads no price against a constant gives the venue nothing.
+        let no_price = live("long", serde_json::json!([price_stop("eq", "38000")]));
+        assert!(codes(&no_price).contains(&refused));
+        // A short stopped only below its range would grow unprotected above.
+        let wrong_side = live("short", serde_json::json!([price_stop("lt", "38000")]));
+        assert!(codes(&wrong_side).contains(&refused));
+
+        assert!(parse_grid(&live("long", serde_json::json!([price_stop("lt", "38000")]))).is_ok());
+        assert!(parse_grid(&live("short", serde_json::json!([price_stop("gt", "52000")]))).is_ok());
+        // The paper grid keeps its freedom: any stop-out condition will do.
+        let paper = grid_json(&[("stop_out", serde_json::json!([price_stop("eq", "38000")]))]);
+        assert!(parse_grid(&paper).is_ok());
+        // A relative range carries its price stop in the range (point 12).
+        let mut relative: serde_json::Value = serde_json::from_str(&relative_json(
+            "long",
+            range("5", "5", "8"),
+            serde_json::json!([]),
+        ))
+        .unwrap();
+        relative["consequence_level"] = serde_json::json!("send");
+        assert!(parse_grid(&relative.to_string()).is_ok());
     }
 
     #[test]

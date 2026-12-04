@@ -5569,6 +5569,7 @@
       "gridRiskSizingUnsupported": "A grid cannot be sized by percent of risk, because a ladder has no single stop distance. Set a budget in the quote currency.",
       "gridStopOutRequired": "A grid needs a stop-out: the condition under which it cancels its orders and closes the position. It cannot be left empty.",
       "gridPaperOnly": "Grids run on the paper account only. Live execution is not available for grids.",
+      "gridLiveNeedsPriceStop": "A live grid needs a price stop on the side it loses on: below the range for a long, above it for a short, both for a neutral grid. The exchange's stop for its position is placed there.",
       "executableTextRejected": "A strategy is checkable data, not executable text. Free-text expressions are refused.",
       "unsupportedSchemaVersion": "This rule uses a schema version this build of the app cannot read.",
       "migrationNotPossible": "The rule cannot be carried to the current schema version with its meaning intact, so it is refused rather than reinterpreted.",

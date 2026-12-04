@@ -5569,6 +5569,7 @@
       "gridRiskSizingUnsupported": "Ein Grid lässt sich nicht nach Prozent Risiko bemessen, weil eine Leiter keinen einzelnen Stop-Abstand hat. Lege ein Budget in der Quote-Währung fest.",
       "gridStopOutRequired": "Ein Grid braucht einen Stop-out: die Bedingung, unter der es seine Orders storniert und die Position schließt. Das Feld darf nicht leer sein.",
       "gridPaperOnly": "Grids laufen nur auf dem Paper-Konto. Live-Ausführung gibt es für Grids nicht.",
+      "gridLiveNeedsPriceStop": "Ein Live-Grid braucht einen Preis-Stop auf der Seite, auf der es verliert: unter der Range für Long, darüber für Short, beides für ein neutrales Grid. Dort setzt die Börse den Stop für seine Position.",
       "executableTextRejected": "Eine Strategie ist prüfbare Daten, kein ausführbarer Text. Freitext-Ausdrücke werden abgelehnt.",
       "unsupportedSchemaVersion": "Diese Regel nutzt eine Schema-Version, die diese App-Version nicht lesen kann.",
       "migrationNotPossible": "Die Regel lässt sich nicht bedeutungserhaltend auf die aktuelle Schema-Version übertragen und wird abgelehnt, statt umgedeutet zu werden.",

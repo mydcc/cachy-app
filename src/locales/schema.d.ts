@@ -4610,6 +4610,7 @@ export type TranslationKey =
   | "rules.refusal.gridRiskSizingUnsupported"
   | "rules.refusal.gridStopOutRequired"
   | "rules.refusal.gridPaperOnly"
+  | "rules.refusal.gridLiveNeedsPriceStop"
   | "rules.refusal.executableTextRejected"
   | "rules.refusal.unsupportedSchemaVersion"
   | "rules.refusal.migrationNotPossible"

@@ -127,9 +127,19 @@ describe("a grid document (FEAT-0819)", () => {
     expect(pairs).toContain("grid_stop_out_required@stop_out");
   });
 
-  it("refuses a send-level grid as paper only", () => {
-    const { pairs } = refusalsOf(gridDocument({ consequence_level: "send" }));
-    expect(pairs).toContain("grid_paper_only@consequence_level");
+  it("accepts a send-level grid with its own hash (ADR-0031 decision 2)", () => {
+    const live = gridDocument({ consequence_level: "send" });
+
+    expect(ruleSchema.validateGrid(live).consequence_level).toBe("send");
+    expect(ruleSchema.gridContentHash(live)).not.toBe(ruleSchema.gridContentHash(gridDocument()));
+  });
+
+  it("refuses a live grid without a price stop on its losing side (ADR-0031 decision 5)", () => {
+    const short = gridDocument({ consequence_level: "send", side: "short" });
+
+    const { pairs } = refusalsOf(short);
+
+    expect(pairs).toContain("grid_live_needs_price_stop@stop_out");
   });
 
   it("stores one value for two spellings of a price, so the identity is one", () => {
@@ -153,7 +163,8 @@ describe("a grid document (FEAT-0819)", () => {
   it("names every grid refusal in both locales", () => {
     const refused = [
       gridDocument({ sizing: { basis: "percent_risk", amount: "0" } }),
-      gridDocument({ stop_out: [], consequence_level: "send" }),
+      gridDocument({ stop_out: [] }),
+      gridDocument({ consequence_level: "send", side: "short" }),
       gridDocument({ lower_price: "0", level_count: 1 }),
     ].flatMap((doc) => refusalsOf(doc).keys);
 

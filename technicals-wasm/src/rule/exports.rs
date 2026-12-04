@@ -674,11 +674,12 @@ mod tests {
     }
 
     #[test]
-    fn a_send_level_grid_is_refused_at_the_boundary_with_its_field() {
+    fn a_send_level_grid_passes_the_boundary_and_hashes_apart() {
+        // ADR-0031 decision 2: the live copy is a `send` grid with its own hash.
         let send = GRID.replace(r#""consequence_level": "simulate""#, r#""consequence_level": "send""#);
-        let err = grid_validate_json(&send).unwrap_err();
-        assert_eq!(err.refusals[0].field, "consequence_level");
-        assert_eq!(err.refusals[0].i18n_key, "rules.refusal.gridPaperOnly");
+        assert_ne!(send, GRID);
+        assert!(grid_validate_json(&send).is_ok());
+        assert_ne!(grid_content_hash_json(&send).unwrap(), grid_content_hash_json(GRID).unwrap());
     }
 
     #[test]
