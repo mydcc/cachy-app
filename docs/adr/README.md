@@ -66,5 +66,6 @@ Do **not** write one for ordinary features, refactors, or bug fixes.
 | [0028](0028-a-bot-executes-against-one-account.md) | A bot executes against one account, and only that account's bots are shown | Accepted |
 | [0029](0029-an-external-feed-names-its-source-and-its-age.md) | An external feed names its source and its age, and an unreadable veto fails open | Accepted |
 | [0030](0030-a-strategy-draft-goes-out-browser-direct-and-comes-back-unarmed.md) | A strategy draft goes out browser-direct under its own consent, and comes back unarmed | Accepted |
+| [0031](0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md) | A live grid trades one account, behind the gate and inside the trader's own limits | Proposed |
 
 _Statuses move to `Accepted` when the pull request introducing them merges._

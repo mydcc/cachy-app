@@ -52,6 +52,8 @@ numbers. The paper account's fee model applies per fill, as it does today.
 **6. Paper first.** A grid runs on the paper account. Live execution stays
 [`FEAT-0035`](../backlog/features/FEAT-0035-autonomous-execution-agent.md) and
 needs its own gate decision; this ADR does not authorise it.
+_Amended by [ADR-0031](0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md):
+the gate decision is taken there, decoupled from FEAT-0035._
 
 **7. Netting must be explicit.** A grid declares whether it nets against
 existing exposure on the symbol or refuses to start when a manual position
