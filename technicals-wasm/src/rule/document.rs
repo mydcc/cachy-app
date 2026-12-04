@@ -790,7 +790,19 @@ impl RuleDocument {
     /// hashed by default, so forgetting to update this function makes the hash
     /// over-sensitive (a visible test failure) instead of blind to a new field
     /// that changes behaviour (a silent audit hole).
+    ///
+    /// BUG-0838 — a decimal's scale is spelling, not meaning: `30` and `30.00`
+    /// hash as one value. Only the hashed form is normalised; the stored
+    /// document keeps the spelling it was written with.
     pub fn canonical_value(&self) -> Result<serde_json::Value, RuleRefusal> {
+        let mut value = self.legacy_canonical_value()?;
+        normalise_hashed_decimals(&mut value);
+        Ok(value)
+    }
+
+    /// The canonical value before BUG-0838: decimals at their authored scale.
+    /// Only [`Self::legacy_content_hash`] reads it.
+    fn legacy_canonical_value(&self) -> Result<serde_json::Value, RuleRefusal> {
         let mut value = serde_json::to_value(self).map_err(|e| {
             RuleRefusal::new(
                 RefusalCode::UnknownField,
@@ -823,6 +835,22 @@ impl RuleDocument {
     /// or decision log records.
     pub fn content_hash(&self) -> Result<String, RuleRefusal> {
         Ok(sha256_hex(self.canonical_json()?.as_bytes()))
+    }
+
+    /// BUG-0838 — the hash this document was recorded under before decimals
+    /// were normalised. It differs from [`Self::content_hash`] only for a
+    /// document carrying a decimal at a non-canonical scale (`30.00`), and lets
+    /// a journal entry or a derived bot recorded under it still find its rule.
+    pub fn legacy_content_hash(&self) -> Result<String, RuleRefusal> {
+        let value = self.legacy_canonical_value()?;
+        let json = serde_json::to_string(&value).map_err(|e| {
+            RuleRefusal::new(
+                RefusalCode::UnknownField,
+                "",
+                format!("canonical form could not be serialised: {e}"),
+            )
+        })?;
+        Ok(sha256_hex(json.as_bytes()))
     }
 
     /// Every timeframe the document reads, trigger first.
@@ -869,6 +897,38 @@ impl RuleDocument {
             .map(|es| es.iter().map(|e| e.when.warmup_candles()).max().unwrap_or(0))
             .unwrap_or(0);
         self.conditions.warmup_candles().max(veto).max(exits)
+    }
+}
+
+/// Hashed keys whose value is text, never a decimal, even when it reads like
+/// one: a venue symbol, a feed id, a session's `HH:MM` and timezone, an
+/// indicator's id, output and price field.
+const HASHED_TEXT_KEYS: &[&str] = &[
+    "symbol", "feed", "from", "to", "timezone", "id", "output", "field",
+];
+
+/// BUG-0838 — normalise every decimal string in the hashed value, in place.
+///
+/// Walks the untyped value rather than the typed document: decimals sit in many
+/// variants, and a decimal field added later is normalised by default instead
+/// of splitting one strategy into two identities again.
+fn normalise_hashed_decimals(node: &mut serde_json::Value) {
+    match node {
+        serde_json::Value::Array(items) => items.iter_mut().for_each(normalise_hashed_decimals),
+        serde_json::Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                if HASHED_TEXT_KEYS.contains(&key.as_str()) {
+                    continue;
+                }
+                normalise_hashed_decimals(child);
+            }
+        }
+        serde_json::Value::String(text) => {
+            if let Ok(decimal) = text.parse::<rust_decimal::Decimal>() {
+                *text = decimal.normalize().to_string();
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1072,6 +1132,51 @@ mod tests {
         assert_eq!(
             from_reordered.content_hash().unwrap(),
             doc.content_hash().unwrap()
+        );
+    }
+
+    /// BUG-0838 — a decimal's scale is spelling, not meaning: `30` and `30.00`
+    /// are one constant, so they must be one strategy identity.
+    #[test]
+    fn an_equal_decimal_spelled_differently_keeps_the_hash() {
+        let doc = rsi_dip();
+        let canonical = serialise_document(&doc).unwrap();
+        let spelled = canonical.replace(r#""value":"30""#, r#""value":"30.00""#);
+        assert_ne!(spelled, canonical, "the test needs a genuinely different spelling");
+        let parsed = parse_document(&spelled).unwrap();
+        assert_eq!(parsed.content_hash().unwrap(), doc.content_hash().unwrap());
+        // The stored document keeps the spelling it was written with.
+        assert!(serialise_document(&parsed).unwrap().contains(r#""value":"30.00""#));
+    }
+
+    /// BUG-0838 — the legacy hash is the identity a non-canonical spelling was
+    /// recorded under, and equals the hash for every canonical one. Both
+    /// literals are what `content_hash` returned before the fix.
+    #[test]
+    fn the_legacy_hash_keeps_the_identity_a_spelling_was_recorded_under() {
+        const CANONICAL: &str = "2b772d251dc44615f7a5f369ac0a09a0d3359dc7460f5e5d7b26896423589aba";
+        const PADDED: &str = "83646f7277b0f4719e5795e1d10c6d2dce221d7ce97a56019bd6d33051d0bf93";
+        let doc = rsi_dip();
+        assert_eq!(doc.content_hash().unwrap(), CANONICAL);
+        assert_eq!(doc.legacy_content_hash().unwrap(), CANONICAL);
+
+        let spelled = serialise_document(&doc)
+            .unwrap()
+            .replace(r#""value":"30""#, r#""value":"30.00""#);
+        let parsed = parse_document(&spelled).unwrap();
+        assert_eq!(parsed.content_hash().unwrap(), CANONICAL);
+        assert_eq!(parsed.legacy_content_hash().unwrap(), PADDED);
+    }
+
+    /// BUG-0838 — text that reads like a number is not a decimal: a feed id
+    /// `1.0` stays a different feed from `1`.
+    #[test]
+    fn a_numeric_looking_text_field_is_not_normalised() {
+        let mut value = serde_json::json!({ "feed": "1.0", "value": "2.50", "nested": [{ "id": "3.0", "x": "4.0" }] });
+        normalise_hashed_decimals(&mut value);
+        assert_eq!(
+            value,
+            serde_json::json!({ "feed": "1.0", "value": "2.5", "nested": [{ "id": "3.0", "x": "4" }] })
         );
     }
 

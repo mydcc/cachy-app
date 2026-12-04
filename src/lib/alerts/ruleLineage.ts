@@ -53,11 +53,38 @@ function nameOf(rule: RuleDocument): string | null {
   return typeof rule.name === "string" ? rule.name.trim() || null : null;
 }
 
+/**
+ * BUG-0838 — the legacy hash of every rule whose hash moved when decimals were
+ * normalised, mapped to its current hash. A rule the legacy hash function
+ * refuses, or whose hash did not move, has no entry.
+ */
+export function legacyHashAliases(
+  rules: readonly RuleDocument[],
+  hashOf: (rule: RuleDocument) => string,
+  legacyHashOf: (rule: RuleDocument) => string,
+): Map<string, string> {
+  const aliases = new Map<string, string>();
+  for (const rule of rules) {
+    try {
+      const current = hashOf(rule);
+      const legacy = legacyHashOf(rule);
+      if (legacy !== current) aliases.set(legacy, current);
+    } catch {
+      continue;
+    }
+  }
+  return aliases;
+}
+
 export function buildRuleLineage(
   rules: readonly RuleDocument[],
   hashOf: (rule: RuleDocument) => string,
   isBot: (rule: RuleDocument) => boolean,
+  /** BUG-0838 — the hash a rule was recorded under before normalisation. */
+  legacyHashOf?: (rule: RuleDocument) => string,
 ): RuleLineage {
+  const aliases = legacyHashOf ? legacyHashAliases(rules, hashOf, legacyHashOf) : new Map<string, string>();
+  const currentOf = (hash: string): string => aliases.get(hash) ?? hash;
   const byHash = new Map<string, RuleDocument[]>();
   const hashById = new Map<string, string>();
   for (const rule of rules) {
@@ -73,8 +100,9 @@ export function buildRuleLineage(
 
   const childrenByHash = new Map<string, RuleDocument[]>();
   for (const rule of rules) {
-    const parent = rule.provenance?.derived_from_hash;
-    if (!parent || !isBot(rule)) continue;
+    const recorded = rule.provenance?.derived_from_hash;
+    if (!recorded || !isBot(rule)) continue;
+    const parent = currentOf(recorded);
     const children = childrenByHash.get(parent) ?? [];
     childrenByHash.set(parent, [...children, rule]);
   }
@@ -86,7 +114,7 @@ export function buildRuleLineage(
       // Only a rule that is alone at this hash can be named. A duplicate
       // shares it (the hash ignores `id`), and picking one of the two would
       // attribute the bot to whichever happened to be stored last.
-      const candidates = byHash.get(hash) ?? [];
+      const candidates = byHash.get(currentOf(hash)) ?? [];
       const parent = candidates.length === 1 ? candidates[0] : null;
       if (!parent || parent.id === rule.id) {
         return { kind: "unknown", shortHash: hash.slice(0, SHORT_HASH_LENGTH) };

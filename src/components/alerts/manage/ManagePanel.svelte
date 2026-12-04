@@ -193,7 +193,12 @@
         } catch {
             return names;
         }
-        const lineage = buildRuleLineage(rules, (rule) => ruleSchema.contentHash(rule), isBot);
+        const lineage = buildRuleLineage(
+            rules,
+            (rule) => ruleSchema.contentHash(rule),
+            isBot,
+            (rule) => ruleSchema.legacyContentHash(rule),
+        );
         // Over the stored alarms, not the rows a search leaves: hashing the
         // whole store on every keystroke would put the core on the typing path.
         for (const row of baseRows) {

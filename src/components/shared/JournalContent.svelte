@@ -61,6 +61,8 @@
         type JournalOriginFilter,
     } from "../../lib/botTrackRecord";
     import { readBots } from "../../services/alertEngine/botStore";
+    import { ruleSchema } from "../../lib/rules/ruleSchema";
+    import { legacyHashAliases } from "../../lib/alerts/ruleLineage";
     import { readGrids, readGridStates } from "../../services/alertEngine/gridStore";
     import { alertState } from "../../stores/alerts.svelte";
     import { marketState } from "../../stores/market.svelte";
@@ -475,7 +477,7 @@
     });
 
     let botRecordsBase = $derived(
-        botTrackRecordsBase(entriesForTradeMode(journalState.entries, tradeMode)),
+        botTrackRecordsBase(entriesForTradeMode(journalState.entries, tradeMode), readHashAliases()),
     );
     let botRecords = $derived(applyGridMarks(botRecordsBase, gridMarks));
 
@@ -505,6 +507,23 @@
         originFilter = botId === "" ? "all" : "bots";
         const needed = modeForBot(journalState.entries, botId, tradeMode);
         if (needed !== null) tradeMode = needed;
+    }
+
+    /**
+     * BUG-0838 — trades recorded under a bot's legacy hash count as its current
+     * version. A rule the core cannot hash keeps its trades where they were.
+     */
+    function readHashAliases(): Map<string, string> {
+        try {
+            return legacyHashAliases(
+                readBots(),
+                (rule) => ruleSchema.contentHash(rule),
+                (rule) => ruleSchema.legacyContentHash(rule),
+            );
+        } catch {
+            // degraded rule store leaves every trade under the hash it was recorded with
+            return new Map();
+        }
     }
 
     function readBotNames(): Map<string, string | null> {

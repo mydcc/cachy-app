@@ -150,6 +150,20 @@ describe("FEAT-0812 — botTrackRecords", () => {
         expect(versions).toEqual([HASH_A, HASH_B]);
     });
 
+    it("counts trades recorded under a rule's legacy hash as its current version (BUG-0838)", () => {
+        const records = botTrackRecords(
+            [
+                botTrade({ strategyHash: HASH_B, netProfit: "10" }),
+                botTrade({ strategyHash: HASH_A, netProfit: "20" }),
+            ],
+            { hashAliases: new Map([[HASH_B, HASH_A]]) },
+        );
+
+        expect(records).toHaveLength(1);
+        expect(records[0].strategyHash).toBe(HASH_A);
+        expect(records[0].totalPnl.toString()).toBe("30");
+    });
+
     it("computes win rate, average R, expectancy, total PnL and max drawdown as Decimal", () => {
         // Three closed trades: +200 (R 2), -100 (R -1), +100 (R 1).
         // Cumulative: 200, 100, 200 → peak 200, trough 100 → drawdown 100.

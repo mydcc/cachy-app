@@ -147,3 +147,18 @@ describe("listing what was derived from a rule", () => {
     expect(buildRuleLineage([], hashOf, isBot).derivedBotsOf("nope")).toEqual([]);
   });
 });
+
+describe("BUG-0838 — an origin recorded under its legacy hash", () => {
+  // A rule written with `100.0` was hashed at that scale before the fix; the
+  // core now hashes it as `100` and offers the old hash as its legacy one.
+  const legacyOf = (r: RuleDocument) => (r.id === "a1" ? "legacy-of-a1-0123456789" : hashOf(r));
+
+  it("names the alarm a bot derived from before decimals were normalised", () => {
+    const alarm = rule("a1", { name: "breakout" });
+    const bot = rule("b1", { bot: true, from: "legacy-of-a1-0123456789" });
+
+    const lineage = buildRuleLineage([alarm, bot], hashOf, isBot, legacyOf);
+    expect(lineage.originOf(bot)).toEqual({ kind: "alarm", id: "a1", name: "breakout" });
+    expect(lineage.derivedBotsOf("a1").map((r) => r.id)).toEqual(["b1"]);
+  });
+});
