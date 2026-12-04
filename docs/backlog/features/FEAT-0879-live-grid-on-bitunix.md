@@ -2,8 +2,7 @@
 id: FEAT-0879
 title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
-status: in-progress
-assignee: claude
+status: specced
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -48,10 +47,12 @@ in stages, each its own PR with human review:
 
 ## Progress
 
-- Stage 1 (branch `feat/live-grid-limits`): the two budget limits, the
-  opt-in (off by default) and the pure readiness check
+- Stage 1 shipped (#4751): the two budget limits, the opt-in (off by
+  default) and the pure readiness check
   (`src/services/alertEngine/liveGridReadiness.ts`), shown in the risk
   settings. Nothing reads them yet; no live path exists.
+- Open: stages 2–4. Each stage is claimed on its own branch while it is
+  worked on and returns to `specced` with this note updated when it merges.
 
 ## Acceptance criteria
 
