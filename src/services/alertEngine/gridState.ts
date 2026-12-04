@@ -120,7 +120,10 @@ export function deriveGridState(
     };
   }
 
-  if (book.bookUnreadable || gridAccountUnavailable(grid, book.executingAccount)) {
+  if (
+    book.bookUnreadable ||
+    gridAccountUnavailable(grid, book.executingAccount, runtimeRecord?.liveAccountId)
+  ) {
     return {
       status: "account_unavailable",
       hasPosition,

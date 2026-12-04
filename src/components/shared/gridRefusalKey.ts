@@ -28,6 +28,11 @@ import type { GridLiquidationRisk } from "../../lib/calculators/gridLiquidationG
 export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "grid-not-found") return "botsList.grid.refusal.notFound";
   if (reason === "grid-changed") return "botsList.grid.refusal.changed";
+  // A store that cannot be read says nothing about the grid; "the details are
+  // in the log" is the honest sentence for both.
+  if (reason === "state-unreadable" || reason === "start-failed") {
+    return "botsList.grid.refusal.internal";
+  }
   if (reason === "insufficient-balance") return "botsList.grid.refusal.balance";
   if (reason === "paper-trading-off") return "botsList.grid.refusal.paperOff";
   if (reason.startsWith("slot-conflict:")) return "botsList.grid.refusal.slotConflict";
@@ -40,7 +45,49 @@ export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "leverage-required") return "botsList.grid.refusal.leverageRequired";
   if (reason === "botsList.grid.refusal.stalePlacement") return "botsList.grid.refusal.stalePlacement";
   if (reason.startsWith("liquidation-unconfirmed:")) return "botsList.grid.refusal.liquidationUnconfirmed";
-  return "botsList.grid.refusal.generic";
+  return liveGridRefusalKey(reason) ?? "botsList.grid.refusal.generic";
+}
+
+/** FEAT-0879 — the sentence for a live grid's refusal (ADR-0031), or `null`. */
+function liveGridRefusalKey(reason: string): TranslationKey | null {
+  switch (reason) {
+    case "live-runtime-missing":
+      return "botsList.grid.refusal.liveRuntimeMissing";
+    case "account_unavailable":
+      return "botsList.grid.refusal.accountUnavailable";
+    case "live-venue-unsupported":
+      return "botsList.grid.refusal.liveVenueUnsupported";
+    case "live-confirmation-per-order":
+      return "botsList.grid.refusal.liveConfirmationPerOrder";
+    case "live-venue-settings-unknown":
+      return "botsList.grid.refusal.liveVenueSettingsUnknown";
+    case "live-margin-not-isolated":
+      return "botsList.grid.refusal.liveMarginNotIsolated";
+    case "live-leverage-mismatch":
+      return "botsList.grid.refusal.liveLeverageMismatch";
+    case "live-hedge-mode-required":
+      return "botsList.grid.refusal.liveHedgeModeRequired";
+    case "live-not-ready:live-grids-off":
+      return "botsList.grid.refusal.liveGridsOff";
+    case "live-not-ready:budget-above-grid-limit":
+    case "live-not-ready:budget-above-total-limit":
+      return "botsList.grid.refusal.liveBudgetAboveLimit";
+    case "live-not-ready:leverage-above-limit":
+      return "botsList.grid.refusal.liveLeverageAboveLimit";
+  }
+  if (reason.startsWith("live-not-ready:limit-unset:")) {
+    const limit = reason.slice("live-not-ready:limit-unset:".length);
+    const known: Record<string, string> = {
+      maxLeverage: "maxLeverage",
+      maxDailyLossUsdt: "maxDailyLossUsdt",
+      autoEngageDailyLossUsdt: "autoEngageDailyLossUsdt",
+      maxLiveGridBudgetUsdt: "maxLiveGridBudgetUsdt",
+      maxLiveGridsTotalBudgetUsdt: "maxLiveGridsTotalBudgetUsdt",
+    };
+    const suffix = known[limit] ?? "other";
+    return `botsList.grid.refusal.liveLimitUnset.${suffix}` as TranslationKey;
+  }
+  return null;
 }
 
 /**

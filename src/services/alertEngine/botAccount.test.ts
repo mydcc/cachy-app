@@ -22,13 +22,16 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { RuleDocument } from "../../lib/rules/types";
+import type { GridDocument, RuleDocument } from "../../lib/rules/types";
 import {
     PAPER_ACCOUNT,
     botAccountOf,
     botAccountUnavailable,
     executingBotAccount,
+    gridAccountOf,
+    gridAccountUnavailable,
     isBotAccountExecuting,
+    liveBotAccount,
 } from "./botAccount";
 
 function rule(consequenceLevel: "notify" | "simulate"): RuleDocument {
@@ -95,5 +98,41 @@ describe("FEAT-0825 — botAccount", () => {
         // calling a notify rule "paper off" while paper is on would send the
         // reader of the log looking for a switch that is not the problem.
         expect(botAccountUnavailable(rule("notify"), PAPER_ACCOUNT)).toBe(false);
+    });
+});
+
+function grid(consequenceLevel: "simulate" | "send"): GridDocument {
+    return { kind: "grid", id: "g-1", consequence_level: consequenceLevel } as GridDocument;
+}
+
+describe("ADR-0031 decision 3 — a live grid's account", () => {
+    it("executes a live account only while paper is off and one is named", () => {
+        expect(executingBotAccount(false, "acc-1")).toBe(liveBotAccount("acc-1"));
+        expect(executingBotAccount(true, "acc-1")).toBe(PAPER_ACCOUNT);
+        expect(executingBotAccount(false, null)).toBeNull();
+    });
+
+    it("binds a live grid to the account stored beside it, never to the executing one", () => {
+        expect(gridAccountOf(grid("send"), "acc-1")).toBe(liveBotAccount("acc-1"));
+        expect(gridAccountOf(grid("send"))).toBeNull();
+        expect(gridAccountOf(grid("simulate"), "acc-1")).toBe(PAPER_ACCOUNT);
+    });
+
+    it("reads a live grid available only on its own bound, executing account", () => {
+        const live = grid("send");
+        expect(gridAccountUnavailable(live, liveBotAccount("acc-1"), "acc-1")).toBe(false);
+        expect(gridAccountUnavailable(live, liveBotAccount("acc-2"), "acc-1")).toBe(true);
+        expect(gridAccountUnavailable(live, PAPER_ACCOUNT, "acc-1")).toBe(true);
+        expect(gridAccountUnavailable(live, null, "acc-1")).toBe(true);
+    });
+
+    it("never reads an unbound live grid available, even while paper executes", () => {
+        expect(gridAccountUnavailable(grid("send"), PAPER_ACCOUNT)).toBe(true);
+        expect(gridAccountUnavailable(grid("send"), liveBotAccount("acc-1"))).toBe(true);
+    });
+
+    it("keeps a paper grid on the paper account whatever binding is passed", () => {
+        expect(gridAccountUnavailable(grid("simulate"), PAPER_ACCOUNT, "acc-1")).toBe(false);
+        expect(gridAccountUnavailable(grid("simulate"), liveBotAccount("acc-1"))).toBe(true);
     });
 });

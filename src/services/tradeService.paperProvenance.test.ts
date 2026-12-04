@@ -70,8 +70,11 @@ import { setPaperPriceFeed } from "./paperExchange";
 import { appFetch } from "../lib/appAuth";
 import { paperState } from "../stores/paperTrading.svelte";
 import { marketState } from "../stores/market.svelte";
+import { tradeState } from "../stores/trade.svelte";
+import { accountState } from "../stores/account.svelte";
 import {
     registerKillSwitch,
+    registerLiveGridAdmission,
     registerRiskLimitCheck,
     BOT_PAPER_ONLY_MESSAGE_KEY,
 } from "./orderGate";
@@ -124,6 +127,7 @@ beforeEach(() => {
 afterEach(() => {
     registerKillSwitch(null);
     registerRiskLimitCheck(null);
+    registerLiveGridAdmission(null);
 });
 
 describe("BUG-0494 — paper provenance", () => {
@@ -237,5 +241,42 @@ describe("BUG-0494 — paper provenance", () => {
         expect(wire).not.toContain('"origin"');
         expect(wire).not.toContain("strategyHash");
         expect(wire).not.toContain("botId");
+    });
+});
+
+describe("FEAT-0879 — a live grid's order at the transport seam (ADR-0031 decision 4)", () => {
+    const gridOpening = () =>
+        tradeService.placeGridOrder({
+            symbol: "BTCUSDT",
+            gridSide: "long",
+            leg: "open",
+            price: new Decimal(49000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:grid-1:s0:open",
+            attribution: { botId: "grid-1", ruleId: "grid-1", strategyHash: "ab".repeat(32) },
+            leverage: new Decimal(5),
+        });
+
+    it("sends nothing while no live grid admission is registered", async () => {
+        await expect(gridOpening()).rejects.toMatchObject({
+            refusal: { messageKey: BOT_PAPER_ONLY_MESSAGE_KEY },
+        });
+        expect(exchangeSignedFetchMock).not.toHaveBeenCalled();
+    });
+
+    it("lets the order through once the gate admitted it as a live grid's", async () => {
+        registerLiveGridAdmission((intent) => intent.attribution?.botId === "grid-1");
+        // The gate dates the account state a live opening's leverage is read against.
+        tradeState.remoteAccountStateAt = Date.now();
+        accountState.reset();
+        accountState.updateBalanceFromWs({ coin: "USDT", available: "5000", margin: "0", frozen: "0" });
+        exchangeSignedFetchMock.mockResolvedValue({
+            ok: true,
+            text: async () => JSON.stringify({ code: "0", data: {} }),
+        });
+
+        await gridOpening();
+
+        expect(exchangeSignedFetchMock).toHaveBeenCalledTimes(1);
     });
 });

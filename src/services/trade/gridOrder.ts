@@ -65,6 +65,12 @@ export interface GridOrderPorts {
   activeVenue(): TpSlVenue;
   lookupSymbolMeta(symbol: string): TradingPairInfo | undefined;
   usdtBalance: () => { available: Decimal; at: number } | undefined;
+  /**
+   * FEAT-0879 — when the remote account state was last read. An opening
+   * shows the gate its leverage, and outside paper the gate refuses that
+   * against an account state it cannot date (ADR-0031: a live grid's order).
+   */
+  remoteAccountStateAt: () => number | undefined;
   accountSize: () => Decimal | undefined;
   leverage: () => Decimal | undefined;
 }
@@ -181,6 +187,7 @@ export function createGridOrderService(ports: GridOrderPorts) {
         pendingGridNotional: params.pendingGridNotional,
         accountSize: ports.accountSize(),
         leverage: params.leverage ?? ports.leverage(),
+        accountStateAt: ports.remoteAccountStateAt(),
         availableMargin: balanceForMode?.available,
         availableMarginAt: balanceForMode?.at,
         stepSize,

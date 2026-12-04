@@ -298,8 +298,12 @@ refusal_codes! {
     GridRiskSizingUnsupported => "gridRiskSizingUnsupported",
     /// FEAT-0819 — a grid without a stop-out; ADR-0027 makes it mandatory.
     GridStopOutRequired => "gridStopOutRequired",
-    /// FEAT-0819 — a grid authored at `send`; grids run on paper only.
+    /// FEAT-0819 — a grid authored at `send`. Retired by ADR-0031, which lets
+    /// a live grid through; kept so a stored refusal still reads.
     GridPaperOnly => "gridPaperOnly",
+    /// ADR-0031 decision 5 — a live grid states no price stop on the side it
+    /// loses on, so the venue stop has nothing to sit at.
+    GridLiveNeedsPriceStop => "gridLiveNeedsPriceStop",
 }
 
 /// One reason a document was refused, naming the field responsible.
@@ -521,6 +525,7 @@ mod tests {
         "grid_risk_sizing_unsupported",
         "grid_stop_out_required",
         "grid_paper_only",
+        "grid_live_needs_price_stop",
     ];
 
     #[test]

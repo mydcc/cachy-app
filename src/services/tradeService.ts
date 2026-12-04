@@ -55,6 +55,7 @@ import { getRestingStopPrice } from "./tpslNormalize";
 import {
     orderGate,
     assertGatePass,
+    isLiveGridPass,
     accountFingerprint,
     OrderRefusedError,
     mutatingActionOf,
@@ -389,6 +390,7 @@ class TradeService {
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         usdtBalance: () => this.usdtBalance(),
+        remoteAccountStateAt: () => this.remoteAccountStateAt(),
         accountSize: () => {
             const reading = this.usdtBalance();
             if (reading && reading.available.isFinite() && reading.available.gt(0)) {
@@ -482,7 +484,10 @@ class TradeService {
         // for any path that reaches the transport directly. Deliberately
         // before `assertGatePass`, so the refusal is testable without
         // minting a pass and names the true cause instead of "bypassed".
-        if (origin === "bot" && !paperState.enabled) {
+        // FEAT-0879 (ADR-0031 decision 4): the one exception is a live grid's
+        // order the gate admitted; `assertGatePass` below still validates
+        // that pass, so a hand-rolled one gets no further than here.
+        if (origin === "bot" && !paperState.enabled && !isLiveGridPass(pass)) {
             throw new OrderRefusedError({
                 field: "mode",
                 reason: "unsupported",

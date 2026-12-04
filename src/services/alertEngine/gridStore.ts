@@ -113,6 +113,12 @@ export interface GridRuntimeRecord {
   /** FEAT-0851 — why a triggered start was refused (a runtime reason code). */
   startRefusedReason?: string;
   /**
+   * ADR-0031 decision 3 — the exchange account (FEAT-0333 id) a live grid is
+   * bound to, written when the trader confirms its start or arms it, never
+   * when a trigger fires. Beside the document, so the hash does not move.
+   */
+  liveAccountId?: string;
+  /**
    * FEAT-0851 — when the grid began waiting. Only a candle that closes after
    * this may fire the trigger, so a backfilled close cannot start the run.
    */
@@ -297,6 +303,9 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   }
   if (typeof obj.startRefusedReason === "string" && obj.startRefusedReason.length > 0) {
     record.startRefusedReason = obj.startRefusedReason;
+  }
+  if (typeof obj.liveAccountId === "string" && obj.liveAccountId.length > 0) {
+    record.liveAccountId = obj.liveAccountId;
   }
   if (Array.isArray(obj.openSlots)) {
     const clean = [

@@ -223,6 +223,19 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
       startRefusedReason: "insufficient-balance",
     });
   });
+
+  it("keeps the account a live grid is bound to and drops a malformed one (ADR-0031)", () => {
+    writeGridState("g", { status: "waiting", liveAccountId: "acc-1" });
+    expect(readGridState("g")).toEqual({ status: "waiting", liveAccountId: "acc-1" });
+
+    for (const corrupt of ["", 7, null]) {
+      localStorage.setItem(
+        GRID_STATE_STORAGE_KEY,
+        JSON.stringify({ g: { status: "waiting", liveAccountId: corrupt } }),
+      );
+      expect(readGridState("g")).toEqual({ status: "waiting" });
+    }
+  });
 });
 
 describe("BUG-0862 — the snapshot the exchange's slot checks read", () => {

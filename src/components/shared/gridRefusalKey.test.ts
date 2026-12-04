@@ -1,0 +1,70 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 — every refusal of a live grid's start, arming or resume names
+ * its own sentence in both languages, never the generic one.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import de from "../../locales/locales/de.json";
+import en from "../../locales/locales/en.json";
+import { gridRefusalKey } from "./gridRefusalKey";
+
+function lookup(bundle: unknown, key: string): unknown {
+  return key.split(".").reduce<unknown>(
+    (node, part) => (node && typeof node === "object" ? (node as Record<string, unknown>)[part] : undefined),
+    bundle,
+  );
+}
+
+const LIVE_REASONS: Record<string, string> = {
+  "live-runtime-missing": "botsList.grid.refusal.liveRuntimeMissing",
+  account_unavailable: "botsList.grid.refusal.accountUnavailable",
+  "live-venue-unsupported": "botsList.grid.refusal.liveVenueUnsupported",
+  "live-confirmation-per-order": "botsList.grid.refusal.liveConfirmationPerOrder",
+  "live-venue-settings-unknown": "botsList.grid.refusal.liveVenueSettingsUnknown",
+  "live-margin-not-isolated": "botsList.grid.refusal.liveMarginNotIsolated",
+  "live-leverage-mismatch": "botsList.grid.refusal.liveLeverageMismatch",
+  "live-hedge-mode-required": "botsList.grid.refusal.liveHedgeModeRequired",
+  "live-not-ready:live-grids-off": "botsList.grid.refusal.liveGridsOff",
+  "live-not-ready:limit-unset:maxLeverage": "botsList.grid.refusal.liveLimitUnset.maxLeverage",
+  "live-not-ready:limit-unset:maxDailyLossUsdt": "botsList.grid.refusal.liveLimitUnset.maxDailyLossUsdt",
+  "live-not-ready:limit-unset:autoEngageDailyLossUsdt":
+    "botsList.grid.refusal.liveLimitUnset.autoEngageDailyLossUsdt",
+  "live-not-ready:limit-unset:maxLiveGridBudgetUsdt":
+    "botsList.grid.refusal.liveLimitUnset.maxLiveGridBudgetUsdt",
+  "live-not-ready:limit-unset:maxLiveGridsTotalBudgetUsdt":
+    "botsList.grid.refusal.liveLimitUnset.maxLiveGridsTotalBudgetUsdt",
+  "live-not-ready:limit-unset:something-new": "botsList.grid.refusal.liveLimitUnset.other",
+  "live-not-ready:budget-above-grid-limit": "botsList.grid.refusal.liveBudgetAboveLimit",
+  "live-not-ready:budget-above-total-limit": "botsList.grid.refusal.liveBudgetAboveLimit",
+  "live-not-ready:leverage-above-limit": "botsList.grid.refusal.liveLeverageAboveLimit",
+};
+
+describe("gridRefusalKey — live grid refusals (FEAT-0879)", () => {
+  it.each(["state-unreadable", "start-failed"])("sends %s to the log sentence, not the generic one", (reason) => {
+    expect(gridRefusalKey(reason)).toBe("botsList.grid.refusal.internal");
+  });
+
+  it.each(Object.entries(LIVE_REASONS))("names %s in both languages", (reason, key) => {
+    expect(gridRefusalKey(reason)).toBe(key);
+    expect(lookup(en, key), `en: ${key}`).toEqual(expect.any(String));
+    expect(lookup(de, key), `de: ${key}`).toEqual(expect.any(String));
+  });
+});

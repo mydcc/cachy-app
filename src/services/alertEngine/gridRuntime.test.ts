@@ -742,16 +742,17 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     expect(readGridState("grid-1")).toBeUndefined();
   });
 
-  it("refuses send-level or disabled-paper execution and reaches zero network calls", async () => {
+  it("refuses a live grid without a venue runtime, or disabled-paper execution, with zero network calls", async () => {
     const sendGrid: GridDocument = {
       ...makeGrid({ id: "grid-send" }),
       consequence_level: "send",
     };
     localStorage.setItem("cachy_grids_v1", JSON.stringify([sendGrid]));
 
+    // FEAT-0879: the core accepts a live grid; the runtime has no venue to run it on.
     expect(await gridRuntime.startGrid("grid-send")).toEqual({
       ok: false,
-      reason: "level-not-supported",
+      reason: "live-runtime-missing",
     });
 
     const paperGrid = makeGrid();
