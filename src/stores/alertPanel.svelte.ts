@@ -487,9 +487,12 @@ class AlertPanelStore {
     this.mode = "build";
   }
 
-  /** FEAT-0850 — an empty grid editor, on the market the composer is on. */
-  startGrid() {
-    this.reset(this.draft.symbol);
+  /**
+   * FEAT-0850 — an empty grid editor, on the market the composer is on, or on
+   * `symbol` when the desk names the one it shows (FEAT-0853).
+   */
+  startGrid(symbol: string = this.draft.symbol) {
+    this.reset(symbol);
     this.gridMode = true;
     this.mode = "build";
   }

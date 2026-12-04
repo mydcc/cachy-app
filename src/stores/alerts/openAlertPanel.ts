@@ -100,6 +100,20 @@ export async function startNewInDesk(symbol: string): Promise<"started" | "kept"
   return "started";
 }
 
+/**
+ * FEAT-0853 — open an empty grid in the desk's inspector, on `symbol`.
+ *
+ * The grid counterpart of `startNewInDesk`: the desk keeps no grid form of its
+ * own, and an unsaved draft is replaced only after the discard question.
+ */
+export async function startGridInDesk(symbol: string): Promise<"started" | "kept"> {
+  if (wouldLoseDraft() && !(await alertPanelState.confirmDiscard())) return "kept";
+  alertPanelState.startGrid(symbol);
+  alertPanelState.takeDeskHost();
+  dismissComposerWindow();
+  return "started";
+}
+
 function isOpenWithEdits(id: string): boolean {
   return (
     alertPanelState.host === "desk" &&

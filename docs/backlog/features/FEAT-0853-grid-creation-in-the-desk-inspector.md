@@ -2,7 +2,7 @@
 id: FEAT-0853
 title: A new grid bot starts in the desk's inspector, not in a form beside it
 type: feature
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -44,13 +44,13 @@ Route grid creation through the inspector the way signal creation is routed:
 
 ## Acceptance criteria
 
-- [ ] "Create a grid bot" in the desk opens the inspector on an empty grid
+- [x] "Create a grid bot" in the desk opens the inspector on an empty grid
       draft, on the market the desk was showing.
-- [ ] A grid created that way is stored under the same validation and the same
+- [x] A grid created that way is stored under the same validation and the same
       refusals as one created before this item.
-- [ ] The desk renders no grid form of its own; `GridEditorHost` has no
-      mount site.
-- [ ] An unsaved draft in the inspector is not replaced without the discard
+- [x] The desk renders no grid form of its own; `GridEditorHost` has no
+      mount site in the desk.
+- [x] An unsaved draft in the inspector is not replaced without the discard
       question, the same rule `startNewInDesk` follows.
 
 ## Out of scope
@@ -59,7 +59,20 @@ Route grid creation through the inspector the way signal creation is routed:
   it is created, not about the grid model.
 - The bot half of FEAT-0842, already done.
 
-## Open questions
+## Resolution
+
+- `startGridInDesk(symbol)` beside `startNewInDesk`; `alertPanelState.startGrid`
+  takes the desk's market. Both create buttons, the toolbar's and the empty
+  list's, call it.
+- The desk's inline edit form went too: a grid is edited only through "Edit in
+  inspector". Deleting the grid open in the inspector leaves the inspector, as
+  the inline form closed before.
+- `GridEditorHost` stays as the inspector's adapter: `AlertPanelView` mounts it
+  and passes `gridEditorContext`, so the paper account context is the same as
+  before (first open question). The empty list keeps its create row, pointing
+  at the same entry point (second open question).
+
+## Open questions (answered above)
 
 - `GridBotEditor.svelte` is store-free and mounted through `GridEditorHost`,
   which supplies the paper account. The inspector's grid path must supply the

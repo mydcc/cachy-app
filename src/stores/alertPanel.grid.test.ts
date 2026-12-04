@@ -76,6 +76,14 @@ describe("the composer's grid mode (FEAT-0850)", () => {
     expect(alertPanelState.draft.symbol).toBe("BTCUSDT");
   });
 
+  it("opens an empty grid on the market it is given — FEAT-0853", () => {
+    alertPanelState.startGrid("ETHUSDT");
+
+    expect(alertPanelState.gridMode).toBe(true);
+    expect(alertPanelState.gridSnapshot).toBeNull();
+    expect(alertPanelState.draft.symbol).toBe("ETHUSDT");
+  });
+
   it("loads a stored grid as a copy, editing it", () => {
     localStorage.setItem(GRIDS_STORAGE_KEY, JSON.stringify([grid()]));
 
