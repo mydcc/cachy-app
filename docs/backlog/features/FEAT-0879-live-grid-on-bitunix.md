@@ -2,7 +2,9 @@
 id: FEAT-0879
 title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
-status: specced
+status: in-progress
+assignee: claude
+branch: feat/live-grid-binding
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -51,6 +53,8 @@ in stages, each its own PR with human review:
   default) and the pure readiness check
   (`src/services/alertEngine/liveGridReadiness.ts`), shown in the risk
   settings. Nothing reads them yet; no live path exists.
+- Stage 2 in progress on `feat/live-grid-binding`: the core accepts `send`
+  grids and refuses a live grid without a price stop on its losing side.
 - Open: stages 2–4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.
