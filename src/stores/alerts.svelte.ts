@@ -66,8 +66,6 @@ import type {
 } from "../services/alertEngine/ruleEvaluationLoop";
 import { ruleEvaluationLoop } from "../services/alertEngine/ruleEvaluationLoop";
 import {
-    getGrid,
-    readGridState,
     readGridStates,
     readGrids,
     subscribeGridStore,
@@ -82,7 +80,6 @@ import {
 } from "../services/alertEngine/gridRuntime";
 import { slotKey } from "../services/alertEngine/botState";
 import { normalizeSymbol } from "../utils/symbolUtils";
-import { normalizeMarginMode } from "../utils/marginMode";
 import { safeTfToMs } from "../utils/timeUtils";
 import { isBot, readBots, setBotEnabled } from "../services/alertEngine/botStore";
 import { executingBotAccount } from "../services/alertEngine/botAccount";
@@ -98,21 +95,6 @@ import { paperFedLeverage } from "../services/paperExchange";
 import { settingsState } from "./settings.svelte";
 import type { TranslationKey } from "../locales/schema";
 import type { BotOrderEnvironment, BotOrderRefusal } from "../services/alertEngine/botOrders";
-import { createLiveGridEnvironment } from "../services/alertEngine/liveGridEnvironment";
-import { createLiveGridAdmission } from "../services/alertEngine/liveGrid";
-import { createLiveGridPorts } from "../services/alertEngine/liveGridPorts";
-import { otherLiveBudgets } from "../services/alertEngine/liveGridBook";
-import { createOmsVenueBook } from "../services/alertEngine/liveGridOmsBook";
-import { registerLiveGridAdmission } from "../services/orderGate";
-import { registerOrderTransitionObserver } from "../services/omsService";
-import { omsService } from "../services/omsService";
-import { riskState } from "./riskLimits.svelte";
-import { confirmationPolicyStore } from "./confirmationPolicy.svelte";
-import { activeAccount } from "./settings/activeAccount";
-import { tradeState } from "./trade.svelte";
-import { accountState } from "./account.svelte";
-import { journalState } from "./journal.svelte";
-import { generateId } from "../utils/utils";
 
 
 /**
@@ -1168,136 +1150,6 @@ export interface GridRuntimeDependencies {
     syncSubscriptions?: () => void;
 }
 
-/** Detaches the live grid wiring: the OMS observer and the gate's admission. */
-let liveGridTeardown: (() => void) | null = null;
-
-/**
- * FEAT-0879 stage 3 — the environment a live grid runs on. The paper
- * environment is wrapped, not replaced: while the paper book executes it is
- * returned as it was, and the venue's book only takes over while an exchange
- * account does.
- */
-function withLiveGrids(
-    base: GridRuntimeEnvironment,
-    runtimeDeps: GridRuntimeDependencies,
-): GridRuntimeEnvironment {
-    liveGridTeardown?.();
-    liveGridTeardown = null;
-
-    const venue = createOmsVenueBook({
-        orders: () => omsService.getAllOrders(),
-        positions: () => omsService.getPositions(),
-        observeOrder: registerOrderTransitionObserver,
-    });
-    const unsubscribe = venue.subscribe();
-
-    const ports = createLiveGridPorts({
-        limits: () => riskState.liveGridLimits(),
-        paperEnabled: () => paperState.enabled,
-        activeAccount: () => {
-            const account = activeAccount();
-            return account === undefined
-                ? undefined
-                : { id: account.id, exchange: account.exchange };
-        },
-        requires: (action) => confirmationPolicyStore.requires(action),
-        readVenueSettings: async (symbol) => {
-            // The account's leverage and margin mode are read for the trade
-            // panel's symbol; for any other symbol they would be another
-            // market's answer, so they are reported as unknown and the start
-            // is refused rather than guessed.
-            if (normalizeSymbol(tradeState.symbol, "") !== normalizeSymbol(symbol, "")) return null;
-            const leverage = tradeState.remoteLeverage;
-            const margin = tradeState.remoteMarginMode;
-            const positionMode = accountState.positionMode;
-            if (leverage === undefined || margin === undefined || positionMode === undefined) {
-                return null;
-            }
-            return {
-                marginMode: normalizeMarginMode(margin) === "isolation" ? "ISOLATION" : "CROSS",
-                leverage,
-                positionMode: positionMode.toUpperCase() === "HEDGE" ? "HEDGE" : "ONE_WAY",
-            };
-        },
-    });
-
-    const readGrid = (id: string) => {
-        try {
-            return getGrid(id);
-        } catch {
-            return undefined;
-        }
-    };
-    const readRecord = (id: string) => {
-        try {
-            return readGridState(id);
-        } catch {
-            return undefined;
-        }
-    };
-
-    registerLiveGridAdmission(
-        createLiveGridAdmission({
-            grid: readGrid,
-            record: readRecord,
-            limits: () => riskState.liveGridLimits(),
-            otherLiveBudgets: (id) => {
-                try {
-                    return otherLiveBudgets(readGrids(), readGridStates(), id) ?? new Decimal(0);
-                } catch {
-                    return new Decimal(0);
-                }
-            },
-            executingAccount: () => ports.executingAccount(),
-        }),
-    );
-
-    const env = createLiveGridEnvironment(
-        { ...base, live: ports },
-        {
-            isLiveActive: () => !paperState.enabled && ports.executingAccount() !== null,
-            venue,
-            grid: readGrid,
-            grids: () => readGrids(),
-            records: () => readGridStates(),
-            cancelOrders: async (targets) => {
-                // One by one, by order id: a live grid never sends
-                // `cancel-all` (ADR-0031 decision 9).
-                const failed: string[] = [];
-                for (const target of targets) {
-                    try {
-                        await runtimeDeps.tradeService.cancelOrder(target.symbol, target.orderId);
-                    } catch {
-                        failed.push(target.orderId);
-                    }
-                }
-                return { failed };
-            },
-            placePositionStop: async ({ grid, side, price, positionId, entryPrice }) => {
-                // Decision 5 — the venue's own stop for the position, on the
-                // mark price, so it holds while Cachy does not run.
-                await runtimeDeps.tradeService.placePositionTpSl({
-                    symbol: grid.symbol,
-                    positionId,
-                    stopLoss: { price, stopType: "MARK_PRICE" },
-                    context: { side, entryPrice },
-                });
-            },
-            journal: journalState,
-            accountSize: () => accountState.readUsdtBalance("live")?.total ?? new Decimal(0),
-            accountId: () => ports.executingAccount()?.id ?? "",
-            strategyHash: (grid) => ruleSchema.gridContentHash(grid),
-            nextJournalId: () => generateId(),
-        },
-    );
-
-    liveGridTeardown = () => {
-        unsubscribe();
-        registerLiveGridAdmission(null);
-    };
-    return env;
-}
-
 export function gridRuntimeEnvironment(
     deps: GridRuntimeDependencies,
 ): GridRuntimeEnvironment {
@@ -1450,8 +1302,6 @@ function disarmRuleEngine(): void {
     syncGridMarketSubscriptions(null);
     activeGridWatcher = null;
     setGridBookChangeListener(null);
-    liveGridTeardown?.();
-    liveGridTeardown = null;
     gridRuntime.configure(null);
 }
 
@@ -1749,20 +1599,19 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
         closeWithTradeService = (params) => tradeService.closePosition(params);
         activeGridWatcher = marketWatcher;
 
-        const runtimeDeps: GridRuntimeDependencies = {
-            tradeService,
-            paperExchange,
-            paperTradingService,
-            externalFeedStore,
-            readCandles: readClosedCandles,
-            readMarkCandles,
-            ensureMarkCandles: wiring.ensureMarkCandles,
-            onDroppedTrendFilter: wiring.droppedVetoSink,
-            syncSubscriptions: () => syncGridMarketSubscriptions(activeGridWatcher),
-        };
-        // FEAT-0879 — the venue's book and the gate's admission ride along;
-        // while paper executes the paper environment is handed back unchanged.
-        gridRuntime.configure(withLiveGrids(gridRuntimeEnvironment(runtimeDeps), runtimeDeps));
+        gridRuntime.configure(
+            gridRuntimeEnvironment({
+                tradeService,
+                paperExchange,
+                paperTradingService,
+                externalFeedStore,
+                readCandles: readClosedCandles,
+                readMarkCandles,
+                ensureMarkCandles: wiring.ensureMarkCandles,
+                onDroppedTrendFilter: wiring.droppedVetoSink,
+                syncSubscriptions: () => syncGridMarketSubscriptions(activeGridWatcher),
+            }),
+        );
         unsubscribeMarkCandlesListener =
             wiring.subscribeMarkCandles?.((symbol, timeframe) => {
                 void gridRuntime.notifyMarkCandlesUpdated(symbol, timeframe);
