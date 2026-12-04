@@ -68,11 +68,18 @@ in stages, each its own PR with human review:
   with `live-runtime-missing` until stage 3. The runtime no longer needs the
   paper book to tick or to stop: it runs while paper or an exchange account
   executes, and each grid's own account check decides.
-- Stage 3 in progress on `feat/live-grid-venue`: the venue primitives —
+- Stage 3 in review (`feat/live-grid-venue`): the venue primitives —
   throttled placement, the reconcile gate, fill intake by `clientId`
-  (`src/services/alertEngine/liveGridVenue.ts`) — and the live book
-  (`liveGridBook.ts`): the slot check against the venue's orders and
-  positions, and the grid's own resting orders for a cancel by `clientId`.
+  (`liveGridVenue.ts`); the live book and slot check against the venue
+  (`liveGridBook.ts`, `liveGridOmsBook.ts`, `liveVenueBook.ts`); the
+  actions a grid takes at the venue (`liveGridOps.ts`: withdraw its own
+  openings, the position stop, the journal entry per fill); the environment
+  the runtime reads (`liveGridEnvironment.ts`); the ports and the
+  production wiring of `env.live` and the gate's admission
+  (`liveGridPorts.ts`, `alerts.svelte.ts`). While paper executes the paper
+  environment is returned unchanged; the account's leverage and margin mode
+  are only read for the trade panel's symbol, and any other symbol refuses
+  the start until stage 4 fetches them for the grid's own symbol.
 - Open: stages 2–4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.
