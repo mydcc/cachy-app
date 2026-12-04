@@ -83,12 +83,14 @@ function ownerOfPosition(
 
 function asPaperPosition(position: LiveBookPosition, grid: GridDocument): PaperPosition {
   return {
-    positionId: `live:${grid.id}:${position.side}`,
+    // The venue's id, so a close and the position stop address the position
+    // the venue actually holds; without one it could only be guessed.
+    positionId: position.positionId ?? `live:${grid.id}:${position.side}`,
     symbol: position.symbol,
     side: position.side,
     amount: position.qty,
-    entryPrice: "0",
-    leverage: grid.leverage ?? "1",
+    entryPrice: position.entryPrice ?? "0",
+    leverage: position.leverage ?? grid.leverage ?? "1",
     origin: "bot",
     botId: grid.id,
     ruleId: grid.id,

@@ -63,6 +63,7 @@ import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTra
 import type { PositionTier } from "../../stores/market/types";
 import { logger } from "../logger";
 import type { PlaceGridOrderParams } from "../trade/gridOrder";
+import { otherLiveBudgets as liveBudgetsOf } from "./liveGridBook";
 import { safeTfToMs } from "../../utils/timeUtils";
 import {
   executingBotAccount,
@@ -72,7 +73,6 @@ import {
   type BotAccount,
 } from "./botAccount";
 import {
-  LIVE_GRID_RUNNING,
   checkLiveGrid,
   liveGridPrecheck,
   type LiveExecutingAccount,
@@ -1068,15 +1068,7 @@ export class GridRuntime {
    */
   private otherLiveBudgets(gridId: string): Decimal | null {
     try {
-      const states = readGridStates();
-      return readGrids()
-        .filter(
-          (g) =>
-            g.id !== gridId &&
-            isLiveGrid(g) &&
-            LIVE_GRID_RUNNING.has(states[g.id]?.status ?? "armed"),
-        )
-        .reduce((sum, g) => sum.plus(new Decimal(g.sizing.amount)), new Decimal(0));
+      return liveBudgetsOf(readGrids(), readGridStates(), gridId);
     } catch {
       return null;
     }

@@ -25,6 +25,8 @@
  * the slot is never read as this grid's.
  */
 
+import { Decimal } from "decimal.js";
+
 import { gridDirections, type GridDirection, type GridDocument } from "../../lib/rules/types";
 import { gridClientIdOf } from "./liveGridVenue";
 
@@ -48,6 +50,13 @@ export interface LiveBookPosition {
   symbol: string;
   side: "long" | "short";
   qty: string;
+  /**
+   * The venue's own position id and entry. A close and the position stop need
+   * them; a position the venue cannot name is not traded by the runtime.
+   */
+  positionId?: string;
+  entryPrice?: string;
+  leverage?: string;
 }
 
 /** A live grid that holds, or held, a slot on the venue. */
@@ -164,4 +173,27 @@ export function findLiveSlotConflict(input: {
     if (conflict !== null) return conflict;
   }
   return null;
+}
+
+/**
+ * Decision 6 — the budgets every other live grid holds, by grid id, or `null`
+ * when the two stores cannot be read. `waiting` and `armed` grids hold nothing
+ * yet, so they count nothing.
+ */
+export function otherLiveBudgets(
+  grids: readonly GridDocument[],
+  records: Readonly<Record<string, { status: string }>>,
+  gridId: string,
+): Decimal | null {
+  try {
+    return grids
+      .filter((grid) => {
+        if (grid.id === gridId || grid.consequence_level !== "send") return false;
+        const status = records[grid.id]?.status ?? "armed";
+        return status === "active" || status === "paused" || status === "stopping";
+      })
+      .reduce((sum, grid) => sum.plus(new Decimal(grid.sizing.amount)), new Decimal(0));
+  } catch {
+    return null;
+  }
 }

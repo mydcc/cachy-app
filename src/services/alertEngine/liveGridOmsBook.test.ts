@@ -1,0 +1,178 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU Affero General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option) any
+ * later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE.  See the GNU Affero General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 stage 3 — the venue book, fed by the order management system.
+ *
+ * The OMS is where the private `order` and `position` channels already land
+ * and where the REST reads put what they learned. This adapter turns it into
+ * the book the live grid runtime reads, without a second cache of its own.
+ */
+
+import { describe, expect, it, vi } from "vitest";
+import { Decimal } from "decimal.js";
+
+import type { OMSOrder, OMSPosition } from "../omsTypes";
+import { createOmsVenueBook, mapOmsOrder, mapOmsPosition } from "./liveGridOmsBook";
+
+function omsOrder(over: Partial<OMSOrder> = {}): OMSOrder {
+    return {
+        id: "o-1",
+        clientOrderId: "grid:g-1:s0:open",
+        symbol: "BTCUSDT",
+        side: "buy",
+        type: "limit",
+        status: "pending",
+        price: new Decimal(41000),
+        amount: new Decimal("0.01"),
+        filledAmount: new Decimal(0),
+        timestamp: 1000,
+        ...over,
+    };
+}
+
+function omsPosition(over: Partial<OMSPosition> = {}): OMSPosition {
+    return {
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: new Decimal("0.05"),
+        entryPrice: new Decimal(41000),
+        unrealizedPnl: new Decimal(0),
+        leverage: new Decimal(5),
+        marginMode: "isolated",
+        ...over,
+    };
+}
+
+describe("the OMS order, as the book reads it", () => {
+    it("maps a pending order as resting and a partial one as partly filled", () => {
+        expect(mapOmsOrder(omsOrder())).toMatchObject({
+            orderId: "o-1",
+            clientId: "grid:g-1:s0:open",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            qty: "0.01",
+            price: "41000",
+            filledQty: "0",
+            status: "NEW",
+        });
+        expect(mapOmsOrder(omsOrder({ filledAmount: new Decimal("0.004") }))?.status).toBe(
+            "PARTIALLY_FILLED",
+        );
+    });
+
+    it("maps the terminal states", () => {
+        expect(mapOmsOrder(omsOrder({ status: "filled" }))?.status).toBe("FILLED");
+        expect(mapOmsOrder(omsOrder({ status: "cancelled" }))?.status).toBe("CANCELED");
+        expect(mapOmsOrder(omsOrder({ status: "expired" }))?.status).toBe("CANCELED");
+        expect(mapOmsOrder(omsOrder({ status: "rejected" }))?.status).toBe("REJECTED");
+    });
+
+    it("leaves an order that names no grid out of the book", () => {
+        expect(mapOmsOrder(omsOrder({ clientOrderId: undefined }))).toBeNull();
+        expect(mapOmsOrder(omsOrder({ clientOrderId: "manual-1" }))).toBeNull();
+    });
+
+    it("maps a position with its id, entry and leverage, so a close can address it", () => {
+        expect(mapOmsPosition(omsPosition({ positionId: "111" }))).toEqual({
+            symbol: "BTCUSDT",
+            side: "long",
+            qty: "0.05",
+            positionId: "111",
+            entryPrice: "41000",
+            leverage: "5",
+        });
+        expect(mapOmsPosition(omsPosition()).positionId).toBeUndefined();
+    });
+});
+
+describe("the OMS-backed book", () => {
+    function wiring() {
+        let orders: OMSOrder[] = [];
+        let positions: OMSPosition[] = [];
+        let observer: ((order: OMSOrder) => void) | null = null;
+        const observe = vi.fn((fn: ((order: OMSOrder) => void) | null) => {
+            observer = fn;
+        });
+        const book = createOmsVenueBook({
+            orders: () => orders,
+            positions: () => positions,
+            observeOrder: observe,
+        });
+        return {
+            book,
+            observe,
+            setOrders: (next: OMSOrder[]) => {
+                orders = next;
+            },
+            setPositions: (next: OMSPosition[]) => {
+                positions = next;
+            },
+            push: (order: OMSOrder) => observer?.(order),
+        };
+    }
+
+    it("registers one observer and books what it reports", () => {
+        const w = wiring();
+        const off = w.book.subscribe();
+
+        w.push(omsOrder({ status: "filled", filledAmount: new Decimal("0.01") }));
+        w.push(omsOrder({ status: "filled", filledAmount: new Decimal("0.01") }));
+
+        expect(w.observe).toHaveBeenCalledTimes(1);
+        expect(w.book.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.01"]);
+        off();
+        expect(w.observe).toHaveBeenLastCalledWith(null);
+    });
+
+    it("reads unreadable until the first reconcile", () => {
+        const w = wiring();
+
+        expect(w.book.bookUnreadable()).toBe(true);
+        w.book.reconcile();
+        expect(w.book.bookUnreadable()).toBe(false);
+        expect(w.book.needsReconcile()).toBe(false);
+    });
+
+    it("recovers a fill that landed while the socket was down", () => {
+        const w = wiring();
+        w.book.reconcile();
+        w.book.markGap();
+
+        w.setOrders([omsOrder({ status: "filled", filledAmount: new Decimal("0.01") })]);
+        w.book.reconcile();
+        w.book.reconcile();
+
+        expect(w.book.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.01"]);
+    });
+
+    it("serves the positions the OMS holds", () => {
+        const w = wiring();
+        w.setPositions([omsPosition()]);
+        w.book.reconcile();
+
+        expect(w.book.positions()).toEqual([
+            {
+                symbol: "BTCUSDT",
+                side: "long",
+                qty: "0.05",
+                entryPrice: "41000",
+                leverage: "5",
+            },
+        ]);
+    });
+});
