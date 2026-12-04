@@ -52,7 +52,7 @@ use super::condition::{
 };
 use super::consequence::StopDistance;
 use super::document::{ExitClose, RuleDocument};
-use super::grid::{GridDocument, GridSide};
+use super::grid::{GridDocument, ResolvedRange};
 /// Only the test documents below name the mode; evaluation itself reads the
 /// anchor it is handed and never asks how that anchor was chosen.
 #[cfg(test)]
@@ -1139,19 +1139,16 @@ pub fn evaluate_grid(
 
     // The stop a relative range carries, read on the same close the
     // `stop_out` conditions are read on: at or through it on the losing side.
-    let range_stop = range_stop_for(document, run_anchor).map(|resolved| match resolved {
-        Ok(stop) => {
-            let through = match document.side {
-                GridSide::Long => anchor.close <= stop,
-                GridSide::Short => anchor.close >= stop,
-            };
-            if through {
-                GridConditionVerdict::True
-            } else {
-                GridConditionVerdict::False
-            }
+    let range_stop = range_stop_for(document, run_anchor).map(|resolved| {
+        match resolved.and_then(|range| {
+            range
+                .stop_reached(document.side, anchor.close)
+                .ok_or_else(|| "a relative range resolved without a stop".to_string())
+        }) {
+            Ok(true) => GridConditionVerdict::True,
+            Ok(false) => GridConditionVerdict::False,
+            Err(reason) => GridConditionVerdict::Indeterminate { reason },
         }
-        Err(reason) => GridConditionVerdict::Indeterminate { reason },
     });
 
     let stop_out_triggered = stop_out_verdicts
@@ -1170,7 +1167,7 @@ pub fn evaluate_grid(
     }
 }
 
-/// The stop price of a relative range for this run, when there is one to read.
+/// The resolved range of a relative grid for this run, when there is a stop to read.
 ///
 /// `None` for an absolute grid. A relative grid without a run anchor has not
 /// started, so its stop is not defined yet; that is an `Err`, not a silent
@@ -1178,17 +1175,12 @@ pub fn evaluate_grid(
 fn range_stop_for(
     document: &GridDocument,
     run_anchor: Option<Decimal>,
-) -> Option<Result<Decimal, String>> {
+) -> Option<Result<ResolvedRange, String>> {
     document.relative_range.as_ref()?;
     let Some(anchor) = run_anchor else {
         return Some(Err("a relative range has no run anchor to resolve its stop".into()));
     };
-    Some(match document.resolve_range(anchor) {
-        Ok(resolved) => resolved
-            .stop
-            .ok_or_else(|| "a relative range resolved without a stop".to_string()),
-        Err(refusal) => Err(refusal.detail),
-    })
+    Some(document.resolve_range(anchor).map_err(|refusal| refusal.detail))
 }
 
 #[cfg(test)]
@@ -2731,6 +2723,21 @@ mod tests {
         let at = read(&["100", "90"]);
         assert_eq!(at.range_stop, Some(GridConditionVerdict::True));
         assert!(at.stop_out_triggered, "the range stop stops the grid like a stop-out");
+    }
+
+    #[test]
+    fn a_neutral_relative_grid_stops_on_a_close_through_either_side() {
+        let mut doc = relative_doc(None);
+        doc.side = crate::rule::grid::GridSide::Neutral;
+        let anchor = Some(d("100")); // stops resolve to 90 and 110
+        let read = |closes: &[&str]| {
+            let market = InMemoryMarket::new().with_candles(tf("4h"), candles(closes));
+            evaluate_grid(&doc, &market, None, anchor)
+        };
+        assert_eq!(read(&["100", "91"]).range_stop, Some(GridConditionVerdict::False));
+        assert_eq!(read(&["100", "109"]).range_stop, Some(GridConditionVerdict::False));
+        assert!(read(&["100", "90"]).stop_out_triggered);
+        assert!(read(&["100", "110"]).stop_out_triggered);
     }
 
     #[test]

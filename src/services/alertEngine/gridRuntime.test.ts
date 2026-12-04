@@ -83,6 +83,7 @@ import { externalFeedStore } from "./externalFeedStore";
 import { RuleEvaluationLoop } from "./ruleEvaluationLoop";
 import { isGridSlotReservedForOther, setGridBookChangeListener } from "./gridBookBus";
 import {
+  combineAccountSnapshots,
   gridRuntime,
   gridSlotCloseClientId,
   gridSlotOpenClientId,
@@ -2012,5 +2013,244 @@ describe("FEAT-0869 — a grid books its fills at its own leverage", () => {
     setLivePrice("42900");
     await vi.waitFor(() => expect(paperState.positions).toHaveLength(1));
     expect(paperState.positions[0].leverage).toBe("20");
+  });
+});
+
+describe("FEAT-0871 — a neutral grid trades both directions around a buffer line", () => {
+  const LINES = ["40000", "41000", "42000", "43000", "44000"];
+  const neutralStops: Condition[] = [
+    {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "lt",
+      right: { kind: "constant", value: "38000" },
+      timeframe: "1h",
+    },
+    {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gt",
+      right: { kind: "constant", value: "46000" },
+      timeframe: "1h",
+    },
+  ];
+  const neutralGrid = (overrides: Partial<GridDocument> = {}): GridDocument =>
+    makeGrid({ side: "neutral", stop_out: neutralStops, ...overrides });
+
+  function gridOrders(gridId: string, tradeSide: "OPEN" | "CLOSE") {
+    return paperState.orders
+      .filter((o) => o.botId === gridId && o.tradeSide === tradeSide)
+      .map((o) => `${o.side}@${o.price}`)
+      .sort();
+  }
+
+  it.each([
+    // start price → buffer line (nearest line) and the opening orders it leaves
+    ["42100", "42000", ["BUY@40000", "BUY@41000", "SELL@43000", "SELL@44000"]],
+    ["41400", "41000", ["BUY@40000", "SELL@42000", "SELL@43000", "SELL@44000"]],
+    ["43900", "44000", ["BUY@40000", "BUY@41000", "BUY@42000", "BUY@43000"]],
+    ["39000", "40000", ["SELL@41000", "SELL@42000", "SELL@43000", "SELL@44000"]],
+  ])("starting at %s rests no opening order on the buffer line %s", async (start, buffer, expected) => {
+    setLivePrice(start);
+    saveGrid(neutralGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    const opens = gridOrders("grid-1", "OPEN");
+    expect(opens).toEqual([...expected].sort());
+    expect(opens.some((o) => o.endsWith(`@${buffer}`))).toBe(false);
+    expect(LINES).toContain(buffer);
+    expect(readGridState("grid-1")?.startPrice).toBe(start);
+    expect(paperState.fills.filter((f) => f.botId === "grid-1")).toHaveLength(0);
+  });
+
+  it("counters a long level one step up and a short level one step down, each on its own position", async () => {
+    setLivePrice("42100");
+    saveGrid(neutralGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    // Down through 41000: the long level opens and its close rests on the buffer line.
+    // A close carries the side of the position it closes, as the paper book reads it.
+    setLivePrice("40900");
+    await vi.waitFor(() => {
+      expect(gridOrders("grid-1", "CLOSE")).toEqual(["BUY@42000"]);
+    });
+    const long = paperState.positions.find((p) => p.botId === "grid-1");
+    expect(long?.side).toBe("long");
+
+    // Up through 43000: the long level closes at 42000, the short level opens at 43000
+    // and its close rests on the buffer line, attributed to a short position of the grid.
+    setLivePrice("43100");
+    await vi.waitFor(() => {
+      expect(gridOrders("grid-1", "CLOSE")).toEqual(["SELL@42000"]);
+    });
+    const owned = paperState.positions.filter((p) => p.botId === "grid-1");
+    expect(owned.map((p) => p.side)).toEqual(["short"]);
+    const gridFills = paperState.fills.filter((f) => f.botId === "grid-1");
+    // Both fills of the last tick settle in book order; a close names its position's side.
+    expect(gridFills.map((f) => `${f.tradeSide}:${f.side}@${f.price}`).sort()).toEqual([
+      "CLOSE:BUY@42000",
+      "OPEN:BUY@41000",
+      "OPEN:SELL@43000",
+    ]);
+    // The long level is open again below the price, the short one is not duplicated.
+    expect(gridOrders("grid-1", "OPEN")).toContain("BUY@41000");
+    expect(gridOrders("grid-1", "OPEN")).not.toContain("SELL@43000");
+  });
+
+  function seedBothPositions(): void {
+    saveGrid(neutralGrid());
+    patchGridState("grid-1", { status: "active", startPrice: "42100" });
+    const position = (side: "long" | "short", positionId: string) => ({
+      positionId,
+      symbol: "BTCUSDT",
+      side,
+      amount: "0.02",
+      entryPrice: side === "long" ? "41000" : "43000",
+      leverage: "10",
+      marginMode: "cross" as const,
+      realizedPnl: "0",
+      openedAt: Date.now(),
+      origin: "bot" as const,
+      botId: "grid-1",
+      ruleId: "grid-1",
+      strategyHash: "hash-1",
+    });
+    paperState.setPositions([position("long", "pos-long"), position("short", "pos-short")]);
+  }
+
+  it("closes both positions on a stop and records each as the bot's exit", async () => {
+    seedBothPositions();
+    const closePosition = vi.fn(async (params: { positionSide: string }) => {
+      paperState.setPositions(paperState.positions.filter((p) => p.side !== params.positionSide));
+      return {};
+    });
+    const recordBotExit = vi.fn();
+    gridRuntime.configure(buildTestEnv({ closePosition, recordBotExit }));
+
+    await expect(gridRuntime.stopGrid("grid-1", "manual")).resolves.toEqual({ ok: true });
+    expect(closePosition.mock.calls.map((c) => c[0].positionSide).sort()).toEqual(["long", "short"]);
+    expect(recordBotExit.mock.calls.map((c) => c[0]).sort()).toEqual(["pos-long", "pos-short"]);
+  });
+
+  it("records the exit of the position it closed when the other close is refused", async () => {
+    seedBothPositions();
+    const closePosition = vi.fn(async (params: { positionSide: string }) => {
+      if (params.positionSide === "short") throw new Error("refused");
+      paperState.setPositions(paperState.positions.filter((p) => p.side !== params.positionSide));
+      return {};
+    });
+    const recordBotExit = vi.fn();
+    gridRuntime.configure(buildTestEnv({ closePosition, recordBotExit }));
+
+    expect((await gridRuntime.stopGrid("grid-1", "manual")).ok).toBe(false);
+    expect(recordBotExit.mock.calls.map((c) => c[0])).toEqual(["pos-long"]);
+  });
+
+  it("reads both positions as one account: net size, summed PnL, the worse percentage", () => {
+    const account = combineAccountSnapshots([
+      { position_size: "0.02", unrealised_pnl: "30", unrealised_pnl_percent: "4", exposure: "820", available_balance: "9000" },
+      { position_size: "-0.03", unrealised_pnl: "-45", unrealised_pnl_percent: "-9", exposure: "1290", available_balance: "9000" },
+    ]);
+    expect(account).toEqual({
+      position_size: "-0.01",
+      unrealised_pnl: "-15",
+      unrealised_pnl_percent: "-9",
+      exposure: "2110",
+      available_balance: "9000",
+    });
+  });
+
+  it("refuses to start while either direction holds a foreign position", async () => {
+    setLivePrice("42100");
+    await paperExchange.handle("/api/orders", {
+      type: "place-order",
+      symbol: "BTCUSDT",
+      side: "SELL",
+      orderType: "MARKET",
+      qty: "0.01",
+      tradeSide: "OPEN",
+      origin: "manual",
+    });
+    saveGrid(neutralGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "slot-conflict:manual-position",
+    });
+    expect(paperState.orders.filter((o) => o.botId === "grid-1")).toHaveLength(0);
+  });
+
+  it("reserves both directions, so neither a long nor a short grid starts beside it", async () => {
+    setLivePrice("42100");
+    saveGrid(neutralGrid());
+    saveGrid(makeGrid({ id: "grid-long" }));
+    saveGrid(makeGrid({ id: "grid-short", side: "short", stop_out: [neutralStops[1]] }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(await gridRuntime.startGrid("grid-long")).toEqual({
+      ok: false,
+      reason: "slot-conflict:other-grid",
+    });
+    expect(await gridRuntime.startGrid("grid-short")).toEqual({
+      ok: false,
+      reason: "slot-conflict:other-grid",
+    });
+    expect(isGridSlotReservedForOther("BTCUSDT", "long", undefined)).toBe(true);
+    expect(isGridSlotReservedForOther("BTCUSDT", "short", undefined)).toBe(true);
+  });
+
+  it("refuses to start beside a running grid of either direction", async () => {
+    setLivePrice("42100");
+    saveGrid(makeGrid({ id: "grid-short", side: "short", stop_out: [neutralStops[1]] }));
+    saveGrid(neutralGrid());
+    expect(await gridRuntime.startGrid("grid-short")).toEqual({ ok: true });
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "slot-conflict:other-grid",
+    });
+  });
+
+  it("a stop cancels every order and closes the open position", async () => {
+    setLivePrice("42100");
+    saveGrid(neutralGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    setLivePrice("43100");
+    await vi.waitFor(() => {
+      expect(paperState.positions.filter((p) => p.botId === "grid-1")).toHaveLength(1);
+    });
+
+    expect(await gridRuntime.stopGrid("grid-1", "manual")).toEqual({ ok: true });
+
+    expect(paperState.orders.filter((o) => o.botId === "grid-1")).toHaveLength(0);
+    expect(paperState.positions.filter((p) => p.botId === "grid-1")).toHaveLength(0);
+    expect(readGridState("grid-1")?.status).toBe("closed");
+  });
+
+  it("fires the price stop above the range as well as below it", async () => {
+    setLivePrice("42100");
+    saveGrid(neutralGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    setLivePrice("46100");
+
+    await vi.waitFor(() => {
+      expect(readGridState("grid-1")?.status).toBe("closed");
+    });
+    expect(readGridState("grid-1")?.stopReason).toBe("price_stop");
+  });
+
+  it("rebuilds the same split after a reload, from the stored start price", async () => {
+    setLivePrice("42100");
+    saveGrid(neutralGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    const before = gridOrders("grid-1", "OPEN");
+
+    // Reload while the price has moved: the split must not follow it.
+    gridRuntime.configure(buildTestEnv({ referencePrice: () => new Decimal("43600") }));
+    expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: true });
+
+    expect(gridOrders("grid-1", "OPEN")).toEqual(before);
   });
 });

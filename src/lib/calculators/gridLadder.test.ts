@@ -27,6 +27,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   counterOrderOf,
+  gridBufferLine,
   gridExposure,
   gridLines,
   gridSlots,
@@ -329,5 +330,46 @@ describe("budget and worst case", () => {
     expect(gridWorstCase("long", slots("long"), d(NaN), d("0.001"), d("10000"))).toEqual(refused);
     expect(gridWorstCase("long", slots("long"), d("90"), d("-0.001"), d("10000"))).toEqual(refused);
     expect(gridWorstCase("long", slots("long"), d("90"), d("0.001"), d(NaN))).toEqual(refused);
+  });
+});
+
+describe("FEAT-0871 — a neutral ladder splits at its buffer line", () => {
+  // Lines 100 / 125 / 150 / 175 / 200.
+  it("takes the line nearest the start price as the buffer, the lower one on a tie", () => {
+    const lines = linesOf();
+    expect(gridBufferLine(lines, d("140"))).toBe(2); // 150 is 10 away, 125 is 15
+    expect(gridBufferLine(lines, d("137.5"))).toBe(1); // 125 and 150 both 12.5 away
+    expect(gridBufferLine(lines, d("250"))).toBe(4); // above the range: all long
+    expect(gridBufferLine(lines, d("50"))).toBe(0); // below the range: all short
+    expect(gridBufferLine(lines, d("0"))).toBeNull();
+    expect(gridBufferLine([], d("140"))).toBeNull();
+  });
+
+  it("opens longs below the buffer and shorts above it, none on the buffer line", () => {
+    // Budget 1000 over four slots: 250 each, rounded down to 0.01.
+    const result = gridSlots("neutral", linesOf(), d("1000"), d("0.01"), 2);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(
+      result.value.map((s) => `${s.side}:${s.openPrice}->${s.closePrice}x${s.quantity}`),
+    ).toEqual([
+      "long:100->125x2.5", // 250 / 100
+      "long:125->150x2", // 250 / 125
+      "short:175->150x1.42", // 250 / 175 = 1.428…
+      "short:200->175x1.25", // 250 / 200
+    ]);
+    expect(result.value.some((s) => s.openPrice.eq(150))).toBe(false);
+  });
+
+  it("refuses a neutral ladder without a buffer line inside its lines", () => {
+    const refused = { ok: false, reason: "invalid-input" };
+    expect(gridSlots("neutral", linesOf(), d("1000"))).toEqual(refused);
+    expect(gridSlots("neutral", linesOf(), d("1000"), undefined, 5)).toEqual(refused);
+    expect(gridSlots("neutral", linesOf(), d("1000"), undefined, 1.5)).toEqual(refused);
+  });
+
+  it("gives a one-sided ladder its own side on every slot", () => {
+    const short = gridSlots("short", linesOf(), d("1000"));
+    expect(short.ok && short.value.every((s) => s.side === "short")).toBe(true);
   });
 });

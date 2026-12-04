@@ -20,6 +20,8 @@ import { Decimal } from "decimal.js";
 import {
   computeGridPreview,
   deriveGridChartLevels,
+  estimateRelativeRange,
+  extractDirectionalStopPrices,
   extractStopOutPrice,
   parseGridOrderClientId,
   suggestGridLevelsFromAtr,
@@ -267,5 +269,111 @@ describe("FEAT-0870 — immediate entry of open-on-start", () => {
   it("states nothing while the price is unknown", () => {
     const res = computeGridPreview({ ...input, side: "long", stopOut: [priceStopOut("38000")] });
     expect(res.ok && res.immediateEntry).toBeNull();
+  });
+});
+
+describe("FEAT-0871 — the preview of a neutral grid", () => {
+  const neutralInput = (overrides: Partial<Parameters<typeof computeGridPreview>[0]> = {}) =>
+    computeGridPreview({
+      side: "neutral",
+      lowerPrice: "100",
+      upperPrice: "200",
+      levelCount: 4,
+      spacing: "arithmetic",
+      budgetAmount: "1000",
+      stopOut: [priceStopOut("90", "lte"), priceStopOut("210", "gte")],
+      feeRate: new Decimal("0"),
+      accountEquity: new Decimal("10000"),
+      quantityStep: new Decimal("0.01"),
+      referencePrice: new Decimal("140"),
+      ...overrides,
+    });
+
+  it("shows the worst case of each direction and the larger as the grid's", () => {
+    const res = neutralInput();
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.bufferLine).toBe(2);
+    const [long, short] = res.directions;
+    // Long 2.5 @ 100 and 2 @ 125 to the stop at 90: 2.5·10 + 2·35 = 95.
+    expect(long.direction).toBe("long");
+    expect(long.stopOutPrice?.toString()).toBe("90");
+    expect(long.worstCase?.loss.toString()).toBe("95");
+    // Short 1.42 @ 175 and 1.25 @ 200 to the stop at 210: 1.42·35 + 1.25·10 = 62.2.
+    expect(short.direction).toBe("short");
+    expect(short.stopOutPrice?.toString()).toBe("210");
+    expect(short.worstCase?.loss.toString()).toBe("62.2");
+    expect(res.worstCase?.loss.toString()).toBe("95");
+    expect(res.stopOutPrice?.toString()).toBe("90");
+    // Each direction is its own position; neither is the grid-wide estimate.
+    expect(res.liquidation).toBeNull();
+    // At the price it splits at, a neutral ladder takes no level at once.
+    expect(res.immediateEntry?.levels).toBe(0);
+  });
+
+  it("has no grid-wide worst case while one direction has no price stop", () => {
+    const res = neutralInput({ stopOut: [priceStopOut("90", "lte")] });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.directions[1].worstCase).toBeNull();
+    expect(res.worstCase).toBeNull();
+  });
+
+  it("splits at the middle of the range while no price is known", () => {
+    const res = neutralInput({ referencePrice: null });
+    expect(res.ok && res.bufferLine).toBe(2); // the middle, 150, is line 2
+  });
+
+  it("estimates both stops of a relative neutral range", () => {
+    const est = estimateRelativeRange({
+      side: "neutral",
+      reference: "100",
+      belowPct: "5",
+      abovePct: "10",
+      stopPct: "12",
+    });
+    expect(est?.stop.toString()).toBe("88");
+    expect(est?.upperStop?.toString()).toBe("112");
+  });
+
+  it("splits price stops by the side they guard", () => {
+    const constantAbovePrice: Condition = {
+      kind: "compare",
+      left: { kind: "constant", value: "80" },
+      op: "gt",
+      right: { kind: "price", field: "close" },
+      timeframe: "1h",
+    };
+    const crossBelow: Condition = {
+      kind: "cross",
+      left: { kind: "price", field: "close" },
+      direction: "below",
+      right: { kind: "constant", value: "95" },
+      timeframe: "1h",
+    } as Condition;
+    const res = extractDirectionalStopPrices([
+      priceStopOut("90", "lte"),
+      priceStopOut("210", "gte"),
+      crossBelow,
+      constantAbovePrice,
+    ]);
+    expect(res.below?.toString()).toBe("80"); // farthest of 90, 95 and 80
+    expect(res.above?.toString()).toBe("210");
+  });
+
+  it("marks the filled lines of a neutral run by each slot's own side", () => {
+    const levels = deriveGridChartLevels({
+      grid: sampleGrid({
+        side: "neutral",
+        lower_price: "100",
+        upper_price: "200",
+        level_count: 4,
+      }),
+      status: "active",
+      openSlots: [1, 2],
+      startPrice: new Decimal("140"),
+    });
+    // Slot 1 is long and opened on line 1; slot 2 is short and opened on line 3.
+    expect(levels.filter((l) => l.filled).map((l) => l.levelIndex)).toEqual([1, 3]);
   });
 });

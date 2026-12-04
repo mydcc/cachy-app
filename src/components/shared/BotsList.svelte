@@ -44,7 +44,7 @@
     renderOrderSentence,
     type SentenceTranslator,
   } from "../../lib/rules/ruleSentence";
-  import type { GridDocument, RuleDocument } from "../../lib/rules/types";
+  import type { GridDocument, GridSide, RuleDocument } from "../../lib/rules/types";
   import type { BotLifeState } from "../../services/alertEngine/botState";
   import type { GridLifeState, GridLifeStatus } from "../../services/alertEngine/gridState";
   import { readBots, setBotEnabled } from "../../services/alertEngine/botStore";
@@ -73,7 +73,7 @@
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import type { OMSPosition } from "../../services/omsTypes";
   import { formatDynamicDecimal, parseDecimal } from "../../utils/utils";
-  import type { Decimal } from "decimal.js";
+  import { Decimal } from "decimal.js";
 
   interface Props {
     /**
@@ -151,7 +151,7 @@
     id: string;
     name: string;
     symbol: string;
-    side: "long" | "short";
+    side: GridSide;
     /** FEAT-0851 — prices of the run, or a relative grid's percentages before it starts. */
     range: GridRangeView;
     hasStartTrigger: boolean;
@@ -161,7 +161,9 @@
     filledCount: number;
     restingOrderCount: number;
     life: GridLifeState;
-    position: PaperPosition | null;
+    /** FEAT-0871 — the grid's open positions: one, or a long and a short on a neutral grid. */
+    positions: { position: PaperPosition; pnl: Decimal | null }[];
+    /** Unrealised PnL over all of them; null while any is unpriced or none is open. */
     pnl: Decimal | null;
     /** FEAT-0868 — completed cycles and realised result of the current run. */
     runPnl: GridRunPnl | null;
@@ -306,8 +308,10 @@
       // When paper trading is off, closed grids stay out of the unavailable view;
       // non-closed grids render their `account_unavailable` row per FEAT-0819 AC 17.
       if (executing !== PAPER_ACCOUNT && life.status === "closed") continue;
-      const position =
-        positions.find((p) => p.origin === "bot" && p.botId === grid.id) ?? null;
+      // FEAT-0871: a neutral grid can hold a long and a short position at once.
+      const ownedPositions = positions.filter(
+        (p) => p.origin === "bot" && p.botId === grid.id && parseDecimal(p.amount).gt(0),
+      );
       const restingOrderCount = paperState.orders.filter(
         (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
       ).length;
@@ -333,7 +337,7 @@
         filledCount,
         restingOrderCount,
         life,
-        position,
+        positions: ownedPositions.map((position) => ({ position, pnl: null })),
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
       });
@@ -385,7 +389,7 @@
     record: ReturnType<typeof readGridStates>[string] | undefined,
   ): GridRunPnl | null {
     if (record?.startedAt === undefined && record?.startedAfterFillId === undefined) return null;
-    const pnl = gridRunPnl(grid.side, grid.id, paperState.fills, {
+    const pnl = gridRunPnl(grid.id, paperState.fills, {
       startedAt: record.startedAt,
       startedAfterFillId: record.startedAfterFillId,
     });
@@ -403,15 +407,20 @@
       ),
     );
     return baseRows.map((row) => {
-      if (row.kind !== "grid" || !row.position) return row;
-      const position = row.position;
-      const omsMatch = pricedById.get(position.positionId);
-      const pnl = omsMatch
-        ? omsMatch.unpriced
-          ? null
-          : gridUnrealizedPnl(position, omsMatch.markPrice)
-        : gridUnrealizedPnl(position, parseDecimal(feedById.get(position.positionId)?.markPrice));
-      return { ...row, pnl };
+      if (row.kind !== "grid" || row.positions.length === 0) return row;
+      const priced = row.positions.map(({ position }) => {
+        const omsMatch = pricedById.get(position.positionId);
+        const pnl = omsMatch
+          ? omsMatch.unpriced
+            ? null
+            : gridUnrealizedPnl(position, omsMatch.markPrice)
+          : gridUnrealizedPnl(position, parseDecimal(feedById.get(position.positionId)?.markPrice));
+        return { position, pnl };
+      });
+      const pnl = priced.every((entry) => entry.pnl !== null)
+        ? priced.reduce((sum, entry) => sum.plus(entry.pnl!), new Decimal(0))
+        : null;
+      return { ...row, positions: priced, pnl };
     });
   });
 
@@ -746,7 +755,7 @@
                 </span>
                 <span class="text-xs text-[var(--text-secondary)]">
                   {row.symbol}
-                  {row.side === "long" ? $_("botsList.grid.sideLong") : $_("botsList.grid.sideShort")}
+                  {row.side === "long" ? $_("botsList.grid.sideLong") : row.side === "short" ? $_("botsList.grid.sideShort") : $_("botsList.grid.sideNeutral")}
                 </span>
                 <span
                   class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
@@ -803,7 +812,7 @@
                       {row.life.status === "paused" ? $_("botsList.resume") : $_("botsList.pause")}
                     </button>
                   {/if}
-                  {#if row.life.status === "active" || row.life.status === "paused" || row.restingOrderCount > 0 || row.position !== null}
+                  {#if row.life.status === "active" || row.life.status === "paused" || row.restingOrderCount > 0 || row.positions.length > 0}
                     <button
                       type="button"
                       class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
@@ -825,12 +834,14 @@
                 data-testid="grid-stop-confirm"
                 role="alert"
               >
-                {#if row.position}
+                {#if row.positions.length > 0}
                   {$_("botsList.grid.stopConfirmWithPosition", {
                     values: {
                       orders: row.restingOrderCount,
-                      side: row.position.side.toUpperCase(),
-                      amount: formatDynamicDecimal(gridOwnedAmount(row.position).toString()),
+                      side: row.positions.map(({ position }) => position.side.toUpperCase()).join(" + "),
+                      amount: row.positions
+                        .map(({ position }) => formatDynamicDecimal(gridOwnedAmount(position).toString()))
+                        .join(" + "),
                       symbol: row.symbol,
                     },
                   })}
@@ -952,27 +963,27 @@
               </p>
             {/if}
 
-            {#if row.position}
+            {#each row.positions as entry (entry.position.positionId)}
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-position-facts">
                   {$_("botsList.entry")}
                   <span class="font-mono text-[var(--text-primary)]">
-                    {formatDynamicDecimal(row.position.entryPrice)}
+                    {formatDynamicDecimal(entry.position.entryPrice)}
                   </span>
                   ·
                   <span class="font-mono text-[var(--text-primary)]">
-                    {formatDynamicDecimal(gridOwnedAmount(row.position).toString())}
+                    {formatDynamicDecimal(gridOwnedAmount(entry.position).toString())}
                   </span>
-                  {#if row.pnl !== null}
+                  {#if entry.pnl !== null}
                     · {$_("botsList.grid.pnl")}
                     <span
                       class="font-mono"
-                      class:text-[var(--success-color)]={row.pnl.gt(0)}
-                      class:text-[var(--danger-color)]={row.pnl.isNegative()}
-                      class:text-[var(--text-primary)]={row.pnl.isZero()}
+                      class:text-[var(--success-color)]={entry.pnl.gt(0)}
+                      class:text-[var(--danger-color)]={entry.pnl.isNegative()}
+                      class:text-[var(--text-primary)]={entry.pnl.isZero()}
                       data-testid="grid-position-pnl"
                     >
-                      {row.pnl.gt(0) ? "+" : ""}{formatDynamicDecimal(row.pnl)}
+                      {entry.pnl.gt(0) ? "+" : ""}{formatDynamicDecimal(entry.pnl)}
                     </span>
                   {/if}
                 </p>
@@ -983,13 +994,13 @@
                     data-testid="bot-view-position"
                     aria-label={$_("botsList.viewPositionNamed", { values: { name: row.name } })}
                     title={$_("botsList.viewPositionHint")}
-                    onclick={() => onshowposition?.(row.position!.positionId)}
+                    onclick={() => onshowposition?.(entry.position.positionId)}
                   >
                     {$_("botsList.viewPosition")}
                   </button>
                 {/if}
               </div>
-            {/if}
+            {/each}
           </li>
         {:else if row.kind === "bot"}
           <li

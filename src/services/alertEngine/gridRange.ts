@@ -29,7 +29,7 @@ import { isRuleRefusedError, ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
 
 export type GridRunRange =
-  | { ok: true; lower: Decimal; upper: Decimal; stop?: Decimal }
+  | { ok: true; lower: Decimal; upper: Decimal; stop?: Decimal; upperStop?: Decimal }
   | { ok: false; reason: string };
 
 export function resolveGridRunRange(
@@ -50,6 +50,8 @@ export function resolveGridRunRange(
       lower: new Decimal(resolved.lower),
       upper: new Decimal(resolved.upper),
       ...(resolved.stop !== undefined ? { stop: new Decimal(resolved.stop) } : {}),
+      // FEAT-0871 — a neutral grid's second stop, above the range.
+      ...(resolved.upper_stop !== undefined ? { upperStop: new Decimal(resolved.upper_stop) } : {}),
     };
   } catch (e) {
     if (isRuleRefusedError(e)) return { ok: false, reason: e.translationKey };

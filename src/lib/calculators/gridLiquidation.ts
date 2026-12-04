@@ -32,7 +32,7 @@
  */
 
 import { Decimal } from "decimal.js";
-import type { GridSide } from "../rules/types";
+import type { GridDirection } from "../rules/types";
 import type { GridSlot } from "./gridLadder";
 import type { PositionTier } from "../../stores/market/types";
 
@@ -76,7 +76,7 @@ export type GridPathLiquidationResult =
  * Short: equity M + Q·(EP − P) = Q·P·MMR  →  P = (cost + M) / (Q·(1 + MMR))
  */
 export function gridPathLiquidation(
-  side: GridSide,
+  side: GridDirection,
   slots: readonly GridSlot[],
   input: GridPathLiquidationInput,
 ): GridPathLiquidationResult {

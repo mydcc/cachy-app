@@ -32,9 +32,11 @@
         computeGridPreview,
         DEFAULT_GRID_ATR_PERIOD,
         estimateRelativeRange,
+        extractDirectionalStopPrices,
         MAX_GRID_LEVEL_COUNT,
         MIN_GRID_LEVEL_COUNT,
         suggestGridLevelsFromAtr,
+        type GridLiquidationPreview,
     } from "../../../lib/calculators/gridEditorPreview";
     import type { PositionTier } from "../../../stores/market/types";
     import {
@@ -244,14 +246,19 @@
     );
     let previewStopOut = $derived.by<Condition[]>(() => {
         if (relativeEstimate === null) return draftStopOut;
-        const rangeStop: Condition = {
+        const stopAt = (op: CompareOp, price: Decimal): Condition => ({
             kind: "compare",
             left: { kind: "price", field: "close" },
-            op: side === "long" ? "lte" : "gte",
-            right: { kind: "constant", value: relativeEstimate.stop.toString() },
+            op,
+            right: { kind: "constant", value: price.toString() },
             timeframe,
-        };
-        return [...draftStopOut.filter((_, i) => isFilledRow(stopOutRows[i])), rangeStop];
+        });
+        // FEAT-0871: a neutral range stops below and above, as the core resolves it.
+        const rangeStops =
+            side === "neutral" && relativeEstimate.upperStop !== undefined
+                ? [stopAt("lte", relativeEstimate.stop), stopAt("gte", relativeEstimate.upperStop)]
+                : [stopAt(side === "long" ? "lte" : "gte", relativeEstimate.stop)];
+        return [...draftStopOut.filter((_, i) => isFilledRow(stopOutRows[i])), ...rangeStops];
     });
 
     function isFilledRow(row: ConditionRowState | undefined): boolean {
@@ -275,6 +282,11 @@
             leverage: previewLeverage,
             tiers: currentTiers,
         }),
+    );
+
+    /** FEAT-0871 — the neutral buffer line's price in the preview, for the hint. */
+    let bufferPrice = $derived(
+        preview.ok && preview.bufferLine !== null ? preview.lines[preview.bufferLine] : null,
     );
 
     let atrSuggestion = $derived(
@@ -305,7 +317,7 @@
     function addTrendFilter(): void {
         trendRow = {
             field: "close",
-            op: side === "long" ? "gte" : "lte",
+            op: side === "short" ? "lte" : "gte",
             value: "",
         };
     }
@@ -317,7 +329,7 @@
     function addStartTrigger(): void {
         triggerRow = {
             field: "close",
-            op: side === "long" ? "gte" : "lte",
+            op: side === "short" ? "lte" : "gte",
             value: "",
         };
     }
@@ -346,16 +358,19 @@
         if (above === null || above.lte(0)) {
             return { field: `${idPrefix}-above`, key: "settings.automation.grid.relativeInvalid" };
         }
+        const belowLower = stop !== null && stop.gt(below) && stop.lt(100);
+        const aboveUpper = stop !== null && stop.gt(above);
         const beyond =
-            stop !== null &&
-            (side === "long" ? stop.gt(below) && stop.lt(100) : stop.gt(above));
+            side === "long" ? belowLower : side === "short" ? aboveUpper : belowLower && aboveUpper;
         if (!beyond) {
             return {
                 field: `${idPrefix}-stop`,
                 key:
                     side === "long"
                         ? "settings.automation.grid.relativeStopInvalidLong"
-                        : "settings.automation.grid.relativeStopInvalidShort",
+                        : side === "short"
+                          ? "settings.automation.grid.relativeStopInvalidShort"
+                          : "settings.automation.grid.relativeStopInvalidNeutral",
             };
         }
         return null;
@@ -364,7 +379,7 @@
     function addStopOutRow(): void {
         stopOutRows.push({
             field: "close",
-            op: side === "long" ? "lte" : "gte",
+            op: side === "short" ? "gte" : "lte",
             value: "",
         });
     }
@@ -458,6 +473,16 @@
                 return null;
             }
         }
+        // FEAT-0871: a neutral grid opens both directions, so an absolute one
+        // needs a price stop below and one above; the core holds the same rule.
+        if (side === "neutral" && rangeMode === "absolute") {
+            const stops = extractDirectionalStopPrices(draftStopOut);
+            if (stops.below === null || stops.above === null) {
+                refusalField = `${idPrefix}-stopout`;
+                refusalMessage = t("settings.automation.grid.stopOutBothSidesNeutral");
+                return null;
+            }
+        }
 
         if (grid?.id === undefined && newGridId === null) {
             newGridId =
@@ -492,7 +517,9 @@
                 basis: "quote_budget",
                 amount: quoteBudget.trim(),
             },
-            ...(openOnStart ? { open_on_start: true } : {}),
+            // A neutral grid splits at the price it starts at, so no level lies
+            // on its losing side and there is nothing to open at once.
+            ...(openOnStart && side !== "neutral" ? { open_on_start: true } : {}),
             ...(leverageRaw.trim() !== "" ? { leverage: new Decimal(leverageRaw.trim()).toString() } : {}),
             ...(trendRow !== null ? { trend_filter: toCondition(trendRow, timeframe) } : {}),
             stop_out: keptStopOutRows.map((r) => toCondition(r, timeframe)),
@@ -619,6 +646,7 @@
             >
                 <option value="long">{t("settings.automation.grid.sideLong")}</option>
                 <option value="short">{t("settings.automation.grid.sideShort")}</option>
+                <option value="neutral">{t("settings.automation.grid.sideNeutral")}</option>
             </select>
         </label>
 
@@ -686,7 +714,7 @@
         {#each [
             { suffix: "below", key: "settings.automation.grid.belowPct" },
             { suffix: "above", key: "settings.automation.grid.abovePct" },
-            { suffix: "stop", key: side === "long" ? "settings.automation.grid.stopPctLong" : "settings.automation.grid.stopPctShort" },
+            { suffix: "stop", key: side === "long" ? "settings.automation.grid.stopPctLong" : side === "short" ? "settings.automation.grid.stopPctShort" : "settings.automation.grid.stopPctNeutral" },
         ] as field (field.suffix)}
             <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-${field.suffix}`}>
                 <span class="text-[var(--text-secondary)]">{t(field.key)}</span>
@@ -929,7 +957,9 @@
         {/if}
     </fieldset>
 
-    <!-- FEAT-0870 / ADR-0027 point 13 — off unless the user opts in. -->
+    <!-- FEAT-0870 / ADR-0027 point 13 — off unless the user opts in. A neutral
+         grid splits at its start price and has no level to take at once. -->
+    {#if side !== "neutral"}
     <fieldset class="editor-fieldset" id={`${idPrefix}-open-on-start-field`}>
         <legend>{t("settings.automation.grid.openOnStartTitle")}</legend>
         <label class="flex items-center gap-2 text-xs text-[var(--text-primary)]">
@@ -945,6 +975,7 @@
             {t(side === "long" ? "settings.automation.grid.openOnStartHintLong" : "settings.automation.grid.openOnStartHintShort")}
         </p>
     </fieldset>
+    {/if}
 
     <!-- Optional Trend Filter -->
     <fieldset class="editor-fieldset">
@@ -1116,6 +1147,30 @@
                     roundTripFees: formatDec(preview.exposure.roundTripFees),
                 })}
             </p>
+            {#if side === "neutral"}
+                <p class="text-[var(--text-secondary)]" data-testid="grid-buffer-line">
+                    {#if bufferPrice !== null}
+                        {t("settings.automation.grid.bufferLine", { price: bufferPrice.toFixed() })}
+                    {/if}
+                </p>
+                <ul class="list-disc pl-4 text-[var(--text-secondary)]" data-testid="grid-worst-case-directions">
+                    {#each preview.directions as dir (dir.direction)}
+                        <li data-testid={`grid-worst-case-${dir.direction}`}>
+                            {#if dir.levels === 0}
+                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseNoLevelsLong" : "settings.automation.grid.worstCaseNoLevelsShort")}
+                            {:else if dir.worstCase && dir.stopOutPrice}
+                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseLong" : "settings.automation.grid.worstCaseShort", {
+                                    count: dir.levels,
+                                    stopPrice: dir.stopOutPrice.toFixed(),
+                                    loss: formatDec(dir.worstCase.loss),
+                                })}
+                            {:else}
+                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseNoStopLong" : "settings.automation.grid.worstCaseNoStopShort")}
+                            {/if}
+                        </li>
+                    {/each}
+                </ul>
+            {/if}
             <p class="text-[var(--text-secondary)]" data-testid="grid-worst-case">
                 {#if preview.worstCase && preview.stopOutPrice}
                     {#if preview.worstCaseSharePct !== null}
@@ -1137,7 +1192,7 @@
                     {t("settings.automation.grid.worstCaseEstimate")}
                 {/if}
             </p>
-            {#if openOnStart}
+            {#if openOnStart && side !== "neutral"}
                 <p class="text-[var(--warning-color)]" data-testid="grid-immediate-entry">
                     {#if preview.immediateEntry === null}
                         {t("settings.automation.grid.immediateEntryUnpriced")}
@@ -1155,54 +1210,68 @@
                     {/if}
                 </p>
             {/if}
-            {#if preview.liquidation}
-                {@const liq = preview.liquidation}
-                <p class="text-[var(--text-secondary)]" data-testid="grid-liquidation">
-                    {#if liq.price}
-                        {t("settings.automation.grid.liquidationEstimate", {
-                            leverage: liq.leverage.toFixed(),
-                            price: liq.price.toSignificantDigits(8).toFixed(),
-                            filled: liq.filledLevels,
-                            total: liq.totalLevels,
-                        })}
-                    {:else}
-                        {t("settings.automation.grid.liquidationNone", {
-                            leverage: liq.leverage.toFixed(),
-                        })}
+            {#if side === "neutral"}
+                {#each preview.directions as dir (dir.direction)}
+                    {#if dir.liquidation}
+                        {@render liquidationBlock(dir.liquidation, dir.stopOutPrice)}
                     {/if}
-                    {#if !liq.maintenanceKnown}
-                        {t("settings.automation.grid.liquidationMaintenanceUnknown")}
-                    {/if}
-                </p>
-                {#if liq.insideRange || liq.beforeStopOut || liq.aboveMaxLeverage}
-                    <ul
-                        class="list-disc pl-4 text-[var(--danger-color)]"
-                        role="alert"
-                        data-testid="grid-liquidation-warning"
-                    >
-                        {#if liq.insideRange}
-                            <li>{t("settings.automation.grid.liquidationInsideRange")}</li>
-                        {/if}
-                        {#if liq.beforeStopOut && preview.stopOutPrice}
-                            <li>
-                                {t("settings.automation.grid.liquidationBeforeStop", {
-                                    stopPrice: preview.stopOutPrice.toFixed(),
-                                })}
-                            </li>
-                        {/if}
-                        {#if liq.aboveMaxLeverage && liq.maxLeverage}
-                            <li>
-                                {t("settings.automation.grid.liquidationAboveMaxLeverage", {
-                                    leverage: liq.leverage.toFixed(),
-                                    max: liq.maxLeverage.toFixed(),
-                                })}
-                            </li>
-                        {/if}
-                    </ul>
-                {/if}
+                {/each}
+            {:else if preview.liquidation}
+                {@render liquidationBlock(preview.liquidation, preview.stopOutPrice)}
             {/if}
         </div>
     {/if}
+
+    {#snippet liquidationBlock(liq: GridLiquidationPreview, stopPrice: Decimal | null)}
+        {#if liq.direction === "long" && side === "neutral"}
+            <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.directionLong")}</span>
+        {:else if side === "neutral"}
+            <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.directionShort")}</span>
+        {/if}
+        <p class="text-[var(--text-secondary)]" data-testid="grid-liquidation">
+            {#if liq.price}
+                {t("settings.automation.grid.liquidationEstimate", {
+                    leverage: liq.leverage.toFixed(),
+                    price: liq.price.toSignificantDigits(8).toFixed(),
+                    filled: liq.filledLevels,
+                    total: liq.totalLevels,
+                })}
+            {:else}
+                {t("settings.automation.grid.liquidationNone", {
+                    leverage: liq.leverage.toFixed(),
+                })}
+            {/if}
+            {#if !liq.maintenanceKnown}
+                {t("settings.automation.grid.liquidationMaintenanceUnknown")}
+            {/if}
+        </p>
+        {#if liq.insideRange || liq.beforeStopOut || liq.aboveMaxLeverage}
+            <ul
+                class="list-disc pl-4 text-[var(--danger-color)]"
+                role="alert"
+                data-testid="grid-liquidation-warning"
+            >
+                {#if liq.insideRange}
+                    <li>{t("settings.automation.grid.liquidationInsideRange")}</li>
+                {/if}
+                {#if liq.beforeStopOut && stopPrice}
+                    <li>
+                        {t("settings.automation.grid.liquidationBeforeStop", {
+                            stopPrice: stopPrice.toFixed(),
+                        })}
+                    </li>
+                {/if}
+                {#if liq.aboveMaxLeverage && liq.maxLeverage}
+                    <li>
+                        {t("settings.automation.grid.liquidationAboveMaxLeverage", {
+                            leverage: liq.leverage.toFixed(),
+                            max: liq.maxLeverage.toFixed(),
+                        })}
+                    </li>
+                {/if}
+            </ul>
+        {/if}
+    {/snippet}
 
     <dialog
         bind:this={startDialog}
