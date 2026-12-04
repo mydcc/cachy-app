@@ -269,15 +269,25 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
 
     it("places the venue stop after the first fill of the direction, once", async () => {
         const d = deps();
+        d.positions.push({
+            symbol: "BTCUSDT",
+            side: "long",
+            qty: "0.01",
+            positionId: "pos-1",
+            entryPrice: "41000",
+        });
         d.fills.push(openFill());
         const env = createLiveGridEnvironment(baseEnv(), d.value);
 
         env.fills();
         await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
-        expect(d.placePositionStop).toHaveBeenCalledWith({
-            side: "long",
-            price: new Decimal(38000),
-        });
+        expect(d.placePositionStop).toHaveBeenCalledWith(
+            expect.objectContaining({
+                side: "long",
+                price: new Decimal(38000),
+                positionId: "pos-1",
+            }),
+        );
 
         d.fills.push(openFill({ slotIndex: 1, orderId: "o-2" }));
         env.fills();

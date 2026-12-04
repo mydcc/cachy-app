@@ -55,7 +55,13 @@ export interface LiveEnvironmentDeps {
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   cancelOrders: LiveCancelFn;
-  placePositionStop: (stop: { side: "long" | "short"; price: Decimal }) => Promise<void>;
+  placePositionStop: (input: {
+    grid: GridDocument;
+    side: "long" | "short";
+    price: Decimal;
+    positionId: string;
+    entryPrice: Decimal;
+  }) => Promise<void>;
   journal: { addEntry: (entry: JournalEntry) => boolean };
   accountSize: () => Decimal;
   accountId: () => string;
@@ -241,7 +247,24 @@ export function createLiveGridEnvironment(
             const placed = stopsPlaced.get(grid.id) ?? new Set<"long" | "short">();
             stopsPlaced.set(grid.id, placed);
             void ensureVenueStops(grid, placed, async (stop) => {
-              await deps.placePositionStop(stop);
+              const position = deps.venue
+                .positions()
+                .find(
+                  (p) =>
+                    p.symbol.trim().toUpperCase() === grid.symbol.trim().toUpperCase() &&
+                    p.side === stop.side,
+                );
+              if (position?.positionId === undefined) {
+                // Without the venue's id the stop would address a guess.
+                throw new Error(`position of ${grid.symbol} ${stop.side} is not named by the venue`);
+              }
+              await deps.placePositionStop({
+                grid,
+                side: stop.side,
+                price: stop.price,
+                positionId: position.positionId,
+                entryPrice: new Decimal(position.entryPrice ?? "0"),
+              });
               placed.add(stop.side);
             }).catch(() => ({ placed: [], failed: [] }));
           }
