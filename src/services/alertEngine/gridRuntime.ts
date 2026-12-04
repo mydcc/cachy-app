@@ -190,6 +190,19 @@ export interface GridStartOptions {
    * A proven liquidation before the stop is refused regardless.
    */
   confirmLiquidationRisk?: boolean;
+  /**
+   * FEAT-0876 — the risks the trader was shown when confirming. Given, the
+   * confirmation covers these only: a risk that appeared since (an edit, the
+   * tiers gone) is asked for again. Absent, it covers whatever the gate finds.
+   */
+  acceptedRisks?: readonly GridLiquidationRisk[];
+}
+
+/** FEAT-0876 — whether `options` confirm every one of `risks`. */
+function confirmsRisks(options: GridStartOptions, risks: readonly GridLiquidationRisk[]): boolean {
+  if (options.confirmLiquidationRisk !== true) return false;
+  const shown = options.acceptedRisks;
+  return shown === undefined || risks.every((risk) => shown.includes(risk));
 }
 
 export function gridSlotOpenClientId(gridId: string, slotIndex: number): string {
@@ -776,9 +789,18 @@ export class GridRuntime {
     slots: readonly GridSlot[],
     rangeAnchor: string | undefined,
     env: GridRuntimeEnvironment,
+    trailShifts = 0,
   ): { refusal: string } | { risks: GridLiquidationRisk[] } {
     if (grid.leverage === undefined) return { refusal: GRID_LEVERAGE_REQUIRED };
-    const range = this.resolveRange(grid, rangeAnchor);
+    const resolved = this.resolveRange(grid, rangeAnchor);
+    if (!resolved.ok) return { refusal: resolved.reason };
+    // FEAT-0876: a trailed run's relative stop moved with its window; clamped
+    // as the ladder clamps the shift count.
+    const range = trailedRunRange(
+      grid,
+      resolved,
+      Math.min(trailShifts, grid.trailing?.max_shifts ?? 0),
+    );
     if (!range.ok) return { refusal: range.reason };
     const gate = gridLiquidationGate({
       slots,
@@ -957,7 +979,7 @@ export class GridRuntime {
       if (arming) {
         const armingGate = this.armingGateOf(canonical, env);
         if ("refusal" in armingGate) return { ok: false, reason: armingGate.refusal };
-        const confirmed = options.confirmLiquidationRisk === true;
+        const confirmed = confirmsRisks(options, armingGate.risks);
         if (armingGate.risks.length > 0 && !confirmed) {
           return { ok: false, reason: liquidationUnconfirmedReason(armingGate.risks) };
         }
@@ -1013,7 +1035,7 @@ export class GridRuntime {
       if ("refusal" in gate) return { ok: false, reason: gate.refusal };
       const acceptedAtArming = prevState?.liquidationRisksAccepted ?? [];
       const accepted =
-        options.confirmLiquidationRisk === true ||
+        confirmsRisks(options, gate.risks) ||
         (trigger !== undefined &&
           prevState?.liquidationRiskAcceptedHash === strategyHash &&
           gate.risks.every((risk) => acceptedAtArming.includes(risk)));
@@ -1175,11 +1197,17 @@ export class GridRuntime {
       // FEAT-0876: the liquidation gate of a start (ADR-0027 point 17), on the
       // run's current window. A risk accepted for this strategy is not asked again.
       const strategyHash = ruleSchema.gridContentHash(canonical);
-      const gate = this.liquidationGateOf(canonical, precheckSlots.slots, state.rangeAnchor, env);
+      const gate = this.liquidationGateOf(
+        canonical,
+        precheckSlots.slots,
+        state.rangeAnchor,
+        env,
+        state.trailShifts,
+      );
       if ("refusal" in gate) return { ok: false, reason: gate.refusal };
       const acceptedForRun = state.liquidationRisksAccepted ?? [];
       const accepted =
-        options.confirmLiquidationRisk === true ||
+        confirmsRisks(options, gate.risks) ||
         (state.liquidationRiskAcceptedHash === strategyHash &&
           gate.risks.every((risk) => acceptedForRun.includes(risk)));
       if (gate.risks.length > 0 && !accepted) {
@@ -1208,7 +1236,11 @@ export class GridRuntime {
           .orders()
           .filter((o) => o.origin === "bot" && o.botId === gridId && !isClosingOrder(o)).length;
         if (openOrdersAfter === openOrdersBefore) {
-          patchGridState(gridId, { status: "paused" });
+          patchGridState(gridId, {
+            status: "paused",
+            liquidationRiskAcceptedHash: state.liquidationRiskAcceptedHash,
+            liquidationRisksAccepted: state.liquidationRisksAccepted,
+          });
         }
         env.syncSubscriptions?.();
         return reconcileRes;
@@ -1389,6 +1421,17 @@ export class GridRuntime {
       this.heldBack.delete(grid.id);
       this.priceStops.delete(grid.id);
       return { ok: true };
+    }
+
+    // FEAT-0876: an opening order of a run stored before every grid stated
+    // its leverage carries none and would fill at the account's; it goes.
+    if (canonical.leverage === undefined) {
+      await this.runSelfMutation(() => {
+        this.runOwnSync(() => {
+          env.cancelOpeningOrdersOwnedBy(canonical.id);
+          env.syncBook?.();
+        });
+      });
     }
 
     await env.ensureSymbolMeta?.(canonical.symbol);

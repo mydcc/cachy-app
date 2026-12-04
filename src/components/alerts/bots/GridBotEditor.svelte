@@ -82,7 +82,8 @@
         /** Lookup tick/quantity step for `symbol`. */
         stepsFor?: (symbol: string) => { priceStep?: Decimal; quantityStep?: Decimal };
         /** FEAT-0867 — the leverage the paper account books this symbol's grid fills at. */
-        leverageFor?: (symbol: string) => Decimal;
+        /** FEAT-0876 — prefills the grid's own leverage; `null` leaves the field empty. */
+        leverageFor?: (symbol: string) => Decimal | null;
         /** FEAT-0867 — the venue's position tiers for the symbol, when loaded. */
         tiersFor?: (symbol: string) => readonly PositionTier[] | undefined;
         /** Locale translator passed down from host. */

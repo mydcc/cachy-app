@@ -3485,7 +3485,7 @@
         "immediateEntry": "Beim Start {count, plural, one {wird # Stufe} other {werden # Stufen}} sofort eröffnet: etwa {notional} USDT Nominalwert, Taker-Gebühr etwa {fee} USDT.",
         "immediateEntryNone": "Beim aktuellen Kurs liegt keine Stufe auf der falschen Seite, es wird also nichts sofort eröffnet.",
         "immediateEntryUnpriced": "Noch kein aktueller Kurs: Wie viele Stufen sofort eröffnet werden, steht erst beim Start fest.",
-        "liquidationEstimate": "An einer Börse mit isolierter Margin bei {leverage}x würde das Grid bei etwa {price} liquidiert, nachdem {filled} von {total} Eröffnungsstufen gefüllt sind. Das Paper-Konto selbst liquidiert nie. Gerechnet wird mit dem Hebel des Grids, solange das Feld leer ist mit dem aus dem Trade-Panel.",
+        "liquidationEstimate": "An einer Börse mit isolierter Margin bei {leverage}x würde das Grid bei etwa {price} liquidiert, nachdem {filled} von {total} Eröffnungsstufen gefüllt sind. Das Paper-Konto selbst liquidiert nie. Gerechnet wird mit dem Hebel des Grids.",
         "leverage": "Hebel",
         "leverageHint": "Eine ganze Zahl, vorbelegt mit dem Hebel aus dem Trade-Panel. Jede Stufe dieses Grids füllt zu diesem Hebel.",
         "leverageInvalid": "Der Hebel muss eine ganze Zahl von 1 bis {max} sein.",

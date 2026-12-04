@@ -370,10 +370,13 @@ symbol.
 - The document schema keeps `leverage` optional, so a grid stored before this
   still loads, evaluates, reconciles and stops. A start, an arming or a resume
   of such a grid is refused (`leverage-required`); while it runs, it keeps
-  closing its open levels but places no new opening order.
-- A resume runs the gate of point 17 on the run's current window. A risk the
-  trader accepted for this run's strategy is not asked again; an edit asks
-  again.
+  closing its open levels, withdraws its resting opening orders and places no
+  new one. One already waiting for its trigger stays armed and is refused
+  when the trigger fires; the list names the missing leverage before that.
+- A resume runs the gate of point 17 on the run's current window and the stop
+  that moved with it. A risk the trader accepted for this run's strategy is
+  not asked again; an edit asks again. A confirmation covers the risks the
+  trader was shown, not one that appeared since.
 
 Pinning the gated leverage in the runtime record was the alternative; it was
 rejected because the number the bot uses would live outside the document and

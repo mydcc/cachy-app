@@ -24,6 +24,7 @@
  * listed falls back to one generic sentence; the code itself stays in the log.
  */
 import type { TranslationKey } from "../../locales/schema";
+import type { GridLiquidationRisk } from "../../lib/calculators/gridLiquidationGate";
 export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "grid-not-found") return "botsList.grid.refusal.notFound";
   if (reason === "grid-changed") return "botsList.grid.refusal.changed";
@@ -47,14 +48,49 @@ export function gridRefusalKey(reason: string): TranslationKey {
  * accept them by name and start anyway.
  */
 export function liquidationRiskKeys(reason: string): TranslationKey[] | null {
+  return (
+    liquidationRisks(reason)?.map((risk) =>
+      risk === "no-price-stop"
+        ? "settings.automation.grid.liquidationRiskNoPriceStop"
+        : "settings.automation.grid.liquidationRiskTiersUnknown",
+    ) ?? null
+  );
+}
+
+/**
+ * FEAT-0876 — the risks a `liquidation-unconfirmed:<risks>` refusal names;
+ * `null` for any other reason. A confirmation sends exactly these back, so it
+ * covers what the trader was shown and nothing that appeared since.
+ */
+export function liquidationRisks(reason: string): GridLiquidationRisk[] | null {
   const prefix = "liquidation-unconfirmed:";
   if (!reason.startsWith(prefix)) return null;
   return reason
     .slice(prefix.length)
     .split(",")
-    .map((risk) =>
-      risk === "no-price-stop"
-        ? "settings.automation.grid.liquidationRiskNoPriceStop"
-        : "settings.automation.grid.liquidationRiskTiersUnknown",
-    );
+    .map((risk): GridLiquidationRisk => (risk === "no-price-stop" ? "no-price-stop" : "tiers-unknown"));
+}
+
+/**
+ * FEAT-0876 — a refused start or resume the trader may still confirm: what it
+ * named, and the action and state it was refused in. The offer stands only
+ * while the grid is still in that state.
+ */
+export interface GridRiskOffer<Status extends string = string> {
+  keys: TranslationKey[];
+  risks: GridLiquidationRisk[];
+  action: "start" | "resume";
+  status: Status;
+}
+
+/** FEAT-0876 — the offer a refusal makes, or `null` when it names no risk to accept. */
+export function gridRiskOffer<Status extends string>(
+  reason: string,
+  action: "start" | "resume",
+  status: Status,
+): GridRiskOffer<Status> | null {
+  const risks = liquidationRisks(reason);
+  const keys = liquidationRiskKeys(reason);
+  if (risks === null || keys === null) return null;
+  return { keys, risks, action, status };
 }

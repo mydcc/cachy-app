@@ -60,7 +60,7 @@
     stopGridBot,
   } from "../../stores/alerts.svelte";
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
-  import { gridRefusalKey, liquidationRiskKeys } from "./gridRefusalKey";
+  import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
@@ -618,22 +618,22 @@
   let gridErrorById = $state<Record<string, string>>({});
   let pendingGridIds = $state(new Set<string>());
 
-  /** FEAT-0874 — the risks a refused start named, which the trader may accept. */
-  let gridRiskKeysById = $state<Record<string, TranslationKey[]>>({});
+  /** FEAT-0874/0876 — the risks a refused start or resume named, which the trader may accept. */
+  let gridRiskOfferById = $state<Record<string, GridRiskOffer<GridLifeStatus>>>({});
 
-  async function handleStartGrid(row: GridRow, acceptRisk = false): Promise<void> {
+  async function handleStartGrid(row: GridRow, offer?: GridRiskOffer): Promise<void> {
     if (pendingGridIds.has(row.id)) return;
     pendingGridIds.add(row.id);
     delete gridErrorById[row.id];
-    delete gridRiskKeysById[row.id];
+    delete gridRiskOfferById[row.id];
     try {
-      const res = acceptRisk
-        ? await startGridBot(row.id, { confirmLiquidationRisk: true })
+      const res = offer
+        ? await startGridBot(row.id, { confirmLiquidationRisk: true, acceptedRisks: offer.risks })
         : await startGridBot(row.id);
       if (!res.ok) {
         gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
-        const risks = liquidationRiskKeys(res.reason);
-        if (risks !== null) gridRiskKeysById[row.id] = risks;
+        const next = gridRiskOffer(res.reason, "start", row.life.status);
+        if (next !== null) gridRiskOfferById[row.id] = next;
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -654,23 +654,23 @@
     }
   }
 
-  async function handleTogglePauseGrid(row: GridRow, acceptRisk = false): Promise<void> {
+  async function handleTogglePauseGrid(row: GridRow, offer?: GridRiskOffer): Promise<void> {
     if (pendingGridIds.has(row.id)) return;
     pendingGridIds.add(row.id);
     delete gridErrorById[row.id];
-    delete gridRiskKeysById[row.id];
+    delete gridRiskOfferById[row.id];
+    const resuming = row.life.status === "paused";
     try {
       // FEAT-0876: a resume passes the liquidation gate of a start.
-      const res =
-        row.life.status !== "paused"
-          ? await pauseGridBot(row.id)
-          : acceptRisk
-            ? await resumeGridBot(row.id, { confirmLiquidationRisk: true })
-            : await resumeGridBot(row.id);
+      const res = !resuming
+        ? await pauseGridBot(row.id)
+        : offer
+          ? await resumeGridBot(row.id, { confirmLiquidationRisk: true, acceptedRisks: offer.risks })
+          : await resumeGridBot(row.id);
       if (!res.ok) {
         gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
-        const risks = liquidationRiskKeys(res.reason);
-        if (risks !== null) gridRiskKeysById[row.id] = risks;
+        const next = resuming ? gridRiskOffer(res.reason, "resume", row.life.status) : null;
+        if (next !== null) gridRiskOfferById[row.id] = next;
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -970,9 +970,11 @@
               <p class="text-xs text-[var(--danger-color)]" role="alert">
                 {gridErrorById[row.id]}
               </p>
-              {#if gridRiskKeysById[row.id]}
+              {@const offer = gridRiskOfferById[row.id]}
+              <!-- FEAT-0876: an offer stands only in the state it was refused in. -->
+              {#if offer && offer.status === row.life.status}
                 <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
-                  {#each gridRiskKeysById[row.id] as key (key)}
+                  {#each offer.keys as key (key)}
                     <li>{$_(key)}</li>
                   {/each}
                 </ul>
@@ -981,9 +983,9 @@
                   class="self-start rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
                   data-testid="grid-start-anyway-{row.id}"
                   onclick={() =>
-                    row.life.status === "paused" ? handleTogglePauseGrid(row, true) : handleStartGrid(row, true)}
+                    offer.action === "resume" ? handleTogglePauseGrid(row, offer) : handleStartGrid(row, offer)}
                 >
-                  {row.life.status === "paused"
+                  {offer.action === "resume"
                     ? $_("botsList.grid.resumeAnyway")
                     : $_("botsList.grid.startAnyway")}
                 </button>

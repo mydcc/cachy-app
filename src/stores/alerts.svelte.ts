@@ -90,7 +90,7 @@ import { logger } from "../services/logger";
 import { toastService } from "../services/toastService.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { marketState } from "./market.svelte";
-import { paperFillLeverage } from "../services/paperExchange";
+import { paperFedLeverage } from "../services/paperExchange";
 import { settingsState } from "./settings.svelte";
 import type { TranslationKey } from "../locales/schema";
 import type { BotOrderEnvironment, BotOrderRefusal } from "../services/alertEngine/botOrders";
@@ -817,7 +817,7 @@ export const gridEditorContext: GridEditorContext = {
         return paperState.balance;
     },
     leverageFor(symbol) {
-        return paperFillLeverage(normalizeSymbol(symbol, settingsState.apiProvider || "bitunix"));
+        return paperFedLeverage(normalizeSymbol(symbol, settingsState.apiProvider || "bitunix"));
     },
     tiersFor(symbol) {
         return marketState.positionTiers[normalizeSymbol(symbol, settingsState.apiProvider || "bitunix")];

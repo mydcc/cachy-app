@@ -25,6 +25,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setPaperLeverageFeed } from "../../../services/paperExchange";
+import { Decimal } from "decimal.js";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
@@ -333,6 +335,11 @@ afterEach(() => {
   paperState.setConfig("allowManualAddsToGridPositions", previousManualAdds);
   paperState.setEnabled(false);
 });
+
+// FEAT-0876: the grid editor prefills a grid's own leverage from the account's;
+// the app always has one, so the tests feed one too.
+beforeEach(() => setPaperLeverageFeed(() => new Decimal(10)));
+afterEach(() => setPaperLeverageFeed(() => null));
 
 describe("FEAT-0825 — the desk shows only the executing account's bots", () => {
   it("hides paper bots while a live account is active and says how many", () => {

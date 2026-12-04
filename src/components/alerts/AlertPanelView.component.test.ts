@@ -31,6 +31,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { setPaperLeverageFeed } from "../../services/paperExchange";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../locales/locales/en.json";
 import AlertPanelView from "./AlertPanelView.svelte";
@@ -131,6 +132,11 @@ vi.mock("../../locales/i18n", () => {
     },
   };
 });
+
+// FEAT-0876: the grid editor prefills a grid's own leverage from the account's;
+// the app always has one, so the tests feed one too.
+beforeEach(() => setPaperLeverageFeed(() => new Decimal(10)));
+afterEach(() => setPaperLeverageFeed(() => null));
 
 describe("FEAT-0389: AlertPanelView shell", () => {
   let target: HTMLElement;

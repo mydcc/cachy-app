@@ -901,9 +901,33 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
 
         anyway.click();
         await vi.waitFor(() =>
-            expect(resumeGridBotMock).toHaveBeenLastCalledWith("grid-1", { confirmLiquidationRisk: true }),
+            expect(resumeGridBotMock).toHaveBeenLastCalledWith("grid-1", {
+                confirmLiquidationRisk: true,
+                acceptedRisks: ["tiers-unknown"],
+            }),
         );
         expect(startGridBotMock).not.toHaveBeenCalled();
+    });
+
+    it("FEAT-0876 — drops the offer to confirm once the grid's state changed", async () => {
+        seedGrid("grid-1");
+        setGridState("grid-1", "paused");
+        render();
+        resumeGridBotMock.mockResolvedValueOnce({
+            ok: false,
+            reason: "liquidation-unconfirmed:tiers-unknown",
+        });
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        row.querySelector<HTMLElement>('[data-testid="grid-pause-toggle"]')!.click();
+        await vi.waitFor(() =>
+            expect(row.querySelector('[data-testid="grid-start-anyway-grid-1"]')).not.toBeNull(),
+        );
+
+        // Stopped out meanwhile: the offer was for a resume, not for a start.
+        setGridState("grid-1", "closed");
+        flushSync();
+        expect(row.querySelector('[data-testid="grid-start-anyway-grid-1"]')).toBeNull();
     });
 
     it("FEAT-0876 — names a grid that states no leverage, and the refusal of its start", async () => {
@@ -952,7 +976,10 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
 
         anyway.click();
         await vi.waitFor(() =>
-            expect(startGridBotMock).toHaveBeenLastCalledWith("grid-1", { confirmLiquidationRisk: true }),
+            expect(startGridBotMock).toHaveBeenLastCalledWith("grid-1", {
+                confirmLiquidationRisk: true,
+                acceptedRisks: ["no-price-stop", "tiers-unknown"],
+            }),
         );
     });
 

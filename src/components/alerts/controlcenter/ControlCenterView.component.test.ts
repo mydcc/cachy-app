@@ -25,6 +25,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setPaperLeverageFeed } from "../../../services/paperExchange";
+import { Decimal } from "decimal.js";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import ControlCenterView from "./ControlCenterView.svelte";
@@ -56,6 +58,11 @@ vi.mock("../../../locales/i18n", async () => {
     const { writable } = await import("svelte/store");
     return { _: writable(translate), locale: writable("en") };
 });
+
+// FEAT-0876: the grid editor prefills a grid's own leverage from the account's;
+// the app always has one, so the tests feed one too.
+beforeEach(() => setPaperLeverageFeed(() => new Decimal(10)));
+afterEach(() => setPaperLeverageFeed(() => null));
 
 describe("FEAT-0749: ControlCenterView", () => {
     let target: HTMLElement;

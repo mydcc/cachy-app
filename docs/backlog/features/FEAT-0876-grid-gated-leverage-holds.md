@@ -48,14 +48,16 @@ in the runtime.
       for the symbol, and refuses to save without one.
 - [x] Start and arming refuse a grid without its own leverage with
       `leverage-required`; the list names the reason.
-- [x] A running grid without its own leverage places no new opening order;
-      its counter-orders and stops keep working, and the list says why it
-      opens nothing.
+- [x] A running grid without its own leverage withdraws its resting opening
+      orders and places no new one; its counter-orders and stops keep
+      working, and the list says why it opens nothing.
 - [x] Opening fills are always booked at the grid's own leverage; the runtime
       no longer reads the account's.
 - [x] A resume runs the liquidation gate on the run's current window and
-      refuses or asks like a start; a risk accepted at start for the same
-      strategy is not asked again.
+      its moved stop, and refuses or asks like a start; a risk accepted at
+      start for the same strategy is not asked again.
+- [x] A confirmation covers the risks the trader was shown; an offer to
+      confirm lapses once the grid's state changes.
 
 ## Out of scope
 

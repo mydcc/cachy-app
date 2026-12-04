@@ -100,7 +100,7 @@
     import InfoTip from "../../shared/InfoTip.svelte";
     import GridEditorHost from "./GridEditorHost.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
-    import { gridRefusalKey, liquidationRiskKeys } from "../../shared/gridRefusalKey";
+    import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import { gridFilledInWindow } from "../../../lib/calculators/gridLadder";
     import { gridOwnedAmount, gridUnrealizedPnl } from "../../../lib/gridPositionShare";
@@ -884,23 +884,24 @@
         editingGridSnapshot = null;
     }
 
-    /** FEAT-0874 — the risks a refused start named, which the trader may accept. */
-    let gridRiskKeys = $state<Record<string, TranslationKey[]>>({});
+    /** FEAT-0874/0876 — the risks a refused start or resume named, which the trader may accept. */
+    let gridRiskOffers = $state<Record<string, GridRiskOffer<GridLifeStatus>>>({});
 
-    async function runGridStart(gridId: string, acceptRisk = false): Promise<void> {
+    async function runGridStart(view: ControlGridView, offer?: GridRiskOffer): Promise<void> {
+        const gridId = view.grid.id;
         if (pendingGridIds.has(gridId)) return;
         pendingGridIds.add(gridId);
         delete gridActionError[gridId];
-        delete gridRiskKeys[gridId];
+        delete gridRiskOffers[gridId];
         try {
-            const res = acceptRisk
-                ? await startGridBot(gridId, { confirmLiquidationRisk: true })
+            const res = offer
+                ? await startGridBot(gridId, { confirmLiquidationRisk: true, acceptedRisks: offer.risks })
                 : await startGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
                 gridActionError[gridId] = $_(gridRefusalKey(res.reason));
-                const risks = liquidationRiskKeys(res.reason);
-                if (risks !== null) gridRiskKeys[gridId] = risks;
+                const next = gridRiskOffer(res.reason, "start", view.status);
+                if (next !== null) gridRiskOffers[gridId] = next;
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -922,25 +923,25 @@
         }
     }
 
-    async function runGridPauseToggle(view: ControlGridView, acceptRisk = false): Promise<void> {
+    async function runGridPauseToggle(view: ControlGridView, offer?: GridRiskOffer): Promise<void> {
         const gridId = view.grid.id;
         if (pendingGridIds.has(gridId)) return;
         pendingGridIds.add(gridId);
         delete gridActionError[gridId];
-        delete gridRiskKeys[gridId];
+        delete gridRiskOffers[gridId];
+        const resuming = view.status === "paused";
         try {
             // FEAT-0876: a resume passes the liquidation gate of a start.
-            const res =
-                view.status !== "paused"
-                    ? await pauseGridBot(gridId)
-                    : acceptRisk
-                      ? await resumeGridBot(gridId, { confirmLiquidationRisk: true })
-                      : await resumeGridBot(gridId);
+            const res = !resuming
+                ? await pauseGridBot(gridId)
+                : offer
+                  ? await resumeGridBot(gridId, { confirmLiquidationRisk: true, acceptedRisks: offer.risks })
+                  : await resumeGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
                 gridActionError[gridId] = $_(gridRefusalKey(res.reason));
-                const risks = liquidationRiskKeys(res.reason);
-                if (risks !== null) gridRiskKeys[gridId] = risks;
+                const next = resuming ? gridRiskOffer(res.reason, "resume", view.status) : null;
+                if (next !== null) gridRiskOffers[gridId] = next;
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1543,6 +1544,7 @@
                     <tbody>
                         {#each gridViews as view (view.grid.id)}
                             {@const g = view.grid}
+                            {@const offer = gridRiskOffers[g.id]}
                             <tr
                                 data-testid={`control-grid-row-${g.id}`}
                                 class:selected={alertPanelState.openId === g.id}
@@ -1633,7 +1635,7 @@
                                             <Button
                                                 variant="accent"
                                                 size="xs"
-                                                onClick={() => void runGridStart(g.id)}
+                                                onClick={() => void runGridStart(view)}
                                                 disabled={pendingGridIds.has(g.id)}
                                             >
                                                 <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
@@ -1736,9 +1738,10 @@
                                         <p class="text-xs text-[var(--danger-color)]" role="alert">
                                             {gridActionError[g.id]}
                                         </p>
-                                        {#if gridRiskKeys[g.id]}
+                                        <!-- FEAT-0876: an offer stands only in the state it was refused in. -->
+                                        {#if offer && offer.status === view.status}
                                             <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
-                                                {#each gridRiskKeys[g.id] as key (key)}
+                                                {#each offer.keys as key (key)}
                                                     <li>{$_(key)}</li>
                                                 {/each}
                                             </ul>
@@ -1747,11 +1750,11 @@
                                                 class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
                                                 data-testid={`control-grid-start-anyway-${g.id}`}
                                                 onclick={() =>
-                                                    view.status === "paused"
-                                                        ? runGridPauseToggle(view, true)
-                                                        : runGridStart(g.id, true)}
+                                                    offer.action === "resume"
+                                                        ? runGridPauseToggle(view, offer)
+                                                        : runGridStart(view, offer)}
                                             >
-                                                {view.status === "paused"
+                                                {offer.action === "resume"
                                                     ? $_("botsList.grid.resumeAnyway")
                                                     : $_("botsList.grid.startAnyway")}
                                             </button>

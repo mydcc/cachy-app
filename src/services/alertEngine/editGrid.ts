@@ -52,8 +52,11 @@ export interface GridEditorContext {
   readonly feeRate: Decimal;
   /** Paper account equity in quote currency. */
   readonly equity: Decimal;
-  /** FEAT-0867 — the leverage the paper account books a grid fill at. */
-  leverageFor(symbol: string): Decimal;
+  /**
+   * FEAT-0867 — the leverage the trader works at, which prefills a grid's own
+   * (FEAT-0876); `null` when unknown, so nothing is prefilled.
+   */
+  leverageFor(symbol: string): Decimal | null;
   /** FEAT-0867 — the venue's position tiers for `symbol`, when loaded. */
   tiersFor(symbol: string): readonly PositionTier[] | undefined;
   /** Save & start needs a paper account to start on. */
