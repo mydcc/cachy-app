@@ -347,8 +347,8 @@ grid will fill at:
 
 ## Amendment (2026-12-04): a grid states its own leverage (FEAT-0876)
 
-- **Amendment status:** Proposed (2026-12-04) — decided by @mydcc on
-  2026-12-04; accepted with the review and merge of FEAT-0876
+- **Amendment status:** Accepted (2026-12-04) — decided by @mydcc on
+  2026-12-04; accepted with the review and merge of FEAT-0876 (#4741)
 - **Deciders:** @mydcc
 
 ### Context
