@@ -752,22 +752,42 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
   });
 
-  it("leaves the inspector when the grid open there is deleted — FEAT-0853", () => {
+  it("closes the desk's inspector when the grid open there is deleted — FEAT-0853", () => {
     localStorage.clear();
     saveGrid(grid("grid-a"));
     alertState.gridsVersion += 1;
     render();
     showBotView("grids");
     expect(alertPanelState.loadGridForEdit("grid-a")).toBe("loaded");
+    alertPanelState.takeDeskHost();
 
     rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
     flushSync();
     expect(alertPanelState.gridMode, "left before the answer").toBe(true);
     confirmDelete("grid", "grid-a");
 
+    expect(alertPanelState.host).toBe("composer");
     expect(alertPanelState.gridMode).toBe(false);
-    expect(alertPanelState.openId).toBeNull();
     expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
+  });
+
+  it("leaves a composer's grid draft alone when its grid is deleted — FEAT-0853", () => {
+    localStorage.clear();
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    alertPanelState.takeComposerHost();
+    expect(alertPanelState.loadGridForEdit("grid-a")).toBe("loaded");
+    alertPanelState.gridTouched = true;
+
+    rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
+    flushSync();
+    confirmDelete("grid", "grid-a");
+
+    // Its save is refused (`saveGridEdit`); the trader's input is not dropped unasked.
+    expect(alertPanelState.gridMode).toBe(true);
+    expect(alertPanelState.hasUnsavedDraft).toBe(true);
   });
 
   it("refuses a grid delete when exposure appears while the question is open", () => {

@@ -27,7 +27,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setPaperLeverageFeed } from "../../../services/paperExchange";
 import { Decimal } from "decimal.js";
-import { flushSync, mount, unmount } from "svelte";
+import { flushSync, mount, tick, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import ControlCenterView from "./ControlCenterView.svelte";
 import { ControlCenterWindow } from "../../../lib/windows/implementations/ControlCenterWindow.svelte";
@@ -335,9 +335,13 @@ describe("FEAT-0749: ControlCenterView", () => {
             const dialog = await openGridStartConfirmation();
             expect(dialog.open).toBe(true);
 
-            window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            const underDialog = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+            window.dispatchEvent(underDialog);
+            // The desk steps back entirely: neither it nor its inspector takes the key.
+            expect(underDialog.defaultPrevented, "the desk handled Escape under a dialog").toBe(false);
             expect(dialog.open).toBe(true);
             expect(close).not.toHaveBeenCalled();
+            expect(alertPanelState.host).toBe("desk");
 
             // FEAT-0853: the grid is open in the desk's inspector, so with the
             // dialog gone Escape goes there first, innermost, not to the desk.
@@ -346,9 +350,33 @@ describe("FEAT-0749: ControlCenterView", () => {
             window.dispatchEvent(escape);
             expect(escape.defaultPrevented).toBe(true);
             expect(close).not.toHaveBeenCalled();
+            expect(alertPanelState.host).toBe("composer");
         } finally {
             paperState.setEnabled(false);
         }
+    });
+
+    it("moves focus into an already open inspector when a new grid starts there — FEAT-0853", async () => {
+        localStorage.clear();
+        render();
+        target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']")[2].click();
+        flushSync();
+        target.querySelector<HTMLButtonElement>('[id$="-grids"]')!.click();
+        flushSync();
+        alertPanelState.startSignal("BTCUSDT");
+        alertPanelState.takeDeskHost();
+        flushSync();
+        await tick();
+        const create = [...target.querySelectorAll<HTMLButtonElement>("button")].find(
+            (element) => element.textContent?.trim() === "Create grid bot",
+        )!;
+        create.focus();
+
+        create.click();
+        await vi.waitFor(() => {
+            flushSync();
+            expect(document.activeElement).toBe(target.querySelector('[data-testid="cc-inspector"]'));
+        });
     });
 
     it("still closes on Escape when the engine does not support :popover-open", () => {

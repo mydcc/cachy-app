@@ -19,13 +19,15 @@
   FEAT-0850 — the one host for the grid editor.
 
   `GridBotEditor` stays store-free; this host gives it the paper account and
-  the market it needs (fee rate, equity, candles, steps) and the save paths.
+  market data (fee rate, equity, candles, steps, leverage, tiers), the market
+  a new grid starts on, and the save paths.
   It imports no store either: the app hands it `context`
   (`gridEditorContext` from the alerts store), which keeps this file out of
   the import cycle the stores sit in.
-  The desk and the composer both mount this, so a grid saves the same way
-  from either window: through `saveGridEdit`, which refuses a stale form and
-  a grid that started since it was opened.
+  Only `AlertPanelView` mounts it, in the composer and in the desk's
+  inspector alike (FEAT-0853), so a grid saves the same way from either:
+  through `saveGridEdit`, which refuses a stale form and a grid that started
+  since it was opened.
 -->
 
 <script lang="ts">
@@ -50,6 +52,8 @@
         grid,
         context,
         startable = true,
+        defaultSymbol,
+        onedit,
         onsaved,
         oncancel,
     }: {
@@ -58,10 +62,14 @@
         /** The paper account, the market and the runtime, read live. */
         context: GridEditorContext;
         /**
-         * Offer Save & start (still only while paper trading is on). The
-         * desk's inline edit form never offered it; it keeps that.
+         * Offer Save & start (still only while paper trading is on). A stored
+         * grid opened for editing is saved only, as it always was.
          */
         startable?: boolean;
+        /** FEAT-0853 — the market a new grid starts on. */
+        defaultSymbol?: string;
+        /** FEAT-0853 — an edit no input or change event reports. */
+        onedit?: () => void;
         /** The grid was written; `started` when Save & start also started it. */
         onsaved: (written: GridDocument, started: boolean) => void;
         oncancel: () => void;
@@ -145,4 +153,6 @@
     onsave={save}
     onsaveandstart={startable && context.paperEnabled ? saveAndStart : undefined}
     {oncancel}
+    {defaultSymbol}
+    {onedit}
 />

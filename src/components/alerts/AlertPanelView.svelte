@@ -222,6 +222,9 @@
     let GridHost = $state<Component<{
         grid: GridDocument | null;
         context: GridEditorContext;
+        startable?: boolean;
+        defaultSymbol?: string;
+        onedit?: () => void;
         onsaved: (written: GridDocument, started: boolean) => void;
         oncancel: () => void;
     }> | null>(null);
@@ -713,12 +716,16 @@
                         {$_("dashboard.alerts.panel.gridLoadFailed")}
                     </div>
                 {:else if GridHost}
-                    <!-- Keyed on the opened grid: a save that reopens what it
-                         wrote must remount the form on the written document. -->
-                    {#key alertPanelState.gridSnapshot}
+                    <!-- Keyed on each start or load (FEAT-0853): a save that
+                         reopens what it wrote, and one new grid replacing
+                         another, both remount the form. -->
+                    {#key alertPanelState.gridRunId}
                         <GridHost
                             grid={alertPanelState.gridSnapshot}
                             context={gridEditorContext}
+                            startable={!alertPanelState.isEditing}
+                            defaultSymbol={alertPanelState.draft.symbol}
+                            onedit={() => (alertPanelState.gridTouched = true)}
                             onsaved={gridSaved}
                             oncancel={startNew}
                         />

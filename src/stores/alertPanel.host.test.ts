@@ -31,6 +31,34 @@ vi.mock("$app/env", () => ({ browser: true, dev: false }));
 
 import { alertPanelState } from "./alertPanel.svelte";
 
+const STORED_GRID = {
+  kind: "grid",
+  schema_version: 1,
+  id: "grid-9",
+  name: "stored",
+  symbol: "SOLUSDT",
+  side: "long",
+  evaluation_timeframe: "1h",
+  lower_price: "100",
+  upper_price: "120",
+  level_count: 4,
+  spacing: "arithmetic",
+  sizing: { basis: "quote_budget", amount: "400" },
+  stop_out: [
+    {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "lt",
+      right: { kind: "constant", value: "90" },
+      timeframe: "1h",
+    },
+  ],
+  consequence_level: "simulate",
+  enabled: true,
+  provenance: { source: "human", created_at_ms: 1 },
+  leverage: "5",
+};
+
 const stored = {
   schema_version: 1,
   id: "rule-7",
@@ -100,6 +128,19 @@ describe("the inspector's host (FEAT-0848)", () => {
     alertPanelState.takeComposerHost();
     alertPanelState.openFor("BTCUSDT");
 
+    expect(alertPanelState.openId).toBeNull();
+  });
+
+  it("does not carry a grid saved in the desk into the next composer open — FEAT-0853", () => {
+    localStorage.setItem("cachy_grids_v1", JSON.stringify([STORED_GRID]));
+
+    alertPanelState.takeDeskHost();
+    // The desk's save reopens what it wrote while the desk still hosts the pane.
+    expect(alertPanelState.loadGridForEdit("grid-9")).toBe("loaded");
+    alertPanelState.takeComposerHost();
+    alertPanelState.openFor("BTCUSDT");
+
+    expect(alertPanelState.gridMode).toBe(false);
     expect(alertPanelState.openId).toBeNull();
   });
 

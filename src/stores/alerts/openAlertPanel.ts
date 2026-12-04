@@ -110,6 +110,7 @@ export async function startGridInDesk(symbol: string): Promise<"started" | "kept
   if (wouldLoseDraft() && !(await alertPanelState.confirmDiscard())) return "kept";
   alertPanelState.startGrid(symbol);
   alertPanelState.takeDeskHost();
+  alertPanelState.requestDeskFocus();
   dismissComposerWindow();
   return "started";
 }

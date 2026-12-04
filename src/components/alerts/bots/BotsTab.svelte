@@ -750,7 +750,6 @@
         }
     });
 
-
     let gridRealizedById = $derived.by(() => {
         const records = botTrackRecords(
             entriesForTradeMode(journalState.entries, "paper"),
@@ -981,10 +980,16 @@
         try {
             const removed = deleteGrid(gridId);
             if (!removed) return false;
-            // FEAT-0853: the inspector is the grid's only form; one left open on a
-            // deleted grid would only ever be refused at its save.
-            if (alertPanelState.gridMode && alertPanelState.openId === gridId) {
-                alertPanelState.startSignal(alertPanelState.draft.symbol);
+            // FEAT-0853: the desk's inspector shows what the desk lists, so it
+            // closes on a grid that is gone. A composer's form stays: its save
+            // is refused (`saveGridEdit`), and the trader's input is not
+            // dropped unasked.
+            if (
+                alertPanelState.host === "desk" &&
+                alertPanelState.gridMode &&
+                alertPanelState.openId === gridId
+            ) {
+                alertPanelState.closeDeskHost();
             }
             alertState.gridsVersion += 1;
             return true;
@@ -1002,7 +1007,6 @@
             {$_(read.failure as TranslationKey)}
         </p>
     {/if}
-
 
     {#snippet signalActions()}
             {#if bots.length > 0}

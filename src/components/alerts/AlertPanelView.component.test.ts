@@ -40,12 +40,41 @@ import { alertState } from "../../stores/alerts.svelte";
 import { drawingStore } from "../../stores/drawings.svelte";
 import { marketState } from "../../stores/market.svelte";
 import { uiState } from "../../stores/ui.svelte";
+import { paperState } from "../../stores/paperTrading.svelte";
 import { readRuleStates, RULE_STATE_STORAGE_KEY } from "../../services/alertEngine/ruleStateStore";
 import { RULES_STORAGE_KEY } from "../../services/alertEngine/migrateAlertsToRules";
 import { Decimal } from "decimal.js";
 import type { Condition } from "../../lib/rules/types";
 import { ruleSchema } from "../../lib/rules/ruleSchema";
 import { readGrids } from "../../services/alertEngine/gridStore";
+
+const STORED_GRID = {
+  kind: "grid",
+  schema_version: 1,
+  id: "grid-9",
+  name: "stored",
+  symbol: "SOLUSDT",
+  side: "long",
+  evaluation_timeframe: "1h",
+  lower_price: "100",
+  upper_price: "120",
+  level_count: 4,
+  spacing: "arithmetic",
+  sizing: { basis: "quote_budget", amount: "400" },
+  stop_out: [
+    {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "lt",
+      right: { kind: "constant", value: "90" },
+      timeframe: "1h",
+    },
+  ],
+  consequence_level: "simulate",
+  enabled: true,
+  provenance: { source: "human", created_at_ms: 1 },
+  leverage: "5",
+};
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
@@ -1393,6 +1422,77 @@ describe("a grid saved in the composer stays open there — FEAT-0850", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     flushSync();
   }
+
+  async function mountOnGridEditor(): Promise<void> {
+    component = mount(AlertPanelView, { target, props: {} });
+    flushSync();
+    await vi.waitFor(() => expect(target.querySelector("[data-testid='grid-bot-editor']")).not.toBeNull());
+  }
+
+  const field = (id: string) => target.querySelector<HTMLInputElement>(`#${id}`);
+
+  it("opens a new grid on the market it was started on — FEAT-0853", async () => {
+    alertPanelState.startGrid("ETHUSDT");
+    await mountOnGridEditor();
+
+    expect(field("grid-create-symbol")?.value).toBe("ETHUSDT");
+  });
+
+  it("clears a new grid's form when another new grid replaces it — FEAT-0853", async () => {
+    alertPanelState.startGrid("BTCUSDT");
+    await mountOnGridEditor();
+    setInput(field("grid-create-name")!, "typed and discarded");
+
+    alertPanelState.startGrid("ETHUSDT");
+    flushSync();
+    await vi.waitFor(() => expect(field("grid-create-symbol")?.value).toBe("ETHUSDT"));
+    expect(field("grid-create-name")?.value).toBe("");
+  });
+
+  it("does not offer Save & start for a stored grid it edits — FEAT-0853", async () => {
+    localStorage.setItem("cachy_grids_v1", JSON.stringify([STORED_GRID]));
+    // Save & start needs a paper account; without one the button is absent anyway.
+    paperState.setEnabled(true);
+    try {
+      expect(alertPanelState.loadGridForEdit("grid-9")).toBe("loaded");
+      await mountOnGridEditor();
+
+      expect(target.querySelector("[data-testid='grid-editor-save']")).not.toBeNull();
+      expect(target.querySelector("[data-testid='grid-editor-save-start']")).toBeNull();
+    } finally {
+      paperState.setEnabled(false);
+    }
+  });
+
+  it("counts an added stop-out row as an unsaved edit — FEAT-0853", async () => {
+    alertPanelState.startGrid("BTCUSDT");
+    await mountOnGridEditor();
+    expect(alertPanelState.hasUnsavedDraft).toBe(false);
+
+    target.querySelector<HTMLButtonElement>("[data-testid='grid-stopout-add']")!.click();
+    flushSync();
+
+    expect(alertPanelState.hasUnsavedDraft).toBe(true);
+  });
+
+  it("shows the second grid's values, none of the first's, when switching between grids — FEAT-0853", async () => {
+    localStorage.setItem(
+      "cachy_grids_v1",
+      JSON.stringify([STORED_GRID, { ...STORED_GRID, id: "grid-10", name: "other", lower_price: "200", upper_price: "240" }]),
+    );
+    expect(alertPanelState.loadGridForEdit("grid-9")).toBe("loaded");
+    await mountOnGridEditor();
+    setInput(field("grid-edit-grid-9-lower")!, "101");
+
+    expect(alertPanelState.loadGridForEdit("grid-10")).toBe("loaded");
+    flushSync();
+    await vi.waitFor(() => expect(field("grid-edit-grid-10-lower")?.value).toBe("200"));
+    expect(field("grid-edit-grid-9-lower")).toBeNull();
+
+    expect(alertPanelState.loadGridForEdit("grid-9")).toBe("loaded");
+    flushSync();
+    await vi.waitFor(() => expect(field("grid-edit-grid-9-lower")?.value).toBe("100"));
+  });
 
   it("writes the new grid and reopens the composer on it", async () => {
     alertPanelState.startGrid();

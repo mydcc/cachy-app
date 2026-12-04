@@ -1,0 +1,59 @@
+---
+id: BUG-0877
+title: Closing the desk's inspector drops an unsaved draft without asking
+type: bug
+status: specced
+priority: P3
+milestone: none
+editions: [community, pro, private]
+area: ui
+data_class: A
+adr: none
+depends_on: []
+---
+
+# BUG-0877 — Closing the desk's inspector drops an unsaved draft without asking
+
+## Symptom
+
+A trader who types into a rule or a grid in the desk's inspector and then
+closes the pane (its close button, Escape, or closing the desk) loses the
+input without a question. Every other path that replaces an inspector draft
+(`startNewInDesk`, `startGridInDesk`, `showAlertInDesk`, `showGridInDesk`)
+asks first. Since FEAT-0853 the grid form, the largest form in the desk, is
+only reachable there.
+
+## Evidence
+
+**Derived** — found in the review of FEAT-0853 (PR #4745); not reproduced.
+
+- `src/components/alerts/controlcenter/ControlCenterView.svelte`
+  `closeInspector()` calls `alertPanelState.closeDeskHost()` directly.
+- `src/stores/alertPanel.svelte.ts` `closeDeskHost()` ends in
+  `this.reset(this.draft.symbol)`; no `hasUnsavedDraft` or
+  `confirmDiscard()` on the way.
+
+## Cause
+
+The close path predates the discard question of FEAT-0842/0848.
+
+## Fix
+
+Ask through `confirmDiscard()` when `hasUnsavedDraft` before
+`closeDeskHost()` on the pane's close and on Escape; keep the desk's own
+unmount as it is or decide it explicitly (an unmount cannot wait for a
+dialog).
+
+## Acceptance criteria
+
+- [ ] A test reproduces the defect and fails without the fix
+- [ ] The test passes with the fix
+- [ ] Closing the pane with an untouched draft still asks nothing
+
+## Out of scope
+
+- The composer window's own close.
+
+## Links
+
+- [FEAT-0853](../features/FEAT-0853-grid-creation-in-the-desk-inspector.md)

@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   seed: vi.fn(),
   startSignal: vi.fn(),
   startGrid: vi.fn(),
+  requestDeskFocus: vi.fn(),
   toggleAlertsModal: vi.fn(),
   close: vi.fn(),
   openEntry: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock("../alertPanel.svelte", () => ({
     seed: mocks.seed,
     startSignal: mocks.startSignal,
     startGrid: mocks.startGrid,
+    requestDeskFocus: mocks.requestDeskFocus,
   },
 }));
 vi.mock("../ui.svelte", () => ({
