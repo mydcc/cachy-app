@@ -1,0 +1,135 @@
+---
+id: FEAT-0879
+title: Run a grid on a Bitunix account inside the trader's own limits
+type: feature
+status: specced
+priority: P2
+milestone: none
+editions: [community, pro, private]
+area: execution
+data_class: A
+adr: ADR-0031
+depends_on: [FEAT-0011, FEAT-0013, FEAT-0526, FEAT-0819, FEAT-0876]
+size: XL
+---
+
+# FEAT-0879 — Run a grid on a Bitunix account inside the trader's own limits
+
+## Problem
+
+A grid runs only on the paper account (ADR-0027 point 6). A trader who has
+tested a grid there cannot run it on their Bitunix account.
+
+## Proposal
+
+Implement [ADR-0031](../../adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md)
+in stages, each its own PR with human review:
+
+1. **Settings and readiness.** Two new limits beside FEAT-0013's: maximum
+   budget per live grid and across all live grids. A "live grids" opt-in, off
+   by default. A pure readiness check that names every unset limit and every
+   budget or leverage above a limit. No live path yet.
+2. **Document, binding and refusals.** The core accepts `send` grids; "Run
+   live" writes a derived copy; the account id is stored beside it at
+   confirmation or arming. Start, arming and resume refuse with a named
+   reason (decisions 2, 3, 5–7, 11). The gate and trade service admit a live
+   grid intent only for its bound, executing account.
+3. **Venue runtime.** A live `GridRuntimeEnvironment`: throttled placement
+   through the trade service and the gate (`POST_ONLY` openings, reduce-only
+   closes), fills from the private `order` channel matched by `clientId`, REST
+   reconciliation before any placement after a gap, restart, refusal or
+   rate-limit answer, the venue position stop at each first fill, journal
+   writes per fill and close, the stop-out by `clientId`, and the budget
+   reservation with one owner tab.
+4. **Surfaces.** The live start confirmation (account, budget, venue stop,
+   limits in force); the bot lists show live grids only under their account
+   (ADR-0028); the account-unavailable state.
+
+## Acceptance criteria
+
+Settings and readiness
+
+- [ ] A live start with any ADR-0031 decision 6 limit unset is refused, and
+      the refusal names it; a test per limit
+- [ ] No default value ships for any of those limits
+- [ ] A grid budget above the per-grid limit, or one that takes all live
+      grids above the total, is refused at start, arming and resume
+- [ ] Two live starts in one tick, and in two tabs, cannot both pass the
+      total; a failed start releases its reservation
+
+Document and binding
+
+- [ ] "Run live" writes a `send` copy with `derived_from_hash`; the paper grid
+      and its hash are unchanged
+- [ ] The account id is stored beside the document, written at confirmation
+      or arming; a triggered start never binds, and refuses with
+      `account_unavailable` when its account is not executing
+- [ ] A live grid without a price stop is refused
+- [ ] A non-Bitunix live grid is refused with a named reason
+- [ ] A start is refused, with the setting named, when the symbol is not
+      isolated margin, the account's symbol leverage differs from the grid's,
+      or a neutral grid's account is not in hedge mode; no account setting is
+      changed
+- [ ] A start is refused while the confirmation policy would ask per order
+      for a placement, cancel or close the run needs
+
+Gate and execution
+
+- [ ] Every live grid order passes `orderGate`, proven by a test that adds a
+      bypassing path and fails
+- [ ] The gate refuses a live grid intent whose bound account is not the
+      executing one, or whose readiness fails at approval time
+- [ ] The kill switch stops new openings mid-run and lets closes and cancels
+      through, without unwinding the position
+- [ ] Openings are `POST_ONLY`, closes reduce-only
+- [ ] Placements stay below the venue's rate limit; a rate-limit answer leads
+      to reconciliation before the next placement
+
+Venue truth
+
+- [ ] After a socket gap or restart, nothing is placed before reconciliation;
+      a test drops the socket mid-run
+- [ ] Fills are matched by `clientId`; a partial fill books exactly its size
+- [ ] An order the runtime cannot account for halts placements and is neither
+      cancelled nor adopted
+
+Protection and stop-out
+
+- [ ] The first fill of each direction places the position stop at the grid's
+      price stop on mark price; a failed or vanished venue stop halts
+      openings and is reported
+- [ ] A test with the runtime stopped shows the position still carries the
+      venue stop
+- [ ] A live stop-out cancels exactly the grid's resting orders by `clientId`
+      and closes its own position; no manual order or position on the symbol
+      is touched, and `cancel-all` is never sent
+- [ ] Switching away from the bound account, or removing its credentials,
+      cancels the grid's resting openings and leaves position and venue stop
+      in place
+
+Journal and limits
+
+- [ ] Each live fill and close writes a journal entry (`origin: "bot"`, the
+      grid's `botId`, not paper) at once; a test shows a live grid loss
+      reaching the daily-loss counter and engaging the switch without a sync
+
+General
+
+- [ ] German and English strings
+- [ ] Live grid state never leaves the device
+
+## Out of scope
+
+- Bitget and other venues (own item once Bitunix is proven).
+- Changing venue account settings from Cachy.
+- An agent that chooses grids (FEAT-0035).
+- Changing paper behaviour.
+
+## Links
+
+- [ADR-0027](../../adr/0027-a-grid-bot-owns-an-order-set-and-its-position.md)
+- [ADR-0028](../../adr/0028-a-bot-executes-against-one-account.md)
+- [`FEAT-0013`](FEAT-0013-risk-limits-and-kill-switch.md)
+- [`FEAT-0024`](FEAT-0024-confirmation-policy.md)
+- [`FEAT-0526`](FEAT-0526-kill-switch-explained-and-configurable-in-settings.md)
+- [`FEAT-0035`](FEAT-0035-autonomous-execution-agent.md)

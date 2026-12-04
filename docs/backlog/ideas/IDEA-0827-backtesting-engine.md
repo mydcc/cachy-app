@@ -54,6 +54,8 @@ which remains the honest forward test.
 
 ## Links
 
+- [`FEAT-0880`](../features/FEAT-0880-grid-backtest-on-historical-candles.md)
+  — the grid-only first stage (owner, 2026-12-04)
 - [`FEAT-0805`](../features/FEAT-0805-bot-system-v2-from-conditional-orders-to-strategies.md)
   (out of scope, deliberately)
 - [`FEAT-0819`](../features/FEAT-0819-grid-bot-runtime-on-the-paper-account.md)
