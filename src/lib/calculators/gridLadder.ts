@@ -277,6 +277,12 @@ export function gridTrailedSlots(
   baseSlots: readonly GridSlot[],
   shifts: number,
   priceStep?: Decimal,
+  /**
+   * Which retired slots to build. Without it every one is; a caller that only
+   * needs those still holding something names them, so a grid that trailed
+   * far does not rebuild hundreds of empty slots on every pass.
+   */
+  retiredWanted?: ReadonlySet<number>,
 ): GridLadderResult<GridTrailedLadder> {
   const n = baseSlots.length;
   if (!Number.isInteger(shifts) || shifts < 0 || n === 0 || lines.length !== n + 1) {
@@ -306,12 +312,45 @@ export function gridTrailedSlots(
   const retiredFrom = side === "long" ? 0 : first + n;
   const retiredTo = side === "long" ? first : n;
   const retired: GridSlot[] = [];
-  for (let k = retiredFrom; k < retiredTo; k++) {
+  const retiredIndices =
+    retiredWanted === undefined
+      ? Array.from({ length: Math.max(0, retiredTo - retiredFrom) }, (_, i) => retiredFrom + i)
+      : [...retiredWanted].filter((k) => k >= retiredFrom && k < retiredTo).sort((a, b) => a - b);
+  for (const k of retiredIndices) {
     const slot = slotAt(k);
     if (slot === null) return { ok: false, reason: "levels-collapse" };
     retired.push(slot);
   }
   return { ok: true, value: { slots, retired } };
+}
+
+/**
+ * FEAT-0872 — the slot indices of a trailed window: `first … last`. A long
+ * window moves up, a short one down; a neutral grid never trails.
+ */
+export function gridTrailWindow(
+  side: GridSide,
+  levelCount: number,
+  shifts: number,
+): { first: number; last: number } {
+  const moved = side === "neutral" ? 0 : Math.max(0, shifts);
+  const first = side === "short" ? -moved : moved;
+  return { first, last: first + levelCount - 1 };
+}
+
+/**
+ * FEAT-0872 — how many levels of the current window hold a position. A level
+ * the window moved past may still hold one, but it is no longer one of the
+ * grid's levels, so it is not counted.
+ */
+export function gridFilledInWindow(
+  side: GridSide,
+  levelCount: number,
+  shifts: number,
+  openSlots: readonly number[],
+): number {
+  const { first, last } = gridTrailWindow(side, levelCount, shifts);
+  return new Set(openSlots.filter((k) => k >= first && k <= last)).size;
 }
 
 /**
@@ -354,6 +393,7 @@ export function gridTrailReach(
   range: GridRange,
   maxShifts: number,
   limitPrice: Decimal,
+  priceStep?: Decimal,
 ): { shifts: number; lower: Decimal; upper: Decimal } | null {
   if (
     !isUsable(range.lower) ||
@@ -369,12 +409,23 @@ export function gridTrailReach(
     return null;
   }
   const direction = side === "long" ? 1 : -1;
+  // The outer line after `k` shifts, rounded as the runtime rounds it, so a
+  // line that rounds onto its neighbour ends the estimate where the runtime
+  // stops moving.
+  const lines = gridLines(range, priceStep);
+  if (!lines.ok) return null;
+  const n = range.levelCount;
   const outerAfter = (k: number) =>
-    gridShiftedPrice(range, side === "long" ? range.upper : range.lower, direction * k);
+    gridLineAt(range, lines.value, side === "long" ? n + k : -k, priceStep);
   let shifts = 0;
   while (shifts < maxShifts) {
+    const previous = outerAfter(shifts);
     const outer = outerAfter(shifts + 1);
-    const within = side === "long" ? outer.lte(limitPrice) : outer.gte(limitPrice) && outer.gt(0);
+    if (previous === null || outer === null) break;
+    const within =
+      side === "long"
+        ? outer.gt(previous) && outer.lte(limitPrice)
+        : outer.lt(previous) && outer.gte(limitPrice);
     if (!within) break;
     shifts += 1;
   }

@@ -474,4 +474,20 @@ describe("FEAT-0872 — a trailing ladder moves one step at a time", () => {
     const down = gridTrailReach("short", range(), 10, d("40"));
     expect(down && [down.shifts, down.lower.toString(), down.upper.toString()]).toEqual([2, "50", "150"]);
   });
+
+  it("builds only the retired slots asked for", () => {
+    const result = gridTrailedSlots("long", range(), linesOf(), slotsOf("long"), 3, undefined, new Set([1]));
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.value.retired.map((slot) => slot.index)).toEqual([1]);
+    expect(result.value.slots.map((slot) => slot.index)).toEqual([3, 4, 5, 6]);
+  });
+
+  it("stops the estimate where rounding to the price step would merge two lines", () => {
+    // Geometric 1–4 in two levels: the lines below 1 are 0.5, 0.25, … and on a
+    // step of 0.5 the second one rounds onto the first.
+    const geometric = { lower: d("1"), upper: d("4"), levelCount: 2, spacing: "geometric" as const };
+    // Unrounded: 0.5, 0.25, 0.125 all stay above the 0.1 limit.
+    expect(gridTrailReach("short", geometric, 10, d("0.1"))?.shifts).toBe(3);
+    expect(gridTrailReach("short", geometric, 10, d("0.1"), d("0.5"))?.shifts).toBe(1);
+  });
 });

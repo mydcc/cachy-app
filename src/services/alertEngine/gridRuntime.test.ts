@@ -2558,6 +2558,37 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
     expect(readGridState("grid-1")?.openSlots ?? []).not.toContain(0);
   });
 
+  it("moves once per close even when the same close is evaluated again", async () => {
+    // A stop on the mark price with no mark candles yet: the close stays
+    // unrecorded and is replayed once the mark candles arrive.
+    const markStop: Condition = {
+      kind: "compare",
+      left: { kind: "price", field: "close", source: "mark" },
+      op: "lt",
+      right: { kind: "constant", value: "38000" },
+      timeframe: "1h",
+    };
+    saveGrid(makeGrid({ stop_out: [markStop], trailing: { max_shifts: 5, limit_price: "60000" } }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    await closeCandle(2, "47500");
+    expect(readGridState("grid-1")?.trailShifts).toBe(1);
+    expect(readGridState("grid-1")?.lastEvaluatedAnchorMs).toBeUndefined();
+
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+    expect(readGridState("grid-1")?.trailShifts).toBe(1);
+  });
+
+  it("caps a stored shift count at the document's max_shifts", async () => {
+    saveGrid(makeGrid({ trailing: { max_shifts: 2, limit_price: "60000" } }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    patchGridState("grid-1", { trailShifts: 7 });
+    buildTestEnv().cancelOpeningOrdersOwnedBy("grid-1");
+
+    expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: true });
+    expect(openingIds()).toEqual(openIds([2, 3, 4]));
+  });
+
   it("rebuilds the moved window from the runtime record", async () => {
     saveGrid(makeGrid({ trailing: { max_shifts: 5, limit_price: "60000" } }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });

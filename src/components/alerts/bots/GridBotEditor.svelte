@@ -294,6 +294,7 @@
             { lower, upper, levelCount: levels, spacing },
             trailMaxShifts,
             trailLimit,
+            currentSteps.priceStep,
         );
     });
 

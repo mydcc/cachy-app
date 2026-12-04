@@ -62,6 +62,7 @@
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
   import { gridRefusalKey, liquidationRiskKeys } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
+  import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
   import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
   import { botsState } from "../../stores/botsState.svelte";
@@ -318,9 +319,19 @@
         (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
       ).length;
       const openSlotsCount = runtimeRecords[grid.id]?.openSlots?.length ?? 0;
+      const trailShifts = runtimeRecords[grid.id]?.trailShifts ?? 0;
+      // FEAT-0872: once trailed, the closes of levels left behind are not the
+      // window's, so only the window's open slots count.
       const filledCount = Math.min(
         grid.level_count,
-        Math.max(openSlotsCount, life.counterOrderCount),
+        trailShifts > 0
+          ? gridFilledInWindow(
+              grid.side,
+              grid.level_count,
+              trailShifts,
+              runtimeRecords[grid.id]?.openSlots ?? [],
+            )
+          : Math.max(openSlotsCount, life.counterOrderCount),
       );
       gridRows.push({
         kind: "grid",

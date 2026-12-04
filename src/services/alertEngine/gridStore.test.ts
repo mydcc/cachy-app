@@ -178,7 +178,8 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
   });
 
   it("FEAT-0872 — drops a shift count that is not a positive whole number", () => {
-    for (const trailShifts of [0, -1, 1.5, "2"]) {
+    // Above 1000 no document can have trailed: a corrupt record, not a run.
+    for (const trailShifts of [0, -1, 1.5, "2", 1001, 1e9]) {
       writeGridState("grid-1", { status: "active", trailShifts } as never);
       expect(readGridState("grid-1")?.trailShifts).toBeUndefined();
     }

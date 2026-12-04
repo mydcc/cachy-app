@@ -102,6 +102,7 @@
     import ControlTable from "../controlcenter/ControlTable.svelte";
     import { gridRefusalKey, liquidationRiskKeys } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
+    import { gridFilledInWindow } from "../../../lib/calculators/gridLadder";
     import { gridOwnedAmount, gridUnrealizedPnl } from "../../../lib/gridPositionShare";
 
     /**
@@ -801,9 +802,12 @@
             const restingOrderCount = paperState.orders.filter(
                 (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
             ).length;
+            // FEAT-0872: once trailed, only the window's open slots count.
             const filledCount = Math.min(
                 grid.level_count,
-                Math.max(rec?.openSlots?.length ?? 0, life.counterOrderCount),
+                (rec?.trailShifts ?? 0) > 0
+                    ? gridFilledInWindow(grid.side, grid.level_count, rec?.trailShifts ?? 0, rec?.openSlots ?? [])
+                    : Math.max(rec?.openSlots?.length ?? 0, life.counterOrderCount),
             );
             const realizedPnl = gridRealizedById.get(grid.id) ?? new Decimal(0);
             return {
