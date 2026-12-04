@@ -922,19 +922,25 @@
         }
     }
 
-    async function runGridPauseToggle(view: ControlGridView): Promise<void> {
+    async function runGridPauseToggle(view: ControlGridView, acceptRisk = false): Promise<void> {
         const gridId = view.grid.id;
         if (pendingGridIds.has(gridId)) return;
         pendingGridIds.add(gridId);
         delete gridActionError[gridId];
+        delete gridRiskKeys[gridId];
         try {
+            // FEAT-0876: a resume passes the liquidation gate of a start.
             const res =
-                view.status === "paused"
-                    ? await resumeGridBot(gridId)
-                    : await pauseGridBot(gridId);
+                view.status !== "paused"
+                    ? await pauseGridBot(gridId)
+                    : acceptRisk
+                      ? await resumeGridBot(gridId, { confirmLiquidationRisk: true })
+                      : await resumeGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
                 gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                const risks = liquidationRiskKeys(res.reason);
+                if (risks !== null) gridRiskKeys[gridId] = risks;
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1704,6 +1710,15 @@
                                     </div>
                                 </td>
                             </tr>
+                            {#if g.leverage === undefined}
+                                <tr class="error-row" data-testid={`control-grid-leverage-missing-${g.id}`}>
+                                    <td colspan="10">
+                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                            {$_("botsList.grid.leverageMissing")}
+                                        </p>
+                                    </td>
+                                </tr>
+                            {/if}
                             {#if view.startRefusedReason !== null && !gridActionError[g.id]}
                                 <tr class="error-row" data-testid={`control-grid-start-refused-${g.id}`}>
                                     <td colspan="10">
@@ -1731,9 +1746,14 @@
                                                 type="button"
                                                 class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
                                                 data-testid={`control-grid-start-anyway-${g.id}`}
-                                                onclick={() => runGridStart(g.id, true)}
+                                                onclick={() =>
+                                                    view.status === "paused"
+                                                        ? runGridPauseToggle(view, true)
+                                                        : runGridStart(g.id, true)}
                                             >
-                                                {$_("botsList.grid.startAnyway")}
+                                                {view.status === "paused"
+                                                    ? $_("botsList.grid.resumeAnyway")
+                                                    : $_("botsList.grid.startAnyway")}
                                             </button>
                                         {/if}
                                     </td>

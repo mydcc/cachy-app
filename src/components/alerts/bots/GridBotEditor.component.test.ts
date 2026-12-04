@@ -68,6 +68,9 @@ function fillCreateGrid(host: HTMLElement): void {
     setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
     setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
     setInput(host.querySelector<HTMLInputElement>("#grid-create-stopout-0-value")!, "38000");
+    // FEAT-0876: a grid needs a leverage; one prefilled from the account stays.
+    const leverage = host.querySelector<HTMLInputElement>("#grid-create-leverage")!;
+    if (leverage.value === "") setInput(leverage, "10");
 }
 
 describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
@@ -110,6 +113,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         consequence_level: "simulate",
         enabled: true,
         provenance: { source: "human", created_at_ms: 1 },
+        leverage: "10",
     };
 
     it.each([
@@ -122,6 +126,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             component = mount(GridBotEditor, {
                 target: host,
                 props: {
+                    // FEAT-0876: the account's leverage prefills the grid's own.
+                    leverageFor: () => new Decimal("10"),
                     grid,
                     feeRate: new Decimal("0.0006"),
                     accountEquity: new Decimal("10000"),
@@ -191,6 +197,12 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         component = mount(GridBotEditor, {
             target: host,
             props: {
+                // FEAT-0876: the account's leverage prefills the grid's own.
+                leverageFor: () => new Decimal("10"),
+                // Known tiers: the liquidation gate is clear, so the start goes through.
+                tiersFor: () => [
+                    { level: 1, startValue: null, endValue: null, leverage: 125, maintenanceMarginRate: new Decimal("0.004") },
+                ],
                 grid: null,
                 feeRate: new Decimal("0.0006"),
                 accountEquity: new Decimal("10000"),
@@ -225,6 +237,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         component = mount(GridBotEditor, {
             target: host,
             props: {
+                // FEAT-0876: the account's leverage prefills the grid's own.
+                leverageFor: () => new Decimal("10"),
                 grid: null,
                 feeRate: new Decimal("0.0006"),
                 accountEquity: new Decimal("10000"),
@@ -257,6 +271,12 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         component = mount(GridBotEditor, {
             target: host,
             props: {
+                // FEAT-0876: the account's leverage prefills the grid's own.
+                leverageFor: () => new Decimal("10"),
+                // Known tiers: the liquidation gate is clear, so the start goes through.
+                tiersFor: () => [
+                    { level: 1, startValue: null, endValue: null, leverage: 125, maintenanceMarginRate: new Decimal("0.004") },
+                ],
                 grid: null,
                 feeRate: new Decimal("0.0006"),
                 accountEquity: new Decimal("10000"),
@@ -311,6 +331,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         component = mount(GridBotEditor, {
             target: host,
             props: {
+                // FEAT-0876: the account's leverage prefills the grid's own.
+                leverageFor: () => new Decimal("10"),
                 grid: null,
                 feeRate: new Decimal("0.0006"),
                 accountEquity: new Decimal("10000"),
@@ -377,6 +399,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         component = mount(GridBotEditor, {
             target: host,
             props: {
+                // FEAT-0876: the account's leverage prefills the grid's own.
+                leverageFor: () => new Decimal("10"),
                 grid: null,
                 feeRate: new Decimal("0.0006"),
                 accountEquity: new Decimal("10000"),
@@ -414,6 +438,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             component = mount(GridBotEditor, {
                 target: host,
                 props: {
+                    // FEAT-0876: the account's leverage prefills the grid's own.
+                    leverageFor: () => new Decimal("10"),
                     grid: null,
                     feeRate: new Decimal("0"),
                     accountEquity: new Decimal("10000"),
@@ -509,6 +535,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             component = mount(GridBotEditor, {
                 target: host,
                 props: {
+                    // FEAT-0876: the account's leverage prefills the grid's own.
+                    leverageFor: () => new Decimal("10"),
                     grid: null,
                     feeRate: new Decimal("0.0006"),
                     accountEquity: new Decimal("10000"),
@@ -542,6 +570,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             component = mount(GridBotEditor, {
                 target: host,
                 props: {
+                    // FEAT-0876: the account's leverage prefills the grid's own.
+                    leverageFor: () => new Decimal("10"),
                     grid: null,
                     feeRate: new Decimal("0.0006"),
                     accountEquity: new Decimal("10000"),
@@ -603,6 +633,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             component = mount(GridBotEditor, {
                 target: host,
                 props: {
+                    // FEAT-0876: the account's leverage prefills the grid's own.
+                    leverageFor: () => new Decimal("10"),
                     grid: null,
                     feeRate: new Decimal("0.0006"),
                     accountEquity: new Decimal("10000"),
@@ -703,6 +735,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             component = mount(GridBotEditor, {
                 target: host,
                 props: {
+                    // FEAT-0876: the account's leverage prefills the grid's own.
+                    leverageFor: () => new Decimal("10"),
                     grid: null,
                     feeRate: new Decimal("0.0006"),
                     accountEquity: new Decimal("10000"),
@@ -849,6 +883,34 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
     });
 
     describe("FEAT-0867 / FEAT-0869 — the liquidation estimate at the grid's own leverage", () => {
+        // A grid stored before every grid had to state its leverage.
+        const storedGrid: GridDocument = {
+            kind: "grid",
+            schema_version: 1,
+            id: "grid-old",
+            name: "Old grid",
+            symbol: "BTCUSDT",
+            side: "long",
+            evaluation_timeframe: "1h",
+            lower_price: "40000",
+            upper_price: "44000",
+            level_count: 4,
+            spacing: "arithmetic",
+            sizing: { basis: "quote_budget", amount: "4000" },
+            stop_out: [
+                {
+                    kind: "compare",
+                    left: { kind: "price", field: "close" },
+                    op: "lt",
+                    right: { kind: "constant", value: "38000" },
+                    timeframe: "1h",
+                },
+            ],
+            consequence_level: "simulate",
+            enabled: true,
+            provenance: { source: "human", created_at_ms: 1 },
+        };
+
         function mountAt(
             leverage: string,
             onsave = vi.fn((_doc: GridDocument) => null as string | null),
@@ -924,12 +986,48 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect((onsave.mock.calls[0][0] as GridDocument).leverage).toBe("7");
         });
 
-        it("leaves the field out when it is empty, so the account's leverage applies", () => {
-            const onsave = mountAt("10");
+        it("prefills the account's leverage and writes it into the document — FEAT-0876", () => {
+            const onsave = mountAt("12");
+            expect(host.querySelector<HTMLInputElement>("#grid-create-leverage")!.value).toBe("12");
             save();
 
             expect(onsave).toHaveBeenCalledTimes(1);
-            expect("leverage" in (onsave.mock.calls[0][0] as GridDocument)).toBe(false);
+            expect((onsave.mock.calls[0][0] as GridDocument).leverage).toBe("12");
+        });
+
+        it("refuses to save a grid without a leverage — FEAT-0876", () => {
+            const onsave = mountAt("10");
+            const input = host.querySelector<HTMLInputElement>("#grid-create-leverage")!;
+            setInput(input, "");
+            save();
+
+            expect(onsave).not.toHaveBeenCalled();
+            expect(input.getAttribute("aria-invalid")).toBe("true");
+            expect(host.textContent).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.leverageRequired"),
+            );
+        });
+
+        it("prefills a stored grid without a leverage with the account's — FEAT-0876", () => {
+            const onsave = vi.fn((_doc: GridDocument) => null as string | null);
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: { ...storedGrid, id: "grid-old" },
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    leverageFor: () => new Decimal("8"),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+
+            expect(host.querySelector<HTMLInputElement>("#grid-edit-grid-old-leverage")!.value).toBe("8");
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+            expect((onsave.mock.calls[0][0] as GridDocument).leverage).toBe("8");
         });
 
         it.each(["0", "126", "2.5", "x"])("refuses leverage %s and saves nothing", (value) => {

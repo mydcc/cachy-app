@@ -899,9 +899,12 @@ export async function pauseGridBot(gridId: string): Promise<GridActionResult> {
     }
 }
 
-export async function resumeGridBot(gridId: string): Promise<GridActionResult> {
+export async function resumeGridBot(
+    gridId: string,
+    options: GridStartOptions = {},
+): Promise<GridActionResult> {
     try {
-        return await gridRuntime.resumeGrid(gridId);
+        return await gridRuntime.resumeGrid(gridId, options);
     } catch (e) {
         logger.error("alerts", `[GridBot] resumeGridBot(${gridId}) failed`, e);
         return { ok: false, reason: "internal-error" };
@@ -1158,8 +1161,6 @@ export function gridRuntimeEnvironment(
         },
         // FEAT-0874 — what the liquidation gate reads: the same leverage and
         // tiers the editor's estimate uses (`gridEditorContext`).
-        fillLeverage: (symbol) =>
-            paperFillLeverage(normalizeSymbol(symbol, settingsState.apiProvider || "bitunix")),
         positionTiers: (symbol) =>
             marketState.positionTiers[normalizeSymbol(symbol, settingsState.apiProvider || "bitunix")],
         ensurePositionTiers: async (symbol) => {

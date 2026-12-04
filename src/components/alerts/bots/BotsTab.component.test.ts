@@ -184,6 +184,8 @@ function grid(id: string, overrides: Partial<GridDocument> = {}): GridDocument {
     consequence_level: "simulate",
     enabled: true,
     provenance: { source: "human", created_at_ms: 1 },
+    // FEAT-0876: every grid states its own leverage.
+    leverage: "10",
     ...overrides,
   };
 }
@@ -618,6 +620,22 @@ describe("BotsTab order intent", () => {
     const trail = host.querySelector('[data-testid="control-grid-trail-grid-a"]');
     expect(trail, "the shift count is not shown").not.toBeNull();
     expect(trail!.textContent).toContain("trailed 1/4");
+  });
+
+  it("names a grid that states no leverage, and only that one — FEAT-0876", () => {
+    const { leverage: _omitted, ...withoutLeverage } = grid("grid-a");
+    saveGrid(withoutLeverage);
+    saveGrid(grid("grid-b"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    const note = host.querySelector('[data-testid="control-grid-leverage-missing-grid-a"]');
+    expect(note, "the missing leverage is not named").not.toBeNull();
+    expect(note!.textContent).toContain(
+      translation(en as Record<string, unknown>, "botsList.grid.leverageMissing"),
+    );
+    expect(host.querySelector('[data-testid="control-grid-leverage-missing-grid-b"]')).toBeNull();
   });
 
   it("says why a triggered start was refused — FEAT-0851", () => {

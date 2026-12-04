@@ -187,9 +187,14 @@
     let trailMaxShiftsValid = $derived(
         Number.isInteger(trailMaxShifts) && trailMaxShifts >= 1 && trailMaxShifts <= MAX_TRAIL_SHIFTS,
     );
-    /** FEAT-0869 — empty means the account's leverage, as before the field existed. */
-    let leverageRaw = $state(untrack(() => grid?.leverage ?? ""));
+    /**
+     * FEAT-0876 — every grid states its own leverage. Until the trader types
+     * one, the field shows the account's leverage for the symbol, which is
+     * what a save writes; `null` means nothing was typed.
+     */
+    let leverageTyped = $state<string | null>(untrack(() => grid?.leverage ?? null));
     const MAX_GRID_LEVERAGE = 125;
+    /** True for a whole number in range, or for an empty field (refused on save as missing). */
     let leverageValid = $derived.by(() => {
         const trimmed = leverageRaw.trim();
         if (trimmed === "") return true;
@@ -240,12 +245,10 @@
         normalizedSym ? (stepsFor?.(normalizedSym) ?? {}) : {},
     );
     let currentLeverage = $derived(normalizedSym ? (leverageFor?.(normalizedSym) ?? null) : null);
-    // FEAT-0869 — the estimate follows the leverage the grid will fill at: the
-    // one typed here, or the account's while the field is empty.
+    let leverageRaw = $derived(leverageTyped ?? currentLeverage?.toString() ?? "");
+    // FEAT-0869 — the estimate follows the leverage the grid will fill at.
     let previewLeverage = $derived(
-        leverageValid && leverageRaw.trim() !== ""
-            ? new Decimal(leverageRaw.trim())
-            : currentLeverage,
+        leverageValid && leverageRaw.trim() !== "" ? new Decimal(leverageRaw.trim()) : null,
     );
     let currentTiers = $derived(normalizedSym ? tiersFor?.(normalizedSym) : undefined);
     let currentCandles = $derived(
@@ -359,7 +362,7 @@
 
     function applySafeLeverage(): void {
         if (liquidationGate?.verdict !== "refused" || liquidationGate.maxSafeLeverage === null) return;
-        leverageRaw = liquidationGate.maxSafeLeverage.toFixed(0);
+        leverageTyped = liquidationGate.maxSafeLeverage.toFixed(0);
     }
 
     /** FEAT-0871 — the neutral buffer line's price in the preview, for the hint. */
@@ -536,6 +539,11 @@
                 return null;
             }
         }
+        if (leverageRaw.trim() === "") {
+            refusalField = `${idPrefix}-leverage`;
+            refusalMessage = t("settings.automation.grid.leverageRequired");
+            return null;
+        }
         if (!leverageValid) {
             refusalField = `${idPrefix}-leverage`;
             refusalMessage = t("settings.automation.grid.leverageInvalid", {
@@ -620,7 +628,7 @@
             ...(trailingOn && side !== "neutral" && trailLimit !== null
                 ? { trailing: { max_shifts: trailMaxShifts, limit_price: trailLimit.toString() } }
                 : {}),
-            ...(leverageRaw.trim() !== "" ? { leverage: new Decimal(leverageRaw.trim()).toString() } : {}),
+            leverage: new Decimal(leverageRaw.trim()).toString(),
             ...(trendRow !== null ? { trend_filter: toCondition(trendRow, timeframe) } : {}),
             stop_out: keptStopOutRows.map((r) => toCondition(r, timeframe)),
             consequence_level: "simulate",
@@ -906,8 +914,8 @@
                 id={`${idPrefix}-leverage`}
                 type="text"
                 inputmode="numeric"
-                placeholder={t("settings.automation.grid.leverageAccount")}
-                bind:value={leverageRaw}
+                value={leverageRaw}
+                oninput={(event) => (leverageTyped = event.currentTarget.value)}
                 aria-invalid={refusalField === `${idPrefix}-leverage` || !leverageValid ? "true" : "false"}
                 aria-describedby={`${idPrefix}-leverage-hint`}
                 class="w-24 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"

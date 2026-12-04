@@ -1274,7 +1274,8 @@
         "liquidationBeforeStop": "An einer Börse würde dieses Grid liquidiert, bevor sein Stop greift. Senke den Hebel im Editor.",
         "leverageAboveLimit": "Der Hebel des Grids liegt über dem, was die Börse für seine Größe erlaubt.",
         "liquidationUnconfirmed": "Die Liquidation dieses Grids lässt sich nicht gegen seinen Stop prüfen.",
-        "priceUnavailable": "Für dieses Symbol gibt es noch keinen Live-Kurs, daher kann das Grid nicht bestimmen, welche Stufen darunter und darüber ruhen dürfen. Erneut versuchen, sobald der Kurs angezeigt wird."
+        "priceUnavailable": "Für dieses Symbol gibt es noch keinen Live-Kurs, daher kann das Grid nicht bestimmen, welche Stufen darunter und darüber ruhen dürfen. Erneut versuchen, sobald der Kurs angezeigt wird.",
+        "leverageRequired": "Dieses Grid hat keinen Hebel. Bearbeite es und setze einen, bevor es starten oder fortsetzen kann."
       },
       "arm": "Scharf schalten",
       "armNamed": "{name} scharf schalten",
@@ -1282,7 +1283,9 @@
       "disarmNamed": "{name} entschärfen",
       "relativeRange": "−{below} % / +{above} % um den Start · {spacing}",
       "relativeRangeShort": "−{below} % / +{above} % um den Start",
-      "startRefused": "Der Auslöser hat ausgelöst, der Start wurde aber abgelehnt: {reason} Er wird nicht wiederholt."
+      "startRefused": "Der Auslöser hat ausgelöst, der Start wurde aber abgelehnt: {reason} Er wird nicht wiederholt.",
+      "resumeAnyway": "Trotzdem fortsetzen",
+      "leverageMissing": "Dieses Grid hat keinen eigenen Hebel. Es eröffnet nichts Neues, bis du es bearbeitest und einen setzt; offene Stufen werden weiter geschlossen."
     }
   },
   "journal": {
@@ -3484,9 +3487,9 @@
         "immediateEntryUnpriced": "Noch kein aktueller Kurs: Wie viele Stufen sofort eröffnet werden, steht erst beim Start fest.",
         "liquidationEstimate": "An einer Börse mit isolierter Margin bei {leverage}x würde das Grid bei etwa {price} liquidiert, nachdem {filled} von {total} Eröffnungsstufen gefüllt sind. Das Paper-Konto selbst liquidiert nie. Gerechnet wird mit dem Hebel des Grids, solange das Feld leer ist mit dem aus dem Trade-Panel.",
         "leverage": "Hebel",
-        "leverageAccount": "Konto",
-        "leverageHint": "Eine ganze Zahl. Leer übernimmt beim Füllen einer Stufe den Hebel aus dem Trade-Panel.",
-        "leverageInvalid": "Der Hebel muss eine ganze Zahl von 1 bis {max} sein oder leer bleiben (Konto-Hebel).",
+        "leverageHint": "Eine ganze Zahl, vorbelegt mit dem Hebel aus dem Trade-Panel. Jede Stufe dieses Grids füllt zu diesem Hebel.",
+        "leverageInvalid": "Der Hebel muss eine ganze Zahl von 1 bis {max} sein.",
+        "leverageRequired": "Ein Grid braucht einen eigenen Hebel.",
         "liquidationNone": "Bei {leverage}x kann die Position des Grids nicht liquidiert werden.",
         "liquidationMaintenanceUnknown": "Die Maintenance-Rate der Börse für diese Größe ist nicht geladen; die Schätzung nimmt keine an und ist zu optimistisch.",
         "liquidationInsideRange": "Die Liquidation liegt innerhalb der Spanne: An einer Börse würden die restlichen Stufen nie gefüllt.",

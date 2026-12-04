@@ -158,6 +158,8 @@
     /** FEAT-0872 — steps the run has trailed, of the most it may; null without trailing. */
     trail: { shifts: number; max: number } | null;
     hasStartTrigger: boolean;
+    /** FEAT-0876 — a grid stored before every grid had to state its leverage. */
+    leverageMissing: boolean;
     startRefusedReason: string | null;
     spacing: "arithmetic" | "geometric";
     levelCount: number;
@@ -348,6 +350,7 @@
           ? { shifts: runtimeRecords[grid.id]?.trailShifts ?? 0, max: grid.trailing.max_shifts }
           : null,
         hasStartTrigger: grid.start_trigger !== undefined,
+        leverageMissing: grid.leverage === undefined,
         startRefusedReason:
           life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
             ? (runtimeRecords[grid.id]?.startRefusedReason ?? "")
@@ -651,17 +654,23 @@
     }
   }
 
-  async function handleTogglePauseGrid(row: GridRow): Promise<void> {
+  async function handleTogglePauseGrid(row: GridRow, acceptRisk = false): Promise<void> {
     if (pendingGridIds.has(row.id)) return;
     pendingGridIds.add(row.id);
     delete gridErrorById[row.id];
+    delete gridRiskKeysById[row.id];
     try {
+      // FEAT-0876: a resume passes the liquidation gate of a start.
       const res =
-        row.life.status === "paused"
-          ? await resumeGridBot(row.id)
-          : await pauseGridBot(row.id);
+        row.life.status !== "paused"
+          ? await pauseGridBot(row.id)
+          : acceptRisk
+            ? await resumeGridBot(row.id, { confirmLiquidationRisk: true })
+            : await resumeGridBot(row.id);
       if (!res.ok) {
         gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        const risks = liquidationRiskKeys(res.reason);
+        if (risks !== null) gridRiskKeysById[row.id] = risks;
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -951,6 +960,12 @@
               </p>
             {/if}
 
+            {#if row.leverageMissing}
+              <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-leverage-missing">
+                {$_("botsList.grid.leverageMissing")}
+              </p>
+            {/if}
+
             {#if gridErrorById[row.id]}
               <p class="text-xs text-[var(--danger-color)]" role="alert">
                 {gridErrorById[row.id]}
@@ -965,9 +980,12 @@
                   type="button"
                   class="self-start rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
                   data-testid="grid-start-anyway-{row.id}"
-                  onclick={() => handleStartGrid(row, true)}
+                  onclick={() =>
+                    row.life.status === "paused" ? handleTogglePauseGrid(row, true) : handleStartGrid(row, true)}
                 >
-                  {$_("botsList.grid.startAnyway")}
+                  {row.life.status === "paused"
+                    ? $_("botsList.grid.resumeAnyway")
+                    : $_("botsList.grid.startAnyway")}
                 </button>
               {/if}
             {:else if row.startRefusedReason !== null}

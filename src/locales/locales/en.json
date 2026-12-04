@@ -1274,7 +1274,8 @@
         "liquidationBeforeStop": "On a venue this grid would be liquidated before its stop fires. Lower its leverage in the editor.",
         "leverageAboveLimit": "The grid's leverage is above what the venue allows for its size.",
         "liquidationUnconfirmed": "The liquidation of this grid cannot be checked against its stop.",
-        "priceUnavailable": "There is no live price for this symbol yet, so the grid cannot tell which levels may rest below and above it. Try again once the price is shown."
+        "priceUnavailable": "There is no live price for this symbol yet, so the grid cannot tell which levels may rest below and above it. Try again once the price is shown.",
+        "leverageRequired": "This grid states no leverage. Edit it and set one before it can start or resume."
       },
       "arm": "Arm",
       "armNamed": "Arm {name}",
@@ -1282,7 +1283,9 @@
       "disarmNamed": "Disarm {name}",
       "relativeRange": "−{below} % / +{above} % around the start · {spacing}",
       "relativeRangeShort": "−{below} % / +{above} % around the start",
-      "startRefused": "The trigger fired, but the start was refused: {reason} It was not retried."
+      "startRefused": "The trigger fired, but the start was refused: {reason} It was not retried.",
+      "resumeAnyway": "Resume anyway",
+      "leverageMissing": "This grid states no leverage of its own. It opens nothing new until you edit it and set one; its open levels keep closing."
     }
   },
   "journal": {
@@ -3484,9 +3487,9 @@
         "immediateEntryUnpriced": "No current price yet: how many levels open at once is known only when the grid starts.",
         "liquidationEstimate": "On a venue with isolated margin at {leverage}x, the grid would be liquidated at about {price}, after {filled} of {total} opening levels have filled. The paper account itself never liquidates. The estimate uses the grid's leverage, or the trade panel's while the field is empty.",
         "leverage": "Leverage",
-        "leverageAccount": "Account",
-        "leverageHint": "A whole number. Empty uses the leverage set in the trade panel when a level fills.",
-        "leverageInvalid": "Leverage must be a whole number from 1 to {max}, or empty for the account's leverage.",
+        "leverageHint": "A whole number, prefilled with the leverage set in the trade panel. Every level of this grid fills at it.",
+        "leverageInvalid": "Leverage must be a whole number from 1 to {max}.",
+        "leverageRequired": "A grid needs its own leverage.",
         "liquidationNone": "At {leverage}x the grid's position cannot be liquidated.",
         "liquidationMaintenanceUnknown": "The venue's maintenance rate for this size is not loaded, so the estimate assumes none and is too optimistic.",
         "liquidationInsideRange": "The liquidation lies inside the range: on a venue the remaining levels would never fill.",

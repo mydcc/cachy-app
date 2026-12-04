@@ -344,3 +344,42 @@ grid will fill at:
   the grid's direction, or triggered by anything but a closed candle.
 - Reading a pure price stop only at the close.
 - Starting a grid whose estimated liquidation lies before its price stop.
+
+## Amendment (2026-12-04): a grid states its own leverage (FEAT-0876)
+
+- **Amendment status:** Proposed (2026-12-04) — decided by @mydcc on
+  2026-12-04; accepted with the review and merge of FEAT-0876
+- **Deciders:** @mydcc
+
+### Context
+
+Point 17 checks a grid's liquidation at the leverage it will fill at. A grid
+that states no leverage of its own (FEAT-0869 kept that optional) fills at the
+account's leverage when each level fills, not when it started, so raising the
+account leverage after start books fills at a leverage the gate never checked.
+A resume was not checked at all.
+
+### Decision
+
+**18. Every grid states its own leverage, and a resume is gated like a
+start.** The account fallback goes. The leverage is part of the document:
+hashed, visible, in the backup; changing it is an edit, which the gate checks
+again. The editor requires it and prefills the account's leverage for the
+symbol.
+
+- The document schema keeps `leverage` optional, so a grid stored before this
+  still loads, evaluates, reconciles and stops. A start, an arming or a resume
+  of such a grid is refused (`leverage-required`); while it runs, it keeps
+  closing its open levels but places no new opening order.
+- A resume runs the gate of point 17 on the run's current window. A risk the
+  trader accepted for this run's strategy is not asked again; an edit asks
+  again.
+
+Pinning the gated leverage in the runtime record was the alternative; it was
+rejected because the number the bot uses would live outside the document and
+need its own rules for edit, restart and restore.
+
+### What is now forbidden
+
+- An opening fill at a leverage the grid does not state.
+- A resume that skips the liquidation gate.
