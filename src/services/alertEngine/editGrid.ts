@@ -35,7 +35,7 @@
 
 import type { Decimal } from "decimal.js";
 import type { EvaluationCandle, GridDocument, TimeframeString } from "../../lib/rules/types";
-import type { GridActionResult } from "./gridRuntime";
+import type { GridActionResult, GridStartOptions } from "./gridRuntime";
 import type { PositionTier } from "../../stores/market/types";
 import { readGrids, readGridState, saveGrid } from "./gridStore";
 import { deriveGridState, type GridBook } from "./gridState";
@@ -63,7 +63,7 @@ export interface GridEditorContext {
   candlesFor(symbol: string, timeframe: TimeframeString): readonly EvaluationCandle[];
   stepsFor(symbol: string): { priceStep?: Decimal; quantityStep?: Decimal };
   /** Start a stored grid through the runtime. */
-  start(gridId: string): Promise<GridActionResult>;
+  start(gridId: string, options?: GridStartOptions): Promise<GridActionResult>;
   /** The grid store changed; lists re-read it. */
   changed(): void;
 }

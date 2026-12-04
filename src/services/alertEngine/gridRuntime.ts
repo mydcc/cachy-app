@@ -37,6 +37,11 @@ import {
   gridSlots,
   type GridSlot,
 } from "../../lib/calculators/gridLadder";
+import {
+  gridLiquidationGate,
+  liquidationUnconfirmedReason,
+  type GridLiquidationRisk,
+} from "../../lib/calculators/gridLiquidationGate";
 import { feedsNamedBy, freshReadings, type FeedReading } from "../../lib/rules/feedReadings";
 import { collectGridIndicators } from "../../lib/rules/indicatorRequests";
 import { computeIndicatorSeries } from "../../lib/rules/indicatorSeries";
@@ -51,6 +56,7 @@ import {
   type GridDocument,
 } from "../../lib/rules/types";
 import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
+import type { PositionTier } from "../../stores/market/types";
 import { logger } from "../logger";
 import type { PlaceGridOrderParams } from "../trade/gridOrder";
 import { safeTfToMs } from "../../utils/timeUtils";
@@ -63,7 +69,12 @@ import {
   setGridWatchedSymbols,
 } from "./gridBookBus";
 import { resolveGridRunRange, type GridRunRange } from "./gridRange";
-import { gridPriceStops, priceStopReached, type GridPriceStop } from "./gridPriceStop";
+import {
+  gridPriceStops,
+  priceStopReached,
+  protectiveStopPrices,
+  type GridPriceStop,
+} from "./gridPriceStop";
 import {
   findGridSlotConflict,
   isClosingOrder,
@@ -112,6 +123,15 @@ export interface GridRuntimeEnvironment {
    * Read on every settled tick (ADR-0027 point 16).
    */
   markPrice: (symbol: string) => Decimal | null;
+  /**
+   * FEAT-0874 — the leverage a fill without a stated leverage is booked at:
+   * the account's, which a grid without its own `leverage` fills at.
+   */
+  fillLeverage: (symbol: string) => Decimal;
+  /** FEAT-0874 — the venue's position tiers for the symbol, when loaded. */
+  positionTiers: (symbol: string) => readonly PositionTier[] | undefined;
+  /** FEAT-0874 — load the tiers before the liquidation gate reads them. */
+  ensurePositionTiers?: (symbol: string) => Promise<void>;
   placeGridOrder: (params: PlaceGridOrderParams) => Promise<unknown>;
   cancelOrdersOwnedBy: (botId: string) => number;
   cancelOpeningOrdersOwnedBy: (botId: string) => number;
@@ -160,6 +180,15 @@ export interface GridRuntimeEnvironment {
 export type GridActionResult =
   | { ok: true }
   | { ok: false; reason: string };
+
+export interface GridStartOptions {
+  /**
+   * FEAT-0874 — the trader accepted, by name, that the liquidation of this
+   * start cannot be checked against a stop (no price stop, or unknown tiers).
+   * A proven liquidation before the stop is refused regardless.
+   */
+  confirmLiquidationRisk?: boolean;
+}
 
 export function gridSlotOpenClientId(gridId: string, slotIndex: number): string {
   return `grid:${gridId}:s${slotIndex}:open`;
@@ -692,6 +721,68 @@ export class GridRuntime {
     return { ok: true, slots: slotsRes.value };
   }
 
+  /**
+   * FEAT-0874 — the refusal reason of the liquidation gate, or `null` to go on.
+   * The grid fills at its own leverage, or at the account's when it states none.
+   */
+  private liquidationGateOf(
+    grid: GridDocument,
+    slots: readonly GridSlot[],
+    rangeAnchor: string | undefined,
+    env: GridRuntimeEnvironment,
+  ): { refusal: string } | { risks: GridLiquidationRisk[] } {
+    const range = this.resolveRange(grid, rangeAnchor);
+    if (!range.ok) return { refusal: range.reason };
+    const gate = gridLiquidationGate({
+      slots,
+      leverage: grid.leverage !== undefined ? new Decimal(grid.leverage) : env.fillLeverage(grid.symbol),
+      feeRate: env.feeRate(),
+      tiers: env.positionTiers(grid.symbol),
+      stops: protectiveStopPrices(gridPriceStops(grid, range.stop, range.upperStop)),
+    });
+    if (gate.verdict === "refused") return { refusal: gate.reason };
+    return { risks: gate.verdict === "confirm" ? gate.risks : [] };
+  }
+
+  /**
+   * FEAT-0874 — the gate a grid with a trigger passes when it is armed, so the
+   * trader answers it now rather than learning at the trigger that the start
+   * was refused. An absolute one-directional ladder is known in full and is
+   * checked in full; a relative or neutral one only learns its prices at the
+   * start, so arming names what can already be told: no price stop, or tiers
+   * the venue did not state. The full gate runs again when the trigger fires.
+   */
+  private armingGateOf(
+    grid: GridDocument,
+    env: GridRuntimeEnvironment,
+  ): { refusal: string } | { risks: GridLiquidationRisk[] } {
+    if (grid.relative_range === undefined && grid.side !== "neutral") {
+      const slots = this.computeSlots(grid, env);
+      if (slots.ok) return this.liquidationGateOf(grid, slots.slots, undefined, env);
+    }
+    const risks: GridLiquidationRisk[] = [];
+    // A relative range carries its own stop on each losing side (point 12).
+    if (grid.relative_range === undefined) {
+      const stops = protectiveStopPrices(gridPriceStops(grid));
+      if (gridDirections(grid.side).some((direction) => stops[direction] === null)) {
+        risks.push("no-price-stop");
+      }
+    }
+    const tiers = env.positionTiers(grid.symbol);
+    if (tiers === undefined || tiers.length === 0) risks.push("tiers-unknown");
+    return { risks };
+  }
+
+  /** FEAT-0874 — load the venue's tiers; unknown tiers are a risk the gate names. */
+  private async loadPositionTiers(grid: GridDocument, env: GridRuntimeEnvironment): Promise<void> {
+    if (!env.ensurePositionTiers) return;
+    try {
+      await env.ensurePositionTiers(grid.symbol);
+    } catch (e) {
+      logger.warn("alerts", `[GridRuntime] Tiers of ${grid.symbol} could not be loaded`, e);
+    }
+  }
+
   private checkGridAccount(
     grid: GridDocument,
     env: GridRuntimeEnvironment,
@@ -709,8 +800,8 @@ export class GridRuntime {
    * Start a grid. A grid with a `start_trigger` is armed instead: it goes to
    * `waiting` and starts on the first close its trigger reads true (FEAT-0851).
    */
-  public async startGrid(gridId: string): Promise<GridActionResult> {
-    return this.withGridLock(gridId, () => this.startGridInternal(gridId));
+  public async startGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
+    return this.withGridLock(gridId, () => this.startGridInternal(gridId, undefined, options));
   }
 
   /** FEAT-0851 — return a waiting grid to `armed`. It holds nothing, so nothing is undone. */
@@ -738,6 +829,7 @@ export class GridRuntime {
   private async startGridInternal(
     gridId: string,
     trigger?: { anchor: string },
+    options: GridStartOptions = {},
   ): Promise<GridActionResult> {
     const env = this.requireEnv();
     const grid = getGrid(gridId);
@@ -780,31 +872,17 @@ export class GridRuntime {
         }
       }
 
-      // ADR-0027 point 11: a grid with a trigger is armed, not started. It
-      // holds nothing while it waits, so nothing else is checked here.
-      if (canonical.start_trigger !== undefined && trigger === undefined) {
-        patchGridState(canonical.id, {
-          status: "waiting",
-          armedAt: env.now ? env.now() : Date.now(),
-          stopReason: undefined,
-          startRefusedReason: undefined,
-          rangeAnchor: undefined,
-          startPrice: undefined,
-          lastEvaluatedAnchorMs: undefined,
-          lastTrendFilter: null,
-          openSlots: [],
-        });
-        env.syncSubscriptions?.();
-        return { ok: true };
-      }
-
+      const arming = canonical.start_trigger !== undefined && trigger === undefined;
+      // Everything the start waits for is loaded here, before the document is
+      // checked again below: each await lets an edit or a delete land.
       await env.ensureSymbolMeta?.(canonical.symbol);
+      await this.loadPositionTiers(canonical, env);
       // Point 12: a relative range anchors on the close the trigger fired on,
       // or on the last closed candle for a manual start; never on a live price.
       // The manual anchor is fetched here, before the start is validated below:
       // the observed series is empty for a symbol no chart follows.
       const manualAnchor =
-        canonical.relative_range !== undefined && trigger === undefined
+        canonical.relative_range !== undefined && trigger === undefined && !arming
           ? await this.anchorClose(canonical, env)
           : undefined;
       // The await yields: a delete or an edit may have landed meanwhile.
@@ -822,6 +900,35 @@ export class GridRuntime {
       const conflict = findGridSlotConflict(canonical.symbol, canonical.side, canonical.id, book);
       if (conflict !== null) {
         return { ok: false, reason: `slot-conflict:${conflict.reason}` };
+      }
+
+      // ADR-0027 point 11: a grid with a trigger is armed, not started. It
+      // holds nothing while it waits; only the liquidation gate is asked now
+      // (FEAT-0874), so a risk is accepted or refused before the trigger fires.
+      if (arming) {
+        const armingGate = this.armingGateOf(canonical, env);
+        if ("refusal" in armingGate) return { ok: false, reason: armingGate.refusal };
+        const confirmed = options.confirmLiquidationRisk === true;
+        if (armingGate.risks.length > 0 && !confirmed) {
+          return { ok: false, reason: liquidationUnconfirmedReason(armingGate.risks) };
+        }
+        patchGridState(canonical.id, {
+          status: "waiting",
+          armedAt: env.now ? env.now() : Date.now(),
+          stopReason: undefined,
+          startRefusedReason: undefined,
+          rangeAnchor: undefined,
+          startPrice: undefined,
+          // FEAT-0874: what the trader accepted holds for this strategy and
+          // these risks only; any edit, or a new risk at the trigger, asks again.
+          liquidationRiskAcceptedHash: confirmed ? ruleSchema.gridContentHash(canonical) : undefined,
+          liquidationRisksAccepted: confirmed ? armingGate.risks : undefined,
+          lastEvaluatedAnchorMs: undefined,
+          lastTrendFilter: null,
+          openSlots: [],
+        });
+        env.syncSubscriptions?.();
+        return { ok: true };
       }
 
       // Point 12: a relative range anchors on the close the trigger fired on,
@@ -848,6 +955,21 @@ export class GridRuntime {
         return { ok: false, reason: "price-unavailable" };
       }
 
+      // FEAT-0874 (ADR-0027 point 17): a start whose liquidation comes before
+      // its stop is refused; one that cannot be checked needs the trader's word.
+      const strategyHash = ruleSchema.gridContentHash(canonical);
+      const gate = this.liquidationGateOf(canonical, slotsRes.slots, rangeAnchor, env);
+      if ("refusal" in gate) return { ok: false, reason: gate.refusal };
+      const acceptedAtArming = prevState?.liquidationRisksAccepted ?? [];
+      const accepted =
+        options.confirmLiquidationRisk === true ||
+        (trigger !== undefined &&
+          prevState?.liquidationRiskAcceptedHash === strategyHash &&
+          gate.risks.every((risk) => acceptedAtArming.includes(risk)));
+      if (gate.risks.length > 0 && !accepted) {
+        return { ok: false, reason: liquidationUnconfirmedReason(gate.risks) };
+      }
+
       const exposure = gridExposure(slotsRes.slots, env.feeRate());
       const reservedByOthers = this.reservedBalanceByOtherGrids(canonical.id, env);
       const freeForGrid = Decimal.max(0, env.availableBalance().minus(reservedByOthers));
@@ -869,6 +991,8 @@ export class GridRuntime {
         openSlots: [],
         rangeAnchor,
         startPrice,
+        liquidationRiskAcceptedHash: undefined,
+        liquidationRisksAccepted: undefined,
         armedAt: undefined,
         startRefusedReason: undefined,
       });
@@ -881,7 +1005,6 @@ export class GridRuntime {
       };
       rollback = restorePrevState;
 
-      const strategyHash = ruleSchema.gridContentHash(canonical);
       // ADR-0027 point 13: only the start may open through the price, and only
       // when the document says so. Every later pass holds those levels back.
       const placement = await this.placeMissingOrders(

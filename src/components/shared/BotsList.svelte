@@ -60,7 +60,7 @@
     stopGridBot,
   } from "../../stores/alerts.svelte";
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
-  import { gridRefusalKey } from "./gridRefusalKey";
+  import { gridRefusalKey, liquidationRiskKeys } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
   import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
@@ -595,14 +595,22 @@
   let gridErrorById = $state<Record<string, string>>({});
   let pendingGridIds = $state(new Set<string>());
 
-  async function handleStartGrid(row: GridRow): Promise<void> {
+  /** FEAT-0874 — the risks a refused start named, which the trader may accept. */
+  let gridRiskKeysById = $state<Record<string, TranslationKey[]>>({});
+
+  async function handleStartGrid(row: GridRow, acceptRisk = false): Promise<void> {
     if (pendingGridIds.has(row.id)) return;
     pendingGridIds.add(row.id);
     delete gridErrorById[row.id];
+    delete gridRiskKeysById[row.id];
     try {
-      const res = await startGridBot(row.id);
+      const res = acceptRisk
+        ? await startGridBot(row.id, { confirmLiquidationRisk: true })
+        : await startGridBot(row.id);
       if (!res.ok) {
         gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        const risks = liquidationRiskKeys(res.reason);
+        if (risks !== null) gridRiskKeysById[row.id] = risks;
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -920,6 +928,21 @@
               <p class="text-xs text-[var(--danger-color)]" role="alert">
                 {gridErrorById[row.id]}
               </p>
+              {#if gridRiskKeysById[row.id]}
+                <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
+                  {#each gridRiskKeysById[row.id] as key (key)}
+                    <li>{$_(key)}</li>
+                  {/each}
+                </ul>
+                <button
+                  type="button"
+                  class="self-start rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                  data-testid="grid-start-anyway-{row.id}"
+                  onclick={() => handleStartGrid(row, true)}
+                >
+                  {$_("botsList.grid.startAnyway")}
+                </button>
+              {/if}
             {:else if row.startRefusedReason !== null}
               <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-start-refused">
                 {$_("botsList.grid.startRefused", {

@@ -213,6 +213,17 @@ beforeEach(() => {
     symbolStatus: "OPEN",
     isApiSupported: true,
   };
+  // FEAT-0874 — the liquidation gate reads the venue's tiers; a known tier lets
+  // a start with a price stop beyond its liquidation go without a confirmation.
+  marketState.setPositionTiers("BTCUSDT", [
+    {
+      level: 1,
+      startValue: null,
+      endValue: null,
+      leverage: 125,
+      maintenanceMarginRate: new Decimal("0.004"),
+    },
+  ]);
   setLivePrice("45000");
   paperTradingService.syncToStores();
 
@@ -508,7 +519,22 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
   it("enforces (symbol, side) exclusivity against manual positions, other bots/grids, and allows opposite side", async () => {
     saveGrid(makeGrid({ id: "grid-long-1", side: "long" }));
     saveGrid(makeGrid({ id: "grid-long-2", side: "long" }));
-    saveGrid(makeGrid({ id: "grid-short-1", side: "short" }));
+    // FEAT-0874: a short grid's stop lies above it, or its liquidation is unchecked.
+    saveGrid(
+      makeGrid({
+        id: "grid-short-1",
+        side: "short",
+        stop_out: [
+        {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "46000" },
+          timeframe: "1h",
+        },
+      ],
+      }),
+    );
 
     expect(await gridRuntime.startGrid("grid-long-1")).toEqual({ ok: true });
 
@@ -1128,6 +1154,15 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
       upper_price: "42000",
       level_count: 2,
       sizing: { basis: "quote_budget", amount: "5000" },
+      stop_out: [
+      {
+        kind: "compare",
+        left: { kind: "price", field: "close" },
+        op: "gt",
+        right: { kind: "constant", value: "45000" },
+        timeframe: "1h",
+      },
+    ],
     });
     saveGrid(gridA);
     saveGrid(gridB);
@@ -1147,6 +1182,15 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
       upper_price: "42000",
       level_count: 2,
       sizing: { basis: "quote_budget", amount: "2000" },
+      stop_out: [
+        {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "45000" },
+          timeframe: "1h",
+        },
+      ],
     });
     saveGrid(smallB);
     // BUG-0875: a short level rests only above the price, so the short grid
@@ -1171,6 +1215,9 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
       symbolStatus: "OPEN",
       isApiSupported: true,
     };
+    marketState.setPositionTiers("ETHUSDT", [
+      { level: 1, startValue: null, endValue: null, leverage: 100, maintenanceMarginRate: new Decimal("0.005") },
+    ]);
     const ethEntry = marketState.getOrCreateSymbol("ETHUSDT");
     ethEntry.lastPrice = new Decimal("2500");
     ethEntry.markPrice = new Decimal("2500");
@@ -1913,7 +1960,14 @@ describe("FEAT-0873 — a price stop fires on the mark price inside the candle",
         ],
       }),
     );
-    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    // FEAT-0874: no price stop, so the liquidation is unchecked and needs the trader's word.
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "liquidation-unconfirmed:no-price-stop",
+    });
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: true,
+    });
 
     tick("30000");
     await gridRuntime.reconcileGrid("grid-1");
@@ -2006,13 +2060,14 @@ describe("FEAT-0869 — a grid books its fills at its own leverage", () => {
   });
 
   it("keeps the account's leverage for a grid that states none", async () => {
-    tradeState.leverage = "20";
+    // 5x: at 20x this ladder would liquidate before its 38000 stop (FEAT-0874).
+    tradeState.leverage = "5";
     saveGrid(makeGrid());
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
 
     setLivePrice("42900");
     await vi.waitFor(() => expect(paperState.positions).toHaveLength(1));
-    expect(paperState.positions[0].leverage).toBe("20");
+    expect(paperState.positions[0].leverage).toBe("5");
   });
 });
 
@@ -2252,5 +2307,156 @@ describe("FEAT-0871 — a neutral grid trades both directions around a buffer li
     expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: true });
 
     expect(gridOrders("grid-1", "OPEN")).toEqual(before);
+  });
+});
+
+describe("FEAT-0874 — a start whose liquidation comes before its stop is refused", () => {
+  const indicatorStop: Condition = {
+    kind: "compare",
+    left: { kind: "indicator", indicator: { id: "sma", params: { period: 2 } } },
+    op: "lt",
+    right: { kind: "constant", value: "38000" },
+    timeframe: "1h",
+  };
+  const ownOrders = () => paperState.orders.filter((o) => o.botId === "grid-1");
+
+  it("refuses a grid whose own leverage liquidates it before its stop", async () => {
+    // 50x: the top level alone liquidates within 2 %, far above the 38000 stop.
+    saveGrid(makeGrid({ leverage: "50" }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "liquidation-before-stop",
+    });
+    expect(ownOrders()).toHaveLength(0);
+    expect(readGridState("grid-1")?.status ?? "armed").not.toBe("active");
+  });
+
+  it("refuses a confirmed start too: a proven liquidation is not a risk to accept", async () => {
+    saveGrid(makeGrid({ leverage: "50" }));
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: false,
+      reason: "liquidation-before-stop",
+    });
+  });
+
+  it("refuses a leverage above the venue's limit for the ladder's notional", async () => {
+    marketState.setPositionTiers("BTCUSDT", [
+      { level: 1, startValue: null, endValue: null, leverage: 2, maintenanceMarginRate: new Decimal("0.004") },
+    ]);
+    saveGrid(makeGrid({ leverage: "3" }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "leverage-above-limit",
+    });
+  });
+
+  it("asks for a confirmation while the tiers are unknown, and starts once given", async () => {
+    marketState.setPositionTiers("BTCUSDT", []);
+    saveGrid(makeGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "liquidation-unconfirmed:tiers-unknown",
+    });
+    expect(ownOrders()).toHaveLength(0);
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: true,
+    });
+  });
+
+  it("lets a triggered start take the risk the trader accepted when arming, for that strategy only", async () => {
+    const trigger: Condition = {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gt",
+      right: { kind: "constant", value: "46000" },
+      timeframe: "1h",
+    };
+    let clockMs = 2.5 * HOUR_MS;
+    gridRuntime.configure(buildTestEnv({ now: () => clockMs }));
+    saveGrid(makeGrid({ start_trigger: trigger, stop_out: [indicatorStop] }));
+
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: true,
+    });
+    expect(readGridState("grid-1")?.liquidationRiskAcceptedHash).toBe(
+      ruleSchema.gridContentHash(ruleSchema.validateGrid(makeGrid({ start_trigger: trigger, stop_out: [indicatorStop] }))),
+    );
+
+    testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "46500")];
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    expect(readGridState("grid-1")?.status).toBe("active");
+    expect(readGridState("grid-1")?.liquidationRiskAcceptedHash).toBeUndefined();
+  });
+
+  const above46000: Condition = {
+    kind: "compare",
+    left: { kind: "price", field: "close" },
+    op: "gt",
+    right: { kind: "constant", value: "46000" },
+    timeframe: "1h",
+  };
+
+  it("refuses a start whose grid was edited while the tiers were loading", async () => {
+    saveGrid(makeGrid());
+    gridRuntime.configure(
+      buildTestEnv({
+        ensurePositionTiers: async () => {
+          // The trader saves an edit while the venue answers.
+          saveGrid(makeGrid({ leverage: "50" }));
+        },
+      }),
+    );
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "grid-changed" });
+    expect(ownOrders()).toHaveLength(0);
+    expect(readGridState("grid-1")?.status ?? "armed").not.toBe("active");
+  });
+
+  it("asks for the confirmation when arming, before any trigger fires", async () => {
+    gridRuntime.configure(buildTestEnv({ now: () => 2.5 * HOUR_MS }));
+    saveGrid(makeGrid({ start_trigger: above46000, stop_out: [indicatorStop] }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "liquidation-unconfirmed:no-price-stop",
+    });
+    expect(readGridState("grid-1")?.status ?? "armed").toBe("armed");
+  });
+
+  it("refuses to arm a grid whose liquidation provably comes before its stop", async () => {
+    gridRuntime.configure(buildTestEnv({ now: () => 2.5 * HOUR_MS }));
+    saveGrid(makeGrid({ start_trigger: above46000, leverage: "50" }));
+
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: false,
+      reason: "liquidation-before-stop",
+    });
+    expect(readGridState("grid-1")?.status ?? "armed").toBe("armed");
+  });
+
+  it("refuses a triggered start whose risk is not the one the trader accepted when arming", async () => {
+    let clockMs = 2.5 * HOUR_MS;
+    gridRuntime.configure(buildTestEnv({ now: () => clockMs, ensurePositionTiers: async () => {} }));
+    saveGrid(makeGrid({ start_trigger: above46000, stop_out: [indicatorStop] }));
+    // Accepted: no price stop. The tiers were known then.
+    expect(await gridRuntime.startGrid("grid-1", { confirmLiquidationRisk: true })).toEqual({
+      ok: true,
+    });
+
+    marketState.setPositionTiers("BTCUSDT", []);
+    testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "46500")];
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    const state = readGridState("grid-1");
+    expect(state?.status).toBe("closed");
+    expect(state?.stopReason).toBe("start_refused");
+    expect(state?.startRefusedReason).toBe("liquidation-unconfirmed:no-price-stop,tiers-unknown");
+    expect(ownOrders()).toHaveLength(0);
   });
 });

@@ -57,7 +57,9 @@ export interface GridPathLiquidation {
   insideRange: boolean;
   /**
    * The liquidation is reached before the stop-out price, so the stop-out
-   * would never fire on a venue. `null` without a stop-out price.
+   * would never fire on a venue. A liquidation on the stop price itself counts
+   * as before it: the price touches both at once and the venue liquidates
+   * first. `null` without a stop-out price.
    */
   beforeStopOut: boolean | null;
 }
@@ -132,7 +134,7 @@ export function gridPathLiquidation(
   if (stopOutPrice !== null) {
     beforeStopOut =
       liquidation !== null &&
-      (isLong ? liquidation.gt(stopOutPrice) : liquidation.lt(stopOutPrice));
+      (isLong ? liquidation.gte(stopOutPrice) : liquidation.lte(stopOutPrice));
   }
 
   return {

@@ -838,6 +838,32 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         expect(confirm.textContent).toMatch(/LONG \+ SHORT|SHORT \+ LONG/);
     });
 
+    it("FEAT-0874 — offers to start anyway when the liquidation cannot be checked, naming why", async () => {
+        seedGrid("grid-1");
+        render();
+        startGridBotMock.mockResolvedValueOnce({
+            ok: false,
+            reason: "liquidation-unconfirmed:no-price-stop,tiers-unknown",
+        });
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
+        row.querySelector<HTMLElement>('[data-testid="grid-start"]')!.click();
+
+        const anyway = await vi.waitFor(() => {
+            const button = row.querySelector<HTMLButtonElement>('[data-testid="grid-start-anyway-grid-1"]');
+            expect(button).not.toBeNull();
+            return button!;
+        });
+        expect(row.textContent).toContain(lookup(en, "botsList.grid.refusal.liquidationUnconfirmed"));
+        expect(row.textContent).toContain(lookup(en, "settings.automation.grid.liquidationRiskNoPriceStop"));
+        expect(row.textContent).toContain(lookup(en, "settings.automation.grid.liquidationRiskTiersUnknown"));
+
+        anyway.click();
+        await vi.waitFor(() =>
+            expect(startGridBotMock).toHaveBeenLastCalledWith("grid-1", { confirmLiquidationRisk: true }),
+        );
+    });
+
     it("starts, pauses, resumes, shows filled/total & single-source PnL, and asks before stopping with resting order count and owned position", async () => {
         seedGrid("grid-1");
         render();

@@ -115,7 +115,10 @@ function context(overrides: Partial<GridEditorContext> = {}): GridEditorContext 
         candlesFor: () => [],
         stepsFor: () => ({}),
         leverageFor: () => new Decimal(1),
-        tiersFor: () => undefined,
+        // FEAT-0874: known tiers, so a start with a price stop needs no confirmation.
+        tiersFor: () => [
+            { level: 1, startValue: null, endValue: null, leverage: 125, maintenanceMarginRate: new Decimal("0.004") },
+        ],
         start: vi.fn(async () => ({ ok: true }) as never),
         changed: vi.fn(),
         ...overrides,
