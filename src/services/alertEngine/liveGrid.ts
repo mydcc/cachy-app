@@ -30,7 +30,9 @@
 import { Decimal } from "decimal.js";
 
 import type { GridDocument } from "../../lib/rules/types";
+import type { OrderIntent } from "../orderGate";
 import { isGridPaperOnly, isLiveGrid } from "./botAccount";
+import type { GridLifecycleStatus, GridRuntimeRecord } from "./gridStore";
 import { liveGridReadiness, type LiveGridLimits, type LiveGridRefusal } from "./liveGridReadiness";
 
 /** Decision 3 — the only venue a live grid trades until another passes the conformance tests. */
@@ -151,4 +153,49 @@ export function checkLiveGrid(grid: GridDocument, ctx: LiveGridContext): LiveGri
     return refuse("live-hedge-mode-required");
   }
   return { ok: true, accountId: executing.id };
+}
+
+/** What the gate's live grid admission reads (decision 4). */
+export interface LiveGridAdmissionPorts {
+  grid: (gridId: string) => GridDocument | undefined;
+  record: (gridId: string) => GridRuntimeRecord | undefined;
+  limits: () => LiveGridLimits;
+  executingAccount: () => LiveExecutingAccount | null;
+}
+
+/** States in which a live grid may still close what it holds. */
+const RUNNING = new Set<GridLifecycleStatus>(["active", "paused", "stopping"]);
+
+/**
+ * Decision 4 — the gate's admission of a bot's order outside paper. It names
+ * a live grid whose bound account is the executing one, on Bitunix, and the
+ * account the order was approved for. An opening (`grid`) also needs the
+ * run active and the trader's readiness to hold now; a close (`reduce`) needs
+ * only a running grid, so switching live grids off or unsetting a limit
+ * mid-run stops new openings without trapping the position — as the kill
+ * switch lets closes through. Anything unreadable admits nothing.
+ */
+export function createLiveGridAdmission(
+  ports: LiveGridAdmissionPorts,
+): (intent: OrderIntent) => boolean {
+  return (intent) => {
+    try {
+      const botId = intent.attribution?.botId;
+      if (botId === undefined) return false;
+      if (intent.kind !== "grid" && intent.kind !== "reduce") return false;
+      const grid = ports.grid(botId);
+      if (grid === undefined || !isLiveGrid(grid)) return false;
+      const record = ports.record(botId);
+      const executing = ports.executingAccount();
+      if (record === undefined || executing === null) return false;
+      if (executing.venue !== LIVE_GRID_VENUE) return false;
+      if (record.liveAccountId !== executing.id) return false;
+      if (intent.displayed.accountId !== executing.id) return false;
+      if (!RUNNING.has(record.status)) return false;
+      if (intent.kind === "reduce") return true;
+      return record.status === "active" && liveGridReadiness(ports.limits()).length === 0;
+    } catch {
+      return false;
+    }
+  };
 }

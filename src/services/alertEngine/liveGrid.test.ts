@@ -25,7 +25,15 @@ import { describe, expect, it } from "vitest";
 import { Decimal } from "decimal.js";
 
 import type { GridDocument } from "../../lib/rules/types";
-import { checkLiveGrid, deriveLiveGrid, type LiveGridContext } from "./liveGrid";
+import type { OrderIntent } from "../orderGate";
+import type { GridRuntimeRecord } from "./gridStore";
+import {
+    checkLiveGrid,
+    createLiveGridAdmission,
+    deriveLiveGrid,
+    type LiveGridAdmissionPorts,
+    type LiveGridContext,
+} from "./liveGrid";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
 
 function paperGrid(overrides: Partial<GridDocument> = {}): GridDocument {
@@ -234,5 +242,96 @@ describe("ADR-0031 — the checks before a live start, arming or resume", () => 
 
     it("refuses a paper grid: it has nothing to check here", () => {
         expect(checkLiveGrid(paperGrid(), context())).toEqual({ ok: false, reason: "not-a-live-grid" });
+    });
+});
+
+describe("ADR-0031 decision 4 — admitting a live grid's order at the gate", () => {
+    function intent(kind: "grid" | "reduce" | "open", overrides: Partial<OrderIntent> = {}): OrderIntent {
+        return {
+            kind,
+            endpoint: "/api/orders",
+            payload: {},
+            origin: "bot",
+            attribution: { botId: "live-1", ruleId: "live-1", strategyHash: "ab".repeat(32) },
+            displayed: { provider: "bitunix", accountFingerprint: "fp", accountId: "acc-1", paperMode: false },
+            ...overrides,
+        } as OrderIntent;
+    }
+
+    function admission(overrides: Partial<LiveGridAdmissionPorts> = {}) {
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1" };
+        return createLiveGridAdmission({
+            grid: (id) => (id === "live-1" ? liveGrid() : id === "paper-1" ? paperGrid() : undefined),
+            record: () => record,
+            limits: readyLimits,
+            executingAccount: () => ({ id: "acc-1", venue: "bitunix" }),
+            ...overrides,
+        });
+    }
+
+    it("admits the opening and the close of a running live grid on its bound account", () => {
+        const admit = admission();
+
+        expect(admit(intent("grid"))).toBe(true);
+        expect(admit(intent("reduce"))).toBe(true);
+    });
+
+    it("admits no other kind of bot order", () => {
+        expect(admission()(intent("open"))).toBe(false);
+    });
+
+    it("admits nothing for a paper grid, an unknown grid or an order without a bot", () => {
+        const admit = admission();
+        const attributed = (botId: string) => ({ botId, ruleId: botId, strategyHash: "ab".repeat(32) });
+
+        expect(admit(intent("grid", { attribution: attributed("paper-1") }))).toBe(false);
+        expect(admit(intent("grid", { attribution: attributed("nope") }))).toBe(false);
+        expect(admit(intent("grid", { attribution: undefined }))).toBe(false);
+    });
+
+    it("admits nothing on any account but the bound, executing one", () => {
+        const other = (id: string) => ({ ...intent("reduce").displayed, accountId: id });
+
+        expect(admission({ executingAccount: () => ({ id: "acc-2", venue: "bitunix" }) })(intent("reduce"))).toBe(
+            false,
+        );
+        expect(admission({ executingAccount: () => null })(intent("reduce"))).toBe(false);
+        expect(admission()(intent("reduce", { displayed: other("acc-2") }))).toBe(false);
+        expect(
+            admission({ record: () => ({ status: "active", liveAccountId: "acc-2" }) })(intent("reduce")),
+        ).toBe(false);
+        expect(admission({ record: () => ({ status: "active" }) })(intent("reduce"))).toBe(false);
+        expect(admission({ executingAccount: () => ({ id: "acc-1", venue: "bitget" }) })(intent("grid"))).toBe(
+            false,
+        );
+    });
+
+    it("refuses an opening once readiness fails, but lets the run close", () => {
+        const admit = admission({ limits: () => ({ ...readyLimits(), enabled: false }) });
+
+        expect(admit(intent("grid"))).toBe(false);
+        expect(admit(intent("reduce"))).toBe(true);
+    });
+
+    it("opens only while the run is active and closes only while it runs", () => {
+        const at = (status: GridRuntimeRecord["status"]) =>
+            admission({ record: () => ({ status, liveAccountId: "acc-1" }) });
+
+        expect(at("paused")(intent("grid"))).toBe(false);
+        expect(at("paused")(intent("reduce"))).toBe(true);
+        expect(at("stopping")(intent("reduce"))).toBe(true);
+        for (const idle of ["armed", "waiting", "closed"] as const) {
+            expect(at(idle)(intent("reduce")), idle).toBe(false);
+        }
+    });
+
+    it("fails closed when the store cannot be read", () => {
+        const admit = admission({
+            record: () => {
+                throw new Error("unreadable");
+            },
+        });
+
+        expect(admit(intent("reduce"))).toBe(false);
     });
 });
