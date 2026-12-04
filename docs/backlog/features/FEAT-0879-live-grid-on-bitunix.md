@@ -2,7 +2,9 @@
 id: FEAT-0879
 title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
-status: specced
+status: in-progress
+assignee: claude
+branch: feat/live-grid-venue
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -66,6 +68,11 @@ in stages, each its own PR with human review:
   with `live-runtime-missing` until stage 3. The runtime no longer needs the
   paper book to tick or to stop: it runs while paper or an exchange account
   executes, and each grid's own account check decides.
+- Stage 3 in progress on `feat/live-grid-venue`: the venue primitives —
+  throttled placement, the reconcile gate, fill intake by `clientId`
+  (`src/services/alertEngine/liveGridVenue.ts`) — and the live book
+  (`liveGridBook.ts`): the slot check against the venue's orders and
+  positions, and the grid's own resting orders for a cancel by `clientId`.
 - Open: stages 2–4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.
