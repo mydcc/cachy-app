@@ -1,0 +1,396 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+/**
+ * FEAT-0879 stage 2 — ADR-0031 decisions 3, 6, 7 and 11 in the grid runtime:
+ * a live grid is refused while no venue runtime exists; with its ports, the
+ * trader's arming binds the executing account, and a trigger or a resume
+ * holds to that binding.
+ */
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Decimal } from "decimal.js";
+
+vi.mock("$app/env", () => ({ browser: true, dev: true }));
+
+vi.mock("../logger", () => ({
+  logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+vi.mock("../toastService.svelte", () => ({
+  toastService: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), add: vi.fn() },
+}));
+
+const appFetchMock = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/appAuth", () => ({
+  appFetch: appFetchMock,
+  appAuthHeaders: () => ({}),
+}));
+
+import { migrateAccounts } from "../../stores/settings/accounts";
+vi.mock("../../stores/settings.svelte", async () => {
+  const actual = await vi.importActual<typeof import("../../stores/settings.svelte")>(
+    "../../stores/settings.svelte",
+  );
+  return {
+    settingsState: {
+      ...actual.settingsState,
+      apiProvider: "bitunix",
+      ...migrateAccounts({
+        apiKeys: { bitunix: { key: "paper-test-key", secret: "paper-test-secret" } },
+      }),
+    },
+  };
+});
+
+import { ruleSchema } from "../../lib/rules/ruleSchema";
+import type { FeedReading } from "../../lib/rules/feedReadings";
+import type { Condition, EvaluationCandle, GridDocument } from "../../lib/rules/types";
+import { marketState } from "../../stores/market.svelte";
+import { paperState } from "../../stores/paperTrading.svelte";
+import { gridRuntimeEnvironment } from "../../stores/alerts.svelte";
+import { omsService } from "../omsService";
+import { registerConfirmationCheck, registerKillSwitch, registerRiskLimitCheck } from "../orderGate";
+import { paperExchange } from "../paperExchange";
+import { paperTradingService } from "../paperTradingService";
+import { tradeService } from "../tradeService";
+import { externalFeedStore } from "./externalFeedStore";
+import { setGridBookChangeListener } from "./gridBookBus";
+import { gridRuntime, type GridRuntimeEnvironment, type LiveGridPorts } from "./gridRuntime";
+import { patchGridState, readGridState, saveGrid } from "./gridStore";
+import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
+
+const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
+const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
+const HOUR_MS = 3_600_000;
+
+let testCandles: EvaluationCandle[] = [];
+let testMarkCandles: EvaluationCandle[] = [];
+let testFeeds: readonly FeedReading[] = [];
+
+function makeCandle(index: number, close: string, low = close, high = close): EvaluationCandle {
+  return {
+    open_time_ms: index * HOUR_MS,
+    open: close,
+    high,
+    low,
+    close,
+    volume: "10",
+  };
+}
+
+function makeGrid(overrides: Partial<GridDocument> = {}): GridDocument {
+  return {
+    kind: "grid",
+    schema_version: 1,
+    id: "grid-1",
+    name: "BTC Range Grid",
+    symbol: "BTCUSDT",
+    side: "long",
+    evaluation_timeframe: "1h",
+    lower_price: "40000",
+    upper_price: "44000",
+    level_count: 4,
+    spacing: "arithmetic",
+    sizing: { basis: "quote_budget", amount: "4000" },
+    stop_out: [
+      {
+        kind: "compare",
+        left: { kind: "price", field: "close" },
+        op: "lt",
+        right: { kind: "constant", value: "38000" },
+        timeframe: "1h",
+      },
+    ],
+    consequence_level: "simulate",
+    enabled: true,
+    provenance: { source: "human", created_at_ms: 1700000000000 },
+    // FEAT-0876: every grid states its own leverage; the account default is 10.
+    leverage: "10",
+    ...overrides,
+  };
+}
+
+function buildTestEnv(
+  overrides: Partial<GridRuntimeEnvironment> = {},
+): GridRuntimeEnvironment {
+  const base = gridRuntimeEnvironment({
+    tradeService,
+    paperExchange,
+    paperTradingService,
+    externalFeedStore,
+    readCandles: (_s, tf) => (tf === "1h" ? testCandles : []),
+    readMarkCandles: (_s, tf) => (tf === "1h" ? testMarkCandles : []),
+  });
+  return {
+    ...base,
+    readFeeds: () => testFeeds,
+    ensureSymbolMeta: async () => {},
+    ...overrides,
+  };
+}
+
+function setLivePrice(price: string): void {
+  const p = new Decimal(price);
+  const now = Date.now();
+  const entry = marketState.getOrCreateSymbol("BTCUSDT");
+  entry.lastPrice = p;
+  entry.markPrice = p;
+  entry.indexPrice = p;
+  entry.lastUpdated = now;
+  entry.lastPriceUpdatedAt = now;
+  entry.markPriceUpdatedAt = now;
+  entry.lastPriceSource = "ws";
+  paperTradingService.onPrice("BTCUSDT", p);
+}
+
+beforeAll(async () => {
+  const mod = (await import(/* @vite-ignore */ WASM_JS)) as {
+    default: (binary: BufferSource) => Promise<unknown>;
+  };
+  await mod.default(readFileSync(WASM_BINARY));
+  ruleSchema.setLoader(async () => mod as never);
+  await ruleSchema.load();
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.clearAllMocks();
+  appFetchMock.mockReset();
+
+  paperTradingService.destroy();
+  paperState.reloadFromStorage();
+  paperState.resetBook();
+  paperState.setConfig("failureMode", "none");
+  paperState.setConfig("slippageBps", "0");
+  paperState.setConfig("takerFeeBps", "0");
+  paperState.setConfig("makerFeeBps", "0");
+  paperState.setConfig("startingBalance", "10000");
+  paperState.resetBook();
+  paperTradingService.install();
+  paperTradingService.setEnabled(true);
+
+  registerKillSwitch(null);
+  registerRiskLimitCheck(null);
+  registerConfirmationCheck(null);
+  omsService.reset();
+
+  marketState.symbolMeta["BTCUSDT"] = {
+    symbol: "BTCUSDT",
+    basePrecision: 2,
+    quotePrecision: 1,
+    minTradeVolume: new Decimal("0.01"),
+    maxLimitOrderVolume: new Decimal("100"),
+    symbolStatus: "OPEN",
+    isApiSupported: true,
+  };
+  // FEAT-0874 — the liquidation gate reads the venue's tiers; a known tier lets
+  // a start with a price stop beyond its liquidation go without a confirmation.
+  marketState.setPositionTiers("BTCUSDT", [
+    {
+      level: 1,
+      startValue: null,
+      endValue: null,
+      leverage: 125,
+      maintenanceMarginRate: new Decimal("0.004"),
+    },
+  ]);
+  setLivePrice("45000");
+  paperTradingService.syncToStores();
+
+  testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000")];
+  testMarkCandles = [];
+  testFeeds = [];
+
+  gridRuntime.configure(buildTestEnv());
+  setGridBookChangeListener(() => {
+    gridRuntime.notifyBookChanged();
+  });
+});
+
+afterEach(() => {
+  setGridBookChangeListener(null);
+  gridRuntime.configure(null);
+  paperTradingService.destroy();
+});
+
+function readyLimits(): LiveGridLimits {
+  const limits = { enabled: true } as LiveGridLimits;
+  for (const key of LIVE_GRID_LIMIT_KEYS) limits[key] = new Decimal(100000);
+  limits.maxLeverage = new Decimal(20);
+  return limits;
+}
+
+function livePorts(overrides: Partial<LiveGridPorts> = {}): LiveGridPorts {
+  return {
+    limits: readyLimits,
+    executingAccount: () => ({ id: "acc-1", venue: "bitunix" }),
+    confirmations: () => ({ "place-order": false, "cancel-order": false, "close-position": false }),
+    venueSettings: async () => ({
+      marginMode: "ISOLATION",
+      leverage: new Decimal(10),
+      positionMode: "ONE_WAY",
+    }),
+    ...overrides,
+  };
+}
+
+const closeAbove = (value: string): Condition => ({
+  kind: "compare",
+  left: { kind: "price", field: "close" },
+  op: "gt",
+  right: { kind: "constant", value },
+  timeframe: "1h",
+});
+
+const liveGrid = (overrides: Partial<GridDocument> = {}) =>
+  makeGrid({ consequence_level: "send", ...overrides });
+
+describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
+  let clockMs = 0;
+
+  beforeEach(() => {
+    clockMs = 2.5 * HOUR_MS;
+  });
+
+  const configure = (live?: LiveGridPorts) =>
+    gridRuntime.configure(buildTestEnv({ now: () => clockMs, ...(live ? { live } : {}) }));
+
+  it("refuses every live start, arming and resume while no venue runtime exists", async () => {
+    configure();
+    saveGrid(liveGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "live-runtime-missing",
+    });
+    expect(readGridState("grid-1")).toBeUndefined();
+    expect(paperState.orders).toHaveLength(0);
+
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    expect((await gridRuntime.startGrid("grid-1")).reason).toBe("live-runtime-missing");
+
+    patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1" });
+    expect((await gridRuntime.resumeGrid("grid-1")).reason).toBe("live-runtime-missing");
+    expect(readGridState("grid-1")?.status).toBe("paused");
+  });
+
+  it("binds the executing account when the trader arms a live trigger", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(readGridState("grid-1")).toMatchObject({ status: "waiting", liveAccountId: "acc-1" });
+  });
+
+  it("names an unset limit and arms nothing (decision 6)", async () => {
+    configure(livePorts({ limits: () => ({ ...readyLimits(), maxLiveGridBudgetUsdt: null }) }));
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "live-not-ready:limit-unset:maxLiveGridBudgetUsdt",
+    });
+    expect(readGridState("grid-1")).toBeUndefined();
+  });
+
+  it("counts the budgets of the other running live grids against the total", async () => {
+    configure(
+      livePorts({
+        limits: () => ({ ...readyLimits(), maxLiveGridsTotalBudgetUsdt: new Decimal(6000) }),
+      }),
+    );
+    saveGrid(liveGrid({ id: "grid-2", symbol: "ETHUSDT" }));
+    patchGridState("grid-2", { status: "active", liveAccountId: "acc-1" });
+    // A paper grid and a waiting live grid hold no live budget.
+    saveGrid(makeGrid({ id: "grid-3", symbol: "SOLUSDT" }));
+    patchGridState("grid-3", { status: "active" });
+    saveGrid(liveGrid({ id: "grid-4", symbol: "XRPUSDT" }));
+    patchGridState("grid-4", { status: "waiting", liveAccountId: "acc-1" });
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "live-not-ready:budget-above-total-limit",
+    });
+
+    patchGridState("grid-2", { status: "closed" });
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+  });
+
+  it("refuses a triggered start on any account but the bound one, never rebinding", async () => {
+    let executing = "acc-1";
+    configure(livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }));
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    await gridRuntime.startGrid("grid-1");
+
+    executing = "acc-2";
+    testCandles.push(makeCandle(2, "46500"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    expect(readGridState("grid-1")).toMatchObject({
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: "account_unavailable",
+      liveAccountId: "acc-1",
+    });
+    expect(paperState.orders).toHaveLength(0);
+  });
+
+  it("resumes only on the account stored beside the grid", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "paused", liveAccountId: "acc-2", openSlots: [] });
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "account_unavailable",
+    });
+    expect(readGridState("grid-1")).toMatchObject({ status: "paused", liveAccountId: "acc-2" });
+  });
+
+  it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {
+    configure(
+      livePorts({
+        venueSettings: async () => {
+          throw new Error("network");
+        },
+      }),
+    );
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "live-venue-settings-unknown",
+    });
+  });
+
+  it("reads a running live grid unavailable on any account but its own", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-2", openSlots: [] });
+
+    expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "account_unavailable",
+    });
+  });
+});
