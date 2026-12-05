@@ -918,7 +918,8 @@ class TradeService {
         return this.flashClose.flashClosePosition(symbol, positionSide, confirmedAt);
     }
 
-    public async cancelOrder(symbol: string, orderId: string) {
+    /** @param botId The bot cancelling its own order, for the audit (BUG-0882). */
+    public async cancelOrder(symbol: string, orderId: string, botId?: string) {
         if (!symbol || !orderId) return;
         logger.log("market", `[Trade] Cancelling order ${orderId} for ${symbol}`);
         return await this.gatedRequest({
@@ -930,6 +931,7 @@ class TradeService {
                 type: "cancel-order"
             },
             displayed: { symbol, orderId },
+            auditBotId: botId,
         });
     }
 

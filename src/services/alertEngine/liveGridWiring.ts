@@ -114,7 +114,7 @@ export interface LiveGridWiringDeps {
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
   /** The account-wide position mode as last read, or `undefined`. */
   positionMode: () => string | undefined;
-  cancelOrder: (symbol: string, orderId: string) => Promise<unknown>;
+  cancelOrder: (symbol: string, orderId: string, botId: string) => Promise<unknown>;
   placePositionStop: (stop: LivePositionStop) => Promise<unknown>;
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
@@ -513,7 +513,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
             continue;
           }
           try {
-            await deps.cancelOrder(target.symbol, target.orderId);
+            await deps.cancelOrder(target.symbol, target.orderId, target.botId);
           } catch (e) {
             logger.warn("alerts", `[LiveGrid] Cancel of ${target.orderId} was refused`, e);
             failed.push(target.orderId);

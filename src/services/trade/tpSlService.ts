@@ -61,6 +61,8 @@ export interface ModifyTpSlParams {
 }
 
 export interface PlacePositionTpSlParams {
+    /** The bot protecting its own position, for the audit (BUG-0882). */
+    auditBotId?: string;
     symbol: string;
     positionId: string;
     takeProfit?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
@@ -428,6 +430,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 takeProfit: "params.tpPrice",
                 stopLoss: "params.slPrice",
             },
+            auditBotId: params.auditBotId,
         });
     }
 

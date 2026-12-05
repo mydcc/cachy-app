@@ -57,6 +57,8 @@ export interface OrderAuditEntry {
     kind: string;
     mode: "live" | "paper";
     account: { provider: string; fingerprint: string };
+    /** The bot that sent it; absent for the trader's own actions. */
+    botId?: string;
     /** The exact payload, redacted. */
     payload: unknown;
     /** Every field the gate compared. */
@@ -143,6 +145,7 @@ class OrderAuditService {
             checked: attempt.checked,
         };
 
+        if (attempt.botId !== undefined) entry.botId = attempt.botId;
         if (attempt.refusal) entry.refusal = attempt.refusal;
         if (attempt.outcome === "sent") entry.response = redactDeep(attempt.response);
         if (attempt.error) {

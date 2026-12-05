@@ -974,7 +974,7 @@ export function createLiveGridEnvironment(
           throw new Error("venue-position-entry-unknown");
         }
         const price = atTick(grid, stop.side, stop.price);
-        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop, price, entryPrice });
+        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop, price, entryPrice, botId: grid.id });
         // The price as sent: the venue's echo is compared with this one.
         placedStops.set(stop.side, { positionId, price, checkedAt: clock() });
         opened.delete(stop.side);

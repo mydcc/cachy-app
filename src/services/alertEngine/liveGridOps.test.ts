@@ -85,8 +85,8 @@ describe("ADR-0031 decision 12 — withdrawing the openings", () => {
         const result = await withdrawOpeningOrders("g-1", orders, cancel);
 
         expect(cancel).toHaveBeenCalledWith([
-            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT" },
-            { orderId: "o-2", clientId: "grid:g-1:s1:open", symbol: "BTCUSDT" },
+            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT", botId: "g-1" },
+            { orderId: "o-2", clientId: "grid:g-1:s1:open", symbol: "BTCUSDT", botId: "g-1" },
         ]);
         expect(result).toEqual({ cancelled: 2, failed: [] });
     });
