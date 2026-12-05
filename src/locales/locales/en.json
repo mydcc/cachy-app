@@ -1297,7 +1297,8 @@
           "autoEngageDailyLossUsdt": "The automatic kill switch on daily loss is not set. Set it under Settings → Risk & Kill Switch.",
           "maxLiveGridBudgetUsdt": "The budget limit per live grid is not set. Set it under Settings → Risk & Kill Switch → Live grids.",
           "maxLiveGridsTotalBudgetUsdt": "The total budget limit of all live grids is not set. Set it under Settings → Risk & Kill Switch → Live grids.",
-          "other": "A limit a live grid needs is not set. Check Settings → Risk & Kill Switch."},
+          "other": "A limit a live grid needs is not set. Check Settings → Risk & Kill Switch."
+        },
         "liveBudgetAboveLimit": "This grid's budget is above your live-grid budget limit, alone or together with the other live grids.",
         "liveLeverageAboveLimit": "This grid's leverage is above your maximum leverage in Settings → Risk & Kill Switch."
       },
@@ -1309,7 +1310,23 @@
       "relativeRangeShort": "−{below} % / +{above} % around the start",
       "startRefused": "The trigger fired, but the start was refused: {reason} It was not retried.",
       "resumeAnyway": "Resume anyway",
-      "leverageMissing": "This grid states no leverage of its own. It opens nothing new until you edit it and set one; its open levels keep closing."
+      "leverageMissing": "This grid states no leverage of its own. It opens nothing new until you edit it and set one; its open levels keep closing.",
+      "runLive": {
+        "action": "Run live",
+        "title": "Run “{name}” on a live account?",
+        "account": "Account",
+        "market": "Market",
+        "budget": "Budget",
+        "leverage": "Leverage",
+        "venueStop": "Venue stop (mark price)",
+        "venueStopRelative": "{pct} % beyond the range, set from the price at the start",
+        "limits": "Limits in force",
+        "unset": "Not set",
+        "warning": "Real orders on your Bitunix account. The venue stop closes the whole position on that side, including anything added by hand.",
+        "confirm": "Run live",
+        "confirmAnyway": "Run live anyway",
+        "cancel": "Cancel"
+      }
     }
   },
   "journal": {

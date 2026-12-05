@@ -1,0 +1,169 @@
+// @vitest-environment happy-dom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { Decimal } from "decimal.js";
+import { flushSync, mount, unmount } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import en from "../../../locales/locales/en.json";
+import type { GridDocument } from "../../../lib/rules/types";
+import type { LiveGridLimits } from "../../../services/alertEngine/liveGridReadiness";
+
+vi.mock("../../../services/logger", () => ({
+  logger: { debug: vi.fn(), error: vi.fn(), log: vi.fn(), warn: vi.fn() },
+}));
+vi.mock("../../../locales/i18n", async () => {
+  const { readable } = await import("svelte/store");
+  const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
+    let value: unknown = en;
+    for (const part of key.split(".")) value = (value as Record<string, unknown>)?.[part];
+    if (typeof value !== "string") return key;
+    return Object.entries(options?.values ?? {}).reduce(
+      (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
+      value,
+    );
+  };
+  return { _: readable(translate), locale: readable("en") };
+});
+
+import LiveGridConfirm from "./LiveGridConfirm.svelte";
+
+const grid = {
+  kind: "grid",
+  schema_version: 1,
+  id: "grid-paper",
+  name: "BTC range",
+  symbol: "BTCUSDT",
+  side: "long",
+  evaluation_timeframe: "1h",
+  lower_price: "40000",
+  upper_price: "44000",
+  level_count: 4,
+  spacing: "arithmetic",
+  sizing: { basis: "quote_budget", amount: "4000" },
+  leverage: "10",
+  stop_out: [
+    {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "lt",
+      right: { kind: "constant", value: "38000" },
+      timeframe: "1h",
+    },
+  ],
+  consequence_level: "simulate",
+  enabled: true,
+  provenance: { source: "human", created_at_ms: 1 },
+} as GridDocument;
+
+const limits: LiveGridLimits = {
+  enabled: true,
+  maxLeverage: new Decimal("20"),
+  maxDailyLossUsdt: new Decimal("300"),
+  autoEngageDailyLossUsdt: new Decimal("250"),
+  maxLiveGridBudgetUsdt: new Decimal("5000"),
+  maxLiveGridsTotalBudgetUsdt: null,
+};
+
+describe("LiveGridConfirm — ADR-0031 decision 11", () => {
+  let host: HTMLElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = null;
+    host.remove();
+  });
+
+  function render(onrun = vi.fn(async (): Promise<{ ok: true } | { ok: false; reason: string }> => ({ ok: true }))) {
+    const onclose = vi.fn();
+    component = mount(LiveGridConfirm, {
+      target: host,
+      props: { grid, accountName: "Main account", limits, onrun, onclose },
+    });
+    flushSync();
+    return { onrun, onclose };
+  }
+
+  const click = (id: string) => {
+    host.querySelector<HTMLButtonElement>(`button[id^="${id}-"]`)!.click();
+    flushSync();
+  };
+  const fact = (id: string) => host.querySelector(`[data-testid="live-fact-${id}"]`)?.textContent?.trim();
+
+  it("names the account, the budget, the venue stop and every limit in force", () => {
+    render();
+
+    expect(fact("account")).toBe("Main account");
+    expect(fact("budget")).toBe("4000 USDT");
+    expect(fact("venueStop")).toBe("38000");
+    expect(fact("maxLeverage")).toBe("20x");
+    expect(fact("maxDailyLossUsdt")).toBe("300 USDT");
+    expect(fact("autoEngageDailyLossUsdt")).toBe("250 USDT");
+    expect(fact("maxLiveGridBudgetUsdt")).toBe("5000 USDT");
+    expect(fact("maxLiveGridsTotalBudgetUsdt")).toBe(en.botsList.grid.runLive.unset);
+  });
+
+  it("starts nothing until confirmed, and nothing at all when cancelled", () => {
+    const { onrun, onclose } = render();
+    expect(onrun).not.toHaveBeenCalled();
+
+    click("live-grid-cancel");
+
+    expect(onrun).not.toHaveBeenCalled();
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes once the confirmed start succeeded", async () => {
+    const { onrun, onclose } = render();
+
+    click("live-grid-run");
+
+    expect(onrun).toHaveBeenCalledWith(undefined);
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
+  });
+
+  it("stays open with the refusal's reason", async () => {
+    const { onclose } = render(vi.fn(async () => ({ ok: false as const, reason: "account_unavailable" })));
+
+    click("live-grid-run");
+
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBeTruthy());
+    expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it("asks again, naming the risk, before accepting an unchecked liquidation", async () => {
+    const onrun = vi
+      .fn<() => Promise<{ ok: true } | { ok: false; reason: string }>>()
+      .mockResolvedValueOnce({ ok: false, reason: "liquidation-unconfirmed:tiers-unknown" })
+      .mockResolvedValue({ ok: true });
+    render(onrun);
+
+    click("live-grid-run");
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-risks"]')).not.toBeNull());
+    flushSync();
+    click("live-grid-run");
+
+    expect(onrun).toHaveBeenLastCalledWith({ confirmLiquidationRisk: true, acceptedRisks: ["tiers-unknown"] });
+  });
+});

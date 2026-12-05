@@ -105,6 +105,12 @@
     import ControlTable from "../controlcenter/ControlTable.svelte";
     import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
+    import LiveGridConfirm from "./LiveGridConfirm.svelte";
+    import { runGridLive } from "../../../services/alertEngine/runGridLive";
+    import { isGridPaperOnly } from "../../../services/alertEngine/botAccount";
+    import type { GridStartOptions } from "../../../services/alertEngine/gridRuntime";
+    import { riskState } from "../../../stores/riskLimits.svelte";
+    import { activeAccount } from "../../../stores/settings/activeAccount";
     import { gridFilledInWindow } from "../../../lib/calculators/gridLadder";
     import { gridOwnedAmount, gridUnrealizedPnl } from "../../../lib/gridPositionShare";
 
@@ -244,6 +250,14 @@
     let deleteTrigger: HTMLButtonElement | null = null;
     let gridActionError = $state<Record<string, string>>({});
     let pendingGridIds = $state(new Set<string>());
+    /** FEAT-0879 — the paper grid whose "Run live" waits for its confirmation. */
+    let liveConfirmId = $state<string | null>(null);
+    /** The account a live grid would run on now; none while paper executes. */
+    let liveAccount = $derived.by(() => {
+        if (paperState.enabled || !riskState.liveGridsEnabled) return null;
+        const account = activeAccount();
+        return account?.exchange === "bitunix" ? account : null;
+    });
 
     /**
      * The rule set, re-read whenever it changes.
@@ -865,6 +879,7 @@
         });
     });
     let stoppingGrid = $derived(gridViews.find((view) => view.grid.id === gridStopConfirmId) ?? null);
+    let goingLive = $derived(gridViews.find((view) => view.grid.id === liveConfirmId)?.grid ?? null);
 
     const GRID_STATE_KEY: Record<GridLifeStatus, TranslationKey> = {
         armed: "botsList.state.armed",
@@ -905,6 +920,19 @@
             }
         } finally {
             pendingGridIds.delete(gridId);
+        }
+    }
+
+    /** ADR-0031 decision 2: called by the confirmation only. */
+    async function runLiveCopy(paperGridId: string, options?: GridStartOptions) {
+        try {
+            return await runGridLive(
+                paperGridId,
+                { start: startGridBot, newId: () => `grid-${crypto.randomUUID()}`, now: Date.now },
+                options,
+            );
+        } finally {
+            alertState.gridsVersion += 1;
         }
     }
 
@@ -1477,6 +1505,17 @@
                 </div>
             {/if}
 
+            {#if goingLive && liveAccount}
+                {@const paperGridId = goingLive.id}
+                <LiveGridConfirm
+                    grid={goingLive}
+                    accountName={liveAccount.name}
+                    limits={riskState.liveGridLimits()}
+                    onrun={(options) => runLiveCopy(paperGridId, options)}
+                    onclose={() => (liveConfirmId = null)}
+                />
+            {/if}
+
             {@render deleteConfirm("grid")}
 
             {#if gridViews.length === 0}
@@ -1632,6 +1671,16 @@
                                                     {$_("settings.automation.delete")}
                                                 </Button>
                                             {/if}
+                                        {/if}
+                                        {#if liveAccount && isGridPaperOnly(g)}
+                                            <Button
+                                                variant="ghost"
+                                                size="xs"
+                                                onClick={() => (liveConfirmId = g.id)}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
+                                                {$_("botsList.grid.runLive.action")}
+                                            </Button>
                                         {/if}
                                         {#if view.status === "waiting"}
                                             <Button

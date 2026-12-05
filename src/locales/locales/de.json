@@ -1297,7 +1297,8 @@
           "autoEngageDailyLossUsdt": "Der automatische Kill Switch bei Tagesverlust ist nicht gesetzt. Setze ihn unter Einstellungen → Risiko & Kill Switch.",
           "maxLiveGridBudgetUsdt": "Das Budgetlimit je Live-Grid ist nicht gesetzt. Setze es unter Einstellungen → Risiko & Kill Switch → Live-Grids.",
           "maxLiveGridsTotalBudgetUsdt": "Das Gesamtbudgetlimit aller Live-Grids ist nicht gesetzt. Setze es unter Einstellungen → Risiko & Kill Switch → Live-Grids.",
-          "other": "Ein Limit, das ein Live-Grid braucht, ist nicht gesetzt. Prüfe Einstellungen → Risiko & Kill Switch."},
+          "other": "Ein Limit, das ein Live-Grid braucht, ist nicht gesetzt. Prüfe Einstellungen → Risiko & Kill Switch."
+        },
         "liveBudgetAboveLimit": "Das Budget dieses Grids liegt über deinem Live-Grid-Budgetlimit, allein oder zusammen mit den anderen Live-Grids.",
         "liveLeverageAboveLimit": "Der Hebel dieses Grids liegt über deinem maximalen Hebel in Einstellungen → Risiko & Kill Switch."
       },
@@ -1309,7 +1310,23 @@
       "relativeRangeShort": "−{below} % / +{above} % um den Start",
       "startRefused": "Der Auslöser hat ausgelöst, der Start wurde aber abgelehnt: {reason} Er wird nicht wiederholt.",
       "resumeAnyway": "Trotzdem fortsetzen",
-      "leverageMissing": "Dieses Grid hat keinen eigenen Hebel. Es eröffnet nichts Neues, bis du es bearbeitest und einen setzt; offene Stufen werden weiter geschlossen."
+      "leverageMissing": "Dieses Grid hat keinen eigenen Hebel. Es eröffnet nichts Neues, bis du es bearbeitest und einen setzt; offene Stufen werden weiter geschlossen.",
+      "runLive": {
+        "action": "Live schalten",
+        "title": "„{name}“ auf einem Live-Konto starten?",
+        "account": "Konto",
+        "market": "Markt",
+        "budget": "Budget",
+        "leverage": "Hebel",
+        "venueStop": "Börsen-Stop (Mark-Preis)",
+        "venueStopRelative": "{pct} % jenseits der Spanne, ab dem Preis beim Start",
+        "limits": "Geltende Limits",
+        "unset": "Nicht gesetzt",
+        "warning": "Echte Orders auf deinem Bitunix-Konto. Der Börsen-Stop schließt die gesamte Position dieser Seite, auch von Hand Hinzugefügtes.",
+        "confirm": "Live schalten",
+        "confirmAnyway": "Trotzdem live schalten",
+        "cancel": "Abbrechen"
+      }
     }
   },
   "journal": {

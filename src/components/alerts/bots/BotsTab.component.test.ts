@@ -87,6 +87,7 @@ vi.mock("../../../lib/rules/ruleSchema", () => ({
     validate: mocks.validate,
     validateGrid: mocks.validateGrid,
     contentHash: mocks.contentHash,
+    gridContentHash: (doc: { id: string }) => `hash-${doc.id}`,
     // BUG-0838: no rule here has a legacy hash of its own.
     legacyContentHash: mocks.contentHash,
     // FEAT-0848: the store now loads with this file (BotsTab imports it), and
@@ -125,6 +126,8 @@ import { tradeState } from "../../../stores/trade.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
+import { riskState } from "../../../stores/riskLimits.svelte";
+import { gridRuntime } from "../../../services/alertEngine/gridRuntime";
 import { readGrids, saveGrid, writeGridState } from "../../../services/alertEngine/gridStore";
 import type { GridDocument } from "../../../lib/rules/types";
 
@@ -366,6 +369,57 @@ describe("FEAT-0825 — the desk shows only the executing account's bots", () =>
 
     expect(host.textContent).toContain("Breakout bot");
     expect(host.querySelector('[data-testid="bots-account-inactive"]')).toBeNull();
+  });
+});
+
+describe("FEAT-0879 — Run live from the grid list", () => {
+  const label = () => translation(en as Record<string, unknown>, "botsList.grid.runLive.action");
+  const offered = () =>
+    [...host.querySelectorAll('[data-testid="control-grid-row-grid-a"] button')].some(
+      (element) => element.textContent?.trim() === label(),
+    );
+
+  function listPaperGrid(options: { paper: boolean; liveGrids: boolean }) {
+    paperState.setEnabled(options.paper);
+    riskState.setLiveGridsEnabled(options.liveGrids);
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+  }
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    riskState.setLiveGridsEnabled(false);
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["paper trading is on", { paper: true, liveGrids: true }],
+    ["live grids are switched off", { paper: false, liveGrids: false }],
+  ])("is not offered while %s", (_case, options) => {
+    listPaperGrid(options);
+
+    expect(offered()).toBe(false);
+  });
+
+  it("writes and starts the live copy only after the confirmation", async () => {
+    const start = vi.spyOn(gridRuntime, "startGrid").mockResolvedValue({ ok: true });
+    listPaperGrid({ paper: false, liveGrids: true });
+
+    rowButton("control-grid-row-grid-a", label()).click();
+    flushSync();
+
+    expect(host.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+    expect(start).not.toHaveBeenCalled();
+    expect(readGrids().map((g) => g.id)).toEqual(["grid-a"]);
+
+    host.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull());
+
+    const written = readGrids();
+    expect(written.map((g) => g.consequence_level)).toEqual(["simulate", "send"]);
+    expect(start).toHaveBeenCalledWith(written[1].id, undefined);
   });
 });
 
