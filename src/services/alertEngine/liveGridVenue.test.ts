@@ -171,6 +171,18 @@ describe("ADR-0031 decision 8 — fills matched by clientId", () => {
         expect(book.drain("g-1")).toEqual([]);
     });
 
+    it("books the slot's next cycle: its clientId repeats, its venue order does not", () => {
+        const book = createLiveFillBook();
+
+        book.apply(event({ clientId: "grid:g-1:s0:open", orderId: "o-1", filledQty: "0.01" }));
+        // The slot closed and opened again: same deterministic clientId, a new
+        // venue order, and its cumulative fill starts from zero.
+        const next = book.apply(event({ clientId: "grid:g-1:s0:open", orderId: "o-2", filledQty: "0.01", at: 5 }));
+
+        expect(next).toMatchObject({ kind: "fill" });
+        expect(book.drain("g-1").map((f) => f.orderId)).toEqual(["o-1", "o-2"]);
+    });
+
     it("books nothing twice for a repeated event", () => {
         const book = createLiveFillBook();
         book.apply(event({ clientId: "grid:g-1:s0:open", filledQty: "0.01" }));

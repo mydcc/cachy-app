@@ -199,7 +199,11 @@ export function createLiveFillBook(): LiveFillBook {
         return { kind: "unaccounted" };
       }
       if (!cumulative.isFinite() || cumulative.isNegative()) return { kind: "unaccounted" };
-      const before = seen.get(event.clientId) ?? new Decimal(0);
+      // Keyed by the venue's order: a slot's clientId is the same in every
+      // cycle, so keying by it would read the next cycle's fill as a replay
+      // of the last one and never book it.
+      const key = event.orderId ?? event.clientId;
+      const before = seen.get(key) ?? new Decimal(0);
       if (cumulative.lte(before)) {
         // A replay (or an order the venue reports twice) books nothing new.
         return { kind: "ignored" };
@@ -212,7 +216,7 @@ export function createLiveFillBook(): LiveFillBook {
       }
       if (!price.isFinite() || !price.gt(0)) return { kind: "unaccounted" };
 
-      seen.set(event.clientId, cumulative);
+      seen.set(key, cumulative);
       const fill: LiveSlotFill = {
         ...order,
         side: event.side,
