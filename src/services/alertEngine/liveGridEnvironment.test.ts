@@ -675,6 +675,29 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         await expect(env.placeGridOrder(opening)).resolves.toEqual({ orderId: "o-new" });
     });
 
+    it("opens nothing more while a held position has no stop price to put at the venue", async () => {
+        const d = deps();
+        // No stop_out and no resolved range stop: nothing to protect it with.
+        d.value.grids = () => [live({ stop_out: [] })];
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        await expect(
+            env.placeGridOrder({
+                symbol: "BTCUSDT",
+                gridSide: "long",
+                leg: "open",
+                price: new Decimal(40000),
+                qty: new Decimal("0.01"),
+                clientId: "grid:g-1:s4:open",
+                attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+            }),
+        ).rejects.toThrow("venue-stop-missing");
+    });
+
     it("gives a position its stop again after the last one closed", async () => {
         const d = deps();
         d.positions.push(longPosition);

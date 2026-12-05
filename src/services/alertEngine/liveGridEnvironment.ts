@@ -47,6 +47,7 @@ import {
   createPlacementThrottle,
   gridClientIdOf,
   gridExitSide,
+  liveGridVenueStops,
   missingVenueStops,
   type LiveSlotFill,
 } from "./liveGridVenue";
@@ -410,8 +411,12 @@ export function createLiveGridEnvironment(
     for (const side of [...placed]) {
       if (!positions.has(side)) placed.delete(side);
     }
-    const awaiting = [...opened].filter((side) => !positions.has(side));
     const range = deps.rangeStops?.(grid.id);
+    const priced = new Set(liveGridVenueStops(grid, range?.stop, range?.upperStop).map((s) => s.side));
+    // Held, but no stop price to put at the venue: the position stays, the
+    // grid adds nothing to it until a stop can be named.
+    const unpriced = [...positions.keys()].filter((side) => !priced.has(side));
+    const awaiting = [...[...opened].filter((side) => !positions.has(side)), ...unpriced];
     const due = missingVenueStops(grid, placed, range?.stop, range?.upperStop).filter((stop) =>
       positions.has(stop.side),
     );
