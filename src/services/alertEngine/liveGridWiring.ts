@@ -562,9 +562,10 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   setGridJournalPort({
     queued: (gridId) => venue.unsettledFills(gridId),
     // The journal is written whole and not synced between tabs: only the tab
-    // that trades writes it.
+    // that trades writes it. Without locks none ever would, and the fill could
+    // never be booked.
     journalOrphaned: (gridId, accountId) => {
-      if (deps.tabLock.held()) env.journalOrphanedFills(gridId, accountId);
+      if (deps.tabLock.held() || deps.tabLock.unsupported) env.journalOrphanedFills(gridId, accountId);
     },
   });
   void reconcile();

@@ -41,6 +41,8 @@ export interface TabLocks {
 export interface LiveTabLock {
   /** Whether this tab is the one that trades live. */
   held(): boolean;
+  /** The browser offers no locks: no tab will ever hold one. */
+  readonly unsupported?: boolean;
   /** Let go, so another tab can take over. */
   release(): void;
   /** Runs `fn` when this tab trades live: now, or once the other tab lets go. */
@@ -86,6 +88,7 @@ export function acquireLiveTabLock(locks: TabLocks | undefined): LiveTabLock {
   }
 
   return {
+    unsupported: locks === undefined,
     held: () => held,
     release() {
       released = true;

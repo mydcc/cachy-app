@@ -19,6 +19,7 @@ import { CONSTANTS } from "../../lib/constants";
 import type { JournalEntry } from "../../stores/types";
 import { journalOrphanedGridFills } from "./gridBookBus";
 import { gridJournalHold } from "./liveGridFillHold";
+import { acquireLiveTabLock } from "./liveGridTabLock";
 import { createLiveFillBook } from "./liveGridVenue";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
@@ -1410,6 +1411,22 @@ describe("BUG-0887 — a grid with a fill the journal lacks", () => {
     expect(gridJournalHold("g-1")).toBe("waiting");
 
     full = false;
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries).toHaveLength(1);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("books it where the browser offers no tab locks at all: no tab could ever hold one", () => {
+    const entries: JournalEntry[] = [];
+    setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: storedJournal(entries),
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+      tabLock: acquireLiveTabLock(undefined),
+    });
+
     journalOrphanedGridFills("g-1", "gone");
 
     expect(entries).toHaveLength(1);

@@ -132,6 +132,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             discardForeignFills: () => [],
             settleFill: () => undefined,
             markFillDelivered: () => undefined,
+            unsettledFills: (gridId) => fills.filter((f) => f.gridId === gridId),
             drainFills: (gridId) => {
                 const mine = fills.filter((f) => f.gridId === gridId);
                 for (const fill of mine) fills.splice(fills.indexOf(fill), 1);
