@@ -347,7 +347,8 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
       release();
       await flushed;
 
-      for (const [, json] of save.mock.calls) expect(json).toContain('"new"');
+      // The older snapshot is dropped, not written and then repaired.
+      expect(save).not.toHaveBeenCalled();
       expect(stored()).toEqual(["old", "new"]);
       save.mockRestore();
       stringify.mockRestore();

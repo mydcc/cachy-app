@@ -2067,6 +2067,44 @@ describe("BUG-0885 — a recovered fill survives a reload until it is journalled
         expect(second.d.addEntry).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps a delivered fill readable when the same pass fails afterwards", () => {
+        const marks = device();
+        const first = page(marks, [], false);
+        first.d.value.rangeStops = () => {
+            throw new Error("later in the pass");
+        };
+        first.book.apply(read);
+        expect(() => first.env.fills()).toThrow("later in the pass");
+
+        first.d.value.rangeStops = () => ({});
+        expect(first.env.fills()).toHaveLength(1);
+    });
+
+    it("forgets a closed slot's rows when the journal turns out to hold the close", () => {
+        const marks = device();
+        const port = openingsPort();
+        const complete = vi.fn();
+        const first = page(marks, []);
+        first.d.value.openings = port;
+        const firstEnv = createLiveGridEnvironment(baseEnv(), first.d.value);
+        first.book.apply(read);
+        firstEnv.fills();
+        first.d.value.journal.persist = () => false;
+        first.book.apply({ ...read, clientId: "grid:g-1:s0:close", orderId: "o-2", side: "SELL", at: 2 });
+        firstEnv.fills();
+        expect(port.read()["g-1:0"]).toHaveProperty("journalIds");
+
+        // A later save of the whole journal got the close onto the device.
+        const second = page(marks, first.d.journalEntries);
+        second.d.value.openings = port;
+        second.d.value.journal.complete = complete;
+        createLiveGridEnvironment(baseEnv(), second.d.value).fills();
+
+        expect(second.d.addEntry).not.toHaveBeenCalled();
+        expect(complete).toHaveBeenCalledWith("live:o-1:0.01");
+        expect(port.read()["g-1:0"]).not.toHaveProperty("journalIds");
+    });
+
     it("closes the opening's row again when the close's journal write was lost", () => {
         const marks = device();
         const port = openingsPort();

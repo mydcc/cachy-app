@@ -1272,7 +1272,43 @@ describe("BUG-0885 — a fill waiting on the device is journalled without a runn
       await vi.advanceTimersByTimeAsync(5000);
 
       expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(createLiveFillBook(fillMarks).hasQueued()).toBe(false);
+      expect(createLiveFillBook(fillMarks).hasQueued("g-1")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("BUG-0885 — a waiting fill nothing can drain leaves the beat idle", () => {
+  it.each([
+    ["of a grid that is gone", "grid:g-gone:s0:open", "acc-1"],
+    ["of another account", "grid:g-1:s0:open", "acc-2"],
+  ])("does not read the book for a fill %s", async (_, clientId, account) => {
+    vi.useFakeTimers();
+    try {
+      let stored: Record<string, unknown> = {};
+      const fillMarks = {
+        read: () => stored,
+        write: (all: unknown) => {
+          stored = JSON.parse(JSON.stringify(all));
+        },
+      };
+      createLiveFillBook(fillMarks).apply({
+        clientId,
+        orderId: "o-1",
+        side: "BUY",
+        status: "FILLED",
+        filledQty: "0.01",
+        avgPrice: "40000",
+        at: 1,
+        account,
+      });
+      const s = setup({ fillMarks, records: () => ({}) });
+      const fills = vi.spyOn(s.wiring.env, "fills");
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(fills).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

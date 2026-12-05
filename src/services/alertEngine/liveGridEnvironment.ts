@@ -1170,7 +1170,18 @@ export function createLiveGridEnvironment(
         return stored;
       };
       if (deps.venue.needsReconcile()) void deps.reconcile?.();
-      const out: PaperFill[] = [];
+      /**
+       * Marks the rows of closed slots complete and, once the journal holds
+       * the close, forgets them.
+       */
+      const settleClose = (fill: LiveSlotFill, slots: readonly string[]): boolean => {
+        const stored = settleIfStored(fill);
+        if (stored && slots.length > 0) {
+          for (const slot of slots) openingRows.delete(slot);
+          persistOpenings();
+        }
+        return stored;
+      };
       const account = deps.accountId();
       const records = deps.records();
       for (const grid of liveGrids()) {
@@ -1184,7 +1195,15 @@ export function createLiveGridEnvironment(
           // Booked before a reload: neither the journal nor the runtime may
           // see it twice — the runtime would lay its counter-order again.
           if (knownId !== null && deps.journal.has(knownId)) {
-            settleIfStored(fill);
+            // The journal got the close by a later save: its rows close now.
+            const retained =
+              fill.leg === "close"
+                ? [...openingRows.keys()].filter(
+                    (slot) => gridOfSlot(slot) === grid.id && closedSlots.has(slot),
+                  )
+                : [];
+            retained.forEach(markRowsComplete);
+            settleClose(fill, retained);
             continue;
           }
           const id = knownId ?? deps.nextJournalId();
@@ -1244,13 +1263,11 @@ export function createLiveGridEnvironment(
             opening,
           });
           deps.journal.addEntry(entry);
-          const stored = settleIfStored(fill);
-          if (stored && closedRows.length > 0) {
-            for (const closed of closedRows) openingRows.delete(closed);
-            persistOpenings();
-          }
+          const stored = settleClose(fill, closedRows);
           if (!fill.delivered) {
-            out.push(asPaperFill(fill, grid, String(id), fee));
+            // Readable at once: a fill marked delivered must not be lost to a
+            // failure later in this pass.
+            history = [...history, asPaperFill(fill, grid, String(id), fee)].slice(-LIVE_FILL_HISTORY);
             // After the hand-over, and after the journal's attempt freed what it could.
             if (!stored) deps.venue.markFillDelivered(fill);
           }
@@ -1266,7 +1283,6 @@ export function createLiveGridEnvironment(
         // refused before all get theirs here.
         protect(grid);
       }
-      if (out.length > 0) history = [...history, ...out].slice(-LIVE_FILL_HISTORY);
       return [...history];
     },
   };

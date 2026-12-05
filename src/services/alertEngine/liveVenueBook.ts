@@ -62,8 +62,8 @@ export interface LiveVenueBook {
   settleFill(fill: LiveSlotFill): void;
   /** BUG-0885 — the runtime has a fill the journal still lacks. */
   markFillDelivered(fill: LiveSlotFill): void;
-  /** Whether a fill is still waiting to be drained. */
-  hasQueuedFills(): boolean;
+  /** Whether `drainFills` with the same arguments would hand out a fill. */
+  hasQueuedFills(gridId: string, account?: string): boolean;
   /**
    * An order the venue just accepted, listed from its answer: the channel's
    * echo comes later, and a pass in between would place the slot again.
@@ -283,7 +283,7 @@ export function createLiveVenueBook(
     markFillDelivered(fill) {
       fills.markDelivered(fill);
     },
-    hasQueuedFills: () => fills.hasQueued(),
+    hasQueuedFills: (gridId, account) => fills.hasQueued(gridId, account),
     orders() {
       align();
       return orders;

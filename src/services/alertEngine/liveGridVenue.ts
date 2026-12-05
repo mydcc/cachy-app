@@ -165,8 +165,8 @@ export interface LiveFillBook {
   settle(fill: LiveSlotFill): void;
   /** BUG-0885 — the runtime has the fill; a replay must not hand it over again. */
   markDelivered(fill: LiveSlotFill): void;
-  /** Whether a fill is still waiting to be drained. */
-  hasQueued(): boolean;
+  /** Whether `drain` with the same arguments would hand out a fill. */
+  hasQueued(gridId: string, account?: string): boolean;
   /** The cumulative size already booked for an order; zero when none was. */
   booked(orderId: string): Decimal;
 }
@@ -349,6 +349,9 @@ function feeOf(
 export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
   const marks = readMarks(store);
   const pending = new Map<string, QueuedFill[]>();
+  /** Whether a queued fill is the account's to take; unnamed on either side, it is. */
+  const ofAccount = (entry: QueuedFill, account: string | undefined) =>
+    account === undefined || entry.account === undefined || entry.account === account;
   const enqueue = (entry: QueuedFill) => {
     const queue = pending.get(entry.fill.gridId) ?? [];
     queue.push(entry);
@@ -468,8 +471,7 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
     booked: (orderId) => marks.get(orderId)?.cum ?? new Decimal(0),
     drain(gridId, account) {
       const queue = pending.get(gridId) ?? [];
-      const mine = (entry: (typeof queue)[number]) =>
-        account === undefined || entry.account === undefined || entry.account === account;
+      const mine = (entry: QueuedFill) => ofAccount(entry, account);
       pending.set(gridId, queue.filter((entry) => !mine(entry)));
       return queue.filter(mine).map((entry) => entry.fill);
     },
@@ -493,7 +495,7 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       at.queued[at.index] = { ...entry, fill: { ...entry.fill, delivered: true } };
       persist();
     },
-    hasQueued: () => [...pending.values()].some((queue) => queue.length > 0),
+    hasQueued: (gridId, account) => (pending.get(gridId) ?? []).some((entry) => ofAccount(entry, account)),
   };
 }
 

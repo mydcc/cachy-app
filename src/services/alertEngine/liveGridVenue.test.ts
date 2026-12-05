@@ -322,11 +322,16 @@ describe("FEAT-0879 review 2 — what an order has booked, across reloads and pr
     it("says whether a fill is still waiting (BUG-0885)", () => {
         const marks = memoryMarks();
         const book = createLiveFillBook(marks);
-        expect(book.hasQueued()).toBe(false);
-        book.apply(event());
-        expect(createLiveFillBook(marks).hasQueued()).toBe(true);
-        book.drain("g-1");
-        expect(book.hasQueued()).toBe(false);
+        expect(book.hasQueued("g-1")).toBe(false);
+        book.apply(event({ account: "acc-1" }));
+        const reloaded = createLiveFillBook(marks);
+        expect(reloaded.hasQueued("g-1")).toBe(true);
+        expect(reloaded.hasQueued("g-1", "acc-1")).toBe(true);
+        // Nothing a drain would hand out: another grid's, or another account's.
+        expect(reloaded.hasQueued("g-2")).toBe(false);
+        expect(reloaded.hasQueued("g-1", "acc-2")).toBe(false);
+        reloaded.drain("g-1");
+        expect(reloaded.hasQueued("g-1")).toBe(false);
     });
 
     it("never guesses a stored fill it cannot read (BUG-0885)", () => {
