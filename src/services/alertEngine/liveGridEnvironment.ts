@@ -123,22 +123,20 @@ export interface StoredOpening {
   price: string;
   qty: string;
   at: number;
+  /** What the opening fills cost, so the close carries it (review #9). */
+  fee?: string;
   /** A close has filled since: the slot's next opening starts afresh. */
   closed?: boolean;
 }
 
 /** The stored openings that read back whole; anything else is left out. */
-function readOpenings(raw: Readonly<Record<string, unknown>>): Map<string, {
-  direction: "long" | "short";
-  price: Decimal;
-  qty: Decimal;
-  at: number;
-  closed: boolean;
-}> {
-  const out = new Map<
-    string,
-    { direction: "long" | "short"; price: Decimal; qty: Decimal; at: number; closed: boolean }
-  >();
+type OpeningRecord = { price: Decimal; qty: Decimal; at: number; fee?: Decimal };
+
+function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
+  string,
+  OpeningRecord & { direction: "long" | "short"; closed: boolean }
+> {
+  const out = new Map<string, OpeningRecord & { direction: "long" | "short"; closed: boolean }>();
   for (const [slot, value] of Object.entries(raw)) {
     if (typeof value !== "object" || value === null) continue;
     const v = value as Partial<StoredOpening>;
@@ -149,7 +147,19 @@ function readOpenings(raw: Readonly<Record<string, unknown>>): Map<string, {
       const price = new Decimal(v.price);
       const qty = new Decimal(v.qty);
       if (!price.isFinite() || !price.gt(0) || !qty.isFinite() || !qty.gt(0)) continue;
-      out.set(slot, { direction: v.direction, price, qty, at: v.at, closed: v.closed === true });
+      let fee: Decimal | undefined;
+      if (typeof v.fee === "string") {
+        const parsed = new Decimal(v.fee);
+        if (parsed.isFinite() && !parsed.isNegative()) fee = parsed;
+      }
+      out.set(slot, {
+        direction: v.direction,
+        price,
+        qty,
+        at: v.at,
+        ...(fee !== undefined ? { fee } : {}),
+        closed: v.closed === true,
+      });
     } catch {
       continue;
     }
@@ -291,12 +301,17 @@ export function createLiveGridEnvironment(
     stored = new Map();
   }
   /** The fill that opened a slot, so its close knows its entry and its size. */
-  const openingFills = new Map<string, { price: Decimal; qty: Decimal; at: number }>();
+  const openingFills = new Map<string, OpeningRecord>();
   /** Slots whose close has filled since their opening: the next opening replaces it. */
   const closedSlots = new Set<string>();
   for (const [slot, opening] of stored) {
     openDirections.set(slot, opening.direction);
-    openingFills.set(slot, { price: opening.price, qty: opening.qty, at: opening.at });
+    openingFills.set(slot, {
+      price: opening.price,
+      qty: opening.qty,
+      at: opening.at,
+      ...(opening.fee !== undefined ? { fee: opening.fee } : {}),
+    });
     if (opening.closed) closedSlots.add(slot);
   }
   const persistOpenings = (): void => {
@@ -310,6 +325,7 @@ export function createLiveGridEnvironment(
         price: fill.price.toString(),
         qty: fill.qty.toString(),
         at: fill.at,
+        ...(fill.fee !== undefined ? { fee: fill.fee.toString() } : {}),
         ...(closedSlots.has(key) ? { closed: true } : {}),
       };
     }
@@ -325,19 +341,19 @@ export function createLiveGridEnvironment(
    * opening still running joins it at the average price, so its close books
    * against all of it; after a close the next opening starts afresh.
    */
-  const rememberOpening = (
-    slot: string,
-    direction: "long" | "short",
-    opening: { price: Decimal; qty: Decimal; at: number },
-  ): void => {
+  const rememberOpening = (slot: string, direction: "long" | "short", opening: OpeningRecord): void => {
     const running = closedSlots.has(slot) ? undefined : openingFills.get(slot);
     const qty = running === undefined ? opening.qty : running.qty.plus(opening.qty);
     const price =
       running === undefined
         ? opening.price
         : running.price.times(running.qty).plus(opening.price.times(opening.qty)).div(qty);
+    const fee =
+      running?.fee === undefined && opening.fee === undefined
+        ? undefined
+        : (running?.fee ?? new Decimal(0)).plus(opening.fee ?? 0);
     openDirections.set(slot, direction);
-    openingFills.set(slot, { price, qty, at: running?.at ?? opening.at });
+    openingFills.set(slot, { price, qty, at: running?.at ?? opening.at, ...(fee !== undefined ? { fee } : {}) });
     closedSlots.delete(slot);
     persistOpenings();
   };
@@ -546,11 +562,29 @@ export function createLiveGridEnvironment(
         const slot = `${parsed.gridId}:${parsed.slotIndex}`;
         openDirections.set(slot, exitSide);
         if (held?.entryPrice !== undefined) {
-          rememberOpening(slot, exitSide, {
+          // Review #15: the slots this position grew from close with it —
+          // their own closes never come — so their fees move onto the exit,
+          // and a restarted grid's next opening on them stands alone.
+          let openingFee: Decimal | undefined;
+          for (const [key, opening] of openingFills) {
+            if (key === slot || !key.startsWith(`${parsed.gridId}:`)) continue;
+            if (closedSlots.has(key) || openDirections.get(key) !== exitSide) continue;
+            if (opening.fee !== undefined) openingFee = (openingFee ?? new Decimal(0)).plus(opening.fee);
+            closedSlots.add(key);
+          }
+          const previous = closedSlots.has(slot) ? undefined : openingFills.get(slot);
+          // Set, not averaged: the venue's entry is the whole position's, and a
+          // retried stop asks again for the same one.
+          openingFills.set(slot, {
             price: new Decimal(held.entryPrice),
             qty: params.amount ?? new Decimal(held.qty),
             at: base.now?.() ?? Date.now(),
+            ...(openingFee !== undefined || previous?.fee !== undefined
+              ? { fee: openingFee ?? previous?.fee }
+              : {}),
           });
+          closedSlots.delete(slot);
+          persistOpenings();
         }
       }
       return base.closePosition(params);
@@ -573,11 +607,15 @@ export function createLiveGridEnvironment(
           if (knownId !== null && deps.journal.has(knownId)) continue;
           const id = knownId ?? deps.nextJournalId();
           const slot = `${fill.gridId}:${fill.slotIndex}`;
+          // The venue's own fee; unnamed, an estimate at the account's taker
+          // rate — a cost left out would shrink the day's loss.
+          const fee = fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate());
           if (fill.leg === "open") {
             rememberOpening(slot, directionOfOpen(fill, grid), {
               price: fill.price,
               qty: fill.qty,
               at: fill.at,
+              fee,
             });
           }
           const direction =
@@ -587,9 +625,6 @@ export function createLiveGridEnvironment(
             closedSlots.add(slot);
             persistOpenings();
           }
-          // The venue's own fee; unnamed, an estimate at the account's taker
-          // rate — a cost left out would shrink the day's loss.
-          const fee = fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate());
           const entry = liveGridJournalEntry({
             id,
             fill,

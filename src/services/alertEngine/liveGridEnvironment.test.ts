@@ -465,7 +465,9 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         };
         const before = deps({ openings } as never);
         const first = createLiveGridEnvironment(baseEnv(), before.value);
-        before.fills.push(openFill({ price: new Decimal("41000"), cumulative: new Decimal("0.01") }));
+        before.fills.push(
+            openFill({ price: new Decimal("41000"), cumulative: new Decimal("0.01"), fee: new Decimal(0) }),
+        );
         first.fills();
 
         // A new page: a new environment, the same device.
@@ -490,8 +492,8 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         const d = deps();
         const env = createLiveGridEnvironment(baseEnv(), d.value);
         d.fills.push(
-            openFill({ qty: new Decimal("0.004"), price: new Decimal("41000"), cumulative: new Decimal("0.004") }),
-            openFill({ qty: new Decimal("0.006"), price: new Decimal("40000"), cumulative: new Decimal("0.01") }),
+            openFill({ qty: new Decimal("0.004"), price: new Decimal("41000"), cumulative: new Decimal("0.004"), fee: new Decimal(0) }),
+            openFill({ qty: new Decimal("0.006"), price: new Decimal("40000"), cumulative: new Decimal("0.01"), fee: new Decimal(0) }),
         );
         env.fills();
         d.fills.push(
@@ -594,6 +596,66 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(booked.entryPrice.toString()).toBe("41000");
         // The loss reaches the journal, and with it the daily-loss count.
         expect(booked.status).toBe("Lost");
+    });
+
+    it("charges a slot's close the opening's own fee, and keeps that fee across a reload (review #9)", () => {
+        const stored: Record<string, unknown>[] = [];
+        const d = deps();
+        d.value.openings = { read: () => ({}), write: (all) => void stored.push({ ...all }) };
+        d.fills.push(openFill({ fee: new Decimal("0.2") }));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+
+        expect(stored.at(-1)?.["g-1:0"]).toEqual(expect.objectContaining({ fee: "0.2" }));
+
+        const reloaded = createLiveGridEnvironment(baseEnv(), {
+            ...d.value,
+            openings: { read: () => stored.at(-1) ?? {}, write: () => undefined },
+        });
+        d.fills.push(
+            openFill({ leg: "close", orderId: "o-9", side: "SELL", price: new Decimal("42000"), fee: new Decimal("0.1"), at: 2000 }),
+        );
+        reloaded.fills();
+
+        const close = d.journalEntries.at(-1)!;
+        expect(close.totalFees.toString()).toBe("0.3");
+        // 0.01 × 1000 less both legs' fees.
+        expect(close.totalNetProfit.toString()).toBe("9.7");
+    });
+
+    it("books a stop-out at the venue's entry once, and leaves no stale opening behind (review #15)", async () => {
+        const d = deps();
+        d.fills.push(openFill({ fee: new Decimal("0.2") }));
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        const stopOut = {
+            symbol: "BTCUSDT",
+            positionSide: "long" as const,
+            amount: new Decimal("0.01"),
+            origin: "bot" as const,
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+            clientId: "grid:g-1:s-1:close",
+        };
+
+        // A retried stop asks twice; the entry must not be averaged with itself.
+        await env.closePosition(stopOut);
+        await env.closePosition(stopOut);
+        d.fills.push(openFill({ leg: "close", slotIndex: -1, orderId: "o-x", side: "SELL", price: new Decimal("40000"), fee: new Decimal("0.1"), at: 3000 }));
+        env.fills();
+
+        const exit = d.journalEntries.at(-1)!;
+        expect(exit.positionSize?.toString()).toBe("0.01");
+        // 0.01 × −1000, less the exit fee and the slot's opening fee it closed.
+        expect(exit.totalNetProfit.toString()).toBe("-10.3");
+
+        // The grid starts again: slot 0's next opening stands alone.
+        d.fills.push(openFill({ orderId: "o-n", price: new Decimal("39000"), fee: new Decimal("0.2"), at: 4000 }));
+        d.fills.push(openFill({ leg: "close", orderId: "o-m", side: "SELL", price: new Decimal("39500"), fee: new Decimal("0.1"), at: 5000 }));
+        env.fills();
+        const next = d.journalEntries.at(-1)!;
+        expect(next.entryPrice.toString()).toBe("39000");
+        expect(next.positionSize?.toString()).toBe("0.01");
     });
 
     const longPosition = { symbol: "BTCUSDT", side: "long" as const, qty: "0.01", positionId: "pos-1" };

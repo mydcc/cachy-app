@@ -117,7 +117,8 @@ export interface LiveJournalInput {
   /** The venue stop of that side, when it is known. */
   stopPrice: Decimal | null;
   /** The slot's opening fill; required for a close. */
-  opening?: { price: Decimal; qty: Decimal; at: number };
+  /** The slot's opening; its `fee` is what the opening fills cost in all. */
+  opening?: { price: Decimal; qty: Decimal; at: number; fee?: Decimal };
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -140,7 +141,14 @@ export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
     : new Decimal(0);
   const signedMove =
     direction === "long" ? fill.price.minus(entryPrice) : entryPrice.minus(fill.price);
-  const realizedPnl = closing ? signedMove.times(positionSize).minus(input.fee) : new Decimal(0);
+  // Review #9: an open entry counts nothing towards the day's loss, so the
+  // close carries its share of the opening fee as well as its own.
+  const openingFeeShare =
+    closing && opening?.fee !== undefined && opening.qty.gt(0)
+      ? opening.fee.times(positionSize).div(opening.qty)
+      : new Decimal(0);
+  const fees = closing ? input.fee.plus(openingFeeShare) : input.fee;
+  const realizedPnl = closing ? signedMove.times(positionSize).minus(fees) : new Decimal(0);
   const base: JournalEntry = {
     id: input.id,
     date: iso(closing && opening ? opening.at : fill.at),
@@ -151,13 +159,13 @@ export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
     accountSize: input.accountSize,
     riskPercentage: input.accountSize.gt(0) ? riskAmount.div(input.accountSize).times(100) : new Decimal(0),
     leverage: new Decimal(grid.leverage ?? "1"),
-    fees: input.fee,
+    fees,
     entryPrice,
     stopLossPrice: input.stopPrice ?? new Decimal(0),
     totalRR: riskAmount.gt(0) ? realizedPnl.div(riskAmount) : new Decimal(0),
     totalNetProfit: realizedPnl,
     riskAmount,
-    totalFees: input.fee,
+    totalFees: fees,
     entryFee: closing ? undefined : input.fee,
     exitFee: closing ? input.fee : undefined,
     entryFeeType: closing ? undefined : "taker",
