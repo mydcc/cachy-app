@@ -440,6 +440,17 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(asks).toBeGreaterThan(asksAfterGap);
   });
 
+  it("does not let the frozen paper ancestor block or tie up money of its live copy", async () => {
+    configure(livePorts());
+    // Left running on paper when paper trading was switched off: same slot,
+    // on another account's book.
+    saveGrid(makeGrid({ id: "grid-paper", sizing: { basis: "quote_budget", amount: "40000" } }));
+    patchGridState("grid-paper", { status: "active", openSlots: [] });
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+  });
+
   it("resumes only on the account stored beside the grid", async () => {
     configure(livePorts());
     saveGrid(liveGrid());

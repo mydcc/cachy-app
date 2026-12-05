@@ -237,6 +237,15 @@ export type GridActionResult =
   | { ok: true }
   | { ok: false; reason: string };
 
+/**
+ * ADR-0028 — whether `grid` trades the book now executing. A grid of the other
+ * book is frozen: it holds neither a slot nor money here, so a paper grid left
+ * running does not block its own live copy, nor the reverse.
+ */
+function sharesBook(grid: GridDocument, env: GridRuntimeEnvironment): boolean {
+  return isLiveGrid(grid) !== env.paperEnabled();
+}
+
 /** FEAT-0876 — the refusal of a start, arming or resume of a grid that states no leverage. */
 export const GRID_LEVERAGE_REQUIRED = "leverage-required";
 
@@ -539,7 +548,7 @@ export class GridRuntime {
     if (this.env !== env) return false;
     try {
       const snapshot = this.storeForChecks();
-      const grids = snapshot.grids.filter((g) => g.id !== botId);
+      const grids = snapshot.grids.filter((g) => g.id !== botId && sharesBook(g, env));
       const states = snapshot.states;
       const orders = botId ? env.orders().filter((o) => o.botId !== botId) : env.orders();
       const positions = botId
@@ -588,7 +597,7 @@ export class GridRuntime {
       if (states[gridId]?.status !== "active") return true;
       const activeGrids = grids.flatMap((grid) => {
         const status = states[grid.id]?.status;
-        return status === undefined ? [] : [{ grid, status }];
+        return status === undefined || !sharesBook(grid, env) ? [] : [{ grid, status }];
       });
       const book: GridBook = {
         executingAccount: null,
@@ -795,7 +804,7 @@ export class GridRuntime {
       executingAccount: this.executingAccountOf(env),
       positions: env.positions(),
       orders: env.orders(),
-      activeGrids: grids.map((grid) => ({
+      activeGrids: grids.filter((grid) => sharesBook(grid, env)).map((grid) => ({
         grid,
         status: states[grid.id]?.status ?? "armed",
       })),
@@ -818,7 +827,7 @@ export class GridRuntime {
     const feeRate = env.feeRate();
     let total = new Decimal(0);
     for (const other of grids) {
-      if (other.id === excludeGridId) continue;
+      if (other.id === excludeGridId || !sharesBook(other, env)) continue;
       const status = states[other.id]?.status ?? "armed";
       if (!isGridOccupyingSlot(status)) continue;
       const otherSlots = this.computeSlots(other, env, states[other.id]);
