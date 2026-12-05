@@ -116,7 +116,9 @@ export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
   const closing = fill.leg === "close";
   const opening = input.opening;
   const entryPrice = closing && opening ? opening.price : fill.price;
-  const positionSize = closing && opening ? opening.qty : fill.qty;
+  // The size of *this* fill: a partial close books its own part, not the
+  // whole position (and the rest books its own later).
+  const positionSize = fill.qty;
   const riskAmount = input.stopPrice
     ? entryPrice.minus(input.stopPrice).abs().times(positionSize)
     : new Decimal(0);

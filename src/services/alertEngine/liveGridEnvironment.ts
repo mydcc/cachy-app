@@ -135,16 +135,14 @@ function asPaperFill(fill: LiveSlotFill): PaperFill {
 }
 
 /**
- * The direction a fill belongs to: the grid's own for a long or a short, the
- * slot's side for a neutral grid, read off the open fill that came first.
+ * The direction a slot trades: the grid's own for a long or a short; for a
+ * neutral grid the side its opening order was placed at, because the same
+ * grid fills longs below and shorts above. Reading a short fill as a long
+ * would turn its loss into a win in the journal.
  */
-function directionOf(
-  fill: LiveSlotFill,
-  grid: GridDocument,
-  opens: ReadonlyMap<string, "long" | "short">,
-): "long" | "short" {
+function directionOfOpen(fill: LiveSlotFill, grid: GridDocument): "long" | "short" {
   if (grid.side !== "neutral") return grid.side;
-  return opens.get(`${fill.gridId}:${fill.slotIndex}`) ?? "long";
+  return fill.side === "SELL" ? "short" : "long";
 }
 
 /**
@@ -218,10 +216,11 @@ export function createLiveGridEnvironment(
         for (const fill of deps.venue.drainFills(grid.id)) {
           const slot = `${fill.gridId}:${fill.slotIndex}`;
           if (fill.leg === "open") {
-            openDirections.set(slot, directionOf(fill, grid, openDirections));
+            openDirections.set(slot, directionOfOpen(fill, grid));
             openingFills.set(slot, { price: fill.price, qty: fill.qty, at: fill.at });
           }
-          const direction = directionOf(fill, grid, openDirections);
+          const direction =
+            openDirections.get(slot) ?? (grid.side === "neutral" ? "long" : grid.side);
           const opening = fill.leg === "close" ? openingFills.get(slot) : undefined;
           const entry = liveGridJournalEntry({
             id: deps.nextJournalId(),

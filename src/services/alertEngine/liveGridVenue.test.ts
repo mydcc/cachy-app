@@ -206,6 +206,13 @@ describe("ADR-0031 decision 8 — fills matched by clientId", () => {
         expect(book.drain("g-1")).toEqual([]);
     });
 
+    it("carries the side the order was placed at, for a neutral grid's slots", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ clientId: "grid:g-1:s0:open", side: "SELL" }));
+
+        expect(book.drain("g-1")[0].side).toBe("SELL");
+    });
+
     it("carries the venue ids and the arrival time with each fill", () => {
         const book = createLiveFillBook();
         book.apply(
@@ -277,6 +284,18 @@ describe("ADR-0031 decision 5 — the venue stop sits at the grid's price stop",
         } as Condition;
 
         expect(liveGridVenueStops(grid("long", [indicatorStop]))).toEqual([]);
+    });
+
+    it("takes the run's resolved stop, so a relative range has one too", () => {
+        const relative = { kind: "grid", side: "long", stop_out: [] } as GridDocument;
+
+        expect(liveGridVenueStops(relative)).toEqual([]);
+        expect(liveGridVenueStops(relative, new Decimal(39000))).toEqual([
+            { side: "long", price: new Decimal(39000) },
+        ]);
+        expect(missingVenueStops(relative, new Set(), new Decimal(39000))).toEqual([
+            { side: "long", price: new Decimal(39000) },
+        ]);
     });
 
     it("names the sides still without a venue stop", () => {

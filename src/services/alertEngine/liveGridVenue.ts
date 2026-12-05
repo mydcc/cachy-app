@@ -115,7 +115,7 @@ export interface GridClientId {
 export function gridClientIdOf(clientId: string): GridClientId | null {
   const match = /^grid:(.+):s(-?\d+):(open|close)$/.exec(clientId);
   if (match === null) return null;
-  const slotIndex = Number(match[2]);
+  const slotIndex = Number(match[2]); // audit: safe — the slot index is a position in the ladder, not money
   if (!Number.isSafeInteger(slotIndex)) return null;
   return { gridId: match[1], slotIndex, leg: match[3] as "open" | "close" };
 }
@@ -123,6 +123,8 @@ export function gridClientIdOf(clientId: string): GridClientId | null {
 /** One message off the private `order` channel, reduced to what is read here. */
 export interface VenueOrderEvent {
   clientId: string;
+  /** The venue side; an opening BUY fills a long, an opening SELL a short. */
+  side?: "BUY" | "SELL";
   orderId?: string;
   status: "NEW" | "PARTIALLY_FILLED" | "FILLED" | "CANCELED" | "REJECTED";
   /** Cumulative quantity filled so far, not the last trade's size. */
@@ -136,6 +138,8 @@ export interface LiveSlotFill {
   gridId: string;
   slotIndex: number;
   leg: "open" | "close";
+  /** The side the order was placed at; an open BUY fills a long side. */
+  side?: "BUY" | "SELL";
   orderId?: string;
   qty: Decimal;
   price: Decimal;
@@ -190,6 +194,7 @@ export function createLiveFillBook(): LiveFillBook {
       seen.set(event.clientId, cumulative);
       const fill: LiveSlotFill = {
         ...order,
+        side: event.side,
         orderId: event.orderId,
         qty: cumulative.minus(before),
         price,
@@ -220,8 +225,15 @@ export interface LiveVenueStop {
  * reads no price has none; the core refuses such a live grid, so an empty
  * list here means the document was edited past validation.
  */
-export function liveGridVenueStops(grid: GridDocument): LiveVenueStop[] {
-  const stops = protectiveStopPrices(gridPriceStops(grid));
+export function liveGridVenueStops(
+  grid: GridDocument,
+  rangeStop?: Decimal,
+  upperRangeStop?: Decimal,
+): LiveVenueStop[] {
+  // A relative range carries its stop in the range (ADR-0027 point 12), and a
+  // trailing run's stop has moved: without these the ADR's preferred shape —
+  // a triggered start on a relative range — would have no venue stop at all.
+  const stops = protectiveStopPrices(gridPriceStops(grid, rangeStop, upperRangeStop));
   const out: LiveVenueStop[] = [];
   if ((grid.side === "long" || grid.side === "neutral") && stops.long !== null) {
     out.push({ side: "long", price: stops.long });
@@ -240,6 +252,10 @@ export function liveGridVenueStops(grid: GridDocument): LiveVenueStop[] {
 export function missingVenueStops(
   grid: GridDocument,
   placed: ReadonlySet<"long" | "short">,
+  rangeStop?: Decimal,
+  upperRangeStop?: Decimal,
 ): LiveVenueStop[] {
-  return liveGridVenueStops(grid).filter((stop) => !placed.has(stop.side));
+  return liveGridVenueStops(grid, rangeStop, upperRangeStop).filter(
+    (stop) => !placed.has(stop.side),
+  );
 }

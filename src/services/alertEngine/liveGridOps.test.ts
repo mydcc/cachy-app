@@ -257,6 +257,20 @@ describe("ADR-0031 decision 10 — every live fill is journalled at once", () =>
         expect(entry.isPaper).toBe(false);
     });
 
+    it("books a partial close as its own size, not the whole position", () => {
+        const entry = liveGridJournalEntry(
+            input({
+                fill: fill({ leg: "close", qty: new Decimal("0.004"), price: new Decimal("42000") }),
+                opening: { price: new Decimal("41000"), qty: new Decimal("0.01"), at: 0 },
+                fee: new Decimal("0.1"),
+            }),
+        );
+
+        expect(entry.positionSize?.toString()).toBe("0.004");
+        // 0.004 × 1000 less the closing fee.
+        expect(entry.totalNetProfit.toString()).toBe("3.9");
+    });
+
     it("signs a short's result the other way round", () => {
         const entry = liveGridJournalEntry(
             input({

@@ -267,6 +267,23 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         });
     });
 
+    it("journals a neutral grid's short slot as a short, loss included", () => {
+        const d = deps();
+        d.value.grids = () => [live({ side: "neutral" })];
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        d.fills.push(openFill({ side: "SELL", price: new Decimal("42000") }));
+        env.fills();
+        d.fills.push(
+            openFill({ leg: "close", side: "BUY", price: new Decimal("43000"), at: 2000 }),
+        );
+        env.fills();
+
+        expect(d.journalEntries[0].tradeType).toBe("short");
+        // A short that rose is a loss, not the win a long reading would show.
+        expect(d.journalEntries[1].status).toBe("Lost");
+    });
+
     it("places the venue stop after the first fill of the direction, once", async () => {
         const d = deps();
         d.fills.push(openFill());
