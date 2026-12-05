@@ -415,6 +415,61 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(d.placePositionStop).toHaveBeenCalledTimes(1);
     });
 
+    it("puts the run's resolved range stop at the venue, not only the grid's own (C2)", async () => {
+        const d = deps();
+        d.value.grids = () => [live({ stop_out: [] })];
+        d.value.rangeStops = () => ({ stop: new Decimal(39000) });
+        d.fills.push(openFill());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenCalledWith({ side: "long", price: new Decimal(39000) }),
+        );
+    });
+
+    it("halts the grid's openings while the venue refuses its stop, and retries it (H6)", async () => {
+        const d = deps();
+        d.placePositionStop.mockRejectedValueOnce(new Error("refused"));
+        d.orders.push({
+            orderId: "o-7",
+            clientId: "grid:g-1:s3:open",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            tradeSide: "OPEN",
+            qty: "0.01",
+            status: "NEW",
+        });
+        d.fills.push(openFill());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        const opening = {
+            symbol: "BTCUSDT",
+            gridSide: "long" as const,
+            leg: "open" as const,
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        };
+
+        env.fills();
+        await vi.waitFor(() =>
+            expect(d.cancelOrders).toHaveBeenCalledWith([
+                { orderId: "o-7", clientId: "grid:g-1:s3:open", symbol: "BTCUSDT" },
+            ]),
+        );
+        await expect(env.placeGridOrder(opening)).rejects.toThrow("venue-stop-missing");
+        // A closing leg still goes out: it only shrinks the unprotected position.
+        await env.placeGridOrder({ ...opening, leg: "close", clientId: "grid:g-1:s0:close" });
+
+        // The next read retries the stop; once it holds, openings go out again.
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(2));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await expect(env.placeGridOrder(opening)).resolves.toEqual({ orderId: "o-new" });
+    });
+
     it("journals a close as a closed entry with its opening price", () => {
         const d = deps();
         const env = createLiveGridEnvironment(baseEnv(), d.value);

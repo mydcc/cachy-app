@@ -85,10 +85,12 @@ export async function ensureVenueStops(
   grid: GridDocument,
   placed: ReadonlySet<"long" | "short">,
   place: LivePlaceStopFn,
+  rangeStop?: Decimal,
+  upperRangeStop?: Decimal,
 ): Promise<{ placed: ("long" | "short")[]; failed: ("long" | "short")[] }> {
   const done: ("long" | "short")[] = [];
   const failed: ("long" | "short")[] = [];
-  for (const stop of missingVenueStops(grid, placed)) {
+  for (const stop of missingVenueStops(grid, placed, rangeStop, upperRangeStop)) {
     try {
       await place(stop);
       done.push(stop.side);

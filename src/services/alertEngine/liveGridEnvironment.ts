@@ -27,6 +27,7 @@
  */
 
 import { Decimal } from "decimal.js";
+import { logger } from "../logger";
 
 import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
@@ -69,7 +70,15 @@ export interface LiveEnvironmentDeps {
   nextJournalId: () => string | number;
   /** The venue fee of a fill in quote currency. */
   feeOf?: (fill: LiveSlotFill) => Decimal;
+  /**
+   * The run's resolved range stops (a relative range, a trailed ladder): the
+   * grid document alone does not carry them, and the venue stop must.
+   */
+  rangeStops?: (gridId: string) => { stop?: Decimal; upperStop?: Decimal };
 }
+
+/** H6 — an opening refused while the venue holds no stop for the grid. */
+export const VENUE_STOP_MISSING = "venue-stop-missing";
 
 /** The slot a venue position belongs to, when a running live grid holds it. */
 function ownerOfPosition(
@@ -175,6 +184,9 @@ export function createLiveGridEnvironment(
    * close never races an order still resting at the venue.
    */
   const pendingCancels = new Map<string, Promise<{ failed: number }>>();
+  /** Grids whose venue stop was refused: they open nothing until it holds. */
+  const unprotected = new Set<string>();
+  const protecting = new Set<string>();
   const withdraw = (botId: string, leg?: "open" | "close"): number => {
     const targets = ownedRestingOrders(botId, deps.venue.orders(), leg);
     const sent = withdrawOwnedOrders(botId, targets, deps.cancelOrders, leg).then(
@@ -188,6 +200,45 @@ export function createLiveGridEnvironment(
       Promise.all([before, sent]).then(([a, b]) => ({ failed: a.failed + b.failed })),
     );
     return targets.length;
+  };
+
+  /**
+   * Decision 5 — put the venue stop for every direction still without one. A
+   * refusal is not swallowed: the grid's openings are withdrawn and refused
+   * until a later read places the stop, so no position grows unprotected.
+   */
+  const protect = (grid: GridDocument): void => {
+    if (protecting.has(grid.id)) return;
+    protecting.add(grid.id);
+    const placed = stopsPlaced.get(grid.id) ?? new Set<"long" | "short">();
+    stopsPlaced.set(grid.id, placed);
+    const range = deps.rangeStops?.(grid.id);
+    const refuse = (sides: readonly string[]) => {
+      logger.error(
+        "alerts",
+        `[LiveGrid] The venue refused the stop of grid ${grid.id} (${sides.join(", ")}); openings halted`,
+      );
+      unprotected.add(grid.id);
+      withdraw(grid.id, "open");
+    };
+    void ensureVenueStops(
+      grid,
+      placed,
+      async (stop) => {
+        await deps.placePositionStop(stop);
+        placed.add(stop.side);
+      },
+      range?.stop,
+      range?.upperStop,
+    )
+      .then(
+        (result) => {
+          if (result.failed.length > 0) refuse(result.failed);
+          else unprotected.delete(grid.id);
+        },
+        () => refuse(["unknown"]),
+      )
+      .finally(() => protecting.delete(grid.id));
   };
 
   const book: GridRuntimeEnvironment = {
@@ -219,6 +270,12 @@ export function createLiveGridEnvironment(
       active() ? withdraw(botId) : base.cancelOrdersOwnedBy(botId),
     cancelOpeningOrdersOwnedBy: (botId) =>
       active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
+    placeGridOrder: async (params) => {
+      if (active() && params.leg === "open" && unprotected.has(params.attribution.botId)) {
+        throw new Error(VENUE_STOP_MISSING);
+      }
+      return base.placeGridOrder(params);
+    },
     closePosition: async (params) => {
       if (!active()) return base.closePosition(params);
       const parsed = params.clientId === undefined ? null : gridClientIdOf(params.clientId);
@@ -275,15 +332,10 @@ export function createLiveGridEnvironment(
           });
           deps.journal.addEntry(entry);
           out.push(asPaperFill(fill));
-          if (fill.leg === "open") {
-            const placed = stopsPlaced.get(grid.id) ?? new Set<"long" | "short">();
-            stopsPlaced.set(grid.id, placed);
-            void ensureVenueStops(grid, placed, async (stop) => {
-              await deps.placePositionStop(stop);
-              placed.add(stop.side);
-            }).catch(() => ({ placed: [], failed: [] }));
-          }
+          if (fill.leg === "open") protect(grid);
         }
+        // A refused stop is retried on every read until it holds.
+        if (unprotected.has(grid.id)) protect(grid);
       }
       return out;
     },
