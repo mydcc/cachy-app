@@ -169,7 +169,10 @@ describe("the OMS-backed book", () => {
         });
         first.subscribe();
         before.forEach((fn) => fn(omsOrder({ filledAmount: new Decimal("0.004") })));
-        expect(first.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.004"]);
+        const drained = first.drainFills("g-1");
+        expect(drained.map((f) => f.qty.toString())).toEqual(["0.004"]);
+        // Journalled; an unsettled fill would come back too (BUG-0885).
+        drained.forEach((f) => first.settleFill(f));
 
         // A new page: a new book over the same device storage.
         const after = new Set<(order: OMSOrder) => void>();

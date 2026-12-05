@@ -781,6 +781,8 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           markGap: () => book.markGap(),
           drainFills: (gridId, account) => book.drainFills(gridId, account),
           discardForeignFills: (gridId, account) => book.discardForeignFills(gridId, account),
+          settleFill: (fill) => book.settleFill(fill),
+          markFillDelivered: (fill) => book.markFillDelivered(fill),
         },
         grids: () => readGrids(),
         records: () => readGridStates(),
@@ -814,6 +816,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
             return true;
           },
           has: (id) => journal.some((entry) => String(entry.id) === id),
+          persist: () => true,
         },
         accountSize: () => new Decimal(10000),
         liveBalance: () => new Decimal(100000),

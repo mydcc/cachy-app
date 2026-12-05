@@ -122,6 +122,8 @@ export interface LiveGridWiringDeps {
   journal: {
     addEntry: (entry: JournalEntry) => boolean;
     has: (id: string) => boolean;
+    /** Writes the journal now; false when it did not reach the device. */
+    persist: () => boolean;
     /** N7 — closes an opening's row once its slot has closed. */
     complete?: (id: string) => void;
   };
@@ -552,6 +554,21 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   );
   void reconcile();
 
+  /**
+   * Whether `env.fills()` would take a waiting fill. One of a deleted grid or
+   * of another account stays on the device and must not keep the beat busy.
+   */
+  const drainableFill = (): boolean => {
+    const account = bookAccount()?.id;
+    const all = records();
+    return grids().some((grid) => {
+      if (grid.consequence_level !== "send") return false;
+      const bound = all[grid.id]?.liveAccountId;
+      if (bound === undefined) return venue.hasQueuedFills(grid.id, account);
+      return bound === account && venue.hasQueuedFills(grid.id);
+    });
+  };
+
   const beat = (): void => {
     publishUnsettled();
     if (bookAccount() === null) return;
@@ -559,10 +576,14 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       // The tab lock is granted after the mount's read, and live grids can be
       // switched on later: an owed book is read before anyone asks to start.
       if (venue.needsReconcile()) void reconcile();
-      if (!runningLiveGrid()) return;
+      const running = runningLiveGrid();
+      // BUG-0885: a fill waiting on the device counts toward the day's loss
+      // even when no grid runs any more.
+      if (!running && !drainableFill()) return;
       // Reads an owed book, books what the channel brought, watches the
       // positions and places a stop still missing.
       env.fills();
+      if (!running) return;
       for (const symbol of deps.watchedSymbols?.() ?? []) {
         const price = deps.lastPrice?.(symbol);
         if (price !== undefined && price !== null) deps.onPrice?.(symbol, price);

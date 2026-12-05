@@ -78,6 +78,10 @@ export interface LiveVenueBook {
   drainFills: (gridId: string, account?: string) => LiveSlotFill[];
   /** Drops the grid's queued fills of other accounts and names them. */
   discardForeignFills: (gridId: string, account: string) => LiveSlotFill[];
+  /** A drained fill is journalled on the device. */
+  settleFill: (fill: LiveSlotFill) => void;
+  /** The runtime has a drained fill the journal could not store. */
+  markFillDelivered: (fill: LiveSlotFill) => void;
   /** The book missed something: read the venue before placing again. */
   markGap: () => void;
   /** An order the venue just accepted, listed before the channel echoes it. */
@@ -97,6 +101,8 @@ export interface LiveEnvironmentDeps {
     addEntry: (entry: JournalEntry) => boolean;
     /** Whether an entry with this id is already recorded. */
     has: (id: string) => boolean;
+    /** Writes the journal now; false when it did not reach the device. */
+    persist: () => boolean;
     /**
      * N7 — closes an opening's row once its slot has closed: the result lives
      * in the close's row, and an `Open` row left behind reads as a position.
@@ -349,8 +355,10 @@ function asPaperOrder(order: LiveBookOrder, gridId: string): PaperOrder {
  * same id lets it be recognised instead of booked twice.
  */
 function liveFillId(fill: LiveSlotFill): string | null {
-  if (fill.orderId === undefined || fill.cumulative === undefined) return null;
-  return `live:${fill.orderId}:${fill.cumulative.toString()}`;
+  if (fill.cumulative === undefined) return null;
+  // Without the venue's order id the slot and the message time stand in.
+  const order = fill.orderId ?? `${fill.gridId}:${fill.slotIndex}:${fill.leg}:${fill.at}`;
+  return `live:${order}:${fill.cumulative.toString()}`;
 }
 
 /**
@@ -480,12 +488,13 @@ export function createLiveGridEnvironment(
       at: opening.at,
       ...(opening.fee !== undefined ? { fee: opening.fee } : {}),
     });
+    // A closed slot keeps its rows only while its close is not journalled yet.
+    if (opening.journalIds !== undefined && opening.journalIds.length > 0) {
+      openingRows.set(slot, opening.journalIds);
+    }
     if (opening.closed) {
       closedSlots.add(slot);
       continue;
-    }
-    if (opening.journalIds !== undefined && opening.journalIds.length > 0) {
-      openingRows.set(slot, opening.journalIds);
     }
     if (opening.positionId !== undefined) {
       knownPositionIds.set(`${gridOfSlot(slot)}:${opening.direction}`, opening.positionId);
@@ -544,10 +553,12 @@ export function createLiveGridEnvironment(
 
   /** N7 — the slot has closed: so have the rows its opening wrote. */
   const completeOpeningRows = (slot: string): void => {
-    const ids = openingRows.get(slot);
-    if (ids === undefined) return;
+    markRowsComplete(slot);
     openingRows.delete(slot);
-    for (const id of ids) {
+  };
+
+  const markRowsComplete = (slot: string): void => {
+    for (const id of openingRows.get(slot) ?? []) {
       try {
         deps.journal.complete?.(id);
       } catch (e) {
@@ -1152,8 +1163,25 @@ export function createLiveGridEnvironment(
     },
     fills: () => {
       if (!active()) return base.fills();
+      /** BUG-0885 — the queued copy goes only once the journal holds the fill. */
+      const settleIfStored = (fill: LiveSlotFill): boolean => {
+        const stored = deps.journal.persist();
+        if (stored) deps.venue.settleFill(fill);
+        return stored;
+      };
       if (deps.venue.needsReconcile()) void deps.reconcile?.();
-      const out: PaperFill[] = [];
+      /**
+       * Marks the rows of closed slots complete and, once the journal holds
+       * the close, forgets them.
+       */
+      const settleClose = (fill: LiveSlotFill, slots: readonly string[]): boolean => {
+        const stored = settleIfStored(fill);
+        if (stored && slots.length > 0) {
+          for (const slot of slots) openingRows.delete(slot);
+          persistOpenings();
+        }
+        return stored;
+      };
       const account = deps.accountId();
       const records = deps.records();
       for (const grid of liveGrids()) {
@@ -1166,13 +1194,28 @@ export function createLiveGridEnvironment(
           const knownId = liveFillId(fill);
           // Booked before a reload: neither the journal nor the runtime may
           // see it twice — the runtime would lay its counter-order again.
-          if (knownId !== null && deps.journal.has(knownId)) continue;
+          if (knownId !== null && deps.journal.has(knownId)) {
+            // The journal got the close by a later save: its rows close now.
+            const retained =
+              fill.leg === "close"
+                ? [...openingRows.keys()].filter(
+                    (slot) => gridOfSlot(slot) === grid.id && closedSlots.has(slot),
+                  )
+                : [];
+            retained.forEach(markRowsComplete);
+            settleClose(fill, retained);
+            continue;
+          }
           const id = knownId ?? deps.nextJournalId();
           const slot = `${fill.gridId}:${fill.slotIndex}`;
           // The venue's own fee; unnamed, an estimate at the account's taker
           // rate — a cost left out would shrink the day's loss.
           const fee = fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate());
-          if (fill.leg === "open") {
+          // BUG-0885: a replay after a journal that could not be stored finds
+          // its part already in the stored opening. The row's id goes in with
+          // the size, in one write, so neither is stored without the other.
+          if (fill.leg === "open" && !openingRows.get(slot)?.includes(String(id))) {
+            openingRows.set(slot, [...(openingRows.get(slot) ?? []), String(id)]);
             rememberOpening(slot, directionOfOpen(fill, grid), {
               price: fill.price,
               qty: fill.qty,
@@ -1183,9 +1226,12 @@ export function createLiveGridEnvironment(
           const direction =
             openDirections.get(slot) ?? (grid.side === "neutral" ? "long" : grid.side);
           const opening = fill.leg === "close" ? openingFills.get(slot) : undefined;
+          /** Slots whose rows this close completed; forgotten once that is stored. */
+          const closedRows: string[] = [];
           if (fill.leg === "close") {
             closedSlots.add(slot);
-            completeOpeningRows(slot);
+            markRowsComplete(slot);
+            closedRows.push(slot);
             // The exit slot itself has no rows: a stop-out's close whose
             // answer was lost still has to close the ladder rows it took the
             // position from, or they stay open in the journal forever.
@@ -1193,7 +1239,8 @@ export function createLiveGridEnvironment(
               for (const ladderSlot of closedSlots) {
                 if (gridOfSlot(ladderSlot) !== grid.id) continue;
                 if (openDirections.get(ladderSlot) !== direction) continue;
-                completeOpeningRows(ladderSlot);
+                markRowsComplete(ladderSlot);
+                closedRows.push(ladderSlot);
               }
             }
             persistOpenings();
@@ -1216,11 +1263,14 @@ export function createLiveGridEnvironment(
             opening,
           });
           deps.journal.addEntry(entry);
-          if (fill.leg === "open") {
-            openingRows.set(slot, [...(openingRows.get(slot) ?? []), String(id)]);
-            persistOpenings();
+          const stored = settleClose(fill, closedRows);
+          if (!fill.delivered) {
+            // Readable at once: a fill marked delivered must not be lost to a
+            // failure later in this pass.
+            history = [...history, asPaperFill(fill, grid, String(id), fee)].slice(-LIVE_FILL_HISTORY);
+            // After the hand-over, and after the journal's attempt freed what it could.
+            if (!stored) deps.venue.markFillDelivered(fill);
           }
-          out.push(asPaperFill(fill, grid, String(id), fee));
           if (fill.leg === "open" && fill.slotIndex >= 0) {
             const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
             opened.add(direction);
@@ -1233,7 +1283,6 @@ export function createLiveGridEnvironment(
         // refused before all get theirs here.
         protect(grid);
       }
-      if (out.length > 0) history = [...history, ...out].slice(-LIVE_FILL_HISTORY);
       return [...history];
     },
   };

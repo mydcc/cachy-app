@@ -223,6 +223,7 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     journal: {
       addEntry: (entry) => journalState.addEntry(entry),
       has: (id) => journalHasEntry(journalState.entries, id),
+      persist: () => journalState.persistNow(),
       complete: (id) => {
         const closed = closedOpeningRow(journalState.entries, id);
         if (closed !== null) journalState.updateEntry(closed);

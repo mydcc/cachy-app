@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { createLiveFillBook } from "./liveGridVenue";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
@@ -105,7 +106,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     grids: () => grids,
     records: () => records,
     rangeStops: () => ({}),
-    journal: { addEntry: () => true, has: () => false },
+    journal: { addEntry: () => true, has: () => false, persist: () => true },
     openings: { read: () => ({}), write: () => undefined },
     accountSize: () => new Decimal(10000),
     liveBalance: () => new Decimal(5000),
@@ -512,7 +513,7 @@ describe("FEAT-0879 review #5 — the wiring reads a vanished position's trades"
       omsPositions: () => held as never,
       readTrades,
       onExternalExit,
-      journal: { addEntry, has: () => false },
+      journal: { addEntry, has: () => false, persist: () => true },
     });
     await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
     s.wiring.env.fills();
@@ -1237,5 +1238,79 @@ describe("BUG-0884 — the back-off belongs to the account session it grew in", 
     await refuse();
     at += RECONCILE_RETRY_MS;
     expect(await s.wiring.reconcile()).toBe(true);
+  });
+});
+
+describe("BUG-0885 — a fill waiting on the device is journalled without a running grid", () => {
+  it("books it on the next beat after a reload", async () => {
+    vi.useFakeTimers();
+    try {
+      let stored: Record<string, unknown> = {};
+      const fillMarks = {
+        read: () => stored,
+        write: (all: unknown) => {
+          stored = JSON.parse(JSON.stringify(all));
+        },
+      };
+      createLiveFillBook(fillMarks).apply({
+        clientId: "grid:g-1:s0:open",
+        orderId: "o-1",
+        side: "BUY",
+        status: "FILLED",
+        filledQty: "0.01",
+        avgPrice: "40000",
+        at: 1,
+        account: "acc-1",
+      });
+      const addEntry = vi.fn(() => true);
+      setup({
+        fillMarks,
+        records: () => ({}),
+        journal: { addEntry, has: () => false, persist: () => true },
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(createLiveFillBook(fillMarks).hasQueued("g-1")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("BUG-0885 — a waiting fill nothing can drain leaves the beat idle", () => {
+  it.each([
+    ["of a grid that is gone", "grid:g-gone:s0:open", "acc-1"],
+    ["of another account", "grid:g-1:s0:open", "acc-2"],
+  ])("does not read the book for a fill %s", async (_, clientId, account) => {
+    vi.useFakeTimers();
+    try {
+      let stored: Record<string, unknown> = {};
+      const fillMarks = {
+        read: () => stored,
+        write: (all: unknown) => {
+          stored = JSON.parse(JSON.stringify(all));
+        },
+      };
+      createLiveFillBook(fillMarks).apply({
+        clientId,
+        orderId: "o-1",
+        side: "BUY",
+        status: "FILLED",
+        filledQty: "0.01",
+        avgPrice: "40000",
+        at: 1,
+        account,
+      });
+      const s = setup({ fillMarks, records: () => ({}) });
+      const fills = vi.spyOn(s.wiring.env, "fills");
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(fills).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

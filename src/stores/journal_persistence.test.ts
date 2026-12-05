@@ -64,6 +64,7 @@ import { JournalManager, journalState } from "./journal.svelte";
 import type { JournalEntry } from "./types";
 import { CONSTANTS } from "../lib/constants";
 import { StorageHelper } from "../utils/storageHelper";
+import { serializationService } from "../services/serializationService";
 
 function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry {
   return {
@@ -265,7 +266,7 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
       journal.destroy();
       const before = localStorageMock.setItem.mock.calls.length;
 
-      // destroy() removes the listeners, so this reaches saveSync() only if
+      // destroy() removes the listeners, so this reaches persistNow() only if
       // something re-registered them — and the assertion holds either way.
       // The unload path must not be the hole the other two close.
       window.dispatchEvent(new Event("pagehide"));
@@ -289,6 +290,69 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
       const saved = localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
       expect(JSON.parse(saved!)).toHaveLength(1);
       fresh.destroy();
+    });
+  });
+
+  describe("BUG-0885 — persistNow() answers whether the journal reached the device", () => {
+    const stored = () =>
+      (JSON.parse(localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) ?? "[]") as JournalEntry[]).map(
+        (entry) => entry.id,
+      );
+
+    it("writes at once and says so, also when nothing changed", () => {
+      const journal = new JournalManager();
+      journal.addEntry(createTestEntry("now"));
+
+      expect(journal.persistNow()).toBe(true);
+      expect(stored()).toEqual(["now"]);
+      expect(journal.persistNow()).toBe(true);
+      journal.destroy();
+    });
+
+    it("says no when the device refused the write", () => {
+      const journal = new JournalManager();
+      journal.addEntry(createTestEntry("refused"));
+      const save = vi.spyOn(StorageHelper, "safeSave").mockReturnValue(false);
+
+      expect(journal.persistNow()).toBe(false);
+      save.mockRestore();
+      journal.destroy();
+    });
+
+    it("says no for a destroyed store", () => {
+      const journal = new JournalManager();
+      journal.addEntry(createTestEntry("gone"));
+      journal.destroy();
+
+      expect(journal.persistNow()).toBe(false);
+    });
+
+    it("is never overwritten by an older save still serializing", async () => {
+      const journal = new JournalManager();
+      journal.addEntry(createTestEntry("old"));
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const stringify = vi
+        .spyOn(serializationService, "stringifyAsync")
+        .mockImplementationOnce(async (data) => {
+          const json = JSON.stringify(data);
+          await gate;
+          return json;
+        });
+      const flushed = journal.flush();
+      journal.addEntry(createTestEntry("new"));
+      expect(journal.persistNow()).toBe(true);
+      const save = vi.spyOn(StorageHelper, "safeSave");
+
+      release();
+      await flushed;
+
+      // The older snapshot is dropped, not written and then repaired.
+      expect(save).not.toHaveBeenCalled();
+      expect(stored()).toEqual(["old", "new"]);
+      save.mockRestore();
+      stringify.mockRestore();
+      journal.destroy();
     });
   });
 
