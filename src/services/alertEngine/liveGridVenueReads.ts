@@ -69,6 +69,7 @@ export function liveBookOrderOf(order: NormalizedOrder): LiveBookOrder {
     filledQty: order.filled,
     ...(avgPrice !== undefined ? { avgPrice } : {}),
     ...(typeof order.mtime === "number" && order.mtime > 0 ? { updatedAt: order.mtime } : {}),
+    fee: order.fee,
     status: STATUS[order.status.toUpperCase()] ?? "NEW",
   };
 }

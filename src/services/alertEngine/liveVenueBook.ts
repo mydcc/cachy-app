@@ -94,6 +94,7 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
       orderId: message.orderId,
       status: message.status,
       filledQty: message.filledQty,
+      fee: message.fee,
       // A limit order fills at its price; the channel sends its own average
       // when it trades better, which then wins.
       avgPrice: message.avgPrice ?? message.price,
@@ -145,6 +146,7 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
           status: order.status as VenueOrderEvent["status"],
           filledQty: order.filledQty ?? cumulativeOf(orders, order.orderId) ?? "0",
           avgPrice: order.avgPrice ?? order.price,
+          fee: order.fee,
           at: order.updatedAt ?? now(),
           symbol: order.symbol,
           side: order.side,

@@ -91,8 +91,6 @@ export interface LiveEnvironmentDeps {
   /** FEAT-0806 — the strategy hash the run fills under. */
   strategyHash: (grid: GridDocument) => string;
   nextJournalId: () => string | number;
-  /** The venue fee of a fill in quote currency. */
-  feeOf?: (fill: LiveSlotFill) => Decimal;
   /**
    * The run's resolved range stops (a relative range, a trailed ladder): the
    * grid document alone does not carry them, and the venue stop must.
@@ -427,7 +425,9 @@ export function createLiveGridEnvironment(
             direction,
             accountId: deps.accountId(),
             accountSize: deps.accountSize(),
-            fee: deps.feeOf ? deps.feeOf(fill) : new Decimal(0),
+            // The venue's own fee; unnamed, an estimate at the account's
+            // taker rate — a cost left out would shrink the day's loss.
+            fee: fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate()),
             strategyHash: deps.strategyHash(grid),
             stopPrice: null,
             opening,

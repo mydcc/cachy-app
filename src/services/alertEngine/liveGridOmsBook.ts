@@ -56,6 +56,7 @@ export function mapOmsOrder(order: OMSOrder): {
   filledQty?: string;
   avgPrice?: string;
   updatedAt?: number;
+  fee?: string;
   status: string;
 } | null {
   if (order.clientOrderId === undefined) return null;
@@ -75,6 +76,7 @@ export function mapOmsOrder(order: OMSOrder): {
     filledQty: filled.toString(),
     avgPrice: order.avgPrice?.toString(),
     ...(order.updatedAt !== undefined ? { updatedAt: order.updatedAt } : {}),
+    ...(order.fee !== undefined ? { fee: order.fee.toString() } : {}),
     status,
   };
 }
@@ -142,6 +144,7 @@ export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
           // The fill's own average when the venue reports one; the limit
           // price is the fallback for an order that has not traded yet.
           avgPrice: mapped.avgPrice ?? mapped.price,
+          fee: mapped.fee,
           // When the venue changed the order — the fill — or, unnamed, its
           // arrival here. `timestamp` is the creation: a resting order filled
           // today would date its loss to the day it was placed.

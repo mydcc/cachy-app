@@ -54,6 +54,7 @@ describe("FEAT-0879 — a venue order as the live book reads it", () => {
       filledQty: "0.004",
       avgPrice: "40990",
       updatedAt: 2000,
+      fee: "0",
       status: "PARTIALLY_FILLED",
     });
   });

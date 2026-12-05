@@ -147,6 +147,23 @@ describe("ADR-0031 decision 8 — fills matched by clientId", () => {
         expect(book.drain("g-1").map((f) => f.orderId)).toEqual(["o-1", "o-2"]);
     });
 
+    it("books each fill's own share of the order's fee (M3)", () => {
+        const book = createLiveFillBook();
+
+        // The venue reports the order's fee so far, as it does its filled size.
+        book.apply(event({ clientId: "grid:g-1:s2:open", orderId: "o-1", filledQty: "0.004", fee: "0.01" }));
+        book.apply(event({ clientId: "grid:g-1:s2:open", orderId: "o-1", filledQty: "0.01", fee: "0.025" }));
+
+        expect(book.drain("g-1").map((f) => f.fee?.toString())).toEqual(["0.01", "0.015"]);
+    });
+
+    it("leaves a fill's fee unknown when the venue names none", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ clientId: "grid:g-1:s2:open", orderId: "o-1" }));
+
+        expect(book.drain("g-1")[0].fee).toBeUndefined();
+    });
+
     it("books nothing twice for a repeated event", () => {
         const book = createLiveFillBook();
         book.apply(event({ clientId: "grid:g-1:s0:open", filledQty: "0.01" }));

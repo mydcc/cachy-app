@@ -46,6 +46,8 @@ export interface LiveBookOrder {
   avgPrice?: string;
   /** When the venue last changed the order, epoch ms — a fill's time. */
   updatedAt?: number;
+  /** The order's venue fee so far, in quote. */
+  fee?: string;
   status: string;
 }
 

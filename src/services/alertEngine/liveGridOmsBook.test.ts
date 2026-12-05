@@ -83,6 +83,11 @@ describe("the OMS order, as the book reads it", () => {
         expect(mapOmsOrder(omsOrder())?.avgPrice).toBeUndefined();
     });
 
+    it("carries the order's fee so far (M3)", () => {
+        expect(mapOmsOrder(omsOrder({ fee: new Decimal("0.02") }))?.fee).toBe("0.02");
+        expect(mapOmsOrder(omsOrder())?.fee).toBeUndefined();
+    });
+
     it("maps the terminal states", () => {
         expect(mapOmsOrder(omsOrder({ status: "filled" }))?.status).toBe("FILLED");
         expect(mapOmsOrder(omsOrder({ status: "cancelled" }))?.status).toBe("CANCELED");

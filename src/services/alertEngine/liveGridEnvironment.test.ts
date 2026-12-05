@@ -397,6 +397,27 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         });
     });
 
+    it("journals the venue's fee of the fill (M3)", () => {
+        const d = deps();
+        d.fills.push(openFill({ fee: new Decimal("0.123") }));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        expect(d.journalEntries[0].fees.toString()).toBe("0.123");
+    });
+
+    it("estimates a fee the venue did not name at the account's taker rate, never as zero (M3)", () => {
+        const d = deps();
+        d.fills.push(openFill({ qty: new Decimal("0.01"), price: new Decimal("41000") }));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        // 0.01 × 41000 × 0.0005 — a cost left out would shrink the day's loss.
+        expect(d.journalEntries[0].fees.toString()).toBe("0.205");
+    });
+
     it("journals a neutral grid's short slot as a short, loss included", () => {
         const d = deps();
         d.value.grids = () => [live({ side: "neutral" })];

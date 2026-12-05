@@ -121,6 +121,8 @@ export interface VenueOrderEvent {
   /** Cumulative quantity filled so far, not the last trade's size. */
   filledQty: string | Decimal;
   avgPrice?: string | Decimal;
+  /** The order's fee so far, as cumulative as its filled size. */
+  fee?: string | Decimal;
   at: number;
 }
 
@@ -135,6 +137,8 @@ export interface LiveSlotFill {
   qty: Decimal;
   price: Decimal;
   at: number;
+  /** This fill's share of the order's venue fee; absent when none was named. */
+  fee?: Decimal;
 }
 
 export type FillIntakeResult =
@@ -149,6 +153,25 @@ export interface LiveFillBook {
   drain(gridId: string): LiveSlotFill[];
 }
 
+/** The part of an order's cumulative fee this fill added; unknown stays unknown. */
+function feeDelta(
+  seen: Map<string, Decimal>,
+  key: string,
+  raw: string | Decimal | undefined,
+): Decimal | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  let total: Decimal;
+  try {
+    total = new Decimal(raw);
+  } catch {
+    return undefined;
+  }
+  if (!total.isFinite()) return undefined;
+  const before = seen.get(key) ?? new Decimal(0);
+  seen.set(key, total);
+  return total.minus(before);
+}
+
 /**
  * Books the delta between two order-channel messages, by `clientId`, per
  * grid. A fill without a price is unaccounted rather than guessed: the
@@ -156,6 +179,7 @@ export interface LiveFillBook {
  */
 export function createLiveFillBook(): LiveFillBook {
   const seen = new Map<string, Decimal>();
+  const feeSeen = new Map<string, Decimal>();
   const pending = new Map<string, LiveSlotFill[]>();
 
   return {
@@ -187,6 +211,7 @@ export function createLiveFillBook(): LiveFillBook {
       if (!price.isFinite() || !price.gt(0)) return { kind: "unaccounted" };
 
       seen.set(key, cumulative);
+      const fee = feeDelta(feeSeen, key, event.fee);
       const fill: LiveSlotFill = {
         ...order,
         side: event.side,
@@ -194,6 +219,7 @@ export function createLiveFillBook(): LiveFillBook {
         qty: cumulative.minus(before),
         price,
         at: event.at,
+        ...(fee !== undefined ? { fee } : {}),
       };
       const queue = pending.get(order.gridId) ?? [];
       queue.push(fill);
