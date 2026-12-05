@@ -1690,8 +1690,12 @@ describe("FEAT-0879 review 3 R15 — a stop-out's close that never went out chan
         amount: new Decimal("0.01"),
         clientId: "grid:g-1:s-1:close",
     };
-    function setup(entryPrice: string, close: () => Promise<undefined>) {
-        const d = deps({ openings: { read: () => stored, write: vi.fn() } });
+    function setup(
+        entryPrice: string,
+        close: () => Promise<undefined>,
+        over: Partial<LiveEnvironmentDeps> = {},
+    ) {
+        const d = deps({ openings: { read: () => stored, write: vi.fn() }, ...over });
         d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice });
         const closePosition = vi.fn(close);
         const env = createLiveGridEnvironment({ ...baseEnv(), closePosition } as GridRuntimeEnvironment, d.value);
@@ -1700,17 +1704,41 @@ describe("FEAT-0879 review 3 R15 — a stop-out's close that never went out chan
 
     it("keeps the openings open and their rows untouched when the gate refuses the close", async () => {
         const refusal = new OrderRefusedError({ field: "mode", reason: "unsupported", messageKey: "x", values: {} });
-        const { d, env } = setup("41000", async () => {
-            throw refusal;
-        });
+        const onPlacementFailed = vi.fn();
+        const { d, env } = setup(
+            "41000",
+            async () => {
+                throw refusal;
+            },
+            { onPlacementFailed },
+        );
 
         await expect(env.closePosition(exit as never)).rejects.toBe(refusal);
 
+        // The gate's refusal never left the device: no book read is owed.
+        expect(onPlacementFailed).not.toHaveBeenCalled();
         expect(d.complete).not.toHaveBeenCalled();
         expect(env.holdsSide("g-1", "long")).toBe(true);
         expect(d.value.openings?.write).toHaveBeenLastCalledWith(
             expect.objectContaining({ "g-1:0": expect.not.objectContaining({ closed: true }) }),
         );
+    });
+
+    it("owes a book read when the close fails for any reason but a gate refusal", async () => {
+        // The venue no longer holds the position the book still names: the
+        // book is stale, and only a read can end the retry.
+        const onPlacementFailed = vi.fn();
+        const { env } = setup(
+            "41000",
+            async () => {
+                throw new Error("position not found");
+            },
+            { onPlacementFailed },
+        );
+
+        await expect(env.closePosition(exit as never)).rejects.toThrow("position not found");
+
+        expect(onPlacementFailed).toHaveBeenCalledTimes(1);
     });
 
     it("closes the opening rows once the close is accepted", async () => {

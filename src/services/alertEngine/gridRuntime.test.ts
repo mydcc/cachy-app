@@ -2270,6 +2270,35 @@ describe("FEAT-0873 — a price stop fires on the mark price inside the candle",
     }
   });
 
+  it("backs off a price stop that keeps failing instead of retrying it every 2 s", async () => {
+    let unreadable = false;
+    gridRuntime.configure(buildTestEnv({ bookUnreadable: () => unreadable }));
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    unreadable = true;
+    const stop = vi.spyOn(gridRuntime, "stopGrid");
+    tick("37990");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    // The 2 s wait is over: a second try, which fails again.
+    const clock = vi.spyOn(Date, "now");
+    clock.mockReturnValue(Date.now() + 5_000);
+    tick("37985");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stop).toHaveBeenCalledTimes(2);
+    const secondFailure = Date.now();
+
+    // 3 s after the second failure: the wait has doubled to 4 s, so no third try.
+    clock.mockReturnValue(secondFailure + 3_000);
+    tick("37980");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stop).toHaveBeenCalledTimes(2);
+    clock.mockRestore();
+    stop.mockRestore();
+  });
+
   it("reads the mark price, not the last price", async () => {
     saveGrid(makeGrid());
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });

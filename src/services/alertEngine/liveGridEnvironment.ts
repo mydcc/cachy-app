@@ -1083,6 +1083,9 @@ export function createLiveGridEnvironment(
       } catch (e) {
         // Only the gate's refusal is known not to have left the device.
         if (e instanceof OrderRefusedError) restore();
+        // Anything else may have reached the venue: the book it was decided
+        // on is no longer provably current, so it owes a read.
+        else deps.onPlacementFailed?.();
         throw e;
       }
     },

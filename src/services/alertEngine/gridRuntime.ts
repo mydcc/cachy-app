@@ -258,6 +258,13 @@ const RETRYABLE_START_REFUSALS: ReadonlySet<string> = new Set([
 ]);
 /** How long a refused price stop waits before it may fire again (review #12). */
 const PRICE_STOP_RETRY_MS = 2_000;
+/** A price stop that keeps failing waits longer each time, up to this. */
+const PRICE_STOP_RETRY_MAX_MS = 60_000;
+
+/** 2 s after the first failure, doubling per failure, capped. */
+function priceStopRetryDelay(failures: number): number {
+  return Math.min(PRICE_STOP_RETRY_MS * 2 ** (failures - 1), PRICE_STOP_RETRY_MAX_MS);
+}
 
 
 
@@ -415,7 +422,7 @@ export class GridRuntime {
   /** FEAT-0873 — pure price stops of every running grid, by grid id. */
   private readonly priceStops = new Map<
     string,
-    { symbol: string; stops: GridPriceStop[]; notBefore?: number }
+    { symbol: string; stops: GridPriceStop[]; notBefore?: number; failures?: number }
   >();
   /** Grids whose price stop has fired and whose stop has not finished yet. */
   private readonly firingPriceStops = new Set<string>();
@@ -508,7 +515,14 @@ export class GridRuntime {
           if (generation !== this.generation || this.priceStops.has(gridId)) return;
           const status = readGridState(gridId)?.status;
           if (status !== "active" && status !== "paused" && status !== "stopping") return;
-          this.priceStops.set(gridId, { ...entry, notBefore: Date.now() + PRICE_STOP_RETRY_MS });
+          // A stop that keeps failing backs off: a close rejected every 2 s
+          // would hammer the venue and never get further.
+          const failures = (entry.failures ?? 0) + 1;
+          this.priceStops.set(gridId, {
+            ...entry,
+            failures,
+            notBefore: Date.now() + priceStopRetryDelay(failures),
+          });
         })
         .finally(() => this.firingPriceStops.delete(gridId));
     }
