@@ -61,6 +61,8 @@ function liveGridRefusalKey(reason: string): TranslationKey | null {
       return "botsList.grid.refusal.accountUnavailable";
     case "live-venue-unsupported":
       return "botsList.grid.refusal.liveVenueUnsupported";
+    case "live-open-on-start-unsupported":
+      return "botsList.grid.refusal.liveOpenOnStartUnsupported";
     case "live-confirmation-per-order":
       return "botsList.grid.refusal.liveConfirmationPerOrder";
     case "live-venue-settings-unknown":

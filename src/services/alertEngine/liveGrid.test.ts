@@ -203,6 +203,13 @@ describe("ADR-0031 — the checks before a live start, arming or resume", () => 
         expect(triggered(undefined)).toEqual({ ok: false, reason: "account_unavailable" });
     });
 
+    it("refuses a grid that would open through the market at its start (decision 9, review 3 R5)", () => {
+        expect(checkLiveGrid(liveGrid({ open_on_start: true }), context())).toEqual({
+            ok: false,
+            reason: "live-open-on-start-unsupported",
+        });
+    });
+
     it("refuses an account on any other venue by name (decision 3)", () => {
         expect(checkLiveGrid(liveGrid(), context({ executing: { id: "acc-1", venue: "bitget" } }))).toEqual({
             ok: false,

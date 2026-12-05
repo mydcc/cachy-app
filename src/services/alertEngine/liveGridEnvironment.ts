@@ -949,7 +949,9 @@ export function createLiveGridEnvironment(
       }
       let answer: unknown;
       try {
-        answer = await throttle.place(() => base.placeGridOrder(params));
+        // Decision 9: an opening only ever rests; a close takes the default.
+        const sent = params.leg === "open" ? { ...params, effect: "POST_ONLY" as const } : params;
+        answer = await throttle.place(() => base.placeGridOrder(sent));
       } catch (e) {
         // The gate's refusal never left the device; anything else may have.
         if (!(e instanceof OrderRefusedError)) deps.onPlacementFailed?.();

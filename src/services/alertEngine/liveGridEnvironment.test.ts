@@ -1616,3 +1616,16 @@ describe("FEAT-0879 review 3 R1/R10 — what a placement's answer does to the bo
         expect(onPlacementFailed).not.toHaveBeenCalled();
     });
 });
+
+describe("FEAT-0879 review 3 R5 — openings rest as maker orders (ADR-0031 decision 9)", () => {
+    it("sends an opening POST_ONLY and leaves a close as the transport sends it", async () => {
+        const place = vi.fn(async () => ({ clientId: "c", result: { orderId: "o-new" } }));
+        const d = deps();
+        const env = createLiveGridEnvironment({ ...baseEnv(), placeGridOrder: place }, d.value);
+
+        await env.placeGridOrder(anOpening);
+        await env.placeGridOrder({ ...anOpening, leg: "close", clientId: "grid:g-1:s4:close" });
+
+        expect(place.mock.calls.map(([params]) => (params as { effect?: string }).effect)).toEqual(["POST_ONLY", undefined]);
+    });
+});

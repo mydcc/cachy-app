@@ -1284,6 +1284,7 @@
         "liveRuntimeMissing": "Live grids cannot run yet. This grid is set to trade on an exchange account, so it stays stopped.",
         "accountUnavailable": "This live grid is bound to an exchange account that is not the active one, or no exchange account is active. Switch to its account to start or resume it.",
         "liveVenueUnsupported": "Live grids run on Bitunix only.",
+        "liveOpenOnStartUnsupported": "A live grid cannot open positions at its start: its opening orders only rest. Turn off opening on creation to run it live.",
         "liveConfirmationPerOrder": "Your confirmation settings ask before each order, cancel or close. A live grid cannot wait for that; turn those confirmations off to run it.",
         "liveVenueSettingsUnknown": "The exchange's margin mode, leverage and position mode for this symbol could not be read, so nothing was started.",
         "liveMarginNotIsolated": "This symbol is not in isolated margin on the account. Switch it to isolated on the exchange; Cachy does not change it for you.",

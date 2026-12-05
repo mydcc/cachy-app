@@ -1115,6 +1115,7 @@ export type TranslationKey =
   | "botsList.grid.refusal.liveRuntimeMissing"
   | "botsList.grid.refusal.accountUnavailable"
   | "botsList.grid.refusal.liveVenueUnsupported"
+  | "botsList.grid.refusal.liveOpenOnStartUnsupported"
   | "botsList.grid.refusal.liveConfirmationPerOrder"
   | "botsList.grid.refusal.liveVenueSettingsUnknown"
   | "botsList.grid.refusal.liveMarginNotIsolated"

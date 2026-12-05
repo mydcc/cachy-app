@@ -154,6 +154,9 @@ export function checkLiveGrid(grid: GridDocument, ctx: LiveGridContext): LiveGri
 export function liveGridPrecheck(grid: GridDocument, ctx: LiveGridContext): string | null {
   if (!isLiveGrid(grid)) return "not-a-live-grid";
   if (grid.leverage === undefined) return "leverage-required";
+  // Decision 9: a live opening rests as a maker; one placed through the price
+  // would be a taker order the venue cancels, pass after pass.
+  if (grid.open_on_start === true) return "live-open-on-start-unsupported";
   const leverage = new Decimal(grid.leverage);
 
   const [notReady] = liveGridReadiness(ctx.limits, {

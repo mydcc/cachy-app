@@ -37,6 +37,7 @@ const LIVE_REASONS: Record<string, string> = {
   "live-runtime-missing": "botsList.grid.refusal.liveRuntimeMissing",
   account_unavailable: "botsList.grid.refusal.accountUnavailable",
   "live-venue-unsupported": "botsList.grid.refusal.liveVenueUnsupported",
+  "live-open-on-start-unsupported": "botsList.grid.refusal.liveOpenOnStartUnsupported",
   "live-confirmation-per-order": "botsList.grid.refusal.liveConfirmationPerOrder",
   "live-venue-settings-unknown": "botsList.grid.refusal.liveVenueSettingsUnknown",
   "live-margin-not-isolated": "botsList.grid.refusal.liveMarginNotIsolated",
