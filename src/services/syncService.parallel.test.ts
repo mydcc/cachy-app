@@ -284,3 +284,49 @@ describe("FEAT-0879 review #8 — a live grid's position is not imported a secon
     });
 });
 
+
+describe("FEAT-0879 review 3 R13 — a grid's round trip the position id never reached", () => {
+    const row = (over: Record<string, unknown> = {}) => ({
+        id: "live:o-2:0.1",
+        origin: "bot",
+        botId: "g-1",
+        isManual: true,
+        isPaper: false,
+        provider: "bitunix",
+        accountId: "acct-active",
+        status: "Won",
+        symbol: "BTCUSDT",
+        tradeType: "long",
+        date: new Date(Date.now() - 1_800_000).toISOString(),
+        entryDate: new Date(Date.now() - 1_800_000).toISOString(),
+        ...over,
+    });
+
+    async function imported(entry: Record<string, unknown>) {
+        journalEntriesMock.current = [entry];
+        journalSetMock.mockClear();
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-history") return okResponse({ data: [historyPosition()] });
+            return okResponse({ data: [] });
+        });
+        await syncService.syncBitunixPositions();
+        return journalSetMock.mock.calls
+            .flatMap(([entries]) => entries as { tradeId?: string }[])
+            .some((e) => e.tradeId === "POS-1");
+    }
+
+    it("skips a position whose lifetime covers a live grid fill on its side", async () => {
+        // Opened and closed inside a socket gap: no row learned the position's id.
+        expect(await imported(row())).toBe(false);
+    });
+
+    it.each([
+        ["another side", { tradeType: "short" }],
+        ["another account", { accountId: "acct-other" }],
+        ["a fill outside the position's lifetime", { entryDate: new Date(Date.now() - 7_200_000).toISOString(), date: new Date(Date.now() - 7_200_000).toISOString() }],
+        ["a paper row", { isPaper: true }],
+        ["a manual row", { botId: undefined, origin: "manual" }],
+    ])("imports it when the only row is of %s", async (_label, over) => {
+        expect(await imported(row(over))).toBe(true);
+    });
+});

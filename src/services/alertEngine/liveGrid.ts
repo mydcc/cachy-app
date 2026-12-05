@@ -33,6 +33,7 @@ import type { GridDocument } from "../../lib/rules/types";
 import type { OrderIntent } from "../orderGate";
 import { isGridPaperOnly, isLiveGrid } from "./botAccount";
 import type { GridLifecycleStatus, GridRuntimeRecord } from "./gridStore";
+import type { JournalEntry } from "../../stores/types";
 import { liveGridReadiness, type LiveGridLimits, type LiveGridRefusal } from "./liveGridReadiness";
 
 /** Decision 3 — the only venue a live grid trades until another passes the conformance tests. */
@@ -226,6 +227,40 @@ export function liveGridHeldSides(
     }
   }
   return held;
+}
+
+/** The clock difference allowed between a fill's time and its position's. */
+const POSITION_TIME_SLACK_MS = 5_000;
+
+/**
+ * Whether a live grid already journalled this closed venue position, though no
+ * row learned its id (a round trip inside a socket gap). The venue holds one
+ * position per symbol and side at a time, so a grid fill on that side within
+ * the position's lifetime belongs to it.
+ */
+export function journalledByLiveGrid(
+  entries: readonly JournalEntry[],
+  accountId: string | undefined,
+  position: { symbol: string; side: "long" | "short"; openedAt: number; closedAt: number },
+): boolean {
+  if (accountId === undefined || position.openedAt <= 0) return false;
+  const symbol = position.symbol.trim().toUpperCase();
+  const within = (iso: string | undefined): boolean => {
+    const at = iso === undefined ? Number.NaN : Date.parse(iso);
+    return at >= position.openedAt - POSITION_TIME_SLACK_MS && at <= position.closedAt + POSITION_TIME_SLACK_MS;
+  };
+  return entries.some(
+    (row) =>
+      row.origin === "bot" &&
+      row.botId !== undefined &&
+      row.isPaper === false &&
+      row.provider === LIVE_GRID_VENUE &&
+      row.accountId === accountId &&
+      row.venuePositionId === undefined &&
+      row.tradeType === position.side &&
+      row.symbol.trim().toUpperCase() === symbol &&
+      (within(row.entryDate) || within(row.exitDate)),
+  );
 }
 
 /**

@@ -18,7 +18,7 @@
 import { parseTimestamp, generateId } from "../utils/utils";
 import { journalState } from "../stores/journal.svelte";
 import { readGridStates, readGrids } from "./alertEngine/gridStore";
-import { liveGridHeldSides } from "./alertEngine/liveGrid";
+import { journalledByLiveGrid, liveGridHeldSides } from "./alertEngine/liveGrid";
 import { riskState } from "../stores/riskLimits.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { settingsState } from "../stores/settings.svelte";
@@ -419,10 +419,13 @@ export const syncService = {
         console.warn("[Sync] Live grids could not be read; their open positions are left alone", e);
         liveHeld = new Set(["*"]);
       }
+      const directionOf = (side: string): "long" | "short" => {
+        const s = side.toLowerCase();
+        return s.includes("sell") || s.includes("short") ? "short" : "long";
+      };
       const heldByLiveGrid = (symbol: string, side: string): boolean => {
         if (liveHeld.has("*")) return true;
-        const s = side.toLowerCase();
-        const dir = s.includes("sell") || s.includes("short") ? "short" : "long";
+        const dir = directionOf(side);
         return liveHeld.has(`${String(symbol).trim().toUpperCase()}:${dir}`);
       };
 
@@ -508,6 +511,13 @@ export const syncService = {
       const filteredHistory = historyPositions.filter((p: RawSyncPosition) => {
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
         if (existingHistoryIds.has(uniqueId)) return false;
+        const journalled = journalledByLiveGrid(currentJournal, settingsState.activeAccountId ?? undefined, {
+          symbol: p.symbol,
+          side: directionOf(p.side || ""),
+          openedAt: parseTimestamp(p.ctime),
+          closedAt: parseTimestamp(p.mtime || p.ctime),
+        });
+        if (journalled) return false;
         // Track ID to deduplicate within the API response itself
         existingHistoryIds.add(uniqueId);
         return true;
