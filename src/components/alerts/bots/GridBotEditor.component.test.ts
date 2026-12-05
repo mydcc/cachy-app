@@ -116,6 +116,28 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         leverage: "10",
     };
 
+    it("saves an edited live grid as live, never as paper in place (ADR-0031 decision 2)", () => {
+        const onsave = vi.fn((_doc: GridDocument) => null);
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: { ...editableGrid, consequence_level: "send" },
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave,
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+        flushSync();
+
+        expect(onsave).toHaveBeenCalledTimes(1);
+        expect(onsave.mock.calls[0][0].consequence_level).toBe("send");
+    });
+
     it.each([
         { mode: "create", grid: null },
         { mode: "edit", grid: editableGrid },
