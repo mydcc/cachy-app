@@ -84,7 +84,8 @@ export function renderSafeMarkdown(text: string): string | DocumentFragment {
         const raw = marked.parse(normalizeMathDashes(cleaned)) as string;
 
         if (typeof window !== "undefined") {
-            return DOMPurify.sanitize(raw, { RETURN_DOM_FRAGMENT: true });
+            // Newer DOMPurify types allow `null`; render nothing then.
+            return DOMPurify.sanitize(raw, { RETURN_DOM_FRAGMENT: true }) ?? "";
         }
 
         // SSR Fallback: Return empty string to prevent XSS.
