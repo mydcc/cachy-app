@@ -454,13 +454,17 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
   it.each([
     ["a start", {}],
     ["an arming", { start_trigger: closeAbove("46000") }],
-  ])("drops the queued fills of the old account when %s binds another one (BUG-0884)", async (_name, over) => {
-    const dropForeignFills = vi.fn();
+  ])("hands the waiting fills over before %s binds another account (BUG-0888)", async (_name, over) => {
+    const boundThen: Array<string | undefined> = [];
+    const releaseReboundFills = vi.fn(() => {
+      boundThen.push(readGridState("grid-1")?.liveAccountId);
+      return true;
+    });
     gridRuntime.configure(
       buildTestEnv({
         now: () => clockMs,
         live: livePorts(),
-        dropForeignFills,
+        releaseReboundFills,
         placeGridOrder: async () => ({ result: { orderId: "o-1" } }),
       }),
     );
@@ -470,26 +474,26 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
 
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
 
-    expect(dropForeignFills).toHaveBeenCalledWith("grid-1", "acc-1");
+    expect(releaseReboundFills).toHaveBeenCalledWith("grid-1", "acc-0", "acc-1");
+    expect(boundThen).toEqual(["acc-0"]);
   });
 
-  it("keeps the queued fills when a start binds the same account again (BUG-0884)", async () => {
-    const dropForeignFills = vi.fn();
+  it.each([
+    ["a start", {}],
+    ["an arming", { start_trigger: closeAbove("46000") }],
+  ])("refuses %s on another account while a fill cannot be journalled (BUG-0888)", async (_name, over) => {
+    const placeGridOrder = vi.fn(async () => ({ result: { orderId: "o-1" } }));
     gridRuntime.configure(
-      buildTestEnv({
-        now: () => clockMs,
-        live: livePorts(),
-        dropForeignFills,
-        placeGridOrder: async () => ({ result: { orderId: "o-1" } }),
-      }),
+      buildTestEnv({ now: () => clockMs, live: livePorts(), releaseReboundFills: () => false, placeGridOrder }),
     );
     setLivePrice("42000");
-    saveGrid(liveGrid());
-    patchGridState("grid-1", { status: "closed", liveAccountId: "acc-1", openSlots: [] });
+    saveGrid(liveGrid(over));
+    patchGridState("grid-1", { status: "closed", liveAccountId: "acc-0", openSlots: [] });
 
-    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "fills-unjournalled" });
 
-    expect(dropForeignFills).not.toHaveBeenCalled();
+    expect(readGridState("grid-1")).toMatchObject({ status: "closed", liveAccountId: "acc-0" });
+    expect(placeGridOrder).not.toHaveBeenCalled();
   });
 
   it("resumes only on the account stored beside the grid", async () => {
@@ -781,7 +785,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           markGap: () => book.markGap(),
           drainFills: (gridId, account) => book.drainFills(gridId, account),
           unsettledFills: (gridId) => book.unsettledFills(gridId),
-          discardForeignFills: (gridId, account) => book.discardForeignFills(gridId, account),
+          takeReboundFills: (gridId, previous, bound) => book.takeReboundFills(gridId, previous, bound),
           settleFill: (fill) => book.settleFill(fill),
           markFillDelivered: (fill) => book.markFillDelivered(fill),
         },

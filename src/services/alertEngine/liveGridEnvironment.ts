@@ -63,6 +63,7 @@ import {
   missingVenueStops,
   type LiveSlotFill,
   liveFillId,
+  type ReboundFill,
 } from "./liveGridVenue";
 
 /** The venue's own book, as the runtime reads it. */
@@ -79,8 +80,8 @@ export interface LiveVenueBook {
   drainFills: (gridId: string, account?: string) => LiveSlotFill[];
   /** The grid's fills not yet settled, drained or not. */
   unsettledFills: (gridId: string) => LiveSlotFill[];
-  /** Drops the grid's queued fills of other accounts and names them. */
-  discardForeignFills: (gridId: string, account: string) => LiveSlotFill[];
+  /** The grid's unsettled fills a new binding must journal under another account. */
+  takeReboundFills: (gridId: string, previous: string | undefined, bound: string) => ReboundFill[];
   /** A drained fill is journalled on the device. */
   settleFill: (fill: LiveSlotFill) => void;
   /** The runtime has a drained fill the journal could not store. */
@@ -1153,13 +1154,13 @@ export function createLiveGridEnvironment(
       active() ? withdraw(botId) : base.cancelOrdersOwnedBy(botId),
     cancelOpeningOrdersOwnedBy: (botId) =>
       active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
-    dropForeignFills: (gridId, accountId) => {
-      for (const fill of deps.venue.discardForeignFills(gridId, accountId)) {
-        logger.warn(
-          "alerts",
-          `[LiveGrid] Grid ${gridId} was bound anew; a queued fill of its previous account is not journalled: order ${fill.orderId ?? "unnamed"}, ${fill.qty.toString()} at ${fill.price.toString()}`,
-        );
-      }
+    releaseReboundFills: (gridId, previous, bound) => {
+      const waiting = () => deps.venue.takeReboundFills(gridId, previous, bound);
+      const grid = liveGrids().find((candidate) => candidate.id === gridId);
+      if (grid === undefined) return waiting().length === 0;
+      // BUG-0888: that account does not execute, so its balance is unknown.
+      for (const { fill, account } of waiting()) bookFill(grid, fill, { id: account, size: new Decimal(0) });
+      return waiting().length === 0;
     },
     placeGridOrder: async (params) => {
       if (!active()) return base.placeGridOrder(params);

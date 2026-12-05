@@ -2,7 +2,8 @@
 id: BUG-0888
 title: Rebinding a live grid to another account drops its waiting fills
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -34,13 +35,15 @@ to.
 
 ## Fix
 
-Journal the previous account's waiting fills under that account instead of
-dropping them, or refuse the rebinding while they wait.
+A start or an arming that binds another account journals the waiting fills under
+the account the grid leaves (for a grid never bound, under the account each was
+seen under) before the binding is written. While one cannot be stored the start
+is refused (`fills-unjournalled`). This replaces BUG-0884's drop.
 
 ## Acceptance criteria
 
-- [ ] A test rebinds a grid with a waiting fill and fails without the fix
-- [ ] The fill is journalled under the previous account, never the new one
+- [x] A test rebinds a grid with a waiting fill and fails without the fix
+- [x] The fill is journalled under the previous account, never the new one
 
 ## Out of scope
 

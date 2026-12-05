@@ -26,6 +26,7 @@
 
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
 import { logger } from "../logger";
+import type { ReboundFill } from "./liveGridVenue";
 import {
   type FillMarksStore,
   createLiveFillBook,
@@ -56,8 +57,8 @@ export interface LiveVenueBook {
   applySnapshot(snapshot: VenueSnapshot): boolean;
   applyOrderMessage(message: VenueOrderMessage): OrderMessageResult;
   drainFills(gridId: string, account?: string): LiveSlotFill[];
-  /** BUG-0884 — drops the grid's queued fills of other accounts and names them. */
-  discardForeignFills(gridId: string, account: string): LiveSlotFill[];
+  /** BUG-0888 — see `LiveFillBook.takeRebound`. */
+  takeReboundFills(gridId: string, previous: string | undefined, bound: string): ReboundFill[];
   /** BUG-0885 — a drained fill is journalled on the device. */
   settleFill(fill: LiveSlotFill): void;
   /** BUG-0885 — the runtime has a fill the journal still lacks. */
@@ -276,8 +277,8 @@ export function createLiveVenueBook(
     drainFills(gridId, account) {
       return fills.drain(gridId, account);
     },
-    discardForeignFills(gridId, account) {
-      return fills.discardForeign(gridId, account);
+    takeReboundFills(gridId, previous, bound) {
+      return fills.takeRebound(gridId, previous, bound);
     },
     settleFill(fill) {
       fills.settle(fill);
