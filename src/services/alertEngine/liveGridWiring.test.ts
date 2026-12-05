@@ -326,6 +326,36 @@ describe("FEAT-0879 review #7 — the positions in the book come from the venue'
     expect(s.wiring.env.bookUnreadable()).toBe(true);
   });
 
+  it("syncs nothing when paper switched on while the positions were read (review 2 N12)", async () => {
+    // The position read answers from the paper feed once paper is on: synced
+    // into the live OMS, it would remove every live position it lacks.
+    let paper = false;
+    let answer: (rows: never[]) => void = () => undefined;
+    const readPositions = vi.fn(() => new Promise<never[]>((resolve) => (answer = resolve)));
+    const removeOmsPosition = vi.fn();
+    const updateOmsPosition = vi.fn();
+    const s = setup({
+      paperEnabled: () => paper,
+      readPositions,
+      updateOmsPosition,
+      removeOmsPosition,
+      omsPositions: () =>
+        [{ symbol: "BTCUSDT", side: "long", amount: new Decimal(1), positionId: "pos-live" }] as unknown as ReturnType<
+          LiveGridWiringDeps["omsPositions"]
+        >,
+    });
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalled());
+
+    paper = true;
+    answer([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(removeOmsPosition).not.toHaveBeenCalled();
+    expect(updateOmsPosition).not.toHaveBeenCalled();
+    paper = false;
+    expect(s.wiring.env.bookUnreadable()).toBe(true);
+  });
+
   it("writes the venue's positions into the OMS and drops the ones it no longer lists", async () => {
     const updateOmsPosition = vi.fn();
     const removeOmsPosition = vi.fn();

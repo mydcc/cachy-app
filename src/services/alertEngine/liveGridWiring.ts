@@ -182,7 +182,15 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       // block a start. The OMS is brought to it, and the book reads the OMS.
       positions: async () => {
         const at = now();
-        const fresh = (await deps.readPositions()).map((p) => omsPositionOf(p, at));
+        const reading = executingAccount()?.id;
+        const read = await deps.readPositions();
+        // N12: paper switched on, or another account took over, while the read
+        // ran — its answer may be the paper feed or someone else's book, and
+        // syncing it would remove this account's live positions from the OMS.
+        if (reading === undefined || executingAccount()?.id !== reading) {
+          throw new Error("executing-account-changed");
+        }
+        const fresh = read.map((p) => omsPositionOf(p, at));
         syncOmsPositions(fresh, deps.omsPositions(), {
           update: deps.updateOmsPosition,
           remove: deps.removeOmsPosition,

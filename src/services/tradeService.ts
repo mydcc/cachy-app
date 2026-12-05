@@ -1170,7 +1170,12 @@ class TradeService {
      * cannot list the account's positions must stay unread, never empty.
      */
     public async readVenuePositions(): Promise<NormalizedPosition[]> {
+        // FEAT-0879 N12: while paper executes the fresh read answers from the
+        // paper book, which is not the venue's — and a live grid syncs this
+        // list into the live OMS.
+        if (paperState.enabled) throw new Error("paper-executes");
         const positions = await this.readFreshPositions("bitunix");
+        if (paperState.enabled) throw new Error("paper-executes");
         if (positions === null) throw new Error("apiErrors.missingCredentials");
         return positions;
     }
