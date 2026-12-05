@@ -1,0 +1,221 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { describe, it, expect, vi } from "vitest";
+import { Decimal } from "decimal.js";
+
+import type { GridDocument } from "../../lib/rules/types";
+import type { OMSOrder } from "../omsTypes";
+import type { GridRuntimeEnvironment } from "./gridRuntime";
+import type { GridRuntimeRecord } from "./gridStore";
+import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
+import { createLiveGridWiring, type LiveGridWiringDeps } from "./liveGridWiring";
+
+vi.mock("../logger", () => ({
+  logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+function readyLimits(): LiveGridLimits {
+  const limits = { enabled: true } as LiveGridLimits;
+  for (const key of LIVE_GRID_LIMIT_KEYS) limits[key] = new Decimal(100000);
+  limits.maxLeverage = new Decimal(20);
+  return limits;
+}
+
+const grid = (over: Partial<GridDocument> = {}) =>
+  ({
+    id: "g-1",
+    kind: "grid",
+    symbol: "BTCUSDT",
+    side: "long",
+    consequence_level: "send",
+    sizing: { basis: "quote_budget", amount: "1000" },
+    leverage: "5",
+    stop_out: [],
+    ...over,
+  }) as unknown as GridDocument;
+
+function setup(over: Partial<LiveGridWiringDeps> = {}) {
+  const listeners = new Set<(order: OMSOrder) => void>();
+  const admissions: Array<unknown> = [];
+  let tabHeld = true;
+  const released = vi.fn();
+  const grids: GridDocument[] = [grid()];
+  const records: Record<string, GridRuntimeRecord> = {
+    "g-1": { status: "active", liveAccountId: "acc-1" },
+  };
+  const deps: LiveGridWiringDeps = {
+    base: { paperEnabled: () => false } as unknown as GridRuntimeEnvironment,
+    limits: readyLimits,
+    paperEnabled: () => false,
+    activeAccount: () => ({ id: "acc-1", exchange: "bitunix" }),
+    requires: () => false,
+    tabLock: { held: () => tabHeld, release: released },
+    omsPositions: () => [],
+    subscribeOrders: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    readPendingPage: async () => [],
+    readOrderDetail: async () => null,
+    readLeverageMarginMode: async () => ({ leverage: new Decimal(5), marginMode: "ISOLATION" }),
+    positionMode: () => "ONE_WAY",
+    cancelOrder: async () => undefined,
+    placePositionStop: async () => undefined,
+    grids: () => grids,
+    records: () => records,
+    rangeStops: () => ({}),
+    journal: { addEntry: () => true, has: () => false },
+    openings: { read: () => ({}), write: () => undefined },
+    accountSize: () => new Decimal(10000),
+    liveBalance: () => new Decimal(5000),
+    liveFeeRate: () => new Decimal("0.0006"),
+    strategyHash: () => "ab".repeat(32),
+    nextJournalId: () => "j-1",
+    registerAdmission: (fn) => {
+      admissions.push(fn);
+    },
+    ...over,
+  };
+  const wiring = createLiveGridWiring(deps);
+  return {
+    wiring,
+    listeners,
+    admissions,
+    released,
+    grids,
+    records,
+    setTabHeld: (held: boolean) => {
+      tabHeld = held;
+    },
+  };
+}
+
+describe("FEAT-0879 stage 3b — the account a live grid executes on", () => {
+  it("names the active exchange account while paper is off and this tab holds the lock", () => {
+    const s = setup();
+
+    expect(s.wiring.env.live?.executingAccount()).toEqual({ id: "acc-1", venue: "bitunix" });
+  });
+
+  it("names none in a second tab: one tab trades live (H9)", () => {
+    const s = setup();
+    s.setTabHeld(false);
+
+    expect(s.wiring.env.live?.executingAccount()).toBeNull();
+  });
+
+  it("names none while paper executes", () => {
+    const s = setup({ paperEnabled: () => true });
+
+    expect(s.wiring.env.live?.executingAccount()).toBeNull();
+  });
+});
+
+describe("FEAT-0879 stage 3c — the venue's settings for the grid's own symbol", () => {
+  it("reads leverage and margin mode for the symbol asked, with the account's position mode", async () => {
+    const read = vi.fn(async () => ({ leverage: new Decimal(7), marginMode: "CROSS" }));
+    const s = setup({ readLeverageMarginMode: read, positionMode: () => "HEDGE" });
+
+    expect(await s.wiring.env.live?.venueSettings("ETHUSDT", "acc-1")).toEqual({
+      leverage: new Decimal(7),
+      marginMode: "CROSS",
+      positionMode: "HEDGE",
+    });
+    expect(read).toHaveBeenCalledWith("ETHUSDT");
+  });
+
+  it("answers nothing for an account that is not the one executing (M8)", async () => {
+    const read = vi.fn();
+    const s = setup({ readLeverageMarginMode: read });
+
+    expect(await s.wiring.env.live?.venueSettings("BTCUSDT", "acc-2")).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("answers nothing when any of the three is unknown, and never guesses", async () => {
+    const noMode = setup({ positionMode: () => undefined });
+    const noRead = setup({ readLeverageMarginMode: async () => null });
+    const thrown = setup({
+      readLeverageMarginMode: async () => {
+        throw new Error("down");
+      },
+    });
+
+    expect(await noMode.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
+    expect(await noRead.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
+    expect(await thrown.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
+  });
+});
+
+describe("FEAT-0879 stage 3b — the slot check reads the venue", () => {
+  it("refuses to answer while the venue's book has not been read: unseen is not free", () => {
+    const s = setup();
+
+    expect(() => s.wiring.env.live?.slotConflict(grid({ id: "g-2" }), { includePositions: true })).toThrow(
+      "book-unreadable",
+    );
+  });
+
+  it("finds another running live grid on the same symbol and side", async () => {
+    const s = setup();
+    await s.wiring.reconcile();
+
+    expect(s.wiring.env.live?.slotConflict(grid({ id: "g-2" }), { includePositions: true })).toEqual({
+      reason: "other-grid",
+      ownerId: "g-1",
+    });
+  });
+});
+
+describe("FEAT-0879 stage 3b — the gate's admission", () => {
+  it("is registered with the wiring and withdrawn with it", () => {
+    const s = setup();
+
+    expect(typeof s.admissions[0]).toBe("function");
+    s.wiring.teardown();
+    expect(s.admissions.at(-1)).toBeNull();
+  });
+
+  it("refuses an opening while the budgets cannot be read (M7)", () => {
+    const s = setup();
+    // Another running live grid whose budget does not read as a number.
+    s.grids.push(grid({ id: "g-2", symbol: "ETHUSDT", sizing: { basis: "quote_budget", amount: "n/a" } } as never));
+    s.records["g-2"] = { status: "active", liveAccountId: "acc-1" };
+    const admit = s.admissions[0] as (intent: unknown) => boolean;
+
+    expect(
+      admit({
+        kind: "grid",
+        attribution: { botId: "g-1", ruleId: "g-1" },
+        displayed: { accountId: "acc-1" },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("FEAT-0879 stage 3b — teardown", () => {
+  it("detaches its own order listener, releases the tab and leaves nothing behind", () => {
+    const s = setup();
+    expect(s.listeners.size).toBe(1);
+
+    s.wiring.teardown();
+
+    expect(s.listeners.size).toBe(0);
+    expect(s.released).toHaveBeenCalledTimes(1);
+  });
+});

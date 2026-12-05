@@ -67,7 +67,6 @@ export interface LiveEnvironmentDeps {
   /** Whether an exchange account executes now (paper off and one bound). */
   isLiveActive: () => boolean;
   venue: LiveVenueBook;
-  grid: (gridId: string) => GridDocument | undefined;
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   cancelOrders: LiveCancelFn;
