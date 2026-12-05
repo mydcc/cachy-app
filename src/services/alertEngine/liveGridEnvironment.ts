@@ -85,7 +85,7 @@ function asPaperPosition(position: LiveBookPosition, grid: GridDocument): PaperP
   return {
     // The venue's id, so a close and the position stop address the position
     // the venue actually holds; without one it could only be guessed.
-    positionId: position.positionId ?? `live:${grid.id}:${position.side}`,
+    positionId: position.positionId ?? "",
     symbol: position.symbol,
     side: position.side,
     amount: position.qty,
@@ -172,7 +172,9 @@ export function createLiveGridEnvironment(
         .positions()
         .map((position) => {
           const owner = ownerOfPosition(position, grids, records);
-          return owner === undefined ? null : asPaperPosition(position, owner);
+          // Without the venue's position id a close would address a guess.
+          if (owner === undefined || position.positionId === undefined) return null;
+          return asPaperPosition(position, owner);
         })
         .filter((position): position is PaperPosition => position !== null);
     },

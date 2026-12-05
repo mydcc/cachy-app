@@ -139,8 +139,15 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
 describe("ADR-0031 decision 8 — the book a live grid reads", () => {
     it("maps a venue position to the running live grid that owns the slot", () => {
         const d = deps();
-        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05" });
+        d.positions.push({
+            symbol: "BTCUSDT",
+            side: "long",
+            qty: "0.05",
+            positionId: "pos-1",
+            entryPrice: "41000",
+        });
         const env = createLiveGridEnvironment(baseEnv(), d.value);
+        expect(env.positions()[0].positionId).toBe("pos-1");
 
         expect(env.positions()).toEqual([
             expect.objectContaining({
@@ -151,6 +158,14 @@ describe("ADR-0031 decision 8 — the book a live grid reads", () => {
                 botId: "g-1",
             }),
         ]);
+    });
+
+    it("keeps out a position the venue cannot name: a close would address a guess", () => {
+        const d = deps();
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.positions()).toEqual([]);
     });
 
     it("keeps a position no live grid owns out of the book", () => {

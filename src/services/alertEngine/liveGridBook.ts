@@ -42,6 +42,8 @@ export interface LiveBookOrder {
   price?: string;
   /** Cumulative quantity filled so far, as the venue reports it. */
   filledQty?: string;
+  /** The venue's own average fill price; the limit price is only a fallback. */
+  avgPrice?: string;
   status: string;
 }
 

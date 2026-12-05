@@ -75,6 +75,14 @@ describe("the OMS order, as the book reads it", () => {
         );
     });
 
+    it("takes the venue's own fill average over the limit price", () => {
+        expect(
+            mapOmsOrder(omsOrder({ status: "filled", filledAmount: new Decimal("0.01"), avgPrice: new Decimal("40990") }))
+                ?.avgPrice,
+        ).toBe("40990");
+        expect(mapOmsOrder(omsOrder())?.avgPrice).toBeUndefined();
+    });
+
     it("maps the terminal states", () => {
         expect(mapOmsOrder(omsOrder({ status: "filled" }))?.status).toBe("FILLED");
         expect(mapOmsOrder(omsOrder({ status: "cancelled" }))?.status).toBe("CANCELED");

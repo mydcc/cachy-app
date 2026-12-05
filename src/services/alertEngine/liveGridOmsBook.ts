@@ -52,6 +52,7 @@ export function mapOmsOrder(order: OMSOrder): {
   qty: string;
   price?: string;
   filledQty?: string;
+  avgPrice?: string;
   status: string;
 } | null {
   if (order.clientOrderId === undefined) return null;
@@ -69,6 +70,7 @@ export function mapOmsOrder(order: OMSOrder): {
     qty: order.amount.toString(),
     price: order.price.toString(),
     filledQty: filled.toString(),
+    avgPrice: order.avgPrice?.toString(),
     status,
   };
 }
@@ -135,7 +137,9 @@ export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
           orderId: mapped.orderId,
           status: mapped.status as "NEW" | "PARTIALLY_FILLED" | "FILLED" | "CANCELED" | "REJECTED",
           filledQty: mapped.filledQty ?? "0",
-          avgPrice: mapped.price,
+          // The fill's own average when the venue reports one; the limit
+          // price is the fallback for an order that has not traded yet.
+          avgPrice: mapped.avgPrice ?? mapped.price,
           at: order.timestamp,
           symbol: mapped.symbol,
           side: mapped.side,

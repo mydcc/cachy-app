@@ -107,7 +107,7 @@ export function createLiveVenueBook(): LiveVenueBook {
           orderId: order.orderId,
           status: order.status as VenueOrderEvent["status"],
           filledQty: order.filledQty ?? cumulativeOf(orders, order.orderId) ?? "0",
-          avgPrice: order.price,
+          avgPrice: order.avgPrice ?? order.price,
           at: 0,
           symbol: order.symbol,
           side: order.side,
