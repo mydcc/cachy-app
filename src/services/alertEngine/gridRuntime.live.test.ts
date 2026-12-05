@@ -510,6 +510,56 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     expect(readGridState("grid-1")?.status).toBe("closed");
   });
 
+  it("names a live stop-out's close per side, so the venue fill is journalled (C5)", async () => {
+    const priceStop = (op: "lt" | "gt", value: string): Condition => ({
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op,
+      right: { kind: "constant", value },
+      timeframe: "1h",
+    });
+    saveGrid(
+      liveGrid({ side: "neutral", stop_out: [priceStop("lt", "38000"), priceStop("gt", "46000")] }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+    const held = (side: "long" | "short") => ({
+      positionId: `pos-${side}`,
+      symbol: "BTCUSDT",
+      side,
+      amount: "0.01",
+      entryPrice: "45000",
+      leverage: "10",
+      marginMode: "cross" as const,
+      realizedPnl: "0",
+      openedAt: 0,
+      origin: "bot" as const,
+      botId: "grid-1",
+      ruleId: "grid-1",
+      strategyHash: "hash-1",
+      gridOwnedAmount: "0.01",
+      gridEntryPrice: "45000",
+    });
+    let book = [held("long"), held("short")];
+    const closePosition = vi.fn(async (params: { positionSide: "long" | "short" }) => {
+      book = book.filter((p) => p.side !== params.positionSide);
+      return {};
+    });
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts(),
+        positions: () => book,
+        closePosition,
+      }),
+    );
+
+    expect((await gridRuntime.stopGrid("grid-1")).ok).toBe(true);
+    expect(closePosition.mock.calls.map(([p]) => (p as { clientId?: string }).clientId).sort()).toEqual([
+      "grid:grid-1:s-1:close",
+      "grid:grid-1:s-2:close",
+    ]);
+  });
+
   it("refuses a live start while the paper book executes", async () => {
     paperTradingService.setEnabled(true);
     gridRuntime.configure(buildTestEnv({ live: livePorts() }));

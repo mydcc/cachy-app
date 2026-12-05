@@ -64,6 +64,7 @@ import type { PositionTier } from "../../stores/market/types";
 import { logger } from "../logger";
 import type { PlaceGridOrderParams } from "../trade/gridOrder";
 import { otherLiveBudgets as liveBudgetsOf, type LiveSlotConflict } from "./liveGridBook";
+import { gridExitClientId } from "./liveGridVenue";
 import { safeTfToMs } from "../../utils/timeUtils";
 import {
   executingBotAccount,
@@ -1630,6 +1631,9 @@ export class GridRuntime {
                 ruleId: grid.id,
                 strategyHash: ruleSchema.gridContentHash(grid),
               },
+              // A live close is named, or its fill — the stop-out's loss —
+              // never reaches the journal and the daily-loss count (C5).
+              ...(isLiveGrid(grid) ? { clientId: gridExitClientId(grid.id, position.side) } : {}),
             }),
           );
           this.runOwnSync(() => env.syncBook?.());

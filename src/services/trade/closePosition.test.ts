@@ -126,6 +126,22 @@ describe("closePosition lane", () => {
         );
     });
 
+    it("names the close by the caller's clientId, so its fill can be booked (C5)", async () => {
+        const gatedRequest = vi.fn().mockResolvedValue({ code: "0" });
+        const svc = createClosePositionService(ports({ gatedRequest }));
+
+        await svc.closePosition({
+            symbol: "BTCUSDT",
+            positionSide: "long",
+            forceFullClose: true,
+            clientId: "grid:grid-1:s-1:close",
+        });
+        await svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true });
+
+        expect(gatedRequest.mock.calls[0][0].payload.clientId).toBe("grid:grid-1:s-1:close");
+        expect(gatedRequest.mock.calls[1][0].payload).not.toHaveProperty("clientId");
+    });
+
     it("leaves a manual close unstamped", async () => {
         const gatedRequest = vi.fn().mockResolvedValue({ code: "0" });
         const svc = createClosePositionService(ports({ gatedRequest }));

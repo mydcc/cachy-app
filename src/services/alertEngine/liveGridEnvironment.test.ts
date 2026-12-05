@@ -366,6 +366,37 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(d.journalEntries[1].status).toBe("Lost");
     });
 
+    it("journals a stop-out's close against the position's entry, loss included (C5)", async () => {
+        const d = deps();
+        d.positions.push({
+            symbol: "BTCUSDT",
+            side: "long",
+            qty: "0.01",
+            positionId: "pos-1",
+            entryPrice: "41000",
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        await env.closePosition({
+            symbol: "BTCUSDT",
+            positionSide: "long",
+            amount: new Decimal("0.01"),
+            origin: "bot",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+            clientId: "grid:g-1:s-1:close",
+        });
+        d.fills.push(
+            openFill({ leg: "close", slotIndex: -1, side: "SELL", price: new Decimal("40000"), at: 3000 }),
+        );
+        env.fills();
+
+        const booked = d.journalEntries.at(-1)!;
+        expect(booked.tradeType).toBe("long");
+        expect(booked.entryPrice.toString()).toBe("41000");
+        // The loss reaches the journal, and with it the daily-loss count.
+        expect(booked.status).toBe("Lost");
+    });
+
     it("places the venue stop after the first fill of the direction, once", async () => {
         const d = deps();
         d.fills.push(openFill());

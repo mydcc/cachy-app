@@ -41,7 +41,7 @@ import {
 } from "./liveGridBook";
 import { ensureVenueStops, liveGridJournalEntry, withdrawOwnedOrders } from "./liveGridOps";
 import type { LiveCancelFn } from "./liveGridOps";
-import type { LiveSlotFill } from "./liveGridVenue";
+import { gridClientIdOf, gridExitSide, type LiveSlotFill } from "./liveGridVenue";
 
 /** The venue's own book, as the runtime reads it. */
 export interface LiveVenueBook {
@@ -219,6 +219,29 @@ export function createLiveGridEnvironment(
       active() ? withdraw(botId) : base.cancelOrdersOwnedBy(botId),
     cancelOpeningOrdersOwnedBy: (botId) =>
       active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
+    closePosition: async (params) => {
+      if (!active()) return base.closePosition(params);
+      const parsed = params.clientId === undefined ? null : gridClientIdOf(params.clientId);
+      const exitSide = parsed === null ? null : gridExitSide(parsed.slotIndex);
+      if (parsed !== null && exitSide !== null) {
+        // The close's fill comes back without an entry: keep the position's
+        // own, so the stop-out books its real result (C5).
+        const symbol = params.symbol.trim().toUpperCase();
+        const held = deps.venue
+          .positions()
+          .find((p) => p.symbol.trim().toUpperCase() === symbol && p.side === exitSide);
+        const slot = `${parsed.gridId}:${parsed.slotIndex}`;
+        openDirections.set(slot, exitSide);
+        if (held?.entryPrice !== undefined) {
+          openingFills.set(slot, {
+            price: new Decimal(held.entryPrice),
+            qty: params.amount ?? new Decimal(held.qty),
+            at: base.now?.() ?? Date.now(),
+          });
+        }
+      }
+      return base.closePosition(params);
+    },
     settleCancels: async (botId) => {
       const pending = pendingCancels.get(botId);
       if (pending === undefined) return { failed: 0 };

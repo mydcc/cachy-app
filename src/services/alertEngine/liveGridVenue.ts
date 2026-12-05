@@ -112,6 +112,27 @@ export interface GridClientId {
 }
 
 /** `grid:<id>:s<n>:open|close`, the id every grid order carries. */
+/**
+ * The slot a stop-out's close is booked under. The ladder's slots count from
+ * zero, so the two sides of a neutral grid take the indices below it: each
+ * close is named on its own and its fill is journalled against its side.
+ */
+export function gridExitSlot(side: "long" | "short"): number {
+  return side === "long" ? -1 : -2;
+}
+
+/** The side a stop-out slot closes, or `null` for one of the ladder's slots. */
+export function gridExitSide(slotIndex: number): "long" | "short" | null {
+  if (slotIndex === -1) return "long";
+  if (slotIndex === -2) return "short";
+  return null;
+}
+
+/** C5 — the clientId of a stop-out's close, read back by the fill intake. */
+export function gridExitClientId(gridId: string, side: "long" | "short"): string {
+  return `grid:${gridId}:s${gridExitSlot(side)}:close`;
+}
+
 export function gridClientIdOf(clientId: string): GridClientId | null {
   const match = /^grid:(.+):s(-?\d+):(open|close)$/.exec(clientId);
   if (match === null) return null;
