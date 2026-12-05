@@ -73,7 +73,11 @@ import { tradeService } from "../tradeService";
 import { externalFeedStore } from "./externalFeedStore";
 import { notifyGridBookReset, setGridBookChangeListener } from "./gridBookBus";
 import { gridRuntime, type GridRuntimeEnvironment, type LiveGridPorts } from "./gridRuntime";
-import { patchGridState, readGridState, saveGrid } from "./gridStore";
+import { patchGridState, readGridState, readGridStates, readGrids, saveGrid } from "./gridStore";
+import { createLiveGridEnvironment } from "./liveGridEnvironment";
+import { createLiveVenueBook } from "./liveVenueBook";
+import type { LiveBookPosition } from "./liveGridBook";
+import type { JournalEntry } from "../../stores/types";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
@@ -634,5 +638,141 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
       reason: "live-not-ready:limit-unset:maxDailyLossUsdt",
     });
     expect(reads).toBe(0);
+  });
+});
+
+/**
+ * FEAT-0879 stage 3b — the runtime on the live environment, against a venue
+ * book driven like the order channel. The units above each hold their part;
+ * this holds the seams between them, where a live fill was once invisible to
+ * the runtime and a second read of the fills came back empty.
+ */
+describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
+  function harness() {
+    const book = createLiveVenueBook(() => Date.now());
+    book.applySnapshot({ orders: [], positions: [] });
+    const placed: string[] = [];
+    let seq = 0;
+    let positions: LiveBookPosition[] = [];
+    const journal: JournalEntry[] = [];
+    const base = buildTestEnv({
+      paperEnabled: () => false,
+      placeGridOrder: async (params) => {
+        placed.push(params.clientId);
+        const orderId = `v-${++seq}`;
+        const buying = (params.gridSide === "long") === (params.leg === "open");
+        book.applyOrderMessage({
+          clientId: params.clientId,
+          orderId,
+          status: "NEW",
+          filledQty: "0",
+          symbol: params.symbol,
+          side: buying ? "BUY" : "SELL",
+          tradeSide: params.leg === "open" ? "OPEN" : "CLOSE",
+          qty: params.qty.toString(),
+          price: params.price.toString(),
+          at: Date.now(),
+        });
+        return { orderId };
+      },
+    });
+    const env = createLiveGridEnvironment(
+      { ...base, live: livePorts() },
+      {
+        isLiveActive: () => true,
+        venue: {
+          orders: () => book.orders(),
+          positions: () => positions,
+          bookUnreadable: () => book.bookUnreadable(),
+          needsReconcile: () => book.needsReconcile(),
+          drainFills: (gridId) => book.drainFills(gridId),
+        },
+        grids: () => readGrids(),
+        records: () => readGridStates(),
+        cancelOrders: async () => ({ failed: [] }),
+        placePositionStop: async () => undefined,
+        journal: {
+          addEntry: (entry) => {
+            journal.push(entry);
+            return true;
+          },
+          has: (id) => journal.some((entry) => String(entry.id) === id),
+        },
+        accountSize: () => new Decimal(10000),
+        liveBalance: () => new Decimal(100000),
+        liveFeeRate: () => new Decimal(0),
+        accountId: () => "acc-1",
+        strategyHash: () => "ab".repeat(32),
+        nextJournalId: () => `j-${journal.length + 1}`,
+        throttle: { place: (run) => run() },
+      },
+    );
+    gridRuntime.configure(env);
+
+    const fill = (clientId: string) => {
+      const order = book.orders().find((o) => o.clientId === clientId && o.status === "NEW");
+      if (order === undefined) throw new Error(`no resting ${clientId}`);
+      book.applyOrderMessage({
+        clientId,
+        orderId: order.orderId,
+        status: "FILLED",
+        filledQty: order.qty,
+        avgPrice: order.price,
+        symbol: order.symbol,
+        side: order.side,
+        tradeSide: order.tradeSide,
+        qty: order.qty,
+        price: order.price,
+        at: Date.now(),
+      });
+    };
+    return {
+      placed,
+      journal,
+      fill,
+      setPositions: (next: LiveBookPosition[]) => {
+        positions = next;
+      },
+    };
+  }
+
+  it("lays the ladder, and after a fill lays the slot's close instead of its opening again", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+
+    expect(await gridRuntime.startGrid("grid-1", { confirmLive: true } as never)).toEqual({ ok: true });
+    const ladder = [...h.placed];
+    expect(ladder.length).toBeGreaterThan(0);
+    expect(ladder.every((id) => id.endsWith(":open"))).toBe(true);
+
+    const first = ladder[0];
+    h.fill(first);
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+    h.placed.length = 0;
+    await gridRuntime.reconcileGrid("grid-1");
+
+    const slot = first.replace(/:open$/, "");
+    expect(h.placed).toContain(`${slot}:close`);
+    expect(h.placed).not.toContain(first);
+    expect(h.journal.map((entry) => entry.status)).toEqual(["Open"]);
+  });
+
+  it("closes the slot at a profit, journals it, and lays its opening again", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    const opening = h.placed[0];
+    const slot = opening.replace(/:open$/, "");
+    h.fill(opening);
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+    await gridRuntime.reconcileGrid("grid-1");
+
+    h.fill(`${slot}:close`);
+    h.setPositions([]);
+    h.placed.length = 0;
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(h.journal.map((entry) => entry.status)).toEqual(["Open", "Won"]);
+    expect(h.placed).toContain(opening);
   });
 });
