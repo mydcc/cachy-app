@@ -2,7 +2,7 @@
 id: FEAT-0879
 title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
-status: in-progress
+status: done
 assignee: claude
 branch: feat/live-grid-surfaces
 priority: P2
@@ -131,7 +131,7 @@ in stages, each its own PR with human review:
   documented, and an accepted `clientId` is never sent again (a cycle suffix
   per slot and leg). Whether the venue limits the id's length is not
   documented and not verified.
-- Stage 4 in review (`feat/live-grid-surfaces`): the surfaces. "Run live"
+- Stage 4 shipped (#4759): the surfaces. "Run live"
   writes the `send` copy after a confirmation naming account, budget, venue
   stop and limits; the editor keeps a grid's consequence level; paper and
   live grids no longer count against each other's slots; a live grid is
@@ -142,83 +142,87 @@ in stages, each its own PR with human review:
   the grid is active or paused, and a tab not running the grid refuses to
   switch. A grid whose account is gone can be ended on the device. A restored
   backup is not intercepted.
-- Open: stage 4. Each stage is claimed on its own branch while it is
-  worked on; after its merge the item returns to `specced` with this note
-  updated, in a follow-up docs PR.
+- Acceptance audit after stage 4: four criteria lacked their test (two starts
+  against one total and a refused start, the private socket dropped mid-run,
+  the venue stop with the runtime stopped, a live loss engaging the switch);
+  the tests were added without a production change. Hedge mode being required
+  for every live grid covers the neutral-grid clause.
+- Follow-ups: [`BUG-0882`](../bugs/BUG-0882-live-grid-cancel-shows-as-manual.md),
+  [`BUG-0883`](../bugs/BUG-0883-live-grid-stalls-on-an-order-the-venue-forgot.md).
 
 ## Acceptance criteria
 
 Settings and readiness
 
-- [ ] A live start with any ADR-0031 decision 6 limit unset is refused, and
+- [x] A live start with any ADR-0031 decision 6 limit unset is refused, and
       the refusal names it; a test per limit
-- [ ] No default value ships for any of those limits
-- [ ] A grid budget above the per-grid limit, or one that takes all live
+- [x] No default value ships for any of those limits
+- [x] A grid budget above the per-grid limit, or one that takes all live
       grids above the total, is refused at start, arming and resume
-- [ ] Two live starts in one tick, and in two tabs, cannot both pass the
+- [x] Two live starts in one tick, and in two tabs, cannot both pass the
       total; a failed start releases its reservation
 
 Document and binding
 
-- [ ] "Run live" writes a `send` copy with `derived_from_hash`; the paper grid
+- [x] "Run live" writes a `send` copy with `derived_from_hash`; the paper grid
       and its hash are unchanged
-- [ ] The account id is stored beside the document, written at confirmation
+- [x] The account id is stored beside the document, written at confirmation
       or arming; a triggered start never binds, and refuses with
       `account_unavailable` when its account is not executing
-- [ ] A live grid without a price stop is refused
-- [ ] A non-Bitunix live grid is refused with a named reason
-- [ ] A start is refused, with the setting named, when the symbol is not
+- [x] A live grid without a price stop is refused
+- [x] A non-Bitunix live grid is refused with a named reason
+- [x] A start is refused, with the setting named, when the symbol is not
       isolated margin, the account's symbol leverage differs from the grid's,
       or a neutral grid's account is not in hedge mode; no account setting is
       changed
-- [ ] A start is refused while the confirmation policy would ask per order
+- [x] A start is refused while the confirmation policy would ask per order
       for a placement, cancel or close the run needs
 
 Gate and execution
 
-- [ ] Every live grid order passes `orderGate`, proven by a test that adds a
+- [x] Every live grid order passes `orderGate`, proven by a test that adds a
       bypassing path and fails
-- [ ] The gate refuses a live grid intent whose bound account is not the
+- [x] The gate refuses a live grid intent whose bound account is not the
       executing one, and an opening whose readiness fails at approval time;
       a close of a running live grid still passes
-- [ ] The kill switch stops new openings mid-run and lets closes and cancels
+- [x] The kill switch stops new openings mid-run and lets closes and cancels
       through, without unwinding the position
-- [ ] Openings are `POST_ONLY`, closes reduce-only
-- [ ] Placements stay below the venue's rate limit; a rate-limit answer leads
+- [x] Openings are `POST_ONLY`, closes reduce-only
+- [x] Placements stay below the venue's rate limit; a rate-limit answer leads
       to reconciliation before the next placement
 
 Venue truth
 
-- [ ] After a socket gap or restart, nothing is placed before reconciliation;
+- [x] After a socket gap or restart, nothing is placed before reconciliation;
       a test drops the socket mid-run
-- [ ] Fills are matched by `clientId`; a partial fill books exactly its size
-- [ ] An order the runtime cannot account for halts placements and is neither
+- [x] Fills are matched by `clientId`; a partial fill books exactly its size
+- [x] An order the runtime cannot account for halts placements and is neither
       cancelled nor adopted
 
 Protection and stop-out
 
-- [ ] The first fill of each direction places the position stop at the grid's
+- [x] The first fill of each direction places the position stop at the grid's
       price stop on mark price; a failed or vanished venue stop halts
       openings and is reported
-- [ ] A test with the runtime stopped shows the position still carries the
+- [x] A test with the runtime stopped shows the position still carries the
       venue stop
-- [ ] A live stop-out cancels exactly the grid's resting orders by `clientId`
+- [x] A live stop-out cancels exactly the grid's resting orders by `clientId`
       and closes its own position; no manual order or position on the symbol
       is touched, and `cancel-all` is never sent
-- [ ] Switching away from the bound account, or removing its credentials,
+- [x] Switching away from the bound account, or removing its credentials,
       cancels the grid's resting openings and leaves position and venue stop
       in place
 
 Journal and limits
 
-- [ ] Each live fill and close writes a journal entry (`origin: "bot"`, the
+- [x] Each live fill and close writes a journal entry (`origin: "bot"`, the
       grid's `botId`, not paper) at once; a test shows a live grid loss
       reaching the daily-loss counter and engaging the switch without a sync
 
 General
 
-- [ ] German and English strings
-- [ ] Live grid state never leaves the device
+- [x] German and English strings
+- [x] Live grid state never leaves the device
 
 ## Out of scope
 

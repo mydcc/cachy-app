@@ -694,18 +694,19 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
  * the runtime and a second read of the fills came back empty.
  */
 describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
-  function harness() {
+  function harness(live: Partial<LiveGridPorts> = {}) {
     const book = createLiveVenueBook(() => Date.now());
     book.applySnapshot({ orders: [], positions: [] });
     const placed: string[] = [];
     const cancelled: string[] = [];
-    const hooks: { onCancel?: () => void; hangCancel?: boolean } = {};
+    const hooks: { onCancel?: () => void; hangCancel?: boolean; refusePlacement?: boolean } = {};
     let seq = 0;
     let positions: LiveBookPosition[] = [];
     const journal: JournalEntry[] = [];
     const base = buildTestEnv({
       paperEnabled: () => false,
       placeGridOrder: async (params) => {
+        if (hooks.refusePlacement) throw new Error("venue refused");
         placed.push(params.clientId);
         const orderId = `v-${++seq}`;
         const buying = (params.gridSide === "long") === (params.leg === "open");
@@ -726,7 +727,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
       },
     });
     const env = createLiveGridEnvironment(
-      { ...base, live: livePorts() },
+      { ...base, live: livePorts(live) },
       {
         isLiveActive: () => true,
         venue: {
@@ -810,6 +811,42 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
       },
     };
   }
+
+  // Each grid binds 4000; the total fits one of them only.
+  const totalForOne = {
+    limits: () => ({ ...readyLimits(), maxLiveGridsTotalBudgetUsdt: new Decimal(6000) }),
+  };
+  const saveTwoLiveGrids = () => {
+    setLivePrice("42000");
+    saveGrid(liveGrid());
+    saveGrid(
+      liveGrid({
+        id: "grid-2",
+        side: "short",
+        stop_out: [{ ...closeAbove("44500"), timeframe: "1h" }],
+      }),
+    );
+  };
+
+  it("lets only one of two starts in one tick take the last of the total budget", async () => {
+    harness(totalForOne);
+    saveTwoLiveGrids();
+
+    const results = await Promise.all([gridRuntime.startGrid("grid-1"), gridRuntime.startGrid("grid-2")]);
+
+    expect(results).toEqual([{ ok: true }, { ok: false, reason: "live-not-ready:budget-above-total-limit" }]);
+  });
+
+  it("releases the budget of a start the venue refused", async () => {
+    const h = harness(totalForOne);
+    saveTwoLiveGrids();
+    h.hooks.refusePlacement = true;
+    expect((await gridRuntime.startGrid("grid-1")).ok).toBe(false);
+    expect(readGridState("grid-1")).toBeUndefined();
+
+    h.hooks.refusePlacement = false;
+    expect(await gridRuntime.startGrid("grid-2")).toEqual({ ok: true });
+  });
 
   it("lays the ladder, and after a fill lays the slot's close instead of its opening again", async () => {
     const h = harness();
