@@ -45,6 +45,9 @@ const venue = vi.hoisted(() => ({
     stops: [] as Array<Record<string, unknown>>,
     trades: [] as Array<Record<string, unknown>>,
     unknown: [] as string[],
+    /** While set, the pending-orders read does not answer. */
+    holdPending: null as Promise<void> | null,
+    pendingReads: 0,
     nextId: 1,
 }));
 vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
@@ -67,6 +70,8 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
                 return answer({ orderId, clientId: payload.clientId });
             }
             if (path === "/api/orders" && payload.type === "pending") {
+                venue.pendingReads += 1;
+                if (venue.holdPending) await venue.holdPending;
                 const orders = venue.orders
                     .filter((o) => o.done !== true)
                     .map((o) => ({
@@ -91,7 +96,8 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
                 if (action === "pending") {
                     return answer(venue.stops.map((s) => ({ id: "s-1", symbol: "BTCUSDT", positionId: s.positionId, slPrice: s.slPrice })));
                 }
-                venue.stops.push(payload);
+                // The signed transport carries a TP/SL request's body as text.
+                venue.stops.push(typeof request.payload === "string" ? JSON.parse(request.payload) : payload);
                 return answer({ orderId: "s-1" });
             }
             if (path === "/api/sync") return answer({ data: venue.trades });
@@ -101,6 +107,7 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
     };
 });
 
+import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
 import { migrateAccounts } from "./settings/accounts";
 vi.mock("./settings.svelte", async () => {
     const actual = await vi.importActual<typeof import("./settings.svelte")>("./settings.svelte");
@@ -117,6 +124,7 @@ vi.mock("./settings.svelte", async () => {
 
 import { ruleSchema } from "../lib/rules/ruleSchema";
 import type { GridDocument } from "../lib/rules/types";
+import { bitunixWs, onPrivateStreamGap } from "../services/bitunixWs";
 import { gridRuntime } from "../services/alertEngine/gridRuntime";
 import { readGridState, saveGrid } from "../services/alertEngine/gridStore";
 import { externalFeedStore } from "../services/alertEngine/externalFeedStore";
@@ -168,7 +176,7 @@ function liveGrid(): GridDocument {
     };
 }
 
-function fill(order: Record<string, unknown>): void {
+function fill(order: Record<string, unknown>, price = String(order.price)): void {
     order.done = true;
     venue.trades.unshift({
         tradeId: `t-${String(order.orderId)}`,
@@ -176,7 +184,7 @@ function fill(order: Record<string, unknown>): void {
         clientId: order.clientId,
         side: order.side,
         qty: order.qty,
-        price: order.price,
+        price,
         fee: "0.1",
         ctime: Date.now(),
     });
@@ -190,13 +198,51 @@ function fill(order: Record<string, unknown>): void {
         price: new Decimal(String(order.price)),
         amount: new Decimal(String(order.qty)),
         filledAmount: new Decimal(String(order.qty)),
-        avgPrice: new Decimal(String(order.price)),
+        avgPrice: new Decimal(price),
         fee: new Decimal("0.1"),
         timestamp: Date.now(),
         updatedAt: Date.now(),
     });
 }
 
+/** Starts the grid and returns the openings it laid. */
+async function startLiveGrid(): Promise<Array<Record<string, unknown>>> {
+    saveGrid(liveGrid());
+    // The first ask may come before the venue's book has been read.
+    await vi.waitFor(async () => expect(await gridRuntime.startGrid("grid-live")).toEqual({ ok: true }), {
+        timeout: 5_000,
+        interval: 100,
+    });
+    return venue.orders.filter((o) => o.tradeSide === "OPEN");
+}
+
+/** The venue fills an opening: a position appears, then the fill arrives. */
+function openPosition(opened: Record<string, unknown>): void {
+    venue.positions.push({
+        positionId: "pos-1",
+        symbol: "BTCUSDT",
+        side: "LONG",
+        size: opened.qty,
+        entryPrice: opened.price,
+        leverage: "10",
+        marginMode: "ISOLATION",
+        unrealizedPnl: "0",
+    });
+    omsService.updatePosition({
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: new Decimal(String(opened.qty)),
+        entryPrice: new Decimal(String(opened.price)),
+        unrealizedPnl: new Decimal(0),
+        leverage: new Decimal(10),
+        marginMode: "isolated",
+        positionId: "pos-1",
+        lastUpdated: Date.now(),
+    });
+    fill(opened);
+}
+
+const originalNavigator = globalThis.navigator;
 let teardown: () => void = () => undefined;
 
 beforeAll(async () => {
@@ -208,7 +254,16 @@ beforeAll(async () => {
 
 beforeEach(() => {
     localStorage.clear();
-    Object.assign(venue, { orders: [], positions: [], stops: [], trades: [], unknown: [], nextId: 1 });
+    Object.assign(venue, {
+        orders: [],
+        positions: [],
+        stops: [],
+        trades: [],
+        unknown: [],
+        holdPending: null,
+        pendingReads: 0,
+        nextId: 1,
+    });
     vi.stubGlobal("navigator", {
         ...globalThis.navigator,
         locks: { request: async (_n: string, _o: unknown, run: (lock: { name: string }) => unknown) => run({ name: "l" }) },
@@ -223,6 +278,7 @@ beforeEach(() => {
     accountState.setPositionMode("HEDGE");
     accountState.updateBalanceFromWs({ coin: "USDT", available: "50000", margin: "0", frozen: "0" });
     journalState.set([]);
+    riskState.reloadFromStorage();
     riskState.setLiveGridsEnabled(true);
     riskState.setLimit("maxLeverage", "20");
     riskState.setLimit("maxDailyLossUsdt", "100000");
@@ -267,7 +323,7 @@ beforeEach(() => {
             updatePosition: (position) => omsService.updatePosition(position),
             removePosition: (symbol, side) => omsService.removePosition(symbol, side),
         },
-        subscribeGaps: () => () => undefined,
+        subscribeGaps: onPrivateStreamGap,
     });
     teardown = live.teardown;
     gridRuntime.configure(live.env);
@@ -278,49 +334,21 @@ afterEach(() => {
     gridRuntime.configure(null);
     rmsService.uninstallGateHooks();
     riskState.setLiveGridsEnabled(false);
-    vi.unstubAllGlobals();
+    // Only this suite's stub: unstubbing all would take the setup file's storage too.
+    vi.stubGlobal("navigator", originalNavigator);
 });
 
 describe("FEAT-0879 — a live cycle through the production path", () => {
     it(
         "lays maker openings, answers a fill with its close and stop, journals the cycle and re-opens",
         async () => {
-            saveGrid(liveGrid());
-
-            // The first ask may come before the venue's book has been read.
-            await vi.waitFor(async () => expect(await gridRuntime.startGrid("grid-live")).toEqual({ ok: true }), {
-                timeout: 5_000,
-                interval: 100,
-            });
-
-            const openings = venue.orders.filter((o) => o.tradeSide === "OPEN");
+            const openings = await startLiveGrid();
             expect(openings.length).toBeGreaterThan(0);
             expect(openings.every((o) => o.effect === "POST_ONLY")).toBe(true);
             expect(new Set(openings.map((o) => o.clientId)).size).toBe(openings.length);
 
             const opened = openings[openings.length - 1];
-            venue.positions.push({
-                positionId: "pos-1",
-                symbol: "BTCUSDT",
-                side: "LONG",
-                size: opened.qty,
-                entryPrice: opened.price,
-                leverage: "10",
-                marginMode: "ISOLATION",
-                unrealizedPnl: "0",
-            });
-            omsService.updatePosition({
-                symbol: "BTCUSDT",
-                side: "long",
-                amount: new Decimal(String(opened.qty)),
-                entryPrice: new Decimal(String(opened.price)),
-                unrealizedPnl: new Decimal(0),
-                leverage: new Decimal(10),
-                marginMode: "isolated",
-                positionId: "pos-1",
-                lastUpdated: Date.now(),
-            });
-            fill(opened);
+            openPosition(opened);
 
             await vi.waitFor(() => expect(venue.orders.some((o) => o.tradeSide === "CLOSE")).toBe(true), { timeout: 5_000 });
             await vi.waitFor(() => expect(venue.stops.length).toBeGreaterThan(0), { timeout: 5_000 });
@@ -342,6 +370,86 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
             expect(readGridState("grid-live")?.status).toBe("active");
             expect(venue.unknown).toEqual([]);
+        },
+        30_000,
+    );
+
+    it(
+        "places nothing after the private socket dropped mid-run until the venue was read again",
+        async () => {
+            const openings = await startLiveGrid();
+            const placedBefore = venue.orders.length;
+            const readsBefore = venue.pendingReads;
+            let answer: () => void = () => undefined;
+            venue.holdPending = new Promise<void>((resolve) => (answer = resolve));
+
+            (bitunixWs as unknown as { cleanup: (type: "private") => void }).cleanup("private");
+            openPosition(openings[openings.length - 1]);
+
+            await vi.waitFor(() => expect(venue.pendingReads).toBeGreaterThan(readsBefore), { timeout: 5_000 });
+            await gridRuntime.reconcileGrid("grid-live");
+            expect(venue.orders).toHaveLength(placedBefore);
+
+            venue.holdPending = null;
+            answer();
+            await vi.waitFor(() => expect(venue.orders.some((o) => o.tradeSide === "CLOSE")).toBe(true), {
+                timeout: 8_000,
+            });
+        },
+        30_000,
+    );
+
+    it(
+        "leaves the position its venue stop when the runtime stops",
+        async () => {
+            const openings = await startLiveGrid();
+            openPosition(openings[openings.length - 1]);
+            await vi.waitFor(() => expect(venue.stops.length).toBeGreaterThan(0), { timeout: 5_000 });
+            const stops = structuredClone(venue.stops);
+            const transport = vi.mocked(exchangeSignedFetch);
+            await vi.waitFor(() => expect(venue.orders.some((o) => o.tradeSide === "CLOSE")).toBe(true), {
+                timeout: 5_000,
+            });
+            transport.mockClear();
+
+            teardown();
+            gridRuntime.configure(null);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(venue.stops).toEqual(stops);
+            expect(venue.stops[0]).toMatchObject({ positionId: "pos-1" });
+            expect(transport.mock.calls.filter(([request]) => request.cachyPath.startsWith("/api/tpsl"))).toEqual([]);
+        },
+        30_000,
+    );
+
+    it(
+        "counts a live loss and engages the kill switch without a history sync",
+        async () => {
+            riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "1");
+            const openings = await startLiveGrid();
+            const opened = openings[openings.length - 1];
+            openPosition(opened);
+            await vi.waitFor(() => expect(venue.orders.some((o) => o.tradeSide === "CLOSE")).toBe(true), {
+                timeout: 5_000,
+            });
+            expect(riskState.isKillSwitchEngaged).toBe(false);
+
+            const close = venue.orders.find((o) => o.tradeSide === "CLOSE")!;
+            const placedBefore = venue.orders.length;
+            venue.positions.splice(0);
+            omsService.removePosition("BTCUSDT", "long");
+            // The venue reports the close well below the entry: a loss.
+            fill(close, "39000");
+
+            await vi.waitFor(() => expect(journalState.entries.some((e) => e.status === "Lost")).toBe(true), {
+                timeout: 5_000,
+            });
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
+            // The grid's own next opening is the order attempt that arms the switch.
+            await vi.waitFor(() => expect(riskState.isKillSwitchEngaged).toBe(true), { timeout: 8_000 });
+            expect(venue.orders.slice(placedBefore).filter((o) => o.tradeSide === "OPEN")).toEqual([]);
+            expect(riskState.lastHistorySyncAt).toBeNull();
         },
         30_000,
     );
