@@ -36,6 +36,8 @@ export const CONSTANTS = {
   // the settings blob: the kill switch is written synchronously on every
   // change, and it must not share a debounced save with anything else.
   LOCAL_STORAGE_RISK_KEY: "cachy_risk_limits",
+  // FEAT-0879: a live grid's open slots, so a reload still books a close against its entry.
+  LOCAL_STORAGE_LIVE_GRID_OPENINGS_KEY: "cachy_live_grid_openings",
   // FEAT-0012. Class A: simulated balances and positions are the user's
   // trading behaviour and stay on this device, like the journal.
   LOCAL_STORAGE_PAPER_KEY: "cachy_paper_trading",

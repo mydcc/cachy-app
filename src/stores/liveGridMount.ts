@@ -1,0 +1,189 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 — the live grid mounted on the app's stores (ADR-0031).
+ *
+ * Everything that decides lives in `liveGridWiring.ts` and below; this file
+ * only says where each read comes from. The transport and the OMS are handed
+ * in by the caller, which loads them lazily the way the rest of the grid
+ * runtime's environment does.
+ */
+
+import { Decimal } from "decimal.js";
+import { CONSTANTS, VENUE_DEFAULT_FEE_RATES } from "../lib/constants";
+import { ruleSchema } from "../lib/rules/ruleSchema";
+import { BitunixLeverageMarginModeSchema } from "../types/apiSchemas";
+import type { NormalizedOrder } from "../types/exchange";
+import { generateId, unwrapApiEnvelope, type ApiEnvelope } from "../utils/utils";
+import {
+  buildLeverageMarginModeQueryParams,
+  buildPendingOrdersQueryParams,
+} from "../utils/exchange/venueQueries";
+import { logger } from "../services/logger";
+import { registerLiveGridAdmission } from "../services/orderGate";
+import type { OMSOrder, OMSPosition } from "../services/omsTypes";
+import { gridRuntime, type GridRuntimeEnvironment } from "../services/alertEngine/gridRuntime";
+import { readGridStates, readGrids } from "../services/alertEngine/gridStore";
+import { createLiveGridWiring, type LiveGridWiring } from "../services/alertEngine/liveGridWiring";
+import type { StoredOpening } from "../services/alertEngine/liveGridEnvironment";
+import { acquireLiveTabLock, type TabLocks } from "../services/alertEngine/liveGridTabLock";
+import { accountState } from "./account.svelte";
+import { confirmationPolicyStore } from "./confirmationPolicy.svelte";
+import { journalState } from "./journal.svelte";
+import { paperState } from "./paperTrading.svelte";
+import { riskState } from "./riskLimits.svelte";
+import { activeAccount } from "./settings/activeAccount";
+import { settingsState } from "./settings.svelte";
+import { tradeState } from "./trade.svelte";
+
+/** Percentages, as the venue and the Settings state them, to the fraction the runtime multiplies by. */
+const PERCENT = 100;
+
+/**
+ * The taker rate as a fraction: the venue's own when it has told one, else
+ * the trader's Settings rate, else the venue's documented default. Taker is
+ * the dearer leg, so an estimate built on it does not flatter a grid.
+ */
+export function liveFeeFraction(remotePercent: Decimal | undefined, settingsPercent: unknown): Decimal {
+  if (remotePercent !== undefined && remotePercent.isFinite()) return remotePercent.div(PERCENT);
+  try {
+    const parsed = new Decimal(String(settingsPercent));
+    if (parsed.isFinite()) return parsed.div(PERCENT);
+  } catch {
+    // Unparseable: the documented default below is the answer.
+  }
+  return new Decimal(VENUE_DEFAULT_FEE_RATES.bitunix.taker).div(PERCENT);
+}
+
+/** The leverage and margin mode in a `/api/leverage-margin-mode` answer, or `null` when it states neither. */
+export function leverageMarginOf(json: unknown): { leverage: Decimal; marginMode: string } | null {
+  if (json === null || typeof json !== "object") return null;
+  const { data } = unwrapApiEnvelope<Record<string, unknown>>(json as ApiEnvelope<Record<string, unknown>>);
+  const parsed = BitunixLeverageMarginModeSchema.safeParse(data);
+  if (!parsed.success) return null;
+  return { leverage: new Decimal(parsed.data.leverage), marginMode: parsed.data.marginMode };
+}
+
+/** The openings a previous session stored; anything unreadable reads as none. */
+export function storedOpeningsOf(raw: string | null): Readonly<Record<string, unknown>> {
+  if (raw === null) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function journalHasEntry(entries: readonly { id: number | string }[], id: string): boolean {
+  return entries.some((entry) => String(entry.id) === id);
+}
+
+type TradeService = typeof import("../services/tradeService").tradeService;
+
+export interface LiveGridMountDeps {
+  base: GridRuntimeEnvironment;
+  tradeService: TradeService;
+  oms: {
+    positions: () => readonly OMSPosition[];
+    subscribe: (fn: (order: OMSOrder) => void) => () => void;
+  };
+}
+
+function storage(): Storage | null {
+  return typeof localStorage === "undefined" ? null : localStorage;
+}
+
+/** Builds the live grid on the stores; call `teardown` on the result when the runtime goes down. */
+export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
+  const { tradeService } = deps;
+  const locks =
+    typeof navigator !== "undefined" ? (navigator as { locks?: TabLocks }).locks : undefined;
+
+  return createLiveGridWiring({
+    base: deps.base,
+    limits: () => riskState.liveGridLimits(),
+    paperEnabled: () => paperState.enabled,
+    activeAccount: () => activeAccount(),
+    requires: (action) => confirmationPolicyStore.requires(action),
+    tabLock: acquireLiveTabLock(locks),
+    omsPositions: deps.oms.positions,
+    subscribeOrders: deps.oms.subscribe,
+    readPendingPage: async (skip) => {
+      const response = await tradeService.signedRequest<{ orders?: NormalizedOrder[] }>(
+        "/api/orders",
+        { type: "pending", skip },
+        undefined,
+        buildPendingOrdersQueryParams("bitunix", { skip }),
+      );
+      // An answer without an order list is not an empty book.
+      if (!Array.isArray(response?.orders)) throw new Error("pending-orders-unreadable");
+      return response.orders;
+    },
+    // A venue that cannot find the order throws here, and the reconcile stays
+    // owed: an order that might still rest is never read as gone.
+    readOrderDetail: (orderId) => tradeService.getOrderDetail(orderId),
+    readLeverageMarginMode: async (symbol) =>
+      leverageMarginOf(
+        await tradeService.signedRequest<unknown>(
+          "/api/leverage-margin-mode",
+          { symbol },
+          undefined,
+          buildLeverageMarginModeQueryParams({ symbol }),
+        ),
+      ),
+    positionMode: () => accountState.positionMode,
+    cancelOrder: (symbol, orderId) => tradeService.cancelOrder(symbol, orderId),
+    placePositionStop: (stop) =>
+      tradeService.placePositionTpSl({
+        symbol: stop.symbol,
+        positionId: stop.positionId,
+        stopLoss: { price: stop.price, stopType: "MARK_PRICE" },
+      }),
+    grids: () => readGrids(),
+    records: () => readGridStates(),
+    rangeStops: (gridId) => gridRuntime.runRangeStops(gridId),
+    journal: {
+      addEntry: (entry) => journalState.addEntry(entry),
+      has: (id) => journalHasEntry(journalState.entries, id),
+    },
+    openings: {
+      read: () => storedOpeningsOf(storage()?.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_OPENINGS_KEY) ?? null),
+      write: (all: Record<string, StoredOpening>) => {
+        try {
+          storage()?.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_OPENINGS_KEY, JSON.stringify(all));
+        } catch (e) {
+          logger.error("alerts", "[LiveGrid] The open slots could not be stored", e);
+        }
+      },
+    },
+    accountSize: () => accountState.readUsdtBalance("live")?.total ?? new Decimal(0),
+    // Unmeasured is not empty, but it is not money to open with either.
+    liveBalance: () => accountState.readUsdtBalance("live")?.available ?? null,
+    liveFeeRate: () =>
+      liveFeeFraction(
+        tradeState.remoteTakerFee,
+        (settingsState.feeRates as Partial<Record<string, { taker?: unknown }>>).bitunix?.taker,
+      ),
+    strategyHash: (grid) => ruleSchema.gridContentHash(grid),
+    nextJournalId: () => generateId(),
+    registerAdmission: (fn) => registerLiveGridAdmission(fn),
+  });
+}
