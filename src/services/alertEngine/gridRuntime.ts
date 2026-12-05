@@ -807,6 +807,31 @@ export class GridRuntime {
   }
 
   /**
+   * FEAT-0879 (C2) — the stops of this run's range: a relative range carries
+   * its stop in the range, and a trailed run's stop has moved with its window.
+   * The live grid's venue stop must hold these, which the document alone does
+   * not state. Empty when the run's range cannot be resolved.
+   */
+  public runRangeStops(gridId: string): { stop?: Decimal; upperStop?: Decimal } {
+    try {
+      const grid = getGrid(gridId);
+      if (grid === undefined) return {};
+      const record = readGridState(gridId);
+      const range = this.resolveRange(grid, record?.rangeAnchor);
+      if (!range.ok) return {};
+      const trailed = trailedRunRange(grid, range, record?.trailShifts ?? 0);
+      if (!trailed.ok) return {};
+      return {
+        ...(trailed.stop !== undefined ? { stop: trailed.stop } : {}),
+        ...(trailed.upperStop !== undefined ? { upperStop: trailed.upperStop } : {}),
+      };
+    } catch (e) {
+      logger.warn("alerts", `[GridRuntime] Range stops of ${gridId} could not be read`, e);
+      return {};
+    }
+  }
+
+  /**
    * FEAT-0851 — the close of the last closed candle of the evaluation
    * timeframe: the anchor of a manual start (ADR-0027 point 12).
    *

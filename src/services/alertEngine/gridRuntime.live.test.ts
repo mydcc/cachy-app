@@ -775,4 +775,21 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     expect(h.journal.map((entry) => entry.status)).toEqual(["Open", "Won"]);
     expect(h.placed).toContain(opening);
   });
+
+  it("names the run's resolved range stop, which the grid document does not carry (C2)", () => {
+    saveGrid(
+      liveGrid({
+        lower_price: undefined,
+        upper_price: undefined,
+        relative_range: { below_pct: "5", above_pct: "5", stop_pct: "10" },
+        stop_out: [],
+      }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", rangeAnchor: "40000" });
+
+    // 40000 less 10 %: the stop the venue must hold for this run.
+    expect(gridRuntime.runRangeStops("grid-1").stop?.toString()).toBe("36000");
+    expect(gridRuntime.runRangeStops("missing")).toEqual({});
+  });
 });
+
