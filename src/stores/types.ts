@@ -221,6 +221,12 @@ export interface JournalEntry {
   calculatedTpDetails: IndividualTpResult[];
   // Extended fields for Bitunix sync
   tradeId?: string; // Bitunix trade ID
+  /**
+   * FEAT-0879 — the venue position a live grid's fill belongs to. The history
+   * sync leaves such a position alone: the grid already journalled it fill by
+   * fill, and importing it again would count its loss twice.
+   */
+  venuePositionId?: string;
   orderId?: string;
   fundingFee?: Decimal;
   tradingFee?: Decimal;

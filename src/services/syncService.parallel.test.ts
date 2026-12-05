@@ -198,3 +198,48 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
         expect(syncService._syncLock).toBe(false);
     });
 });
+
+describe("FEAT-0879 review #8 — a live grid's position is not imported a second time", () => {
+    const gridEntry = (venuePositionId: string) => ({
+        id: "live:o-1:0.1",
+        origin: "bot",
+        botId: "g-1",
+        isManual: true,
+        status: "Won",
+        symbol: "BTCUSDT",
+        date: new Date().toISOString(),
+        venuePositionId,
+    });
+
+    it("skips a closed position the live grid already journalled fill by fill", async () => {
+        journalEntriesMock.current = [gridEntry("POS-1")];
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-history") return okResponse({ data: [historyPosition()] });
+            return okResponse({ data: [] });
+        });
+
+        await syncService.syncBitunixPositions();
+
+        const imported = journalSetMock.mock.calls.flatMap(([entries]) => entries as { tradeId?: string }[]);
+        // Counted twice, the day's loss would stop the trader at half the limit.
+        expect(imported.some((e) => e.tradeId === "POS-1")).toBe(false);
+    });
+
+    it("skips an open position a live grid holds", async () => {
+        journalEntriesMock.current = [gridEntry("POS-2")];
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-pending") {
+                return okResponse({
+                    data: [{ positionId: "POS-2", symbol: "BTCUSDT", side: "LONG", qty: "0.1", avgOpenPrice: "50000", ctime: Date.now() }],
+                });
+            }
+            return okResponse({ data: [] });
+        });
+
+        await syncService.syncBitunixPositions();
+
+        const imported = journalSetMock.mock.calls.flatMap(([entries]) => entries as { tradeId?: string }[]);
+        expect(imported.some((e) => e.tradeId === "POS-2")).toBe(false);
+    });
+});
+

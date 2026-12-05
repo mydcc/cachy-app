@@ -398,10 +398,20 @@ export const syncService = {
         symbolSlMap[k].sort((a, b) => a.ctime - b.ctime);
       });
 
+      // FEAT-0879 review #8: a live grid journals its own position fill by
+      // fill, fees included. Imported again as one position, its loss would
+      // count twice against the day's limit, so the sync leaves it alone.
+      const gridPositionIds = new Set(
+        journalState.entries
+          .map((j) => j.venuePositionId)
+          .filter((id): id is string => typeof id === "string" && id !== ""),
+      );
+
       // Process Pending (Open) Positions
       const pendingEntries: JournalEntry[] = [];
       for (const p of pendingPositions) {
         const uniqueId = String(p.positionId || `OPEN-${p.symbol}-${p.ctime}`);
+        if (gridPositionIds.has(uniqueId)) continue;
 
         const existingEntry = journalState.entries.find(
           (e) => String(e.tradeId) === uniqueId,
@@ -473,6 +483,7 @@ export const syncService = {
       for (const pe of pendingEntries) {
         if (pe.tradeId) existingHistoryIds.add(String(pe.tradeId));
       }
+      for (const id of gridPositionIds) existingHistoryIds.add(id);
 
       const filteredHistory = historyPositions.filter((p: RawSyncPosition) => {
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);

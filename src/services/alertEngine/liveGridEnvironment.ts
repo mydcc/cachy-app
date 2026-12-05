@@ -455,6 +455,15 @@ export function createLiveGridEnvironment(
     return out;
   };
 
+  /**
+   * The last venue position id seen per grid and direction (review #8): a
+   * close's entry still names its position after the venue dropped it.
+   */
+  const knownPositionIds = new Map<string, string>();
+  const notePositions = (grid: GridDocument): void => {
+    for (const [side, positionId] of ownPositions(grid)) knownPositionIds.set(`${grid.id}:${side}`, positionId);
+  };
+
   /** Sides that filled an opening since their position last carried a stop. */
   const openedSides = new Map<string, Set<"long" | "short">>();
 
@@ -650,6 +659,7 @@ export function createLiveGridEnvironment(
       if (deps.venue.needsReconcile()) void deps.reconcile?.();
       const out: PaperFill[] = [];
       for (const grid of liveGrids()) {
+        notePositions(grid);
         for (const fill of deps.venue.drainFills(grid.id)) {
           const knownId = liveFillId(fill);
           // Booked before a reload: neither the journal nor the runtime may
@@ -683,6 +693,7 @@ export function createLiveGridEnvironment(
             accountId: deps.accountId(),
             accountSize: deps.accountSize(),
             fee,
+            venuePositionId: knownPositionIds.get(`${grid.id}:${direction}`),
             strategyHash: deps.strategyHash(grid),
             stopPrice: null,
             opening,

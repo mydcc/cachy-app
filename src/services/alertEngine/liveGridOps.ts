@@ -117,6 +117,8 @@ export interface LiveJournalInput {
   /** The venue stop of that side, when it is known. */
   stopPrice: Decimal | null;
   /** The slot's opening fill; required for a close. */
+  /** The venue position the fill belongs to, when it has been seen (review #8). */
+  venuePositionId?: string;
   /** The slot's opening; its `fee` is what the opening fills cost in all. */
   opening?: { price: Decimal; qty: Decimal; at: number; fee?: Decimal };
 }
@@ -187,6 +189,7 @@ export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
     // sync would delete this row while it is still open.
     isManual: true,
     isPaper: false,
+    ...(input.venuePositionId !== undefined ? { venuePositionId: input.venuePositionId } : {}),
   };
   if (!closing) return base;
   return {

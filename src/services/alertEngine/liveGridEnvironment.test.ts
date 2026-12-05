@@ -664,6 +664,21 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
 
     const longPosition = { symbol: "BTCUSDT", side: "long" as const, qty: "0.01", positionId: "pos-1" };
 
+    it("names the venue position on each entry, also once the position is gone (review #8)", () => {
+        const d = deps();
+        d.positions.push({ ...longPosition });
+        d.fills.push(openFill());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+
+        d.positions.splice(0, 1);
+        d.fills.push(openFill({ leg: "close", orderId: "o-2", side: "SELL", price: new Decimal("42000"), at: 2000 }));
+        env.fills();
+
+        // The history sync skips a position its entries name.
+        expect(d.journalEntries.map((e) => e.venuePositionId)).toEqual(["pos-1", "pos-1"]);
+    });
+
     it("puts the venue stop on the position the venue names, once", async () => {
         const d = deps();
         d.fills.push(openFill());
