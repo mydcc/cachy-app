@@ -198,6 +198,30 @@ export const LIVE_GRID_RUNNING: ReadonlySet<GridLifecycleStatus> = new Set<GridL
 ]);
 
 /**
+ * Review 2, N3 — the `SYMBOL:side` slots running live grids hold on one
+ * account. A position there is the grid's, whether or not an entry names it
+ * yet; a neutral grid holds both sides.
+ */
+export function liveGridHeldSides(
+  grids: readonly GridDocument[],
+  records: Readonly<Record<string, GridRuntimeRecord>>,
+  accountId: string | undefined,
+): Set<string> {
+  const held = new Set<string>();
+  if (accountId === undefined) return held;
+  for (const grid of grids) {
+    const record = records[grid.id];
+    if (!isLiveGrid(grid) || record === undefined || !LIVE_GRID_RUNNING.has(record.status)) continue;
+    if (record.liveAccountId !== accountId) continue;
+    const symbol = grid.symbol.trim().toUpperCase();
+    for (const side of grid.side === "neutral" ? (["long", "short"] as const) : [grid.side]) {
+      held.add(`${symbol}:${side}`);
+    }
+  }
+  return held;
+}
+
+/**
  * Decision 4 — the gate's admission of a bot's order outside paper. It names
  * a live grid whose bound account is the executing one, on Bitunix, and the
  * account the order was approved for. An opening (`grid`) also needs the

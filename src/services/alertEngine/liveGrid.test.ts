@@ -28,6 +28,7 @@ import type { GridDocument } from "../../lib/rules/types";
 import type { OrderIntent } from "../orderGate";
 import type { GridRuntimeRecord } from "./gridStore";
 import {
+  liveGridHeldSides,
     checkLiveGrid,
     createLiveGridAdmission,
     deriveLiveGrid,
@@ -401,4 +402,31 @@ describe("ADR-0031 decision 4 — admitting a live grid's order at the gate", ()
 
         expect(admit(intent("reduce"))).toBe(false);
     });
+});
+
+describe("FEAT-0879 review 2, N3 — the sides running live grids hold", () => {
+  const grid = (id: string, side: "long" | "short" | "neutral", level = "send") =>
+    ({ id, symbol: " btcusdt ", side, consequence_level: level }) as unknown as GridDocument;
+  const running = (account: string, status = "active") =>
+    ({ status, liveAccountId: account }) as unknown as GridRuntimeRecord;
+
+  it("names both sides of a neutral grid and one side of a long", () => {
+    const held = liveGridHeldSides(
+      [grid("n", "neutral"), grid("l", "long")],
+      { n: running("acc-1"), l: running("acc-1") },
+      "acc-1",
+    );
+
+    expect([...held].sort()).toEqual(["BTCUSDT:long", "BTCUSDT:short"]);
+  });
+
+  it("leaves out a grid on another account, a stopped one and a paper one", () => {
+    const held = liveGridHeldSides(
+      [grid("a", "long"), grid("b", "short"), grid("c", "long", "simulate")],
+      { a: running("acc-2"), b: running("acc-1", "stopped"), c: running("acc-1") },
+      "acc-1",
+    );
+
+    expect([...held]).toEqual([]);
+  });
 });

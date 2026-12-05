@@ -51,6 +51,13 @@ vi.mock("../stores/journal.svelte", () => ({
     },
 }));
 
+// FEAT-0879 review 2, N3 — the live grids the sync sees; none unless a test sets them.
+const gridStoreMock = vi.hoisted(() => ({ grids: [] as unknown[], states: {} as Record<string, unknown> }));
+vi.mock("./alertEngine/gridStore", () => ({
+    readGrids: () => gridStoreMock.grids,
+    readGridStates: () => gridStoreMock.states,
+}));
+
 const uiMocks = vi.hoisted(() => ({
     update: vi.fn(),
     setSyncProgress: vi.fn(),
@@ -240,6 +247,40 @@ describe("FEAT-0879 review #8 — a live grid's position is not imported a secon
 
         const imported = journalSetMock.mock.calls.flatMap(([entries]) => entries as { tradeId?: string }[]);
         expect(imported.some((e) => e.tradeId === "POS-2")).toBe(false);
+    });
+
+    it("skips an open position on a side a running live grid holds, before any entry names it (N3)", async () => {
+        // The grid's first fill was journalled before the venue named the
+        // position, so no entry carries its id yet.
+        journalEntriesMock.current = [];
+        gridStoreMock.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "long", consequence_level: "send" }];
+        gridStoreMock.states = { "g-1": { status: "active", liveAccountId: "acct-active" } };
+        const pending = (positionId: string, side: string) => ({
+            positionId,
+            symbol: "BTCUSDT",
+            side,
+            qty: "0.1",
+            avgOpenPrice: "50000",
+            ctime: Date.now(),
+        });
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-pending") {
+                return okResponse({ data: [pending("POS-3", "LONG"), pending("POS-4", "SHORT")] });
+            }
+            return okResponse({ data: [] });
+        });
+
+        try {
+            await syncService.syncBitunixPositions();
+        } finally {
+            gridStoreMock.grids = [];
+            gridStoreMock.states = {};
+        }
+
+        const imported = journalSetMock.mock.calls.flatMap(([entries]) => entries as { tradeId?: string }[]);
+        expect(imported.some((e) => e.tradeId === "POS-3")).toBe(false);
+        // The short side is the trader's own: it is imported as before.
+        expect(imported.some((e) => e.tradeId === "POS-4")).toBe(true);
     });
 });
 

@@ -17,6 +17,8 @@
 
 import { parseTimestamp, generateId } from "../utils/utils";
 import { journalState } from "../stores/journal.svelte";
+import { readGridStates, readGrids } from "./alertEngine/gridStore";
+import { liveGridHeldSides } from "./alertEngine/liveGrid";
 import { riskState } from "../stores/riskLimits.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { settingsState } from "../stores/settings.svelte";
@@ -407,11 +409,29 @@ export const syncService = {
           .filter((id): id is string => typeof id === "string" && id !== ""),
       );
 
+      // Review 2, N3: a grid's first fill can be journalled before the venue
+      // names its position, so no entry carries the id yet; the side a
+      // running live grid holds is its own all the same.
+      let liveHeld = new Set<string>();
+      try {
+        liveHeld = liveGridHeldSides(readGrids(), readGridStates(), settingsState.activeAccountId);
+      } catch (e) {
+        console.warn("[Sync] Live grids could not be read; their open positions are left alone", e);
+        liveHeld = new Set(["*"]);
+      }
+      const heldByLiveGrid = (symbol: string, side: string): boolean => {
+        if (liveHeld.has("*")) return true;
+        const s = side.toLowerCase();
+        const dir = s.includes("sell") || s.includes("short") ? "short" : "long";
+        return liveHeld.has(`${String(symbol).trim().toUpperCase()}:${dir}`);
+      };
+
       // Process Pending (Open) Positions
       const pendingEntries: JournalEntry[] = [];
       for (const p of pendingPositions) {
         const uniqueId = String(p.positionId || `OPEN-${p.symbol}-${p.ctime}`);
         if (gridPositionIds.has(uniqueId)) continue;
+        if (heldByLiveGrid(p.symbol, p.side || "")) continue;
 
         const existingEntry = journalState.entries.find(
           (e) => String(e.tradeId) === uniqueId,
