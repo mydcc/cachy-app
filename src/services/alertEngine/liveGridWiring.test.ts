@@ -51,6 +51,7 @@ const grid = (over: Partial<GridDocument> = {}) =>
 
 function setup(over: Partial<LiveGridWiringDeps> = {}) {
   const listeners = new Set<(order: OMSOrder) => void>();
+  const gapListeners = new Set<() => void>();
   const admissions: Array<unknown> = [];
   let tabHeld = true;
   const released = vi.fn();
@@ -59,7 +60,11 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     "g-1": { status: "active", liveAccountId: "acc-1" },
   };
   const deps: LiveGridWiringDeps = {
-    base: { paperEnabled: () => false } as unknown as GridRuntimeEnvironment,
+    base: { paperEnabled: () => false, bookUnreadable: () => false } as unknown as GridRuntimeEnvironment,
+    subscribeGaps: (fn) => {
+      gapListeners.add(fn);
+      return () => gapListeners.delete(fn);
+    },
     limits: readyLimits,
     paperEnabled: () => false,
     activeAccount: () => ({ id: "acc-1", exchange: "bitunix" }),
@@ -95,6 +100,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
   return {
     wiring,
     listeners,
+    gapListeners,
     admissions,
     released,
     grids,
@@ -217,5 +223,85 @@ describe("FEAT-0879 stage 3b — teardown", () => {
 
     expect(s.listeners.size).toBe(0);
     expect(s.released).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("FEAT-0879 review #1 — the venue's book is read without anyone asking", () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("reads the book on its own once an account executes, and says so", async () => {
+    const readPendingPage = vi.fn(async () => []);
+    const onBookCurrent = vi.fn();
+    const s = setup({ readPendingPage, onBookCurrent });
+
+    await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
+    expect(readPendingPage).toHaveBeenCalledTimes(1);
+    expect(onBookCurrent).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads nothing while paper executes: no signed read leaves for a paper session", async () => {
+    const readPendingPage = vi.fn(async () => []);
+    const s = setup({ readPendingPage, paperEnabled: () => true });
+
+    s.wiring.env.bookUnreadable();
+    await settle();
+
+    expect(readPendingPage).not.toHaveBeenCalled();
+  });
+
+  it("reads again after the private stream dropped, because messages were missed", async () => {
+    const readPendingPage = vi.fn(async () => []);
+    const s = setup({ readPendingPage });
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(1));
+
+    for (const gap of s.gapListeners) gap();
+
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(2));
+  });
+
+  it("reads again at once when a gap fell into the read that was running", async () => {
+    let release: (orders: never[]) => void = () => undefined;
+    const readPendingPage = vi
+      .fn<(skip: number) => Promise<never[]>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue([]);
+    const onBookCurrent = vi.fn();
+    const s = setup({ readPendingPage, onBookCurrent });
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(1));
+
+    for (const gap of s.gapListeners) gap();
+    release([]);
+
+    await vi.waitFor(() => expect(onBookCurrent).toHaveBeenCalledTimes(1));
+    expect(readPendingPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a failed read when asked again, but not before the back-off", async () => {
+    let clock = 0;
+    const readPendingPage = vi
+      .fn<(skip: number) => Promise<never[]>>()
+      .mockRejectedValueOnce(new Error("venue down"))
+      .mockResolvedValue([]);
+    const s = setup({ readPendingPage, now: () => clock });
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(1));
+    await settle();
+
+    clock = 1000;
+    expect(s.wiring.env.bookUnreadable()).toBe(true);
+    await settle();
+    expect(readPendingPage).toHaveBeenCalledTimes(1);
+
+    clock = 10_000;
+    s.wiring.env.bookUnreadable();
+    await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
+    expect(readPendingPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops listening for gaps when torn down", () => {
+    const s = setup();
+
+    s.wiring.teardown();
+
+    expect(s.gapListeners.size).toBe(0);
   });
 });

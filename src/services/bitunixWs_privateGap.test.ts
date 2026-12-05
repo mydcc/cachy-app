@@ -1,0 +1,77 @@
+// @vitest-environment happy-dom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 review #1 — a live grid's book must be read again whenever the
+ * private stream was down: the order messages it carried in between are
+ * gone. The stream says so when it is torn down and when it logs in again.
+ */
+
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { bitunixWs, onPrivateStreamGap } from "./bitunixWs";
+
+vi.mock("./logger", () => ({
+  logger: { warn: vi.fn(), error: vi.fn(), log: vi.fn(), debug: vi.fn() },
+}));
+
+type WsInternals = {
+  handleMessage: (message: unknown, type: "public" | "private") => void;
+  cleanup: (type: "public" | "private") => void;
+};
+
+const internals = bitunixWs as unknown as WsInternals;
+
+describe("the private stream names its gaps", () => {
+  let unsubscribe: (() => void) | null = null;
+
+  afterEach(() => {
+    unsubscribe?.();
+    unsubscribe = null;
+    internals.cleanup("private");
+  });
+
+  it("tells a listener when the private stream is torn down", () => {
+    const gap = vi.fn();
+    unsubscribe = onPrivateStreamGap(gap);
+
+    internals.cleanup("private");
+
+    expect(gap).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a listener when the private stream logged in again", () => {
+    const gap = vi.fn();
+    unsubscribe = onPrivateStreamGap(gap);
+
+    internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
+
+    expect(gap).toHaveBeenCalled();
+  });
+
+  it("tells nobody once the listener unsubscribed, and survives a throwing one", () => {
+    const gap = vi.fn();
+    const failing = onPrivateStreamGap(() => {
+      throw new Error("listener broke");
+    });
+    onPrivateStreamGap(gap)();
+
+    expect(() => internals.cleanup("private")).not.toThrow();
+    expect(gap).not.toHaveBeenCalled();
+    failing();
+  });
+});

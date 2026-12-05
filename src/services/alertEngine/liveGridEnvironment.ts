@@ -465,7 +465,13 @@ export function createLiveGridEnvironment(
 
   const book: GridRuntimeEnvironment = {
     ...base,
-    bookUnreadable: () => (active() ? deps.venue.bookUnreadable() : base.bookUnreadable()),
+    bookUnreadable: () => {
+      if (!active()) return base.bookUnreadable();
+      // The runtime asks this on every pass, so an owed read is started here:
+      // nothing else in the live path runs while the book is unread.
+      if (deps.venue.needsReconcile()) void deps.reconcile?.();
+      return deps.venue.bookUnreadable();
+    },
     // Unmeasured reads as nothing available, so a start is refused rather
     // than sized against a number nobody read.
     availableBalance: () => (active() ? (deps.liveBalance() ?? new Decimal(0)) : base.availableBalance()),

@@ -25,8 +25,10 @@
  */
 
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
+import { logger } from "../logger";
 import {
   createLiveFillBook,
+  gridClientIdOf,
   type LiveSlotFill,
   type VenueOrderEvent,
 } from "./liveGridVenue";
@@ -87,6 +89,13 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
   let read = false;
   let needsReconcile = true;
   let duringRead: VenueOrderMessage[] | null = null;
+  // A gap or refusal noted while a read runs: that read began before it and
+  // cannot have seen what it lost, so the book stays owed after it lands.
+  let owedSinceReadBegan = false;
+  const markOwed = () => {
+    needsReconcile = true;
+    if (duringRead !== null) owedSinceReadBegan = true;
+  };
 
   const applyEvent = (message: VenueOrderMessage): OrderMessageResult => {
     const outcome = fills.apply({
@@ -139,8 +148,9 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
       read = true;
       // Whatever filled while the channel was down is recovered here, and the
       // fill book's delta accounting keeps it from booking twice.
+      let unaccountedGridOrder = false;
       for (const order of orders) {
-        applyEvent({
+        const outcome = applyEvent({
           clientId: order.clientId ?? "",
           orderId: order.orderId,
           status: order.status as VenueOrderEvent["status"],
@@ -154,8 +164,16 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
           reduceOnly: order.reduceOnly,
           qty: order.qty,
         } as VenueOrderMessage);
+        // Review #3: a grid's own order this read could not book (a market
+        // close without a price) keeps placements halted. The trader's own
+        // orders are in the snapshot too, and are not the grid's to book.
+        if (outcome === "unaccounted" && gridClientIdOf(order.clientId ?? "") !== null) {
+          unaccountedGridOrder = true;
+          logger.warn("alerts", `[LiveGrid] Order ${order.orderId} could not be booked; placements stay halted`);
+        }
       }
-      needsReconcile = false;
+      needsReconcile = owedSinceReadBegan || unaccountedGridOrder;
+      owedSinceReadBegan = false;
       const later = duringRead ?? [];
       duringRead = null;
       for (const message of later) applyOrderMessage(message);
@@ -176,20 +194,16 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
     needsReconcile() {
       return needsReconcile;
     },
-    markGap() {
-      needsReconcile = true;
-    },
-    markRefused() {
-      needsReconcile = true;
-    },
-    markRateLimited() {
-      needsReconcile = true;
-    },
+    markGap: markOwed,
+    markRefused: markOwed,
+    markRateLimited: markOwed,
     beginRead() {
       duringRead = [];
+      owedSinceReadBegan = false;
     },
     abortRead() {
       duringRead = null;
+      owedSinceReadBegan = false;
     },
   };
 }

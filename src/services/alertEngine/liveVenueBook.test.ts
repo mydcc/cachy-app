@@ -152,6 +152,45 @@ describe("ADR-0031 decision 8 — REST is the truth after a gap", () => {
         expect(book.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.01"]);
     });
 
+    it("stays owed when a gap fell into a read that was already running (review #1)", () => {
+        const book = createLiveVenueBook();
+        book.beginRead();
+
+        book.markGap();
+        book.applySnapshot({ orders: [], positions: [] });
+
+        // The read began before the gap, so it cannot have seen what the gap lost.
+        expect(book.needsReconcile()).toBe(true);
+        expect(book.bookUnreadable()).toBe(false);
+    });
+
+    it("stays owed when it cannot book a grid's own order, e.g. a close without a price (review #3)", () => {
+        const book = createLiveVenueBook();
+
+        book.applySnapshot({
+            orders: [
+                order({
+                    clientId: "grid:g-1:s-1:close",
+                    status: "FILLED",
+                    filledQty: "0.01",
+                    price: undefined,
+                    avgPrice: undefined,
+                }),
+            ],
+            positions: [],
+        });
+
+        expect(book.needsReconcile()).toBe(true);
+    });
+
+    it("is current after a snapshot that holds the trader's own orders: those are not the grid's to book", () => {
+        const book = createLiveVenueBook();
+
+        book.applySnapshot({ orders: [order({ clientId: "manual-1" }), order({ orderId: "o-2", clientId: undefined })], positions: [] });
+
+        expect(book.needsReconcile()).toBe(false);
+    });
+
     it("marks a refused request and a rate-limit answer for a reconcile", () => {
         const book = createLiveVenueBook();
         book.applySnapshot({ orders: [], positions: [] });

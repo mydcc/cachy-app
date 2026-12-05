@@ -1620,6 +1620,7 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
         // in the one tab holding the live lock, for the active account.
         const { omsService, subscribeOrderTransitions } = await import("../services/omsService");
         const { mountLiveGrid } = await import("./liveGridMount");
+        const { onPrivateStreamGap } = await import("../services/bitunixWs");
         // Two overlapping inits both disarmed before either mounted: the one
         // mounting last must not leave the other's listener and admission behind.
         liveGridTeardown?.();
@@ -1630,6 +1631,7 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
                 positions: () => omsService.getPositions(),
                 subscribe: subscribeOrderTransitions,
             },
+            subscribeGaps: onPrivateStreamGap,
         });
         liveGridTeardown = liveGrid.teardown;
         gridRuntime.configure(liveGrid.env);

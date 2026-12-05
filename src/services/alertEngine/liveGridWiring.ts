@@ -59,6 +59,14 @@ export interface LiveGridWiringDeps {
   subscribeOrders: (fn: (order: OMSOrder) => void) => () => void;
   /** One page of the account's pending orders, `skip` orders in. */
   readPendingPage: (skip: number) => Promise<readonly NormalizedOrder[]>;
+  /**
+   * Called whenever the venue's private stream went down or came back:
+   * whatever it carried in between was missed. Returns the unsubscribe.
+   */
+  subscribeGaps: (fn: () => void) => () => void;
+  /** Told each time the book became current, so the runtime can act on it. */
+  onBookCurrent?: () => void;
+  now?: () => number;
   readOrderDetail: (orderId: string) => Promise<NormalizedOrder | null>;
   /** The account's leverage and margin mode for one symbol, read for it alone. */
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
@@ -86,6 +94,11 @@ export interface LiveGridWiringDeps {
   nextJournalId: () => string | number;
   registerAdmission: (fn: ((intent: OrderIntent) => boolean) | null) => void;
 }
+
+/** How long a failed read of the venue's book waits before the next try. */
+export const RECONCILE_RETRY_MS = 5_000;
+/** Reads in a row while gaps keep falling into them, before backing off. */
+const RECONCILE_PASSES = 3;
 
 export interface LiveGridWiring {
   env: GridRuntimeEnvironment;
@@ -147,6 +160,51 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     },
     (e) => logger.warn("alerts", "[LiveGrid] The venue's book could not be read; placements wait", e),
   );
+
+  // Review #1: the book is read on its own — at mount, after every gap and
+  // whenever it is owed — but only while an account executes here, and not
+  // again within the back-off after a failed read.
+  const now = deps.now ?? Date.now;
+  let failedAt: number | null = null;
+  let inFlight: Promise<boolean> | null = null;
+  // Set by a gap; a read that lands owed because of one reads again at once.
+  let gapSeen = false;
+  const readBook = async (): Promise<boolean> => {
+    for (let pass = 0; pass < RECONCILE_PASSES; pass++) {
+      gapSeen = false;
+      const ok = await reconciler.ensure();
+      if (!ok) break;
+      if (!venue.needsReconcile()) {
+        failedAt = null;
+        try {
+          deps.onBookCurrent?.();
+        } catch (e) {
+          logger.error("alerts", "[LiveGrid] Acting on the current book failed", e);
+        }
+        return true;
+      }
+      // Owed for another reason — a grid's own order it could not book —
+      // waits like a failed read, so it is not read again on every pass.
+      if (!gapSeen) break;
+    }
+    failedAt = now();
+    return false;
+  };
+  const reconcile = (): Promise<boolean> => {
+    if (executingAccount() === null) return Promise.resolve(false);
+    if (!venue.needsReconcile()) return Promise.resolve(true);
+    if (inFlight !== null) return inFlight;
+    if (failedAt !== null && now() - failedAt < RECONCILE_RETRY_MS) return Promise.resolve(false);
+    inFlight = readBook().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  };
+  const unsubscribeGaps = deps.subscribeGaps(() => {
+    venue.markGap();
+    gapSeen = true;
+    void reconcile();
+  });
 
   const ports: LiveGridPorts = {
     limits: () => deps.limits(),
@@ -250,15 +308,17 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       strategyHash: (grid) => deps.strategyHash(grid),
       nextJournalId: () => deps.nextJournalId(),
       rangeStops: (gridId) => deps.rangeStops(gridId),
-      reconcile: () => reconciler.ensure(),
+      reconcile,
     },
   );
+  void reconcile();
 
   return {
     env,
-    reconcile: () => reconciler.ensure(),
+    reconcile,
     teardown() {
       unsubscribe();
+      unsubscribeGaps();
       deps.registerAdmission(null);
       deps.tabLock.release();
     },

@@ -105,6 +105,8 @@ export interface LiveGridMountDeps {
     positions: () => readonly OMSPosition[];
     subscribe: (fn: (order: OMSOrder) => void) => () => void;
   };
+  /** The private stream's gaps (`onPrivateStreamGap`). */
+  subscribeGaps: (fn: () => void) => () => void;
 }
 
 function storage(): Storage | null {
@@ -126,6 +128,12 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     tabLock: acquireLiveTabLock(locks),
     omsPositions: deps.oms.positions,
     subscribeOrders: deps.oms.subscribe,
+    subscribeGaps: deps.subscribeGaps,
+    // A book that just became current may show fills or orders a running
+    // grid has not acted on yet.
+    onBookCurrent: () => {
+      void gridRuntime.reconcileAllGrids();
+    },
     readPendingPage: async (skip) => {
       const response = await tradeService.signedRequest<{ orders?: NormalizedOrder[] }>(
         "/api/orders",
