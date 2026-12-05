@@ -38,10 +38,12 @@ A grid is not removed while the stored journal lacks one of its fills
 in a second tab, and it refuses when the stored fills cannot be read.
 
 - The delete dialog asks it before removing a grid.
-- "Run live" keeps the copy of a refused start once an order left for the venue
-  or a fill waits; the copy stays closed and bound to that account.
+- "Run live" keeps the copy of a refused start once a placement was tried (a
+  thrown one may still have reached the venue) or a fill waits; after a tried
+  placement the copy stays closed and bound to that account.
 - A grid whose account was removed has its waiting fills journalled under that
-  account, when it is ended and again before it is deleted.
+  account, when it is ended and again before it is deleted. Only the tab that
+  trades writes the journal.
 
 ## Acceptance criteria
 

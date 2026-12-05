@@ -1370,6 +1370,68 @@ describe("BUG-0887 — a grid with a fill the journal lacks", () => {
     expect(gridJournalHold("g-1")).toBeNull();
   });
 
+  it("books a fill observed under another account under the grid's removed one", () => {
+    localStorage.clear();
+    createLiveFillBook(storedMarks).apply({
+      clientId: "grid:g-1:s0:open",
+      orderId: "o-2",
+      side: "BUY",
+      status: "FILLED",
+      filledQty: "0.01",
+      avgPrice: "40000",
+      at: 2,
+      account: "other",
+    });
+    const entries: JournalEntry[] = [];
+    setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: storedJournal(entries),
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+    });
+
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries.map((entry) => entry.accountId)).toEqual(["gone"]);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("books it on a second try once the journal reaches the device again", () => {
+    const entries: JournalEntry[] = [];
+    const journal = storedJournal(entries);
+    let full = true;
+    setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: { ...journal, persist: () => !full && journal.persist() },
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+    });
+    journalOrphanedGridFills("g-1", "gone");
+    expect(gridJournalHold("g-1")).toBe("waiting");
+
+    full = false;
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries).toHaveLength(1);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("writes no journal from a second tab, which would overwrite the first one's", () => {
+    const entries: JournalEntry[] = [];
+    const s = setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: storedJournal(entries),
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+    });
+    s.setTabHeld(false);
+
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries).toHaveLength(0);
+    expect(gridJournalHold("g-1")).toBe("waiting");
+  });
+
   it("leaves the fill waiting when the journal does not reach the device", () => {
     const s = setup({
       activeAccount: () => undefined,

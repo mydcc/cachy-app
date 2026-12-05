@@ -77,6 +77,8 @@ export interface LiveVenueBook {
    * account, only the fills observed under it.
    */
   drainFills: (gridId: string, account?: string) => LiveSlotFill[];
+  /** The grid's fills not yet settled, drained or not. */
+  unsettledFills: (gridId: string) => LiveSlotFill[];
   /** Drops the grid's queued fills of other accounts and names them. */
   discardForeignFills: (gridId: string, account: string) => LiveSlotFill[];
   /** A drained fill is journalled on the device. */
@@ -1093,12 +1095,16 @@ export function createLiveGridEnvironment(
   /**
    * BUG-0887 — books the waiting fills of a grid whose account is gone. It
    * reads no venue and hands nothing to the runtime: the run is over. The
-   * account's balance is unknown, so none is stated.
+   * account's balance is unknown, so none is stated. The grid's orders went to
+   * that account, so a fill seen only after a switch is booked under it too.
    */
   const journalOrphanedFills = (gridId: string, accountId: string): void => {
     const grid = liveGrids().find((candidate) => candidate.id === gridId);
     if (grid === undefined) return;
-    for (const fill of deps.venue.drainFills(gridId, accountId)) {
+    // Taken off the hand-out queue, then read off the unsettled ones: a try the
+    // journal did not store can be repeated.
+    deps.venue.drainFills(gridId);
+    for (const fill of deps.venue.unsettledFills(gridId).sort((a, b) => a.at - b.at)) {
       bookFill(grid, fill, { id: accountId, size: new Decimal(0) });
     }
   };

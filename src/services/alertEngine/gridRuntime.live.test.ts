@@ -780,6 +780,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           notePlaced: () => undefined,
           markGap: () => book.markGap(),
           drainFills: (gridId, account) => book.drainFills(gridId, account),
+          unsettledFills: (gridId) => book.unsettledFills(gridId),
           discardForeignFills: (gridId, account) => book.discardForeignFills(gridId, account),
           settleFill: (fill) => book.settleFill(fill),
           markFillDelivered: (fill) => book.markFillDelivered(fill),
@@ -887,7 +888,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     const h = harness(totalForOne);
     saveTwoLiveGrids();
     h.hooks.refusePlacement = true;
-    // BUG-0887: an order left for the venue, so a fill of it may still come.
+    // BUG-0887: a thrown placement may still have reached the venue.
     expect(await gridRuntime.startGrid("grid-1")).toMatchObject({ ok: false, ordersSentOn: "acc-1" });
     expect(readGridState("grid-1")).toBeUndefined();
 

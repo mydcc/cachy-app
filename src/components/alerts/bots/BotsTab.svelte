@@ -571,7 +571,14 @@
             const orphanedOn = isOrphanedGrid(current.grid)
                 ? gridRead.states[pending.id]?.liveAccountId
                 : undefined;
-            if (orphanedOn !== undefined) journalOrphanedGridFills(pending.id, orphanedOn);
+            if (orphanedOn !== undefined) {
+                try {
+                    journalOrphanedGridFills(pending.id, orphanedOn);
+                } catch (e) {
+                    // The hold below still refuses what stayed unbooked.
+                    logger.error("alerts", "[Automation] A grid's waiting fills could not be journalled", e);
+                }
+            }
             const hold = gridJournalHold(pending.id);
             if (hold !== null) {
                 const key =

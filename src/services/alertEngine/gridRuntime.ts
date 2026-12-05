@@ -246,7 +246,7 @@ export interface LiveGridPorts {
 
 export type GridActionResult =
   | { ok: true }
-  /** BUG-0887: `ordersSentOn` names the account a refused start had sent orders to. */
+  /** BUG-0887: `ordersSentOn` names the account a refused start had tried to place orders on. */
   | { ok: false; reason: string; ordersSentOn?: string };
 
 /**

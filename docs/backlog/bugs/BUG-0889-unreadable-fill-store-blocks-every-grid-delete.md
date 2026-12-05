@@ -1,0 +1,50 @@
+---
+id: BUG-0889
+title: An unreadable fill store blocks every grid deletion with no repair
+type: bug
+status: specced
+priority: P2
+milestone: none
+editions: [community, pro, private]
+area: execution
+data_class: A
+adr: ADR-0031
+depends_on: [BUG-0887]
+---
+
+# BUG-0889 — An unreadable fill store blocks every grid deletion with no repair
+
+## Symptom
+
+If the stored fill marks cannot be read, or one queued entry names no grid, no
+grid can be deleted. The app offers no way to repair it short of clearing the
+site's data.
+
+## Evidence
+
+**Derived.** `gridJournalHold`
+(`src/services/alertEngine/liveGridFillHold.ts`) answers `unreadable` for every
+grid in that case.
+
+## Cause
+
+BUG-0887 fails closed on purpose: an unread fill is not proof there is none.
+
+## Fix
+
+Let the trader see what is stored and discard it with an explicit confirmation
+that names the consequence. Never discard it on its own.
+
+## Acceptance criteria
+
+- [ ] A test with an unreadable store reaches a deletable grid only through the
+      explicit confirmation
+- [ ] Nothing is discarded without it
+
+## Out of scope
+
+- Guessing the contents of an unreadable entry.
+
+## Links
+
+- [`BUG-0887`](BUG-0887-waiting-fill-of-a-deleted-grid-is-never-journalled.md)

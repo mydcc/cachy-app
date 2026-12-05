@@ -980,6 +980,28 @@ describe("FEAT-0841 — compact automation desk", () => {
       }
     });
 
+    it("keeps an orphaned grid and says why when its fill cannot be journalled", () => {
+      saveGrid({ ...grid("grid-a"), consequence_level: "send" });
+      patchGridState("grid-a", { status: "closed", liveAccountId: "gone" });
+      storeWaitingFill();
+      setGridJournalPort({
+        queued: () => [],
+        journalOrphaned: () => {
+          throw new Error("core unavailable");
+        },
+      });
+      const toast = vi.spyOn(uiState, "showToast");
+
+      try {
+        askToDelete();
+
+        expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(true);
+        expect(toast).toHaveBeenCalledWith(expect.stringContaining("not in the journal yet"), "error");
+      } finally {
+        toast.mockRestore();
+      }
+    });
+
     it("journals an orphaned grid's waiting fill first, then deletes it", () => {
       saveGrid({ ...grid("grid-a"), consequence_level: "send" });
       patchGridState("grid-a", { status: "closed", liveAccountId: "gone" });

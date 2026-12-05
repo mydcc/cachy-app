@@ -49,13 +49,14 @@ export async function runGridLive(
   saveGrid(copy);
   const result = await ports.start(copy.id, options);
   if (result.ok || readGridState(copy.id) !== undefined) return result;
-  // BUG-0887: once an order left for the venue, or a fill waits, only the copy
-  // can journal it. It stays, closed and bound to that account.
+  // BUG-0887: once a placement was tried (a thrown one may still have reached
+  // the venue) only the copy can journal its fill. It stays, closed and bound
+  // to that account.
   if (result.ordersSentOn !== undefined) {
     patchGridState(copy.id, { status: "closed", liveAccountId: result.ordersSentOn, openSlots: [] });
     return result;
   }
-  // A refusal that sent and recorded nothing leaves no copy: asking again
+  // A refusal that tried and recorded nothing leaves no copy: asking again
   // would pile them up.
   if (gridJournalHold(copy.id) === null) deleteGrid(copy.id);
   return result;

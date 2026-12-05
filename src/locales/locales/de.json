@@ -3362,7 +3362,7 @@
       "deleteBotExposure": "Bot „{name}“ kann jetzt nicht gelöscht werden: Das Positionsbuch ist nicht lesbar, oder es gibt noch Positionen oder Orders. Schließe oder storniere sie zuerst.",
       "deleteGridConfirm": "Grid „{name}“ löschen? Seine Einstellungen gehen verloren, das lässt sich nicht rückgängig machen.",
       "deleteGridRefused": "Grid „{name}“ kann jetzt nicht gelöscht werden: Es läuft oder hält noch Positionen oder Orders. Stoppe oder schließe es zuerst.",
-      "deleteGridUnjournalled": "Grid „{name}“ kann nicht gelöscht werden: Eine seiner Ausführungen steht noch nicht im Journal. Lade die App neu und versuche es erneut; ist sein Börsenkonto noch eingerichtet, lass es aktiv.",
+      "deleteGridUnjournalled": "Grid „{name}“ kann nicht gelöscht werden: Eine seiner Ausführungen steht noch nicht im Journal. Schließe andere Cachy-Tabs, lade die App neu und versuche es erneut; ist sein Börsenkonto noch eingerichtet, lass es aktiv.",
       "deleteGridFillsUnreadable": "Grid „{name}“ kann nicht gelöscht werden: Seine gespeicherten Ausführungen sind nicht lesbar, eine Ausführung könnte verloren gehen.",
       "deleteGridChanged": "Dieses Grid wurde in einem anderen Tab geändert oder gelöscht. Lade die Liste neu.",
       "derivedFrom": "Hervorgegangen aus der Strategie {hash}…",

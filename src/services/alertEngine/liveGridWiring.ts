@@ -561,7 +561,11 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   // its account is gone.
   setGridJournalPort({
     queued: (gridId) => venue.unsettledFills(gridId),
-    journalOrphaned: (gridId, accountId) => env.journalOrphanedFills(gridId, accountId),
+    // The journal is written whole and not synced between tabs: only the tab
+    // that trades writes it.
+    journalOrphaned: (gridId, accountId) => {
+      if (deps.tabLock.held()) env.journalOrphanedFills(gridId, accountId);
+    },
   });
   void reconcile();
 
