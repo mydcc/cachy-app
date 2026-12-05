@@ -63,7 +63,7 @@ import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTra
 import type { PositionTier } from "../../stores/market/types";
 import { logger } from "../logger";
 import type { PlaceGridOrderParams } from "../trade/gridOrder";
-import { otherLiveBudgets as liveBudgetsOf } from "./liveGridBook";
+import { otherLiveBudgets as liveBudgetsOf, type LiveSlotConflict } from "./liveGridBook";
 import { safeTfToMs } from "../../utils/timeUtils";
 import {
   executingBotAccount,
@@ -212,6 +212,17 @@ export interface LiveGridPorts {
   confirmations: () => LiveRunConfirmations;
   /** The account's settings for a symbol, read from the venue (decision 7). */
   venueSettings: (symbol: string, accountId: string) => Promise<LiveVenueSettings | null>;
+  /**
+   * Decision 7 — a manual order or position, or another live grid, on the
+   * slot at the venue. The paper book says nothing about the venue, so the
+   * paper slot check alone would let a grid adopt a manual position.
+   * `includePositions` is false on a resume: a paused grid may hold its own
+   * position, which the venue cannot tell from a manual one.
+   */
+  slotConflict: (
+    grid: GridDocument,
+    options: { includePositions: boolean },
+  ) => LiveSlotConflict | null;
 }
 
 export type GridActionResult =
@@ -1050,6 +1061,26 @@ export class GridRuntime {
     return checkLiveGrid(grid, { ...shape, venue });
   }
 
+  /**
+   * FEAT-0879 — the venue's slot check of a live start or resume. A check
+   * that cannot be read refuses: a slot nobody could see is not a free one.
+   */
+  private liveSlotConflict(
+    grid: GridDocument,
+    env: GridRuntimeEnvironment,
+    includePositions: boolean,
+  ): GridActionResult | null {
+    if (!isLiveGrid(grid)) return null;
+    if (!env.live) return { ok: false, reason: LIVE_RUNTIME_MISSING };
+    try {
+      const conflict = env.live.slotConflict(grid, { includePositions });
+      return conflict === null ? null : { ok: false, reason: `slot-conflict:${conflict.reason}` };
+    } catch (e) {
+      logger.warn("alerts", `[GridRuntime] Venue slot check of ${grid.id} could not be read`, e);
+      return { ok: false, reason: "slot-conflict:unreadable" };
+    }
+  }
+
   /** A running live grid acts only on its own bound, executing account. */
   private checkLiveRun(
     grid: GridDocument,
@@ -1196,6 +1227,8 @@ export class GridRuntime {
       if (conflict !== null) {
         return { ok: false, reason: `slot-conflict:${conflict.reason}` };
       }
+      const venueConflict = this.liveSlotConflict(canonical, env, true);
+      if (venueConflict !== null) return venueConflict;
 
       // ADR-0027 point 11: a grid with a trigger is armed, not started. It
       // holds nothing while it waits; only the liquidation gate is asked now
@@ -1434,6 +1467,8 @@ export class GridRuntime {
       if (conflict !== null) {
         return { ok: false, reason: `slot-conflict:${conflict.reason}` };
       }
+      const venueConflict = this.liveSlotConflict(canonical, env, false);
+      if (venueConflict !== null) return venueConflict;
 
       const precheckSlots = this.computeSlots(canonical, env, state);
       if (!precheckSlots.ok) return precheckSlots;

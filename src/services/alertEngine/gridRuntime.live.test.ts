@@ -412,6 +412,22 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(readGridState("grid-1")?.status).toBe("paused");
   });
 
+  it("refuses a start whose venue slot check cannot be read: unseen is not free", async () => {
+    configure(
+      livePorts({
+        slotConflict: () => {
+          throw new Error("book not loaded");
+        },
+      }),
+    );
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "slot-conflict:unreadable",
+    });
+  });
+
   it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {
     configure(
       livePorts({

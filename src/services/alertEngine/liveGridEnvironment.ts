@@ -71,10 +71,13 @@ function ownerOfPosition(
   position: LiveBookPosition,
   grids: readonly GridDocument[],
   records: Readonly<Record<string, GridRuntimeRecord>>,
+  accountId: string,
 ): GridDocument | undefined {
   const symbol = position.symbol.trim().toUpperCase();
   return grids.find((grid) => {
     if (grid.consequence_level !== "send" || grid.symbol.trim().toUpperCase() !== symbol) return false;
+    // Decision 3: a grid bound to another account owns nothing on this one.
+    if (records[grid.id]?.liveAccountId !== accountId) return false;
     const status = records[grid.id]?.status;
     if (status !== "active" && status !== "paused" && status !== "stopping") return false;
     return grid.side === "neutral" || grid.side === position.side;
@@ -147,7 +150,7 @@ function directionOfOpen(fill: LiveSlotFill, grid: GridDocument): "long" | "shor
 
 /**
  * The live environment: the paper one with the venue's book while an
- * exchange account executes.
+ * exchange account executes, decided anew on every read.
  */
 export function createLiveGridEnvironment(
   base: GridRuntimeEnvironment,
@@ -168,10 +171,11 @@ export function createLiveGridEnvironment(
       if (!active()) return base.positions();
       const grids = liveGrids();
       const records = deps.records();
+      const accountId = deps.accountId();
       return deps.venue
         .positions()
         .map((position) => {
-          const owner = ownerOfPosition(position, grids, records);
+          const owner = ownerOfPosition(position, grids, records, accountId);
           // Without the venue's position id a close would address a guess.
           if (owner === undefined || position.positionId === undefined) return null;
           return asPaperPosition(position, owner);
@@ -251,5 +255,8 @@ export function createLiveGridEnvironment(
       return out;
     },
   };
-  return active() ? book : base;
+  // Every read decides on its own whether an account executes: the runtime
+  // builds its environment once, and an account switched on after that must
+  // not leave a live grid reading — and closing against — the paper book.
+  return book;
 }
