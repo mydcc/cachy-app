@@ -18,7 +18,7 @@
 import { parseTimestamp, generateId } from "../utils/utils";
 import { journalState } from "../stores/journal.svelte";
 import { readGridStates, readGrids } from "./alertEngine/gridStore";
-import { journalledByLiveGrid, liveGridHeldSides } from "./alertEngine/liveGrid";
+import { createLiveGridJournalIndex, liveGridHeldSides } from "./alertEngine/liveGrid";
 import { riskState } from "../stores/riskLimits.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { settingsState } from "../stores/settings.svelte";
@@ -508,10 +508,14 @@ export const syncService = {
       }
       for (const id of gridPositionIds) existingHistoryIds.add(id);
 
+      const liveGridJournal = createLiveGridJournalIndex(
+        currentJournal,
+        settingsState.activeAccountId ?? undefined,
+      );
       const filteredHistory = historyPositions.filter((p: RawSyncPosition) => {
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
         if (existingHistoryIds.has(uniqueId)) return false;
-        const journalled = journalledByLiveGrid(currentJournal, settingsState.activeAccountId ?? undefined, {
+        const journalled = liveGridJournal.matches({
           symbol: p.symbol,
           side: directionOf(p.side || ""),
           openedAt: parseTimestamp(p.ctime),

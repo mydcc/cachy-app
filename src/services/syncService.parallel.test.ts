@@ -329,4 +329,27 @@ describe("FEAT-0879 review 3 R13 — a grid's round trip the position id never r
     ])("imports it when the only row is of %s", async (_label, over) => {
         expect(await imported(row(over))).toBe(true);
     });
+
+    it("dates the journal once per sync, not once per history position", async () => {
+        // 200 bot rows on the same side whose dates fall outside every position,
+        // so each position dates all of them.
+        const long = new Date(Date.now() - 365 * 24 * 3_600_000).toISOString();
+        journalEntriesMock.current = Array.from({ length: 200 }, (_, i) =>
+            row({ id: `live:o-${i}:0.1`, entryDate: long }),
+        );
+        const history = Array.from({ length: 100 }, (_, i) => ({ ...historyPosition(), positionId: `H-${i}` }));
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-history") return okResponse({ data: history });
+            return okResponse({ data: [] });
+        });
+
+        const parse = vi.spyOn(Date, "parse");
+        try {
+            await syncService.syncBitunixPositions();
+            // One pass over the rows dates them; matching parses nothing.
+            expect(parse.mock.calls.length).toBeLessThan(1_000);
+        } finally {
+            parse.mockRestore();
+        }
+    });
 });

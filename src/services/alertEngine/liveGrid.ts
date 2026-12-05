@@ -238,29 +238,58 @@ const POSITION_TIME_SLACK_MS = 5_000;
  * position per symbol and side at a time, so a grid fill on that side within
  * the position's lifetime belongs to it.
  */
-export function journalledByLiveGrid(
+export interface LiveGridJournalIndex {
+  /**
+   * Whether a live grid already journalled this closed venue position, though
+   * no row learned its id (a round trip inside a socket gap). The venue holds
+   * one position per symbol and side at a time, so a grid fill on that side
+   * within the position's lifetime belongs to it.
+   */
+  matches(position: { symbol: string; side: "long" | "short"; openedAt: number; closedAt: number }): boolean;
+}
+
+/**
+ * The journal read once, so a history sync compares each position against its
+ * own symbol and side instead of dating every row again per position.
+ */
+export function createLiveGridJournalIndex(
   entries: readonly JournalEntry[],
   accountId: string | undefined,
-  position: { symbol: string; side: "long" | "short"; openedAt: number; closedAt: number },
-): boolean {
-  if (accountId === undefined || position.openedAt <= 0) return false;
-  const symbol = position.symbol.trim().toUpperCase();
-  const within = (iso: string | undefined): boolean => {
-    const at = iso === undefined ? Number.NaN : Date.parse(iso);
-    return at >= position.openedAt - POSITION_TIME_SLACK_MS && at <= position.closedAt + POSITION_TIME_SLACK_MS;
+): LiveGridJournalIndex {
+  if (accountId === undefined) return { matches: () => false };
+  const times = new Map<string, number[]>();
+  for (const row of entries) {
+    if (row.origin !== "bot" || row.botId === undefined || row.isPaper !== false) continue;
+    if (row.provider !== LIVE_GRID_VENUE || row.accountId !== accountId) continue;
+    if (row.venuePositionId !== undefined || row.tradeType === undefined) continue;
+    const key = `${row.symbol.trim().toUpperCase()}:${row.tradeType}`;
+    const at = times.get(key) ?? [];
+    for (const iso of [row.entryDate, row.exitDate]) {
+      if (iso === undefined) continue;
+      const when = Date.parse(iso);
+      if (!Number.isNaN(when)) at.push(when);
+    }
+    times.set(key, at);
+  }
+  for (const at of times.values()) at.sort((a, b) => a - b);
+  return {
+    matches(position) {
+      if (position.openedAt <= 0) return false;
+      const at = times.get(`${position.symbol.trim().toUpperCase()}:${position.side}`);
+      if (at === undefined) return false;
+      const from = position.openedAt - POSITION_TIME_SLACK_MS;
+      const to = position.closedAt + POSITION_TIME_SLACK_MS;
+      // First time at or after the window's start; the rows are sorted.
+      let lo = 0;
+      let hi = at.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (at[mid] < from) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo < at.length && at[lo] <= to;
+    },
   };
-  return entries.some(
-    (row) =>
-      row.origin === "bot" &&
-      row.botId !== undefined &&
-      row.isPaper === false &&
-      row.provider === LIVE_GRID_VENUE &&
-      row.accountId === accountId &&
-      row.venuePositionId === undefined &&
-      row.tradeType === position.side &&
-      row.symbol.trim().toUpperCase() === symbol &&
-      (within(row.entryDate) || within(row.exitDate)),
-  );
 }
 
 /**
