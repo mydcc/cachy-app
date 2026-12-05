@@ -447,6 +447,78 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(d.journalEntries).toHaveLength(1);
     });
 
+    it("journals a close after a reload against the opening it filled before (M2)", () => {
+        let stored: Record<string, unknown> = {};
+        const openings = {
+            read: () => stored,
+            write: (next: Record<string, unknown>) => {
+                stored = next;
+            },
+        };
+        const before = deps({ openings } as never);
+        const first = createLiveGridEnvironment(baseEnv(), before.value);
+        before.fills.push(openFill({ price: new Decimal("41000"), cumulative: new Decimal("0.01") }));
+        first.fills();
+
+        // A new page: a new environment, the same device.
+        const after = deps({ openings } as never);
+        const second = createLiveGridEnvironment(baseEnv(), after.value);
+        after.fills.push(
+            openFill({
+                leg: "close",
+                orderId: "o-2",
+                price: new Decimal("42000"),
+                cumulative: new Decimal("0.01"),
+                fee: new Decimal(0),
+            }),
+        );
+        second.fills();
+
+        expect(after.journalEntries[0]).toMatchObject({ status: "Won", entryPrice: new Decimal("41000") });
+        expect(after.journalEntries[0].totalNetProfit.toString()).toBe("10");
+    });
+
+    it("books a close against the average of its opening's partial fills", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(
+            openFill({ qty: new Decimal("0.004"), price: new Decimal("41000"), cumulative: new Decimal("0.004") }),
+            openFill({ qty: new Decimal("0.006"), price: new Decimal("40000"), cumulative: new Decimal("0.01") }),
+        );
+        env.fills();
+        d.fills.push(
+            openFill({
+                leg: "close",
+                orderId: "o-2",
+                qty: new Decimal("0.01"),
+                price: new Decimal("42000"),
+                cumulative: new Decimal("0.01"),
+                fee: new Decimal(0),
+            }),
+        );
+        env.fills();
+
+        // (0.004 × 41000 + 0.006 × 40000) / 0.01 = 40400; 0.01 × 1600 = 16.
+        const close = d.journalEntries.at(-1)!;
+        expect(close.entryPrice.toString()).toBe("40400");
+        expect(close.totalNetProfit.toString()).toBe("16");
+    });
+
+    it("starts a slot's next opening fresh after its close", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(openFill({ price: new Decimal("41000"), cumulative: new Decimal("0.01") }));
+        env.fills();
+        d.fills.push(openFill({ leg: "close", orderId: "o-2", price: new Decimal("42000"), cumulative: new Decimal("0.01"), fee: new Decimal(0) }));
+        env.fills();
+        d.fills.push(openFill({ orderId: "o-3", price: new Decimal("40000"), cumulative: new Decimal("0.01") }));
+        env.fills();
+        d.fills.push(openFill({ leg: "close", orderId: "o-4", price: new Decimal("40500"), cumulative: new Decimal("0.01"), fee: new Decimal(0) }));
+        env.fills();
+
+        expect(d.journalEntries.at(-1)!.entryPrice.toString()).toBe("40000");
+    });
+
     it("journals the venue's fee of the fill (M3)", () => {
         const d = deps();
         d.fills.push(openFill({ fee: new Decimal("0.123") }));
