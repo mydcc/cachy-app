@@ -47,11 +47,12 @@ import { findLiveSlotConflict, otherLiveBudgets } from "./liveGridBook";
 import { createLiveGridEnvironment, type StoredOpening } from "./liveGridEnvironment";
 import { createOmsVenueBook, mapOmsOrder } from "./liveGridOmsBook";
 import type { LiveGridLimits } from "./liveGridReadiness";
+import { publishUnsettledGridOrders, setGridOrderSettler, type UnsettledGridOrder } from "./gridBookBus";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
 import type { ClientCycleStore } from "./liveGridClientIds";
-import type { FillMarksStore } from "./liveGridVenue";
+import { gridClientIdOf, type FillMarksStore } from "./liveGridVenue";
 import {
   readAllTrades,
   liveBookOrderOf,
@@ -272,10 +273,26 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     venue.markRefused();
     failedAt = now();
   };
+  /**
+   * BUG-0883 — only orders of grids bound to the account that executes: the
+   * cache outlives a switch, and another account's keys prove nothing here.
+   */
+  const unsettledHere = (): UnsettledGridOrder[] => {
+    const account = bookAccount()?.id;
+    if (account === undefined) return [];
+    const all = records();
+    return reconciler.unsettled().flatMap((order) => {
+      const owner = order.clientId === undefined ? null : gridClientIdOf(order.clientId);
+      if (owner === null || all[owner.gridId]?.liveAccountId !== account) return [];
+      return [{ orderId: order.orderId, gridId: owner.gridId, symbol: order.symbol, leg: owner.leg, qty: order.qty }];
+    });
+  };
+  const publishUnsettled = (): void => publishUnsettledGridOrders(unsettledHere());
   const readBook = async (): Promise<boolean> => {
     for (let pass = 0; pass < RECONCILE_PASSES; pass++) {
       gapSeen = false;
       const ok = await reconciler.ensure();
+      publishUnsettled();
       if (!ok) break;
       if (!venue.needsReconcile()) {
         failedAt = null;
@@ -303,6 +320,15 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     });
     return inFlight;
   };
+  const settleOrder = async (orderId: string): Promise<boolean> => {
+    // A read that already runs began without the trader's word.
+    while (inFlight !== null) await inFlight;
+    if (!unsettledHere().some((order) => order.orderId === orderId)) return false;
+    reconciler.confirmGone(orderId);
+    await reconcile(true);
+    return !unsettledHere().some((order) => order.orderId === orderId);
+  };
+  setGridOrderSettler(settleOrder);
   let coalesced: ReturnType<typeof setTimeout> | null = null;
   /** Reads once the burst is over; the book stays owed until then. */
   const reconcileSoon = (): void => {
@@ -500,6 +526,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   void reconcile();
 
   const beat = (): void => {
+    publishUnsettled();
     if (bookAccount() === null) return;
     try {
       // The tab lock is granted after the mount's read, and live grids can be
@@ -528,6 +555,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       unsubscribe();
       unsubscribeActivity();
       unsubscribeGaps();
+      setGridOrderSettler(null);
+      publishUnsettledGridOrders([]);
       deps.registerAdmission(null);
       deps.registerHold(null);
       deps.tabLock.release();

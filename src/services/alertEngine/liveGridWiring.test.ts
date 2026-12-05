@@ -29,6 +29,7 @@ import {
   RECONCILE_RETRY_MS,
   type LiveGridWiringDeps,
 } from "./liveGridWiring";
+import { settleGridOrder, unsettledGridOrders } from "./gridBookBus";
 
 vi.mock("../logger", () => ({
   logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -938,5 +939,79 @@ describe("FEAT-0879 — a withdrawal never goes out under another account", () =
     expect(owner.wiring.env.live?.accountTradedElsewhere?.()).toBeUndefined();
     expect(other.wiring.env.live?.accountTradedElsewhere?.()).toBe("acc-1");
     expect(paper.wiring.env.live?.accountTradedElsewhere?.()).toBeUndefined();
+  });
+});
+
+describe("BUG-0883 — the trader settles an order the venue forgot", () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  function forgotten(over: Partial<LiveGridWiringDeps> = {}) {
+    const pending = {
+      orderId: "o-1",
+      clientId: "grid:g-1:s0:open",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      amount: "0.01",
+      price: "41000",
+      filled: "0",
+      fee: "0",
+      status: "NEW",
+    };
+    const readPendingPage = vi.fn(async () => [] as never[]).mockResolvedValueOnce([pending] as never);
+    const s = setup({
+      readPendingPage,
+      readOrderDetail: async () => {
+        throw new Error("order not found");
+      },
+      ...over,
+    });
+    const dropStream = () => {
+      for (const gap of s.gapListeners) gap();
+    };
+    return { s, readPendingPage, dropStream };
+  }
+
+  it("publishes the halting order and settles it on the trader's word", async () => {
+    const f = forgotten();
+    await vi.waitFor(() => expect(f.readPendingPage).toHaveBeenCalledTimes(1));
+    await flush();
+    f.dropStream();
+
+    await vi.waitFor(() =>
+      expect(unsettledGridOrders()).toEqual([
+        { orderId: "o-1", gridId: "g-1", symbol: "BTCUSDT", leg: "open", qty: "0.01" },
+      ]),
+    );
+
+    expect(await settleGridOrder("o-1")).toBe(true);
+    expect(unsettledGridOrders()).toEqual([]);
+    f.s.wiring.teardown();
+  });
+
+  it("offers and settles nothing for a grid bound to another account", async () => {
+    let active = "acc-1";
+    const f = forgotten({ activeAccount: () => ({ id: active, exchange: "bitunix" }) });
+    await vi.waitFor(() => expect(f.readPendingPage).toHaveBeenCalledTimes(1));
+    await flush();
+    active = "acc-2";
+    f.dropStream();
+    await vi.waitFor(() => expect(f.readPendingPage.mock.calls.length).toBeGreaterThan(1));
+    await flush();
+
+    expect(unsettledGridOrders()).toEqual([]);
+    expect(await settleGridOrder("o-1")).toBe(false);
+    f.s.wiring.teardown();
+  });
+
+  it("withdraws the list and the way to settle on teardown", async () => {
+    const f = forgotten();
+    await vi.waitFor(() => expect(f.readPendingPage).toHaveBeenCalledTimes(1));
+    await flush();
+    f.dropStream();
+    await vi.waitFor(() => expect(unsettledGridOrders()).toHaveLength(1));
+
+    f.s.wiring.teardown();
+
+    expect(unsettledGridOrders()).toEqual([]);
+    expect(await settleGridOrder("o-1")).toBe(false);
   });
 });
