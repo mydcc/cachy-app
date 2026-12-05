@@ -1,0 +1,107 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { describe, it, expect, vi } from "vitest";
+
+import type { NormalizedOrder } from "../../types/exchange";
+import { liveBookOrderOf, readAllPendingOrders } from "./liveGridVenueReads";
+
+function rest(over: Partial<NormalizedOrder> = {}): NormalizedOrder {
+  return {
+    id: "o-1",
+    orderId: "o-1",
+    clientId: "grid:g-1:s2:open",
+    symbol: "BTCUSDT",
+    type: "LIMIT",
+    side: "BUY",
+    price: "41000",
+    amount: "0.01",
+    filled: "0",
+    status: "NEW",
+    time: 1000,
+    mtime: 2000,
+    fee: "0",
+    realizedPNL: "0",
+    ...over,
+  };
+}
+
+describe("FEAT-0879 — a venue order as the live book reads it", () => {
+  it("keeps the ids, the size, the fill and the change time", () => {
+    expect(liveBookOrderOf(rest({ status: "PART_FILLED", filled: "0.004", avgPrice: "40990" }))).toEqual({
+      orderId: "o-1",
+      clientId: "grid:g-1:s2:open",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      tradeSide: "OPEN",
+      reduceOnly: false,
+      qty: "0.01",
+      price: "41000",
+      filledQty: "0.004",
+      avgPrice: "40990",
+      updatedAt: 2000,
+      status: "PARTIALLY_FILLED",
+    });
+  });
+
+  it.each([
+    ["INIT", "NEW"],
+    ["NEW", "NEW"],
+    ["PART_FILLED", "PARTIALLY_FILLED"],
+    ["FILLED", "FILLED"],
+    ["CANCELED", "CANCELED"],
+    ["PART_FILLED_CANCELED", "CANCELED"],
+  ])("reads the venue's %s as %s", (venue, book) => {
+    expect(liveBookOrderOf(rest({ status: venue })).status).toBe(book);
+  });
+
+  it("reads a status it does not know as still resting: the slot stays held", () => {
+    expect(liveBookOrderOf(rest({ status: "SOMETHING_NEW" })).status).toBe("NEW");
+  });
+
+  it("leaves out an average the venue reports as zero, so the limit price stands in", () => {
+    expect(liveBookOrderOf(rest({ avgPrice: "0" })).avgPrice).toBeUndefined();
+  });
+
+  it("names the leg from the grid's clientId, and a closing order as reduce-only", () => {
+    const close = liveBookOrderOf(rest({ clientId: "grid:g-1:s2:close", side: "SELL", reduceOnly: true }));
+
+    expect(close.tradeSide).toBe("CLOSE");
+    expect(close.reduceOnly).toBe(true);
+    expect(close.side).toBe("SELL");
+  });
+});
+
+describe("FEAT-0879 — every pending order, not the first page", () => {
+  it("reads page after page until one comes back short", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => rest({ orderId: `a-${i}` }));
+    const readPage = vi.fn(async (skip: number) =>
+      skip === 0 ? full : skip === 100 ? [rest({ orderId: "b-0" })] : [],
+    );
+
+    const orders = await readAllPendingOrders(readPage);
+
+    expect(readPage.mock.calls.map(([skip]) => skip)).toEqual([0, 100]);
+    expect(orders).toHaveLength(101);
+  });
+
+  it("refuses an account whose pending list does not end: a partial book is no book", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => rest({ orderId: `a-${i}` }));
+
+    await expect(readAllPendingOrders(async () => full)).rejects.toThrow("pending-orders-unbounded");
+  });
+});

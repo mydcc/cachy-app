@@ -1,0 +1,87 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 stage 3b — the venue's REST answers in the live book's terms.
+ *
+ * Order fields and statuses per docs/bitunix-api/07_trade.md (Get Pending
+ * Orders, Get Order Detail). A status this code does not know is read as
+ * still resting: holding a slot that is free costs a missed level, freeing
+ * one that is held costs a doubled order.
+ */
+
+import { Decimal } from "decimal.js";
+
+import type { NormalizedOrder } from "../../types/exchange";
+import { PENDING_ORDERS_PAGE } from "../../utils/exchange/venueQueries";
+import type { LiveBookOrder } from "./liveGridBook";
+import { gridClientIdOf } from "./liveGridVenue";
+
+const STATUS: Record<string, string> = {
+  INIT: "NEW",
+  NEW: "NEW",
+  PART_FILLED: "PARTIALLY_FILLED",
+  FILLED: "FILLED",
+  CANCELED: "CANCELED",
+  PART_FILLED_CANCELED: "CANCELED",
+};
+
+/** No account rests more than this many orders: a list this long is read as broken. */
+const MAX_PENDING_PAGES = 20;
+
+const positive = (value: string | undefined): string | undefined => {
+  if (value === undefined || value.trim() === "") return undefined;
+  try {
+    const parsed = new Decimal(value);
+    return parsed.isFinite() && parsed.gt(0) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export function liveBookOrderOf(order: NormalizedOrder): LiveBookOrder {
+  const slot = order.clientId === undefined ? null : gridClientIdOf(order.clientId);
+  const side = order.side.toUpperCase().includes("SELL") ? "SELL" : "BUY";
+  const avgPrice = positive(order.avgPrice);
+  return {
+    orderId: order.orderId,
+    ...(order.clientId !== undefined ? { clientId: order.clientId } : {}),
+    symbol: order.symbol,
+    side,
+    ...(slot !== null ? { tradeSide: slot.leg === "open" ? "OPEN" : "CLOSE" } : {}),
+    reduceOnly: order.reduceOnly === true,
+    qty: order.amount,
+    ...(order.price !== null ? { price: order.price } : {}),
+    filledQty: order.filled,
+    ...(avgPrice !== undefined ? { avgPrice } : {}),
+    ...(typeof order.mtime === "number" && order.mtime > 0 ? { updatedAt: order.mtime } : {}),
+    status: STATUS[order.status.toUpperCase()] ?? "NEW",
+  };
+}
+
+/** Reads every page of the account's pending orders. */
+export async function readAllPendingOrders(
+  readPage: (skip: number) => Promise<readonly NormalizedOrder[]>,
+): Promise<NormalizedOrder[]> {
+  const all: NormalizedOrder[] = [];
+  for (let page = 0; page < MAX_PENDING_PAGES; page += 1) {
+    const orders = await readPage(page * PENDING_ORDERS_PAGE);
+    all.push(...orders);
+    if (orders.length < PENDING_ORDERS_PAGE) return all;
+  }
+  throw new Error("pending-orders-unbounded");
+}
