@@ -151,3 +151,25 @@ export function syncOmsPositions(
   }
   for (const position of fresh) oms.update(position);
 }
+
+/**
+ * FEAT-0879 review #6 — the stop-loss prices of a position's pending TP/SL
+ * orders (`docs/bitunix-api/06_tp_sl.md`, Get Pending TP/SL Order). An
+ * answer that is neither a list nor carries one is unread, not empty.
+ */
+export function positionStopPricesOf(json: unknown): Decimal[] {
+  const rows = Array.isArray(json)
+    ? json
+    : json !== null && typeof json === "object" && Array.isArray((json as { rows?: unknown }).rows)
+      ? (json as { rows: unknown[] }).rows
+      : null;
+  if (rows === null) throw new Error("position-stops-unreadable");
+  const prices: Decimal[] = [];
+  for (const row of rows) {
+    if (row === null || typeof row !== "object") continue;
+    const sl = optionalDecimal(String((row as { slPrice?: unknown }).slPrice ?? ""));
+    if (sl !== undefined && sl.gt(0)) prices.push(sl);
+  }
+  return prices;
+}
+

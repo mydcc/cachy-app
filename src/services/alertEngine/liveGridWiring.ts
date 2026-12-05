@@ -45,6 +45,7 @@ import type { LiveTabLock } from "./liveGridTabLock";
 import {
   liveBookOrderOf,
   omsPositionOf,
+  positionStopPricesOf,
   readAllPendingOrders,
   syncOmsPositions,
 } from "./liveGridVenueReads";
@@ -76,6 +77,8 @@ export interface LiveGridWiringDeps {
   /** The account's open positions as the venue lists them now; throws when unread. */
   readPositions: () => Promise<readonly NormalizedPosition[]>;
   updateOmsPosition: (position: OMSPosition) => void;
+  /** The pending TP/SL rows of one position at the venue, as answered. */
+  readPositionTpSl: (symbol: string, positionId: string) => Promise<unknown>;
   removeOmsPosition: (symbol: string, side: "long" | "short") => void;
   /** The account's leverage and margin mode for one symbol, read for it alone. */
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
@@ -328,6 +331,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       nextJournalId: () => deps.nextJournalId(),
       rangeStops: (gridId) => deps.rangeStops(gridId),
       reconcile,
+      readPositionStops: async (symbol, positionId) =>
+        positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
     },
   );
   void reconcile();

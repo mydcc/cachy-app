@@ -23,6 +23,7 @@ import type { OMSPosition } from "../omsTypes";
 import {
   liveBookOrderOf,
   omsPositionOf,
+  positionStopPricesOf,
   readAllPendingOrders,
   syncOmsPositions,
 } from "./liveGridVenueReads";
@@ -156,5 +157,23 @@ describe("FEAT-0879 review #7 — the account's positions, read from the venue",
 
     expect(update.mock.calls.map(([p]) => `${p.symbol}:${p.side}`)).toEqual(["BTCUSDT:long"]);
     expect(remove.mock.calls).toEqual([["ETHUSDT", "short"]]);
+  });
+});
+
+describe("FEAT-0879 review #6 — the stop prices a position carries at the venue", () => {
+  it("reads every stop-loss price off the pending TP/SL rows, as a list or as rows", () => {
+    const rows = [
+      { id: "1", positionId: "pos-1", slPrice: "38000", tpPrice: "45000" },
+      { id: "2", positionId: "pos-1", tpPrice: "46000" },
+    ];
+
+    expect(positionStopPricesOf(rows).map(String)).toEqual(["38000"]);
+    expect(positionStopPricesOf({ rows }).map(String)).toEqual(["38000"]);
+  });
+
+  it("reads an empty list as no stop, and anything else as unread", () => {
+    expect(positionStopPricesOf([])).toEqual([]);
+    expect(() => positionStopPricesOf({ error: "down" })).toThrow();
+    expect(() => positionStopPricesOf(null)).toThrow();
   });
 });

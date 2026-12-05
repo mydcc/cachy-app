@@ -32,7 +32,11 @@ import { Decimal } from "decimal.js";
 import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
-import { createLiveGridEnvironment, type LiveEnvironmentDeps } from "./liveGridEnvironment";
+import {
+    createLiveGridEnvironment,
+    VENUE_STOP_MISSING,
+    type LiveEnvironmentDeps,
+} from "./liveGridEnvironment";
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
 import type { LiveSlotFill } from "./liveGridVenue";
 
@@ -829,6 +833,101 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         env.fills();
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(d.placePositionStop).toHaveBeenCalledTimes(2);
+    });
+
+    describe("review #6 — a venue stop that vanished is noticed", () => {
+        async function protectedGrid(readPositionStops: LiveEnvironmentDeps["readPositionStops"]) {
+            let clock = 1000;
+            const d = deps({ readPositionStops });
+            d.positions.push(longPosition);
+            const env = createLiveGridEnvironment({ ...baseEnv(), now: () => clock }, d.value);
+            env.fills();
+            await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            return { d, env, advance: (ms: number) => (clock += ms) };
+        }
+        const opening = {
+            symbol: "BTCUSDT",
+            gridSide: "long" as const,
+            leg: "open" as const,
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        };
+
+        it("halts openings and puts the stop back when the venue no longer holds it", async () => {
+            const read = vi.fn(async () => [] as Decimal[]);
+            const { d, env, advance } = await protectedGrid(read);
+
+            advance(60_000);
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalledWith("BTCUSDT", "pos-1"));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            await expect(env.placeGridOrder(opening as never)).rejects.toThrow(VENUE_STOP_MISSING);
+            env.fills();
+            await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(2));
+        });
+
+        it("reads a stop at another price as not the grid's: it is put back at the grid's", async () => {
+            const read = vi.fn(async () => [new Decimal(37000)]);
+            const { d, env, advance } = await protectedGrid(read);
+
+            advance(60_000);
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalled());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            await expect(env.placeGridOrder(opening as never)).rejects.toThrow(VENUE_STOP_MISSING);
+            env.fills();
+            await vi.waitFor(() =>
+                expect(d.placePositionStop).toHaveBeenLastCalledWith(
+                    expect.objectContaining({ price: new Decimal(38000) }),
+                ),
+            );
+            expect(d.placePositionStop).toHaveBeenCalledTimes(2);
+        });
+
+        it("leaves a grid alone whose stop the venue still holds at its price", async () => {
+            const read = vi.fn(async () => [new Decimal(38000)]);
+            const { d, env, advance } = await protectedGrid(read);
+
+            advance(60_000);
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalled());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            await expect(env.placeGridOrder(opening as never)).resolves.toBeDefined();
+            expect(d.placePositionStop).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not read the venue's stops on every pass", async () => {
+            const read = vi.fn(async () => [new Decimal(38000)]);
+            const { env, advance } = await protectedGrid(read);
+
+            env.fills();
+            env.fills();
+            advance(1_000);
+            env.fills();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            expect(read).not.toHaveBeenCalled();
+        });
+
+        it("halts nothing when the stops cannot be read: unread is not gone", async () => {
+            const read = vi.fn(async () => {
+                throw new Error("venue down");
+            });
+            const { env, advance } = await protectedGrid(read);
+
+            advance(60_000);
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalled());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            await expect(env.placeGridOrder(opening as never)).resolves.toBeDefined();
+        });
     });
 
     it("places nothing while a venue read is owed, and starts that read (H4)", async () => {

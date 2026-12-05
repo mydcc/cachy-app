@@ -33,6 +33,7 @@ import { generateId, unwrapApiEnvelope, type ApiEnvelope } from "../utils/utils"
 import {
   buildLeverageMarginModeQueryParams,
   buildPendingOrdersQueryParams,
+  buildTpslReadQueryParams,
 } from "../utils/exchange/venueQueries";
 import { logger } from "../services/logger";
 import { registerLiveGridAdmission } from "../services/orderGate";
@@ -151,6 +152,15 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     // owed: an order that might still rest is never read as gone.
     readOrderDetail: (orderId) => tradeService.getOrderDetail(orderId),
     readPositions: () => tradeService.readVenuePositions(),
+    readPositionTpSl: (symbol, positionId) => {
+      const params = { symbol, positionId };
+      return tradeService.signedRequest<unknown>(
+        "/api/tpsl",
+        { exchange: "bitunix", action: "pending", params },
+        undefined,
+        buildTpslReadQueryParams(params),
+      );
+    },
     updateOmsPosition: deps.oms.updatePosition,
     removeOmsPosition: deps.oms.removePosition,
     readLeverageMarginMode: async (symbol) =>

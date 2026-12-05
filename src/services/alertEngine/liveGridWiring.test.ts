@@ -77,6 +77,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     },
     readPendingPage: async () => [],
     readPositions: async () => [],
+    readPositionTpSl: async () => [],
     updateOmsPosition: () => undefined,
     removeOmsPosition: () => undefined,
     readOrderDetail: async () => null,
@@ -342,3 +343,56 @@ describe("FEAT-0879 review #7 — the positions in the book come from the venue'
     expect(removeOmsPosition.mock.calls).toEqual([["ETHUSDT", "short"]]);
   });
 });
+
+describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue", () => {
+  it("asks the venue for the TP/SL of the position it put the stop on", async () => {
+    let clock = 1000;
+    const placePositionStop = vi.fn(async () => undefined);
+    const readPositionTpSl = vi.fn(async () => [{ positionId: "pos-1", slPrice: "38000" }]);
+    const stopped = grid({
+      stop_out: [
+        {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "lt",
+          right: { kind: "constant", value: "38000" },
+          timeframe: "1h",
+        },
+      ],
+    } as never);
+    const s = setup({
+      base: {
+        paperEnabled: () => false,
+        bookUnreadable: () => false,
+        now: () => clock,
+        fills: () => [],
+      } as unknown as GridRuntimeEnvironment,
+      grids: () => [stopped],
+      omsPositions: () =>
+        [
+          {
+            symbol: "BTCUSDT",
+            side: "long",
+            amount: new Decimal("0.01"),
+            entryPrice: new Decimal(41000),
+            leverage: new Decimal(5),
+            unrealizedPnl: new Decimal(0),
+            marginMode: "isolated",
+            positionId: "pos-1",
+          },
+        ] as never,
+      placePositionStop,
+      readPositionTpSl,
+    });
+    await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
+
+    s.wiring.env.fills();
+    await vi.waitFor(() => expect(placePositionStop).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    clock += 60_000;
+    s.wiring.env.fills();
+
+    await vi.waitFor(() => expect(readPositionTpSl).toHaveBeenCalledWith("BTCUSDT", "pos-1"));
+  });
+});
+

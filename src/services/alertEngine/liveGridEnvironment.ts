@@ -110,6 +110,11 @@ export interface LiveEnvironmentDeps {
   };
   /** Reads the venue into the book (`liveGridReconcile.ts`); shared, never doubled. */
   reconcile?: () => Promise<boolean>;
+  /**
+   * The stop-loss prices of the pending TP/SL orders on one position, read at
+   * the venue now; throws when unread (review #6).
+   */
+  readPositionStops?: (symbol: string, positionId: string) => Promise<readonly Decimal[]>;
   /** Keeps placements below the venue's rate limit; one per interval by default. */
   throttle?: { place: <T>(run: () => Promise<T>) => Promise<T> };
 }
@@ -169,6 +174,9 @@ function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
 
 /** H4 — a placement refused while the venue's book is owed a read. */
 export const RECONCILE_PENDING = "reconcile-pending";
+
+/** How often a placed venue stop is checked at the venue (review #6). */
+export const STOP_VERIFY_MS = 30_000;
 
 const realClock = {
   now: () => Date.now(),
@@ -291,7 +299,47 @@ export function createLiveGridEnvironment(
    * price (reviews #4 and #13): a new position on the same side, or a stop
    * that moved, is not covered by the stop that is already there.
    */
-  const stopsPlaced = new Map<string, Map<"long" | "short", { positionId: string; price: Decimal }>>();
+  const stopsPlaced = new Map<
+    string,
+    Map<"long" | "short", { positionId: string; price: Decimal; checkedAt: number }>
+  >();
+  const clock = () => base.now?.() ?? Date.now();
+  const verifying = new Set<string>();
+  /**
+   * Review #6: a stop the venue accepted can still vanish — deleted by hand,
+   * or failed when it triggered. Every stop put on a position is checked at
+   * the venue now and then; one that is gone is reported, openings halt, and
+   * the next pass puts it back. A read that fails proves nothing gone.
+   */
+  const verifyStops = (grid: GridDocument): void => {
+    const placedStops = stopsPlaced.get(grid.id);
+    if (deps.readPositionStops === undefined || placedStops === undefined) return;
+    for (const [side, held] of placedStops) {
+      const key = `${grid.id}:${side}`;
+      if (verifying.has(key) || clock() - held.checkedAt < STOP_VERIFY_MS) continue;
+      verifying.add(key);
+      void deps
+        .readPositionStops(grid.symbol, held.positionId)
+        .then(
+          (prices) => {
+            held.checkedAt = clock();
+            if (placedStops.get(side) !== held || prices.some((price) => price.eq(held.price))) return;
+            logger.error(
+              "alerts",
+              `[LiveGrid] The venue no longer holds the ${side} stop of grid ${grid.id}; openings halted`,
+            );
+            placedStops.delete(side);
+            unprotected.add(grid.id);
+            withdraw(grid.id, "open");
+          },
+          (e: unknown) => {
+            held.checkedAt = clock();
+            logger.warn("alerts", `[LiveGrid] The stops of grid ${grid.id} could not be read`, e);
+          },
+        )
+        .finally(() => verifying.delete(key));
+    }
+  };
   const openDirections = new Map<string, "long" | "short">();
   let stored: ReturnType<typeof readOpenings>;
   try {
@@ -421,8 +469,10 @@ export function createLiveGridEnvironment(
    */
   const protect = (grid: GridDocument): void => {
     if (protecting.has(grid.id)) return;
+    verifyStops(grid);
     const placedStops =
-      stopsPlaced.get(grid.id) ?? new Map<"long" | "short", { positionId: string; price: Decimal }>();
+      stopsPlaced.get(grid.id) ??
+      new Map<"long" | "short", { positionId: string; price: Decimal; checkedAt: number }>();
     stopsPlaced.set(grid.id, placedStops);
     const positions = ownPositions(grid);
     const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
@@ -476,7 +526,7 @@ export function createLiveGridEnvironment(
         const positionId = positions.get(stop.side);
         if (positionId === undefined) throw new Error("venue-position-unknown");
         await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop });
-        placedStops.set(stop.side, { positionId, price: stop.price });
+        placedStops.set(stop.side, { positionId, price: stop.price, checkedAt: clock() });
         opened.delete(stop.side);
       },
       range?.stop,
