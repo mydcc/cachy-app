@@ -55,6 +55,15 @@ const LIVE_REASONS: Record<string, string> = {
   "live-not-ready:budget-above-grid-limit": "botsList.grid.refusal.liveBudgetAboveLimit",
   "live-not-ready:budget-above-total-limit": "botsList.grid.refusal.liveBudgetAboveLimit",
   "live-not-ready:leverage-above-limit": "botsList.grid.refusal.liveLeverageAboveLimit",
+  // Stage 3b: a stop whose cancels the venue refused closes nothing.
+  "cancel-failed": "botsList.grid.refusal.cancelFailed",
+  // A slot the trader holds by hand is not "another bot", and a book the
+  // venue has not answered for says nothing about who holds the slot.
+  "slot-conflict:manual-position": "botsList.grid.refusal.slotConflictManualPosition",
+  "slot-conflict:manual-order": "botsList.grid.refusal.slotConflictManualOrder",
+  "slot-conflict:unreadable": "botsList.grid.refusal.slotConflictUnreadable",
+  "slot-conflict:other-grid": "botsList.grid.refusal.slotConflict",
+  "slot-conflict:bot-position": "botsList.grid.refusal.slotConflict",
 };
 
 describe("gridRefusalKey — live grid refusals (FEAT-0879)", () => {

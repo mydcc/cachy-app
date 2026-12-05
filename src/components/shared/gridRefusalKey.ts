@@ -35,6 +35,10 @@ export function gridRefusalKey(reason: string): TranslationKey {
   }
   if (reason === "insufficient-balance") return "botsList.grid.refusal.balance";
   if (reason === "paper-trading-off") return "botsList.grid.refusal.paperOff";
+  if (reason === "cancel-failed") return "botsList.grid.refusal.cancelFailed";
+  if (reason === "slot-conflict:manual-position") return "botsList.grid.refusal.slotConflictManualPosition";
+  if (reason === "slot-conflict:manual-order") return "botsList.grid.refusal.slotConflictManualOrder";
+  if (reason === "slot-conflict:unreadable") return "botsList.grid.refusal.slotConflictUnreadable";
   if (reason.startsWith("slot-conflict:")) return "botsList.grid.refusal.slotConflict";
   if (reason.startsWith("invalid-state:")) return "botsList.grid.refusal.state";
   if (reason === "internal-error") return "botsList.grid.refusal.internal";
