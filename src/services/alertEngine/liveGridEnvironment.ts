@@ -1141,6 +1141,16 @@ export function createLiveGridEnvironment(
           if (fill.leg === "close") {
             closedSlots.add(slot);
             completeOpeningRows(slot);
+            // The exit slot itself has no rows: a stop-out's close whose
+            // answer was lost still has to close the ladder rows it took the
+            // position from, or they stay open in the journal forever.
+            if (fill.slotIndex < 0) {
+              for (const ladderSlot of closedSlots) {
+                if (gridOfSlot(ladderSlot) !== grid.id) continue;
+                if (openDirections.get(ladderSlot) !== direction) continue;
+                completeOpeningRows(ladderSlot);
+              }
+            }
             persistOpenings();
             const held = knownPositionIds.get(`${grid.id}:${direction}`);
             if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held)) {

@@ -1741,6 +1741,29 @@ describe("FEAT-0879 review 3 R15 — a stop-out's close that never went out chan
         expect(onPlacementFailed).toHaveBeenCalledTimes(1);
     });
 
+    it("closes the ladder's rows when the close's answer was lost but its fill arrived", async () => {
+        const { d, env } = setup("41000", async () => {
+            throw new Error("network down");
+        });
+
+        await expect(env.closePosition(exit as never)).rejects.toThrow("network down");
+
+        // The order reached the venue after all: its fill comes back on the
+        // exit slot, which has no rows of its own.
+        d.fills.push({
+            gridId: "g-1",
+            slotIndex: -1,
+            leg: "close",
+            orderId: "o-2",
+            qty: new Decimal("0.01"),
+            price: new Decimal("42000"),
+            at: 2000,
+        });
+        env.fills();
+
+        expect(d.complete).toHaveBeenCalledWith("live:o-1:0.01");
+    });
+
     it("closes the opening rows once the close is accepted", async () => {
         const { d, env } = setup("41000", async () => undefined);
 
