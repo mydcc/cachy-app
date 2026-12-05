@@ -26,7 +26,8 @@
 
 import { Decimal } from "decimal.js";
 
-import type { NormalizedOrder } from "../../types/exchange";
+import type { NormalizedOrder, NormalizedPosition } from "../../types/exchange";
+import type { OMSPosition } from "../omsTypes";
 import { PENDING_ORDERS_PAGE } from "../../utils/exchange/venueQueries";
 import type { LiveBookOrder } from "./liveGridBook";
 import { gridClientIdOf } from "./liveGridVenue";
@@ -85,4 +86,68 @@ export async function readAllPendingOrders(
     if (orders.length < PENDING_ORDERS_PAGE) return all;
   }
   throw new Error("pending-orders-unbounded");
+}
+
+function requiredDecimal(raw: string | undefined, field: string): Decimal {
+  let value: Decimal;
+  try {
+    value = new Decimal(raw ?? Number.NaN);
+  } catch {
+    throw new Error(`position-unreadable:${field}`);
+  }
+  if (!value.isFinite()) throw new Error(`position-unreadable:${field}`);
+  return value;
+}
+
+function optionalDecimal(raw: string | undefined): Decimal | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  try {
+    const value = new Decimal(raw);
+    return value.isFinite() ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * FEAT-0879 review #7 — one position as the venue's REST read states it, in
+ * the OMS's shape and with the venue's own position id. A size it cannot read
+ * throws: reading it as flat would hide a position from the slot check.
+ */
+export function omsPositionOf(position: NormalizedPosition, now: number): OMSPosition {
+  const side = position.side.trim().toLowerCase();
+  return {
+    symbol: position.symbol,
+    side: side === "short" || side === "sell" ? "short" : "long",
+    amount: requiredDecimal(position.size, "size"),
+    entryPrice: optionalDecimal(position.entryPrice) ?? new Decimal(0),
+    unrealizedPnl: optionalDecimal(position.unrealizedPnL) ?? new Decimal(0),
+    leverage: optionalDecimal(position.leverage) ?? new Decimal(0),
+    marginMode: (position.marginMode || "").toLowerCase().startsWith("isolat") ? "isolated" : "cross",
+    liquidationPrice: optionalDecimal(position.liquidationPrice),
+    margin: optionalDecimal(position.margin),
+    markPrice: optionalDecimal(position.markPrice),
+    positionId: position.positionId,
+    lastUpdated: now,
+  };
+}
+
+/**
+ * Makes the OMS hold what the venue's read holds: every listed position is
+ * written, and one the venue no longer lists is dropped. The private stream
+ * keeps it current from here; it says nothing about what is gone.
+ */
+export function syncOmsPositions(
+  fresh: readonly OMSPosition[],
+  current: readonly OMSPosition[],
+  oms: {
+    update: (position: OMSPosition) => void;
+    remove: (symbol: string, side: "long" | "short") => void;
+  },
+): void {
+  const listed = new Set(fresh.map((p) => `${p.symbol}:${p.side}`));
+  for (const position of current) {
+    if (!listed.has(`${position.symbol}:${position.side}`)) oms.remove(position.symbol, position.side);
+  }
+  for (const position of fresh) oms.update(position);
 }

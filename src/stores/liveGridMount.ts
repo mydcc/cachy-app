@@ -104,6 +104,8 @@ export interface LiveGridMountDeps {
   oms: {
     positions: () => readonly OMSPosition[];
     subscribe: (fn: (order: OMSOrder) => void) => () => void;
+    updatePosition: (position: OMSPosition) => void;
+    removePosition: (symbol: string, side: "long" | "short") => void;
   };
   /** The private stream's gaps (`onPrivateStreamGap`). */
   subscribeGaps: (fn: () => void) => () => void;
@@ -148,6 +150,9 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     // A venue that cannot find the order throws here, and the reconcile stays
     // owed: an order that might still rest is never read as gone.
     readOrderDetail: (orderId) => tradeService.getOrderDetail(orderId),
+    readPositions: () => tradeService.readVenuePositions(),
+    updateOmsPosition: deps.oms.updatePosition,
+    removeOmsPosition: deps.oms.removePosition,
     readLeverageMarginMode: async (symbol) =>
       leverageMarginOf(
         await tradeService.signedRequest<unknown>(

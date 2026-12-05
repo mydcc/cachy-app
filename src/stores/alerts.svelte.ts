@@ -1630,6 +1630,8 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
             oms: {
                 positions: () => omsService.getPositions(),
                 subscribe: subscribeOrderTransitions,
+                updatePosition: (position) => omsService.updatePosition(position),
+                removePosition: (symbol, side) => omsService.removePosition(symbol, side),
             },
             subscribeGaps: onPrivateStreamGap,
         });

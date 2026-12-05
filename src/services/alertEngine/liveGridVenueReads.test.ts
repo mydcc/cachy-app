@@ -17,8 +17,15 @@
 
 import { describe, it, expect, vi } from "vitest";
 
-import type { NormalizedOrder } from "../../types/exchange";
-import { liveBookOrderOf, readAllPendingOrders } from "./liveGridVenueReads";
+import { Decimal } from "decimal.js";
+import type { NormalizedOrder, NormalizedPosition } from "../../types/exchange";
+import type { OMSPosition } from "../omsTypes";
+import {
+  liveBookOrderOf,
+  omsPositionOf,
+  readAllPendingOrders,
+  syncOmsPositions,
+} from "./liveGridVenueReads";
 
 function rest(over: Partial<NormalizedOrder> = {}): NormalizedOrder {
   return {
@@ -104,5 +111,50 @@ describe("FEAT-0879 — every pending order, not the first page", () => {
     const full = Array.from({ length: 100 }, (_, i) => rest({ orderId: `a-${i}` }));
 
     await expect(readAllPendingOrders(async () => full)).rejects.toThrow("pending-orders-unbounded");
+  });
+});
+
+const venuePosition = (over: Partial<NormalizedPosition> = {}): NormalizedPosition => ({
+  positionId: "pos-1",
+  symbol: "BTCUSDT",
+  side: "LONG",
+  size: "0.05",
+  entryPrice: "41000",
+  leverage: "5",
+  marginMode: "ISOLATION",
+  ...over,
+});
+
+describe("FEAT-0879 review #7 — the account's positions, read from the venue", () => {
+  it("keeps the venue's own position id, side and size", () => {
+    const position = omsPositionOf(venuePosition({ side: "SHORT" }), 7);
+
+    expect(position.positionId).toBe("pos-1");
+    expect(position.side).toBe("short");
+    expect(position.amount.toString()).toBe("0.05");
+    expect(position.entryPrice.toString()).toBe("41000");
+    expect(position.marginMode).toBe("isolated");
+    expect(position.lastUpdated).toBe(7);
+  });
+
+  it("refuses a position whose size it cannot read, rather than reading it as flat", () => {
+    expect(() => omsPositionOf(venuePosition({ size: "n/a" }), 0)).toThrow();
+    expect(() => omsPositionOf(venuePosition({ size: undefined }), 0)).toThrow();
+  });
+
+  it("makes the OMS hold what the venue holds: updates the listed, drops the rest", () => {
+    const held = (symbol: string, side: "long" | "short") =>
+      ({ symbol, side, amount: new Decimal(1) }) as OMSPosition;
+    const update = vi.fn();
+    const remove = vi.fn();
+
+    syncOmsPositions(
+      [omsPositionOf(venuePosition(), 1)],
+      [held("BTCUSDT", "long"), held("ETHUSDT", "short")],
+      { update, remove },
+    );
+
+    expect(update.mock.calls.map(([p]) => `${p.symbol}:${p.side}`)).toEqual(["BTCUSDT:long"]);
+    expect(remove.mock.calls).toEqual([["ETHUSDT", "short"]]);
   });
 });

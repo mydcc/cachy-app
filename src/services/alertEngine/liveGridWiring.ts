@@ -29,7 +29,7 @@ import type { Decimal } from "decimal.js";
 
 import { logger } from "../logger";
 import type { GridDocument } from "../../lib/rules/types";
-import type { NormalizedOrder } from "../../types/exchange";
+import type { NormalizedOrder, NormalizedPosition } from "../../types/exchange";
 import type { JournalEntry } from "../../stores/types";
 import type { OMSOrder, OMSPosition } from "../omsTypes";
 import { normalizeMarginMode } from "../../utils/marginMode";
@@ -42,7 +42,12 @@ import { createOmsVenueBook } from "./liveGridOmsBook";
 import type { LiveGridLimits } from "./liveGridReadiness";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
-import { liveBookOrderOf, readAllPendingOrders } from "./liveGridVenueReads";
+import {
+  liveBookOrderOf,
+  omsPositionOf,
+  readAllPendingOrders,
+  syncOmsPositions,
+} from "./liveGridVenueReads";
 import type { OrderIntent } from "../orderGate";
 
 export interface LiveGridWiringDeps {
@@ -68,6 +73,10 @@ export interface LiveGridWiringDeps {
   onBookCurrent?: () => void;
   now?: () => number;
   readOrderDetail: (orderId: string) => Promise<NormalizedOrder | null>;
+  /** The account's open positions as the venue lists them now; throws when unread. */
+  readPositions: () => Promise<readonly NormalizedPosition[]>;
+  updateOmsPosition: (position: OMSPosition) => void;
+  removeOmsPosition: (symbol: string, side: "long" | "short") => void;
   /** The account's leverage and margin mode for one symbol, read for it alone. */
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
   /** The account-wide position mode as last read, or `undefined`. */
@@ -146,13 +155,24 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     observeOrder: deps.subscribeOrders,
   });
   const unsubscribe = venue.subscribe();
+  const now = deps.now ?? Date.now;
   const reconciler = createVenueReconciler(
     venue,
     {
       pendingOrders: async () =>
         (await readAllPendingOrders(deps.readPendingPage)).map(liveBookOrderOf),
-      // The OMS book serves positions as the OMS holds them now.
-      positions: async () => [],
+      // Review #7: the venue's own list, not whatever the private stream has
+      // pushed so far — a manual position it has not mentioned yet must still
+      // block a start. The OMS is brought to it, and the book reads the OMS.
+      positions: async () => {
+        const at = now();
+        const fresh = (await deps.readPositions()).map((p) => omsPositionOf(p, at));
+        syncOmsPositions(fresh, deps.omsPositions(), {
+          update: deps.updateOmsPosition,
+          remove: deps.removeOmsPosition,
+        });
+        return [];
+      },
       orderDetail: async (orderId) => {
         const order = await deps.readOrderDetail(orderId);
         return order === null ? null : liveBookOrderOf(order);
@@ -164,7 +184,6 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   // Review #1: the book is read on its own — at mount, after every gap and
   // whenever it is owed — but only while an account executes here, and not
   // again within the back-off after a failed read.
-  const now = deps.now ?? Date.now;
   let failedAt: number | null = null;
   let inFlight: Promise<boolean> | null = null;
   // Set by a gap; a read that lands owed because of one reads again at once.

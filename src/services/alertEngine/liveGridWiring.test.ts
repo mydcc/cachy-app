@@ -76,6 +76,9 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
       return () => listeners.delete(fn);
     },
     readPendingPage: async () => [],
+    readPositions: async () => [],
+    updateOmsPosition: () => undefined,
+    removeOmsPosition: () => undefined,
     readOrderDetail: async () => null,
     readLeverageMarginMode: async () => ({ leverage: new Decimal(5), marginMode: "ISOLATION" }),
     positionMode: () => "ONE_WAY",
@@ -303,5 +306,39 @@ describe("FEAT-0879 review #1 — the venue's book is read without anyone asking
     s.wiring.teardown();
 
     expect(s.gapListeners.size).toBe(0);
+  });
+});
+
+describe("FEAT-0879 review #7 — the positions in the book come from the venue's own read", () => {
+  it("keeps the book unread while the account's positions cannot be read", async () => {
+    const readPositions = vi.fn(async () => {
+      throw new Error("venue down");
+    });
+    const s = setup({ readPositions });
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // A manual position nobody has seen yet must not read as a free slot.
+    expect(s.wiring.env.bookUnreadable()).toBe(true);
+  });
+
+  it("writes the venue's positions into the OMS and drops the ones it no longer lists", async () => {
+    const updateOmsPosition = vi.fn();
+    const removeOmsPosition = vi.fn();
+    const s = setup({
+      readPositions: async () => [
+        { positionId: "pos-1", symbol: "BTCUSDT", side: "LONG", size: "0.05", marginMode: "ISOLATION" },
+      ],
+      omsPositions: () =>
+        [{ symbol: "ETHUSDT", side: "short", amount: new Decimal(1) }] as unknown as ReturnType<
+          LiveGridWiringDeps["omsPositions"]
+        >,
+      updateOmsPosition,
+      removeOmsPosition,
+    });
+
+    await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
+    expect(updateOmsPosition.mock.calls.map(([p]) => p.positionId)).toEqual(["pos-1"]);
+    expect(removeOmsPosition.mock.calls).toEqual([["ETHUSDT", "short"]]);
   });
 });
