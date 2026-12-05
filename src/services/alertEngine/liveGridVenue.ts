@@ -156,8 +156,13 @@ export interface LiveFillBook {
    * under it (or under none) are taken; the rest stay queued.
    */
   drain(gridId: string, account?: string): LiveSlotFill[];
-  /** Removes and returns the grid's queued fills observed under another account. */
-  discardForeign(gridId: string, account: string): LiveSlotFill[];
+  /**
+   * BUG-0888 — the unsettled fills a grid bound to `bound` must not keep, each
+   * with the account to journal it under: the one the grid leaves, or for a
+   * grid never bound the one the fill was seen under. They leave the hand-out
+   * queue and stay stored until settled.
+   */
+  takeRebound(gridId: string, previous: string | undefined, bound: string): ReboundFill[];
   /**
    * BUG-0885 — the fill is journalled on the device: drop the copy a reload
    * would otherwise hand out again.
@@ -187,6 +192,12 @@ interface OrderMark {
 }
 
 /** A booked fill and the account it was observed under. */
+/** A fill to be journalled under an account its grid is leaving. */
+export interface ReboundFill {
+  fill: LiveSlotFill;
+  account: string;
+}
+
 interface QueuedFill {
   fill: LiveSlotFill;
   account: string | undefined;
@@ -513,15 +524,18 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       pending.set(gridId, queue.filter((entry) => !mine(entry)));
       return queue.filter(mine).map((entry) => entry.fill);
     },
-    discardForeign(gridId, account) {
-      const queue = pending.get(gridId) ?? [];
-      const foreign = (entry: (typeof queue)[number]) =>
-        entry.account !== undefined && entry.account !== account;
-      pending.set(gridId, queue.filter((entry) => !foreign(entry)));
-      const dropped = queue.filter(foreign);
-      const fills = dropped.map((entry) => entry.fill);
-      if (fills.filter(forget).length > 0) persist();
-      return fills;
+    takeRebound(gridId, previous, bound) {
+      const taken: ReboundFill[] = [];
+      for (const mark of marks.values()) {
+        for (const entry of mark.queued) {
+          const account = previous ?? entry.account;
+          if (entry.fill.gridId !== gridId || account === undefined || account === bound) continue;
+          taken.push({ fill: entry.fill, account });
+        }
+      }
+      const keys = new Set(taken.map(({ fill }) => fillKey(fill)));
+      pending.set(gridId, (pending.get(gridId) ?? []).filter((entry) => !keys.has(fillKey(entry.fill))));
+      return taken.sort((a, b) => a.fill.at - b.fill.at);
     },
     settle(fill) {
       if (forget(fill)) persist();

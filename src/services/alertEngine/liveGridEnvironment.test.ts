@@ -129,7 +129,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             needsReconcile: () => false,
             notePlaced: () => undefined,
             markGap: () => undefined,
-            discardForeignFills: () => [],
+            takeReboundFills: () => [],
             settleFill: () => undefined,
             markFillDelivered: () => undefined,
             unsettledFills: (gridId) => fills.filter((f) => f.gridId === gridId),
@@ -1661,16 +1661,6 @@ describe("BUG-0884 — nothing of one account is written under another", () => {
         createLiveGridEnvironment(baseEnv(), d.value).fills();
 
         expect(drainFills).toHaveBeenCalledWith("g-1", "acc-1");
-    });
-
-    it("drops from the venue's queue what another account left for a grid bound anew", () => {
-        const d = deps();
-        const discard = vi.fn((_gridId: string, _accountId: string) => [fill]);
-        d.value.venue.discardForeignFills = discard;
-
-        createLiveGridEnvironment(baseEnv(), d.value).dropForeignFills?.("g-1", "acc-2");
-
-        expect(discard).toHaveBeenCalledWith("g-1", "acc-2");
     });
 
     it("does not list an order whose answer arrived under another account", async () => {

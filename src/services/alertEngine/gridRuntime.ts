@@ -141,10 +141,10 @@ export interface GridRuntimeEnvironment {
   orders: () => readonly PaperOrder[];
   fills: () => readonly PaperFill[];
   /**
-   * BUG-0884 — a start or an arming bound the grid to another account: fills
-   * still queued from the previous one must not be booked under this one.
+   * BUG-0888 — journals the waiting fills a grid must not carry to the account
+   * it is about to be bound to; `false` while one is still unjournalled.
    */
-  dropForeignFills?: (gridId: string, accountId: string) => void;
+  releaseReboundFills?: (gridId: string, previous: string | undefined, bound: string) => boolean;
   /**
    * BUG-0875 — the price the paper book settles resting orders against, or
    * `null` without one. An opening order is placed only where it rests on
@@ -1401,16 +1401,6 @@ export class GridRuntime {
     }
   }
 
-  private dropReboundFills(
-    gridId: string,
-    env: GridRuntimeEnvironment,
-    previous: string | undefined,
-    bound: string | undefined,
-  ): void {
-    if (previous === undefined || bound === undefined || previous === bound) return;
-    env.dropForeignFills?.(gridId, bound);
-  }
-
   /** A running live grid acts only on its own bound, executing account. */
   private checkLiveRun(
     grid: GridDocument,
@@ -1526,6 +1516,11 @@ export class GridRuntime {
         );
         if (!live.ok) return { ok: false, reason: live.reason };
         liveAccountId = live.accountId;
+        // BUG-0888: before the binding is written, after which a waiting fill
+        // would be journalled under the new account.
+        if (env.releaseReboundFills?.(canonical.id, prevState?.liveAccountId, liveAccountId) === false) {
+          return { ok: false, reason: "fills-unjournalled" };
+        }
       }
 
       const arming = canonical.start_trigger !== undefined && trigger === undefined;
@@ -1588,7 +1583,6 @@ export class GridRuntime {
           lastTrendFilter: null,
           openSlots: [],
         });
-        this.dropReboundFills(canonical.id, env, prevState?.liveAccountId, liveAccountId);
         env.syncSubscriptions?.();
         return { ok: true };
       }
@@ -1678,7 +1672,6 @@ export class GridRuntime {
         }
       };
       rollback = restorePrevState;
-      this.dropReboundFills(canonical.id, env, prevState?.liveAccountId, liveAccountId);
 
       // ADR-0027 point 13: only the start may open through the price, and only
       // when the document says so. Every later pass holds those levels back.
