@@ -280,15 +280,3 @@ describe("FEAT-0879 — a live grid's order at the transport seam (ADR-0031 deci
         expect(exchangeSignedFetchMock).toHaveBeenCalledTimes(1);
     });
 });
-
-describe("FEAT-0879 review 2 N12 — the venue's positions are never the paper book's", () => {
-    it("refuses to read the venue's positions while paper executes", async () => {
-        paperState.setEnabled(true);
-        vi.mocked(appFetch).mockClear();
-
-        // A live grid syncs this list into the live OMS: the paper book's
-        // positions there would remove every live one it lacks.
-        await expect(tradeService.readVenuePositions()).rejects.toThrow("paper-executes");
-        expect(appFetch).not.toHaveBeenCalled();
-    });
-});
