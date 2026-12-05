@@ -33,10 +33,15 @@ The stored fill does not carry what a journal entry needs from its grid.
 
 ## Fix
 
-The deletion is refused while a fill of the grid is unsettled, in this page or
-as another page stored it (`gridAwaitsJournal`). The delete dialog is the only
-path that removes a grid with a run, and the editor never changes a grid's
-`consequence_level`.
+A grid is not removed while the stored journal lacks one of its fills
+(`gridJournalHold`). It reads the device, so it holds without a live engine and
+in a second tab, and it refuses when the stored fills cannot be read.
+
+- The delete dialog asks it before removing a grid.
+- "Run live" keeps the copy of a refused start once an order left for the venue
+  or a fill waits; the copy stays closed and bound to that account.
+- A grid whose account was removed has its waiting fills journalled under that
+  account, when it is ended and again before it is deleted.
 
 ## Acceptance criteria
 

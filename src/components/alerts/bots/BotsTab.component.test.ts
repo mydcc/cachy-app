@@ -118,7 +118,8 @@ vi.mock("../../../locales/i18n", async () => {
 });
 
 import BotsTabTestHost, { botsTabHost } from "./BotsTabTestHost.svelte";
-import { setGridJournalHold } from "../../../services/alertEngine/gridBookBus";
+import { setGridJournalPort } from "../../../services/alertEngine/gridBookBus";
+import { CONSTANTS } from "../../../lib/constants";
 import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
 import { alertState } from "../../../stores/alerts.svelte";
@@ -130,7 +131,7 @@ import { paperState } from "../../../stores/paperTrading.svelte";
 import { riskState } from "../../../stores/riskLimits.svelte";
 import { activeAccount } from "../../../stores/settings/activeAccount";
 import { gridRuntime } from "../../../services/alertEngine/gridRuntime";
-import {
+import { patchGridState,
   readGrids,
   readGridState,
   saveGrid,
@@ -938,26 +939,61 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(alertPanelState.hasUnsavedDraft).toBe(true);
   });
 
-  it("refuses to delete a grid with a fill the journal lacks — BUG-0887", () => {
-    localStorage.clear();
-    saveGrid(grid("grid-a"));
-    alertState.gridsVersion += 1;
-    render();
-    showBotView("grids");
-    const toast = vi.spyOn(uiState, "showToast");
-    setGridJournalHold((gridId) => gridId === "grid-a");
-
-    try {
+  describe("a fill the journal lacks — BUG-0887", () => {
+    const storeWaitingFill = () =>
+      localStorage.setItem(
+        CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY,
+        JSON.stringify({
+          "o-1": { queued: [{ gridId: "grid-a", slotIndex: 0, leg: "open", qty: "1", price: "40000", at: 1 }] },
+        }),
+      );
+    function askToDelete(): void {
+      alertState.gridsVersion += 1;
+      render();
+      showBotView("grids");
       rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
       flushSync();
       confirmDelete("grid", "grid-a");
-
-      expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(true);
-      expect(toast).toHaveBeenCalledWith(expect.stringContaining("not in the journal yet"), "error");
-    } finally {
-      setGridJournalHold(null);
-      toast.mockRestore();
     }
+    beforeEach(() => localStorage.clear());
+    afterEach(() => setGridJournalPort(null));
+
+    it.each([
+      ["waits", storeWaitingFill, "not in the journal yet"],
+      [
+        "cannot be read",
+        () => localStorage.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY, "{broken"),
+        "cannot be read",
+      ],
+    ])("refuses the delete while a stored fill %s, with no live engine", (_, arrange, message) => {
+      saveGrid(grid("grid-a"));
+      arrange();
+      const toast = vi.spyOn(uiState, "showToast");
+
+      try {
+        askToDelete();
+
+        expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(true);
+        expect(toast).toHaveBeenCalledWith(expect.stringContaining(message), "error");
+      } finally {
+        toast.mockRestore();
+      }
+    });
+
+    it("journals an orphaned grid's waiting fill first, then deletes it", () => {
+      saveGrid({ ...grid("grid-a"), consequence_level: "send" });
+      patchGridState("grid-a", { status: "closed", liveAccountId: "gone" });
+      storeWaitingFill();
+      const journalOrphaned = vi.fn(() =>
+        localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY),
+      );
+      setGridJournalPort({ queued: () => [], journalOrphaned });
+
+      askToDelete();
+
+      expect(journalOrphaned).toHaveBeenCalledExactlyOnceWith("grid-a", "gone");
+      expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
+    });
   });
 
   it("refuses a grid delete when exposure appears while the question is open", () => {

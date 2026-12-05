@@ -167,8 +167,8 @@ export interface LiveFillBook {
   markDelivered(fill: LiveSlotFill): void;
   /** Whether `drain` with the same arguments would hand out a fill. */
   hasQueued(gridId: string, account?: string): boolean;
-  /** Whether a fill of the grid is unsettled, here or as stored by another page. */
-  holds(gridId: string): boolean;
+  /** The grid's fills this page remembers as unsettled, drained or not. */
+  queued(gridId: string): LiveSlotFill[];
   /** The cumulative size already booked for an order; zero when none was. */
   booked(orderId: string): Decimal;
 }
@@ -276,6 +276,42 @@ function queuedFill(raw: unknown): QueuedFill | null {
   } catch {
     return null;
   }
+}
+
+/** The journal id of a fill; `null` for one that names no filled size. */
+export function liveFillId(fill: LiveSlotFill): string | null {
+  if (fill.cumulative === undefined) return null;
+  // Without the venue's order id the slot and the message time stand in.
+  const order = fill.orderId ?? `${fill.gridId}:${fill.slotIndex}:${fill.leg}:${fill.at}`;
+  return `live:${order}:${fill.cumulative.toString()}`;
+}
+
+/**
+ * BUG-0887 — a grid's fills as the stored marks queue them. `unreadable` when
+ * one of them, or one that names no grid, cannot be read back.
+ */
+export function storedQueuedFills(
+  raw: Readonly<Record<string, unknown>>,
+  gridId: string,
+): { fills: LiveSlotFill[]; unreadable: boolean } {
+  const fills: LiveSlotFill[] = [];
+  let unreadable = false;
+  for (const value of Object.values(raw)) {
+    const queued = (value as { queued?: unknown } | null)?.queued;
+    if (queued === undefined) continue;
+    if (!Array.isArray(queued)) {
+      unreadable = true;
+      continue;
+    }
+    for (const item of queued) {
+      const owner = (item as { gridId?: unknown } | null)?.gridId;
+      if (typeof owner === "string" && owner !== gridId) continue;
+      const entry = queuedFill(item);
+      if (entry === null) unreadable = true;
+      else fills.push(entry.fill);
+    }
+  }
+  return { fills, unreadable };
 }
 
 /** As many orders as the marks remember; an older one's fills were long since booked. */
@@ -497,9 +533,9 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       at.queued[at.index] = { ...entry, fill: { ...entry.fill, delivered: true } };
       persist();
     },
-    holds: (gridId) =>
-      [marks, readMarks(store)].some((all) =>
-        [...all.values()].some((mark) => mark.queued.some((entry) => entry.fill.gridId === gridId)),
+    queued: (gridId) =>
+      [...marks.values()].flatMap((mark) =>
+        mark.queued.map((entry) => entry.fill).filter((fill) => fill.gridId === gridId),
       ),
     hasQueued: (gridId, account) => (pending.get(gridId) ?? []).some((entry) => ofAccount(entry, account)),
   };

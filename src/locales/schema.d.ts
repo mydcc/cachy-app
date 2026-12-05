@@ -2920,6 +2920,7 @@ export type TranslationKey =
   | "settings.automation.deleteGridConfirm"
   | "settings.automation.deleteGridRefused"
   | "settings.automation.deleteGridUnjournalled"
+  | "settings.automation.deleteGridFillsUnreadable"
   | "settings.automation.deleteGridChanged"
   | "settings.automation.derivedFrom"
   | "settings.automation.lineage.fromAlarm"

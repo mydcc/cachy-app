@@ -89,6 +89,7 @@ import {
   setGridBookResetListener,
   setGridAccountLeaver,
   setGridAccountRemover,
+  journalOrphanedGridFills,
   setGridEntryCheck,
   setGridPriceListener,
   setGridSlotReservationCheck,
@@ -245,7 +246,8 @@ export interface LiveGridPorts {
 
 export type GridActionResult =
   | { ok: true }
-  | { ok: false; reason: string };
+  /** BUG-0887: `ordersSentOn` names the account a refused start had sent orders to. */
+  | { ok: false; reason: string; ordersSentOn?: string };
 
 /**
  * ADR-0028 — whether `grid` trades the book now executing. A grid of the other
@@ -974,6 +976,12 @@ export class GridRuntime {
       if (!isLiveGrid(grid) || bound === undefined || accountExists(bound)) {
         return { ok: false, reason: "account-still-exists" };
       }
+      // BUG-0887: no beat reaches this account again, so its fills are booked now.
+      try {
+        journalOrphanedGridFills(gridId, bound);
+      } catch (e) {
+        logger.error("alerts", `[GridRuntime] The waiting fills of ${gridId} could not be journalled`, e);
+      }
       patchGridState(gridId, {
         status: "closed",
         stopReason: "manual",
@@ -1656,6 +1664,9 @@ export class GridRuntime {
         armedAt: undefined,
         startRefusedReason: undefined,
       });
+      // BUG-0887: from here on a refusal may leave a fill behind, also from an
+      // order the venue never answered.
+      let ordersSentOn: string | undefined;
       const restorePrevState = (): void => {
         // BUG-0862: a book reset since closed this run and a delete removed it;
         // a failed start undoes neither.
@@ -1679,6 +1690,7 @@ export class GridRuntime {
         env,
         { openThroughPrice: canonical.open_on_start === true },
       );
+      if (placement.placed + placement.failed > 0) ordersSentOn = liveAccountId;
       if (placement.failed > 0 || placement.aborted === true) {
         await this.runSelfMutation(() => {
           this.runOwnSync(() => {
@@ -1693,6 +1705,7 @@ export class GridRuntime {
             placement.aborted === true
               ? GRID_INTERRUPTED
               : (placement.firstError ?? "start-order-refused"),
+          ...(ordersSentOn !== undefined ? { ordersSentOn } : {}),
         };
       }
       env.syncSubscriptions?.();

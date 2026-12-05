@@ -334,23 +334,18 @@ describe("FEAT-0879 review 2 — what an order has booked, across reloads and pr
         expect(reloaded.hasQueued("g-1")).toBe(false);
     });
 
-    it("holds a grid until its fill is settled, also one another page stored (BUG-0887)", () => {
+    it("names a fill as queued until it is settled, drained or not (BUG-0887)", () => {
         const marks = memoryMarks();
-        const other = createLiveFillBook(marks);
         const book = createLiveFillBook(marks);
-        expect(book.holds("g-1")).toBe(false);
+        expect(book.queued("g-1")).toHaveLength(0);
 
         book.apply(event());
         const [fill] = book.drain("g-1");
         // Drained, not yet journalled: still the grid's.
-        expect(book.holds("g-1")).toBe(true);
-        expect(book.holds("g-2")).toBe(false);
-        // A page opened before the fill sees it on the device.
-        expect(other.holds("g-1")).toBe(true);
-
+        expect(book.queued("g-1")).toHaveLength(1);
+        expect(book.queued("g-2")).toHaveLength(0);
         book.settle(fill);
-        expect(book.holds("g-1")).toBe(false);
-        expect(other.holds("g-1")).toBe(false);
+        expect(book.queued("g-1")).toHaveLength(0);
     });
 
     it("never guesses a stored fill it cannot read (BUG-0885)", () => {

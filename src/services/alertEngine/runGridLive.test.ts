@@ -31,7 +31,8 @@ vi.mock("../../lib/rules/ruleSchema", () => ({
   },
 }));
 
-import { patchGridState, readGrids, saveGrid } from "./gridStore";
+import { CONSTANTS } from "../../lib/constants";
+import { patchGridState, readGridState, readGrids, saveGrid } from "./gridStore";
 import { runGridLive } from "./runGridLive";
 
 const paper = {
@@ -92,6 +93,31 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
   it("keeps the copy of a start that failed after the run was recorded: it may hold orders", async () => {
     const start = vi.fn(async (id: string) => {
       patchGridState(id, { status: "stopping", openSlots: [] });
+      return { ok: false as const, reason: "start-failed" };
+    });
+
+    await runGridLive("grid-paper", { ...ports, start });
+
+    expect(readGrids().map((grid) => grid.id)).toEqual(["grid-paper", "grid-live"]);
+  });
+
+  it("keeps the copy of a refused start that had sent orders, bound to their account — BUG-0887", async () => {
+    const start = vi.fn(async () => ({ ok: false as const, reason: "venue refused", ordersSentOn: "acc-1" }));
+
+    await runGridLive("grid-paper", { ...ports, start });
+
+    expect(readGrids().map((grid) => grid.id)).toEqual(["grid-paper", "grid-live"]);
+    expect(readGridState("grid-live")).toMatchObject({ status: "closed", liveAccountId: "acc-1" });
+  });
+
+  it("keeps the copy while a fill of it waits for the journal — BUG-0887", async () => {
+    const start = vi.fn(async () => {
+      localStorage.setItem(
+        CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY,
+        JSON.stringify({
+          "o-1": { queued: [{ gridId: "grid-live", slotIndex: 0, leg: "open", qty: "1", price: "40000", at: 1 }] },
+        }),
+      );
       return { ok: false as const, reason: "start-failed" };
     });
 
