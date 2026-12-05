@@ -268,6 +268,14 @@ describe("ADR-0031 decision 8 — the book a live grid reads", () => {
         expect(env.positions()).toEqual([]);
     });
 
+    it("keeps an unreadable paper book unreadable while paper executes (review #11)", () => {
+        const d = deps({ isLiveActive: () => false });
+        const env = createLiveGridEnvironment({ ...baseEnv(), bookUnreadable: () => true }, d.value);
+
+        // A paper grid must not place against a paper book it cannot read.
+        expect(env.bookUnreadable()).toBe(true);
+    });
+
     it("switches to the venue's book when an account starts executing after it was built (C1)", () => {
         let live = false;
         const d = deps({ isLiveActive: () => live });
