@@ -127,7 +127,10 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
         records: () => ({ "g-1": { status: "active", liveAccountId: "acc-1" } }),
         cancelOrders,
         placePositionStop,
-        journal: { addEntry },
+        journal: {
+            addEntry,
+            has: (id: string) => journalEntries.some((entry) => String(entry.id) === id),
+        },
         accountSize: () => new Decimal(10000),
         liveBalance: () => new Decimal(2500),
         liveFeeRate: () => new Decimal("0.0005"),
@@ -395,6 +398,37 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             status: "Open",
             entryPrice: new Decimal(41000),
         });
+    });
+
+    it("hands the runtime each fill as its slot's own: the grid's clientId, side and symbol", () => {
+        const d = deps();
+        d.value.grids = () => [live({ side: "short", stop_out: [] })];
+        d.fills.push(openFill({ side: "SELL", cumulative: new Decimal("0.01") }));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        const [fill] = env.fills();
+
+        // The runtime reads a slot's last leg off this id; without it every
+        // filled opening would be laid again.
+        expect(fill).toMatchObject({
+            clientOrderId: "grid:g-1:s0:open",
+            side: "SELL",
+            symbol: "BTCUSDT",
+            fillId: "live:o-1:0.01",
+        });
+    });
+
+    it("books a fill the journal already holds neither again nor to the runtime (M11)", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(openFill({ cumulative: new Decimal("0.01") }));
+        env.fills();
+
+        // After a reload the venue read hands the same partial fill back.
+        d.fills.push(openFill({ cumulative: new Decimal("0.01"), at: 9000 }));
+
+        expect(env.fills()).toEqual([]);
+        expect(d.journalEntries).toHaveLength(1);
     });
 
     it("journals the venue's fee of the fill (M3)", () => {

@@ -139,6 +139,8 @@ export interface LiveSlotFill {
   at: number;
   /** This fill's share of the order's venue fee; absent when none was named. */
   fee?: Decimal;
+  /** The order's filled size after this fill: with the order id, the fill's identity. */
+  cumulative?: Decimal;
 }
 
 export type FillIntakeResult =
@@ -217,6 +219,7 @@ export function createLiveFillBook(): LiveFillBook {
         side: event.side,
         orderId: event.orderId,
         qty: cumulative.minus(before),
+        cumulative,
         price,
         at: event.at,
         ...(fee !== undefined ? { fee } : {}),

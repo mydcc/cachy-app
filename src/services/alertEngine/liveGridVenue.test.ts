@@ -225,6 +225,7 @@ describe("ADR-0031 decision 8 — fills matched by clientId", () => {
                 leg: "close",
                 orderId: "ord-1",
                 qty: new Decimal("0.5"),
+                cumulative: new Decimal("0.5"),
                 price: new Decimal("41000.5"),
                 at: 77,
             },

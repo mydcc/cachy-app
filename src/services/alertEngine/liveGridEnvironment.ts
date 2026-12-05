@@ -77,7 +77,11 @@ export interface LiveEnvironmentDeps {
     side: "long" | "short";
     price: Decimal;
   }) => Promise<void>;
-  journal: { addEntry: (entry: JournalEntry) => boolean };
+  journal: {
+    addEntry: (entry: JournalEntry) => boolean;
+    /** Whether an entry with this id is already recorded. */
+    has: (id: string) => boolean;
+  };
   accountSize: () => Decimal;
   /**
    * The executing account's available balance as the venue measured it;
@@ -164,18 +168,34 @@ function asPaperOrder(order: LiveBookOrder, gridId: string): PaperOrder {
   } as unknown as PaperOrder;
 }
 
-function asPaperFill(fill: LiveSlotFill): PaperFill {
+/**
+ * A fill's identity across reloads: the venue's order and its filled size
+ * after the fill. A venue read after a reload hands a partial fill back; the
+ * same id lets it be recognised instead of booked twice.
+ */
+function liveFillId(fill: LiveSlotFill): string | null {
+  if (fill.orderId === undefined || fill.cumulative === undefined) return null;
+  return `live:${fill.orderId}:${fill.cumulative.toString()}`;
+}
+
+/**
+ * The fill as the runtime reads it. The runtime knows a slot's last leg only
+ * by the grid's clientId on the fill; without it a filled opening reads as
+ * never filled and is laid again.
+ */
+function asPaperFill(fill: LiveSlotFill, grid: GridDocument, fillId: string, fee: Decimal): PaperFill {
+  const side = fill.side ?? (fill.leg === "open" ? "BUY" : "SELL");
   return {
-    fillId: `${fill.orderId ?? fill.gridId}:${fill.slotIndex}:${fill.leg}:${fill.at}`,
+    fillId,
     orderId: fill.orderId ?? "",
-    clientOrderId: undefined,
-    symbol: "",
-    side: fill.leg === "open" ? "BUY" : "SELL",
+    clientOrderId: `grid:${fill.gridId}:s${fill.slotIndex}:${fill.leg}`,
+    symbol: grid.symbol,
+    side,
     tradeSide: fill.leg === "open" ? "OPEN" : "CLOSE",
     orderType: "LIMIT",
     qty: fill.qty.toString(),
     price: fill.price.toString(),
-    fee: "0",
+    fee: fee.toString(),
     realizedPnl: "0",
     positionId: "",
     createdAt: fill.at,
@@ -410,6 +430,11 @@ export function createLiveGridEnvironment(
       const out: PaperFill[] = [];
       for (const grid of liveGrids()) {
         for (const fill of deps.venue.drainFills(grid.id)) {
+          const knownId = liveFillId(fill);
+          // Booked before a reload: neither the journal nor the runtime may
+          // see it twice — the runtime would lay its counter-order again.
+          if (knownId !== null && deps.journal.has(knownId)) continue;
+          const id = knownId ?? deps.nextJournalId();
           const slot = `${fill.gridId}:${fill.slotIndex}`;
           if (fill.leg === "open") {
             openDirections.set(slot, directionOfOpen(fill, grid));
@@ -418,22 +443,23 @@ export function createLiveGridEnvironment(
           const direction =
             openDirections.get(slot) ?? (grid.side === "neutral" ? "long" : grid.side);
           const opening = fill.leg === "close" ? openingFills.get(slot) : undefined;
+          // The venue's own fee; unnamed, an estimate at the account's taker
+          // rate — a cost left out would shrink the day's loss.
+          const fee = fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate());
           const entry = liveGridJournalEntry({
-            id: deps.nextJournalId(),
+            id,
             fill,
             grid,
             direction,
             accountId: deps.accountId(),
             accountSize: deps.accountSize(),
-            // The venue's own fee; unnamed, an estimate at the account's
-            // taker rate — a cost left out would shrink the day's loss.
-            fee: fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate()),
+            fee,
             strategyHash: deps.strategyHash(grid),
             stopPrice: null,
             opening,
           });
           deps.journal.addEntry(entry);
-          out.push(asPaperFill(fill));
+          out.push(asPaperFill(fill, grid, String(id), fee));
           if (fill.leg === "open" && fill.slotIndex >= 0) {
             const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
             opened.add(direction);
