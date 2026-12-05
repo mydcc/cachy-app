@@ -2,7 +2,7 @@
 id: BUG-0302
 title: Dependency advisories confined to dev and release toolchain need triage decision
 type: bug
-status: done
+status: specced
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -93,6 +93,27 @@ Risk note: the release toolchain still executes with repository tokens, so
 findings confined to that path remain "fix soon" — the weekly `npm audit
 fix` step in `weekly-updates.yml` keeps them addressed. Re-open this item
 if `npm audit` reports release-toolchain findings again.
+
+## Reopened (2026-12-05)
+
+24 open Dependabot alerts on develop, all transitive development dependencies
+(`tar` 17, `undici` 3, `glob` 2, `minimatch` 2). `npm audit --omit=dev`
+reports 0. Most paths run through the `npm` bundled by `semantic-release`;
+`tar` also comes in through `@informalsystems/quint`.
+
+The weekly update that cleared the earlier findings has not delivered: its
+last 12 runs, from 2026-09-13 on, failed. In the run of 2026-11-29 the
+`Create Pull Request` step fails with `Duplicate header: "Authorization"`;
+`peter-evans/create-pull-request` names an incompatibility with
+`actions/checkout@v6` as fixed in v7.0.9, and the workflow pinned v6.
+
+**Owner decision (2026-12-05):** repair the workflow and accept what it cannot
+resolve until the review on **2027-03-05**. Most `tar` alerts need `tar` 8,
+while the current `npm` and `@informalsystems/quint` still require `tar` 7.
+Alerts stay open in GitHub.
+
+- [ ] A weekly update run succeeds after the workflow change
+- [ ] Remaining alerts re-triaged by 2027-03-05
 
 ## Acceptance criteria
 
