@@ -106,6 +106,9 @@ export interface LiveEnvironmentDeps {
   throttle?: { place: <T>(run: () => Promise<T>) => Promise<T> };
 }
 
+/** As many fills as the paper book keeps; the run's open slots are durable beyond it. */
+const LIVE_FILL_HISTORY = 500;
+
 /** H4 — a placement refused while the venue's book is owed a read. */
 export const RECONCILE_PENDING = "reconcile-pending";
 
@@ -231,6 +234,12 @@ export function createLiveGridEnvironment(
   const openingFills = new Map<string, { price: Decimal; qty: Decimal; at: number }>();
 
   const liveGrids = () => deps.grids().filter((grid) => grid.consequence_level === "send");
+  /**
+   * The fills handed to the runtime, oldest first. The runtime reads them
+   * several times in one pass, as it reads the paper book's; the venue's
+   * queue is drained into this once.
+   */
+  let history: PaperFill[] = [];
 
   /**
    * The cancels sent per grid and not yet settled. The runtime's cancel
@@ -470,7 +479,8 @@ export function createLiveGridEnvironment(
         // refused before all get theirs here.
         protect(grid);
       }
-      return out;
+      if (out.length > 0) history = [...history, ...out].slice(-LIVE_FILL_HISTORY);
+      return [...history];
     },
   };
   // Every read decides on its own whether an account executes: the runtime

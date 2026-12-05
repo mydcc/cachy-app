@@ -388,7 +388,8 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         const second = env.fills();
 
         expect(first).toHaveLength(1);
-        expect(second).toHaveLength(0);
+        // The second read still shows it: the runtime reads its history.
+        expect(second).toEqual(first);
         expect(d.addEntry).toHaveBeenCalledTimes(1);
         expect(d.journalEntries[0]).toMatchObject({
             isPaper: false,
@@ -418,6 +419,21 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         });
     });
 
+    it("returns the run's fills on every read, as the paper book does", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(openFill({ cumulative: new Decimal("0.01") }));
+
+        // The runtime reads fills several times in one pass; a read that
+        // consumed them would leave every later one blind to the slot's fill.
+        const first = env.fills();
+        const second = env.fills();
+
+        expect(first.map((f) => f.fillId)).toEqual(["live:o-1:0.01"]);
+        expect(second.map((f) => f.fillId)).toEqual(["live:o-1:0.01"]);
+        expect(d.journalEntries).toHaveLength(1);
+    });
+
     it("books a fill the journal already holds neither again nor to the runtime (M11)", () => {
         const d = deps();
         const env = createLiveGridEnvironment(baseEnv(), d.value);
@@ -427,7 +443,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         // After a reload the venue read hands the same partial fill back.
         d.fills.push(openFill({ cumulative: new Decimal("0.01"), at: 9000 }));
 
-        expect(env.fills()).toEqual([]);
+        expect(env.fills().map((f) => f.createdAt)).toEqual([1000]);
         expect(d.journalEntries).toHaveLength(1);
     });
 
