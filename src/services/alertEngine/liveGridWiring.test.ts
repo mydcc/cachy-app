@@ -1015,3 +1015,70 @@ describe("BUG-0883 — the trader settles an order the venue forgot", () => {
     expect(await settleGridOrder("o-1")).toBe(false);
   });
 });
+
+describe("BUG-0884 — the live book belongs to the account that executes", () => {
+  const resting = {
+    orderId: "o-a",
+    clientId: "grid:g-1:s0:close",
+    symbol: "BTCUSDT",
+    side: "SELL",
+    amount: "0.01",
+    price: "43000",
+    filled: "0",
+    fee: "0",
+    status: "NEW",
+  };
+
+  function twoAccounts() {
+    let active = "acc-1";
+    const venue = { pendingA: [resting] as unknown[] };
+    const readOrderDetail = vi.fn(async () => {
+      // Another account's keys know nothing about this order.
+      if (active !== "acc-1") throw new Error("order not found");
+      return { ...resting, filled: "0.01", avgPrice: "43000", status: "FILLED" } as never;
+    });
+    const s = setup({
+      activeAccount: () => ({ id: active, exchange: "bitunix" }),
+      readPendingPage: async () => (active === "acc-1" ? venue.pendingA : []) as never[],
+      readOrderDetail,
+    });
+    const read = async () => {
+      for (const gap of s.gapListeners) gap();
+      return s.wiring.reconcile(true);
+    };
+    return {
+      s,
+      venue,
+      readOrderDetail,
+      read,
+      switchTo: (id: string) => {
+        active = id;
+      },
+    };
+  }
+
+  it("reads the second account without asking for the first one's orders", async () => {
+    const t = twoAccounts();
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+
+    t.switchTo("acc-2");
+
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+    expect(t.readOrderDetail).not.toHaveBeenCalled();
+    t.s.wiring.teardown();
+  });
+
+  it("still books a fill that happened while the other account executed", async () => {
+    const t = twoAccounts();
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+    t.switchTo("acc-2");
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+
+    t.venue.pendingA = [];
+    t.switchTo("acc-1");
+
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+    expect(t.readOrderDetail).toHaveBeenCalledWith("o-a");
+    t.s.wiring.teardown();
+  });
+});

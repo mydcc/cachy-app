@@ -91,6 +91,8 @@ const cumulativeOf = (orders: readonly LiveBookOrder[], orderId: string): string
 export function createLiveVenueBook(
   now: () => number = Date.now,
   marks?: FillMarksStore,
+  /** BUG-0884 — the account that executes; `undefined` while none does. */
+  accountId?: () => string | undefined,
 ): LiveVenueBook {
   const fills = createLiveFillBook(marks);
   let orders: LiveBookOrder[] = [];
@@ -105,6 +107,29 @@ export function createLiveVenueBook(
   const markOwed = () => {
     needsReconcile = true;
     if (duringRead !== null) owedSinceReadBegan = true;
+  };
+
+  /*
+   * BUG-0884 — orders are cached per account. Asking the venue about another
+   * account's order would keep this one's book owed for good, and dropping
+   * the cache would lose a fill that happened while it did not execute.
+   */
+  let owner: string | undefined;
+  const parked = new Map<string, LiveBookOrder[]>();
+  let readFor: string | undefined;
+  const align = (): void => {
+    const next = accountId?.();
+    if (next === undefined || next === owner) return;
+    if (owner !== undefined) {
+      parked.set(owner, orders);
+      orders = parked.get(next) ?? [];
+      read = false;
+      needsReconcile = true;
+      duringRead = null;
+      placedDuringRead = [];
+      owedSinceReadBegan = false;
+    }
+    owner = next;
   };
 
   const applyEvent = (message: VenueOrderMessage): OrderMessageResult => {
@@ -162,6 +187,13 @@ export function createLiveVenueBook(
 
   return {
     applySnapshot(snapshot) {
+      align();
+      // BUG-0884: a read another account's keys began says nothing about this one.
+      if (readFor !== undefined && readFor !== owner) {
+        readFor = undefined;
+        return;
+      }
+      readFor = undefined;
       orders = snapshot.orders.map((order) => ({ ...order }));
       positions = snapshot.positions.map((position) => ({ ...position }));
       read = true;
@@ -200,8 +232,12 @@ export function createLiveVenueBook(
       for (const message of placedDuringRead) listPlaced(message);
       placedDuringRead = [];
     },
-    applyOrderMessage,
+    applyOrderMessage(message) {
+      align();
+      return applyOrderMessage(message);
+    },
     notePlaced(message) {
+      align();
       if (duringRead !== null) placedDuringRead.push(message);
       listPlaced(message);
     },
@@ -209,26 +245,32 @@ export function createLiveVenueBook(
       return fills.drain(gridId);
     },
     orders() {
+      align();
       return orders;
     },
     positions() {
       return positions;
     },
     bookUnreadable() {
+      align();
       return !read;
     },
     needsReconcile() {
+      align();
       return needsReconcile;
     },
     markGap: markOwed,
     markRefused: markOwed,
     markRateLimited: markOwed,
     beginRead() {
+      align();
+      readFor = owner;
       duringRead = [];
       placedDuringRead = [];
       owedSinceReadBegan = false;
     },
     abortRead() {
+      readFor = undefined;
       duringRead = null;
       placedDuringRead = [];
       owedSinceReadBegan = false;

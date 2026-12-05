@@ -219,6 +219,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       ? {}
       : { isWatchedSymbol: (symbol: string) => watchedSymbols().includes(symbol) }),
     marks: deps.fillMarks,
+    accountId: () => executingAccount()?.id,
   });
   const unsubscribe = venue.subscribe();
   const now = deps.now ?? Date.now;

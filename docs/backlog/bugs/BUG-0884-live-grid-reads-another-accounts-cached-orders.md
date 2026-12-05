@@ -2,7 +2,7 @@
 id: BUG-0884
 title: After an account switch a live grid asks for the previous account's cached orders
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: execution
 data_class: A
 adr: ADR-0031
 depends_on: [BUG-0883]
+assignee: claude
+branch: fix/live-grid-cache-per-account
 ---
 
 # BUG-0884 — After an account switch a live grid asks for the previous account's cached orders
@@ -34,15 +36,15 @@ The cache carries no account.
 
 ## Fix
 
-Read, and ask for, only the executing account's orders. What was cached for
+The book now caches orders per account. Read, and ask for, only the executing account's orders. What was cached for
 the other account must survive until it executes again, so its fills are not
 lost.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the halt on the second account and fails without the fix
-- [ ] Switching back still books a fill that happened in between
-- [ ] The second account's slot check sees none of the first account's orders
+- [x] A test reproduces the halt on the second account and fails without the fix
+- [x] Switching back still books a fill that happened in between
+- [x] The second account's slot check sees none of the first account's orders
 
 ## Out of scope
 

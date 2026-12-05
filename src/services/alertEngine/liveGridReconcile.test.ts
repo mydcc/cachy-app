@@ -346,3 +346,58 @@ describe("BUG-0883 — an order the venue no longer answers for", () => {
     expect(reconciler.unsettled().map((o) => o.orderId)).toEqual(["o-1"]);
   });
 });
+
+describe("BUG-0884 — one order cache per account", () => {
+  function setup() {
+    let account: string | undefined = "acc-1";
+    const book = createLiveVenueBook(() => 5000, undefined, () => account);
+    book.applySnapshot({ orders: [order()], positions: [] });
+    return {
+      book,
+      switchTo: (next: string | undefined) => {
+        account = next;
+      },
+    };
+  }
+
+  it("shows the second account none of the first one's orders and is unread there", () => {
+    const { book, switchTo } = setup();
+
+    switchTo("acc-2");
+
+    expect(book.orders()).toEqual([]);
+    expect(book.bookUnreadable()).toBe(true);
+    expect(book.needsReconcile()).toBe(true);
+  });
+
+  it("gives the first account its orders back, owed a read", () => {
+    const { book, switchTo } = setup();
+    switchTo("acc-2");
+    book.applySnapshot({ orders: [], positions: [] });
+
+    switchTo("acc-1");
+
+    expect(book.orders().map((o) => o.orderId)).toEqual(["o-1"]);
+    expect(book.needsReconcile()).toBe(true);
+  });
+
+  it("keeps the cache while no account executes", () => {
+    const { book, switchTo } = setup();
+
+    switchTo(undefined);
+
+    expect(book.orders()).toHaveLength(1);
+    expect(book.needsReconcile()).toBe(false);
+  });
+
+  it("drops a read that began under another account", () => {
+    const { book, switchTo } = setup();
+    book.beginRead();
+
+    switchTo("acc-2");
+    book.applySnapshot({ orders: [order()], positions: [] });
+
+    expect(book.orders()).toEqual([]);
+    expect(book.needsReconcile()).toBe(true);
+  });
+});
