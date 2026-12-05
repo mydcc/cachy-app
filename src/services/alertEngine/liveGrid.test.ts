@@ -371,6 +371,15 @@ describe("ADR-0031 decision 4 — admitting a live grid's order at the gate", ()
         expect(roomy(intent("grid"))).toBe(true);
     });
 
+    it("admits no opening while the other grids' budgets cannot be read, but lets the run close (M7)", () => {
+        const blind = admission({ otherLiveBudgets: () => null });
+
+        // Unread is not zero: counting it as nothing would let this grid
+        // open past the total the trader set.
+        expect(blind(intent("grid"))).toBe(false);
+        expect(blind(intent("reduce"))).toBe(true);
+    });
+
     it("opens only while the run is active and closes only while it runs", () => {
         const at = (status: GridRuntimeRecord["status"]) =>
             admission({ record: () => ({ status, liveAccountId: "acc-1" }) });

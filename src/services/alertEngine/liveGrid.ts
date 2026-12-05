@@ -178,8 +178,11 @@ export interface LiveGridAdmissionPorts {
   grid: (gridId: string) => GridDocument | undefined;
   record: (gridId: string) => GridRuntimeRecord | undefined;
   limits: () => LiveGridLimits;
-  /** The budgets every other live grid holds a reservation for (decision 6). */
-  otherLiveBudgets: (gridId: string) => Decimal;
+  /**
+   * The budgets every other live grid holds a reservation for (decision 6);
+   * `null` when the stores cannot be read — never zero in its place.
+   */
+  otherLiveBudgets: (gridId: string) => Decimal | null;
   executingAccount: () => LiveExecutingAccount | null;
 }
 
@@ -231,10 +234,14 @@ export function createLiveGridAdmission(
       if (!LIVE_GRID_RUNNING.has(record.status)) return false;
       if (kind === "reduce") return true;
       if (record.status !== "active") return false;
+      // Unread is not zero: counted as nothing, an opening could pass the
+      // trader's total (M7).
+      const otherLiveBudgets = ports.otherLiveBudgets(grid.id);
+      if (otherLiveBudgets === null) return false;
       const refusals = liveGridReadiness(ports.limits(), {
         budget: new Decimal(grid.sizing.amount),
         leverage: new Decimal(grid.leverage ?? "0"),
-        otherLiveBudgets: ports.otherLiveBudgets(grid.id),
+        otherLiveBudgets,
       });
       return refusals.length === 0;
     } catch {
