@@ -24,6 +24,8 @@ import {
   liveBookOrderOf,
   omsPositionOf,
   positionStopPricesOf,
+  venueTradesOf,
+  readAllTrades,
   readAllPendingOrders,
   syncOmsPositions,
 } from "./liveGridVenueReads";
@@ -175,5 +177,73 @@ describe("FEAT-0879 review #6 — the stop prices a position carries at the venu
     expect(positionStopPricesOf([])).toEqual([]);
     expect(() => positionStopPricesOf({ error: "down" })).toThrow();
     expect(() => positionStopPricesOf(null)).toThrow();
+  });
+});
+
+describe("FEAT-0879 review #5 — the venue's trades of one position or order", () => {
+  it("reads each trade's price, size, fee, side and order", () => {
+    const trades = venueTradesOf({
+      data: [
+        {
+          tradeId: "t-1",
+          orderId: "o-9",
+          qty: "0.01",
+          price: "39000",
+          side: "SELL",
+          fee: "0.2",
+          clientId: "",
+          reduceOnly: true,
+          ctime: "1700000000000",
+        },
+      ],
+    });
+
+    expect(trades).toHaveLength(1);
+    expect(trades[0]).toMatchObject({ tradeId: "t-1", orderId: "o-9", side: "SELL", at: 1700000000000 });
+    expect(trades[0].clientId).toBeUndefined();
+    expect(trades[0].qty.toString()).toBe("0.01");
+    expect(trades[0].price.toString()).toBe("39000");
+    expect(trades[0].fee.toString()).toBe("0.2");
+  });
+
+  it("refuses an answer it cannot read rather than reading it as no trades", () => {
+    expect(() => venueTradesOf({ error: "nope" })).toThrow("trades-unreadable");
+    expect(() => venueTradesOf({ data: [{ tradeId: "t-1", qty: "x", price: "1", side: "SELL" }] })).toThrow(
+      "trades-unreadable",
+    );
+  });
+});
+
+describe("FEAT-0879 review #5 — every trade of a position, not the newest hundred", () => {
+  const row = (id: number, ctime: number) => ({
+    tradeId: `t-${id}`,
+    orderId: "o-1",
+    qty: "0.001",
+    price: "40000",
+    side: "BUY",
+    fee: "0",
+    ctime,
+  });
+
+  it("walks back by time until a page comes back short", async () => {
+    // 150 trades, newest first, one per millisecond.
+    const all = Array.from({ length: 150 }, (_, i) => row(150 - i, 10_000 - i));
+    const readPage = vi.fn(async (endTime?: number) => {
+      const older = endTime === undefined ? all : all.filter((t) => t.ctime <= endTime);
+      return { data: older.slice(0, 100) };
+    });
+
+    const trades = await readAllTrades(readPage);
+
+    expect(trades).toHaveLength(150);
+    expect(new Set(trades.map((t) => t.tradeId)).size).toBe(150);
+    expect(readPage).toHaveBeenNthCalledWith(1, undefined);
+  });
+
+  it("refuses a history it cannot reach the start of", async () => {
+    let t = 1_000_000;
+    const readPage = async () => ({ data: Array.from({ length: 100 }, () => row(t, t--)) });
+
+    await expect(readAllTrades(readPage)).rejects.toThrow("trades-unbounded");
   });
 });

@@ -173,3 +173,107 @@ export function positionStopPricesOf(json: unknown): Decimal[] {
   return prices;
 }
 
+
+/** FEAT-0879 review #3/#5 — one fill as the venue's trade history states it. */
+export interface VenueTrade {
+  tradeId: string;
+  orderId: string;
+  /** The order's own `clientId`; absent for an order Cachy did not name (a venue stop). */
+  clientId?: string;
+  side: "BUY" | "SELL";
+  qty: Decimal;
+  price: Decimal;
+  /** The fee the venue charged for this trade, in quote. */
+  fee: Decimal;
+  at: number;
+  reduceOnly?: boolean;
+}
+
+function tradeDecimal(raw: unknown): Decimal {
+  try {
+    const value = new Decimal(String(raw ?? ""));
+    if (value.isFinite()) return value;
+  } catch {
+    // Falls through to the refusal below.
+  }
+  throw new Error("trades-unreadable");
+}
+
+/**
+ * The trades in an `/api/sync` answer. Anything it cannot read refuses the
+ * whole answer: a trade read as absent would price a close at the wrong price
+ * or not book it at all.
+ */
+export function venueTradesOf(json: unknown): VenueTrade[] {
+  const rows = (json as { data?: unknown } | null)?.data;
+  if (!Array.isArray(rows)) throw new Error("trades-unreadable");
+  return rows.map((row: Record<string, unknown>) => {
+    const side = String(row?.side ?? "").toUpperCase();
+    if (side !== "BUY" && side !== "SELL") throw new Error("trades-unreadable");
+    const qty = tradeDecimal(row.qty);
+    const price = tradeDecimal(row.price);
+    if (!qty.gt(0) || !price.gt(0)) throw new Error("trades-unreadable");
+    const clientId = typeof row.clientId === "string" && row.clientId !== "" ? row.clientId : undefined;
+    const at = Number(row.ctime); // audit: safe — a timestamp, not money
+    return {
+      tradeId: String(row.tradeId ?? ""),
+      orderId: String(row.orderId ?? ""),
+      ...(clientId !== undefined ? { clientId } : {}),
+      side,
+      qty,
+      price,
+      fee: row.fee === undefined || row.fee === "" ? new Decimal(0) : tradeDecimal(row.fee),
+      at: Number.isFinite(at) ? at : 0,
+      ...(typeof row.reduceOnly === "boolean" ? { reduceOnly: row.reduceOnly } : {}),
+    };
+  });
+}
+
+/** The size-weighted price, total fee and last time of some trades; `null` for none. */
+export function tradesSummary(
+  trades: readonly VenueTrade[],
+): { qty: Decimal; price: Decimal; fee: Decimal; at: number } | null {
+  if (trades.length === 0) return null;
+  let qty = new Decimal(0);
+  let notional = new Decimal(0);
+  let fee = new Decimal(0);
+  let at = 0;
+  for (const trade of trades) {
+    qty = qty.plus(trade.qty);
+    notional = notional.plus(trade.qty.times(trade.price));
+    fee = fee.plus(trade.fee);
+    at = Math.max(at, trade.at);
+  }
+  return { qty, price: notional.div(qty), fee, at };
+}
+
+/** The venue's page size for trades (`docs/bitunix-api/07_trade.md`: max 100). */
+const TRADES_PAGE = 100;
+/** Beyond this many pages a position's history is not read whole, and not guessed. */
+const MAX_TRADE_PAGES = 20;
+
+/**
+ * Every trade the reader names, walked back by time from the newest: the
+ * venue lists at most a page, newest first. A page boundary inside one
+ * millisecond is read again and de-duplicated by trade id.
+ */
+export async function readAllTrades(
+  readPage: (endTime?: number) => Promise<unknown>,
+): Promise<VenueTrade[]> {
+  const seen = new Map<string, VenueTrade>();
+  let endTime: number | undefined;
+  for (let page = 0; page < MAX_TRADE_PAGES; page++) {
+    const trades = venueTradesOf(await readPage(endTime));
+    let added = 0;
+    for (const trade of trades) {
+      if (seen.has(trade.tradeId)) continue;
+      seen.set(trade.tradeId, trade);
+      added++;
+    }
+    if (trades.length < TRADES_PAGE) return [...seen.values()];
+    // A full page that added nothing cannot move further back.
+    if (added === 0) throw new Error("trades-unbounded");
+    endTime = Math.min(...trades.map((t) => t.at));
+  }
+  throw new Error("trades-unbounded");
+}

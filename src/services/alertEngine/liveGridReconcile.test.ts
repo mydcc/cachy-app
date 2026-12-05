@@ -20,6 +20,8 @@ import { describe, it, expect, vi } from "vitest";
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
 import { createVenueReconciler, readVenueSnapshot } from "./liveGridReconcile";
 import { createLiveVenueBook } from "./liveVenueBook";
+import type { VenueTrade } from "./liveGridVenueReads";
+import { Decimal } from "decimal.js";
 
 function order(over: Partial<LiveBookOrder> = {}): LiveBookOrder {
   return {
@@ -34,6 +36,22 @@ function order(over: Partial<LiveBookOrder> = {}): LiveBookOrder {
     status: "NEW",
     ...over,
   };
+}
+
+function trade(over: Partial<VenueTrade> = {}): VenueTrade {
+  return {
+    tradeId: "t-1",
+    orderId: "o-1",
+    side: "SELL",
+    qty: new Decimal("0.01"),
+    price: new Decimal("39000"),
+    fee: new Decimal("0.1"),
+    at: 1000,
+    ...over,
+    ...(typeof over.qty === "string" ? { qty: new Decimal(over.qty) } : {}),
+    ...(typeof over.price === "string" ? { price: new Decimal(over.price) } : {}),
+    ...(typeof over.fee === "string" ? { fee: new Decimal(over.fee) } : {}),
+  } as VenueTrade;
 }
 
 const position: LiveBookPosition = {
@@ -93,6 +111,42 @@ describe("FEAT-0879 H3 — reading the venue's book", () => {
 });
 
 describe("FEAT-0879 H3 — reconciling the cached book", () => {
+  it("prices a recovered close without a price by its own trades (review #3)", async () => {
+    // A stop-out's close is a market order: its detail carries a filled
+    // quantity but neither a limit nor an average price.
+    const close = order({ orderId: "c-1", clientId: "grid:g-1:s-1:close", side: "SELL", price: undefined });
+    const orderTrades = vi.fn(async () => [
+      trade({ orderId: "c-1", qty: "0.004", price: "39000", fee: "0.08" }),
+      trade({ orderId: "c-1", qty: "0.006", price: "38900", fee: "0.12" }),
+    ]);
+
+    const snapshot = await readVenueSnapshot([close], {
+      pendingOrders: async () => [],
+      positions: async () => [],
+      orderDetail: async () => ({ ...close, status: "FILLED", filledQty: "0.01", price: "" }),
+      orderTrades,
+    });
+
+    expect(orderTrades).toHaveBeenCalledWith("c-1");
+    // (0.004 × 39000 + 0.006 × 38900) / 0.01
+    expect(snapshot.orders[0].avgPrice).toBe("38940");
+    expect(snapshot.orders[0].fee).toBe("0.2");
+  });
+
+  it("leaves a close unpriced when its trades do not cover its fill", async () => {
+    const close = order({ orderId: "c-1", clientId: "grid:g-1:s-1:close", side: "SELL", price: undefined });
+
+    const snapshot = await readVenueSnapshot([close], {
+      pendingOrders: async () => [],
+      positions: async () => [],
+      orderDetail: async () => ({ ...close, status: "FILLED", filledQty: "0.01" }),
+      orderTrades: async () => [trade({ orderId: "c-1", qty: "0.004" })],
+    });
+
+    // Half a fill priced is not the fill's price: the book stays owed instead.
+    expect(snapshot.orders[0].avgPrice).toBeUndefined();
+  });
+
   it("recovers the fill of an order that filled during the gap", async () => {
     const book = createLiveVenueBook(() => 7);
     book.applySnapshot({ orders: [order()], positions: [] });
