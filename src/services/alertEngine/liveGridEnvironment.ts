@@ -368,6 +368,12 @@ function directionOfOpen(fill: LiveSlotFill, grid: GridDocument): "long" | "shor
   return fill.side === "SELL" ? "short" : "long";
 }
 
+/** The runtime's environment, plus what only the live side can say. */
+export type LiveGridEnvironment = GridRuntimeEnvironment & {
+  /** Whether an opening of this grid on this side is still unclosed. */
+  holdsSide: (gridId: string, side: "long" | "short") => boolean;
+};
+
 /**
  * The live environment: the paper one with the venue's book while an
  * exchange account executes, decided anew on every read.
@@ -375,7 +381,7 @@ function directionOfOpen(fill: LiveSlotFill, grid: GridDocument): "long" | "shor
 export function createLiveGridEnvironment(
   base: GridRuntimeEnvironment,
   deps: LiveEnvironmentDeps,
-): GridRuntimeEnvironment {
+): LiveGridEnvironment {
   const active = () => deps.isLiveActive();
   const throttle = deps.throttle ?? createPlacementThrottle(realClock);
   /**
@@ -906,7 +912,13 @@ export function createLiveGridEnvironment(
       .finally(() => protecting.delete(grid.id));
   };
 
-  const book: GridRuntimeEnvironment = {
+  const holdsSide = (gridId: string, side: "long" | "short"): boolean =>
+    [...openingFills.keys()].some(
+      (slot) => gridOfSlot(slot) === gridId && !closedSlots.has(slot) && openDirections.get(slot) === side,
+    );
+
+  const book: LiveGridEnvironment = {
+    holdsSide,
     ...base,
     bookUnreadable: () => {
       if (!active()) return base.bookUnreadable();

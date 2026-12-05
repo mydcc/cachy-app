@@ -223,8 +223,9 @@ export interface LiveGridPorts {
    * Decision 7 — a manual order or position, or another live grid, on the
    * slot at the venue. The paper book says nothing about the venue, so the
    * paper slot check alone would let a grid adopt a manual position.
-   * `includePositions` is false on a resume: a paused grid may hold its own
-   * position, which the venue cannot tell from a manual one.
+   * `includePositions` is false on a resume: the position on a side the grid
+   * still holds openings on is its own, since the venue names no owner; one on
+   * any other side of the grid still refuses.
    */
   slotConflict: (
     grid: GridDocument,

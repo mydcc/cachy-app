@@ -356,7 +356,11 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       return findLiveSlotConflict({
         grid,
         orders: venue.orders(),
-        positions: includePositions ? venue.positions() : [],
+        // On a resume the grid's own position stays out of the check; one on
+        // a side it holds nothing of was opened by someone else (R14).
+        positions: includePositions
+          ? venue.positions()
+          : venue.positions().filter((p) => !env.holdsSide(grid.id, p.side)),
         otherLiveGrids: others,
       });
     },

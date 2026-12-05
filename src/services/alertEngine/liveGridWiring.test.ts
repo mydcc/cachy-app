@@ -773,3 +773,45 @@ describe("FEAT-0879 review 3 R11 — a tab lock granted after the mount", () => 
     }
   });
 });
+
+describe("FEAT-0879 review 3 R14 — a resume does not take over a manual position", () => {
+  const held = [
+    {
+      symbol: "BTCUSDT",
+      side: "long",
+      amount: new Decimal("0.01"),
+      entryPrice: new Decimal(41000),
+      leverage: new Decimal(5),
+      unrealizedPnl: new Decimal(0),
+      marginMode: "isolated",
+      positionId: "pos-1",
+    },
+  ];
+
+  it("refuses a position on the slot the grid opened nothing of", async () => {
+    const s = setup({ omsPositions: () => held as never });
+    await s.wiring.reconcile();
+
+    expect(s.wiring.env.live?.slotConflict(grid(), { includePositions: false })).toEqual({ reason: "manual-position" });
+  });
+
+  it("resumes over the position its own openings hold", async () => {
+    const s = setup({
+      omsPositions: () => held as never,
+      openings: { read: () => ({ "g-1:0": { direction: "long", price: "41000", qty: "0.01", at: 1 } }), write: () => undefined },
+    });
+    await s.wiring.reconcile();
+
+    expect(s.wiring.env.live?.slotConflict(grid(), { includePositions: false })).toBeNull();
+  });
+
+  it("refuses again once every opening of that side has closed", async () => {
+    const s = setup({
+      omsPositions: () => held as never,
+      openings: { read: () => ({ "g-1:0": { direction: "long", price: "41000", qty: "0.01", at: 1, closed: true } }), write: () => undefined },
+    });
+    await s.wiring.reconcile();
+
+    expect(s.wiring.env.live?.slotConflict(grid(), { includePositions: false })).toEqual({ reason: "manual-position" });
+  });
+});
