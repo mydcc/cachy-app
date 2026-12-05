@@ -31,6 +31,7 @@
 -->
 
 <script lang="ts">
+    import { settingsState } from "../../../stores/settings.svelte";
     import { onDestroy, tick } from "svelte";
     import Button from "../../shared/Button.svelte";
     import { _, locale } from "../../../locales/i18n";
@@ -257,6 +258,13 @@
         if (paperState.enabled || !riskState.liveGridsEnabled) return null;
         const account = activeAccount();
         return account?.exchange === "bitunix" ? account : null;
+    });
+
+    /* A confirmation names one account: leaving it withdraws the question. */
+    let liveAccountId = $derived(liveAccount?.id);
+    $effect(() => {
+        void liveAccountId;
+        liveConfirmId = null;
     });
 
     /**
@@ -794,14 +802,33 @@
         startRefusedReason: string | null;
     }
 
+    /** FEAT-0879 — a live grid bound to an account that no longer exists. */
+    function isOrphanedGrid(grid: GridDocument): boolean {
+        if (!isLiveGrid(grid)) return false;
+        const bound = gridRead.states[grid.id]?.liveAccountId;
+        return bound !== undefined && !settingsState.accounts.some((a) => a.id === bound);
+    }
+
+    let orphanEndId = $state<string | null>(null);
+
+    async function endOrphan(gridId: string): Promise<void> {
+        orphanEndId = null;
+        const res = await gridRuntime.endOrphanedGrid(gridId, (id) =>
+            settingsState.accounts.some((a) => a.id === id),
+        );
+        alertState.gridsVersion += 1;
+        if (!res.ok) gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+    }
+
     /**
      * ADR-0028 — a live grid is listed under the account it is bound to only;
-     * an unbound one under any account that could bind it.
+     * an unbound one under any account that could bind it. One whose account is
+     * gone is listed everywhere: nowhere else could it be ended.
      */
     let listedGrids = $derived.by(() => {
         const account = paperState.enabled ? undefined : activeAccount();
         return gridRead.grids.filter((grid) => {
-            if (!isLiveGrid(grid)) return true;
+            if (!isLiveGrid(grid) || isOrphanedGrid(grid)) return true;
             if (account?.exchange !== "bitunix") return false;
             return (gridRead.states[grid.id]?.liveAccountId ?? account.id) === account.id;
         });
@@ -1486,7 +1513,9 @@
 
             {#if hiddenLiveGridCount > 0}
                 <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="grids-live-hidden">
-                    {$_("botsList.grid.liveHidden", { values: { count: hiddenLiveGridCount } })}
+                    {$_(paperState.enabled ? "botsList.grid.liveHiddenPaper" : "botsList.grid.liveHidden", {
+                        values: { count: hiddenLiveGridCount },
+                    })}
                 </p>
             {/if}
 
@@ -1547,6 +1576,19 @@
                     onrun={(options) => runLiveCopy(paperGridId, options)}
                     onclose={() => (liveConfirmId = null)}
                 />
+            {/if}
+
+            {#if orphanEndId}
+                {@const orphanId = orphanEndId}
+                <div class="inline-confirm" role="alert" data-testid={`grid-end-orphan-confirm-${orphanId}`}>
+                    <span>{$_("botsList.grid.endOrphan.confirm")}</span>
+                    <Button variant="danger" size="xs" onClick={() => void endOrphan(orphanId)}>
+                        {$_("botsList.grid.endOrphan.execute")}
+                    </Button>
+                    <Button variant="ghost" size="xs" onClick={() => (orphanEndId = null)}>
+                        {$_("botsList.grid.stopConfirmCancel")}
+                    </Button>
+                </div>
             {/if}
 
             {@render deleteConfirm("grid")}
@@ -1673,16 +1715,28 @@
                                 </td>
                                 <td>
                                     <div class="control-table-actions">
-                                        {#if view.status === "armed" || view.status === "closed"}
+                                        {#if isOrphanedGrid(g) && view.status !== "closed"}
                                             <Button
-                                                variant="accent"
+                                                variant="ghost-danger"
                                                 size="xs"
-                                                onClick={() => void runGridStart(view)}
+                                                onClick={() => (orphanEndId = g.id)}
                                                 disabled={pendingGridIds.has(g.id)}
                                             >
-                                                <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
-                                                {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
+                                                {$_("botsList.grid.endOrphan.action")}
                                             </Button>
+                                        {/if}
+                                        {#if view.status === "armed" || view.status === "closed"}
+                                            {#if !isOrphanedGrid(g)}
+                                                <Button
+                                                    variant="accent"
+                                                    size="xs"
+                                                    onClick={() => void runGridStart(view)}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
+                                                    {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
+                                                </Button>
+                                            {/if}
                                             <!-- The save refuses a grid that still holds something
                                                  (`isGridEditable`), so the edit is not offered then. -->
                                             {#if view.restingOrderCount === 0 && view.positions.length === 0}

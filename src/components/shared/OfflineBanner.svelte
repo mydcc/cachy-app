@@ -23,7 +23,7 @@
     import { toastService } from "../../services/toastService.svelte";
     import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
     import ConfirmActionModal from "./ConfirmActionModal.svelte";
-    import { leaveLiveAccount } from "./leaveLiveAccount";
+    import { accountLeave, leaveLiveAccount } from "./leaveLiveAccount.svelte";
     import { _ } from "../../locales/i18n";
 
     /**
@@ -89,7 +89,7 @@
             pendingSwitch = { id: target.id, name: target.name, providerName };
             return;
         }
-        await leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth));
+        if (!(await leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth)))) return;
         await completeSwitch(newProvider, providerName);
     }
 
@@ -153,6 +153,7 @@
 
                 <button
                     onclick={handleSwitchProvider}
+                    disabled={accountLeave.busy}
                     class="px-3 py-1.5 text-sm bg-secondary text-secondary-foreground rounded hover:bg-secondary/90 transition-colors"
                 >
                     {$_("offline.switchProvider")}
@@ -200,8 +201,10 @@
             pendingSwitch = null;
             if (!target) return;
             const auth = confirmationPolicyStore.authorizeSwitchFromConfirmation(confirmedAt);
-            void leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth)).then(() =>
-                completeSwitch(settingsState.apiProvider, target.providerName),
+            void leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth)).then(
+                (switched) => {
+                    if (switched) void completeSwitch(settingsState.apiProvider, target.providerName);
+                },
             );
         }}
         oncancel={() => (pendingSwitch = null)}

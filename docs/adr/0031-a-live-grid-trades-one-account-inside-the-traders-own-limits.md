@@ -159,6 +159,13 @@ them.
     away from its account, removed credentials or `account_unavailable`, the
     runtime cancels its resting openings by `clientId` while it still can,
     leaves the position and its venue stop in place, and reports the state.
+    The switch waits for that at most 30 seconds, then happens and reports what
+    may still rest. While a live grid runs on an account, the account cannot be
+    removed, its keys cannot be edited while the grid is active or paused (a
+    stopping grid must accept replacement keys), and a tab that does not run
+    the grid refuses to switch away. A grid whose account no longer exists can
+    be ended on the device only. A restored backup that changes the account or
+    its keys is not intercepted.
 
 13. **Live is opt-in and off by default**, in every edition: a live grid has
     no server dependency (ADR-0003).

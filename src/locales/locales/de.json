@@ -1328,7 +1328,16 @@
         "cancel": "Abbrechen"
       },
       "liveHidden": "Live-Grids unter einem anderen Konto: {count}",
-      "leaveCancelFailed": "{count} ruhende Live-Grid-Order(s) konnten vor dem Wechsel nicht zurückgezogen werden und liegen womöglich noch bei der Börse. Prüfe das Konto."
+      "leaveCancelFailed": "{count} ruhende Live-Grid-Order(s) konnten vor dem Wechsel nicht zurückgezogen werden und liegen womöglich noch bei der Börse. Prüfe das Konto.",
+      "liveHiddenPaper": "Ausgeblendete Live-Grids, solange Paper-Trading aktiv ist: {count}",
+      "leaveElsewhere": "Nicht gewechselt: Das Live-Grid dieses Kontos läuft in einem anderen Tab. Wechsle dort, damit zuerst seine ruhenden Orders zurückgezogen werden.",
+      "leaveFailed": "Nicht ausgeführt: Das Konto konnte nicht verlassen werden. Prüfe das Konto bei der Börse.",
+      "removeHeld": "Nicht entfernt: Auf diesem Konto läuft ein Live-Grid. Stoppe zuerst das Grid.",
+      "endOrphan": {
+        "action": "Lokal beenden",
+        "confirm": "Das Konto dieses Grids existiert nicht mehr. Das Beenden ändert nur dieses Gerät: Hinterlassene Orders oder Positionen bleiben bei der Börse.",
+        "execute": "Grid beenden"
+      }
     }
   },
   "journal": {
@@ -2787,7 +2796,8 @@
           "stale": "Bestätigung veraltet — erneut prüfen",
           "unreachable": "Börse nicht erreichbar — Zugangsdaten ungeprüft"
         },
-        "verifyStatusAria": "Status des privaten Zugangs: {status}"
+        "verifyStatusAria": "Status des privaten Zugangs: {status}",
+        "keysLockedByGrid": "Die Keys sind gesperrt, solange ein Live-Grid auf diesem Konto läuft. Stoppe das Grid, um sie zu ändern."
       },
       "imgbbRequired": "Erforderlich für Screenshot-Uploads.",
       "imgbbExpirationDesc": "Ablaufzeit für hochgeladene Screenshots. Dauerhaft empfiehlt sich für Journal-Bilder.",

@@ -1328,7 +1328,16 @@
         "cancel": "Cancel"
       },
       "liveHidden": "Live grids listed under another account: {count}",
-      "leaveCancelFailed": "{count} resting live-grid order(s) could not be withdrawn before the switch and may still rest at the venue. Check the account."
+      "leaveCancelFailed": "{count} resting live-grid order(s) could not be withdrawn before the switch and may still rest at the venue. Check the account.",
+      "liveHiddenPaper": "Live grids hidden while paper trading is on: {count}",
+      "leaveElsewhere": "Not switched: another tab runs the live grid on this account. Switch there, so its resting orders are withdrawn first.",
+      "leaveFailed": "Not done: the account could not be left. Check the account at the exchange.",
+      "removeHeld": "Not removed: a live grid runs on this account. Stop the grid first.",
+      "endOrphan": {
+        "action": "End locally",
+        "confirm": "This grid's account no longer exists. Ending it changes this device only: any order or position it left stays at the exchange.",
+        "execute": "End grid"
+      }
     }
   },
   "journal": {
@@ -2785,7 +2794,8 @@
           "stale": "Verification out of date — re-check needed",
           "unreachable": "Exchange unreachable — credentials unverified"
         },
-        "verifyStatusAria": "Private account access status: {status}"
+        "verifyStatusAria": "Private account access status: {status}",
+        "keysLockedByGrid": "Keys are locked while a live grid runs on this account. Stop the grid to change them."
       },
       "imgbbRequired": "Required for screenshot uploads.",
       "imgbbExpirationDesc": "Lifetime of uploaded screenshots. Permanent is recommended for journal images.",

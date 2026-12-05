@@ -231,6 +231,26 @@ export function liveGridHeldSides(
   return held;
 }
 
+/**
+ * ADR-0031 decision 12 — whether a live grid keeps this account's keys from
+ * being edited in place. A `stopping` grid does not: keys the venue revoked
+ * must be replaceable, or the stop could never finish.
+ */
+export function liveGridLocksKeys(
+  grids: readonly GridDocument[],
+  records: Readonly<Record<string, GridRuntimeRecord>>,
+  accountId: string,
+): boolean {
+  return grids.some((grid) => {
+    const record = records[grid.id];
+    return (
+      isLiveGrid(grid) &&
+      record?.liveAccountId === accountId &&
+      (record.status === "active" || record.status === "paused")
+    );
+  });
+}
+
 /** What the manual-add hold reads. */
 export interface LiveGridHoldPorts {
   grids: () => readonly GridDocument[];

@@ -27,7 +27,7 @@
   import { paperState, type PaperFailureMode } from "../../stores/paperTrading.svelte";
   import { paperTradingService } from "../../services/paperTradingService";
   import Button from "../shared/Button.svelte";
-  import { leaveLiveAccount } from "../shared/leaveLiveAccount";
+  import { accountLeave, leaveLiveAccount } from "../shared/leaveLiveAccount.svelte";
     import { modalState } from "../../stores/modal.svelte";
     import InfoTip from "../shared/InfoTip.svelte";
     import SettingsGrid from "./shared/SettingsGrid.svelte";
@@ -148,6 +148,7 @@
           variant="outline"
           size="sm"
           onClick={toggleMode}
+          disabled={accountLeave.busy}
         >
           {paperState.enabled
             ? $_("settings.paper.switchToLive")

@@ -137,8 +137,11 @@ in stages, each its own PR with human review:
   live grids no longer count against each other's slots; a live grid is
   listed only under its own account and read against the venue book; leaving
   that account (switch, removal of the executing account, paper trading on)
-  first withdraws its resting openings (decision 12). Editing the executing
-  account's key fields in place is not intercepted.
+  first withdraws its resting openings (decision 12), waiting at most 30 s.
+  An account a live grid runs on cannot be removed, its keys are locked while
+  the grid is active or paused, and a tab not running the grid refuses to
+  switch. A grid whose account is gone can be ended on the device. A restored
+  backup is not intercepted.
 - Open: stage 4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.

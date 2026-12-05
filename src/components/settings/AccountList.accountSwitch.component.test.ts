@@ -100,7 +100,11 @@ vi.mock("../shared/ModalFrame.svelte", async () => ({
 }));
 
 import AccountList from "./AccountList.svelte";
-import { setGridAccountLeaver } from "../../services/alertEngine/gridBookBus";
+import {
+    setGridAccountLeaver,
+    setGridAccountRemover,
+} from "../../services/alertEngine/gridBookBus";
+import { toastService } from "../../services/toastService.svelte";
 import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
 
 let host: HTMLDivElement;
@@ -195,11 +199,88 @@ describe("AccountList", () => {
         expect(settings.setActiveAccount).not.toHaveBeenCalled();
     });
 
-    it("withdraws the live openings before it switches (ADR-0031 decision 12)", () => {
+    function confirmSwitchToSecond(): void {
+        render();
+        makeActiveButtons()[1].click();
+        flushSync();
+        buttonLabelled("Confirm").click();
+        flushSync();
+    }
+
+    it("takes no second switch while openings are still being withdrawn", async () => {
+        let finish: () => void = () => {};
+        setGridAccountLeaver(
+            (change) =>
+                new Promise((resolve) => {
+                    finish = () => {
+                        change();
+                        resolve({ failed: 0 });
+                    };
+                }),
+        );
+        try {
+            confirmSwitchToSecond();
+            expect(makeActiveButtons()[1].disabled).toBe(true);
+
+            finish();
+            await vi.waitFor(() => {
+                flushSync();
+                expect(makeActiveButtons()[1].disabled).toBe(false);
+            });
+        } finally {
+            setGridAccountLeaver(null);
+        }
+    });
+
+    it.each([
+        ["the withdrawal fails", () => Promise.reject(new Error("boom")), "leaveFailed"],
+        ["another tab runs the grid", () => Promise.resolve({ failed: 0, refused: true }), "leaveElsewhere"],
+    ])("says that it did not switch when %s", async (_case, leave, key) => {
+        const error = vi.spyOn(toastService, "error").mockImplementation(() => "");
+        setGridAccountLeaver(leave);
+        try {
+            confirmSwitchToSecond();
+
+            await vi.waitFor(() =>
+                expect(error).toHaveBeenCalledWith(message(`botsList.grid.${key}`)),
+            );
+            expect(settings.setActiveAccount).not.toHaveBeenCalled();
+        } finally {
+            setGridAccountLeaver(null);
+            error.mockRestore();
+        }
+    });
+
+    it("keeps an account a live grid runs on, and says to stop the grid", async () => {
+        const error = vi.spyOn(toastService, "error").mockImplementation(() => "");
+        const remover = vi.fn(async () => false);
+        setGridAccountRemover(remover);
+        modalState.show.mockResolvedValueOnce(true);
+        try {
+            render();
+            Array.from(host.querySelectorAll("button"))
+                .filter((b) => b.textContent?.trim() === "Remove")[1]
+                .click();
+
+            await vi.waitFor(() =>
+                expect(error).toHaveBeenCalledWith(message("botsList.grid.removeHeld")),
+            );
+            expect(remover).toHaveBeenCalledWith("acc-2", expect.any(Function));
+            expect(settings.removeAccount).not.toHaveBeenCalled();
+        } finally {
+            setGridAccountRemover(null);
+            error.mockRestore();
+        }
+    });
+
+    it("withdraws the live openings before it switches (ADR-0031 decision 12)", async () => {
         const changes: Array<() => void> = [];
+        let finish: () => void = () => {};
         setGridAccountLeaver((change) => {
             changes.push(change);
-            return new Promise(() => {});
+            return new Promise((resolve) => {
+                finish = () => resolve({ failed: 0 });
+            });
         });
         try {
             render();
@@ -213,6 +294,12 @@ describe("AccountList", () => {
             expect(changes).toHaveLength(1);
             changes[0]();
             expect(settings.setActiveAccount).toHaveBeenCalledWith("acc-2", expect.anything());
+            finish();
+            // The control is free again once the leave has settled.
+            await vi.waitFor(() => {
+                flushSync();
+                expect(makeActiveButtons()[1].disabled).toBe(false);
+            });
         } finally {
             setGridAccountLeaver(null);
         }

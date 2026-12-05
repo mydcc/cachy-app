@@ -129,7 +129,12 @@ import { paperState } from "../../../stores/paperTrading.svelte";
 import { riskState } from "../../../stores/riskLimits.svelte";
 import { activeAccount } from "../../../stores/settings/activeAccount";
 import { gridRuntime } from "../../../services/alertEngine/gridRuntime";
-import { readGrids, saveGrid, writeGridState } from "../../../services/alertEngine/gridStore";
+import {
+  readGrids,
+  readGridState,
+  saveGrid,
+  writeGridState,
+} from "../../../services/alertEngine/gridStore";
 import type { GridDocument } from "../../../lib/rules/types";
 
 const alert: RuleDocument = {
@@ -404,6 +409,19 @@ describe("FEAT-0879 — Run live from the grid list", () => {
     expect(offered()).toBe(false);
   });
 
+  it("does not bring the confirmation back once the executing account was left", () => {
+    listPaperGrid({ paper: false, liveGrids: true });
+    rowButton("control-grid-row-grid-a", label()).click();
+    flushSync();
+
+    paperState.setEnabled(true);
+    flushSync();
+    paperState.setEnabled(false);
+    flushSync();
+
+    expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+  });
+
   it("writes and starts the live copy only after the confirmation", async () => {
     const start = vi.spyOn(gridRuntime, "startGrid").mockResolvedValue({ ok: true });
     listPaperGrid({ paper: false, liveGrids: true });
@@ -448,11 +466,35 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
     listLiveGrid({ paper: true });
 
     expect(row()).toBeNull();
-    expect(hidden()?.textContent).toContain("1");
+    expect(hidden()?.textContent?.trim()).toBe(
+      translation(en as Record<string, unknown>, "botsList.grid.liveHiddenPaper").replace("{count}", "1"),
+    );
   });
 
+  it.each([true, false])(
+    "lists a grid whose account is gone and ends it on this device only (paper %s)",
+    async (paper) => {
+      const end = () => translation(en as Record<string, unknown>, "botsList.grid.endOrphan.action");
+      listLiveGrid({ paper, boundTo: "gone" });
+
+      rowButton("control-grid-row-grid-live", end()).click();
+      flushSync();
+      expect(readGridState("grid-live")?.status).toBe("active");
+
+      host.querySelector<HTMLButtonElement>('[data-testid="grid-end-orphan-confirm-grid-live"] button')!.click();
+      await vi.waitFor(() => expect(readGridState("grid-live")?.status).toBe("closed"));
+      flushSync();
+
+      const labels = [...row()!.querySelectorAll("button")].map((b) => b.textContent?.trim());
+      expect(labels).toContain(translation(en as Record<string, unknown>, "settings.automation.delete"));
+      expect(labels).not.toContain(translation(en as Record<string, unknown>, "botsList.grid.start"));
+      expect(labels).not.toContain(end());
+    },
+  );
+
   it("is not listed under another account", () => {
-    listLiveGrid({ paper: false, boundTo: "someone-else" });
+    const other = settingsState.addAccount("bitunix");
+    listLiveGrid({ paper: false, boundTo: other.id });
 
     expect(row()).toBeNull();
     expect(hidden()).not.toBeNull();

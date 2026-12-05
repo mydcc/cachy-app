@@ -45,7 +45,11 @@
     } from "../../stores/settings/accounts";
     import AccountCard from "./AccountCard.svelte";
     import ConfirmActionModal from "../shared/ConfirmActionModal.svelte";
-    import { leaveLiveAccount } from "../shared/leaveLiveAccount";
+    import {
+        accountLeave,
+        leaveLiveAccount,
+        removeLiveAccount,
+    } from "../shared/leaveLiveAccount.svelte";
     import Button from "../shared/Button.svelte";
 
     /** The switch waiting on a human, when the policy asks first. */
@@ -122,12 +126,7 @@
             "confirm",
         );
         if (confirmed !== true) return;
-        // Removing the executing account takes its keys away (ADR-0031 decision 12).
-        if (account.id !== settingsState.activeAccountId) {
-            settingsState.removeAccount(account.id);
-            return;
-        }
-        await leaveLiveAccount(() => settingsState.removeAccount(account.id));
+        await removeLiveAccount(account.id, () => settingsState.removeAccount(account.id));
     }
 </script>
 
@@ -165,7 +164,8 @@
                         variant="accent"
                         size="sm"
                         extraClasses="whitespace-nowrap"
-                        disabled={account.id === settingsState.activeAccountId}
+                        disabled={account.id === settingsState.activeAccountId ||
+                            accountLeave.busy}
                         onClick={() => handleSwitch(account)}
                     >
                         {$_("settings.connections.accounts.makeActive")}
