@@ -467,6 +467,38 @@
       ]
     },
     {
+      "id": "rules-exec",
+      "from": "rule-engine",
+      "to": "trade-exec",
+      "label": "live grid orders",
+      "classification": "money-moving — opt-in, inside the trader's limits",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "via": [
+        [
+          530,
+          740
+        ],
+        [
+          1060,
+          740
+        ],
+        [
+          1060,
+          470
+        ],
+        [
+          960,
+          470
+        ]
+      ],
+      "labelAt": [
+        690,
+        740
+      ]
+    },
+    {
       "id": "exec-bitunix",
       "from": "trade-exec",
       "to": "bitunix",
@@ -502,7 +534,7 @@
       "items": [
         "Live ticks stream over WebSocket from Bitunix and Bitget into the aggregator",
         "technicalsService computes indicators in a WASM worker, off the main thread",
-        "Rule engine evaluates RuleDocuments on candle close; simulate bots submit through the order gate",
+        "Rule engine evaluates RuleDocuments on candle close; bots submit through the order gate, and an opted-in live grid trades one account within the trader's limits (ADR-0031)",
         "cmcService adds CoinMarketCap metadata; SMC and chart patterns share this pipeline",
         "Public Class C data never carries user identity"
       ]

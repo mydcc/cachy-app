@@ -4,7 +4,7 @@ title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
 status: in-progress
 assignee: claude
-branch: feat/live-grid-venue
+branch: feat/live-grid-wiring
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -68,27 +68,28 @@ in stages, each its own PR with human review:
   with `live-runtime-missing` until stage 3. The runtime no longer needs the
   paper book to tick or to stop: it runs while paper or an exchange account
   executes, and each grid's own account check decides.
-- Stage 3a in review (`feat/live-grid-venue`) — the building blocks, no
-  live path yet: throttled placement, fill intake by `clientId`
-  (`liveGridVenue.ts`); the venue book and its slot check, including the
-  venue's own position id (`liveGridBook.ts`, `liveVenueBook.ts`,
-  `liveGridOmsBook.ts`); what a grid does at the venue
-  (`liveGridOps.ts`: withdraw its own openings, the position stop — also
-  for a relative range — and the journal entry per fill, a partial close
-  booked as its own size); and the environment that reads it
-  (`liveGridEnvironment.ts`). Nothing registers `env.live` or the gate's
-  admission, so every live start is still refused with
-  `live-runtime-missing`.
-- Stage 3b, not built: the production wiring. It must first close the
-  review findings that made stage 3 unmountable — the environment frozen at
-  init, the slot check never called, the unaawaitable cancel before a
-  close, the unjournalled stop-out, the single-slot OMS observer, the
-  unreadable-book and reconcile-gate wiring, the paper balance and fee at a
-  live start, and the atomic budget reservation.
-- Stage 3c, not built: the account's leverage and margin mode read for the
-  grid's own symbol (today only the trade panel's symbol is known, and any
-  other symbol must refuse).
-- Open: stages 2–4. Each stage is claimed on its own branch while it is
+- Stage 3a shipped (#4757): the building blocks — throttled placement, fill
+  intake by `clientId`, the venue book and its slot check, the grid's
+  actions at the venue, and the environment that reads them.
+- Stage 3b in review (`feat/live-grid-wiring`): the production wiring, after
+  closing the stage 3 review's findings. The environment reads the venue's
+  book on every call rather than once at init; the venue slot check runs at
+  start and resume; a stop closes only after its cancels settled; a
+  stop-out's close carries a grid `clientId` and is journalled at its entry;
+  openings halt while the venue refuses the position stop; the OMS serves
+  several order listeners; the book is reconciled from the venue (all pages
+  of pending orders, order detail for the rest) before any placement; the
+  live balance and the venue's fee replace the paper ones; a start holds a
+  lock in this tab and Web Locks across tabs; fills carry the venue's
+  average price, fee and fill time and are journalled once. The account's
+  leverage and margin mode are read for the grid's own symbol, for the
+  executing account only (formerly stage 3c). `alerts.svelte.ts` mounts
+  the live environment (`liveGridWiring.ts`, `src/stores/liveGridMount.ts`)
+  and registers the admission. The editor still saves every grid as
+  `simulate`, so no surface makes a grid live before stage 4.
+- Stage 4, not built: the surfaces — choosing live in the editor with its
+  confirmation, live grids shown under their account.
+- Open: stage 4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.
 
