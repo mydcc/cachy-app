@@ -87,6 +87,27 @@ in stages, each its own PR with human review:
   the live environment (`liveGridWiring.ts`, `src/stores/liveGridMount.ts`)
   and registers the admission. The editor still saves every grid as
   `simulate`, so no surface makes a grid live before stage 4.
+  The second review of the wiring added: the book reads itself at mount,
+  after every private-socket gap and on a back-off, and stays owed when a
+  read cannot account for a grid order; partial fills reach the grid as
+  they happen; positions are read from the venue when the book is read; the
+  venue stop is kept per position and at the run's current price, and is
+  checked at the venue; a position the venue closed itself (its stop, a
+  liquidation, a close by hand) is read back through its trades
+  (`/api/sync` by `positionId`/`orderId`), journalled once and stops the
+  run; a recovered market close is priced by its trades; a live grid's
+  position is not imported again by the history sync; a refused price stop
+  is fired again.
+- Open decision (owner): a manual add to a live grid's position. The venue
+  holds one position per side and cannot split ownership, so a stop-out
+  closes the add with it. Proposed: refuse manual adds while a live grid
+  holds the side.
+- Known gaps after stage 3b: a live grid's cancel carries no bot
+  attribution (the audit shows it as manual); an order the venue no longer
+  knows keeps the book owed and can stall the grid; long and short at once
+  on ONE_WAY (M10) and an account switch (decision 12) are not handled; the
+  cumulative `fee` on the Bitunix order channel and the fee sign in the
+  trade history are taken from the docs, not verified on a live account.
 - Stage 4, not built: the surfaces — choosing live in the editor with its
   confirmation, live grids shown under their account.
 - Open: stage 4. Each stage is claimed on its own branch while it is
