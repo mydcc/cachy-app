@@ -241,7 +241,8 @@ function livePorts(overrides: Partial<LiveGridPorts> = {}): LiveGridPorts {
   return {
     limits: readyLimits,
     executingAccount: () => ({ id: "acc-1", venue: "bitunix" }),
-    confirmations: () => ({ "place-order": false, "cancel-order": false, "close-position": false }),
+    confirmations: () => ({ "place-order": false, "cancel-order": false }),
+    slotConflict: () => null,
     venueSettings: async () => ({
       marginMode: "ISOLATION",
       leverage: new Decimal(10),
@@ -368,6 +369,47 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       reason: "account_unavailable",
     });
     expect(readGridState("grid-1")).toMatchObject({ status: "paused", liveAccountId: "acc-2" });
+  });
+
+  it("refuses a start on a slot the venue's book shows taken (C4, decision 7)", async () => {
+    const asked: boolean[] = [];
+    configure(
+      livePorts({
+        slotConflict: (_grid, options) => {
+          asked.push(options.includePositions);
+          return { reason: "manual-position" };
+        },
+      }),
+    );
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "slot-conflict:manual-position",
+    });
+    expect(asked).toEqual([true]);
+    expect(readGridState("grid-1")).toBeUndefined();
+  });
+
+  it("checks a resume's slot against orders and other grids, not its own position (C4)", async () => {
+    const asked: boolean[] = [];
+    configure(
+      livePorts({
+        slotConflict: (_grid, options) => {
+          asked.push(options.includePositions);
+          return { reason: "manual-order" };
+        },
+      }),
+    );
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1", openSlots: [] });
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "slot-conflict:manual-order",
+    });
+    expect(asked).toEqual([false]);
+    expect(readGridState("grid-1")?.status).toBe("paused");
   });
 
   it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {

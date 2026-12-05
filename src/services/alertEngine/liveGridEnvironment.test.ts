@@ -209,12 +209,32 @@ describe("ADR-0031 decision 8 — the book a live grid reads", () => {
         });
     });
 
-    it("falls through to the paper environment while paper executes", () => {
+    it("reads the paper book while paper executes", () => {
         const d = deps({ isLiveActive: () => false });
-        const base = baseEnv();
-        const env = createLiveGridEnvironment(base, d.value);
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05", positionId: "pos-1" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
 
-        expect(env).toBe(base);
+        expect(env.positions()).toEqual([]);
+    });
+
+    it("switches to the venue's book when an account starts executing after it was built (C1)", () => {
+        let live = false;
+        const d = deps({ isLiveActive: () => live });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05", positionId: "pos-1" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.positions()).toEqual([]);
+        live = true;
+
+        expect(env.positions().map((p) => p.positionId)).toEqual(["pos-1"]);
+    });
+
+    it("attributes no position to a live grid bound to another account", () => {
+        const d = deps({ records: () => ({ "g-1": { status: "active", liveAccountId: "acc-2" } }) });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05", positionId: "pos-1" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.positions()).toEqual([]);
     });
 });
 
