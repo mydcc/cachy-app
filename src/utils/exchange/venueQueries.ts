@@ -83,6 +83,10 @@ export function buildSyncQueryParams(input: {
   limit?: number | string;
   startTime?: number;
   endTime?: number;
+  /** FEAT-0879 — only the trades of this position (a venue stop's exit). */
+  positionId?: string;
+  /** FEAT-0879 — only the trades of this order (a close without a price). */
+  orderId?: string;
 }): Record<string, string> {
   const requested = Number(input.limit ?? SYNC_LIMIT_DEFAULT);
   const limit = Number.isNaN(requested)
@@ -94,6 +98,8 @@ export function buildSyncQueryParams(input: {
   // route has always dropped it.
   if (input.startTime) params.startTime = String(input.startTime);
   if (input.endTime) params.endTime = String(input.endTime);
+  if (input.positionId) params.positionId = input.positionId;
+  if (input.orderId) params.orderId = input.orderId;
   return params;
 }
 

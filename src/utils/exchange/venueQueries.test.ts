@@ -52,6 +52,20 @@ describe("buildPositionsHistoryQueryParams", () => {
   });
 });
 
+describe("buildSyncQueryParams — the trades of one position or order (FEAT-0879)", () => {
+  it("filters by the position or the order the venue names", () => {
+    expect(buildSyncQueryParams({ positionId: "1234567890123456789", limit: 100 })).toEqual({
+      limit: "100",
+      positionId: "1234567890123456789",
+    });
+    expect(buildSyncQueryParams({ orderId: "987" })).toEqual({ limit: "50", orderId: "987" });
+  });
+
+  it("leaves an empty id out rather than filtering by nothing", () => {
+    expect(buildSyncQueryParams({ positionId: "", orderId: "" })).toEqual({ limit: "50" });
+  });
+});
+
 describe("buildSyncOrdersQueryParams", () => {
   it("defaults to 100 when no limit is given", () => {
     expect(buildSyncOrdersQueryParams({})).toEqual({ limit: "100" });

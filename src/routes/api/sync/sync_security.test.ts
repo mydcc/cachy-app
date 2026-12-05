@@ -70,6 +70,35 @@ describe('POST /api/sync', () => {
     expect(String(url)).not.toContain(TEST_SIGNING_KEYS.apiSecret);
   });
 
+  it('asks the venue for the trades of one position (FEAT-0879)', async () => {
+    const payload = { positionId: '1234567890123456789', limit: 100 };
+    const { request } = await signedEnvelopeRequest(
+      '/api/sync',
+      payload,
+      buildSyncQueryParams(payload),
+    );
+
+    const response = await handler(request);
+
+    expect(response.status).toBe(200);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('positionId=1234567890123456789');
+  });
+
+  it('refuses an id that is not one, before anything is signed or sent', async () => {
+    // Signed over exactly this payload, so only the schema can refuse it.
+    const payload = { orderId: '1&symbol=ETHUSDT' };
+    const { request } = await signedEnvelopeRequest(
+      '/api/sync',
+      payload,
+      buildSyncQueryParams(payload),
+    );
+
+    const response = await handler(request);
+
+    expect(response.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('rejects a request that carries no envelope', async () => {
     const request = new Request('http://localhost/api/sync', {
       method: 'POST',
