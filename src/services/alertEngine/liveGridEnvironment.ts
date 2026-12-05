@@ -444,11 +444,14 @@ export function createLiveGridEnvironment(
       at: opening.at,
       ...(opening.fee !== undefined ? { fee: opening.fee } : {}),
     });
-    if (opening.closed) closedSlots.add(slot);
-    else if (opening.journalIds !== undefined && opening.journalIds.length > 0) {
+    if (opening.closed) {
+      closedSlots.add(slot);
+      continue;
+    }
+    if (opening.journalIds !== undefined && opening.journalIds.length > 0) {
       openingRows.set(slot, opening.journalIds);
     }
-    else if (opening.positionId !== undefined) {
+    if (opening.positionId !== undefined) {
       knownPositionIds.set(`${gridOfSlot(slot)}:${opening.direction}`, opening.positionId);
     }
   }

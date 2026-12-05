@@ -1416,6 +1416,23 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long");
     });
 
+    it("finds it from the record a journalled opening really stores: rows and position (review 3 R4)", async () => {
+        const { d, onExternalExit } = setup(async () => [opened, venueStop], {
+            openings: {
+                read: () => ({
+                    "g-1:0": { direction: "long", price: "41000", qty: "0.01", at: 1, journalIds: ["live:o-1:0.01"], positionId: "pos-1" },
+                }),
+                write: vi.fn(),
+            },
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+        expect(d.complete).toHaveBeenCalledWith("live:o-1:0.01");
+    });
+
     it("stores the venue position beside each open slot, so a reload can find it", () => {
         const write = vi.fn();
         const { d } = setup(async () => [], { openings: { read: () => ({}), write } });
