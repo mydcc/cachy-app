@@ -125,7 +125,7 @@ in stages, each its own PR with human review:
 - Known gaps after stage 3b: a live grid's cancel carries no bot
   attribution (the audit shows it as manual); an order the venue no longer
   knows keeps the book owed and can stall the grid; long and short at once
-  on ONE_WAY (M10) and an account switch (decision 12) are not handled; the
+  on ONE_WAY (M10) is not handled; the
   cumulative `fee` on the Bitunix order channel and the fee sign in the
   trade history are taken from the docs, not verified on a live account.
 - Unverified at the venue: whether a `clientId` is free again once its
@@ -133,8 +133,14 @@ in stages, each its own PR with human review:
   and leg), and whether `tradeSide`/`positionId` are accepted on a one-way
   account (documented as "only required in hedge mode"). Both need a live
   account before stage 4 offers live grids.
-- Stage 4 in progress (`feat/live-grid-surfaces`): the surfaces — choosing live in the editor with its
-  confirmation, live grids shown under their account.
+- Stage 4 in review (`feat/live-grid-surfaces`): the surfaces. "Run live"
+  writes the `send` copy after a confirmation naming account, budget, venue
+  stop and limits; the editor keeps a grid's consequence level; paper and
+  live grids no longer count against each other's slots; a live grid is
+  listed only under its own account and read against the venue book; leaving
+  that account (switch, removal of the executing account, paper trading on)
+  first withdraws its resting openings (decision 12). Editing the executing
+  account's key fields in place is not intercepted.
 - Open: stage 4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.
