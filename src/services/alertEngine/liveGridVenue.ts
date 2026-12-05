@@ -74,36 +74,6 @@ export function createPlacementThrottle(
   };
 }
 
-/** Why nothing may be placed until the venue's state has been read again. */
-export type ReconcileReason = "gap" | "restart" | "refused" | "rate-limited";
-
-export interface ReconcileGate {
-  /** Close the gate; the cause is kept for the log and the report. */
-  require(reason: ReconcileReason): void;
-  /** The venue's order and position state has been read: open again. */
-  satisfied(): void;
-  mayPlace(): boolean;
-  readonly pending: readonly ReconcileReason[];
-}
-
-export function createReconcileGate(): ReconcileGate {
-  const pending: ReconcileReason[] = [];
-  return {
-    require(reason) {
-      if (!pending.includes(reason)) pending.push(reason);
-    },
-    satisfied() {
-      pending.length = 0;
-    },
-    mayPlace() {
-      return pending.length === 0;
-    },
-    get pending() {
-      return [...pending];
-    },
-  };
-}
-
 /** The slot an order belongs to, read off its deterministic `clientId`. */
 export interface GridClientId {
   gridId: string;

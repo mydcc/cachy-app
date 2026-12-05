@@ -116,6 +116,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             orders: () => orders,
             positions: () => positions,
             bookUnreadable: () => false,
+            needsReconcile: () => false,
             drainFills: (gridId) => {
                 const mine = fills.filter((f) => f.gridId === gridId);
                 for (const fill of mine) fills.splice(fills.indexOf(fill), 1);
@@ -447,6 +448,51 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         await vi.waitFor(() =>
             expect(d.placePositionStop).toHaveBeenCalledWith({ side: "long", price: new Decimal(39000) }),
         );
+    });
+
+    it("places nothing while a venue read is owed, and starts that read (H4)", async () => {
+        const reconcile = vi.fn(async () => false);
+        const d = deps({ reconcile });
+        d.value.venue.needsReconcile = () => true;
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        const order = {
+            symbol: "BTCUSDT",
+            gridSide: "long" as const,
+            leg: "open" as const,
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        };
+
+        env.fills();
+
+        expect(reconcile).toHaveBeenCalledTimes(1);
+        // A stale book may already hold this slot's order, or its close.
+        await expect(env.placeGridOrder(order)).rejects.toThrow("reconcile-pending");
+        await expect(
+            env.placeGridOrder({ ...order, leg: "close", clientId: "grid:g-1:s0:close" }),
+        ).rejects.toThrow("reconcile-pending");
+    });
+
+    it("sends every grid placement through the venue throttle (H4)", async () => {
+        const place = vi.fn(<T,>(run: () => Promise<T>) => run());
+        const d = deps({ throttle: { place } });
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await env.placeGridOrder({
+            symbol: "BTCUSDT",
+            gridSide: "long",
+            leg: "open",
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        });
+
+        expect(place).toHaveBeenCalledTimes(1);
+        expect(base.placeGridOrder).toHaveBeenCalledTimes(1);
     });
 
     it("halts the grid's openings while the venue refuses its stop, and retries it (H6)", async () => {

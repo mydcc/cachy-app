@@ -43,13 +43,20 @@ import {
 } from "./liveGridBook";
 import { ensureVenueStops, liveGridJournalEntry, withdrawOwnedOrders } from "./liveGridOps";
 import type { LiveCancelFn } from "./liveGridOps";
-import { gridClientIdOf, gridExitSide, type LiveSlotFill } from "./liveGridVenue";
+import {
+  createPlacementThrottle,
+  gridClientIdOf,
+  gridExitSide,
+  type LiveSlotFill,
+} from "./liveGridVenue";
 
 /** The venue's own book, as the runtime reads it. */
 export interface LiveVenueBook {
   orders: () => readonly LiveBookOrder[];
   positions: () => readonly LiveBookPosition[];
   bookUnreadable: () => boolean;
+  /** A gap, a refusal or an order nobody owns: read the venue before placing. */
+  needsReconcile: () => boolean;
   /** The grid's fills since the last read; a read consumes them. */
   drainFills: (gridId: string) => LiveSlotFill[];
 }
@@ -76,7 +83,19 @@ export interface LiveEnvironmentDeps {
    * grid document alone does not carry them, and the venue stop must.
    */
   rangeStops?: (gridId: string) => { stop?: Decimal; upperStop?: Decimal };
+  /** Reads the venue into the book (`liveGridReconcile.ts`); shared, never doubled. */
+  reconcile?: () => Promise<boolean>;
+  /** Keeps placements below the venue's rate limit; one per interval by default. */
+  throttle?: { place: <T>(run: () => Promise<T>) => Promise<T> };
 }
+
+/** H4 — a placement refused while the venue's book is owed a read. */
+export const RECONCILE_PENDING = "reconcile-pending";
+
+const realClock = {
+  now: () => Date.now(),
+  sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+};
 
 /** H6 — an opening refused while the venue holds no stop for the grid. */
 export const VENUE_STOP_MISSING = "venue-stop-missing";
@@ -172,6 +191,7 @@ export function createLiveGridEnvironment(
   deps: LiveEnvironmentDeps,
 ): GridRuntimeEnvironment {
   const active = () => deps.isLiveActive();
+  const throttle = deps.throttle ?? createPlacementThrottle(realClock);
   const stopsPlaced = new Map<string, Set<"long" | "short">>();
   const openDirections = new Map<string, "long" | "short">();
   /** The fill that opened a slot, so its close knows its entry and its size. */
@@ -275,10 +295,17 @@ export function createLiveGridEnvironment(
     cancelOpeningOrdersOwnedBy: (botId) =>
       active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
     placeGridOrder: async (params) => {
-      if (active() && params.leg === "open" && unprotected.has(params.attribution.botId)) {
+      if (!active()) return base.placeGridOrder(params);
+      // Either leg: a stale book may already hold this slot's order or its
+      // close, and a second one is the doubled ladder the read exists to stop.
+      if (deps.venue.needsReconcile()) {
+        void deps.reconcile?.();
+        throw new Error(RECONCILE_PENDING);
+      }
+      if (params.leg === "open" && unprotected.has(params.attribution.botId)) {
         throw new Error(VENUE_STOP_MISSING);
       }
-      return base.placeGridOrder(params);
+      return throttle.place(() => base.placeGridOrder(params));
     },
     closePosition: async (params) => {
       if (!active()) return base.closePosition(params);
@@ -311,6 +338,7 @@ export function createLiveGridEnvironment(
     },
     fills: () => {
       if (!active()) return base.fills();
+      if (deps.venue.needsReconcile()) void deps.reconcile?.();
       const out: PaperFill[] = [];
       for (const grid of liveGrids()) {
         for (const fill of deps.venue.drainFills(grid.id)) {

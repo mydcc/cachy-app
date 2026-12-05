@@ -31,7 +31,6 @@ import {
     LIVE_GRID_PLACEMENT_INTERVAL_MS,
     createLiveFillBook,
     createPlacementThrottle,
-    createReconcileGate,
     gridClientIdOf,
     liveGridVenueStops,
     missingVenueStops,
@@ -90,41 +89,6 @@ describe("ADR-0031 decision 8 — throttled placement", () => {
             }),
         ).rejects.toThrow("refused");
         await expect(throttle.place(async () => "next")).resolves.toBe("next");
-    });
-});
-
-describe("ADR-0031 decision 8 — nothing is placed before a reconcile", () => {
-    it("may place at first, and not again until reconciled after a gap", () => {
-        const gate = createReconcileGate();
-
-        expect(gate.mayPlace()).toBe(true);
-        gate.require("gap");
-        expect(gate.mayPlace()).toBe(false);
-        gate.satisfied();
-        expect(gate.mayPlace()).toBe(true);
-    });
-
-    it.each(["restart", "refused", "rate-limited"] as const)(
-        "requires a reconcile after a %s",
-        (reason) => {
-            const gate = createReconcileGate();
-            gate.require(reason);
-
-            expect(gate.mayPlace()).toBe(false);
-            expect(gate.pending).toEqual([reason]);
-            gate.satisfied();
-            expect(gate.pending).toEqual([]);
-        },
-    );
-
-    it("stays blocked while a second cause arrives before the reconcile", () => {
-        const gate = createReconcileGate();
-        gate.require("gap");
-        gate.require("rate-limited");
-
-        expect(gate.pending).toEqual(["gap", "rate-limited"]);
-        gate.satisfied();
-        expect(gate.mayPlace()).toBe(true);
     });
 });
 
