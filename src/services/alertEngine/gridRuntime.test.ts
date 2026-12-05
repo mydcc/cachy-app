@@ -2223,6 +2223,35 @@ describe("FEAT-0873 — a price stop fires on the mark price inside the candle",
     ).toHaveLength(0);
   });
 
+  it("keeps a refused price stop armed while the book cannot be read, and fires it later (review #12)", async () => {
+    let unreadable = false;
+    gridRuntime.configure(buildTestEnv({ bookUnreadable: () => unreadable }));
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    // A live book owed a read: the stop is refused and nothing re-registers it.
+    unreadable = true;
+    const stop = vi.spyOn(gridRuntime, "stopGrid");
+    tick("37990");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readGridState("grid-1")?.status).toBe("active");
+    // Within the wait it is not fired on every tick.
+    tick("37985");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stop).toHaveBeenCalledTimes(1);
+    stop.mockRestore();
+
+    unreadable = false;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
+    try {
+      tick("37980");
+      await vi.waitFor(() => expect(readGridState("grid-1")?.status).toBe("closed"));
+      expect(readGridState("grid-1")?.stopReason).toBe("price_stop");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("reads the mark price, not the last price", async () => {
     saveGrid(makeGrid());
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });

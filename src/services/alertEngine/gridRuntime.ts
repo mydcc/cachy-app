@@ -244,6 +244,8 @@ export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
 
 /** The lock key every live start shares (H9); no grid id can take this form. */
 const LIVE_START_LOCK = "\u0000live-start";
+/** How long a refused price stop waits before it may fire again (review #12). */
+const PRICE_STOP_RETRY_MS = 2_000;
 
 
 
@@ -399,7 +401,10 @@ export class GridRuntime {
   private readonly pendingMarkAnchors = new Map<string, number>();
   private readonly heldBack = new Map<string, HeldBackLevels>();
   /** FEAT-0873 — pure price stops of every running grid, by grid id. */
-  private readonly priceStops = new Map<string, { symbol: string; stops: GridPriceStop[] }>();
+  private readonly priceStops = new Map<
+    string,
+    { symbol: string; stops: GridPriceStop[]; notBefore?: number }
+  >();
   /** Grids whose price stop has fired and whose stop has not finished yet. */
   private readonly firingPriceStops = new Set<string>();
 
@@ -475,15 +480,23 @@ export class GridRuntime {
     if (mark === null) return fired;
     for (const [gridId, entry] of this.priceStops) {
       if (entry.symbol !== symbol || this.firingPriceStops.has(gridId)) continue;
+      if (entry.notBefore !== undefined && Date.now() < entry.notBefore) continue;
       if (!priceStopReached(entry.stops, mark)) continue;
       this.priceStops.delete(gridId);
       this.firingPriceStops.add(gridId);
       fired.add(gridId);
+      const generation = this.generation;
       void this.stopGrid(gridId, "price_stop")
         .then((res) => {
-          if (!res.ok) {
-            logger.warn("alerts", `[GridRuntime] Price stop of ${gridId} refused: ${res.reason}`);
-          }
+          if (res.ok) return;
+          logger.warn("alerts", `[GridRuntime] Price stop of ${gridId} refused: ${res.reason}`);
+          // Review #12: a live grid's stop is refused while its book is owed a
+          // read, and then no reconcile re-registers it either. Kept armed, it
+          // fires again on a later tick — not on every one.
+          if (generation !== this.generation || this.priceStops.has(gridId)) return;
+          const status = readGridState(gridId)?.status;
+          if (status !== "active" && status !== "paused" && status !== "stopping") return;
+          this.priceStops.set(gridId, { ...entry, notBefore: Date.now() + PRICE_STOP_RETRY_MS });
         })
         .finally(() => this.firingPriceStops.delete(gridId));
     }
