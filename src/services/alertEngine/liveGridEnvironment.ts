@@ -84,6 +84,11 @@ export interface LiveEnvironmentDeps {
     addEntry: (entry: JournalEntry) => boolean;
     /** Whether an entry with this id is already recorded. */
     has: (id: string) => boolean;
+    /**
+     * N7 — closes an opening's row once its slot has closed: the result lives
+     * in the close's row, and an `Open` row left behind reads as a position.
+     */
+    complete?: (id: string) => void;
   };
   accountSize: () => Decimal;
   /**
@@ -147,10 +152,12 @@ export interface StoredOpening {
    * finds the position the venue closed while the app was not running.
    */
   positionId?: string;
+  /** N7 — the journal rows this opening wrote, closed with the slot. */
+  journalIds?: string[];
 }
 
 /** The stored openings that read back whole; anything else is left out. */
-type OpeningRecord = { price: Decimal; qty: Decimal; at: number; fee?: Decimal };
+type OpeningRecord = { price: Decimal; qty: Decimal; at: number; fee?: Decimal; journalIds?: string[] };
 
 /** The grid a slot key (`<gridId>:<slotIndex>`) belongs to. */
 const gridOfSlot = (slot: string): string => slot.slice(0, slot.lastIndexOf(":"));
@@ -186,6 +193,9 @@ function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
         ...(fee !== undefined ? { fee } : {}),
         closed: v.closed === true,
         ...(typeof v.positionId === "string" && v.positionId !== "" ? { positionId: v.positionId } : {}),
+        ...(Array.isArray(v.journalIds)
+          ? { journalIds: v.journalIds.filter((id): id is string => typeof id === "string") }
+          : {}),
       });
     } catch {
       continue;
@@ -385,6 +395,8 @@ export function createLiveGridEnvironment(
     logger.error("alerts", "[LiveGrid] Stored openings could not be read", e);
     stored = new Map();
   }
+  /** N7 — the journal rows each open slot's opening wrote, closed with it. */
+  const openingRows = new Map<string, string[]>();
   /** The fill that opened a slot, so its close knows its entry and its size. */
   const openingFills = new Map<string, OpeningRecord>();
   /** Slots whose close has filled since their opening: the next opening replaces it. */
@@ -398,6 +410,9 @@ export function createLiveGridEnvironment(
       ...(opening.fee !== undefined ? { fee: opening.fee } : {}),
     });
     if (opening.closed) closedSlots.add(slot);
+    else if (opening.journalIds !== undefined && opening.journalIds.length > 0) {
+      openingRows.set(slot, opening.journalIds);
+    }
     else if (opening.positionId !== undefined) {
       knownPositionIds.set(`${gridOfSlot(slot)}:${opening.direction}`, opening.positionId);
     }
@@ -415,6 +430,7 @@ export function createLiveGridEnvironment(
         at: fill.at,
         ...(fill.fee !== undefined ? { fee: fill.fee.toString() } : {}),
         ...(closedSlots.has(key) ? { closed: true } : {}),
+        ...(openingRows.has(key) ? { journalIds: openingRows.get(key) } : {}),
       };
       const sideKey = `${gridOfSlot(key)}:${dir}`;
       const positionId = closedSlots.has(key)
@@ -450,6 +466,20 @@ export function createLiveGridEnvironment(
     openingFills.set(slot, { price, qty, at: running?.at ?? opening.at, ...(fee !== undefined ? { fee } : {}) });
     closedSlots.delete(slot);
     persistOpenings();
+  };
+
+  /** N7 — the slot has closed: so have the rows its opening wrote. */
+  const completeOpeningRows = (slot: string): void => {
+    const ids = openingRows.get(slot);
+    if (ids === undefined) return;
+    openingRows.delete(slot);
+    for (const id of ids) {
+      try {
+        deps.journal.complete?.(id);
+      } catch (e) {
+        logger.error("alerts", `[LiveGrid] Opening row ${id} could not be closed`, e);
+      }
+    }
   };
 
   const liveGrids = () => deps.grids().filter((grid) => grid.consequence_level === "send");
@@ -629,7 +659,9 @@ export function createLiveGridEnvironment(
       // The slots this position grew from are closed with it: their own
       // closes never come.
       for (const slot of openingFills.keys()) {
-        if (gridOfSlot(slot) === grid.id && openDirections.get(slot) === exit.side) closedSlots.add(slot);
+        if (gridOfSlot(slot) !== grid.id || openDirections.get(slot) !== exit.side) continue;
+        closedSlots.add(slot);
+        completeOpeningRows(slot);
       }
     }
     persistOpenings();
@@ -888,6 +920,7 @@ export function createLiveGridEnvironment(
             if (closedSlots.has(key) || openDirections.get(key) !== exitSide) continue;
             if (opening.fee !== undefined) openingFee = (openingFee ?? new Decimal(0)).plus(opening.fee);
             closedSlots.add(key);
+            completeOpeningRows(key);
           }
           const previous = closedSlots.has(slot) ? undefined : openingFills.get(slot);
           // Set, not averaged: the venue's entry is the whole position's, and a
@@ -941,6 +974,7 @@ export function createLiveGridEnvironment(
           const opening = fill.leg === "close" ? openingFills.get(slot) : undefined;
           if (fill.leg === "close") {
             closedSlots.add(slot);
+            completeOpeningRows(slot);
             persistOpenings();
             const held = knownPositionIds.get(`${grid.id}:${direction}`);
             if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held)) {
@@ -961,6 +995,10 @@ export function createLiveGridEnvironment(
             opening,
           });
           deps.journal.addEntry(entry);
+          if (fill.leg === "open") {
+            openingRows.set(slot, [...(openingRows.get(slot) ?? []), String(id)]);
+            persistOpenings();
+          }
           out.push(asPaperFill(fill, grid, String(id), fee));
           if (fill.leg === "open" && fill.slotIndex >= 0) {
             const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();

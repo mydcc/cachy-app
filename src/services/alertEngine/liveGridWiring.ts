@@ -101,7 +101,12 @@ export interface LiveGridWiringDeps {
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   rangeStops: (gridId: string) => { stop?: Decimal; upperStop?: Decimal };
-  journal: { addEntry: (entry: JournalEntry) => boolean; has: (id: string) => boolean };
+  journal: {
+    addEntry: (entry: JournalEntry) => boolean;
+    has: (id: string) => boolean;
+    /** N7 — closes an opening's row once its slot has closed. */
+    complete?: (id: string) => void;
+  };
   openings: {
     read: () => Readonly<Record<string, unknown>>;
     write: (all: Record<string, StoredOpening>) => void;

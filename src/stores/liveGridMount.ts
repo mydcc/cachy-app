@@ -29,6 +29,7 @@ import { CONSTANTS, VENUE_DEFAULT_FEE_RATES } from "../lib/constants";
 import { ruleSchema } from "../lib/rules/ruleSchema";
 import { BitunixLeverageMarginModeSchema } from "../types/apiSchemas";
 import type { NormalizedOrder } from "../types/exchange";
+import type { JournalEntry } from "./types";
 import { generateId, unwrapApiEnvelope, type ApiEnvelope } from "../utils/utils";
 import {
   buildLeverageMarginModeQueryParams,
@@ -93,6 +94,17 @@ export function storedOpeningsOf(raw: string | null): Readonly<Record<string, un
   } catch {
     return {};
   }
+}
+
+/**
+ * N7 — the row an opening wrote, closed once its slot has: its result is in
+ * the close's row, so it closes at zero and leaves the open positions.
+ * `null` when the row is gone or is not an open bot row.
+ */
+export function closedOpeningRow(entries: readonly JournalEntry[], id: string): JournalEntry | null {
+  const row = entries.find((entry) => String(entry.id) === id);
+  if (row === undefined || row.status !== "Open" || row.origin !== "bot") return null;
+  return { ...row, status: "Closed" };
 }
 
 export function journalHasEntry(entries: readonly { id: number | string }[], id: string): boolean {
@@ -197,6 +209,10 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     journal: {
       addEntry: (entry) => journalState.addEntry(entry),
       has: (id) => journalHasEntry(journalState.entries, id),
+      complete: (id) => {
+        const closed = closedOpeningRow(journalState.entries, id);
+        if (closed !== null) journalState.updateEntry(closed);
+      },
     },
     fillMarks: {
       read: () => storedOpeningsOf(storage()?.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY) ?? null),

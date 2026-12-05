@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "decimal.js";
-import { journalHasEntry, leverageMarginOf, liveFeeFraction, storedOpeningsOf } from "./liveGridMount";
+import { closedOpeningRow, journalHasEntry, leverageMarginOf, liveFeeFraction, storedOpeningsOf } from "./liveGridMount";
 
 describe("FEAT-0879 — what the live grid reads from the stores", () => {
     describe("the fee rate", () => {
@@ -56,5 +56,20 @@ describe("FEAT-0879 — what the live grid reads from the stores", () => {
         expect(journalHasEntry(entries, "live:o-1:0.01")).toBe(true);
         expect(journalHasEntry(entries, "7")).toBe(true);
         expect(journalHasEntry(entries, "live:o-2:0.01")).toBe(false);
+    });
+
+    describe("an opening's row once its slot has closed (N7)", () => {
+        const row = (over: Record<string, unknown> = {}) =>
+            ({ id: "live:o-1:0.01", status: "Open", origin: "bot", botId: "g-1", ...over }) as never;
+
+        it("turns the grid's open row into a closed one, its result left to the close's row", () => {
+            expect(closedOpeningRow([row()], "live:o-1:0.01")).toMatchObject({ id: "live:o-1:0.01", status: "Closed" });
+        });
+
+        it("leaves a row alone that is not an open bot row, or is not there", () => {
+            expect(closedOpeningRow([row({ status: "Won" })], "live:o-1:0.01")).toBeNull();
+            expect(closedOpeningRow([row({ origin: "manual" })], "live:o-1:0.01")).toBeNull();
+            expect(closedOpeningRow([], "live:o-1:0.01")).toBeNull();
+        });
     });
 });
