@@ -416,9 +416,11 @@ export function createLiveGridEnvironment(
         ...(fill.fee !== undefined ? { fee: fill.fee.toString() } : {}),
         ...(closedSlots.has(key) ? { closed: true } : {}),
       };
+      const sideKey = `${gridOfSlot(key)}:${dir}`;
       const positionId = closedSlots.has(key)
         ? undefined
-        : knownPositionIds.get(`${gridOfSlot(key)}:${dir}`);
+        : ([...pendingExits.values()].find((exit) => `${exit.gridId}:${exit.side}` === sideKey)?.positionId ??
+          knownPositionIds.get(sideKey));
       if (positionId !== undefined) all[key] = { ...all[key], positionId };
     }
     try {
@@ -512,7 +514,11 @@ export function createLiveGridEnvironment(
       provisional: boolean;
     }
   >();
-  /** The size a grid's position had when last seen, and the grid's own closes since. */
+  /**
+   * Per venue position id (N5): the size it had when last seen, and the
+   * grid's own closes since. A new position starts from nothing, never from
+   * the count of the one it replaced.
+   */
   const lastSeenQty = new Map<string, Decimal>();
   const closedSinceSeen = new Map<string, Decimal>();
   /**
@@ -526,21 +532,26 @@ export function createLiveGridEnvironment(
     [...pendingExits.values()].some((exit) => exit.gridId === gridId && !exit.provisional);
 
   const notePositions = (grid: GridDocument): void => {
+    // N6: an owed or unread book names positions that may be gone; adopting
+    // them would persist stale ids and misread the next exit.
+    if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
     let changed = false;
     for (const [side, positionId] of ownPositions(grid)) {
       const key = `${grid.id}:${side}`;
-      const qty = deps.venue.positions().find((p) => p.positionId === positionId)?.qty;
-      if (qty !== undefined && !pendingExits.has(key)) {
-        const seen = new Decimal(qty);
-        if (!lastSeenQty.get(key)?.eq(seen)) {
-          lastSeenQty.set(key, seen);
-          closedSinceSeen.set(key, new Decimal(0));
-        }
+      // N4: a different id on a known side is adopted by `watchExits`, after
+      // the old position's exit has been opened — never over it here.
+      if (!knownPositionIds.has(key)) {
+        knownPositionIds.set(key, positionId);
+        changed = true;
       }
-      // An exit still unexplained keeps its position id until it is booked.
-      if (pendingExits.has(key) || knownPositionIds.get(key) === positionId) continue;
-      knownPositionIds.set(key, positionId);
-      changed = true;
+      if (knownPositionIds.get(key) !== positionId) continue;
+      const qty = deps.venue.positions().find((p) => p.positionId === positionId)?.qty;
+      if (qty === undefined) continue;
+      const seen = new Decimal(qty);
+      if (!lastSeenQty.get(positionId)?.eq(seen)) {
+        lastSeenQty.set(positionId, seen);
+        closedSinceSeen.set(positionId, new Decimal(0));
+      }
     }
     if (changed) persistOpenings();
   };
@@ -606,10 +617,15 @@ export function createLiveGridEnvironment(
   const settleExit = (key: string, grid: GridDocument, outcome: "explained" | "external") => {
     const exit = pendingExits.get(key);
     pendingExits.delete(key);
-    knownPositionIds.delete(key);
-    lastSeenQty.delete(key);
-    closedSinceSeen.delete(key);
+    if (exit !== undefined) {
+      const sideKey = `${exit.gridId}:${exit.side}`;
+      if (knownPositionIds.get(sideKey) === exit.positionId) knownPositionIds.delete(sideKey);
+      lastSeenQty.delete(exit.positionId);
+      closedSinceSeen.delete(exit.positionId);
+    }
     if (outcome === "external" && exit !== undefined) {
+      // N14: the side holds nothing now; its stop is no longer awaited.
+      openedSides.get(grid.id)?.delete(exit.side);
       // The slots this position grew from are closed with it: their own
       // closes never come.
       for (const slot of openingFills.keys()) {
@@ -632,11 +648,12 @@ export function createLiveGridEnvironment(
     const status = deps.records()[grid.id]?.status;
     if (status === undefined || !LIVE_GRID_RUNNING.has(status)) {
       // A stopped grid hands its positions back; nothing of it is watched.
-      for (const side of ["long", "short"] as const) {
-        knownPositionIds.delete(`${grid.id}:${side}`);
-        pendingExits.delete(`${grid.id}:${side}`);
-      }
+      for (const side of ["long", "short"] as const) knownPositionIds.delete(`${grid.id}:${side}`);
+      for (const [key, exit] of [...pendingExits]) if (exit.gridId === grid.id) pendingExits.delete(key);
       closedByVenue.delete(grid.id);
+      // N14: a later run starts with no side awaiting a stop and none refused.
+      openedSides.delete(grid.id);
+      unprotected.delete(grid.id);
       return;
     }
     const askAgainAt = closedByVenue.get(grid.id);
@@ -647,35 +664,42 @@ export function createLiveGridEnvironment(
     if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
     const current = ownPositions(grid);
     const now = clock();
+    let adopted = false;
     for (const side of ["long", "short"] as const) {
-      const key = `${grid.id}:${side}`;
-      const known = knownPositionIds.get(key);
-      if (known === undefined) continue;
-      if (current.get(side) === known) {
+      const sideKey = `${grid.id}:${side}`;
+      const currentId = current.get(side);
+      // A position the venue lists again was never gone.
+      for (const [key, exit] of [...pendingExits]) {
+        if (exit.gridId !== grid.id || exit.side !== side || exit.positionId !== currentId) continue;
         pendingExits.delete(key);
-        continue;
+        knownPositionIds.set(sideKey, exit.positionId);
       }
-      const held = lastSeenQty.get(key);
-      const provisional = held !== undefined && (closedSinceSeen.get(key) ?? new Decimal(0)).gte(held);
-      const exit = pendingExits.get(key) ?? {
-        gridId: grid.id,
-        side,
-        positionId: known,
-        nextAt: now,
-        reading: false,
-        provisional,
-      };
-      pendingExits.set(key, exit);
-      if (exit.reading || now < exit.nextAt) continue;
+      const known = knownPositionIds.get(sideKey);
+      if (known === undefined || currentId === known) continue;
+      const held = lastSeenQty.get(known);
+      const provisional = held !== undefined && (closedSinceSeen.get(known) ?? new Decimal(0)).gte(held);
+      const exitKey = `${sideKey}:${known}`;
+      if (!pendingExits.has(exitKey)) {
+        pendingExits.set(exitKey, { gridId: grid.id, side, positionId: known, nextAt: now, reading: false, provisional });
+      }
+      // N4: the side's new position (if any) is watched from here on, with
+      // its own counts; the old one stays pending until its trades explain it.
+      if (currentId === undefined) knownPositionIds.delete(sideKey);
+      else knownPositionIds.set(sideKey, currentId);
+      adopted = true;
+    }
+    if (adopted) persistOpenings();
+    for (const [exitKey, exit] of [...pendingExits]) {
+      if (exit.gridId !== grid.id || exit.reading || now < exit.nextAt) continue;
       exit.reading = true;
-      void explainExit(grid, side, known)
+      void explainExit(grid, exit.side, exit.positionId)
         .then(
           (outcome) => {
             if (outcome === "pending") exit.nextAt = clock() + EXIT_RETRY_MS;
-            else settleExit(key, grid, outcome);
+            else settleExit(exitKey, grid, outcome);
           },
           (e) => {
-            logger.warn("alerts", `[LiveGrid] The trades of position ${known} could not be read`, e);
+            logger.warn("alerts", `[LiveGrid] The trades of position ${exit.positionId} could not be read`, e);
             exit.nextAt = clock() + EXIT_RETRY_MS;
           },
         )
@@ -699,6 +723,9 @@ export function createLiveGridEnvironment(
    */
   const protect = (grid: GridDocument): void => {
     if (protecting.has(grid.id)) return;
+    // N6: an owed book's positions may be gone or replaced; a stop placed on
+    // them addresses the wrong position. The next current read places it.
+    if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
     verifyStops(grid);
     const placedStops =
       stopsPlaced.get(grid.id) ??
@@ -915,9 +942,9 @@ export function createLiveGridEnvironment(
           if (fill.leg === "close") {
             closedSlots.add(slot);
             persistOpenings();
-            const key = `${grid.id}:${direction}`;
-            if (fill.slotIndex >= 0 && lastSeenQty.has(key)) {
-              closedSinceSeen.set(key, (closedSinceSeen.get(key) ?? new Decimal(0)).plus(fill.qty));
+            const held = knownPositionIds.get(`${grid.id}:${direction}`);
+            if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held)) {
+              closedSinceSeen.set(held, (closedSinceSeen.get(held) ?? new Decimal(0)).plus(fill.qty));
             }
           }
           const entry = liveGridJournalEntry({
