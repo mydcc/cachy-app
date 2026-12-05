@@ -245,6 +245,17 @@ export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
 
 /** The lock key every live start shares (H9); no grid id can take this form. */
 const LIVE_START_LOCK = "\u0000live-start";
+
+/**
+ * Start refusals that only say the venue book could not be read right now.
+ * A triggered start with one of these is not consumed: the book may be
+ * current by the next close, and a run closed here would never start.
+ */
+const RETRYABLE_START_REFUSALS: ReadonlySet<string> = new Set([
+  "slot-conflict:unreadable",
+  "reconcile-pending",
+  "book-unreadable",
+]);
 /** How long a refused price stop waits before it may fire again (review #12). */
 const PRICE_STOP_RETRY_MS = 2_000;
 
@@ -2466,6 +2477,15 @@ export class GridRuntime {
     const result = await this.startGridInternal(grid.id, { anchor: verdict.anchor_close });
     if (result.ok) {
       logger.log("alerts", `[GridRuntime] Grid ${grid.id} started on its trigger at ${verdict.anchor_close}`);
+      return;
+    }
+    // The venue book may be readable again on the next close: keep the
+    // trigger instead of ending the run with a refusal it did not decide.
+    if (RETRYABLE_START_REFUSALS.has(result.reason)) {
+      logger.warn(
+        "alerts",
+        `[GridRuntime] Grid ${grid.id} trigger fired; start deferred (${result.reason}), retried on the next close`,
+      );
       return;
     }
     patchGridState(grid.id, {

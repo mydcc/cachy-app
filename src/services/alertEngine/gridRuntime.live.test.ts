@@ -405,6 +405,41 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(paperState.orders).toHaveLength(0);
   });
 
+  it("keeps an armed live grid on an unreadable venue book and asks again on the next close", async () => {
+    let unreadable = false;
+    let asks = 0;
+    configure(
+      livePorts({
+        slotConflict: () => {
+          asks++;
+          if (unreadable) throw new Error("book not loaded");
+          return null;
+        },
+      }),
+    );
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(readGridState("grid-1")?.status).toBe("waiting");
+    const asksAtArming = asks;
+
+    // A transient gap in the venue book: the trigger fires, the start may not run.
+    unreadable = true;
+    testCandles.push(makeCandle(2, "46500"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+    expect(readGridState("grid-1")).toMatchObject({ status: "waiting" });
+    expect(readGridState("grid-1")?.stopReason).toBeUndefined();
+    expect(asks).toBeGreaterThan(asksAtArming);
+
+    // The book is current again: the trigger is asked again, not burnt.
+    unreadable = false;
+    const asksAfterGap = asks;
+    testCandles.push(makeCandle(3, "46600"));
+    clockMs = 4 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS);
+    expect(asks).toBeGreaterThan(asksAfterGap);
+  });
+
   it("resumes only on the account stored beside the grid", async () => {
     configure(livePorts());
     saveGrid(liveGrid());
