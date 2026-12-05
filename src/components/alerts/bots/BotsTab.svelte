@@ -31,6 +31,7 @@
 -->
 
 <script lang="ts">
+    import { settingsState } from "../../../stores/settings.svelte";
     import { onDestroy, tick } from "svelte";
     import Button from "../../shared/Button.svelte";
     import { _, locale } from "../../../locales/i18n";
@@ -105,6 +106,12 @@
     import ControlTable from "../controlcenter/ControlTable.svelte";
     import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
+    import LiveGridConfirm from "./LiveGridConfirm.svelte";
+    import { runGridLive } from "../../../services/alertEngine/runGridLive";
+    import { isGridPaperOnly, isLiveGrid } from "../../../services/alertEngine/botAccount";
+    import { gridRuntime, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
+    import { riskState } from "../../../stores/riskLimits.svelte";
+    import { activeAccount } from "../../../stores/settings/activeAccount";
     import { gridFilledInWindow } from "../../../lib/calculators/gridLadder";
     import { gridOwnedAmount, gridUnrealizedPnl } from "../../../lib/gridPositionShare";
 
@@ -244,6 +251,21 @@
     let deleteTrigger: HTMLButtonElement | null = null;
     let gridActionError = $state<Record<string, string>>({});
     let pendingGridIds = $state(new Set<string>());
+    /** FEAT-0879 — the paper grid whose "Run live" waits for its confirmation. */
+    let liveConfirmId = $state<string | null>(null);
+    /** The account a live grid would run on now; none while paper executes. */
+    let liveAccount = $derived.by(() => {
+        if (paperState.enabled || !riskState.liveGridsEnabled) return null;
+        const account = activeAccount();
+        return account?.exchange === "bitunix" ? account : null;
+    });
+
+    /* A confirmation names one account: leaving it withdraws the question. */
+    let liveAccountId = $derived(liveAccount?.id);
+    $effect(() => {
+        void liveAccountId;
+        liveConfirmId = null;
+    });
 
     /**
      * The rule set, re-read whenever it changes.
@@ -753,7 +775,7 @@
     let gridRealizedById = $derived.by(() => {
         const records = botTrackRecords(
             entriesForTradeMode(journalState.entries, "paper"),
-        );
+        ).concat(botTrackRecords(entriesForTradeMode(journalState.entries, "live")));
         const totals = new Map<string, Decimal>();
         for (const rec of records) {
             totals.set(rec.botId, (totals.get(rec.botId) ?? new Decimal(0)).plus(rec.totalPnl));
@@ -780,6 +802,48 @@
         startRefusedReason: string | null;
     }
 
+    /** FEAT-0879 — a live grid bound to an account that no longer exists. */
+    function isOrphanedGrid(grid: GridDocument): boolean {
+        if (!isLiveGrid(grid)) return false;
+        const bound = gridRead.states[grid.id]?.liveAccountId;
+        return bound !== undefined && !settingsState.accounts.some((a) => a.id === bound);
+    }
+
+    let orphanEndId = $state<string | null>(null);
+
+    async function endOrphan(gridId: string): Promise<void> {
+        orphanEndId = null;
+        const res = await gridRuntime.endOrphanedGrid(gridId, (id) =>
+            settingsState.accounts.some((a) => a.id === id),
+        );
+        alertState.gridsVersion += 1;
+        if (!res.ok) gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+    }
+
+    /**
+     * ADR-0028 — a live grid is listed under the account it is bound to only;
+     * an unbound one under any account that could bind it. One whose account is
+     * gone is listed everywhere: nowhere else could it be ended.
+     */
+    let listedGrids = $derived.by(() => {
+        const account = paperState.enabled ? undefined : activeAccount();
+        return gridRead.grids.filter((grid) => {
+            if (!isLiveGrid(grid) || isOrphanedGrid(grid)) return true;
+            if (account?.exchange !== "bitunix") return false;
+            return (gridRead.states[grid.id]?.liveAccountId ?? account.id) === account.id;
+        });
+    });
+    let hiddenLiveGridCount = $derived(gridRead.grids.length - listedGrids.length);
+
+    /* The venue book is no rune: a listed live grid is read again on a beat. */
+    const LIVE_ROW_TICK_MS = 2_000;
+    let liveTick = $state(0);
+    $effect(() => {
+        if (!listedGrids.some(isLiveGrid)) return;
+        const handle = setInterval(() => (liveTick += 1), LIVE_ROW_TICK_MS);
+        return () => clearInterval(handle);
+    });
+
     let gridBaseViews = $derived.by<ControlGridView[]>(() => {
         const activeGrids = gridRead.grids.map((g) => ({
             grid: g,
@@ -792,13 +856,17 @@
             activeGrids,
             bookUnreadable: paperState.bookUnreadable,
         };
-        return gridRead.grids.map((grid) => {
+        void liveTick;
+        const venueBook = listedGrids.some(isLiveGrid) ? gridRuntime.liveBook() : null;
+        return listedGrids.map((grid) => {
             const rec = gridRead.states[grid.id];
-            const life = deriveGridState(grid, rec, book);
-            const positions = paperState.positions.filter(
+            // Without a venue runtime a live grid reads as account unavailable.
+            const own = isLiveGrid(grid) ? (venueBook ?? { ...book, executingAccount: null, positions: [], orders: [] }) : book;
+            const life = deriveGridState(grid, rec, own);
+            const positions = own.positions.filter(
                 (p) => p.origin === "bot" && p.botId === grid.id,
             );
-            const restingOrderCount = paperState.orders.filter(
+            const restingOrderCount = own.orders.filter(
                 (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
             ).length;
             // FEAT-0872: once trailed, only the window's open slots count.
@@ -865,6 +933,7 @@
         });
     });
     let stoppingGrid = $derived(gridViews.find((view) => view.grid.id === gridStopConfirmId) ?? null);
+    let goingLive = $derived(gridViews.find((view) => view.grid.id === liveConfirmId)?.grid ?? null);
 
     const GRID_STATE_KEY: Record<GridLifeStatus, TranslationKey> = {
         armed: "botsList.state.armed",
@@ -905,6 +974,19 @@
             }
         } finally {
             pendingGridIds.delete(gridId);
+        }
+    }
+
+    /** ADR-0031 decision 2: called by the confirmation only. */
+    async function runLiveCopy(paperGridId: string, options?: GridStartOptions) {
+        try {
+            return await runGridLive(
+                paperGridId,
+                { start: startGridBot, newId: () => `grid-${crypto.randomUUID()}`, now: Date.now },
+                options,
+            );
+        } finally {
+            alertState.gridsVersion += 1;
         }
     }
 
@@ -1429,6 +1511,14 @@
                 </p>
             {/if}
 
+            {#if hiddenLiveGridCount > 0}
+                <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="grids-live-hidden">
+                    {$_(paperState.enabled ? "botsList.grid.liveHiddenPaper" : "botsList.grid.liveHidden", {
+                        values: { count: hiddenLiveGridCount },
+                    })}
+                </p>
+            {/if}
+
             {#if stoppingGrid}
                 {@const g = stoppingGrid.grid}
                 <div
@@ -1472,6 +1562,30 @@
                         size="xs"
                         onClick={() => (gridStopConfirmId = null)}
                     >
+                        {$_("botsList.grid.stopConfirmCancel")}
+                    </Button>
+                </div>
+            {/if}
+
+            {#if goingLive && liveAccount}
+                {@const paperGridId = goingLive.id}
+                <LiveGridConfirm
+                    grid={goingLive}
+                    accountName={liveAccount.name}
+                    limits={riskState.liveGridLimits()}
+                    onrun={(options) => runLiveCopy(paperGridId, options)}
+                    onclose={() => (liveConfirmId = null)}
+                />
+            {/if}
+
+            {#if orphanEndId}
+                {@const orphanId = orphanEndId}
+                <div class="inline-confirm" role="alert" data-testid={`grid-end-orphan-confirm-${orphanId}`}>
+                    <span>{$_("botsList.grid.endOrphan.confirm")}</span>
+                    <Button variant="danger" size="xs" onClick={() => void endOrphan(orphanId)}>
+                        {$_("botsList.grid.endOrphan.execute")}
+                    </Button>
+                    <Button variant="ghost" size="xs" onClick={() => (orphanEndId = null)}>
                         {$_("botsList.grid.stopConfirmCancel")}
                     </Button>
                 </div>
@@ -1601,16 +1715,28 @@
                                 </td>
                                 <td>
                                     <div class="control-table-actions">
-                                        {#if view.status === "armed" || view.status === "closed"}
+                                        {#if isOrphanedGrid(g) && view.status !== "closed"}
                                             <Button
-                                                variant="accent"
+                                                variant="ghost-danger"
                                                 size="xs"
-                                                onClick={() => void runGridStart(view)}
+                                                onClick={() => (orphanEndId = g.id)}
                                                 disabled={pendingGridIds.has(g.id)}
                                             >
-                                                <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
-                                                {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
+                                                {$_("botsList.grid.endOrphan.action")}
                                             </Button>
+                                        {/if}
+                                        {#if view.status === "armed" || view.status === "closed"}
+                                            {#if !isOrphanedGrid(g)}
+                                                <Button
+                                                    variant="accent"
+                                                    size="xs"
+                                                    onClick={() => void runGridStart(view)}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
+                                                    {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
+                                                </Button>
+                                            {/if}
                                             <!-- The save refuses a grid that still holds something
                                                  (`isGridEditable`), so the edit is not offered then. -->
                                             {#if view.restingOrderCount === 0 && view.positions.length === 0}
@@ -1632,6 +1758,16 @@
                                                     {$_("settings.automation.delete")}
                                                 </Button>
                                             {/if}
+                                        {/if}
+                                        {#if liveAccount && isGridPaperOnly(g)}
+                                            <Button
+                                                variant="ghost"
+                                                size="xs"
+                                                onClick={() => (liveConfirmId = g.id)}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
+                                                {$_("botsList.grid.runLive.action")}
+                                            </Button>
                                         {/if}
                                         {#if view.status === "waiting"}
                                             <Button

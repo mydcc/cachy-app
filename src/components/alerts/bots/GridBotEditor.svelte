@@ -649,7 +649,8 @@
             leverage: new Decimal(leverageRaw.trim()).toString(),
             ...(trendRow !== null ? { trend_filter: toCondition(trendRow, timeframe) } : {}),
             stop_out: keptStopOutRows.map((r) => toCondition(r, timeframe)),
-            consequence_level: "simulate",
+            // ADR-0031 decision 2: editing keeps the level; only "Run live" writes `send`.
+            consequence_level: grid?.consequence_level ?? "simulate",
             enabled: grid?.enabled ?? true,
             provenance: grid?.provenance ?? {
                 source: "human",

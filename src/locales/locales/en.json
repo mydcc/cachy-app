@@ -1289,7 +1289,7 @@
         "liveVenueSettingsUnknown": "The exchange's margin mode, leverage and position mode for this symbol could not be read, so nothing was started.",
         "liveMarginNotIsolated": "This symbol is not in isolated margin on the account. Switch it to isolated on the exchange; Cachy does not change it for you.",
         "liveLeverageMismatch": "The account's leverage for this symbol differs from the grid's. Set them equal; Cachy does not change it for you.",
-        "liveHedgeModeRequired": "A neutral live grid needs the account in hedge mode. Cachy does not change it for you.",
+        "liveHedgeModeRequired": "A live grid needs the account in hedge mode. Cachy does not change it for you.",
         "liveGridsOff": "Live grids are switched off in Settings → Risk & Kill Switch.",
         "liveLimitUnset": {
           "maxLeverage": "The maximum leverage is not set. Set it under Settings → Risk & Kill Switch.",
@@ -1297,7 +1297,8 @@
           "autoEngageDailyLossUsdt": "The automatic kill switch on daily loss is not set. Set it under Settings → Risk & Kill Switch.",
           "maxLiveGridBudgetUsdt": "The budget limit per live grid is not set. Set it under Settings → Risk & Kill Switch → Live grids.",
           "maxLiveGridsTotalBudgetUsdt": "The total budget limit of all live grids is not set. Set it under Settings → Risk & Kill Switch → Live grids.",
-          "other": "A limit a live grid needs is not set. Check Settings → Risk & Kill Switch."},
+          "other": "A limit a live grid needs is not set. Check Settings → Risk & Kill Switch."
+        },
         "liveBudgetAboveLimit": "This grid's budget is above your live-grid budget limit, alone or together with the other live grids.",
         "liveLeverageAboveLimit": "This grid's leverage is above your maximum leverage in Settings → Risk & Kill Switch."
       },
@@ -1309,7 +1310,34 @@
       "relativeRangeShort": "−{below} % / +{above} % around the start",
       "startRefused": "The trigger fired, but the start was refused: {reason} It was not retried.",
       "resumeAnyway": "Resume anyway",
-      "leverageMissing": "This grid states no leverage of its own. It opens nothing new until you edit it and set one; its open levels keep closing."
+      "leverageMissing": "This grid states no leverage of its own. It opens nothing new until you edit it and set one; its open levels keep closing.",
+      "runLive": {
+        "action": "Run live",
+        "title": "Run “{name}” on a live account?",
+        "account": "Account",
+        "market": "Market",
+        "budget": "Budget",
+        "leverage": "Leverage",
+        "venueStop": "Venue stop (mark price)",
+        "venueStopRelative": "{pct} % beyond the range, set from the price at the start",
+        "limits": "Limits in force",
+        "unset": "Not set",
+        "warning": "Real orders on your Bitunix account. The venue stop closes the whole position on that side, including anything added by hand.",
+        "confirm": "Run live",
+        "confirmAnyway": "Run live anyway",
+        "cancel": "Cancel"
+      },
+      "liveHidden": "Live grids listed under another account: {count}",
+      "leaveCancelFailed": "{count} resting live-grid order(s) could not be withdrawn before the switch and may still rest at the venue. Check the account.",
+      "liveHiddenPaper": "Live grids hidden while paper trading is on: {count}",
+      "leaveElsewhere": "Not switched: another tab runs the live grid on this account. Switch there, so its resting orders are withdrawn first.",
+      "leaveFailed": "Not done: the account could not be left. Check the account at the exchange.",
+      "removeHeld": "Not removed: a live grid runs on this account. Stop the grid first.",
+      "endOrphan": {
+        "action": "End locally",
+        "confirm": "This grid's account no longer exists. Ending it changes this device only: any order or position it left stays at the exchange.",
+        "execute": "End grid"
+      }
     }
   },
   "journal": {
@@ -2766,7 +2794,8 @@
           "stale": "Verification out of date — re-check needed",
           "unreachable": "Exchange unreachable — credentials unverified"
         },
-        "verifyStatusAria": "Private account access status: {status}"
+        "verifyStatusAria": "Private account access status: {status}",
+        "keysLockedByGrid": "Keys are locked while a live grid runs on this account. Stop the grid to change them."
       },
       "imgbbRequired": "Required for screenshot uploads.",
       "imgbbExpirationDesc": "Lifetime of uploaded screenshots. Permanent is recommended for journal images.",
@@ -5060,7 +5089,8 @@
     "unsupportedTimeInForce": "Order refused: {exchange} does not accept the time in force {timeInForce}. The order was not sent.",
     "unsupportedTpSlAtEntry": "Order refused: {exchange} cannot carry a take profit and stop loss on the entry order. They would have been dropped silently and the position would have opened unprotected.",
     "unplaceableStop": "Order refused: {exchange} cannot place the stop loss for this order — neither attached to the entry nor as a separate order. The order was not sent. Position sizing needs a stop, so an entry without one cannot be calculated here — use a venue that can carry the stop.",
-    "unsupportedMultipleTakeProfits": "Order refused: {exchange} carries only one take-profit target on an entry order, but {count} were supplied. The surplus targets would have been discarded without an error."
+    "unsupportedMultipleTakeProfits": "Order refused: {exchange} carries only one take-profit target on an entry order, but {count} were supplied. The surplus targets would have been discarded without an error.",
+    "liveGridHoldsSide": "Order refused: a running live grid holds this symbol and side. The exchange keeps one position per side, so the grid's stop would close your add with it. Stop the grid first."
   },
   "trade": {
     "closeAbortedSafety": "Close aborted for safety. Failed to cancel open orders.",

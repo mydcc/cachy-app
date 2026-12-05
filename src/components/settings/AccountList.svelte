@@ -45,6 +45,11 @@
     } from "../../stores/settings/accounts";
     import AccountCard from "./AccountCard.svelte";
     import ConfirmActionModal from "../shared/ConfirmActionModal.svelte";
+    import {
+        accountLeave,
+        leaveLiveAccount,
+        removeLiveAccount,
+    } from "../shared/leaveLiveAccount.svelte";
     import Button from "../shared/Button.svelte";
 
     /** The switch waiting on a human, when the policy asks first. */
@@ -95,17 +100,15 @@
             pendingSwitch = target;
             return;
         }
-        settingsState.setActiveAccount(target.id, auth);
+        void leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth));
     }
 
     function confirmSwitch(confirmedAt: number) {
         const target = pendingSwitch;
         pendingSwitch = null;
         if (!target) return;
-        settingsState.setActiveAccount(
-            target.id,
-            confirmationPolicyStore.authorizeSwitchFromConfirmation(confirmedAt),
-        );
+        const auth = confirmationPolicyStore.authorizeSwitchFromConfirmation(confirmedAt);
+        void leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth));
     }
 
     async function handleRemove(account: ExchangeAccount) {
@@ -122,7 +125,8 @@
             }),
             "confirm",
         );
-        if (confirmed === true) settingsState.removeAccount(account.id);
+        if (confirmed !== true) return;
+        await removeLiveAccount(account.id, () => settingsState.removeAccount(account.id));
     }
 </script>
 
@@ -160,7 +164,8 @@
                         variant="accent"
                         size="sm"
                         extraClasses="whitespace-nowrap"
-                        disabled={account.id === settingsState.activeAccountId}
+                        disabled={account.id === settingsState.activeAccountId ||
+                            accountLeave.busy}
                         onClick={() => handleSwitch(account)}
                     >
                         {$_("settings.connections.accounts.makeActive")}

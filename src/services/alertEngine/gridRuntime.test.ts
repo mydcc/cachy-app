@@ -659,6 +659,18 @@ describe("BUG-0862 — a placement in flight across a book reset", () => {
     expect(isGridEntryRefused("grid-1", "BTCUSDT", "long")).toBe(true);
   });
 
+  it("lets a frozen live grid hold no paper slot (ADR-0028)", () => {
+    gridRuntime.configure(buildTestEnv());
+    saveGrid(makeGrid());
+    saveGrid(makeGrid({ id: "grid-live", name: "live copy", consequence_level: "send" }));
+    patchGridState("grid-1", { status: "active", openSlots: [] });
+    patchGridState("grid-live", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+
+    expect(isGridEntryRefused("grid-1", "BTCUSDT", "long")).toBe(false);
+    patchGridState("grid-1", { status: "closed" });
+    expect(isGridSlotReservedForOther("BTCUSDT", "long")).toBe(false);
+  });
+
   it("names a stale placement as such, not as another bot's slot", async () => {
     setLivePrice("44500");
     gridRuntime.configure(buildTestEnv());

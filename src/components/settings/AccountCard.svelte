@@ -38,6 +38,7 @@
         accountVerification,
         type AccountVerificationStatus,
     } from "../../stores/accountVerification.svelte";
+    import { areKeysLocked } from "../shared/liveGridKeyLock.svelte";
 
     interface Props {
         account: ExchangeAccount;
@@ -46,6 +47,9 @@
     }
 
     let { account, isActive = false }: Props = $props();
+
+    /** ADR-0031 decision 12 — keys cannot change under a running live grid. */
+    let keysLocked = $derived(areKeysLocked(account.id));
 
     /**
      * Which fields are currently revealed, per field of this card.
@@ -199,6 +203,11 @@
         </div>
     </div>
     <div class="body">
+        {#if keysLocked}
+            <p class="text-xs text-[var(--warning-color)] mb-2" role="status" data-testid="account-keys-locked">
+                {$_("settings.connections.accounts.keysLockedByGrid")}
+            </p>
+        {/if}
         <div class="field-group">
             <label for={fieldId("key")}
                 >{$_("settings.connections.apiKey")}</label
@@ -208,6 +217,7 @@
                     id={fieldId("key")}
                     type={shown.key ? "text" : "password"}
                     bind:value={account.keys.key}
+                    readonly={keysLocked}
                     class="api-input pr-8"
                     placeholder={$_("settings.connections.placeholders.apiKey")}
                 />
@@ -224,6 +234,7 @@
                     id={fieldId("secret")}
                     type={shown.secret ? "text" : "password"}
                     bind:value={account.keys.secret}
+                    readonly={keysLocked}
                     class="api-input pr-8"
                     placeholder={$_(
                         "settings.connections.placeholders.apiSecret",
@@ -243,6 +254,7 @@
                         id={fieldId("passphrase")}
                         type={shown.passphrase ? "text" : "password"}
                         bind:value={account.keys.passphrase}
+                        readonly={keysLocked}
                         class="api-input pr-8"
                         placeholder={$_(
                             "settings.connections.placeholders.passphrase",

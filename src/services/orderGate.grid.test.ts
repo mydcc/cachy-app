@@ -16,13 +16,14 @@
  */
 
 import { Decimal } from "decimal.js";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BOT_PAPER_ONLY_MESSAGE_KEY,
   orderGate,
   registerConfirmationCheck,
   registerKillSwitch,
   registerLiveGridAdmission,
+  registerLiveGridHold,
   registerRiskLimitCheck,
   type OrderIntent,
 } from "./orderGate";
@@ -232,5 +233,48 @@ describe("orderGate — a live grid intent (FEAT-0879, ADR-0031 decision 4)", ()
       approved: false,
       refusal: { field: "killSwitch" },
     });
+  });
+});
+
+describe("orderGate — a side a live grid holds (FEAT-0879)", () => {
+  beforeEach(() => {
+    registerKillSwitch(null);
+    registerRiskLimitCheck(null);
+    registerConfirmationCheck(null);
+    registerLiveGridHold(() => true);
+  });
+  afterEach(() => registerLiveGridHold(null));
+
+  const manual = (kind: "open" | "add", paperMode: boolean) => {
+    const base = gridIntent();
+    return gridIntent({
+      kind,
+      origin: undefined,
+      attribution: undefined,
+      displayed: { ...base.displayed, paperMode },
+    });
+  };
+
+  it("refuses a manual open and add outside paper, and says why", () => {
+    for (const kind of ["open", "add"] as const) {
+      const verdict = orderGate.verify(manual(kind, false));
+
+      expect(verdict.approved).toBe(false);
+      if (!verdict.approved) expect(verdict.refusal.messageKey).toBe("orderGate.liveGridHoldsSide");
+    }
+  });
+
+  it("leaves paper orders to the paper book's own slot rule", () => {
+    const verdict = orderGate.verify(manual("open", true));
+
+    if (!verdict.approved) expect(verdict.refusal.messageKey).not.toBe("orderGate.liveGridHoldsSide");
+  });
+
+  it("never holds a close or a cancel", () => {
+    for (const kind of ["reduce", "cancel"] as const) {
+      const verdict = orderGate.verify({ ...manual("open", false), kind });
+
+      if (!verdict.approved) expect(verdict.refusal.messageKey).not.toBe("orderGate.liveGridHoldsSide");
+    }
   });
 });

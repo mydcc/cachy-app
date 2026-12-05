@@ -4,7 +4,7 @@ title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
 status: in-progress
 assignee: claude
-branch: feat/live-grid-wiring
+branch: feat/live-grid-surfaces
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -71,7 +71,7 @@ in stages, each its own PR with human review:
 - Stage 3a shipped (#4757): the building blocks — throttled placement, fill
   intake by `clientId`, the venue book and its slot check, the grid's
   actions at the venue, and the environment that reads them.
-- Stage 3b in review (`feat/live-grid-wiring`): the production wiring, after
+- Stage 3b shipped (#4758): the production wiring, after
   closing the stage 3 review's findings. The environment reads the venue's
   book on every call rather than once at init; the venue slot check runs at
   start and resume; a stop closes only after its cancels settled; a
@@ -118,23 +118,30 @@ in stages, each its own PR with human review:
   day; reload restore keeps the position id; stop-outs close only from a
   current book; the history sync skips a position a grid fill falls into; a
   resume refuses a side the grid holds nothing of.
-- Open decision (owner): a manual add to a live grid's position. The venue
-  holds one position per side and cannot split ownership, so a stop-out
-  closes the add with it. Proposed: refuse manual adds while a live grid
-  holds the side.
+- Decided (owner): no manual add to a side a running live grid holds; the
+  order gate refuses it in every tab. An amendment raising the size of a
+  resting order placed outside Cachy is not covered.
 - Known gaps after stage 3b: a live grid's cancel carries no bot
   attribution (the audit shows it as manual); an order the venue no longer
-  knows keeps the book owed and can stall the grid; long and short at once
-  on ONE_WAY (M10) and an account switch (decision 12) are not handled; the
+  knows keeps the book owed and can stall the grid; the
   cumulative `fee` on the Bitunix order channel and the fee sign in the
   trade history are taken from the docs, not verified on a live account.
-- Unverified at the venue: whether a `clientId` is free again once its
-  order has ended (error `30042` is listed; the grid reuses one id per slot
-  and leg), and whether `tradeSide`/`positionId` are accepted on a one-way
-  account (documented as "only required in hedge mode"). Both need a live
-  account before stage 4 offers live grids.
-- Stage 4, not built: the surfaces — choosing live in the editor with its
-  confirmation, live grids shown under their account.
+- Not verifiable on a live account for now, so the grid no longer depends on
+  it: live grids need hedge mode, where `tradeSide`/`positionId` are
+  documented, and an accepted `clientId` is never sent again (a cycle suffix
+  per slot and leg). Whether the venue limits the id's length is not
+  documented and not verified.
+- Stage 4 in review (`feat/live-grid-surfaces`): the surfaces. "Run live"
+  writes the `send` copy after a confirmation naming account, budget, venue
+  stop and limits; the editor keeps a grid's consequence level; paper and
+  live grids no longer count against each other's slots; a live grid is
+  listed only under its own account and read against the venue book; leaving
+  that account (switch, removal of the executing account, paper trading on)
+  first withdraws its resting openings (decision 12), waiting at most 30 s.
+  An account a live grid runs on cannot be removed, its keys are locked while
+  the grid is active or paused, and a tab not running the grid refuses to
+  switch. A grid whose account is gone can be ended on the device. A restored
+  backup is not intercepted.
 - Open: stage 4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.

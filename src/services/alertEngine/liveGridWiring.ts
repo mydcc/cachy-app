@@ -37,6 +37,7 @@ import type { GridRuntimeEnvironment, LiveGridPorts } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
 import {
   createLiveGridAdmission,
+  createLiveGridHold,
   LIVE_GRID_RUNNING,
   LIVE_GRID_VENUE,
   venueSettingsRefusal,
@@ -49,6 +50,7 @@ import type { LiveGridLimits } from "./liveGridReadiness";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
+import type { ClientCycleStore } from "./liveGridClientIds";
 import type { FillMarksStore } from "./liveGridVenue";
 import {
   readAllTrades,
@@ -103,6 +105,7 @@ export interface LiveGridWiringDeps {
   onExternalExit: (gridId: string) => void;
   /** Review 2, N2 — each order's booked fill, kept on the device across reloads. */
   fillMarks: FillMarksStore;
+  clientCycles?: ClientCycleStore;
   removeOmsPosition: (symbol: string, side: "long" | "short") => void;
   /** The account's leverage and margin mode for one symbol, read for it alone. */
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
@@ -129,6 +132,8 @@ export interface LiveGridWiringDeps {
   strategyHash: (grid: GridDocument) => string;
   nextJournalId: () => string | number;
   registerAdmission: (fn: ((intent: OrderIntent) => boolean) | null) => void;
+  /** Refuses manual adds to a side a running live grid holds. */
+  registerHold: (fn: ((intent: OrderIntent) => boolean) | null) => void;
 }
 
 /** How long a failed read of the venue's book waits before the next try. */
@@ -328,6 +333,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   const ports: LiveGridPorts = {
     limits: () => deps.limits(),
     executingAccount,
+    accountTradedElsewhere: () =>
+      deps.paperEnabled() || deps.tabLock.held() ? undefined : deps.activeAccount()?.id,
     confirmations: () => ({
       "place-order": deps.requires("place-order"),
       "cancel-order": deps.requires("cancel-order"),
@@ -383,6 +390,15 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     },
   };
 
+  // Read past `grids()`/`records()`, which swallow a failed read, and past the
+  // tab lock: a second tab places manual orders beside the grid too.
+  deps.registerHold(
+    createLiveGridHold({
+      grids: () => deps.grids(),
+      records: () => deps.records(),
+      activeAccountId: () => deps.activeAccount()?.id,
+    }),
+  );
   deps.registerAdmission(
     createLiveGridAdmission({
       grid: (id) => grids().find((g) => g.id === id),
@@ -436,7 +452,13 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         // One by one, by order id: a live grid never sends `cancel-all`
         // (ADR-0031 decision 9).
         const failed: string[] = [];
+        const account = executingAccount()?.id;
         for (const target of targets) {
+          // Another account's keys must never sign what is left of this one's.
+          if (executingAccount()?.id !== account) {
+            failed.push(target.orderId);
+            continue;
+          }
           try {
             await deps.cancelOrder(target.symbol, target.orderId);
           } catch (e) {
@@ -452,6 +474,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       },
       journal: deps.journal,
       openings: deps.openings,
+      clientCycles: deps.clientCycles,
       accountSize: () => deps.accountSize(),
       liveBalance: () => deps.liveBalance(),
       liveFeeRate: () => deps.liveFeeRate(),
@@ -506,6 +529,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       unsubscribeActivity();
       unsubscribeGaps();
       deps.registerAdmission(null);
+      deps.registerHold(null);
       deps.tabLock.release();
     },
   };

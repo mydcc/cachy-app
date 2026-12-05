@@ -25,6 +25,7 @@
  * its own size and an order nobody accounts for stops the grid.
  */
 
+import { parseGridOrderClientId } from "../../lib/calculators/gridEditorPreview";
 import { Decimal } from "decimal.js";
 
 import type { GridDocument } from "../../lib/rules/types";
@@ -81,7 +82,6 @@ export interface GridClientId {
   leg: "open" | "close";
 }
 
-/** `grid:<id>:s<n>:open|close`, the id every grid order carries. */
 /**
  * The slot a stop-out's close is booked under. The ladder's slots count from
  * zero, so the two sides of a neutral grid take the indices below it: each
@@ -103,13 +103,8 @@ export function gridExitClientId(gridId: string, side: "long" | "short"): string
   return `grid:${gridId}:s${gridExitSlot(side)}:close`;
 }
 
-export function gridClientIdOf(clientId: string): GridClientId | null {
-  const match = /^grid:(.+):s(-?\d+):(open|close)$/.exec(clientId);
-  if (match === null) return null;
-  const slotIndex = Number(match[2]); // audit: safe — the slot index is a position in the ladder, not money
-  if (!Number.isSafeInteger(slotIndex)) return null;
-  return { gridId: match[1], slotIndex, leg: match[3] as "open" | "close" };
-}
+/** `grid:<id>:s<n>:open|close`, the id every grid order carries, with `:c<n>` from its second cycle on. */
+export const gridClientIdOf: (clientId: string) => GridClientId | null = parseGridOrderClientId;
 
 /** One message off the private `order` channel, reduced to what is read here. */
 export interface VenueOrderEvent {

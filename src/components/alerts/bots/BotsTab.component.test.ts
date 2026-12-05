@@ -87,6 +87,7 @@ vi.mock("../../../lib/rules/ruleSchema", () => ({
     validate: mocks.validate,
     validateGrid: mocks.validateGrid,
     contentHash: mocks.contentHash,
+    gridContentHash: (doc: { id: string }) => `hash-${doc.id}`,
     // BUG-0838: no rule here has a legacy hash of its own.
     legacyContentHash: mocks.contentHash,
     // FEAT-0848: the store now loads with this file (BotsTab imports it), and
@@ -125,7 +126,15 @@ import { tradeState } from "../../../stores/trade.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
-import { readGrids, saveGrid, writeGridState } from "../../../services/alertEngine/gridStore";
+import { riskState } from "../../../stores/riskLimits.svelte";
+import { activeAccount } from "../../../stores/settings/activeAccount";
+import { gridRuntime } from "../../../services/alertEngine/gridRuntime";
+import {
+  readGrids,
+  readGridState,
+  saveGrid,
+  writeGridState,
+} from "../../../services/alertEngine/gridStore";
 import type { GridDocument } from "../../../lib/rules/types";
 
 const alert: RuleDocument = {
@@ -366,6 +375,144 @@ describe("FEAT-0825 — the desk shows only the executing account's bots", () =>
 
     expect(host.textContent).toContain("Breakout bot");
     expect(host.querySelector('[data-testid="bots-account-inactive"]')).toBeNull();
+  });
+});
+
+describe("FEAT-0879 — Run live from the grid list", () => {
+  const label = () => translation(en as Record<string, unknown>, "botsList.grid.runLive.action");
+  const offered = () =>
+    [...host.querySelectorAll('[data-testid="control-grid-row-grid-a"] button')].some(
+      (element) => element.textContent?.trim() === label(),
+    );
+
+  function listPaperGrid(options: { paper: boolean; liveGrids: boolean }) {
+    paperState.setEnabled(options.paper);
+    riskState.setLiveGridsEnabled(options.liveGrids);
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+  }
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    riskState.setLiveGridsEnabled(false);
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["paper trading is on", { paper: true, liveGrids: true }],
+    ["live grids are switched off", { paper: false, liveGrids: false }],
+  ])("is not offered while %s", (_case, options) => {
+    listPaperGrid(options);
+
+    expect(offered()).toBe(false);
+  });
+
+  it("does not bring the confirmation back once the executing account was left", () => {
+    listPaperGrid({ paper: false, liveGrids: true });
+    rowButton("control-grid-row-grid-a", label()).click();
+    flushSync();
+
+    paperState.setEnabled(true);
+    flushSync();
+    paperState.setEnabled(false);
+    flushSync();
+
+    expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+  });
+
+  it("writes and starts the live copy only after the confirmation", async () => {
+    const start = vi.spyOn(gridRuntime, "startGrid").mockResolvedValue({ ok: true });
+    listPaperGrid({ paper: false, liveGrids: true });
+
+    rowButton("control-grid-row-grid-a", label()).click();
+    flushSync();
+
+    expect(host.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+    expect(start).not.toHaveBeenCalled();
+    expect(readGrids().map((g) => g.id)).toEqual(["grid-a"]);
+
+    host.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull());
+
+    const written = readGrids();
+    expect(written.map((g) => g.consequence_level)).toEqual(["simulate", "send"]);
+    expect(start).toHaveBeenCalledWith(written[1].id, undefined);
+  });
+});
+
+describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)", () => {
+  const row = () => host.querySelector('[data-testid="control-grid-row-grid-live"]');
+  const hidden = () => host.querySelector('[data-testid="grids-live-hidden"]');
+
+  function listLiveGrid(options: { paper: boolean; boundTo?: string }) {
+    paperState.setEnabled(options.paper);
+    saveGrid(grid("grid-live", { consequence_level: "send" }));
+    writeGridState("grid-live", {
+      status: "active",
+      openSlots: [],
+      liveAccountId: options.boundTo ?? activeAccount()!.id,
+    });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+  }
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is not listed while paper trading is on, and the list says one is elsewhere", () => {
+    listLiveGrid({ paper: true });
+
+    expect(row()).toBeNull();
+    expect(hidden()?.textContent?.trim()).toBe(
+      translation(en as Record<string, unknown>, "botsList.grid.liveHiddenPaper").replace("{count}", "1"),
+    );
+  });
+
+  it.each([true, false])(
+    "lists a grid whose account is gone and ends it on this device only (paper %s)",
+    async (paper) => {
+      const end = () => translation(en as Record<string, unknown>, "botsList.grid.endOrphan.action");
+      listLiveGrid({ paper, boundTo: "gone" });
+
+      rowButton("control-grid-row-grid-live", end()).click();
+      flushSync();
+      expect(readGridState("grid-live")?.status).toBe("active");
+
+      host.querySelector<HTMLButtonElement>('[data-testid="grid-end-orphan-confirm-grid-live"] button')!.click();
+      await vi.waitFor(() => expect(readGridState("grid-live")?.status).toBe("closed"));
+      flushSync();
+
+      const labels = [...row()!.querySelectorAll("button")].map((b) => b.textContent?.trim());
+      expect(labels).toContain(translation(en as Record<string, unknown>, "settings.automation.delete"));
+      expect(labels).not.toContain(translation(en as Record<string, unknown>, "botsList.grid.start"));
+      expect(labels).not.toContain(end());
+    },
+  );
+
+  it("is not listed under another account", () => {
+    const other = settingsState.addAccount("bitunix");
+    listLiveGrid({ paper: false, boundTo: other.id });
+
+    expect(row()).toBeNull();
+    expect(hidden()).not.toBeNull();
+  });
+
+  it("is listed under its account with the venue book's state", () => {
+    vi.spyOn(gridRuntime, "liveBook").mockImplementation(() => ({
+      executingAccount: `live:${activeAccount()!.id}`,
+      positions: [],
+      orders: [],
+    }));
+
+    listLiveGrid({ paper: false });
+
+    expect(hidden()).toBeNull();
+    expect(host.querySelector('[data-testid="control-grid-state-grid-live"]')?.textContent?.trim()).toBe(
+      translation(en as Record<string, unknown>, "botsList.state.active"),
+    );
   });
 });
 

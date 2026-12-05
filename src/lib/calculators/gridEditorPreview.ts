@@ -67,9 +67,12 @@ export interface ParsedGridClientId {
 }
 
 // FEAT-0872: a short grid trailing down places slots below index 0.
-const GRID_CLIENT_ID_RE = /^grid:(.+):s(-?\d+):(open|close)$/;
+const GRID_CLIENT_ID_RE = /^grid:(.+):s(-?\d+):(open|close)(?::c\d+)?$/;
 
-/** Parse deterministic `grid:<gridId>:s<slotIndex>:(open|close)` client IDs. */
+/**
+ * Parse deterministic `grid:<gridId>:s<slotIndex>:(open|close)` client IDs; a
+ * live slot's later orders carry a `:c<n>` cycle suffix.
+ */
 export function parseGridOrderClientId(
   clientOrderId: string | undefined | null,
 ): ParsedGridClientId | null {

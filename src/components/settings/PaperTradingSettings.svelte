@@ -27,6 +27,7 @@
   import { paperState, type PaperFailureMode } from "../../stores/paperTrading.svelte";
   import { paperTradingService } from "../../services/paperTradingService";
   import Button from "../shared/Button.svelte";
+  import { accountLeave, leaveLiveAccount } from "../shared/leaveLiveAccount.svelte";
     import { modalState } from "../../stores/modal.svelte";
     import InfoTip from "../shared/InfoTip.svelte";
     import SettingsGrid from "./shared/SettingsGrid.svelte";
@@ -89,7 +90,13 @@
         : $_("settings.paper.confirmOffMessage"),
       "confirm",
     );
-    if (confirmed === true) paperTradingService.setEnabled(turningOn);
+    if (confirmed !== true) return;
+    if (!turningOn) {
+      paperTradingService.setEnabled(false);
+      return;
+    }
+    // Paper executing leaves the exchange account (ADR-0031 decision 12).
+    await leaveLiveAccount(() => paperTradingService.setEnabled(true));
   }
 
   async function resetBook() {
@@ -141,6 +148,7 @@
           variant="outline"
           size="sm"
           onClick={toggleMode}
+          disabled={accountLeave.busy}
         >
           {paperState.enabled
             ? $_("settings.paper.switchToLive")

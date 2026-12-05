@@ -1,0 +1,122 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { GridDocument } from "../../lib/rules/types";
+
+vi.mock("$app/env", () => ({ browser: true, dev: true }));
+vi.mock("../logger", () => ({
+  logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+vi.mock("../../lib/rules/ruleSchema", () => ({
+  isRuleRefusedError: () => false,
+  ruleSchema: {
+    validateGrid: (doc: unknown) => doc,
+    gridContentHash: (doc: GridDocument) => `hash-${doc.id}`,
+  },
+}));
+
+import { patchGridState, readGrids, saveGrid } from "./gridStore";
+import { runGridLive } from "./runGridLive";
+
+const paper = {
+  kind: "grid",
+  schema_version: 1,
+  id: "grid-paper",
+  name: "BTC range",
+  symbol: "BTCUSDT",
+  side: "long",
+  evaluation_timeframe: "1h",
+  lower_price: "40000",
+  upper_price: "44000",
+  level_count: 4,
+  spacing: "arithmetic",
+  sizing: { basis: "quote_budget", amount: "4000" },
+  leverage: "10",
+  stop_out: [],
+  consequence_level: "simulate",
+  enabled: true,
+  provenance: { source: "human", created_at_ms: 1 },
+} as unknown as GridDocument;
+
+const ports = { newId: () => "grid-live", now: () => 5 };
+
+describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    saveGrid(paper);
+  });
+
+  it("stores a send copy naming the paper grid's hash and starts it, leaving the paper grid", async () => {
+    const start = vi.fn(async () => ({ ok: true as const }));
+
+    expect(await runGridLive("grid-paper", { ...ports, start })).toEqual({ ok: true });
+
+    expect(start).toHaveBeenCalledWith("grid-live", undefined);
+    expect(readGrids()).toEqual([
+      paper,
+      expect.objectContaining({
+        id: "grid-live",
+        consequence_level: "send",
+        provenance: { source: "human", created_at_ms: 5, derived_from_hash: "hash-grid-paper" },
+      }),
+    ]);
+  });
+
+  it("leaves no copy behind when the start is refused before anything was recorded", async () => {
+    const start = vi.fn(async () => ({ ok: false as const, reason: "account_unavailable" }));
+
+    expect(await runGridLive("grid-paper", { ...ports, start })).toEqual({
+      ok: false,
+      reason: "account_unavailable",
+    });
+
+    expect(readGrids()).toEqual([paper]);
+  });
+
+  it("keeps the copy of a start that failed after the run was recorded: it may hold orders", async () => {
+    const start = vi.fn(async (id: string) => {
+      patchGridState(id, { status: "stopping", openSlots: [] });
+      return { ok: false as const, reason: "start-failed" };
+    });
+
+    await runGridLive("grid-paper", { ...ports, start });
+
+    expect(readGrids().map((grid) => grid.id)).toEqual(["grid-paper", "grid-live"]);
+  });
+
+  it("passes the accepted liquidation risks to the start", async () => {
+    const start = vi.fn(async () => ({ ok: true as const }));
+    const options = { confirmLiquidationRisk: true };
+
+    await runGridLive("grid-paper", { ...ports, start }, options);
+
+    expect(start).toHaveBeenCalledWith("grid-live", options);
+  });
+
+  it("refuses a grid that is gone, or is itself live, and writes nothing", async () => {
+    const start = vi.fn(async () => ({ ok: true as const }));
+    saveGrid({ ...paper, id: "already-live", consequence_level: "send" });
+
+    expect(await runGridLive("missing", { ...ports, start })).toEqual({ ok: false, reason: "grid-not-found" });
+    expect(await runGridLive("already-live", { ...ports, start })).toEqual({ ok: false, reason: "grid-not-found" });
+
+    expect(start).not.toHaveBeenCalled();
+    expect(readGrids()).toHaveLength(2);
+  });
+});
