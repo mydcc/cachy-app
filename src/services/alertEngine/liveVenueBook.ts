@@ -68,7 +68,12 @@ const cumulativeOf = (orders: readonly LiveBookOrder[], orderId: string): string
   return match === undefined ? undefined : (match.filledQty ?? "0");
 };
 
-export function createLiveVenueBook(): LiveVenueBook {
+/**
+ * `now` dates a fill recovered from a read that names no change time: the
+ * arrival is at or after the fill, so a loss is counted on its day or later,
+ * never on a day that is already over (a 1970 date left it out entirely).
+ */
+export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook {
   const fills = createLiveFillBook();
   let orders: LiveBookOrder[] = [];
   let positions: readonly LiveBookPosition[] = [];
@@ -108,7 +113,7 @@ export function createLiveVenueBook(): LiveVenueBook {
           status: order.status as VenueOrderEvent["status"],
           filledQty: order.filledQty ?? cumulativeOf(orders, order.orderId) ?? "0",
           avgPrice: order.avgPrice ?? order.price,
-          at: 0,
+          at: order.updatedAt ?? now(),
           symbol: order.symbol,
           side: order.side,
           tradeSide: order.tradeSide,

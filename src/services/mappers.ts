@@ -22,7 +22,7 @@
 
 import { Decimal } from "decimal.js";
 import { logger } from "./logger";
-import { parseDecimal } from "../utils/utils";
+import { parseDecimal, parseTimestamp } from "../utils/utils";
 import type { OMSOrder, OMSPosition, OMSOrderSide, OMSOrderStatus } from "./omsTypes";
 
 /**
@@ -129,8 +129,12 @@ export function mapToOMSOrder(data: any): OMSOrder {
         NEW: "pending",
         PARTIALLY_FILLED: "pending",
         FILLED: "filled",
+        INIT: "pending",
+        PART_FILLED: "pending",
         CANCELED: "cancelled",
         CANCELLED: "cancelled",
+        // Bitunix: part filled, rest cancelled — finished, not still resting.
+        PART_FILLED_CANCELED: "cancelled",
         REJECTED: "rejected",
         EXPIRED: "expired",
     };
@@ -142,6 +146,14 @@ export function mapToOMSOrder(data: any): OMSOrder {
     const rawSide = (data.side || "").toLowerCase();
     const side: OMSOrderSide = (rawSide.includes("sell") || rawSide.includes("short")) ? "sell" : "buy";
 
+    // The order channel sends ISO-8601 strings, REST epoch-ms integers;
+    // `Number()` made the former NaN.
+    const created = parseTimestamp(data.ctime || data.timestamp);
+    const updated = parseTimestamp(data.mtime);
+    const clientId = typeof data.clientId === "string" && data.clientId !== "" ? data.clientId : undefined;
+    const avgPrice = parseDecimalOrUndefined(data.averagePrice ?? data.avgPrice);
+    const fee = parseDecimalOrUndefined(data.fee);
+
     return {
         id: String(data.orderId || ""),
         symbol: data.symbol || "",
@@ -151,6 +163,11 @@ export function mapToOMSOrder(data: any): OMSOrder {
         price: parseDecimal(data.price),
         amount: parseDecimal(data.qty || data.amount),
         filledAmount: parseDecimal(data.dealAmount || data.filledQty),
-        timestamp: Number(data.ctime || data.timestamp || Date.now()), // audit: safe — epoch-ms timestamp, not a financial value
+        timestamp: created > 0 ? created : Date.now(),
+        // A live grid matches its fills by this id (FEAT-0879).
+        ...(clientId !== undefined ? { clientOrderId: clientId } : {}),
+        ...(avgPrice !== undefined && avgPrice.gt(0) ? { avgPrice } : {}),
+        ...(fee !== undefined ? { fee } : {}),
+        ...(updated > 0 ? { updatedAt: updated } : {}),
     };
 }

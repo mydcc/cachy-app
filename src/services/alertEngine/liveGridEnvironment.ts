@@ -39,6 +39,7 @@ import {
   ownedRestingOrders,
   type LiveBookOrder,
   type LiveBookPosition,
+  isResting,
 } from "./liveGridBook";
 import { ensureVenueStops, liveGridJournalEntry, withdrawOwnedOrders } from "./liveGridOps";
 import type { LiveCancelFn } from "./liveGridOps";
@@ -262,6 +263,9 @@ export function createLiveGridEnvironment(
     orders: () => {
       if (!active()) return base.orders();
       return deps.venue.orders().flatMap((order) => {
+        // Only what still rests: a filled or cancelled order listed here
+        // would read as the slot's order and keep it from being re-placed.
+        if (!isResting(order)) return [];
         const owner = liveOrderOwner(order.clientId);
         return owner === null ? [] : [asPaperOrder(order, owner)];
       });

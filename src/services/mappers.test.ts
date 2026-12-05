@@ -129,6 +129,51 @@ describe("Mappers", () => {
              expect(result.filledAmount.toString()).toBe("1");
         });
 
+        // FEAT-0879 H5: the order channel is where a live grid learns its fills.
+        // docs/bitunix-api/08_websocket.md, Order Channel push parameters.
+        it("keeps what a live grid needs from an order-channel push", () => {
+            const result = mapToOMSOrder({
+                event: "UPDATE",
+                orderId: "11",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                type: "LIMIT",
+                qty: "0.01",
+                price: "41000",
+                ctime: "2024-05-16T08:13:09.123456789Z",
+                mtime: "2024-05-16T09:00:00.500000000Z",
+                orderStatus: "PART_FILLED",
+                averagePrice: "40990",
+                dealAmount: "0.004",
+                fee: "0.0164",
+                clientId: "grid:g-1:s3:open",
+            });
+
+            expect(result.clientOrderId).toBe("grid:g-1:s3:open");
+            expect(result.avgPrice?.toString()).toBe("40990");
+            expect(result.fee?.toString()).toBe("0.0164");
+            expect(result.status).toBe("pending");
+            // The channel's times are ISO strings: a NaN here dates a fill nowhere.
+            expect(result.timestamp).toBe(Date.parse("2024-05-16T08:13:09.123Z"));
+            expect(result.updatedAt).toBe(Date.parse("2024-05-16T09:00:00.500Z"));
+        });
+
+        it("reads a partly filled, then cancelled order as finished", () => {
+            expect(mapToOMSOrder({ orderId: "1", orderStatus: "PART_FILLED_CANCELED" }).status).toBe(
+                "cancelled",
+            );
+        });
+
+        it("leaves the optional fields absent when the venue sends none", () => {
+            const result = mapToOMSOrder({ orderId: "1", ctime: 1600000000000 });
+
+            expect(result.clientOrderId).toBeUndefined();
+            expect(result.avgPrice).toBeUndefined();
+            expect(result.fee).toBeUndefined();
+            expect(result.updatedAt).toBeUndefined();
+            expect(result.timestamp).toBe(1600000000000);
+        });
+
         it("should convert numeric orderId to string safely", () => {
             const raw = { orderId: 12345 };
             const result = mapToOMSOrder(raw);

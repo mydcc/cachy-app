@@ -123,6 +123,7 @@ describe("the OMS-backed book", () => {
             orders: () => orders,
             positions: () => positions,
             observeOrder: observe,
+            now: () => 9_000_000,
         });
         return {
             book,
@@ -171,6 +172,44 @@ describe("the OMS-backed book", () => {
         w.book.reconcile();
         expect(w.book.bookUnreadable()).toBe(false);
         expect(w.book.needsReconcile()).toBe(false);
+    });
+
+    it("dates a fill when the venue changed the order, not when it was created (H5)", () => {
+        const w = wiring();
+        w.book.subscribe();
+
+        // Created yesterday, filled today: the creation time would put today's
+        // loss into yesterday, out of reach of today's limit.
+        w.push(omsOrder({ status: "filled", filledAmount: new Decimal("0.01"), timestamp: 1000, updatedAt: 5_000_000 }));
+
+        expect(w.book.drainFills("g-1").map((f) => f.at)).toEqual([5_000_000]);
+    });
+
+    it("dates a fill at its arrival when the venue names no change time (H5)", () => {
+        const w = wiring();
+        w.book.subscribe();
+
+        w.push(omsOrder({ status: "filled", filledAmount: new Decimal("0.01"), timestamp: 1000 }));
+
+        expect(w.book.drainFills("g-1").map((f) => f.at)).toEqual([9_000_000]);
+    });
+
+    it("dates a recovered fill at the venue's change time or now, never at 1970 (M5)", () => {
+        const w = wiring();
+        w.book.reconcile();
+        w.book.markGap();
+        w.setOrders([
+            omsOrder({ id: "o-1", status: "filled", filledAmount: new Decimal("0.01"), updatedAt: 5_000_000 }),
+            omsOrder({
+                id: "o-2",
+                clientOrderId: "grid:g-1:s1:open",
+                status: "filled",
+                filledAmount: new Decimal("0.01"),
+            }),
+        ]);
+        w.book.reconcile();
+
+        expect(w.book.drainFills("g-1").map((f) => f.at)).toEqual([5_000_000, 9_000_000]);
     });
 
     it("recovers a fill that landed while the socket was down", () => {

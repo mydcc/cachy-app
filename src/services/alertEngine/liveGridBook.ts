@@ -44,6 +44,8 @@ export interface LiveBookOrder {
   filledQty?: string;
   /** The venue's own average fill price; the limit price is only a fallback. */
   avgPrice?: string;
+  /** When the venue last changed the order, epoch ms — a fill's time. */
+  updatedAt?: number;
   status: string;
 }
 
@@ -85,7 +87,7 @@ function isClosing(order: LiveBookOrder): boolean {
   return order.tradeSide === "CLOSE" || order.reduceOnly === true;
 }
 
-function isResting(order: LiveBookOrder): boolean {
+export function isResting(order: LiveBookOrder): boolean {
   return order.status === "NEW" || order.status === "PARTIALLY_FILLED";
 }
 

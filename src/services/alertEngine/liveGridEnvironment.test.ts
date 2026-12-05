@@ -209,6 +209,26 @@ describe("ADR-0031 decision 8 — the book a live grid reads", () => {
         });
     });
 
+    it("lists only the grid's resting orders: a filled one would hold its slot forever (H5)", () => {
+        const d = deps();
+        const order = {
+            symbol: "BTCUSDT",
+            side: "BUY" as const,
+            tradeSide: "OPEN" as const,
+            qty: "0.01",
+            price: "41000",
+        };
+        d.orders.push(
+            { ...order, orderId: "o-1", clientId: "grid:g-1:s0:open", status: "NEW" },
+            { ...order, orderId: "o-2", clientId: "grid:g-1:s1:open", status: "PARTIALLY_FILLED" },
+            { ...order, orderId: "o-3", clientId: "grid:g-1:s2:open", status: "FILLED" },
+            { ...order, orderId: "o-4", clientId: "grid:g-1:s3:open", status: "CANCELED" },
+        );
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.orders().map((o) => o.orderId)).toEqual(["o-1", "o-2"]);
+    });
+
     it("reads the paper book while paper executes", () => {
         const d = deps({ isLiveActive: () => false });
         d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05", positionId: "pos-1" });

@@ -37,7 +37,11 @@ export interface OMSOrder {
     amount: Decimal;
     filledAmount: Decimal;
     avgPrice?: Decimal;
+    /** The venue's deducted trading fee for this order so far, in quote. */
+    fee?: Decimal;
     timestamp: number;
+    /** When the venue last changed the order (a fill's time), epoch ms. */
+    updatedAt?: number;
     _isOptimistic?: boolean;
     _isUnconfirmed?: boolean; // Risk management: Order state unknown (Two Generals)
 }

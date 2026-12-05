@@ -53,6 +53,7 @@ export function mapOmsOrder(order: OMSOrder): {
   price?: string;
   filledQty?: string;
   avgPrice?: string;
+  updatedAt?: number;
   status: string;
 } | null {
   if (order.clientOrderId === undefined) return null;
@@ -71,6 +72,7 @@ export function mapOmsOrder(order: OMSOrder): {
     price: order.price.toString(),
     filledQty: filled.toString(),
     avgPrice: order.avgPrice?.toString(),
+    ...(order.updatedAt !== undefined ? { updatedAt: order.updatedAt } : {}),
     status,
   };
 }
@@ -101,6 +103,8 @@ export interface OmsBookPorts {
    * this listener only, never another one (the notifications listen too).
    */
   observeOrder: (fn: (order: OMSOrder) => void) => () => void;
+  /** The clock for a fill the venue does not date; defaults to `Date.now`. */
+  now?: () => number;
 }
 
 export interface OmsVenueBook extends LiveVenueBook {
@@ -117,7 +121,8 @@ export interface OmsVenueBook extends LiveVenueBook {
  * transition and replaced by it on every reconcile.
  */
 export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
-  const book = createLiveVenueBook();
+  const now = ports.now ?? Date.now;
+  const book = createLiveVenueBook(now);
 
   const snapshot = () => {
     book.applySnapshot({
@@ -143,7 +148,10 @@ export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
           // The fill's own average when the venue reports one; the limit
           // price is the fallback for an order that has not traded yet.
           avgPrice: mapped.avgPrice ?? mapped.price,
-          at: order.timestamp,
+          // When the venue changed the order — the fill — or, unnamed, its
+          // arrival here. `timestamp` is the creation: a resting order filled
+          // today would date its loss to the day it was placed.
+          at: order.updatedAt ?? now(),
           symbol: mapped.symbol,
           side: mapped.side,
           tradeSide: mapped.tradeSide,
