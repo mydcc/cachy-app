@@ -247,6 +247,17 @@ function placedMessage(params: PlaceGridOrderParams, orderId: string, at: number
   };
 }
 
+/** A venue price read as money, or `null` when it states none. */
+function positiveDecimal(raw: string | undefined): Decimal | null {
+  if (raw === undefined || raw === "") return null;
+  try {
+    const value = new Decimal(raw);
+    return value.isFinite() && value.gt(0) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 /** H4 — a placement refused while the venue's book is owed a read. */
 export const RECONCILE_PENDING = "reconcile-pending";
 
@@ -532,6 +543,61 @@ export function createLiveGridEnvironment(
         logger.error("alerts", `[LiveGrid] Opening row ${id} could not be closed`, e);
       }
     }
+  };
+
+  /**
+   * Books a stop-out's close slot at the venue position's entry and closes
+   * the slots that position grew from; returns the undo for a close that was
+   * never sent. Without a usable entry price nothing is rewritten.
+   */
+  const rememberExit = (
+    gridId: string,
+    slot: string,
+    side: "long" | "short",
+    params: { symbol: string; amount?: Decimal },
+  ): (() => void) => {
+    const symbol = params.symbol.trim().toUpperCase();
+    const held = deps.venue
+      .positions()
+      .find((p) => p.symbol.trim().toUpperCase() === symbol && p.side === side);
+    const entry = positiveDecimal(held?.entryPrice);
+    if (held === undefined || entry === null) return () => undefined;
+    const before = {
+      fills: new Map(openingFills),
+      closed: new Set(closedSlots),
+      directions: new Map(openDirections),
+    };
+    openDirections.set(slot, side);
+    // Review #15: the slots this position grew from close with it — their own
+    // closes never come — so their fees move onto the exit, and a restarted
+    // grid's next opening on them stands alone.
+    let openingFee: Decimal | undefined;
+    for (const [key, opening] of openingFills) {
+      if (key === slot || gridOfSlot(key) !== gridId) continue;
+      if (closedSlots.has(key) || openDirections.get(key) !== side) continue;
+      if (opening.fee !== undefined) openingFee = (openingFee ?? new Decimal(0)).plus(opening.fee);
+      closedSlots.add(key);
+    }
+    const previous = closedSlots.has(slot) ? undefined : openingFills.get(slot);
+    // Set, not averaged: the venue's entry is the whole position's, and a
+    // retried stop asks again for the same one.
+    openingFills.set(slot, {
+      price: entry,
+      qty: params.amount ?? new Decimal(held.qty),
+      at: base.now?.() ?? Date.now(),
+      ...(openingFee !== undefined || previous?.fee !== undefined ? { fee: openingFee ?? previous?.fee } : {}),
+    });
+    closedSlots.delete(slot);
+    persistOpenings();
+    return () => {
+      openingFills.clear();
+      for (const [key, value] of before.fills) openingFills.set(key, value);
+      closedSlots.clear();
+      for (const key of before.closed) closedSlots.add(key);
+      openDirections.clear();
+      for (const [key, value] of before.directions) openDirections.set(key, value);
+      persistOpenings();
+    };
   };
 
   const liveGrids = () => deps.grids().filter((grid) => grid.consequence_level === "send");
@@ -1002,43 +1068,23 @@ export function createLiveGridEnvironment(
       if (!active()) return base.closePosition(params);
       const parsed = params.clientId === undefined ? null : gridClientIdOf(params.clientId);
       const exitSide = parsed === null ? null : gridExitSide(parsed.slotIndex);
-      if (parsed !== null && exitSide !== null) {
-        // The close's fill comes back without an entry: keep the position's
-        // own, so the stop-out books its real result (C5).
-        const symbol = params.symbol.trim().toUpperCase();
-        const held = deps.venue
-          .positions()
-          .find((p) => p.symbol.trim().toUpperCase() === symbol && p.side === exitSide);
-        const slot = `${parsed.gridId}:${parsed.slotIndex}`;
-        openDirections.set(slot, exitSide);
-        if (held?.entryPrice !== undefined) {
-          // Review #15: the slots this position grew from close with it —
-          // their own closes never come — so their fees move onto the exit,
-          // and a restarted grid's next opening on them stands alone.
-          let openingFee: Decimal | undefined;
-          for (const [key, opening] of openingFills) {
-            if (key === slot || !key.startsWith(`${parsed.gridId}:`)) continue;
-            if (closedSlots.has(key) || openDirections.get(key) !== exitSide) continue;
-            if (opening.fee !== undefined) openingFee = (openingFee ?? new Decimal(0)).plus(opening.fee);
-            closedSlots.add(key);
-            completeOpeningRows(key);
-          }
-          const previous = closedSlots.has(slot) ? undefined : openingFills.get(slot);
-          // Set, not averaged: the venue's entry is the whole position's, and a
-          // retried stop asks again for the same one.
-          openingFills.set(slot, {
-            price: new Decimal(held.entryPrice),
-            qty: params.amount ?? new Decimal(held.qty),
-            at: base.now?.() ?? Date.now(),
-            ...(openingFee !== undefined || previous?.fee !== undefined
-              ? { fee: openingFee ?? previous?.fee }
-              : {}),
-          });
-          closedSlots.delete(slot);
-          persistOpenings();
+      if (parsed === null || exitSide === null) return base.closePosition(params);
+      // The close's fill comes back without an entry: keep the position's
+      // own, so the stop-out books its real result (C5). Set before it goes
+      // out, since the fill can arrive before the answer does.
+      const restore = rememberExit(parsed.gridId, `${parsed.gridId}:${parsed.slotIndex}`, exitSide, params);
+      try {
+        const answer = await base.closePosition(params);
+        for (const slot of closedSlots) {
+          if (gridOfSlot(slot) === parsed.gridId && openDirections.get(slot) === exitSide) completeOpeningRows(slot);
         }
+        persistOpenings();
+        return answer;
+      } catch (e) {
+        // Only the gate's refusal is known not to have left the device.
+        if (e instanceof OrderRefusedError) restore();
+        throw e;
       }
-      return base.closePosition(params);
     },
     settleCancels: async (botId) => {
       const settle = async () => {

@@ -1679,3 +1679,53 @@ describe("FEAT-0879 review 3 R9 — a stop-out cancels from a current book", () 
         expect((await env.settleCancels?.("g-1"))?.failed).toBeGreaterThan(0);
     });
 });
+
+describe("FEAT-0879 review 3 R15 — a stop-out's close that never went out changes nothing", () => {
+    const stored = {
+        "g-1:0": { direction: "long", price: "41000", qty: "0.01", at: 1, fee: "0.2", journalIds: ["live:o-1:0.01"] },
+    };
+    const exit = {
+        symbol: "BTCUSDT",
+        positionSide: "long" as const,
+        amount: new Decimal("0.01"),
+        clientId: "grid:g-1:s-1:close",
+    };
+    function setup(entryPrice: string, close: () => Promise<undefined>) {
+        const d = deps({ openings: { read: () => stored, write: vi.fn() } });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice });
+        const closePosition = vi.fn(close);
+        const env = createLiveGridEnvironment({ ...baseEnv(), closePosition } as GridRuntimeEnvironment, d.value);
+        return { d, env, closePosition };
+    }
+
+    it("keeps the openings open and their rows untouched when the gate refuses the close", async () => {
+        const refusal = new OrderRefusedError({ field: "mode", reason: "unsupported", messageKey: "x", values: {} });
+        const { d, env } = setup("41000", async () => {
+            throw refusal;
+        });
+
+        await expect(env.closePosition(exit as never)).rejects.toBe(refusal);
+
+        expect(d.complete).not.toHaveBeenCalled();
+        expect(env.holdsSide("g-1", "long")).toBe(true);
+        expect(d.value.openings?.write).toHaveBeenLastCalledWith(
+            expect.objectContaining({ "g-1:0": expect.not.objectContaining({ closed: true }) }),
+        );
+    });
+
+    it("closes the opening rows once the close is accepted", async () => {
+        const { d, env } = setup("41000", async () => undefined);
+
+        await env.closePosition(exit as never);
+
+        expect(d.complete).toHaveBeenCalledWith("live:o-1:0.01");
+    });
+
+    it("still closes a position whose entry price the venue does not state", async () => {
+        const { env, closePosition } = setup("", async () => undefined);
+
+        await env.closePosition(exit as never);
+
+        expect(closePosition).toHaveBeenCalledTimes(1);
+    });
+});
