@@ -189,6 +189,16 @@ vi.mock("../services/alertEngine/ruleLoopWiring", () => ({
   startRuleEvaluationLoop: mockStartRuleEvaluationLoop,
 }));
 
+// FEAT-0879 — the live grid's wiring, seen from the store: what it was
+// handed and whether it was taken down. The wiring itself has its own suite.
+const mockLiveGridTeardown = vi.fn();
+const mockMountLiveGrid = vi.fn((deps: { base: object }) => ({
+  env: { ...deps.base, mountedLive: true },
+  reconcile: async () => true,
+  teardown: mockLiveGridTeardown,
+}));
+vi.mock("./liveGridMount", () => ({ mountLiveGrid: mockMountLiveGrid }));
+
 const RULES_KEY = "cachy_rules_v1";
 const ALERTS_KEY = "cachy_alerts_v1";
 const MIGRATED_KEY = "cachy_alerts_migrated_v1";
@@ -304,6 +314,48 @@ describe("FEAT-0399 — rule engine startup wiring", () => {
 
     expect(disarm).toHaveBeenCalledTimes(1);
     expect(mockStartRuleEvaluationLoop).toHaveBeenCalledTimes(2);
+  });
+
+  it("mounts the live grid over the paper environment in live mode only", async () => {
+    await init("shadow");
+    expect(mockMountLiveGrid).not.toHaveBeenCalled();
+
+    await init("live");
+    expect(mockMountLiveGrid).toHaveBeenCalledTimes(1);
+    const deps = mockMountLiveGrid.mock.calls[0][0] as { base: { paperEnabled?: unknown } };
+    expect(typeof deps.base.paperEnabled).toBe("function");
+  });
+
+  it("hands the grid runtime the environment the live grid built", async () => {
+    const mod = await importFreshAlertsModule();
+    const { gridRuntime } = await import("../services/alertEngine/gridRuntime");
+    const configure = vi.spyOn(gridRuntime, "configure");
+
+    await mod.initAlertEngine();
+
+    const configured = configure.mock.calls.map(([env]) => env).filter((env) => env !== null);
+    expect(configured).toEqual([expect.objectContaining({ mountedLive: true })]);
+  });
+
+  it("leaves one live grid behind when two runs start at once", async () => {
+    const { initAlertEngine } = await importFreshAlertsModule();
+
+    await Promise.all([initAlertEngine(), initAlertEngine()]);
+
+    expect(mockMountLiveGrid).toHaveBeenCalledTimes(2);
+    expect(mockLiveGridTeardown).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the live grid down before a second run mounts its own (FEAT-0879)", async () => {
+    const { initAlertEngine } = await importFreshAlertsModule();
+
+    await initAlertEngine();
+    expect(mockLiveGridTeardown).not.toHaveBeenCalled();
+    await initAlertEngine();
+
+    // A second listener and admission left behind would act on every fill twice.
+    expect(mockLiveGridTeardown).toHaveBeenCalledTimes(1);
+    expect(mockMountLiveGrid).toHaveBeenCalledTimes(2);
   });
 
   it("stops the loop when the core stops being ready mid-session", async () => {
