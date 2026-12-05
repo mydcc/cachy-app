@@ -4,7 +4,7 @@ title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
 status: in-progress
 assignee: claude
-branch: feat/live-grid-wiring
+branch: feat/live-grid-surfaces
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -71,7 +71,7 @@ in stages, each its own PR with human review:
 - Stage 3a shipped (#4757): the building blocks — throttled placement, fill
   intake by `clientId`, the venue book and its slot check, the grid's
   actions at the venue, and the environment that reads them.
-- Stage 3b in review (`feat/live-grid-wiring`): the production wiring, after
+- Stage 3b shipped (#4758): the production wiring, after
   closing the stage 3 review's findings. The environment reads the venue's
   book on every call rather than once at init; the venue slot check runs at
   start and resume; a stop closes only after its cancels settled; a
@@ -133,7 +133,7 @@ in stages, each its own PR with human review:
   and leg), and whether `tradeSide`/`positionId` are accepted on a one-way
   account (documented as "only required in hedge mode"). Both need a live
   account before stage 4 offers live grids.
-- Stage 4, not built: the surfaces — choosing live in the editor with its
+- Stage 4 in progress (`feat/live-grid-surfaces`): the surfaces — choosing live in the editor with its
   confirmation, live grids shown under their account.
 - Open: stage 4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
