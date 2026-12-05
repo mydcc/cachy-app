@@ -456,8 +456,12 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   void reconcile();
 
   const beat = (): void => {
-    if (bookAccount() === null || !runningLiveGrid()) return;
+    if (bookAccount() === null) return;
     try {
+      // The tab lock is granted after the mount's read, and live grids can be
+      // switched on later: an owed book is read before anyone asks to start.
+      if (venue.needsReconcile()) void reconcile();
+      if (!runningLiveGrid()) return;
       // Reads an owed book, books what the channel brought, watches the
       // positions and places a stop still missing.
       env.fills();

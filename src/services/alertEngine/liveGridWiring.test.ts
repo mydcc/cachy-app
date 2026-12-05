@@ -751,3 +751,25 @@ describe("FEAT-0879 review 3 R7 — each live opening carries a fresh read of it
     expect(r.place).not.toHaveBeenCalled();
   });
 });
+
+describe("FEAT-0879 review 3 R11 — a tab lock granted after the mount", () => {
+  it("reads the book on a later beat, with no grid running yet", async () => {
+    vi.useFakeTimers();
+    try {
+      let held = false;
+      const readPendingPage = vi.fn(async () => []);
+      const s = setup({ grids: () => [], readPendingPage, tabLock: { held: () => held, release: () => undefined } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(readPendingPage).not.toHaveBeenCalled();
+
+      held = true;
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(readPendingPage).toHaveBeenCalledTimes(1);
+      expect(s.wiring.env.bookUnreadable()).toBe(false);
+      s.wiring.teardown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
