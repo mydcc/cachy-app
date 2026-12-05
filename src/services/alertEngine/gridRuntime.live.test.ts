@@ -699,7 +699,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     book.applySnapshot({ orders: [], positions: [] });
     const placed: string[] = [];
     const cancelled: string[] = [];
-    const hooks: { onCancel?: () => void } = {};
+    const hooks: { onCancel?: () => void; hangCancel?: boolean } = {};
     let seq = 0;
     let positions: LiveBookPosition[] = [];
     const journal: JournalEntry[] = [];
@@ -721,7 +721,8 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           price: params.price.toString(),
           at: Date.now(),
         });
-        return { orderId };
+        // The venue's answer names the order, as the trade service returns it.
+        return { result: { orderId } };
       },
     });
     const env = createLiveGridEnvironment(
@@ -733,11 +734,14 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           positions: () => positions,
           bookUnreadable: () => book.bookUnreadable(),
           needsReconcile: () => book.needsReconcile(),
+          // The fake venue lists the order on its channel before it answers.
+          notePlaced: () => undefined,
           drainFills: (gridId) => book.drainFills(gridId),
         },
         grids: () => readGrids(),
         records: () => readGridStates(),
         cancelOrders: async (targets) => {
+          if (hooks.hangCancel) await new Promise(() => {});
           cancelled.push(...targets.map((target) => target.clientId ?? ""));
           // The venue answers the cancel on the order channel.
           for (const target of targets) {
@@ -888,6 +892,104 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     void gridRuntime.leaveLiveAccount(change);
 
     expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("withdraws what a start already under way lays, before the account is left (decision 12)", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    const starting = gridRuntime.startGrid("grid-1");
+    let cancelledAtChange: string[] = [];
+    let placedAtChange: string[] = [];
+
+    await gridRuntime.leaveLiveAccount(() => {
+      cancelledAtChange = [...h.cancelled];
+      placedAtChange = [...h.placed];
+    });
+    await starting;
+
+    expect(placedAtChange.length).toBeGreaterThan(0);
+    expect([...cancelledAtChange].sort()).toEqual([...placedAtChange].sort());
+  });
+
+  it("switches after a bounded wait and counts what may still rest when cancels hang", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    const openings = h.placed.length;
+    h.hooks.hangCancel = true;
+    const change = vi.fn();
+    vi.useFakeTimers();
+    try {
+      const leaving = gridRuntime.leaveLiveAccount(change);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(change).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(change).toHaveBeenCalledTimes(1);
+      expect(await leaving).toEqual({ failed: openings });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  const configureLive = (over: Partial<LiveGridPorts> = {}) =>
+    gridRuntime.configure(buildTestEnv({ paperEnabled: () => false, live: livePorts(over) }));
+
+  it("refuses to leave the account from a tab that does not run its live grid (decision 12)", async () => {
+    configureLive({ executingAccount: () => null, accountTradedElsewhere: () => "acc-1" });
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1" });
+    const change = vi.fn();
+
+    expect(await gridRuntime.leaveLiveAccount(change)).toEqual({ failed: 0, refused: true });
+    expect(change).not.toHaveBeenCalled();
+
+    patchGridState("grid-1", { status: "closed" });
+    expect(await gridRuntime.leaveLiveAccount(change)).toEqual({ failed: 0 });
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an account's keys while a live grid runs on it", async () => {
+    configureLive();
+    saveGrid(liveGrid());
+    const remove = vi.fn();
+    for (const status of ["active", "paused", "stopping"] as const) {
+      patchGridState("grid-1", { status, liveAccountId: "acc-1" });
+      expect(await gridRuntime.removeAccountUnlessHeld("acc-1", remove)).toBe(false);
+    }
+    expect(remove).not.toHaveBeenCalled();
+
+    expect(await gridRuntime.removeAccountUnlessHeld("acc-2", remove)).toBe(true);
+    patchGridState("grid-1", { status: "closed" });
+    expect(await gridRuntime.removeAccountUnlessHeld("acc-1", remove)).toBe(true);
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not remove an account a start under way is binding", async () => {
+    harness();
+    saveGrid(liveGrid());
+    const starting = gridRuntime.startGrid("grid-1");
+    const remove = vi.fn();
+
+    expect(await gridRuntime.removeAccountUnlessHeld("acc-1", remove)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    await starting;
+  });
+
+  it("ends a grid locally once its account is gone, and only then", async () => {
+    configureLive();
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "active", liveAccountId: "gone", openSlots: [1] });
+
+    expect(await gridRuntime.endOrphanedGrid("grid-1", () => true)).toEqual({
+      ok: false,
+      reason: "account-still-exists",
+    });
+    expect(readGridState("grid-1")?.status).toBe("active");
+
+    expect(await gridRuntime.endOrphanedGrid("grid-1", (id) => id !== "gone")).toEqual({ ok: true });
+    expect(readGridState("grid-1")).toMatchObject({ status: "closed", openSlots: [] });
+    expect(paperState.orders).toHaveLength(0);
   });
 
   it("names the run's resolved range stop, which the grid document does not carry (C2)", () => {

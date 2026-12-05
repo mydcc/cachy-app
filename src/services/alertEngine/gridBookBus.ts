@@ -92,7 +92,7 @@ export function gridWatchedSymbols(): readonly string[] {
   return watchedSymbols();
 }
 
-type GridAccountLeaver = (change: () => void) => Promise<{ failed: number }>;
+type GridAccountLeaver = (change: () => void) => Promise<{ failed: number; refused?: boolean }>;
 
 let accountLeaver: GridAccountLeaver | null = null;
 
@@ -105,10 +105,27 @@ export function setGridAccountLeaver(next: GridAccountLeaver | null): void {
  * account) after live openings are withdrawn. Without a grid runtime it runs
  * at once.
  */
-export function leaveGridAccount(change: () => void): Promise<{ failed: number }> {
+export function leaveGridAccount(
+  change: () => void,
+): Promise<{ failed: number; refused?: boolean }> {
   if (accountLeaver !== null) return accountLeaver(change);
   change();
   return Promise.resolve({ failed: 0 });
+}
+
+type GridAccountRemover = (accountId: string, remove: () => void) => Promise<boolean>;
+
+let accountRemover: GridAccountRemover | null = null;
+
+export function setGridAccountRemover(next: GridAccountRemover | null): void {
+  accountRemover = next;
+}
+
+/** Runs `remove` unless a live grid runs on the account; `false` when held. */
+export function removeGridAccount(accountId: string, remove: () => void): Promise<boolean> {
+  if (accountRemover !== null) return accountRemover(accountId, remove);
+  remove();
+  return Promise.resolve(true);
 }
 
 export function setGridSlotReservationCheck(next: GridSlotReservationCheck | null): void {

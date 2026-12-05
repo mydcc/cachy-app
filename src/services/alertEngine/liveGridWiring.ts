@@ -333,6 +333,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   const ports: LiveGridPorts = {
     limits: () => deps.limits(),
     executingAccount,
+    accountTradedElsewhere: () =>
+      deps.paperEnabled() || deps.tabLock.held() ? undefined : deps.activeAccount()?.id,
     confirmations: () => ({
       "place-order": deps.requires("place-order"),
       "cancel-order": deps.requires("cancel-order"),
@@ -450,7 +452,13 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         // One by one, by order id: a live grid never sends `cancel-all`
         // (ADR-0031 decision 9).
         const failed: string[] = [];
+        const account = executingAccount()?.id;
         for (const target of targets) {
+          // Another account's keys must never sign what is left of this one's.
+          if (executingAccount()?.id !== account) {
+            failed.push(target.orderId);
+            continue;
+          }
           try {
             await deps.cancelOrder(target.symbol, target.orderId);
           } catch (e) {

@@ -895,3 +895,48 @@ describe("FEAT-0879 — a side a live grid holds takes no manual add", () => {
     expect(s.holds.at(-1)).toBeNull();
   });
 });
+
+describe("FEAT-0879 — a withdrawal never goes out under another account", () => {
+  it("sends no further cancel once the executing account changed, and counts the rest", async () => {
+    let account = "acc-1";
+    const sent: string[] = [];
+    const resting = (n: number) => ({
+      orderId: `o-${n}`,
+      clientId: `grid:g-1:s${n}:open`,
+      symbol: "BTCUSDT",
+      side: "BUY",
+      amount: "0.01",
+      price: "41000",
+      filled: "0",
+      fee: "0",
+      status: "NEW",
+    });
+    const s = setup({
+      activeAccount: () => ({ id: account, exchange: "bitunix" }),
+      readPendingPage: async () => [resting(1), resting(2)] as never,
+      cancelOrder: async (_symbol, orderId) => {
+        sent.push(orderId);
+        account = "acc-2";
+      },
+    });
+    await s.wiring.reconcile();
+
+    s.wiring.env.cancelOrdersOwnedBy("g-1");
+
+    expect(await s.wiring.env.settleCancels?.("g-1")).toMatchObject({ failed: 1 });
+    expect(sent).toEqual(["o-1"]);
+  });
+
+  it("names the active account only in a tab that does not trade it", () => {
+    const owner = setup();
+    const other = setup({ tabLock: { held: () => false, release: () => undefined } as never });
+    const paper = setup({
+      paperEnabled: () => true,
+      tabLock: { held: () => false, release: () => undefined } as never,
+    });
+
+    expect(owner.wiring.env.live?.accountTradedElsewhere?.()).toBeUndefined();
+    expect(other.wiring.env.live?.accountTradedElsewhere?.()).toBe("acc-1");
+    expect(paper.wiring.env.live?.accountTradedElsewhere?.()).toBeUndefined();
+  });
+});

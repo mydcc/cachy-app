@@ -88,6 +88,7 @@ import type { BotCloseParams } from "./botExits";
 import {
   setGridBookResetListener,
   setGridAccountLeaver,
+  setGridAccountRemover,
   setGridEntryCheck,
   setGridPriceListener,
   setGridSlotReservationCheck,
@@ -217,6 +218,8 @@ export interface LiveGridPorts {
   limits: () => LiveGridLimits;
   /** The exchange account executing now; `null` while paper is on or none is set up. */
   executingAccount: () => LiveExecutingAccount | null;
+  /** The active account, named only in a tab that does not trade it (another does). */
+  accountTradedElsewhere?: () => string | undefined;
   /** The confirmation policy for the actions a run needs (decision 11). */
   confirmations: () => LiveRunConfirmations;
   /** The account's settings for a symbol, read from the venue (decision 7). */
@@ -253,6 +256,9 @@ export const GRID_LEVERAGE_REQUIRED = "leverage-required";
 
 /** FEAT-0879 — a live grid with no venue runtime to run it (stage 3 builds one). */
 export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
+
+/** The longest leaving an account waits for its openings to be withdrawn. */
+const LEAVE_ACCOUNT_DEADLINE_MS = 30_000;
 
 /** The lock key every live start shares (H9); no grid id can take this form. */
 const LIVE_START_LOCK = "\u0000live-start";
@@ -454,6 +460,7 @@ export class GridRuntime {
       setGridPriceListener(null);
       setGridWatchedSymbols(null);
       setGridAccountLeaver(null);
+      setGridAccountRemover(null);
       this.locks.clear();
       this.selfMutationDepth = 0;
       this.ownSyncDepth = 0;
@@ -466,6 +473,7 @@ export class GridRuntime {
       setGridEntryCheck((gridId, symbol, side) => this.isEntryRefused(gridId, symbol, side, env));
       setGridBookResetListener(() => this.handleBookReset());
       setGridAccountLeaver((change) => this.leaveLiveAccount(change));
+      setGridAccountRemover((accountId, remove) => this.removeAccountUnlessHeld(accountId, remove));
       setGridPriceListener((symbol, price) => this.notifyPrice(symbol, price));
       setGridWatchedSymbols(() => [
         ...new Set([
@@ -794,62 +802,186 @@ export class GridRuntime {
     }
   }
 
+  /** The live grids running on one account. Throws when the stores cannot be read. */
+  private runningLiveGridIds(accountId: string): string[] {
+    const states = readGridStates();
+    return readGrids()
+      .filter((grid) => {
+        const record = states[grid.id];
+        return (
+          isLiveGrid(grid) && record?.liveAccountId === accountId && LIVE_GRID_RUNNING.has(record.status)
+        );
+      })
+      .map((grid) => grid.id);
+  }
+
+  /** `runningLiveGridIds`, or `null` when unreadable: unread is not free. */
+  private readRunningLiveGridIds(accountId: string): string[] | null {
+    try {
+      return this.runningLiveGridIds(accountId);
+    } catch (e) {
+      logger.error("alerts", "[GridRuntime] Live grids unreadable while leaving the account", e);
+      return null;
+    }
+  }
+
   /**
    * ADR-0031 decision 12 — withdraws the resting openings of the live grids on
    * the executing account while its keys still sign, then runs `change` (the
    * switch itself). Positions, their closes and their venue stops stay.
-   * `failed` counts what may still rest; `change` runs either way. With
-   * nothing to withdraw, `change` runs before this returns.
+   * `failed` counts what may still rest; `change` runs either way, at the
+   * latest after `LEAVE_ACCOUNT_DEADLINE_MS`. With nothing to withdraw and no
+   * start under way, `change` runs before this returns. `refused` means another
+   * tab runs the account's live grids: only it can withdraw, so nothing
+   * changes here.
    */
-  public leaveLiveAccount(change: () => void): Promise<{ failed: number }> {
+  public async leaveLiveAccount(
+    change: () => void,
+  ): Promise<{ failed: number; refused?: boolean }> {
     const env = this.env;
+    const elsewhere = env?.live?.accountTradedElsewhere?.();
+    if (elsewhere !== undefined && this.readRunningLiveGridIds(elsewhere)?.length !== 0) {
+      return { failed: 0, refused: true };
+    }
     const accountId =
       env?.live && !env.paperEnabled() ? env.live.executingAccount()?.id : undefined;
-    let ids: string[] = [];
-    let unread = 0;
-    if (accountId !== undefined) {
-      try {
-        const states = readGridStates();
-        ids = readGrids()
-          .filter((grid) => {
-            const record = states[grid.id];
-            return (
-              isLiveGrid(grid) &&
-              record?.liveAccountId === accountId &&
-              LIVE_GRID_RUNNING.has(record.status)
-            );
-          })
-          .map((grid) => grid.id);
-      } catch (e) {
-        logger.error("alerts", "[GridRuntime] Live grids unreadable while leaving the account", e);
-        unread = 1;
+    if (env === null || accountId === undefined) {
+      change();
+      return { failed: 0 };
+    }
+    // A start holding the lock binds its grid only later: wait for it.
+    if (!this.locks.has(LIVE_START_LOCK)) {
+      const ids = this.readRunningLiveGridIds(accountId);
+      if (ids === null || ids.length === 0) {
+        change();
+        return { failed: ids === null ? 1 : 0 };
       }
     }
-    if (env === null || ids.length === 0) {
-      change();
-      return Promise.resolve({ failed: unread });
-    }
+    return this.withdrawThenChange(env, accountId, change);
+  }
+
+  private async withdrawThenChange(
+    env: GridRuntimeEnvironment,
+    accountId: string,
+    change: () => void,
+  ): Promise<{ failed: number }> {
     let failed = 0;
+    let changed = false;
+    const changeOnce = () => {
+      if (changed) return;
+      changed = true;
+      change();
+    };
+    let expire: () => void = () => undefined;
+    const expired = new Promise<null>((resolve) => {
+      expire = () => resolve(null);
+    });
     // Every grid's lock is held until `change` has run: a pass queued meanwhile
     // runs after it, on an account that is no longer the grid's.
-    const withdrawFrom = async (index: number): Promise<void> => {
+    const withdrawFrom = async (ids: string[], index: number): Promise<void> => {
+      if (changed) return;
       const id = ids[index];
       if (id === undefined) {
-        change();
+        changeOnce();
         return;
       }
       await this.withGridLock(id, async () => {
+        if (changed) return;
         try {
           env.cancelOpeningOrdersOwnedBy(id);
-          failed += (await env.settleCancels?.(id))?.failed ?? 0;
+          const settled = await Promise.race([env.settleCancels?.(id), expired]);
+          if (settled === null) return;
+          failed += settled?.failed ?? 0;
         } catch (e) {
           logger.error("alerts", `[GridRuntime] Openings of ${id} not withdrawn before the switch`, e);
           failed += 1;
         }
-        await withdrawFrom(index + 1);
+        await withdrawFrom(ids, index + 1);
       });
     };
-    return this.withGridLock(LIVE_START_LOCK, () => withdrawFrom(0)).then(() => ({ failed }));
+    const locked = this.withGridLock(LIVE_START_LOCK, async () => {
+      if (changed) return;
+      const ids = this.readRunningLiveGridIds(accountId);
+      if (ids === null) {
+        failed += 1;
+        changeOnce();
+        return;
+      }
+      await withdrawFrom(ids, 0);
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => {
+        try {
+          failed = this.countRestingOpenings(env, accountId);
+          changeOnce();
+          resolve();
+        } catch (e) {
+          reject(e);
+        } finally {
+          expire();
+        }
+      }, LEAVE_ACCOUNT_DEADLINE_MS);
+    });
+    try {
+      await Promise.race([locked, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+    return { failed };
+  }
+
+  /** What may still rest when the wait ran out; never none. */
+  private countRestingOpenings(env: GridRuntimeEnvironment, accountId: string): number {
+    const ids = new Set(this.readRunningLiveGridIds(accountId) ?? []);
+    const resting = env
+      .orders()
+      .filter((o) => o.botId !== undefined && ids.has(o.botId) && o.tradeSide === "OPEN").length;
+    return Math.max(1, resting);
+  }
+
+  /**
+   * ADR-0031 decision 12 — removing an account destroys its keys, so it is
+   * refused while a live grid runs on it: stop the grid first.
+   */
+  public async removeAccountUnlessHeld(accountId: string, remove: () => void): Promise<boolean> {
+    const attempt = () => {
+      if (this.readRunningLiveGridIds(accountId)?.length !== 0) return false;
+      remove();
+      return true;
+    };
+    if (!this.locks.has(LIVE_START_LOCK)) return attempt();
+    return this.withGridLock(LIVE_START_LOCK, async () => attempt());
+  }
+
+  /**
+   * A live grid whose account no longer exists can reach no venue. It is closed
+   * on this device only, so it stops holding budget and can be deleted.
+   */
+  public endOrphanedGrid(
+    gridId: string,
+    accountExists: (accountId: string) => boolean,
+  ): Promise<GridActionResult> {
+    return this.withLiveLock(gridId, async () => {
+      const grid = getGrid(gridId);
+      if (!grid) return { ok: false, reason: "grid-not-found" };
+      const bound = readGridState(gridId)?.liveAccountId;
+      if (!isLiveGrid(grid) || bound === undefined || accountExists(bound)) {
+        return { ok: false, reason: "account-still-exists" };
+      }
+      patchGridState(gridId, {
+        status: "closed",
+        stopReason: "manual",
+        openSlots: [],
+        armedAt: undefined,
+      });
+      this.pendingMarkAnchors.delete(gridId);
+      this.heldBack.delete(gridId);
+      this.priceStops.delete(gridId);
+      this.droppedTrendFilters.delete(gridId);
+      this.env?.syncSubscriptions?.();
+      return { ok: true };
+    });
   }
 
   /**

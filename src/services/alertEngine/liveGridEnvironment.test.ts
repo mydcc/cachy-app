@@ -1812,13 +1812,14 @@ describe("FEAT-0879 — a venue order never needs a clientId a second time", () 
         attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "ab".repeat(32) },
     };
 
-    function run(answers: Array<"ok" | Error>) {
+    function run(answers: Array<"ok" | "unnamed" | Error>) {
         const sent: string[] = [];
         const noted: string[] = [];
         const base = baseEnv();
         base.placeGridOrder = async (params) => {
             sent.push(params.clientId);
             const answer = answers.shift() ?? "ok";
+            if (answer === "unnamed") return { result: {} };
             if (answer !== "ok") throw answer;
             return { result: { orderId: `o-${sent.length}` } };
         };
@@ -1840,6 +1841,15 @@ describe("FEAT-0879 — a venue order never needs a clientId a second time", () 
 
         expect(r.sent).toEqual(["grid:g-1:s0:open", "grid:g-1:s0:open:c1", "grid:g-1:s0:open:c2"]);
         expect(r.noted).toEqual(r.sent);
+    });
+
+    it("keeps the id after an answer that names no order, so the venue can refuse a double", async () => {
+        const r = run(["unnamed"]);
+
+        await r.place();
+        await r.place();
+
+        expect(r.sent).toEqual(["grid:g-1:s0:open", "grid:g-1:s0:open"]);
     });
 
     it("keeps the id after a request nobody answered, so the venue can still refuse a double", async () => {

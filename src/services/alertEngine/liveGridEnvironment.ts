@@ -1058,7 +1058,6 @@ export function createLiveGridEnvironment(
       let answer: unknown;
       try {
         answer = await throttle.place(() => base.placeGridOrder(sent));
-        cycles.advance(params.clientId);
       } catch (e) {
         if (isDuplicateClientId(e)) cycles.advance(params.clientId);
         // The gate's refusal never left the device; anything else may have.
@@ -1071,6 +1070,9 @@ export function createLiveGridEnvironment(
         deps.onPlacementFailed?.();
         return answer;
       }
+      // Only a named order spends the id: an unnamed answer keeps it, so the
+      // venue refuses a second one should the first have landed.
+      cycles.advance(params.clientId);
       deps.venue.notePlaced(placedMessage(sent, orderId, clock()));
       deps.onPlacementAccepted?.();
       return answer;
