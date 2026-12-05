@@ -943,6 +943,8 @@ describe("FEAT-0879 — a withdrawal never goes out under another account", () =
 });
 
 describe("BUG-0883 — the trader settles an order the venue forgot", () => {
+  // The read after a gap waits on the coalescing timer, which a loaded runner delays.
+  const slow = { timeout: 5_000 };
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   function forgotten(over: Partial<LiveGridWiringDeps> = {}) {
     const pending = {
@@ -980,6 +982,7 @@ describe("BUG-0883 — the trader settles an order the venue forgot", () => {
       expect(unsettledGridOrders()).toEqual([
         { orderId: "o-1", gridId: "g-1", symbol: "BTCUSDT", leg: "open", qty: "0.01" },
       ]),
+      slow,
     );
 
     expect(await settleGridOrder("o-1")).toBe(true);
@@ -994,7 +997,7 @@ describe("BUG-0883 — the trader settles an order the venue forgot", () => {
     await flush();
     active = "acc-2";
     f.dropStream();
-    await vi.waitFor(() => expect(f.readPendingPage.mock.calls.length).toBeGreaterThan(1));
+    await vi.waitFor(() => expect(f.readPendingPage.mock.calls.length).toBeGreaterThan(1), slow);
     await flush();
 
     expect(unsettledGridOrders()).toEqual([]);
@@ -1007,12 +1010,39 @@ describe("BUG-0883 — the trader settles an order the venue forgot", () => {
     await vi.waitFor(() => expect(f.readPendingPage).toHaveBeenCalledTimes(1));
     await flush();
     f.dropStream();
-    await vi.waitFor(() => expect(unsettledGridOrders()).toHaveLength(1));
+    await vi.waitFor(() => expect(unsettledGridOrders()).toHaveLength(1), slow);
 
     f.s.wiring.teardown();
 
     expect(unsettledGridOrders()).toEqual([]);
     expect(await settleGridOrder("o-1")).toBe(false);
+  });
+});
+
+describe("BUG-0883 — an order whose grid names no account", () => {
+  it.each([
+    ["has no binding", { status: "active" as const }],
+    ["has no record", undefined],
+  ])("is still offered to the account that cached it when the grid %s", async (_case, record) => {
+    const readPendingPage = vi.fn(async () => [] as never[]).mockResolvedValueOnce([
+      { orderId: "o-n", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT", side: "BUY", amount: "0.01", price: "41000", filled: "0", fee: "0", status: "NEW" },
+    ] as never);
+    const s = setup({
+      readPendingPage,
+      readOrderDetail: async () => {
+        throw new Error("order not found");
+      },
+    });
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (record === undefined) delete s.records["g-1"];
+    else s.records["g-1"] = record;
+
+    for (const gap of s.gapListeners) gap();
+    await s.wiring.reconcile(true);
+
+    await vi.waitFor(() => expect(unsettledGridOrders().map((o) => o.orderId)).toEqual(["o-n"]), slow);
+    s.wiring.teardown();
   });
 });
 

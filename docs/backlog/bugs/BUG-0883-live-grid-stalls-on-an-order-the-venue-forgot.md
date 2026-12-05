@@ -38,7 +38,8 @@ there is no way out: neither the trader nor a later read can settle the order.
 Decided by the owner on 2026-12-05: the trader confirms "checked at the
 exchange" for the named order. The venue's detail still wins if it answers
 again. Otherwise the order's trades are booked as filled and the rest counts
-as cancelled (ADR-0031 decision 8). Nothing settles on its own.
+as cancelled (ADR-0031 decision 8). Nothing settles on its own: a settlement
+that fails, or an account switch, spends the confirmation.
 
 ## Acceptance criteria
 

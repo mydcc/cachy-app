@@ -142,8 +142,9 @@ them.
    venue does not give is settled only on the trader's confirmation that it no
    longer rests: its trades are booked as filled, the rest counts as
    cancelled. Trades that cannot be read, name another order or prove less
-   than was already booked settle nothing, and only the account the grid is
-   bound to can settle it.
+   than was already booked settle nothing. Only the account that cached the
+   order can settle it, never one the grid is not bound to, and a failed
+   settlement or an account switch spends the confirmation.
 
 9. **Openings rest as `POST_ONLY`; closes are reduce-only; cancels name the
    order.** ADR-0027 point 13 holds on the venue. A stop-out cancels exactly

@@ -44,6 +44,8 @@ export interface VenueReadPorts {
   orderTrades?: (orderId: string, side: "BUY" | "SELL") => Promise<readonly VenueTrade[]>;
   /** BUG-0883 — the trader's word that an order without an answer no longer rests. */
   confirmedGone?: (orderId: string) => boolean;
+  /** The size already booked for an order, which its trades must at least prove. */
+  bookedQty?: (orderId: string) => string;
 }
 
 /**
@@ -95,6 +97,7 @@ async function priceByTrades(
 async function settleByTrades(
   order: LiveBookOrder,
   orderTrades: VenueReadPorts["orderTrades"],
+  booked: string,
 ): Promise<LiveBookOrder> {
   if (orderTrades === undefined) throw new UnsettledOrdersError([order]);
   const trades = await orderTrades(order.orderId, order.side);
@@ -103,7 +106,8 @@ async function settleByTrades(
   }
   const summary = tradesSummary(trades);
   const filled = summary?.qty ?? new Decimal(0);
-  if (filled.lt(order.filledQty || "0")) throw new Error(`order-trades-short:${order.orderId}`);
+  // The cached row may lag what the channel already booked.
+  if (filled.lt(Decimal.max(order.filledQty || "0", booked))) throw new Error(`order-trades-short:${order.orderId}`);
   if (summary === null) return { ...order, filledQty: "0", status: "CANCELED" };
   return {
     ...order,
@@ -139,7 +143,9 @@ export async function readVenueSnapshot(
         failure = error;
       }
       if (detail !== null) return priceByTrades(detail, ports.orderTrades);
-      if (ports.confirmedGone?.(order.orderId)) return settleByTrades(order, ports.orderTrades);
+      if (ports.confirmedGone?.(order.orderId)) {
+        return settleByTrades(order, ports.orderTrades, ports.bookedQty?.(order.orderId) ?? "0");
+      }
       // Without it the fill (or the cancel) stays unknown, and a book that
       // guesses either way places against a ladder that is not there.
       unsettled.push(order);
@@ -159,25 +165,36 @@ export interface VenueReconciler {
   ensure(): Promise<boolean>;
   /** BUG-0883 — the orders whose unknown fate keeps the book owed. */
   unsettled(): readonly LiveBookOrder[];
-  /** The trader's word for one of them; the next read settles it by its trades. */
+  /**
+   * The trader's word for one of them; the next read settles it by its trades.
+   * A settlement that fails, or an account switch, spends the word.
+   */
   confirmGone(orderId: string): void;
 }
 
 export function createVenueReconciler(
-  book: Pick<LiveVenueBook, "orders" | "applySnapshot" | "needsReconcile" | "beginRead" | "abortRead">,
+  book: Pick<
+    LiveVenueBook,
+    "orders" | "applySnapshot" | "needsReconcile" | "beginRead" | "abortRead" | "accountEpoch" | "bookedQty"
+  >,
   ports: VenueReadPorts,
   onError: (error: unknown) => void = () => undefined,
 ): VenueReconciler {
   let running: Promise<boolean> | null = null;
   let unsettled: readonly LiveBookOrder[] = [];
-  const confirmed = new Set<string>();
+  let unsettledAt = 0;
+  // Order id to the account epoch it was confirmed in.
+  const confirmed = new Map<string, number>();
+  const named = (): readonly LiveBookOrder[] => (book.accountEpoch() === unsettledAt ? unsettled : []);
 
   const run = async (): Promise<boolean> => {
     book.beginRead();
+    const epoch = book.accountEpoch();
     try {
       const snapshot = await readVenueSnapshot(book.orders(), {
         ...ports,
-        confirmedGone: (orderId) => confirmed.has(orderId),
+        confirmedGone: (orderId) => confirmed.get(orderId) === epoch,
+        bookedQty: (orderId) => book.bookedQty(orderId),
       });
       book.applySnapshot(snapshot);
       unsettled = [];
@@ -186,7 +203,12 @@ export function createVenueReconciler(
     } catch (error) {
       book.abortRead();
       // Any other failure says nothing new about the orders already named.
-      if (error instanceof UnsettledOrdersError) unsettled = error.orders;
+      if (error instanceof UnsettledOrdersError) {
+        unsettled = error.orders;
+        unsettledAt = epoch;
+      } else {
+        confirmed.clear();
+      }
       // The book stays owed: placements remain refused until a read lands.
       onError(error);
       return false;
@@ -194,9 +216,9 @@ export function createVenueReconciler(
   };
 
   return {
-    unsettled: () => unsettled,
+    unsettled: named,
     confirmGone(orderId) {
-      if (unsettled.some((order) => order.orderId === orderId)) confirmed.add(orderId);
+      if (named().some((order) => order.orderId === orderId)) confirmed.set(orderId, unsettledAt);
     },
     ensure() {
       if (running !== null) return running;

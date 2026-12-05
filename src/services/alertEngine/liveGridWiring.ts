@@ -284,7 +284,11 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     const all = records();
     return reconciler.unsettled().flatMap((order) => {
       const owner = order.clientId === undefined ? null : gridClientIdOf(order.clientId);
-      if (owner === null || all[owner.gridId]?.liveAccountId !== account) return [];
+      if (owner === null) return [];
+      // The list is the executing account's cache; a grid without a binding
+      // would otherwise keep the book owed with no way out.
+      const bound = all[owner.gridId]?.liveAccountId;
+      if (bound !== undefined && bound !== account) return [];
       return [{ orderId: order.orderId, gridId: owner.gridId, symbol: order.symbol, leg: owner.leg, qty: order.qty }];
     });
   };

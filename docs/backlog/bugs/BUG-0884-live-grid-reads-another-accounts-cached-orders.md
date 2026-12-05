@@ -36,9 +36,9 @@ The cache carries no account.
 
 ## Fix
 
-The book now caches orders per account. Read, and ask for, only the executing account's orders. What was cached for
-the other account must survive until it executes again, so its fills are not
-lost.
+The book caches orders per account, so only the executing account's orders are
+read and asked for. What was cached for the other account survives until it
+executes again, so its fills are not lost.
 
 ## Acceptance criteria
 

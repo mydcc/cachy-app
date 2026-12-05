@@ -75,6 +75,10 @@ export interface LiveVenueBook {
   beginRead(): void;
   /** The read failed: stop holding messages for a snapshot that won't come. */
   abortRead(): void;
+  /** BUG-0884 — changes with every switch of the executing account. */
+  accountEpoch(): number;
+  /** The cumulative size already booked for an order. */
+  bookedQty(orderId: string): string;
 }
 
 /** The venue reports a cumulative filled quantity; this keeps the last one. */
@@ -116,11 +120,15 @@ export function createLiveVenueBook(
    */
   let owner: string | undefined;
   const parked = new Map<string, LiveBookOrder[]>();
-  let readFor: string | undefined;
+  // Counted, not compared by id: a read the account left and came back to
+  // was partly answered under the other account's keys.
+  let epoch = 0;
+  let readAt: number | undefined;
   const align = (): void => {
     const next = accountId?.();
     if (next === undefined || next === owner) return;
     if (owner !== undefined) {
+      epoch += 1;
       parked.set(owner, orders);
       orders = parked.get(next) ?? [];
       read = false;
@@ -189,11 +197,9 @@ export function createLiveVenueBook(
     applySnapshot(snapshot) {
       align();
       // BUG-0884: a read another account's keys began says nothing about this one.
-      if (readFor !== undefined && readFor !== owner) {
-        readFor = undefined;
-        return;
-      }
-      readFor = undefined;
+      const stale = readAt !== undefined && readAt !== epoch;
+      readAt = undefined;
+      if (stale) return;
       orders = snapshot.orders.map((order) => ({ ...order }));
       positions = snapshot.positions.map((position) => ({ ...position }));
       read = true;
@@ -264,13 +270,18 @@ export function createLiveVenueBook(
     markRateLimited: markOwed,
     beginRead() {
       align();
-      readFor = owner;
+      readAt = epoch;
       duringRead = [];
       placedDuringRead = [];
       owedSinceReadBegan = false;
     },
+    accountEpoch() {
+      align();
+      return epoch;
+    },
+    bookedQty: (orderId) => fills.booked(orderId).toString(),
     abortRead() {
-      readFor = undefined;
+      readAt = undefined;
       duringRead = null;
       placedDuringRead = [];
       owedSinceReadBegan = false;

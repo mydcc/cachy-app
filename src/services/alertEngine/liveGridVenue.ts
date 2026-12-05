@@ -148,6 +148,8 @@ export interface LiveFillBook {
   apply(event: VenueOrderEvent): FillIntakeResult;
   /** The fills a grid has not been given yet. */
   drain(gridId: string): LiveSlotFill[];
+  /** The cumulative size already booked for an order; zero when none was. */
+  booked(orderId: string): Decimal;
 }
 
 /** What one order has booked so far: its filled size, value and fee. */
@@ -309,6 +311,7 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       pending.set(order.gridId, queue);
       return { kind: "fill", fill };
     },
+    booked: (orderId) => marks.get(orderId)?.cum ?? new Decimal(0),
     drain(gridId) {
       const queue = pending.get(gridId) ?? [];
       pending.set(gridId, []);
