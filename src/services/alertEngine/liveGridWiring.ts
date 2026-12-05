@@ -86,7 +86,7 @@ export interface LiveGridWiringDeps {
    * Review #3/#5 — one page of the account's trades for a position or an
    * order, newest first, older than `endTime` when given (`/api/sync`).
    */
-  readTrades: (filter: { positionId?: string; orderId?: string; endTime?: number }) => Promise<unknown>;
+  readTrades: (filter: { positionId?: string; orderId?: string; skip?: number }) => Promise<unknown>;
   /** Review #5 — the venue closed a grid's position on its own: stop the run. */
   onExternalExit: (gridId: string) => void;
   /** Review 2, N2 — each order's booked fill, kept on the device across reloads. */
@@ -189,8 +189,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         });
         return [];
       },
-      orderTrades: (orderId) =>
-        readAllTrades((endTime) => deps.readTrades({ orderId, ...(endTime !== undefined ? { endTime } : {}) })),
+      orderTrades: (orderId, side) =>
+        readAllTrades((skip) => deps.readTrades({ orderId, ...(skip > 0 ? { skip } : {}) }), { orderSide: side }),
       orderDetail: async (orderId) => {
         const order = await deps.readOrderDetail(orderId);
         return order === null ? null : liveBookOrderOf(order);
@@ -346,10 +346,10 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       nextJournalId: () => deps.nextJournalId(),
       rangeStops: (gridId) => deps.rangeStops(gridId),
       reconcile,
-      readPositionTrades: (positionId) =>
-        readAllTrades((endTime) =>
-          deps.readTrades({ positionId, ...(endTime !== undefined ? { endTime } : {}) }),
-        ),
+      readPositionTrades: (positionId, side) =>
+        readAllTrades((skip) => deps.readTrades({ positionId, ...(skip > 0 ? { skip } : {}) }), {
+          positionSide: side,
+        }),
       onExternalExit: (gridId) => deps.onExternalExit(gridId),
       readPositionStops: async (symbol, positionId) =>
         positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),

@@ -84,6 +84,16 @@ describe('POST /api/sync', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('positionId=1234567890123456789');
   });
 
+  it('passes a page offset through to the venue (N11)', async () => {
+    const payload = { positionId: '1', limit: 100, skip: 100 };
+    const { request } = await signedEnvelopeRequest('/api/sync', payload, buildSyncQueryParams(payload));
+
+    const response = await handler(request);
+
+    expect(response.status).toBe(200);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('skip=100');
+  });
+
   it('refuses an id that is not one, before anything is signed or sent', async () => {
     // Signed over exactly this payload, so only the schema can refuse it.
     const payload = { orderId: '1&symbol=ETHUSDT' };

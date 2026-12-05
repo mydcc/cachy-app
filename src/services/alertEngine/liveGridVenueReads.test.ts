@@ -233,19 +233,31 @@ describe("FEAT-0879 review #5 — every trade of a position, not the newest hund
     ctime,
   });
 
-  it("walks back by time until a page comes back short", async () => {
-    // 150 trades, newest first, one per millisecond.
-    const all = Array.from({ length: 150 }, (_, i) => row(150 - i, 10_000 - i));
-    const readPage = vi.fn(async (endTime?: number) => {
-      const older = endTime === undefined ? all : all.filter((t) => t.ctime <= endTime);
-      return { data: older.slice(0, 100) };
+  it("pages by the documented skip until a page comes back short (N11)", async () => {
+    // 250 trades, newest first, all in the same millisecond: a time cursor
+    // could not tell them apart, a count can.
+    const all = Array.from({ length: 250 }, (_, i) => row(250 - i, 10_000));
+    const readPage = vi.fn(async (skip: number) => ({ data: all.slice(skip, skip + 100) }));
+
+    const trades = await readAllTrades(readPage);
+
+    expect(trades).toHaveLength(250);
+    expect(readPage.mock.calls.map(([skip]) => skip)).toEqual([0, 100, 200]);
+  });
+
+  it("reads a trade twice only once when a new one pushed the list on", async () => {
+    let all = Array.from({ length: 150 }, (_, i) => row(150 - i, 10_000 - i));
+    const readPage = vi.fn(async (skip: number) => {
+      const page = { data: all.slice(skip, skip + 100) };
+      // A fill lands between the pages: everything moves one place back.
+      if (skip === 0) all = [row(151, 20_000), ...all];
+      return page;
     });
 
     const trades = await readAllTrades(readPage);
 
-    expect(trades).toHaveLength(150);
-    expect(new Set(trades.map((t) => t.tradeId)).size).toBe(150);
-    expect(readPage).toHaveBeenNthCalledWith(1, undefined);
+    expect(new Set(trades.map((t) => t.tradeId)).size).toBe(trades.length);
+    expect(trades.map((t) => t.tradeId)).toContain("t-1");
   });
 
   it("refuses a history it cannot reach the start of", async () => {
@@ -253,5 +265,46 @@ describe("FEAT-0879 review #5 — every trade of a position, not the newest hund
     const readPage = async () => ({ data: Array.from({ length: 100 }, () => row(t, t--)) });
 
     await expect(readAllTrades(readPage)).rejects.toThrow("trades-unbounded");
+  });
+});
+
+describe("FEAT-0879 review 2 N10 — a trade the venue lists without its side", () => {
+  const bare = (over: Record<string, unknown> = {}) => ({
+    tradeId: "t-1",
+    orderId: "o-1",
+    qty: "0.01",
+    price: "40000",
+    fee: "0.1",
+    ctime: 1000,
+    ...over,
+  });
+
+  it("reads the side of a grid order off its clientId's leg", () => {
+    const trades = venueTradesOf(
+      { data: [bare({ clientId: "grid:g-1:s0:open" }), bare({ tradeId: "t-2", clientId: "grid:g-1:s0:close" })] },
+      { positionSide: "short" },
+    );
+
+    expect(trades.map((t) => t.side)).toEqual(["SELL", "BUY"]);
+  });
+
+  it("reads a reduce-only trade as the close of the position it reduced", () => {
+    expect(venueTradesOf({ data: [bare({ reduceOnly: true })] }, { positionSide: "long" })[0].side).toBe("SELL");
+  });
+
+  it("takes the order's own side for the trades of one order", () => {
+    expect(venueTradesOf({ data: [bare()] }, { orderSide: "SELL" })[0].side).toBe("SELL");
+  });
+
+  it("refuses to guess a side nothing proves", () => {
+    // Not reduce-only is no proof of an opening: on one-way it can reduce too.
+    expect(() => venueTradesOf({ data: [bare({ reduceOnly: false })] }, { positionSide: "long" })).toThrow(
+      "trades-side-unknown",
+    );
+    expect(() => venueTradesOf({ data: [bare()] })).toThrow("trades-side-unknown");
+  });
+
+  it("still takes a side the venue does name", () => {
+    expect(venueTradesOf({ data: [bare({ side: "buy" })] }, { positionSide: "short" })[0].side).toBe("BUY");
   });
 });

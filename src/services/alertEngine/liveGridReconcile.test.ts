@@ -127,7 +127,7 @@ describe("FEAT-0879 H3 — reconciling the cached book", () => {
       orderTrades,
     });
 
-    expect(orderTrades).toHaveBeenCalledWith("c-1");
+    expect(orderTrades).toHaveBeenCalledWith("c-1", "SELL");
     // (0.004 × 39000 + 0.006 × 38900) / 0.01
     expect(snapshot.orders[0].avgPrice).toBe("38940");
     expect(snapshot.orders[0].fee).toBe("0.2");

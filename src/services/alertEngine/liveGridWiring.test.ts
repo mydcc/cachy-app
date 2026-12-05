@@ -449,3 +449,42 @@ describe("FEAT-0879 review #5 — the wiring reads a vanished position's trades"
     expect(addEntry).toHaveBeenCalledWith(expect.objectContaining({ id: "live:exit:pos-1", status: "Lost" }));
   });
 });
+
+describe("FEAT-0879 review 2 N10/N11 — trades read without their side, page by page", () => {
+  it("recognises the venue's own close from reduce-only trades that name no side", async () => {
+    const held = [
+      {
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: new Decimal("0.01"),
+        entryPrice: new Decimal(41000),
+        leverage: new Decimal(5),
+        unrealizedPnl: new Decimal(0),
+        marginMode: "isolated",
+        positionId: "pos-1",
+      },
+    ];
+    // The venue's documented example: `type`, no `side`.
+    const readTrades = vi.fn(async (_filter: { skip?: number }) => ({
+      data: [
+        { tradeId: "t-2", orderId: "o-stop", qty: "0.01", price: "38000", type: "MARKET", reduceOnly: true, fee: "0.19", ctime: 9000 },
+        { tradeId: "t-1", orderId: "o-1", clientId: "grid:g-1:s0:open", qty: "0.01", price: "41000", type: "LIMIT", fee: "0.2", ctime: 5000 },
+      ],
+    }));
+    const onExternalExit = vi.fn();
+    const s = setup({
+      base: { paperEnabled: () => false, bookUnreadable: () => false, now: () => 1000, fills: () => [] } as never,
+      omsPositions: () => held as never,
+      readTrades,
+      onExternalExit,
+    });
+    await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
+    s.wiring.env.fills();
+
+    held.splice(0);
+    s.wiring.env.fills();
+
+    await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+    expect(readTrades.mock.calls.map(([filter]) => filter.skip)).toEqual([undefined]);
+  });
+});

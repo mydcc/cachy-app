@@ -1122,7 +1122,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         env.fills();
 
         await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
-        expect(readPositionTrades).toHaveBeenCalledWith("pos-1");
+        expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long");
         const exit = d.journalEntries.find((entry) => entry.id === "live:exit:pos-1");
         expect(exit?.tradeType).toBe("long");
         expect(exit?.status).toBe("Lost");
@@ -1183,7 +1183,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         await expect(
             env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
         ).resolves.toBeDefined();
-        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledWith("pos-1"));
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long"));
     });
 
     it("reads the old position's exit when a new one took its side in the same read (N4)", async () => {
@@ -1197,7 +1197,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         env.fills();
 
         await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
-        expect(readPositionTrades).toHaveBeenCalledWith("pos-1");
+        expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long");
     });
 
     it("counts no earlier position's closes towards a new one of the same size (N5)", async () => {
@@ -1371,7 +1371,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         env.fills();
 
         await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
-        expect(readPositionTrades).toHaveBeenCalledWith("pos-1");
+        expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long");
     });
 
     it("stores the venue position beside each open slot, so a reload can find it", () => {

@@ -87,6 +87,8 @@ export function buildSyncQueryParams(input: {
   positionId?: string;
   /** FEAT-0879 — only the trades of this order (a close without a price). */
   orderId?: string;
+  /** FEAT-0879 — the documented page offset; the first page leaves it out. */
+  skip?: number;
 }): Record<string, string> {
   const requested = Number(input.limit ?? SYNC_LIMIT_DEFAULT);
   const limit = Number.isNaN(requested)
@@ -100,6 +102,7 @@ export function buildSyncQueryParams(input: {
   if (input.endTime) params.endTime = String(input.endTime);
   if (input.positionId) params.positionId = input.positionId;
   if (input.orderId) params.orderId = input.orderId;
+  if (input.skip) params.skip = String(input.skip);
   return params;
 }
 

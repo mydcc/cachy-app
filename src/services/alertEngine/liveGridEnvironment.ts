@@ -127,7 +127,7 @@ export interface LiveEnvironmentDeps {
    * Review #5 — every trade of one venue position, read now; throws when
    * unread. Absent, a position the venue closed on its own is not booked.
    */
-  readPositionTrades?: (positionId: string) => Promise<readonly VenueTrade[]>;
+  readPositionTrades?: (positionId: string, side: "long" | "short") => Promise<readonly VenueTrade[]>;
   /** Review #5 — the venue closed a grid's position itself (its stop): stop the run. */
   onExternalExit?: (gridId: string) => void;
   /** Keeps placements below the venue's rate limit; one per interval by default. */
@@ -595,7 +595,7 @@ export function createLiveGridEnvironment(
   const explainExit = async (grid: GridDocument, side: "long" | "short", positionId: string) => {
     const read = deps.readPositionTrades;
     if (read === undefined) return "explained" as const;
-    const trades = await read(positionId);
+    const trades = await read(positionId, side);
     const openSide = side === "long" ? "BUY" : "SELL";
     const opens = trades.filter((t) => t.side === openSide);
     const closes = trades.filter((t) => t.side !== openSide);

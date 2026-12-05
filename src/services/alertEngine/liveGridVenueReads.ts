@@ -204,12 +204,45 @@ function tradeDecimal(raw: unknown): Decimal {
  * whole answer: a trade read as absent would price a close at the wrong price
  * or not book it at all.
  */
-export function venueTradesOf(json: unknown): VenueTrade[] {
+/**
+ * What is known about the trades being read, when the venue leaves their
+ * side out (review 2, N10: the documented example has none).
+ */
+export interface TradeSideHint {
+  /** The trades of one order: all of them were made at its side. */
+  orderSide?: "BUY" | "SELL";
+  /** The trades of one position: opening it, or closing it. */
+  positionSide?: "long" | "short";
+}
+
+/**
+ * A trade's side: the venue's own when it names one; otherwise only what
+ * proves it — the order it belongs to, a grid order's leg, or a reduce-only
+ * close of the position. Not reduce-only proves nothing (one-way mode can
+ * reduce with it), so that is refused rather than read as an opening.
+ */
+function tradeSide(row: Record<string, unknown>, hint: TradeSideHint | undefined): "BUY" | "SELL" {
+  const named = String(row.side ?? "").toUpperCase();
+  if (named === "BUY" || named === "SELL") return named;
+  if (named !== "") throw new Error("trades-unreadable");
+  if (hint?.orderSide !== undefined) return hint.orderSide;
+  if (hint?.positionSide !== undefined) {
+    const opening = hint.positionSide === "long" ? "BUY" : "SELL";
+    const closing = opening === "BUY" ? "SELL" : "BUY";
+    const leg = typeof row.clientId === "string" ? gridClientIdOf(row.clientId)?.leg : undefined;
+    if (leg === "open") return opening;
+    if (leg === "close") return closing;
+    if (row.reduceOnly === true) return closing;
+  }
+  throw new Error("trades-side-unknown");
+}
+
+export function venueTradesOf(json: unknown, hint?: TradeSideHint): VenueTrade[] {
   const rows = (json as { data?: unknown } | null)?.data;
   if (!Array.isArray(rows)) throw new Error("trades-unreadable");
   return rows.map((row: Record<string, unknown>) => {
-    const side = String(row?.side ?? "").toUpperCase();
-    if (side !== "BUY" && side !== "SELL") throw new Error("trades-unreadable");
+    if (row === null || typeof row !== "object") throw new Error("trades-unreadable");
+    const side = tradeSide(row, hint);
     const qty = tradeDecimal(row.qty);
     const price = tradeDecimal(row.price);
     if (!qty.gt(0) || !price.gt(0)) throw new Error("trades-unreadable");
@@ -254,27 +287,21 @@ const TRADES_PAGE = 100;
 const MAX_TRADE_PAGES = 20;
 
 /**
- * Every trade the reader names, walked back by time from the newest: the
- * venue lists at most a page, newest first. A page boundary inside one
- * millisecond is read again and de-duplicated by trade id.
+ * Every trade the reader names, a page at a time by the documented `skip`
+ * (review 2, N11): whether the venue's `endTime` is inclusive is not
+ * documented, and a count does not depend on it. A trade that lands while
+ * the pages are read pushes the list on by one, so the next page may repeat
+ * one; trades are kept by id.
  */
 export async function readAllTrades(
-  readPage: (endTime?: number) => Promise<unknown>,
+  readPage: (skip: number) => Promise<unknown>,
+  hint?: TradeSideHint,
 ): Promise<VenueTrade[]> {
   const seen = new Map<string, VenueTrade>();
-  let endTime: number | undefined;
   for (let page = 0; page < MAX_TRADE_PAGES; page++) {
-    const trades = venueTradesOf(await readPage(endTime));
-    let added = 0;
-    for (const trade of trades) {
-      if (seen.has(trade.tradeId)) continue;
-      seen.set(trade.tradeId, trade);
-      added++;
-    }
+    const trades = venueTradesOf(await readPage(page * TRADES_PAGE), hint);
+    for (const trade of trades) if (!seen.has(trade.tradeId)) seen.set(trade.tradeId, trade);
     if (trades.length < TRADES_PAGE) return [...seen.values()];
-    // A full page that added nothing cannot move further back.
-    if (added === 0) throw new Error("trades-unbounded");
-    endTime = Math.min(...trades.map((t) => t.at));
   }
   throw new Error("trades-unbounded");
 }

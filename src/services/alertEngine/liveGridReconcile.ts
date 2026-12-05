@@ -41,7 +41,7 @@ export interface VenueReadPorts {
    * Review #3 — the trades of one order, for a fill the detail does not price
    * (a market close). Absent, such a fill stays unpriced and the book owed.
    */
-  orderTrades?: (orderId: string) => Promise<readonly VenueTrade[]>;
+  orderTrades?: (orderId: string, side: "BUY" | "SELL") => Promise<readonly VenueTrade[]>;
 }
 
 const positiveOrNull = (raw: string | undefined): Decimal | null => {
@@ -66,7 +66,7 @@ async function priceByTrades(
   const filled = positiveOrNull(order.filledQty);
   if (filled === null || orderTrades === undefined) return order;
   if (positiveOrNull(order.avgPrice) !== null || positiveOrNull(order.price) !== null) return order;
-  const summary = tradesSummary(await orderTrades(order.orderId));
+  const summary = tradesSummary(await orderTrades(order.orderId, order.side));
   if (summary === null || !summary.qty.eq(filled)) return order;
   return { ...order, avgPrice: summary.price.toString(), fee: summary.fee.toString() };
 }

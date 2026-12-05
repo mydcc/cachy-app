@@ -61,6 +61,15 @@ describe("buildSyncQueryParams — the trades of one position or order (FEAT-087
     expect(buildSyncQueryParams({ orderId: "987" })).toEqual({ limit: "50", orderId: "987" });
   });
 
+  it("pages by the documented skip, leaving the first page's out (N11)", () => {
+    expect(buildSyncQueryParams({ positionId: "1", limit: 100, skip: 200 })).toEqual({
+      limit: "100",
+      positionId: "1",
+      skip: "200",
+    });
+    expect(buildSyncQueryParams({ positionId: "1", limit: 100, skip: 0 })).toEqual({ limit: "100", positionId: "1" });
+  });
+
   it("leaves an empty id out rather than filtering by nothing", () => {
     expect(buildSyncQueryParams({ positionId: "", orderId: "" })).toEqual({ limit: "50" });
   });
