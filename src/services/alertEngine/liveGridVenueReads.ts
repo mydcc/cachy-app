@@ -30,6 +30,7 @@ import type { NormalizedOrder, NormalizedPosition } from "../../types/exchange";
 import type { OMSPosition } from "../omsTypes";
 import { PENDING_ORDERS_PAGE } from "../../utils/exchange/venueQueries";
 import type { LiveBookOrder } from "./liveGridBook";
+import { parseTimestamp } from "../../utils/utils";
 import { gridClientIdOf } from "./liveGridVenue";
 
 const STATUS: Record<string, string> = {
@@ -69,7 +70,10 @@ export function liveBookOrderOf(order: NormalizedOrder): LiveBookOrder {
     ...(order.price !== null ? { price: order.price } : {}),
     filledQty: order.filled,
     ...(avgPrice !== undefined ? { avgPrice } : {}),
-    ...(typeof order.mtime === "number" && order.mtime > 0 ? { updatedAt: order.mtime } : {}),
+    // The venue may date in seconds; the book compares this with Date.now.
+    ...(typeof order.mtime === "number" && order.mtime > 0
+      ? { updatedAt: parseTimestamp(order.mtime) }
+      : {}),
     fee: order.fee,
     status: STATUS[order.status.toUpperCase()] ?? "NEW",
   };

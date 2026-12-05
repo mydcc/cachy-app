@@ -43,7 +43,7 @@ function rest(over: Partial<NormalizedOrder> = {}): NormalizedOrder {
     filled: "0",
     status: "NEW",
     time: 1000,
-    mtime: 2000,
+    mtime: 1_700_000_000_000,
     fee: "0",
     realizedPNL: "0",
     ...over,
@@ -51,6 +51,10 @@ function rest(over: Partial<NormalizedOrder> = {}): NormalizedOrder {
 }
 
 describe("FEAT-0879 — a venue order as the live book reads it", () => {
+  it("dates a fill from a seconds-based mtime in milliseconds", () => {
+    expect(liveBookOrderOf(rest({ mtime: 1_700_000_000 })).updatedAt).toBe(1_700_000_000_000);
+  });
+
   it("keeps the ids, the size, the fill and the change time", () => {
     expect(liveBookOrderOf(rest({ status: "PART_FILLED", filled: "0.004", avgPrice: "40990" }))).toEqual({
       orderId: "o-1",
@@ -63,7 +67,7 @@ describe("FEAT-0879 — a venue order as the live book reads it", () => {
       price: "41000",
       filledQty: "0.004",
       avgPrice: "40990",
-      updatedAt: 2000,
+      updatedAt: 1_700_000_000_000,
       fee: "0",
       status: "PARTIALLY_FILLED",
     });
