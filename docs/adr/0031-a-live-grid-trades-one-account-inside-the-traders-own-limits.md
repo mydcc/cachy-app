@@ -138,6 +138,13 @@ them.
    placements are throttled below the venue's limit. A partial fill is a fill
    of that size. An order the runtime cannot account for halts the grid's
    placements and is reported; it is never cancelled or adopted silently.
+   A resting order that left the venue's pending list and whose detail the
+   venue does not give is settled only on the trader's confirmation that it no
+   longer rests: its trades are booked as filled, the rest counts as
+   cancelled. Trades that cannot be read, name another order or prove less
+   than was already booked settle nothing. Only the account that cached the
+   order can settle it, never one the grid is not bound to, and a failed
+   settlement or an account switch spends the confirmation.
 
 9. **Openings rest as `POST_ONLY`; closes are reduce-only; cancels name the
    order.** ADR-0027 point 13 holds on the venue. A stop-out cancels exactly

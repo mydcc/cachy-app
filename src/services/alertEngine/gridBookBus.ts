@@ -128,6 +128,45 @@ export function removeGridAccount(accountId: string, remove: () => void): Promis
   return Promise.resolve(true);
 }
 
+/** BUG-0883 — a resting grid order whose fate the venue does not give. */
+export interface UnsettledGridOrder {
+  orderId: string;
+  gridId: string;
+  symbol: string;
+  leg: "open" | "close";
+  qty: string;
+}
+
+let unsettledOrders: readonly UnsettledGridOrder[] = [];
+const unsettledListeners = new Set<(orders: readonly UnsettledGridOrder[]) => void>();
+let orderSettler: ((orderId: string) => Promise<boolean>) | null = null;
+
+export function publishUnsettledGridOrders(next: readonly UnsettledGridOrder[]): void {
+  if (JSON.stringify(next) === JSON.stringify(unsettledOrders)) return;
+  unsettledOrders = next;
+  for (const fn of unsettledListeners) fn(next);
+}
+
+export function unsettledGridOrders(): readonly UnsettledGridOrder[] {
+  return unsettledOrders;
+}
+
+export function subscribeUnsettledGridOrders(
+  fn: (orders: readonly UnsettledGridOrder[]) => void,
+): () => void {
+  unsettledListeners.add(fn);
+  return () => unsettledListeners.delete(fn);
+}
+
+export function setGridOrderSettler(next: ((orderId: string) => Promise<boolean>) | null): void {
+  orderSettler = next;
+}
+
+/** The trader checked the order at the exchange; `false` when it was not settled. */
+export function settleGridOrder(orderId: string): Promise<boolean> {
+  return orderSettler === null ? Promise.resolve(false) : orderSettler(orderId);
+}
+
 export function setGridSlotReservationCheck(next: GridSlotReservationCheck | null): void {
   slotReservationCheck = next;
 }

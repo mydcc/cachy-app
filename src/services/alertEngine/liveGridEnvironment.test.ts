@@ -127,6 +127,8 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             bookUnreadable: () => false,
             needsReconcile: () => false,
             notePlaced: () => undefined,
+            markGap: () => undefined,
+            discardForeignFills: () => [],
             drainFills: (gridId) => {
                 const mine = fills.filter((f) => f.gridId === gridId);
                 for (const fill of mine) fills.splice(fills.indexOf(fill), 1);
@@ -1615,6 +1617,75 @@ describe("FEAT-0879 review 3 R1/R10 — what a placement's answer does to the bo
         await expect(env.placeGridOrder(opening)).rejects.toBe(refusal);
 
         expect(onPlacementFailed).not.toHaveBeenCalled();
+    });
+});
+
+describe("BUG-0884 — nothing of one account is written under another", () => {
+    const fill: LiveSlotFill = {
+        gridId: "g-1",
+        slotIndex: 0,
+        leg: "open",
+        side: "BUY",
+        orderId: "o-1",
+        qty: new Decimal("0.01"),
+        cumulative: new Decimal("0.01"),
+        price: new Decimal(41000),
+        at: 1,
+    };
+
+    it("leaves the fill of a grid bound to another account queued and unjournalled", () => {
+        let account = "acc-2";
+        const d = deps({ accountId: () => account });
+        d.fills.push(fill);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.fills()).toEqual([]);
+        expect(d.addEntry).not.toHaveBeenCalled();
+
+        account = "acc-1";
+        expect(env.fills()).toHaveLength(1);
+        expect(d.journalEntries[0].accountId).toBe("acc-1");
+    });
+
+    it("asks only for the executing account's fills of a grid that names none", () => {
+        const d = deps({ records: () => ({ "g-1": { status: "active" } }) });
+        const drainFills = vi.fn((_gridId: string, _accountId?: string) => []);
+        d.value.venue.drainFills = drainFills;
+
+        createLiveGridEnvironment(baseEnv(), d.value).fills();
+
+        expect(drainFills).toHaveBeenCalledWith("g-1", "acc-1");
+    });
+
+    it("drops from the venue's queue what another account left for a grid bound anew", () => {
+        const d = deps();
+        const discard = vi.fn((_gridId: string, _accountId: string) => [fill]);
+        d.value.venue.discardForeignFills = discard;
+
+        createLiveGridEnvironment(baseEnv(), d.value).dropForeignFills?.("g-1", "acc-2");
+
+        expect(discard).toHaveBeenCalledWith("g-1", "acc-2");
+    });
+
+    it("does not list an order whose answer arrived under another account", async () => {
+        let account = "acc-1";
+        const d = deps({ accountId: () => account });
+        const notePlaced = vi.fn();
+        const markGap = vi.fn();
+        d.value.venue.notePlaced = notePlaced;
+        d.value.venue.markGap = markGap;
+        const base = {
+            ...baseEnv(),
+            placeGridOrder: vi.fn(async () => {
+                account = "acc-2";
+                return { clientId: "c", result: { orderId: "o-new" } };
+            }),
+        };
+
+        await createLiveGridEnvironment(base, d.value).placeGridOrder(anOpening);
+
+        expect(notePlaced).not.toHaveBeenCalled();
+        expect(markGap).toHaveBeenCalledTimes(1);
     });
 });
 

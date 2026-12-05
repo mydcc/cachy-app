@@ -1337,6 +1337,14 @@
         "action": "End locally",
         "confirm": "This grid's account no longer exists. Ending it changes this device only: any order or position it left stays at the exchange.",
         "execute": "End grid"
+      },
+      "unsettled": {
+        "opening": "{grid}: all live orders are on hold. The exchange gives no answer for the opening order {id} ({qty} {symbol}).",
+        "closing": "{grid}: all live orders are on hold. The exchange gives no answer for the closing order {id} ({qty} {symbol}).",
+        "action": "I checked at the exchange",
+        "confirm": "Confirm only if this order no longer rests at the exchange. Trades found for it are booked as filled; the rest counts as cancelled and may be placed again.",
+        "execute": "Settle order",
+        "failed": "Not settled: the order's trades could not be read or do not match. The hold stays."
       }
     }
   },

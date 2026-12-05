@@ -107,6 +107,7 @@
     import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import LiveGridConfirm from "./LiveGridConfirm.svelte";
+    import LiveGridUnsettled from "./LiveGridUnsettled.svelte";
     import { runGridLive } from "../../../services/alertEngine/runGridLive";
     import { isGridPaperOnly, isLiveGrid } from "../../../services/alertEngine/botAccount";
     import { gridRuntime, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
@@ -1510,6 +1511,8 @@
                     })}
                 </p>
             {/if}
+
+            <LiveGridUnsettled gridName={(id) => gridRead.grids.find((grid) => grid.id === id)?.name ?? id} />
 
             {#if hiddenLiveGridCount > 0}
                 <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="grids-live-hidden">
