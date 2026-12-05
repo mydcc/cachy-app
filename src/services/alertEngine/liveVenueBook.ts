@@ -1,0 +1,168 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 stage 3 — the venue's book, cached (ADR-0031 decision 8).
+ *
+ * The private `order` channel keeps the cache fresh; REST is the truth after
+ * a gap, a restart, a refusal or a rate-limit answer. Until the first read
+ * the book is unreadable, and nothing is placed on it: an empty cache that
+ * looks like "no orders" is how a grid would open a second ladder.
+ */
+
+import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
+import {
+  createLiveFillBook,
+  type LiveSlotFill,
+  type VenueOrderEvent,
+} from "./liveGridVenue";
+
+export interface VenueSnapshot {
+  orders: readonly LiveBookOrder[];
+  positions: readonly LiveBookPosition[];
+}
+
+/** What the channel says about one order; a fill is booked off the cumulative size. */
+export interface VenueOrderMessage extends VenueOrderEvent {
+  symbol: string;
+  side: "BUY" | "SELL";
+  tradeSide?: "OPEN" | "CLOSE";
+  reduceOnly?: boolean;
+  qty: string;
+  price?: string;
+}
+
+export type OrderMessageResult = "applied" | "ignored" | "unaccounted";
+
+export interface LiveVenueBook {
+  applySnapshot(snapshot: VenueSnapshot): void;
+  applyOrderMessage(message: VenueOrderMessage): OrderMessageResult;
+  drainFills(gridId: string): LiveSlotFill[];
+  orders(): readonly LiveBookOrder[];
+  positions(): readonly LiveBookPosition[];
+  /** `true` until the first read, and after a gap until the next one. */
+  bookUnreadable(): boolean;
+  needsReconcile(): boolean;
+  markGap(): void;
+  markRefused(): void;
+  markRateLimited(): void;
+}
+
+/** The venue reports a cumulative filled quantity; this keeps the last one. */
+const cumulativeOf = (orders: readonly LiveBookOrder[], orderId: string): string | undefined => {
+  const match = orders.find((order) => order.orderId === orderId);
+  return match === undefined ? undefined : (match.filledQty ?? "0");
+};
+
+export function createLiveVenueBook(): LiveVenueBook {
+  const fills = createLiveFillBook();
+  let orders: LiveBookOrder[] = [];
+  let positions: readonly LiveBookPosition[] = [];
+  let read = false;
+  let needsReconcile = true;
+
+  const applyEvent = (message: VenueOrderMessage): OrderMessageResult => {
+    const outcome = fills.apply({
+      clientId: message.clientId,
+      orderId: message.orderId,
+      status: message.status,
+      filledQty: message.filledQty,
+      // A limit order fills at its price; the channel sends its own average
+      // when it trades better, which then wins.
+      avgPrice: message.avgPrice ?? message.price,
+      at: message.at,
+    });
+    if (outcome.kind === "unaccounted") {
+      // An order nobody owns: stop placing until the venue was read again.
+      needsReconcile = true;
+      return "unaccounted";
+    }
+    return outcome.kind === "fill" ? "applied" : "ignored";
+  };
+
+  return {
+    applySnapshot(snapshot) {
+      orders = snapshot.orders.map((order) => ({ ...order }));
+      positions = snapshot.positions.map((position) => ({ ...position }));
+      read = true;
+      // Whatever filled while the channel was down is recovered here, and the
+      // fill book's delta accounting keeps it from booking twice.
+      for (const order of orders) {
+        applyEvent({
+          clientId: order.clientId ?? "",
+          orderId: order.orderId,
+          status: order.status as VenueOrderEvent["status"],
+          filledQty: order.filledQty ?? cumulativeOf(orders, order.orderId) ?? "0",
+          avgPrice: order.avgPrice ?? order.price,
+          at: 0,
+          symbol: order.symbol,
+          side: order.side,
+          tradeSide: order.tradeSide,
+          reduceOnly: order.reduceOnly,
+          qty: order.qty,
+        } as VenueOrderMessage);
+      }
+      needsReconcile = false;
+    },
+    applyOrderMessage(message) {
+      // An order nobody owns is not cached: adopting it would make it look
+      // like the grid's own the next time the book is read.
+      const outcome = applyEvent(message);
+      if (outcome === "unaccounted") return outcome;
+      const index = orders.findIndex((order) => order.orderId === message.orderId);
+      const next: LiveBookOrder = {
+        orderId: message.orderId ?? message.clientId,
+        clientId: message.clientId,
+        symbol: message.symbol,
+        side: message.side,
+        tradeSide: message.tradeSide,
+        reduceOnly: message.reduceOnly,
+        qty: message.qty,
+        price: message.price,
+        filledQty: String(message.filledQty),
+        status: message.status,
+      };
+      if (index === -1) orders = [...orders, next];
+      else orders = orders.map((order, i) => (i === index ? next : order));
+      return outcome;
+    },
+    drainFills(gridId) {
+      return fills.drain(gridId);
+    },
+    orders() {
+      return orders;
+    },
+    positions() {
+      return positions;
+    },
+    bookUnreadable() {
+      return !read;
+    },
+    needsReconcile() {
+      return needsReconcile;
+    },
+    markGap() {
+      needsReconcile = true;
+    },
+    markRefused() {
+      needsReconcile = true;
+    },
+    markRateLimited() {
+      needsReconcile = true;
+    },
+  };
+}

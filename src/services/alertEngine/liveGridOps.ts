@@ -1,0 +1,171 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 stage 3 — the live grid's own actions at the venue (ADR-0031
+ * decisions 5, 9, 10 and 12). Every function here is given its I/O, so the
+ * runtime and its tests decide what "cancel" or "place the stop" means.
+ */
+
+import { Decimal } from "decimal.js";
+
+import type { GridDocument } from "../../lib/rules/types";
+import type { JournalEntry } from "../../stores/types";
+import { ownedRestingOrders, type LiveBookOrder } from "./liveGridBook";
+import type { LiveSlotFill } from "./liveGridVenue";
+import { missingVenueStops, type LiveVenueStop } from "./liveGridVenue";
+
+/** One order the venue is asked to cancel, named so nothing else can be hit. */
+export interface LiveCancelTarget {
+  orderId: string;
+  clientId?: string;
+  symbol: string;
+}
+
+export type LiveCancelFn = (
+  targets: readonly LiveCancelTarget[],
+) => Promise<{ failed: readonly string[] }>;
+
+/**
+ * Decision 12 — withdraw this grid's resting openings. Only its own orders
+ * are named, one by one: a live grid never sends `cancel-all`, so a manual
+ * order on the same symbol is never touched.
+ */
+export async function withdrawOpeningOrders(
+  gridId: string,
+  orders: readonly LiveBookOrder[],
+  cancel: LiveCancelFn,
+): Promise<{ cancelled: number; failed: string[] }> {
+  const targets: LiveCancelTarget[] = ownedRestingOrders(gridId, orders, "open").map((order) => ({
+    orderId: order.orderId,
+    clientId: order.clientId,
+    symbol: order.symbol,
+  }));
+  if (targets.length === 0) return { cancelled: 0, failed: [] };
+  const { failed } = await cancel(targets);
+  return { cancelled: targets.length, failed: [...failed] };
+}
+
+export type LivePlaceStopFn = (stop: LiveVenueStop) => Promise<void>;
+
+/**
+ * Decision 5 — put the position stop at the grid's price stop for each side
+ * that has filled without one. A refused stop is reported: its openings halt,
+ * because the venue would otherwise hold an unprotected position.
+ */
+export async function ensureVenueStops(
+  grid: GridDocument,
+  placed: ReadonlySet<"long" | "short">,
+  place: LivePlaceStopFn,
+): Promise<{ placed: ("long" | "short")[]; failed: ("long" | "short")[] }> {
+  const done: ("long" | "short")[] = [];
+  const failed: ("long" | "short")[] = [];
+  for (const stop of missingVenueStops(grid, placed)) {
+    try {
+      await place(stop);
+      done.push(stop.side);
+    } catch {
+      // The other side is independent; it still gets its stop.
+      failed.push(stop.side);
+    }
+  }
+  return { placed: done, failed };
+}
+
+/** Everything the journal entry needs, passed in so nothing is guessed. */
+export interface LiveJournalInput {
+  id: string | number;
+  fill: LiveSlotFill;
+  grid: GridDocument;
+  /** Which way the slot opened: a neutral grid fills both. */
+  direction: "long" | "short";
+  accountId: string;
+  accountSize: Decimal;
+  /** The venue fee of this fill, already in quote currency. */
+  fee: Decimal;
+  strategyHash: string;
+  /** The venue stop of that side, when it is known. */
+  stopPrice: Decimal | null;
+  /** The slot's opening fill; required for a close. */
+  opening?: { price: Decimal; qty: Decimal; at: number };
+}
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/**
+ * Decision 10 — the entry for one live fill. Written for the venue's money,
+ * not the simulator's: `isPaper` stays false so FEAT-0013's daily-loss
+ * counter sees it, and the bot's attribution is recorded as a fact.
+ */
+export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
+  const { fill, grid, direction } = input;
+  const closing = fill.leg === "close";
+  const opening = input.opening;
+  const entryPrice = closing && opening ? opening.price : fill.price;
+  // The size of *this* fill: a partial close books its own part, not the
+  // whole position (and the rest books its own later).
+  const positionSize = fill.qty;
+  const riskAmount = input.stopPrice
+    ? entryPrice.minus(input.stopPrice).abs().times(positionSize)
+    : new Decimal(0);
+  const signedMove =
+    direction === "long" ? fill.price.minus(entryPrice) : entryPrice.minus(fill.price);
+  const realizedPnl = closing ? signedMove.times(positionSize).minus(input.fee) : new Decimal(0);
+  const base: JournalEntry = {
+    id: input.id,
+    date: iso(closing && opening ? opening.at : fill.at),
+    entryDate: iso(closing && opening ? opening.at : fill.at),
+    symbol: grid.symbol,
+    tradeType: direction,
+    status: closing ? (realizedPnl.gt(0) ? "Won" : realizedPnl.lt(0) ? "Lost" : "Closed") : "Open",
+    accountSize: input.accountSize,
+    riskPercentage: input.accountSize.gt(0) ? riskAmount.div(input.accountSize).times(100) : new Decimal(0),
+    leverage: new Decimal(grid.leverage ?? "1"),
+    fees: input.fee,
+    entryPrice,
+    stopLossPrice: input.stopPrice ?? new Decimal(0),
+    totalRR: riskAmount.gt(0) ? realizedPnl.div(riskAmount) : new Decimal(0),
+    totalNetProfit: realizedPnl,
+    riskAmount,
+    totalFees: input.fee,
+    entryFee: closing ? undefined : input.fee,
+    exitFee: closing ? input.fee : undefined,
+    entryFeeType: closing ? undefined : "taker",
+    exitFeeType: closing ? "taker" : undefined,
+    maxPotentialProfit: new Decimal(0),
+    notes: "",
+    targets: [],
+    calculatedTpDetails: [],
+    positionSize,
+    origin: "bot",
+    botId: grid.id,
+    ruleId: grid.id,
+    strategyHash: input.strategyHash,
+    accountId: input.accountId,
+    provider: "bitunix",
+    isManual: false,
+    isPaper: false,
+  };
+  if (!closing) return base;
+  return {
+    ...base,
+    exitPrice: fill.price,
+    exitDate: iso(fill.at),
+    realizedPnl,
+    exitOrigin: "bot",
+  };
+}

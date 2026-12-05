@@ -2,7 +2,9 @@
 id: FEAT-0879
 title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
-status: specced
+status: in-progress
+assignee: claude
+branch: feat/live-grid-venue
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -66,6 +68,26 @@ in stages, each its own PR with human review:
   with `live-runtime-missing` until stage 3. The runtime no longer needs the
   paper book to tick or to stop: it runs while paper or an exchange account
   executes, and each grid's own account check decides.
+- Stage 3a in review (`feat/live-grid-venue`) — the building blocks, no
+  live path yet: throttled placement, fill intake by `clientId`
+  (`liveGridVenue.ts`); the venue book and its slot check, including the
+  venue's own position id (`liveGridBook.ts`, `liveVenueBook.ts`,
+  `liveGridOmsBook.ts`); what a grid does at the venue
+  (`liveGridOps.ts`: withdraw its own openings, the position stop — also
+  for a relative range — and the journal entry per fill, a partial close
+  booked as its own size); and the environment that reads it
+  (`liveGridEnvironment.ts`). Nothing registers `env.live` or the gate's
+  admission, so every live start is still refused with
+  `live-runtime-missing`.
+- Stage 3b, not built: the production wiring. It must first close the
+  review findings that made stage 3 unmountable — the environment frozen at
+  init, the slot check never called, the unaawaitable cancel before a
+  close, the unjournalled stop-out, the single-slot OMS observer, the
+  unreadable-book and reconcile-gate wiring, the paper balance and fee at a
+  live start, and the atomic budget reservation.
+- Stage 3c, not built: the account's leverage and margin mode read for the
+  grid's own symbol (today only the trade panel's symbol is known, and any
+  other symbol must refuse).
 - Open: stages 2–4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.
