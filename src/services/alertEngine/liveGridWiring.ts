@@ -43,6 +43,7 @@ import type { LiveGridLimits } from "./liveGridReadiness";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
+import type { FillMarksStore } from "./liveGridVenue";
 import {
   readAllTrades,
   liveBookOrderOf,
@@ -88,6 +89,8 @@ export interface LiveGridWiringDeps {
   readTrades: (filter: { positionId?: string; orderId?: string; endTime?: number }) => Promise<unknown>;
   /** Review #5 — the venue closed a grid's position on its own: stop the run. */
   onExternalExit: (gridId: string) => void;
+  /** Review 2, N2 — each order's booked fill, kept on the device across reloads. */
+  fillMarks: FillMarksStore;
   removeOmsPosition: (symbol: string, side: "long" | "short") => void;
   /** The account's leverage and margin mode for one symbol, read for it alone. */
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
@@ -160,6 +163,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   const venue = createOmsVenueBook({
     positions: () => deps.omsPositions(),
     observeOrder: deps.subscribeOrders,
+    marks: deps.fillMarks,
   });
   const unsubscribe = venue.subscribe();
   const now = deps.now ?? Date.now;

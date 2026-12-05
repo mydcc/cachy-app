@@ -222,7 +222,8 @@ export function venueTradesOf(json: unknown): VenueTrade[] {
       side,
       qty,
       price,
-      fee: row.fee === undefined || row.fee === "" ? new Decimal(0) : tradeDecimal(row.fee),
+      // A cost however the venue signs it (review 2, N9), as the history sync reads it.
+      fee: row.fee === undefined || row.fee === "" ? new Decimal(0) : tradeDecimal(row.fee).abs(),
       at: Number.isFinite(at) ? at : 0,
       ...(typeof row.reduceOnly === "boolean" ? { reduceOnly: row.reduceOnly } : {}),
     };

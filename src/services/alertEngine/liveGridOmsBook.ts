@@ -31,6 +31,7 @@ import { Decimal } from "decimal.js";
 import type { OMSOrder, OMSPosition } from "../omsTypes";
 import { gridClientIdOf } from "./liveGridVenue";
 import { createLiveVenueBook, type LiveVenueBook } from "./liveVenueBook";
+import type { FillMarksStore } from "./liveGridVenue";
 
 const STATUS: Record<OMSOrder["status"], "NEW" | "FILLED" | "CANCELED" | "REJECTED"> = {
   pending: "NEW",
@@ -108,6 +109,8 @@ export interface OmsBookPorts {
   observeOrder: (fn: (order: OMSOrder) => void) => () => void;
   /** The clock for a fill the venue does not date; defaults to `Date.now`. */
   now?: () => number;
+  /** Where each order's booked fill is kept on the device (review 2, N2). */
+  marks?: FillMarksStore;
 }
 
 export interface OmsVenueBook extends LiveVenueBook {
@@ -123,7 +126,7 @@ export interface OmsVenueBook extends LiveVenueBook {
  */
 export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
   const now = ports.now ?? Date.now;
-  const book = createLiveVenueBook(now);
+  const book = createLiveVenueBook(now, ports.marks);
 
   return {
     ...book,

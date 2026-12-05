@@ -233,6 +233,76 @@ describe("ADR-0031 decision 8 — fills matched by clientId", () => {
     });
 });
 
+describe("FEAT-0879 review 2 — what an order has booked, across reloads and prices", () => {
+    const event = (over: Partial<Parameters<ReturnType<typeof createLiveFillBook>["apply"]>[0]> = {}) => ({
+        clientId: "grid:g-1:s0:open",
+        orderId: "o-1",
+        status: "PARTIALLY_FILLED" as const,
+        filledQty: "0.4",
+        avgPrice: "40000",
+        at: 1,
+        ...over,
+    });
+
+    function memoryMarks() {
+        let stored: Record<string, unknown> = {};
+        return {
+            read: () => stored,
+            write: (all: Record<string, unknown>) => {
+                stored = JSON.parse(JSON.stringify(all));
+            },
+        };
+    }
+
+    it("books only what was not booked before a reload (N2)", () => {
+        const marks = memoryMarks();
+        createLiveFillBook(marks).apply(event({ fee: "0.08" }));
+
+        // The page reloads; the venue now reports the order further filled.
+        const fill = createLiveFillBook(marks).apply(event({ filledQty: "0.7", fee: "0.14", at: 2 }));
+
+        expect(fill.kind).toBe("fill");
+        if (fill.kind !== "fill") return;
+        expect(fill.fill.qty.toString()).toBe("0.3");
+        expect(fill.fill.fee?.toString()).toBe("0.06");
+    });
+
+    it("prices a later part of an order at its own price, not the order's average (N8)", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ filledQty: "0.004", avgPrice: "39000" }));
+
+        const second = book.apply(event({ filledQty: "0.01", avgPrice: "38940", at: 2 }));
+
+        if (second.kind !== "fill") throw new Error(second.kind);
+        // (0.01 × 38940 − 0.004 × 39000) / 0.006
+        expect(second.fill.price.toString()).toBe("38900");
+    });
+
+    it("gives a fill after one without a fee only its share of the order's fee (N9)", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ filledQty: "0.004" }));
+
+        const second = book.apply(event({ filledQty: "0.01", fee: "0.2", at: 2 }));
+
+        if (second.kind !== "fill") throw new Error(second.kind);
+        // The first fill's fee was estimated when it was booked: counting the
+        // whole 0.2 now would charge it twice.
+        expect(second.fill.fee?.toString()).toBe("0.12");
+
+        // From here on the venue's own cumulative is the reference.
+        const third = book.apply(event({ filledQty: "0.02", fee: "0.4", at: 3 }));
+        if (third.kind !== "fill") throw new Error(third.kind);
+        expect(third.fill.fee?.toString()).toBe("0.2");
+    });
+
+    it("reads a fee the venue states as a deduction as the cost it is (N9)", () => {
+        const fill = createLiveFillBook().apply(event({ fee: "-0.08" }));
+
+        if (fill.kind !== "fill") throw new Error(fill.kind);
+        expect(fill.fill.fee?.toString()).toBe("0.08");
+    });
+});
+
 describe("ADR-0031 decision 5 — the venue stop sits at the grid's price stop", () => {
     const stop = (op: "lt" | "gt", value: string): Condition =>
         ({

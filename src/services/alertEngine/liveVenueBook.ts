@@ -27,6 +27,7 @@
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
 import { logger } from "../logger";
 import {
+  type FillMarksStore,
   createLiveFillBook,
   gridClientIdOf,
   type LiveSlotFill,
@@ -82,8 +83,11 @@ const cumulativeOf = (orders: readonly LiveBookOrder[], orderId: string): string
  * arrival is at or after the fill, so a loss is counted on its day or later,
  * never on a day that is already over (a 1970 date left it out entirely).
  */
-export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook {
-  const fills = createLiveFillBook();
+export function createLiveVenueBook(
+  now: () => number = Date.now,
+  marks?: FillMarksStore,
+): LiveVenueBook {
+  const fills = createLiveFillBook(marks);
   let orders: LiveBookOrder[] = [];
   let positions: readonly LiveBookPosition[] = [];
   let read = false;

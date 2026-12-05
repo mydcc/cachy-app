@@ -198,6 +198,16 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
       addEntry: (entry) => journalState.addEntry(entry),
       has: (id) => journalHasEntry(journalState.entries, id),
     },
+    fillMarks: {
+      read: () => storedOpeningsOf(storage()?.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY) ?? null),
+      write: (all) => {
+        try {
+          storage()?.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY, JSON.stringify(all));
+        } catch (e) {
+          logger.error("alerts", "[LiveGrid] The booked fills could not be stored", e);
+        }
+      },
+    },
     openings: {
       read: () => storedOpeningsOf(storage()?.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_OPENINGS_KEY) ?? null),
       write: (all: Record<string, StoredOpening>) => {

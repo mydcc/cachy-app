@@ -155,23 +155,75 @@ export interface LiveFillBook {
   drain(gridId: string): LiveSlotFill[];
 }
 
-/** The part of an order's cumulative fee this fill added; unknown stays unknown. */
-function feeDelta(
-  seen: Map<string, Decimal>,
-  key: string,
+/** What one order has booked so far: its filled size, value and fee. */
+interface OrderMark {
+  cum: Decimal;
+  /** Size × price booked so far; a later part is priced off the difference (N8). */
+  notional: Decimal;
+  /** The venue's own cumulative fee as last stated. */
+  fee: Decimal;
+  /** The filled size up to which the booked fee is the venue's own (N9). */
+  feeThrough: Decimal;
+}
+
+/** Where the marks are kept on the device, so a reload books only what is new (N2). */
+export interface FillMarksStore {
+  read: () => Readonly<Record<string, unknown>>;
+  write: (all: Record<string, { cum: string; notional: string; fee: string; feeThrough: string }>) => void;
+}
+
+/** As many orders as the marks remember; an older one's fills were long since booked. */
+const MAX_FILL_MARKS = 2000;
+
+function readMarks(store: FillMarksStore | undefined): Map<string, OrderMark> {
+  const out = new Map<string, OrderMark>();
+  let raw: Readonly<Record<string, unknown>>;
+  try {
+    raw = store?.read() ?? {};
+  } catch {
+    return out;
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    const v = value as Partial<Record<keyof OrderMark, unknown>> | null;
+    if (v === null || typeof v !== "object") continue;
+    try {
+      const mark: OrderMark = {
+        cum: new Decimal(String(v.cum)),
+        notional: new Decimal(String(v.notional)),
+        fee: new Decimal(String(v.fee)),
+        feeThrough: new Decimal(String(v.feeThrough)),
+      };
+      if (Object.values(mark).every((d) => d.isFinite() && !d.isNegative())) out.set(key, mark);
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
+/**
+ * The fee this fill added. The venue states a cumulative per order, as a
+ * cost or as a deduction; either way it is a cost (N9). When an earlier fill
+ * of the order was booked without one (and estimated), only this fill's
+ * share of the cumulative is new: the whole of it would count that part twice.
+ */
+function feeOf(
+  mark: OrderMark,
   raw: string | Decimal | undefined,
-): Decimal | undefined {
+  cum: Decimal,
+): { delta: Decimal; total: Decimal } | undefined {
   if (raw === undefined || raw === "") return undefined;
   let total: Decimal;
   try {
-    total = new Decimal(raw);
+    total = new Decimal(raw).abs();
   } catch {
     return undefined;
   }
   if (!total.isFinite()) return undefined;
-  const before = seen.get(key) ?? new Decimal(0);
-  seen.set(key, total);
-  return total.minus(before);
+  const delta = mark.feeThrough.eq(mark.cum)
+    ? total.minus(mark.fee)
+    : total.times(cum.minus(mark.cum)).div(cum);
+  return { delta, total };
 }
 
 /**
@@ -179,10 +231,27 @@ function feeDelta(
  * grid. A fill without a price is unaccounted rather than guessed: the
  * journal and the PnL would otherwise invent one.
  */
-export function createLiveFillBook(): LiveFillBook {
-  const seen = new Map<string, Decimal>();
-  const feeSeen = new Map<string, Decimal>();
+export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
+  const marks = readMarks(store);
   const pending = new Map<string, LiveSlotFill[]>();
+  const persist = () => {
+    if (store === undefined) return;
+    while (marks.size > MAX_FILL_MARKS) marks.delete(marks.keys().next().value as string);
+    const all: Record<string, { cum: string; notional: string; fee: string; feeThrough: string }> = {};
+    for (const [key, m] of marks) {
+      all[key] = {
+        cum: m.cum.toString(),
+        notional: m.notional.toString(),
+        fee: m.fee.toString(),
+        feeThrough: m.feeThrough.toString(),
+      };
+    }
+    try {
+      store.write(all);
+    } catch {
+      // Kept in memory; a reload then leans on the journal's own dedupe.
+    }
+  };
 
   return {
     apply(event) {
@@ -199,26 +268,42 @@ export function createLiveFillBook(): LiveFillBook {
       // cycle, so keying by it would read the next cycle's fill as a replay
       // of the last one and never book it.
       const key = event.orderId ?? event.clientId;
-      const before = seen.get(key) ?? new Decimal(0);
-      if (cumulative.lte(before)) {
+      const zero = new Decimal(0);
+      const mark = marks.get(key) ?? { cum: zero, notional: zero, fee: zero, feeThrough: zero };
+      if (cumulative.lte(mark.cum)) {
         // A replay (or an order the venue reports twice) books nothing new.
         return { kind: "ignored" };
       }
-      let price: Decimal;
+      let average: Decimal;
       try {
-        price = new Decimal(event.avgPrice ?? Number.NaN);
+        average = new Decimal(event.avgPrice ?? Number.NaN);
       } catch {
         return { kind: "unaccounted" };
       }
-      if (!price.isFinite() || !price.gt(0)) return { kind: "unaccounted" };
+      if (!average.isFinite() || !average.gt(0)) return { kind: "unaccounted" };
 
-      seen.set(key, cumulative);
-      const fee = feeDelta(feeSeen, key, event.fee);
+      const qty = cumulative.minus(mark.cum);
+      const notional = average.times(cumulative);
+      // The venue states the order's average; this part's own price is what
+      // the average moved by. A rounding that makes it meaningless falls
+      // back to the average rather than inventing a price.
+      const own = notional.minus(mark.notional).div(qty);
+      const price = mark.cum.gt(0) && own.isFinite() && own.gt(0) ? own : average;
+      const stated = feeOf(mark, event.fee, cumulative);
+      const fee = stated?.delta;
+      marks.delete(key);
+      marks.set(key, {
+        cum: cumulative,
+        notional,
+        fee: stated === undefined ? mark.fee : stated.total,
+        feeThrough: stated === undefined ? mark.feeThrough : cumulative,
+      });
+      persist();
       const fill: LiveSlotFill = {
         ...order,
         side: event.side,
         orderId: event.orderId,
-        qty: cumulative.minus(before),
+        qty,
         cumulative,
         price,
         at: event.at,

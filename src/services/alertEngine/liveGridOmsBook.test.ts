@@ -153,6 +153,37 @@ describe("the OMS-backed book", () => {
         expect(w.listeners.size).toBe(0);
     });
 
+    it("books only the new part of an order after a reload (review 2, N2)", () => {
+        let stored: Record<string, unknown> = {};
+        const marks = {
+            read: () => stored,
+            write: (all: Record<string, unknown>) => {
+                stored = JSON.parse(JSON.stringify(all));
+            },
+        };
+        const before = new Set<(order: OMSOrder) => void>();
+        const first = createOmsVenueBook({
+            positions: () => [],
+            observeOrder: (fn) => (before.add(fn), () => before.delete(fn)),
+            marks,
+        });
+        first.subscribe();
+        before.forEach((fn) => fn(omsOrder({ filledAmount: new Decimal("0.004") })));
+        expect(first.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.004"]);
+
+        // A new page: a new book over the same device storage.
+        const after = new Set<(order: OMSOrder) => void>();
+        const second = createOmsVenueBook({
+            positions: () => [],
+            observeOrder: (fn) => (after.add(fn), () => after.delete(fn)),
+            marks,
+        });
+        second.subscribe();
+        after.forEach((fn) => fn(omsOrder({ status: "filled", filledAmount: new Decimal("0.01") })));
+
+        expect(second.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.006"]);
+    });
+
     it("detaches only its own listener, leaving another one in place (H7)", () => {
         const w = wiring();
         const other = vi.fn();

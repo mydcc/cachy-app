@@ -206,6 +206,14 @@ describe("FEAT-0879 review #5 — the venue's trades of one position or order", 
     expect(trades[0].fee.toString()).toBe("0.2");
   });
 
+  it("reads a fee stated as a deduction as the cost it is (review 2, N9)", () => {
+    const [trade] = venueTradesOf({
+      data: [{ tradeId: "t-1", orderId: "o-1", qty: "0.01", price: "39000", side: "SELL", fee: "-0.2", ctime: 1 }],
+    });
+
+    expect(trade.fee.toString()).toBe("0.2");
+  });
+
   it("refuses an answer it cannot read rather than reading it as no trades", () => {
     expect(() => venueTradesOf({ error: "nope" })).toThrow("trades-unreadable");
     expect(() => venueTradesOf({ data: [{ tradeId: "t-1", qty: "x", price: "1", side: "SELL" }] })).toThrow(
