@@ -69,6 +69,8 @@ export interface LiveGridWiringDeps {
   limits: () => LiveGridLimits;
   paperEnabled: () => boolean;
   activeAccount: () => { id: string; exchange: string } | undefined;
+  /** The account session's counter; it rotates on every switch. */
+  accountSession: () => number;
   /** Whether the confirmation policy would ask before this action (FEAT-0024). */
   requires: (action: "place-order" | "cancel-order") => boolean;
   tabLock: LiveTabLock;
@@ -219,7 +221,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       ? {}
       : { isWatchedSymbol: (symbol: string) => watchedSymbols().includes(symbol) }),
     marks: deps.fillMarks,
-    accountId: () => executingAccount()?.id,
+    accountId: () => bookAccount()?.id,
+    accountSession: () => deps.accountSession(),
   });
   const unsubscribe = venue.subscribe();
   const now = deps.now ?? Date.now;
@@ -328,10 +331,14 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   const settleOrder = async (orderId: string): Promise<boolean> => {
     // A read that already runs began without the trader's word.
     while (inFlight !== null) await inFlight;
-    if (!unsettledHere().some((order) => order.orderId === orderId)) return false;
+    const listed = () => unsettledHere().some((order) => order.orderId === orderId);
+    if (!listed()) return false;
+    const account = bookAccount()?.id;
+    const epoch = venue.accountEpoch();
     reconciler.confirmGone(orderId);
     await reconcile(true);
-    return !unsettledHere().some((order) => order.orderId === orderId);
+    // Another account lists nothing of this one's: gone from its list is not settled.
+    return bookAccount()?.id === account && venue.accountEpoch() === epoch && !listed();
   };
   setGridOrderSettler(settleOrder);
   let coalesced: ReturnType<typeof setTimeout> | null = null;

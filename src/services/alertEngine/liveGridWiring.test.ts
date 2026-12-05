@@ -81,6 +81,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     limits: readyLimits,
     paperEnabled: () => false,
     activeAccount: () => ({ id: "acc-1", exchange: "bitunix" }),
+    accountSession: () => 0,
     requires: () => false,
     tabLock: { held: () => tabHeld, release: released },
     omsPositions: () => [],
@@ -1114,5 +1115,70 @@ describe("BUG-0884 — the live book belongs to the account that executes", () =
     await vi.waitFor(async () => expect(await t.read()).toBe(true));
     expect(t.readOrderDetail).toHaveBeenCalledWith("o-a");
     t.s.wiring.teardown();
+  });
+});
+
+describe("BUG-0884 — an account session, a settlement and another venue", () => {
+  const resting = {
+    orderId: "o-1",
+    clientId: "grid:g-1:s0:open",
+    symbol: "BTCUSDT",
+    side: "BUY",
+    amount: "0.01",
+    price: "41000",
+    filled: "0",
+    fee: "0",
+    status: "NEW",
+  };
+
+  it("does not report an order settled when the account switched under the settlement", async () => {
+    let active = "acc-1";
+    const readPendingPage = vi.fn(async () => [] as never[]).mockResolvedValueOnce([resting] as never);
+    const s = setup({
+      activeAccount: () => ({ id: active, exchange: "bitunix" }),
+      readPendingPage,
+      readOrderDetail: async () => {
+        throw new Error("order not found");
+      },
+      readTrades: async () => {
+        active = "acc-2";
+        return { data: [] };
+      },
+    });
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const gap of s.gapListeners) gap();
+    await s.wiring.reconcile(true);
+    expect(unsettledGridOrders()).toHaveLength(1);
+
+    expect(await settleGridOrder("o-1")).toBe(false);
+  });
+
+  it("reads again after the account session rotated", async () => {
+    let session = 0;
+    const readPendingPage = vi.fn(async () => [] as never[]);
+    const s = setup({ accountSession: () => session, readPendingPage });
+    expect(await s.wiring.reconcile(true)).toBe(true);
+    const before = readPendingPage.mock.calls.length;
+
+    session += 1;
+
+    expect(await s.wiring.reconcile(true)).toBe(true);
+    expect(readPendingPage.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("keeps the cache through a visit to another venue", async () => {
+    let active = { id: "acc-1", exchange: "bitunix" };
+    const readPendingPage = vi.fn(async () => [] as never[]);
+    const s = setup({ activeAccount: () => active, readPendingPage });
+    expect(await s.wiring.reconcile(true)).toBe(true);
+    const before = readPendingPage.mock.calls.length;
+
+    active = { id: "bg-1", exchange: "bitget" };
+    s.wiring.env.orders();
+    active = { id: "acc-1", exchange: "bitunix" };
+
+    expect(await s.wiring.reconcile(true)).toBe(true);
+    expect(readPendingPage.mock.calls.length).toBe(before);
   });
 });

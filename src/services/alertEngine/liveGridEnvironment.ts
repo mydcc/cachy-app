@@ -71,8 +71,13 @@ export interface LiveVenueBook {
   bookUnreadable: () => boolean;
   /** A gap, a refusal or an order nobody owns: read the venue before placing. */
   needsReconcile: () => boolean;
-  /** The grid's fills since the last read; a read consumes them. */
-  drainFills: (gridId: string) => LiveSlotFill[];
+  /**
+   * The grid's fills since the last read; a read consumes them. With an
+   * account, only the fills observed under it.
+   */
+  drainFills: (gridId: string, account?: string) => LiveSlotFill[];
+  /** The book missed something: read the venue before placing again. */
+  markGap: () => void;
   /** An order the venue just accepted, listed before the channel echoes it. */
   notePlaced: (message: VenueOrderMessage) => void;
 }
@@ -1048,6 +1053,7 @@ export function createLiveGridEnvironment(
       if (params.leg === "open" && exitUnexplained(params.attribution.botId)) {
         throw new Error(VENUE_EXIT_UNEXPLAINED);
       }
+      const sentFor = deps.accountId();
       // Decision 9: an opening only ever rests; a close takes the default.
       let sent = params.leg === "open" ? { ...params, effect: "POST_ONLY" as const } : params;
       if (params.leg === "open" && deps.openingAccountState !== undefined) {
@@ -1073,7 +1079,10 @@ export function createLiveGridEnvironment(
       // Only a named order spends the id: an unnamed answer keeps it, so the
       // venue refuses a second one should the first have landed.
       cycles.advance(params.clientId);
-      deps.venue.notePlaced(placedMessage(sent, orderId, clock()));
+      // BUG-0884: answered after a switch, the order rests on the account it
+      // was sent for; that account's next read lists it.
+      if (deps.accountId() === sentFor) deps.venue.notePlaced(placedMessage(sent, orderId, clock()));
+      else deps.venue.markGap();
       deps.onPlacementAccepted?.();
       return answer;
     },
@@ -1135,9 +1144,15 @@ export function createLiveGridEnvironment(
       if (!active()) return base.fills();
       if (deps.venue.needsReconcile()) void deps.reconcile?.();
       const out: PaperFill[] = [];
+      const account = deps.accountId();
+      const records = deps.records();
       for (const grid of liveGrids()) {
+        // BUG-0884: another account's fill waits for that account — journalled
+        // here it would carry this one's id and fee rate.
+        const bound = records[grid.id]?.liveAccountId;
+        if (bound !== undefined && bound !== account) continue;
         notePositions(grid);
-        for (const fill of deps.venue.drainFills(grid.id)) {
+        for (const fill of deps.venue.drainFills(grid.id, bound === undefined ? account : undefined)) {
           const knownId = liveFillId(fill);
           // Booked before a reload: neither the journal nor the runtime may
           // see it twice — the runtime would lay its counter-order again.

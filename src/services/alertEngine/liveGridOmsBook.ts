@@ -118,6 +118,8 @@ export interface OmsBookPorts {
   marks?: FillMarksStore;
   /** BUG-0884 — the account that executes; `undefined` while none does. */
   accountId?: () => string | undefined;
+  /** The account session; it rotates on every switch. */
+  accountSession?: () => number;
 }
 
 export interface OmsVenueBook extends LiveVenueBook {
@@ -133,7 +135,7 @@ export interface OmsVenueBook extends LiveVenueBook {
  */
 export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
   const now = ports.now ?? Date.now;
-  const book = createLiveVenueBook(now, ports.marks, ports.accountId);
+  const book = createLiveVenueBook(now, ports.marks, ports.accountId, ports.accountSession);
 
   return {
     ...book,

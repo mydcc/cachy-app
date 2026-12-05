@@ -119,6 +119,8 @@ export interface VenueOrderEvent {
   /** The order's fee so far, as cumulative as its filled size. */
   fee?: string | Decimal;
   at: number;
+  /** BUG-0884 — the account it was observed under. */
+  account?: string;
 }
 
 /** A fill the runtime may book: a slot's leg, its size and its price. */
@@ -146,8 +148,11 @@ export type FillIntakeResult =
 
 export interface LiveFillBook {
   apply(event: VenueOrderEvent): FillIntakeResult;
-  /** The fills a grid has not been given yet. */
-  drain(gridId: string): LiveSlotFill[];
+  /**
+   * Takes the grid's queued fills. With an `account`, only those observed
+   * under it (or under none) are taken; the rest stay queued.
+   */
+  drain(gridId: string, account?: string): LiveSlotFill[];
   /** The cumulative size already booked for an order; zero when none was. */
   booked(orderId: string): Decimal;
 }
@@ -230,7 +235,7 @@ function feeOf(
  */
 export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
   const marks = readMarks(store);
-  const pending = new Map<string, LiveSlotFill[]>();
+  const pending = new Map<string, Array<{ fill: LiveSlotFill; account: string | undefined }>>();
   const persist = () => {
     if (store === undefined) return;
     while (marks.size > MAX_FILL_MARKS) marks.delete(marks.keys().next().value as string);
@@ -307,15 +312,17 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
         ...(fee !== undefined ? { fee } : {}),
       };
       const queue = pending.get(order.gridId) ?? [];
-      queue.push(fill);
+      queue.push({ fill, account: event.account });
       pending.set(order.gridId, queue);
       return { kind: "fill", fill };
     },
     booked: (orderId) => marks.get(orderId)?.cum ?? new Decimal(0),
-    drain(gridId) {
+    drain(gridId, account) {
       const queue = pending.get(gridId) ?? [];
-      pending.set(gridId, []);
-      return queue;
+      const mine = (entry: (typeof queue)[number]) =>
+        account === undefined || entry.account === undefined || entry.account === account;
+      pending.set(gridId, queue.filter((entry) => !mine(entry)));
+      return queue.filter(mine).map((entry) => entry.fill);
     },
   };
 }

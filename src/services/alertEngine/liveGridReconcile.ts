@@ -99,7 +99,8 @@ async function settleByTrades(
   orderTrades: VenueReadPorts["orderTrades"],
   booked: string,
 ): Promise<LiveBookOrder> {
-  if (orderTrades === undefined) throw new UnsettledOrdersError([order]);
+  // Not an `UnsettledOrdersError`: that one would keep the trader's word.
+  if (orderTrades === undefined) throw new Error(`order-trades-unavailable:${order.orderId}`);
   const trades = await orderTrades(order.orderId, order.side);
   if (trades.some((trade) => trade.orderId !== order.orderId)) {
     throw new Error(`order-trades-foreign:${order.orderId}`);
@@ -196,10 +197,10 @@ export function createVenueReconciler(
         confirmedGone: (orderId) => confirmed.get(orderId) === epoch,
         bookedQty: (orderId) => book.bookedQty(orderId),
       });
-      book.applySnapshot(snapshot);
-      unsettled = [];
+      const applied = book.applySnapshot(snapshot);
       confirmed.clear();
-      return true;
+      if (applied) unsettled = [];
+      return applied;
     } catch (error) {
       book.abortRead();
       // Any other failure says nothing new about the orders already named.

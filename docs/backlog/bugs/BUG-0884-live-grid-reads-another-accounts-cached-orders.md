@@ -40,11 +40,16 @@ The book caches orders per account, so only the executing account's orders are
 read and asked for. What was cached for the other account survives until it
 executes again, so its fills are not lost.
 
+A queued fill is journalled only under the account its grid is bound to, an
+order answered after a switch is not listed in the new account's book, and a
+rotated account session drops the read in flight.
+
 ## Acceptance criteria
 
 - [x] A test reproduces the halt on the second account and fails without the fix
 - [x] Switching back still books a fill that happened in between
 - [x] The second account's slot check sees none of the first account's orders
+- [x] A fill still queued at the switch is not journalled under the second account
 
 ## Out of scope
 

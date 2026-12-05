@@ -56,6 +56,7 @@ import { riskState } from "./riskLimits.svelte";
 import { activeAccount } from "./settings/activeAccount";
 import { settingsState } from "./settings.svelte";
 import { tradeState } from "./trade.svelte";
+import { accountEpoch } from "../services/accountEpoch.svelte";
 
 /** Percentages, as the venue and the Settings state them, to the fraction the runtime multiplies by. */
 const PERCENT = 100;
@@ -144,6 +145,7 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     limits: () => riskState.liveGridLimits(),
     paperEnabled: () => paperState.enabled,
     activeAccount: () => activeAccount(),
+    accountSession: () => accountEpoch.seq,
     requires: (action) => confirmationPolicyStore.requires(action),
     tabLock,
     omsPositions: deps.oms.positions,

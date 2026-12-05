@@ -52,9 +52,10 @@ export interface VenueOrderMessage extends VenueOrderEvent {
 export type OrderMessageResult = "applied" | "ignored" | "unaccounted";
 
 export interface LiveVenueBook {
-  applySnapshot(snapshot: VenueSnapshot): void;
+  /** `false` when the read was dropped: it began under another account session. */
+  applySnapshot(snapshot: VenueSnapshot): boolean;
   applyOrderMessage(message: VenueOrderMessage): OrderMessageResult;
-  drainFills(gridId: string): LiveSlotFill[];
+  drainFills(gridId: string, account?: string): LiveSlotFill[];
   /**
    * An order the venue just accepted, listed from its answer: the channel's
    * echo comes later, and a pass in between would place the slot again.
@@ -75,7 +76,7 @@ export interface LiveVenueBook {
   beginRead(): void;
   /** The read failed: stop holding messages for a snapshot that won't come. */
   abortRead(): void;
-  /** BUG-0884 — changes with every switch of the executing account. */
+  /** BUG-0884 — changes with every account switch or session rotation. */
   accountEpoch(): number;
   /** The cumulative size already booked for an order. */
   bookedQty(orderId: string): string;
@@ -97,6 +98,8 @@ export function createLiveVenueBook(
   marks?: FillMarksStore,
   /** BUG-0884 — the account that executes; `undefined` while none does. */
   accountId?: () => string | undefined,
+  /** The account session; it rotates on every switch, even one switched back. */
+  accountSession?: () => number,
 ): LiveVenueBook {
   const fills = createLiveFillBook(marks);
   let orders: LiveBookOrder[] = [];
@@ -124,18 +127,29 @@ export function createLiveVenueBook(
   // was partly answered under the other account's keys.
   let epoch = 0;
   let readAt: number | undefined;
+  let session = accountSession?.();
+  /** Whatever was read or is being read belongs to a session that ended. */
+  const invalidate = () => {
+    epoch += 1;
+    read = false;
+    needsReconcile = true;
+    duringRead = null;
+    placedDuringRead = [];
+    owedSinceReadBegan = false;
+    positions = [];
+  };
   const align = (): void => {
+    const current = accountSession?.();
+    if (current !== session) {
+      session = current;
+      invalidate();
+    }
     const next = accountId?.();
     if (next === undefined || next === owner) return;
     if (owner !== undefined) {
-      epoch += 1;
       parked.set(owner, orders);
       orders = parked.get(next) ?? [];
-      read = false;
-      needsReconcile = true;
-      duringRead = null;
-      placedDuringRead = [];
-      owedSinceReadBegan = false;
+      invalidate();
     }
     owner = next;
   };
@@ -152,6 +166,7 @@ export function createLiveVenueBook(
       // when it trades better, which then wins.
       avgPrice: message.avgPrice ?? message.price,
       at: message.at,
+      account: owner,
     });
     if (outcome.kind === "unaccounted") {
       // An order nobody owns: stop placing until the venue was read again.
@@ -199,7 +214,7 @@ export function createLiveVenueBook(
       // BUG-0884: a read another account's keys began says nothing about this one.
       const stale = readAt !== undefined && readAt !== epoch;
       readAt = undefined;
-      if (stale) return;
+      if (stale) return false;
       orders = snapshot.orders.map((order) => ({ ...order }));
       positions = snapshot.positions.map((position) => ({ ...position }));
       read = true;
@@ -237,6 +252,7 @@ export function createLiveVenueBook(
       // Placed while the read ran: it may have been answered too early to list them.
       for (const message of placedDuringRead) listPlaced(message);
       placedDuringRead = [];
+      return true;
     },
     applyOrderMessage(message) {
       align();
@@ -247,14 +263,15 @@ export function createLiveVenueBook(
       if (duringRead !== null) placedDuringRead.push(message);
       listPlaced(message);
     },
-    drainFills(gridId) {
-      return fills.drain(gridId);
+    drainFills(gridId, account) {
+      return fills.drain(gridId, account);
     },
     orders() {
       align();
       return orders;
     },
     positions() {
+      align();
       return positions;
     },
     bookUnreadable() {
