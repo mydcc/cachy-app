@@ -154,6 +154,12 @@ export interface GridRuntimeEnvironment {
   placeGridOrder: (params: PlaceGridOrderParams) => Promise<unknown>;
   cancelOrdersOwnedBy: (botId: string) => number;
   cancelOpeningOrdersOwnedBy: (botId: string) => number;
+  /**
+   * FEAT-0879 — await the cancels sent for a bot so far; `failed` counts the
+   * orders the venue did not withdraw. Paper cancels synchronously and has
+   * none to await.
+   */
+  settleCancels?: (botId: string) => Promise<{ failed: number }>;
   closePosition: (params: BotCloseParams) => Promise<unknown>;
   recordBotExit: (positionId: string) => void;
   readCandles: (symbol: string, timeframe: string) => EvaluationCandle[];
@@ -1590,6 +1596,16 @@ export class GridRuntime {
         });
       } catch (e) {
         logger.error("alerts", `[GridRuntime] Failed to cancel orders for grid ${gridId}`, e);
+        return { ok: false, reason: "cancel-failed" };
+      }
+      // A venue cancels asynchronously: close only once every order is gone,
+      // or a resting leg could fill against the position being closed.
+      const settled = await env.settleCancels?.(grid.id);
+      if (settled !== undefined && settled.failed > 0) {
+        logger.error(
+          "alerts",
+          `[GridRuntime] ${settled.failed} order(s) of grid ${gridId} were not withdrawn; nothing closed`,
+        );
         return { ok: false, reason: "cancel-failed" };
       }
 

@@ -336,6 +336,42 @@ describe("FEAT-0820 — stopping a grid with a manual remainder", () => {
     );
     expect(recordBotExit).toHaveBeenCalledWith("paper-pos-grid");
   });
+
+  it("closes nothing while a cancel at the venue failed, and stays stopping (C3)", async () => {
+    saveGrid(makeGrid());
+    patchGridState("grid-1", { status: "active" });
+    paperState.setPositions([
+      {
+        positionId: "paper-pos-grid",
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: "1",
+        entryPrice: "55000",
+        leverage: "10",
+        marginMode: "cross",
+        realizedPnl: "0",
+        openedAt: Date.now(),
+        origin: "bot",
+        botId: "grid-1",
+        ruleId: "grid-1",
+        strategyHash: "hash-1",
+        gridOwnedAmount: "1",
+        gridEntryPrice: "50000",
+      },
+    ]);
+    const closePosition = vi.fn(async () => ({}));
+    const settleCancels = vi.fn(async () => ({ failed: 1 }));
+    gridRuntime.configure(buildTestEnv({ closePosition, settleCancels }));
+
+    expect(await gridRuntime.stopGrid("grid-1", "manual")).toEqual({
+      ok: false,
+      reason: "cancel-failed",
+    });
+    expect(settleCancels).toHaveBeenCalledWith("grid-1");
+    expect(closePosition).not.toHaveBeenCalled();
+    // The durable marker stays, so the stop is retried rather than forgotten.
+    expect(readGridState("grid-1")?.status).toBe("stopping");
+  });
 });
 
 describe("FEAT-0819 — a failed resume leaves the grid paused", () => {

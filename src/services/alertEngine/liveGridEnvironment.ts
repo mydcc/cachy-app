@@ -33,10 +33,15 @@ import type { JournalEntry } from "../../stores/types";
 import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
-import { liveOrderOwner, type LiveBookOrder, type LiveBookPosition } from "./liveGridBook";
-import { ensureVenueStops, liveGridJournalEntry, withdrawOpeningOrders } from "./liveGridOps";
+import {
+  liveOrderOwner,
+  ownedRestingOrders,
+  type LiveBookOrder,
+  type LiveBookPosition,
+} from "./liveGridBook";
+import { ensureVenueStops, liveGridJournalEntry, withdrawOwnedOrders } from "./liveGridOps";
 import type { LiveCancelFn } from "./liveGridOps";
-import { gridClientIdOf, type LiveSlotFill } from "./liveGridVenue";
+import type { LiveSlotFill } from "./liveGridVenue";
 
 /** The venue's own book, as the runtime reads it. */
 export interface LiveVenueBook {
@@ -164,6 +169,27 @@ export function createLiveGridEnvironment(
 
   const liveGrids = () => deps.grids().filter((grid) => grid.consequence_level === "send");
 
+  /**
+   * The cancels sent per grid and not yet settled. The runtime's cancel
+   * returns a count at once; a stop-out awaits these before it closes, so a
+   * close never races an order still resting at the venue.
+   */
+  const pendingCancels = new Map<string, Promise<{ failed: number }>>();
+  const withdraw = (botId: string, leg?: "open" | "close"): number => {
+    const targets = ownedRestingOrders(botId, deps.venue.orders(), leg);
+    const sent = withdrawOwnedOrders(botId, targets, deps.cancelOrders, leg).then(
+      (result) => ({ failed: result.failed.length }),
+      // A call that threw settled nothing: every target counts as failed.
+      () => ({ failed: targets.length }),
+    );
+    const before = pendingCancels.get(botId) ?? Promise.resolve({ failed: 0 });
+    pendingCancels.set(
+      botId,
+      Promise.all([before, sent]).then(([a, b]) => ({ failed: a.failed + b.failed })),
+    );
+    return targets.length;
+  };
+
   const book: GridRuntimeEnvironment = {
     ...base,
     bookUnreadable: () => active() && deps.venue.bookUnreadable(),
@@ -189,31 +215,15 @@ export function createLiveGridEnvironment(
         return owner === null ? [] : [asPaperOrder(order, owner)];
       });
     },
-    cancelOrdersOwnedBy: (botId) => {
-      if (!active()) return base.cancelOrdersOwnedBy(botId);
-      const targets = deps
-        .venue.orders()
-        .filter((order) => liveOrderOwner(order.clientId) === botId);
-      void withdrawOpeningOrders(botId, targets, deps.cancelOrders).catch(() => ({
-        cancelled: 0,
-        failed: [],
-      }));
-      // The runtime reads a count, so the destinations are counted as named.
-      return targets.length;
-    },
-    cancelOpeningOrdersOwnedBy: (botId) => {
-      if (!active()) return base.cancelOpeningOrdersOwnedBy(botId);
-      const targets = deps.venue
-        .orders()
-        .filter((order) => liveOrderOwner(order.clientId) === botId);
-      const openings = targets.filter(
-        (order) => gridClientIdOf(order.clientId ?? "")?.leg === "open",
-      );
-      void withdrawOpeningOrders(botId, openings, deps.cancelOrders).catch(() => ({
-        cancelled: 0,
-        failed: [],
-      }));
-      return openings.length;
+    cancelOrdersOwnedBy: (botId) =>
+      active() ? withdraw(botId) : base.cancelOrdersOwnedBy(botId),
+    cancelOpeningOrdersOwnedBy: (botId) =>
+      active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
+    settleCancels: async (botId) => {
+      const pending = pendingCancels.get(botId);
+      if (pending === undefined) return { failed: 0 };
+      pendingCancels.delete(botId);
+      return pending;
     },
     fills: () => {
       if (!active()) return base.fills();

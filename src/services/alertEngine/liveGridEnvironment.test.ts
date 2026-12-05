@@ -239,6 +239,53 @@ describe("ADR-0031 decision 8 — the book a live grid reads", () => {
 });
 
 describe("ADR-0031 decisions 9 and 12 — cancels name the grid's own orders", () => {
+    const resting = (orderId: string, clientId: string) => ({
+        orderId,
+        clientId,
+        symbol: "BTCUSDT",
+        side: "BUY" as const,
+        tradeSide: "OPEN" as const,
+        qty: "0.01",
+        status: "NEW",
+    });
+
+    it("withdraws a stop-out's closing legs too, not only the openings (C3)", async () => {
+        const d = deps();
+        d.orders.push(resting("o-1", "grid:g-1:s0:open"), resting("o-2", "grid:g-1:s1:close"));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.cancelOrdersOwnedBy("g-1")).toBe(2);
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 0 });
+        expect(d.cancelOrders).toHaveBeenCalledWith([
+            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT" },
+            { orderId: "o-2", clientId: "grid:g-1:s1:close", symbol: "BTCUSDT" },
+        ]);
+    });
+
+    it("reports a refused cancel instead of swallowing it (C3)", async () => {
+        const d = deps();
+        d.value.cancelOrders = async () => ({ failed: ["o-2"] });
+        d.orders.push(resting("o-1", "grid:g-1:s0:open"), resting("o-2", "grid:g-1:s1:close"));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.cancelOrdersOwnedBy("g-1");
+
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 1 });
+    });
+
+    it("counts every target as failed when the venue call itself throws (C3)", async () => {
+        const d = deps();
+        d.value.cancelOrders = async () => {
+            throw new Error("network");
+        };
+        d.orders.push(resting("o-1", "grid:g-1:s0:open"));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.cancelOpeningOrdersOwnedBy("g-1");
+
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 1 });
+    });
+
     it("talks to the venue and returns how many it withdrew", async () => {
         const d = deps();
         d.orders.push(

@@ -50,7 +50,21 @@ export async function withdrawOpeningOrders(
   orders: readonly LiveBookOrder[],
   cancel: LiveCancelFn,
 ): Promise<{ cancelled: number; failed: string[] }> {
-  const targets: LiveCancelTarget[] = ownedRestingOrders(gridId, orders, "open").map((order) => ({
+  return withdrawOwnedOrders(gridId, orders, cancel, "open");
+}
+
+/**
+ * Decisions 9 and 12 — withdraw this grid's own resting orders, one by one;
+ * `leg` narrows it to its openings or its closes. A stop-out takes both: a
+ * closing leg left resting would trade against whatever the venue holds next.
+ */
+export async function withdrawOwnedOrders(
+  gridId: string,
+  orders: readonly LiveBookOrder[],
+  cancel: LiveCancelFn,
+  leg?: "open" | "close",
+): Promise<{ cancelled: number; failed: string[] }> {
+  const targets: LiveCancelTarget[] = ownedRestingOrders(gridId, orders, leg).map((order) => ({
     orderId: order.orderId,
     clientId: order.clientId,
     symbol: order.symbol,
