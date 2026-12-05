@@ -56,6 +56,8 @@ export interface LiveVenueBook {
   applySnapshot(snapshot: VenueSnapshot): boolean;
   applyOrderMessage(message: VenueOrderMessage): OrderMessageResult;
   drainFills(gridId: string, account?: string): LiveSlotFill[];
+  /** BUG-0884 — drops the grid's queued fills of other accounts and names them. */
+  discardForeignFills(gridId: string, account: string): LiveSlotFill[];
   /**
    * An order the venue just accepted, listed from its answer: the channel's
    * echo comes later, and a pass in between would place the slot again.
@@ -265,6 +267,9 @@ export function createLiveVenueBook(
     },
     drainFills(gridId, account) {
       return fills.drain(gridId, account);
+    },
+    discardForeignFills(gridId, account) {
+      return fills.discardForeign(gridId, account);
     },
     orders() {
       align();

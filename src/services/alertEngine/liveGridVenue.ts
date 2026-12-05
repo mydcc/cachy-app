@@ -153,6 +153,8 @@ export interface LiveFillBook {
    * under it (or under none) are taken; the rest stay queued.
    */
   drain(gridId: string, account?: string): LiveSlotFill[];
+  /** Removes and returns the grid's queued fills observed under another account. */
+  discardForeign(gridId: string, account: string): LiveSlotFill[];
   /** The cumulative size already booked for an order; zero when none was. */
   booked(orderId: string): Decimal;
 }
@@ -323,6 +325,13 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
         account === undefined || entry.account === undefined || entry.account === account;
       pending.set(gridId, queue.filter((entry) => !mine(entry)));
       return queue.filter(mine).map((entry) => entry.fill);
+    },
+    discardForeign(gridId, account) {
+      const queue = pending.get(gridId) ?? [];
+      const foreign = (entry: (typeof queue)[number]) =>
+        entry.account !== undefined && entry.account !== account;
+      pending.set(gridId, queue.filter((entry) => !foreign(entry)));
+      return queue.filter(foreign).map((entry) => entry.fill);
     },
   };
 }

@@ -272,7 +272,18 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   let refusals = 0;
   const retryDelay = (): number =>
     refusals <= 1 ? RECONCILE_RETRY_MS : Math.min(RECONCILE_RETRY_MS * 2 ** (refusals - 1), RECONCILE_RETRY_MAX_MS);
+  // BUG-0884: a failed read and a run of refusals count for the account
+  // session they happened in; the next one starts without a back-off.
+  let backoffSession = deps.accountSession();
+  const enterSession = (): void => {
+    const session = deps.accountSession();
+    if (session === backoffSession) return;
+    backoffSession = session;
+    failedAt = null;
+    refusals = 0;
+  };
   const refused = (): void => {
+    enterSession();
     refusals++;
     venue.markRefused();
     failedAt = now();
@@ -297,6 +308,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   };
   const publishUnsettled = (): void => publishUnsettledGridOrders(unsettledHere());
   const readBook = async (): Promise<boolean> => {
+    const session = deps.accountSession();
     for (let pass = 0; pass < RECONCILE_PASSES; pass++) {
       gapSeen = false;
       const ok = await reconciler.ensure();
@@ -315,13 +327,16 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       // waits like a failed read, so it is not read again on every pass.
       if (!gapSeen) break;
     }
-    failedAt = now();
+    enterSession();
+    // A read the switch dropped is no failure of the session that follows.
+    if (session === backoffSession) failedAt = now();
     return false;
   };
   const reconcile = (urgent = false): Promise<boolean> => {
     if (bookAccount() === null || !liveWanted()) return Promise.resolve(false);
     if (!venue.needsReconcile()) return Promise.resolve(true);
     if (inFlight !== null) return inFlight;
+    enterSession();
     if (!urgent && failedAt !== null && now() - failedAt < retryDelay()) return Promise.resolve(false);
     inFlight = readBook().finally(() => {
       inFlight = null;

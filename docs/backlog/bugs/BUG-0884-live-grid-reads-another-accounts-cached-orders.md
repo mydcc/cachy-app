@@ -42,7 +42,10 @@ executes again, so its fills are not lost.
 
 A queued fill is journalled only under the account its grid is bound to, an
 order answered after a switch is not listed in the new account's book, and a
-rotated account session drops the read in flight.
+rotated account session drops the read in flight. A start or an arming
+that binds a grid to another account drops, and logs, the fills still queued
+from the previous one. A failed read and a run of refusals delay only the
+account session they happened in.
 
 ## Acceptance criteria
 

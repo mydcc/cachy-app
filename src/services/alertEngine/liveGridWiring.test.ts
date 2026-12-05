@@ -1182,3 +1182,60 @@ describe("BUG-0884 — an account session, a settlement and another venue", () =
     expect(readPendingPage.mock.calls.length).toBe(before);
   });
 });
+
+describe("BUG-0884 — the back-off belongs to the account session it grew in", () => {
+  const resting = {
+    orderId: "o-9",
+    clientId: "grid:g-1:s2:open",
+    symbol: "BTCUSDT",
+    side: "BUY",
+    amount: "0.01",
+    price: "41000",
+    filled: "0",
+    fee: "0",
+    status: "NEW",
+  };
+
+  it("reads again at once after a read the switch dropped", async () => {
+    let session = 0;
+    const readPendingPage = vi
+      .fn(async () => [] as never[])
+      .mockImplementationOnce(async () => {
+        session += 1;
+        return [];
+      });
+    const s = setup({ now: () => 1_000, accountSession: () => session, readPendingPage });
+    expect(await s.wiring.reconcile(true)).toBe(false);
+
+    expect(await s.wiring.reconcile()).toBe(true);
+  });
+
+  it("starts the new session without the refusals of the old one", async () => {
+    let at = 1_000;
+    let session = 0;
+    const s = setup({
+      now: () => at,
+      accountSession: () => session,
+      readPendingPage: async () => [resting] as never,
+      cancelOrder: async () => {
+        throw new Error("refused");
+      },
+    });
+    await s.wiring.reconcile();
+    const refuse = async () => {
+      s.wiring.env.cancelOrdersOwnedBy("g-1");
+      await s.wiring.env.settleCancels?.("g-1");
+    };
+    await refuse();
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(true);
+    await refuse();
+
+    session += 1;
+
+    expect(await s.wiring.reconcile()).toBe(true);
+    await refuse();
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(true);
+  });
+});

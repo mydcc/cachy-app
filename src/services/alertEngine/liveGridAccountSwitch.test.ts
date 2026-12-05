@@ -148,3 +148,24 @@ describe("what a switch leaves behind", () => {
     expect(t.book.orders()[0].status).toBe("NEW");
   });
 });
+
+describe("a grid bound anew", () => {
+  it("loses the queued fills of other accounts and keeps its own", () => {
+    const t = setup();
+    t.book.applyOrderMessage({ ...order, filledQty: "0.004", status: "PARTIALLY_FILLED", at: 1 });
+    t.state.account = "acc-2";
+    t.book.orders();
+    t.book.applyOrderMessage({
+      ...order,
+      orderId: "o-2",
+      clientId: "grid:g-1:s1:open",
+      filledQty: "0.01",
+      status: "FILLED",
+      at: 2,
+    });
+
+    expect(t.book.discardForeignFills("g-1", "acc-2").map((f) => f.orderId)).toEqual(["o-1"]);
+
+    expect(t.book.drainFills("g-1").map((f) => f.orderId)).toEqual(["o-2"]);
+  });
+});

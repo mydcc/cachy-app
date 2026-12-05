@@ -76,6 +76,8 @@ export interface LiveVenueBook {
    * account, only the fills observed under it.
    */
   drainFills: (gridId: string, account?: string) => LiveSlotFill[];
+  /** Drops the grid's queued fills of other accounts and names them. */
+  discardForeignFills: (gridId: string, account: string) => LiveSlotFill[];
   /** The book missed something: read the venue before placing again. */
   markGap: () => void;
   /** An order the venue just accepted, listed before the channel echoes it. */
@@ -1039,6 +1041,14 @@ export function createLiveGridEnvironment(
       active() ? withdraw(botId) : base.cancelOrdersOwnedBy(botId),
     cancelOpeningOrdersOwnedBy: (botId) =>
       active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
+    dropForeignFills: (gridId, accountId) => {
+      for (const fill of deps.venue.discardForeignFills(gridId, accountId)) {
+        logger.warn(
+          "alerts",
+          `[LiveGrid] Grid ${gridId} was bound anew; a queued fill of its previous account is not journalled: order ${fill.orderId ?? "unnamed"}, ${fill.qty.toString()} at ${fill.price.toString()}`,
+        );
+      }
+    },
     placeGridOrder: async (params) => {
       if (!active()) return base.placeGridOrder(params);
       // Either leg: a stale book may already hold this slot's order or its
