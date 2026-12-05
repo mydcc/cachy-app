@@ -33,6 +33,9 @@ import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
 import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
+import type { PlaceGridOrderParams } from "../trade/gridOrder";
+import { OrderRefusedError } from "../orderGate";
+import type { VenueOrderMessage } from "./liveVenueBook";
 import type { GridRuntimeRecord } from "./gridStore";
 import {
   liveOrderOwner,
@@ -69,6 +72,8 @@ export interface LiveVenueBook {
   needsReconcile: () => boolean;
   /** The grid's fills since the last read; a read consumes them. */
   drainFills: (gridId: string) => LiveSlotFill[];
+  /** An order the venue just accepted, listed before the channel echoes it. */
+  notePlaced: (message: VenueOrderMessage) => void;
 }
 
 export interface LiveEnvironmentDeps {
@@ -130,6 +135,13 @@ export interface LiveEnvironmentDeps {
   readPositionTrades?: (positionId: string, side: "long" | "short") => Promise<readonly VenueTrade[]>;
   /** Review #5 — the venue closed a grid's position itself (its stop): stop the run. */
   onExternalExit?: (gridId: string) => void;
+  /**
+   * ADR-0031 decision 8 — a placement the venue refused, rate-limited or left
+   * unanswered: the book is read before the next one.
+   */
+  onPlacementFailed?: () => void;
+  /** The venue accepted a placement. */
+  onPlacementAccepted?: () => void;
   /** Keeps placements below the venue's rate limit; one per interval by default. */
   throttle?: { place: <T>(run: () => Promise<T>) => Promise<T> };
 }
@@ -202,6 +214,29 @@ function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
     }
   }
   return out;
+}
+
+/** The venue's order id in a placement answer, or `null` when it names none. */
+function placedOrderId(answer: unknown): string | null {
+  const id = (answer as { result?: { orderId?: unknown } } | null | undefined)?.result?.orderId;
+  return typeof id === "string" && id !== "" ? id : null;
+}
+
+/** The resting order a placement asked for, as the book lists it. */
+function placedMessage(params: PlaceGridOrderParams, orderId: string, at: number): VenueOrderMessage {
+  return {
+    orderId,
+    clientId: params.clientId,
+    symbol: params.symbol,
+    side: params.gridSide === "long" ? "BUY" : "SELL",
+    tradeSide: params.leg === "open" ? "OPEN" : "CLOSE",
+    reduceOnly: params.leg === "close",
+    qty: params.qty.toString(),
+    price: params.price.toString(),
+    status: "NEW",
+    filledQty: "0",
+    at,
+  };
 }
 
 /** H4 — a placement refused while the venue's book is owed a read. */
@@ -909,7 +944,23 @@ export function createLiveGridEnvironment(
       if (params.leg === "open" && exitUnexplained(params.attribution.botId)) {
         throw new Error(VENUE_EXIT_UNEXPLAINED);
       }
-      return throttle.place(() => base.placeGridOrder(params));
+      let answer: unknown;
+      try {
+        answer = await throttle.place(() => base.placeGridOrder(params));
+      } catch (e) {
+        // The gate's refusal never left the device; anything else may have.
+        if (!(e instanceof OrderRefusedError)) deps.onPlacementFailed?.();
+        throw e;
+      }
+      const orderId = placedOrderId(answer);
+      if (orderId === null) {
+        // It may rest at the venue under an id nobody told: read it.
+        deps.onPlacementFailed?.();
+        return answer;
+      }
+      deps.venue.notePlaced(placedMessage(params, orderId, clock()));
+      deps.onPlacementAccepted?.();
+      return answer;
     },
     closePosition: async (params) => {
       if (!active()) return base.closePosition(params);

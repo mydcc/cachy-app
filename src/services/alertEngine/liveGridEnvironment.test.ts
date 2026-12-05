@@ -39,6 +39,7 @@ import {
     type LiveEnvironmentDeps,
 } from "./liveGridEnvironment";
 import type { VenueTrade } from "./liveGridVenueReads";
+import { OrderRefusedError } from "../orderGate";
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
 import type { LiveSlotFill } from "./liveGridVenue";
 
@@ -86,7 +87,7 @@ function baseEnv(): GridRuntimeEnvironment {
         referencePrice: () => new Decimal(42000),
         markPrice: () => new Decimal(42000),
         positionTiers: () => undefined,
-        placeGridOrder: vi.fn(async () => ({ orderId: "o-new" })),
+        placeGridOrder: vi.fn(async () => ({ clientId: "c", result: { orderId: "o-new" } })),
         cancelOrdersOwnedBy: () => 0,
         cancelOpeningOrdersOwnedBy: () => 0,
         closePosition: vi.fn(async () => undefined),
@@ -124,6 +125,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             positions: () => positions,
             bookUnreadable: () => false,
             needsReconcile: () => false,
+            notePlaced: () => undefined,
             drainFills: (gridId) => {
                 const mine = fills.filter((f) => f.gridId === gridId);
                 for (const fill of mine) fills.splice(fills.indexOf(fill), 1);
@@ -149,6 +151,16 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
     };
     return { value, orders, positions, fills, cancelOrders, placePositionStop, addEntry, journalEntries, complete };
 }
+
+const anOpening = {
+    symbol: "BTCUSDT",
+    gridSide: "long" as const,
+    leg: "open" as const,
+    price: new Decimal(40000),
+    qty: new Decimal("0.01"),
+    clientId: "grid:g-1:s4:open",
+    attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+};
 
 describe("ADR-0031 decision 8 — the book a live grid reads", () => {
     it("maps a venue position to the running live grid that owns the slot", () => {
@@ -720,7 +732,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         // Unsendable through the gate, so not sent: the grid opens nothing instead.
         expect(d.placePositionStop).not.toHaveBeenCalled();
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).rejects.toThrow(VENUE_STOP_MISSING);
     });
 
@@ -783,7 +795,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         env.fills();
         await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
         await new Promise((resolve) => setTimeout(resolve, 0));
-        await expect(env.placeGridOrder(opening)).resolves.toEqual({ orderId: "o-new" });
+        await expect(env.placeGridOrder(opening)).resolves.toEqual({ clientId: "c", result: { orderId: "o-new" } });
     });
 
     it("opens nothing more while a held position has no stop price to put at the venue", async () => {
@@ -1081,7 +1093,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         env.fills();
         await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(2));
         await new Promise((resolve) => setTimeout(resolve, 0));
-        await expect(env.placeGridOrder(opening)).resolves.toEqual({ orderId: "o-new" });
+        await expect(env.placeGridOrder(opening)).resolves.toEqual({ clientId: "c", result: { orderId: "o-new" } });
     });
 
     it("journals a close as a closed entry with its opening price", () => {
@@ -1177,7 +1189,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
 
         // The stop did not land: the grid still runs and must not lay its ladder again.
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).rejects.toThrow(VENUE_EXIT_UNEXPLAINED);
         now += 10_000;
         env.fills();
@@ -1186,7 +1198,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         status = "stopped";
         env.fills();
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).resolves.toBeDefined();
     });
 
@@ -1211,7 +1223,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         env.fills();
 
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).resolves.toBeDefined();
         await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long"));
     });
@@ -1250,7 +1262,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         });
         env.fills();
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).resolves.toBeDefined();
 
         // pos-2 goes with no close of the grid's: nothing explains it.
@@ -1258,7 +1270,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         env.fills();
 
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).rejects.toThrow(VENUE_EXIT_UNEXPLAINED);
     });
 
@@ -1312,7 +1324,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         });
         env.fills();
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).rejects.toThrow(VENUE_STOP_MISSING);
 
         status = "stopped";
@@ -1321,7 +1333,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         env.fills();
 
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).resolves.toBeDefined();
     });
 
@@ -1356,7 +1368,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(1));
 
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).rejects.toThrow(VENUE_EXIT_UNEXPLAINED);
 
         trades = [opened, venueStop];
@@ -1383,7 +1395,7 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         expect(onExternalExit).not.toHaveBeenCalled();
         expect(d.journalEntries).toEqual([]);
         await expect(
-            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+            env.placeGridOrder(anOpening),
         ).rejects.toThrow(VENUE_EXIT_UNEXPLAINED);
     });
 
@@ -1518,5 +1530,72 @@ describe("FEAT-0879 review 2 N7 — an opening's journal row closes with its slo
         env.fills();
 
         expect(d.complete).toHaveBeenCalledWith("live:o-1:0.01");
+    });
+});
+
+describe("FEAT-0879 review 3 R1/R10 — what a placement's answer does to the book", () => {
+    const opening = {
+        symbol: "BTCUSDT",
+        gridSide: "short" as const,
+        leg: "open" as const,
+        price: new Decimal(43000),
+        qty: new Decimal("0.01"),
+        clientId: "grid:g-1:s3:open",
+        attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+    };
+
+    it("lists the accepted order at once, so the next pass does not place it again", async () => {
+        const notePlaced = vi.fn();
+        const d = deps();
+        d.value.venue.notePlaced = notePlaced;
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        await env.placeGridOrder(opening);
+
+        expect(notePlaced).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "o-new",
+                clientId: "grid:g-1:s3:open",
+                symbol: "BTCUSDT",
+                side: "SELL",
+                tradeSide: "OPEN",
+                status: "NEW",
+                filledQty: "0",
+            }),
+        );
+    });
+
+    it("owes a venue read after a refused or unanswered placement (ADR-0031 decision 8)", async () => {
+        const onPlacementFailed = vi.fn();
+        const d = deps({ onPlacementFailed });
+        const base = { ...baseEnv(), placeGridOrder: vi.fn(async () => { throw new Error("429"); }) };
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await expect(env.placeGridOrder(opening)).rejects.toThrow("429");
+
+        expect(onPlacementFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it("owes a read when the answer names no order id: the order may rest unseen", async () => {
+        const onPlacementFailed = vi.fn();
+        const d = deps({ onPlacementFailed });
+        const base = { ...baseEnv(), placeGridOrder: vi.fn(async () => ({ clientId: "c", result: {} })) };
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await env.placeGridOrder(opening);
+
+        expect(onPlacementFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it("owes nothing after the gate's own refusal: it never reached the venue", async () => {
+        const onPlacementFailed = vi.fn();
+        const d = deps({ onPlacementFailed });
+        const refusal = new OrderRefusedError({ field: "mode", reason: "unsupported", messageKey: "x", values: {} });
+        const base = { ...baseEnv(), placeGridOrder: vi.fn(async () => { throw refusal; }) };
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await expect(env.placeGridOrder(opening)).rejects.toBe(refusal);
+
+        expect(onPlacementFailed).not.toHaveBeenCalled();
     });
 });

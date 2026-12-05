@@ -1078,10 +1078,13 @@ let unsubscribeMarkCandlesListener: (() => void) | null = null;
 
 export function syncGridMarketSubscriptions(watcher: GridMarketWatcherPort | null): void {
     const desiredMap = new Map<string, { symbol: string; channel: string }>();
-    if (watcher !== null && ruleSchema.isReady() && paperState.enabled) {
+    if (watcher !== null && ruleSchema.isReady()) {
         try {
             const states = readGridStates();
             for (const grid of readGrids()) {
+                // Paper grids watch the market while paper executes; a live
+                // grid (FEAT-0879) watches it while paper does not.
+                if (!paperState.enabled && grid.consequence_level !== "send") continue;
                 // FEAT-0851 — a waiting grid reads its start trigger on each close.
                 if (!isGridWatchingMarket(states[grid.id]?.status)) continue;
                 desiredMap.set(`${grid.symbol}|price`, {

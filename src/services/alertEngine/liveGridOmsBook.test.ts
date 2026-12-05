@@ -296,3 +296,19 @@ describe("FEAT-0879 review #2 — a partial fill reaches the grid through the re
         omsService.reset();
     });
 });
+
+describe("FEAT-0879 review 3 R8 — a manual order is seen, never adopted", () => {
+    it("owes a venue read when an order that names no grid moves", () => {
+        omsService.reset();
+        const book = createOmsVenueBook({ positions: () => [], observeOrder: subscribeOrderTransitions });
+        const unsubscribe = book.subscribe();
+        book.applySnapshot({ orders: [], positions: [] });
+
+        omsService.updateOrder(omsOrder({ id: "m-1", clientOrderId: "cachy-123" }));
+
+        expect(book.needsReconcile()).toBe(true);
+        expect(book.orders()).toEqual([]);
+        unsubscribe();
+        omsService.reset();
+    });
+});

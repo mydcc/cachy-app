@@ -89,7 +89,7 @@ import {
   gridSlotOpenClientId,
   type GridRuntimeEnvironment,
 } from "./gridRuntime";
-import { deleteGrid, patchGridState, readGridState, saveGrid } from "./gridStore";
+import { deleteGrid, patchGridState, readGridState, saveGrid, writeGridState } from "./gridStore";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
@@ -1751,6 +1751,24 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     expect(watcher.unregister).toHaveBeenCalledWith("BTCUSDT", "price", "stateless");
     expect(watcher.unregister).toHaveBeenCalledWith("BTCUSDT", "kline_4h", "stateless");
     expect(watcher.unregister).toHaveBeenCalledWith("BTCUSDT", "kline_1h", "stateless");
+    syncGridMarketSubscriptions(null);
+  });
+});
+
+describe("FEAT-0879 review 3 R1 — a live grid watches the market while paper is off", () => {
+  it("holds price and candle subscriptions for a running live grid only", () => {
+    paperState.setEnabled(false);
+    saveGrid(makeGrid({ id: "grid-paper-off" }));
+    saveGrid(makeGrid({ id: "grid-live", symbol: "ETHUSDT", consequence_level: "send" }));
+    writeGridState("grid-paper-off", { status: "active" });
+    writeGridState("grid-live", { status: "active", liveAccountId: "acc-1" });
+    const watcher = { register: vi.fn(), unregister: vi.fn() };
+
+    syncGridMarketSubscriptions(watcher);
+
+    expect(watcher.register).toHaveBeenCalledWith("ETHUSDT", "price", "stateless");
+    expect(watcher.register).toHaveBeenCalledWith("ETHUSDT", "kline_1h", "stateless");
+    expect(watcher.register).not.toHaveBeenCalledWith("BTCUSDT", "price", "stateless");
     syncGridMarketSubscriptions(null);
   });
 });

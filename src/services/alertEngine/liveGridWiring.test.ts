@@ -23,7 +23,12 @@ import type { OMSOrder } from "../omsTypes";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
-import { createLiveGridWiring, type LiveGridWiringDeps } from "./liveGridWiring";
+import {
+  createLiveGridWiring,
+  LIVE_GRID_BEAT_MS,
+  RECONCILE_RETRY_MS,
+  type LiveGridWiringDeps,
+} from "./liveGridWiring";
 
 vi.mock("../logger", () => ({
   logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -224,7 +229,8 @@ describe("FEAT-0879 stage 3b — the gate's admission", () => {
 describe("FEAT-0879 stage 3b — teardown", () => {
   it("detaches its own order listener, releases the tab and leaves nothing behind", () => {
     const s = setup();
-    expect(s.listeners.size).toBe(1);
+    // The book's listener, and the one that drives the runtime after it.
+    expect(s.listeners.size).toBe(2);
 
     s.wiring.teardown();
 
@@ -516,5 +522,185 @@ describe("FEAT-0879 review 2 N10/N11 — trades read without their side, page by
 
     await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
     expect(readTrades.mock.calls.map(([filter]) => filter.skip)).toEqual([undefined]);
+  });
+});
+
+describe("FEAT-0879 review 3 R1 — the venue drives the runtime", () => {
+  const omsOrder = (over: Record<string, unknown> = {}) =>
+    ({
+      id: "o-1",
+      clientOrderId: "grid:g-1:s0:open",
+      symbol: "BTCUSDT",
+      side: "buy",
+      type: "limit",
+      status: "filled",
+      price: new Decimal(41000),
+      amount: new Decimal("0.01"),
+      filledAmount: new Decimal("0.01"),
+      timestamp: 1,
+      ...over,
+    }) as unknown as OMSOrder;
+
+  it("tells the runtime when a grid order fills, after the book has it", async () => {
+    const seen: number[] = [];
+    let wiring: ReturnType<typeof setup>["wiring"] | undefined;
+    const s = setup({
+      onOrderActivity: () => {
+        seen.push(wiring?.env.fills().length ?? -1);
+      },
+    });
+    wiring = s.wiring;
+    await s.wiring.reconcile();
+
+    s.listeners.forEach((fn) => fn(omsOrder()));
+
+    expect(seen).toEqual([1]);
+  });
+
+  it("stays quiet for the echo of a resting order, its own placements included", async () => {
+    const onOrderActivity = vi.fn();
+    const s = setup({ onOrderActivity });
+    await s.wiring.reconcile();
+
+    s.listeners.forEach((fn) => fn(omsOrder({ status: "pending", filledAmount: new Decimal(0) })));
+
+    expect(onOrderActivity).not.toHaveBeenCalled();
+  });
+
+  it("reads the venue again at once when an order without a grid moves, e.g. its stop (R8)", async () => {
+    const onBookCurrent = vi.fn();
+    const readPendingPage = vi.fn(async () => []);
+    const s = setup({ onBookCurrent, readPendingPage });
+    await s.wiring.reconcile();
+    onBookCurrent.mockClear();
+
+    s.listeners.forEach((fn) => fn(omsOrder({ id: "v-1", clientOrderId: undefined })));
+
+    await vi.waitFor(() => expect(onBookCurrent).toHaveBeenCalledTimes(1));
+    expect(readPendingPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("feeds the live price to the symbols a grid waits on, on every beat", async () => {
+    vi.useFakeTimers();
+    try {
+      const onPrice = vi.fn();
+      const s = setup({
+        watchedSymbols: () => ["BTCUSDT", "ETHUSDT"],
+        lastPrice: (symbol) => (symbol === "BTCUSDT" ? new Decimal(41500) : null),
+        onPrice,
+      });
+
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(onPrice.mock.calls.map(([symbol, price]) => [symbol, price.toString()])).toEqual([["BTCUSDT", "41500"]]);
+      onPrice.mockClear();
+      s.wiring.teardown();
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS * 3);
+      expect(onPrice).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("places the venue stop for a position that arrives after its fill, without another event", async () => {
+    vi.useFakeTimers();
+    try {
+      const held: unknown[] = [];
+      const placePositionStop = vi.fn(async () => undefined);
+      const s = setup({
+        omsPositions: () => held as never,
+        readPositions: async () => [],
+        placePositionStop,
+        rangeStops: () => ({ stop: new Decimal(38000) }),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      s.listeners.forEach((fn) => fn(omsOrder()));
+      held.push({
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: new Decimal("0.01"),
+        entryPrice: new Decimal(41000),
+        leverage: new Decimal(5),
+        unrealizedPnl: new Decimal(0),
+        marginMode: "isolated",
+        positionId: "pos-1",
+      });
+
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(placePositionStop).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("FEAT-0879 review 3 R6/R10 — when the venue is read at all", () => {
+  it("reads nothing while an account of another venue is active", async () => {
+    const readPositions = vi.fn(async () => []);
+    const readPendingPage = vi.fn(async () => []);
+    const removeOmsPosition = vi.fn();
+    const s = setup({
+      activeAccount: () => ({ id: "acc-1", exchange: "bitget" }),
+      readPositions,
+      readPendingPage,
+      removeOmsPosition,
+    });
+
+    expect(await s.wiring.reconcile()).toBe(false);
+    expect(readPositions).not.toHaveBeenCalled();
+    expect(readPendingPage).not.toHaveBeenCalled();
+    expect(removeOmsPosition).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing for a trader without live grids", async () => {
+    const readPendingPage = vi.fn(async () => []);
+    const s = setup({
+      limits: () => ({ ...readyLimits(), enabled: false }),
+      grids: () => [],
+      readPendingPage,
+    });
+
+    expect(await s.wiring.reconcile()).toBe(false);
+    expect(readPendingPage).not.toHaveBeenCalled();
+  });
+
+  it("waits longer after each refused cancel before it reads again", async () => {
+    let at = 1_000;
+    const resting = {
+      orderId: "o-9",
+      clientId: "grid:g-1:s2:open",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      amount: "0.01",
+      price: "41000",
+      filled: "0",
+      fee: "0",
+      status: "NEW",
+    };
+    const readPendingPage = vi.fn(async () => [resting] as never);
+    const s = setup({
+      now: () => at,
+      readPendingPage,
+      cancelOrder: async () => {
+        throw new Error("refused");
+      },
+    });
+    await s.wiring.reconcile();
+    s.wiring.env.cancelOrdersOwnedBy("g-1");
+    await s.wiring.env.settleCancels?.("g-1");
+
+    expect(await s.wiring.reconcile()).toBe(false);
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(true);
+    expect(readPendingPage).toHaveBeenCalledTimes(2);
+
+    // A second refusal in a row waits twice as long.
+    s.wiring.env.cancelOrdersOwnedBy("g-1");
+    await s.wiring.env.settleCancels?.("g-1");
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(false);
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(true);
   });
 });

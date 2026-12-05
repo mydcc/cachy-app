@@ -41,6 +41,7 @@ import { logger } from "../services/logger";
 import { registerLiveGridAdmission } from "../services/orderGate";
 import type { OMSOrder, OMSPosition } from "../services/omsTypes";
 import { gridRuntime, type GridRuntimeEnvironment } from "../services/alertEngine/gridRuntime";
+import { gridWatchedSymbols, notifyGridPrice } from "../services/alertEngine/gridBookBus";
 import { readGridStates, readGrids } from "../services/alertEngine/gridStore";
 import { createLiveGridWiring, type LiveGridWiring } from "../services/alertEngine/liveGridWiring";
 import type { StoredOpening } from "../services/alertEngine/liveGridEnvironment";
@@ -49,6 +50,7 @@ import { acquireLiveTabLock, type TabLocks } from "../services/alertEngine/liveG
 import { accountState } from "./account.svelte";
 import { confirmationPolicyStore } from "./confirmationPolicy.svelte";
 import { journalState } from "./journal.svelte";
+import { marketState } from "./market.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { riskState } from "./riskLimits.svelte";
 import { activeAccount } from "./settings/activeAccount";
@@ -151,6 +153,14 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     onBookCurrent: () => {
       void gridRuntime.reconcileAllGrids();
     },
+    // R1: a live fill drives the runtime as a paper fill does.
+    onOrderActivity: () => gridRuntime.notifyBookChanged(),
+    watchedSymbols: () => gridWatchedSymbols(),
+    lastPrice: (symbol) => {
+      const price = marketState.data[symbol]?.lastPrice;
+      return price instanceof Decimal && price.isFinite() && price.gt(0) ? price : null;
+    },
+    onPrice: (symbol, price) => notifyGridPrice(symbol, price),
     readPendingPage: async (skip) => {
       const response = await tradeService.signedRequest<{ orders?: NormalizedOrder[] }>(
         "/api/orders",

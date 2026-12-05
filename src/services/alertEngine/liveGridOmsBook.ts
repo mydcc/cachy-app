@@ -138,7 +138,12 @@ export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
     subscribe() {
       const listener = (order: OMSOrder) => {
         const mapped = mapOmsOrder(order);
-        if (mapped === null) return;
+        // R8: somebody else's order — a manual one, the venue's own stop —
+        // is never adopted, but the book is no longer what was read.
+        if (mapped === null) {
+          book.markGap();
+          return;
+        }
         book.applyOrderMessage({
           clientId: mapped.clientId ?? "",
           orderId: mapped.orderId,

@@ -204,3 +204,47 @@ describe("ADR-0031 decision 8 — REST is the truth after a gap", () => {
         expect(book.needsReconcile()).toBe(true);
     });
 });
+
+describe("FEAT-0879 review 3 — the side of a fill, and orders the book has only just placed", () => {
+    it("keeps the venue side on the fill: a neutral grid's short opening is not a long (R2)", () => {
+        const book = createLiveVenueBook();
+        book.applySnapshot({ orders: [], positions: [] });
+
+        book.applyOrderMessage(order({ side: "SELL", status: "FILLED", filledQty: "0.01" }));
+
+        expect(book.drainFills("g-1").map((f) => f.side)).toEqual(["SELL"]);
+    });
+
+    it("lists an order from its placement answer, before the channel echoes it (R1)", () => {
+        const book = createLiveVenueBook();
+        book.applySnapshot({ orders: [], positions: [] });
+
+        book.notePlaced(order({ filledQty: "0" }));
+
+        expect(book.orders()).toEqual([expect.objectContaining({ orderId: "o-1", status: "NEW" })]);
+    });
+
+    it("never lets a late placement answer undo what the channel already said (R1)", () => {
+        const book = createLiveVenueBook();
+        book.applySnapshot({ orders: [], positions: [] });
+        book.applyOrderMessage(order({ status: "FILLED", filledQty: "0.01" }));
+
+        book.notePlaced(order({ filledQty: "0" }));
+
+        expect(book.orders()).toEqual([expect.objectContaining({ status: "FILLED" })]);
+    });
+
+    it("keeps an order placed while a read ran, unless the read lists it itself (R1)", () => {
+        const book = createLiveVenueBook();
+        book.beginRead();
+        book.notePlaced(order({ filledQty: "0" }));
+        book.notePlaced(order({ orderId: "o-2", clientId: "grid:g-1:s1:open", filledQty: "0" }));
+
+        book.applySnapshot({ orders: [order({ status: "PARTIALLY_FILLED", filledQty: "0.004" })], positions: [] });
+
+        expect(book.orders().map((o) => [o.orderId, o.status])).toEqual([
+            ["o-1", "PARTIALLY_FILLED"],
+            ["o-2", "NEW"],
+        ]);
+    });
+});

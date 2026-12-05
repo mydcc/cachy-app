@@ -35,10 +35,15 @@ import type { OMSOrder, OMSPosition } from "../omsTypes";
 import { normalizeMarginMode } from "../../utils/marginMode";
 import type { GridRuntimeEnvironment, LiveGridPorts } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
-import { createLiveGridAdmission, LIVE_GRID_RUNNING, type LiveVenueSettings } from "./liveGrid";
+import {
+  createLiveGridAdmission,
+  LIVE_GRID_RUNNING,
+  LIVE_GRID_VENUE,
+  type LiveVenueSettings,
+} from "./liveGrid";
 import { findLiveSlotConflict, otherLiveBudgets } from "./liveGridBook";
 import { createLiveGridEnvironment, type StoredOpening } from "./liveGridEnvironment";
-import { createOmsVenueBook } from "./liveGridOmsBook";
+import { createOmsVenueBook, mapOmsOrder } from "./liveGridOmsBook";
 import type { LiveGridLimits } from "./liveGridReadiness";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
@@ -75,6 +80,12 @@ export interface LiveGridWiringDeps {
   subscribeGaps: (fn: () => void) => () => void;
   /** Told each time the book became current, so the runtime can act on it. */
   onBookCurrent?: () => void;
+  /** Told when a grid order filled or left the book, so the runtime acts on it. */
+  onOrderActivity?: () => void;
+  /** The symbols a grid waits on a price for, their live price, and where it goes. */
+  watchedSymbols?: () => readonly string[];
+  lastPrice?: (symbol: string) => Decimal | null;
+  onPrice?: (symbol: string, price: Decimal) => void;
   now?: () => number;
   readOrderDetail: (orderId: string) => Promise<NormalizedOrder | null>;
   /** The account's open positions as the venue lists them now; throws when unread. */
@@ -121,6 +132,13 @@ export interface LiveGridWiringDeps {
 
 /** How long a failed read of the venue's book waits before the next try. */
 export const RECONCILE_RETRY_MS = 5_000;
+/** The longest wait after refusals in a row; each one doubles it. */
+export const RECONCILE_RETRY_MAX_MS = 60_000;
+/**
+ * How often the live grid looks again on its own: a held-back level's price,
+ * a position named after its fill, a read that is owed.
+ */
+export const LIVE_GRID_BEAT_MS = 1_000;
 /** Reads in a row while gaps keep falling into them, before backing off. */
 const RECONCILE_PASSES = 3;
 
@@ -165,6 +183,21 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     return account === undefined ? null : { id: account.id, venue: account.exchange };
   };
 
+  /** The account whose book this wiring reads: only the venue a live grid trades. */
+  const bookAccount = () => {
+    const account = executingAccount();
+    return account?.venue === LIVE_GRID_VENUE ? account : null;
+  };
+  const runningLiveGrid = (): boolean => {
+    const all = records();
+    return grids().some((grid) => {
+      const status = all[grid.id]?.status;
+      return grid.consequence_level === "send" && status !== undefined && LIVE_GRID_RUNNING.has(status);
+    });
+  };
+  /** A trader without live grids owes the venue no reads. */
+  const liveWanted = (): boolean => deps.limits().enabled || runningLiveGrid();
+
   const venue = createOmsVenueBook({
     positions: () => deps.omsPositions(),
     observeOrder: deps.subscribeOrders,
@@ -182,12 +215,12 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       // block a start. The OMS is brought to it, and the book reads the OMS.
       positions: async () => {
         const at = now();
-        const reading = executingAccount()?.id;
+        const reading = bookAccount()?.id;
         const read = await deps.readPositions();
         // N12: paper switched on, or another account took over, while the read
         // ran — its answer may be the paper feed or someone else's book, and
         // syncing it would remove this account's live positions from the OMS.
-        if (reading === undefined || executingAccount()?.id !== reading) {
+        if (reading === undefined || bookAccount()?.id !== reading) {
           throw new Error("executing-account-changed");
         }
         const fresh = read.map((p) => omsPositionOf(p, at));
@@ -214,6 +247,15 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   let inFlight: Promise<boolean> | null = null;
   // Set by a gap; a read that lands owed because of one reads again at once.
   let gapSeen = false;
+  // ADR-0031 decision 8: refused or rate-limited requests in a row.
+  let refusals = 0;
+  const retryDelay = (): number =>
+    refusals <= 1 ? RECONCILE_RETRY_MS : Math.min(RECONCILE_RETRY_MS * 2 ** (refusals - 1), RECONCILE_RETRY_MAX_MS);
+  const refused = (): void => {
+    refusals++;
+    venue.markRefused();
+    failedAt = now();
+  };
   const readBook = async (): Promise<boolean> => {
     for (let pass = 0; pass < RECONCILE_PASSES; pass++) {
       gapSeen = false;
@@ -236,15 +278,27 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     return false;
   };
   const reconcile = (): Promise<boolean> => {
-    if (executingAccount() === null) return Promise.resolve(false);
+    if (bookAccount() === null || !liveWanted()) return Promise.resolve(false);
     if (!venue.needsReconcile()) return Promise.resolve(true);
     if (inFlight !== null) return inFlight;
-    if (failedAt !== null && now() - failedAt < RECONCILE_RETRY_MS) return Promise.resolve(false);
+    if (failedAt !== null && now() - failedAt < retryDelay()) return Promise.resolve(false);
     inFlight = readBook().finally(() => {
       inFlight = null;
     });
     return inFlight;
   };
+  // R1: the book has booked the transition before this listener hears it.
+  const unsubscribeActivity = deps.subscribeOrders((order) => {
+    if (venue.needsReconcile()) {
+      gapSeen = true;
+      void reconcile();
+      return;
+    }
+    const mapped = mapOmsOrder(order);
+    // A resting order's echo, the grid's own placements included, is no news.
+    if (mapped === null || mapped.status === "NEW") return;
+    deps.onOrderActivity?.();
+  });
   const unsubscribeGaps = deps.subscribeGaps(() => {
     venue.markGap();
     gapSeen = true;
@@ -280,7 +334,9 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       }
     },
     slotConflict(grid, { includePositions }) {
-      if (venue.bookUnreadable()) throw new Error("book-unreadable");
+      if (venue.needsReconcile()) void reconcile();
+      // An owed book may miss an order placed since: unseen is not free.
+      if (venue.bookUnreadable() || venue.needsReconcile()) throw new Error("book-unreadable");
       const executing = executingAccount();
       const all = records();
       const others = grids()
@@ -337,6 +393,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
           } catch (e) {
             logger.warn("alerts", `[LiveGrid] Cancel of ${target.orderId} was refused`, e);
             failed.push(target.orderId);
+            refused();
           }
         }
         return { failed };
@@ -354,6 +411,10 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       nextJournalId: () => deps.nextJournalId(),
       rangeStops: (gridId) => deps.rangeStops(gridId),
       reconcile,
+      onPlacementFailed: refused,
+      onPlacementAccepted: () => {
+        refusals = 0;
+      },
       readPositionTrades: (positionId, side) =>
         readAllTrades((skip) => deps.readTrades({ positionId, ...(skip > 0 ? { skip } : {}) }), {
           positionSide: side,
@@ -365,11 +426,29 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   );
   void reconcile();
 
+  const beat = (): void => {
+    if (bookAccount() === null || !runningLiveGrid()) return;
+    try {
+      // Reads an owed book, books what the channel brought, watches the
+      // positions and places a stop still missing.
+      env.fills();
+      for (const symbol of deps.watchedSymbols?.() ?? []) {
+        const price = deps.lastPrice?.(symbol);
+        if (price !== undefined && price !== null) deps.onPrice?.(symbol, price);
+      }
+    } catch (e) {
+      logger.error("alerts", "[LiveGrid] The beat failed", e);
+    }
+  };
+  const beatTimer = setInterval(beat, LIVE_GRID_BEAT_MS);
+
   return {
     env,
     reconcile,
     teardown() {
+      clearInterval(beatTimer);
       unsubscribe();
+      unsubscribeActivity();
       unsubscribeGaps();
       deps.registerAdmission(null);
       deps.tabLock.release();

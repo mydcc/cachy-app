@@ -55,6 +55,11 @@ export interface LiveVenueBook {
   applySnapshot(snapshot: VenueSnapshot): void;
   applyOrderMessage(message: VenueOrderMessage): OrderMessageResult;
   drainFills(gridId: string): LiveSlotFill[];
+  /**
+   * An order the venue just accepted, listed from its answer: the channel's
+   * echo comes later, and a pass in between would place the slot again.
+   */
+  notePlaced(message: VenueOrderMessage): void;
   orders(): readonly LiveBookOrder[];
   positions(): readonly LiveBookPosition[];
   /** `true` until the first read, and after a gap until the next one. */
@@ -93,6 +98,7 @@ export function createLiveVenueBook(
   let read = false;
   let needsReconcile = true;
   let duringRead: VenueOrderMessage[] | null = null;
+  let placedDuringRead: VenueOrderMessage[] = [];
   // A gap or refusal noted while a read runs: that read began before it and
   // cannot have seen what it lost, so the book stays owed after it lands.
   let owedSinceReadBegan = false;
@@ -105,6 +111,7 @@ export function createLiveVenueBook(
     const outcome = fills.apply({
       clientId: message.clientId,
       orderId: message.orderId,
+      side: message.side,
       status: message.status,
       filledQty: message.filledQty,
       fee: message.fee,
@@ -128,21 +135,29 @@ export function createLiveVenueBook(
     const outcome = applyEvent(message);
     if (outcome === "unaccounted") return outcome;
     const index = orders.findIndex((order) => order.orderId === message.orderId);
-    const next: LiveBookOrder = {
-      orderId: message.orderId ?? message.clientId,
-      clientId: message.clientId,
-      symbol: message.symbol,
-      side: message.side,
-      tradeSide: message.tradeSide,
-      reduceOnly: message.reduceOnly,
-      qty: message.qty,
-      price: message.price,
-      filledQty: String(message.filledQty),
-      status: message.status,
-    };
+    const next = bookOrderOf(message);
     if (index === -1) orders = [...orders, next];
     else orders = orders.map((order, i) => (i === index ? next : order));
     return outcome;
+  };
+
+  const bookOrderOf = (message: VenueOrderMessage): LiveBookOrder => ({
+    orderId: message.orderId ?? message.clientId,
+    clientId: message.clientId,
+    symbol: message.symbol,
+    side: message.side,
+    tradeSide: message.tradeSide,
+    reduceOnly: message.reduceOnly,
+    qty: message.qty,
+    price: message.price,
+    filledQty: String(message.filledQty),
+    status: message.status,
+  });
+
+  /** Lists a placed order unless the venue has already said something about it. */
+  const listPlaced = (message: VenueOrderMessage): void => {
+    if (orders.some((order) => order.orderId === message.orderId)) return;
+    orders = [...orders, bookOrderOf(message)];
   };
 
   return {
@@ -181,8 +196,15 @@ export function createLiveVenueBook(
       const later = duringRead ?? [];
       duringRead = null;
       for (const message of later) applyOrderMessage(message);
+      // Placed while the read ran: it may have been answered too early to list them.
+      for (const message of placedDuringRead) listPlaced(message);
+      placedDuringRead = [];
     },
     applyOrderMessage,
+    notePlaced(message) {
+      if (duringRead !== null) placedDuringRead.push(message);
+      listPlaced(message);
+    },
     drainFills(gridId) {
       return fills.drain(gridId);
     },
@@ -203,10 +225,12 @@ export function createLiveVenueBook(
     markRateLimited: markOwed,
     beginRead() {
       duringRead = [];
+      placedDuringRead = [];
       owedSinceReadBegan = false;
     },
     abortRead() {
       duringRead = null;
+      placedDuringRead = [];
       owedSinceReadBegan = false;
     },
   };
