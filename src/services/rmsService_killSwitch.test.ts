@@ -48,6 +48,7 @@ vi.mock("../stores/journal.svelte", () => ({
 }));
 
 import { rmsService } from "./rmsService";
+import { closedOpeningRow } from "../stores/liveGridMount";
 import { riskState } from "../stores/riskLimits.svelte";
 import { StorageHelper } from "../utils/storageHelper";
 import { orderGate, type OrderIntent } from "./orderGate";
@@ -428,5 +429,31 @@ describe("FEAT-0526 — auto-engage on a daily loss", () => {
         } finally {
             writes.mockRestore();
         }
+    });
+});
+
+describe("FEAT-0879 review 3 R3 — a live grid's closed opening row", () => {
+    const openingRow = {
+        id: "live:o-1:0.01",
+        symbol: "BTCUSDT",
+        status: "Open",
+        origin: "bot",
+        isManual: true,
+        isPaper: false,
+        date: new Date(NOON).toISOString(),
+        totalNetProfit: new Decimal(0),
+    };
+
+    it("keeps the day measurable: its result is in the close's row", () => {
+        const closed = closedOpeningRow([openingRow as never], openingRow.id);
+        journal.entries = [{ ...closed, exitDate: new Date(NOON).toISOString() }];
+
+        expect(rmsService.assessDailyLoss(NOON)).toMatchObject({ complete: true, cause: null });
+    });
+
+    it("still refuses to measure a closed row with no amount and no close row behind it", () => {
+        journal.entries = [{ ...openingRow, status: "Closed", exitDate: new Date(NOON).toISOString() }];
+
+        expect(rmsService.assessDailyLoss(NOON)).toMatchObject({ complete: false, cause: "no-amount" });
     });
 });

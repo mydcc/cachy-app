@@ -227,6 +227,11 @@ export interface JournalEntry {
    * fill, and importing it again would count its loss twice.
    */
   venuePositionId?: string;
+  /**
+   * FEAT-0879 — an opening's row closed by its slot: its result, fee included,
+   * is booked in the close's row. Its own zero is not a missing amount.
+   */
+  resultInCloseRow?: boolean;
   orderId?: string;
   fundingFee?: Decimal;
   tradingFee?: Decimal;

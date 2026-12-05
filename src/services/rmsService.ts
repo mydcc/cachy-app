@@ -573,6 +573,9 @@ class RiskManagementService {
             // same-day history sync every trading day forever.
             if (entry.isManual === false) hasSyncedSource = true;
             if (!CLOSED_STATUSES.has(entry.status)) continue;
+            // Counted in the row that closed it; reading it here would find
+            // no amount and leave the whole day unmeasured.
+            if (entry.resultInCloseRow === true) continue;
             if (
                 (entry.status === "Lost" || entry.status === "Closed") &&
                 !isMeasuredAmount(entry)

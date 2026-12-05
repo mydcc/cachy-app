@@ -106,7 +106,7 @@ export function storedOpeningsOf(raw: string | null): Readonly<Record<string, un
 export function closedOpeningRow(entries: readonly JournalEntry[], id: string): JournalEntry | null {
   const row = entries.find((entry) => String(entry.id) === id);
   if (row === undefined || row.status !== "Open" || row.origin !== "bot") return null;
-  return { ...row, status: "Closed" };
+  return { ...row, status: "Closed", resultInCloseRow: true };
 }
 
 export function journalHasEntry(entries: readonly { id: number | string }[], id: string): boolean {
