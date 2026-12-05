@@ -38,6 +38,8 @@ export interface LivePositionStop {
   price: Decimal;
   /** The position's entry: the gate refuses a stop it cannot place on a side of it. */
   entryPrice: Decimal;
+  /** The grid the stop protects. */
+  botId: string;
 }
 
 /**
@@ -51,6 +53,7 @@ export function positionStopParams(stop: LivePositionStop): PlacePositionTpSlPar
     positionId: stop.positionId,
     context: { side: stop.side, entryPrice: stop.entryPrice },
     stopLoss: { price: stop.price, stopType: "MARK_PRICE" },
+    auditBotId: stop.botId,
   };
 }
 
@@ -59,6 +62,8 @@ export interface LiveCancelTarget {
   orderId: string;
   clientId?: string;
   symbol: string;
+  /** The grid that owns the order. */
+  botId: string;
 }
 
 export type LiveCancelFn = (
@@ -93,6 +98,7 @@ export async function withdrawOwnedOrders(
     orderId: order.orderId,
     clientId: order.clientId,
     symbol: order.symbol,
+    botId: gridId,
   }));
   if (targets.length === 0) return { cancelled: 0, failed: [] };
   const { failed } = await cancel(targets);

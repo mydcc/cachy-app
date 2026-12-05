@@ -339,8 +339,8 @@ describe("ADR-0031 decisions 9 and 12 — cancels name the grid's own orders", (
         expect(env.cancelOrdersOwnedBy("g-1")).toBe(2);
         expect(await env.settleCancels?.("g-1")).toEqual({ failed: 0 });
         expect(d.cancelOrders).toHaveBeenCalledWith([
-            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT" },
-            { orderId: "o-2", clientId: "grid:g-1:s1:close", symbol: "BTCUSDT" },
+            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT", botId: "g-1" },
+            { orderId: "o-2", clientId: "grid:g-1:s1:close", symbol: "BTCUSDT", botId: "g-1" },
         ]);
     });
 
@@ -393,7 +393,7 @@ describe("ADR-0031 decisions 9 and 12 — cancels name the grid's own orders", (
 
         expect(env.cancelOpeningOrdersOwnedBy("g-1")).toBe(1);
         expect(d.cancelOrders).toHaveBeenCalledWith([
-            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT" },
+            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT", botId: "g-1" },
         ]);
     });
 });
@@ -716,6 +716,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             side: "long",
             price: new Decimal(38000),
             entryPrice: new Decimal(41000),
+            botId: "g-1",
         });
 
         d.fills.push(openFill({ slotIndex: 1, orderId: "o-2" }));
@@ -1085,7 +1086,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         env.fills();
         await vi.waitFor(() =>
             expect(d.cancelOrders).toHaveBeenCalledWith([
-                { orderId: "o-7", clientId: "grid:g-1:s3:open", symbol: "BTCUSDT" },
+                { orderId: "o-7", clientId: "grid:g-1:s3:open", symbol: "BTCUSDT", botId: "g-1" },
             ]),
         );
         await expect(env.placeGridOrder(opening)).rejects.toThrow("venue-stop-missing");

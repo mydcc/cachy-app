@@ -531,6 +531,12 @@ export interface OrderIntent {
      * sees.
      */
     attribution?: BotAttribution;
+    /**
+     * BUG-0882 — the bot a cancel or a venue stop is sent for, recorded by the
+     * audit alone. Not `origin`: both must go out even where the bot is no
+     * longer admitted to trade. Never on the wire, like `attribution`.
+     */
+    auditBotId?: string;
     /** Overrides for endpoints whose payload shape deviates from the default. */
     priceFields?: PriceFieldMap;
     /** Quantity-path overrides for endpoints that nest their quantities. */
@@ -585,6 +591,8 @@ export interface OrderAttempt {
     provider: string;
     accountFingerprint: string;
     paperMode: boolean;
+    /** The bot that sent it; absent for the trader's own actions. */
+    botId?: string;
     payload: Record<string, unknown>;
     checked: string[];
     refusal?: OrderRefusal;
@@ -2270,6 +2278,7 @@ class OrderGate {
                 provider: intent.displayed.provider,
                 accountFingerprint: intent.displayed.accountFingerprint,
                 paperMode: intent.displayed.paperMode === true,
+                botId: intent.attribution?.botId ?? intent.auditBotId,
                 payload: intent.payload,
             });
         } catch {

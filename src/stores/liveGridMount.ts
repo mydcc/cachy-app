@@ -215,7 +215,7 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
         ),
       ),
     positionMode: () => accountState.positionMode,
-    cancelOrder: (symbol, orderId) => tradeService.cancelOrder(symbol, orderId),
+    cancelOrder: (symbol, orderId, botId) => tradeService.cancelOrder(symbol, orderId, botId),
     placePositionStop: (stop) => tradeService.placePositionTpSl(positionStopParams(stop)),
     grids: () => readGrids(),
     records: () => readGridStates(),
