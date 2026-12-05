@@ -44,6 +44,10 @@ export interface LiveBookOrder {
   filledQty?: string;
   /** The venue's own average fill price; the limit price is only a fallback. */
   avgPrice?: string;
+  /** When the venue last changed the order, epoch ms — a fill's time. */
+  updatedAt?: number;
+  /** The order's venue fee so far, in quote. */
+  fee?: string;
   status: string;
 }
 
@@ -85,7 +89,7 @@ function isClosing(order: LiveBookOrder): boolean {
   return order.tradeSide === "CLOSE" || order.reduceOnly === true;
 }
 
-function isResting(order: LiveBookOrder): boolean {
+export function isResting(order: LiveBookOrder): boolean {
   return order.status === "NEW" || order.status === "PARTIALLY_FILLED";
 }
 
@@ -136,6 +140,8 @@ function directionConflict(
   const openingSide = direction === "long" ? "BUY" : "SELL";
   for (const order of orders) {
     if (normSymbol(order.symbol) !== target) continue;
+    // Only a resting order holds the slot; the cache keeps finished ones.
+    if (!isResting(order)) continue;
     if (isClosing(order) || order.side !== openingSide) continue;
     if (liveOrderOwner(order.clientId) === grid.id) continue;
     const owner = liveOrderOwner(order.clientId);

@@ -32,7 +32,14 @@ import { Decimal } from "decimal.js";
 import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
-import { createLiveGridEnvironment, type LiveEnvironmentDeps } from "./liveGridEnvironment";
+import {
+    createLiveGridEnvironment,
+    VENUE_EXIT_UNEXPLAINED,
+    VENUE_STOP_MISSING,
+    type LiveEnvironmentDeps,
+} from "./liveGridEnvironment";
+import type { VenueTrade } from "./liveGridVenueReads";
+import { OrderRefusedError } from "../orderGate";
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
 import type { LiveSlotFill } from "./liveGridVenue";
 
@@ -80,7 +87,7 @@ function baseEnv(): GridRuntimeEnvironment {
         referencePrice: () => new Decimal(42000),
         markPrice: () => new Decimal(42000),
         positionTiers: () => undefined,
-        placeGridOrder: vi.fn(async () => ({ orderId: "o-new" })),
+        placeGridOrder: vi.fn(async () => ({ clientId: "c", result: { orderId: "o-new" } })),
         cancelOrdersOwnedBy: () => 0,
         cancelOpeningOrdersOwnedBy: () => 0,
         closePosition: vi.fn(async () => undefined),
@@ -104,6 +111,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
     const cancelOrders = vi.fn(async () => ({ failed: [] as string[] }));
     const placePositionStop = vi.fn(async () => undefined);
     const addEntry = vi.fn((_e: JournalEntry) => true);
+    const complete = vi.fn((_id: string) => undefined);
     const journalEntries: JournalEntry[] = [];
     addEntry.mockImplementation((entry: JournalEntry) => {
         journalEntries.push(entry);
@@ -116,6 +124,8 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             orders: () => orders,
             positions: () => positions,
             bookUnreadable: () => false,
+            needsReconcile: () => false,
+            notePlaced: () => undefined,
             drainFills: (gridId) => {
                 const mine = fills.filter((f) => f.gridId === gridId);
                 for (const fill of mine) fills.splice(fills.indexOf(fill), 1);
@@ -126,15 +136,31 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
         records: () => ({ "g-1": { status: "active", liveAccountId: "acc-1" } }),
         cancelOrders,
         placePositionStop,
-        journal: { addEntry },
+        journal: {
+            addEntry,
+            has: (id: string) => journalEntries.some((entry) => String(entry.id) === id),
+            complete,
+        },
         accountSize: () => new Decimal(10000),
+        liveBalance: () => new Decimal(2500),
+        liveFeeRate: () => new Decimal("0.0005"),
         accountId: () => "acc-1",
         strategyHash: () => "ab".repeat(32),
         nextJournalId: () => `j-${journalEntries.length + 1}`,
         ...over,
     };
-    return { value, orders, positions, fills, cancelOrders, placePositionStop, addEntry, journalEntries };
+    return { value, orders, positions, fills, cancelOrders, placePositionStop, addEntry, journalEntries, complete };
 }
+
+const anOpening = {
+    symbol: "BTCUSDT",
+    gridSide: "long" as const,
+    leg: "open" as const,
+    price: new Decimal(40000),
+    qty: new Decimal("0.01"),
+    clientId: "grid:g-1:s4:open",
+    attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+};
 
 describe("ADR-0031 decision 8 — the book a live grid reads", () => {
     it("maps a venue position to the running live grid that owns the slot", () => {
@@ -209,16 +235,136 @@ describe("ADR-0031 decision 8 — the book a live grid reads", () => {
         });
     });
 
-    it("falls through to the paper environment while paper executes", () => {
+    it("lists only the grid's resting orders: a filled one would hold its slot forever (H5)", () => {
+        const d = deps();
+        const order = {
+            symbol: "BTCUSDT",
+            side: "BUY" as const,
+            tradeSide: "OPEN" as const,
+            qty: "0.01",
+            price: "41000",
+        };
+        d.orders.push(
+            { ...order, orderId: "o-1", clientId: "grid:g-1:s0:open", status: "NEW" },
+            { ...order, orderId: "o-2", clientId: "grid:g-1:s1:open", status: "PARTIALLY_FILLED" },
+            { ...order, orderId: "o-3", clientId: "grid:g-1:s2:open", status: "FILLED" },
+            { ...order, orderId: "o-4", clientId: "grid:g-1:s3:open", status: "CANCELED" },
+        );
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.orders().map((o) => o.orderId)).toEqual(["o-1", "o-2"]);
+    });
+
+    it("sizes a live start against the venue's balance and fee, not the paper account's (H8)", () => {
+        const d = deps();
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        expect(env.availableBalance().toString()).toBe("2500");
+        expect(env.feeRate().toString()).toBe("0.0005");
+    });
+
+    it("reads no balance while the venue's is unmeasured, so a start is refused (H8)", () => {
+        const d = deps({ liveBalance: () => null });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.availableBalance().toString()).toBe("0");
+    });
+
+    it("keeps the paper balance and fee while paper executes (H8)", () => {
         const d = deps({ isLiveActive: () => false });
         const base = baseEnv();
         const env = createLiveGridEnvironment(base, d.value);
 
-        expect(env).toBe(base);
+        expect(env.availableBalance()).toEqual(base.availableBalance());
+        expect(env.feeRate()).toEqual(base.feeRate());
+    });
+
+    it("reads the paper book while paper executes", () => {
+        const d = deps({ isLiveActive: () => false });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05", positionId: "pos-1" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.positions()).toEqual([]);
+    });
+
+    it("keeps an unreadable paper book unreadable while paper executes (review #11)", () => {
+        const d = deps({ isLiveActive: () => false });
+        const env = createLiveGridEnvironment({ ...baseEnv(), bookUnreadable: () => true }, d.value);
+
+        // A paper grid must not place against a paper book it cannot read.
+        expect(env.bookUnreadable()).toBe(true);
+    });
+
+    it("switches to the venue's book when an account starts executing after it was built (C1)", () => {
+        let live = false;
+        const d = deps({ isLiveActive: () => live });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05", positionId: "pos-1" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.positions()).toEqual([]);
+        live = true;
+
+        expect(env.positions().map((p) => p.positionId)).toEqual(["pos-1"]);
+    });
+
+    it("attributes no position to a live grid bound to another account", () => {
+        const d = deps({ records: () => ({ "g-1": { status: "active", liveAccountId: "acc-2" } }) });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.05", positionId: "pos-1" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.positions()).toEqual([]);
     });
 });
 
 describe("ADR-0031 decisions 9 and 12 — cancels name the grid's own orders", () => {
+    const resting = (orderId: string, clientId: string) => ({
+        orderId,
+        clientId,
+        symbol: "BTCUSDT",
+        side: "BUY" as const,
+        tradeSide: "OPEN" as const,
+        qty: "0.01",
+        status: "NEW",
+    });
+
+    it("withdraws a stop-out's closing legs too, not only the openings (C3)", async () => {
+        const d = deps();
+        d.orders.push(resting("o-1", "grid:g-1:s0:open"), resting("o-2", "grid:g-1:s1:close"));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.cancelOrdersOwnedBy("g-1")).toBe(2);
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 0 });
+        expect(d.cancelOrders).toHaveBeenCalledWith([
+            { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT" },
+            { orderId: "o-2", clientId: "grid:g-1:s1:close", symbol: "BTCUSDT" },
+        ]);
+    });
+
+    it("reports a refused cancel instead of swallowing it (C3)", async () => {
+        const d = deps();
+        d.value.cancelOrders = async () => ({ failed: ["o-2"] });
+        d.orders.push(resting("o-1", "grid:g-1:s0:open"), resting("o-2", "grid:g-1:s1:close"));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.cancelOrdersOwnedBy("g-1");
+
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 1 });
+    });
+
+    it("counts every target as failed when the venue call itself throws (C3)", async () => {
+        const d = deps();
+        d.value.cancelOrders = async () => {
+            throw new Error("network");
+        };
+        d.orders.push(resting("o-1", "grid:g-1:s0:open"));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.cancelOpeningOrdersOwnedBy("g-1");
+
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 1 });
+    });
+
     it("talks to the venue and returns how many it withdrew", async () => {
         const d = deps();
         d.orders.push(
@@ -270,7 +416,8 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         const second = env.fills();
 
         expect(first).toHaveLength(1);
-        expect(second).toHaveLength(0);
+        // The second read still shows it: the runtime reads its history.
+        expect(second).toEqual(first);
         expect(d.addEntry).toHaveBeenCalledTimes(1);
         expect(d.journalEntries[0]).toMatchObject({
             isPaper: false,
@@ -280,6 +427,147 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             status: "Open",
             entryPrice: new Decimal(41000),
         });
+    });
+
+    it("hands the runtime each fill as its slot's own: the grid's clientId, side and symbol", () => {
+        const d = deps();
+        d.value.grids = () => [live({ side: "short", stop_out: [] })];
+        d.fills.push(openFill({ side: "SELL", cumulative: new Decimal("0.01") }));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        const [fill] = env.fills();
+
+        // The runtime reads a slot's last leg off this id; without it every
+        // filled opening would be laid again.
+        expect(fill).toMatchObject({
+            clientOrderId: "grid:g-1:s0:open",
+            side: "SELL",
+            symbol: "BTCUSDT",
+            fillId: "live:o-1:0.01",
+        });
+    });
+
+    it("returns the run's fills on every read, as the paper book does", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(openFill({ cumulative: new Decimal("0.01") }));
+
+        // The runtime reads fills several times in one pass; a read that
+        // consumed them would leave every later one blind to the slot's fill.
+        const first = env.fills();
+        const second = env.fills();
+
+        expect(first.map((f) => f.fillId)).toEqual(["live:o-1:0.01"]);
+        expect(second.map((f) => f.fillId)).toEqual(["live:o-1:0.01"]);
+        expect(d.journalEntries).toHaveLength(1);
+    });
+
+    it("books a fill the journal already holds neither again nor to the runtime (M11)", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(openFill({ cumulative: new Decimal("0.01") }));
+        env.fills();
+
+        // After a reload the venue read hands the same partial fill back.
+        d.fills.push(openFill({ cumulative: new Decimal("0.01"), at: 9000 }));
+
+        expect(env.fills().map((f) => f.createdAt)).toEqual([1000]);
+        expect(d.journalEntries).toHaveLength(1);
+    });
+
+    it("journals a close after a reload against the opening it filled before (M2)", () => {
+        let stored: Record<string, unknown> = {};
+        const openings = {
+            read: () => stored,
+            write: (next: Record<string, unknown>) => {
+                stored = next;
+            },
+        };
+        const before = deps({ openings } as never);
+        const first = createLiveGridEnvironment(baseEnv(), before.value);
+        before.fills.push(
+            openFill({ price: new Decimal("41000"), cumulative: new Decimal("0.01"), fee: new Decimal(0) }),
+        );
+        first.fills();
+
+        // A new page: a new environment, the same device.
+        const after = deps({ openings } as never);
+        const second = createLiveGridEnvironment(baseEnv(), after.value);
+        after.fills.push(
+            openFill({
+                leg: "close",
+                orderId: "o-2",
+                price: new Decimal("42000"),
+                cumulative: new Decimal("0.01"),
+                fee: new Decimal(0),
+            }),
+        );
+        second.fills();
+
+        expect(after.journalEntries[0]).toMatchObject({ status: "Won", entryPrice: new Decimal("41000") });
+        expect(after.journalEntries[0].totalNetProfit.toString()).toBe("10");
+    });
+
+    it("books a close against the average of its opening's partial fills", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(
+            openFill({ qty: new Decimal("0.004"), price: new Decimal("41000"), cumulative: new Decimal("0.004"), fee: new Decimal(0) }),
+            openFill({ qty: new Decimal("0.006"), price: new Decimal("40000"), cumulative: new Decimal("0.01"), fee: new Decimal(0) }),
+        );
+        env.fills();
+        d.fills.push(
+            openFill({
+                leg: "close",
+                orderId: "o-2",
+                qty: new Decimal("0.01"),
+                price: new Decimal("42000"),
+                cumulative: new Decimal("0.01"),
+                fee: new Decimal(0),
+            }),
+        );
+        env.fills();
+
+        // (0.004 × 41000 + 0.006 × 40000) / 0.01 = 40400; 0.01 × 1600 = 16.
+        const close = d.journalEntries.at(-1)!;
+        expect(close.entryPrice.toString()).toBe("40400");
+        expect(close.totalNetProfit.toString()).toBe("16");
+    });
+
+    it("starts a slot's next opening fresh after its close", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(openFill({ price: new Decimal("41000"), cumulative: new Decimal("0.01") }));
+        env.fills();
+        d.fills.push(openFill({ leg: "close", orderId: "o-2", price: new Decimal("42000"), cumulative: new Decimal("0.01"), fee: new Decimal(0) }));
+        env.fills();
+        d.fills.push(openFill({ orderId: "o-3", price: new Decimal("40000"), cumulative: new Decimal("0.01") }));
+        env.fills();
+        d.fills.push(openFill({ leg: "close", orderId: "o-4", price: new Decimal("40500"), cumulative: new Decimal("0.01"), fee: new Decimal(0) }));
+        env.fills();
+
+        expect(d.journalEntries.at(-1)!.entryPrice.toString()).toBe("40000");
+    });
+
+    it("journals the venue's fee of the fill (M3)", () => {
+        const d = deps();
+        d.fills.push(openFill({ fee: new Decimal("0.123") }));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        expect(d.journalEntries[0].fees.toString()).toBe("0.123");
+    });
+
+    it("estimates a fee the venue did not name at the account's taker rate, never as zero (M3)", () => {
+        const d = deps();
+        d.fills.push(openFill({ qty: new Decimal("0.01"), price: new Decimal("41000") }));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        // 0.01 × 41000 × 0.0005 — a cost left out would shrink the day's loss.
+        expect(d.journalEntries[0].fees.toString()).toBe("0.205");
     });
 
     it("journals a neutral grid's short slot as a short, loss included", () => {
@@ -299,22 +587,513 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(d.journalEntries[1].status).toBe("Lost");
     });
 
-    it("places the venue stop after the first fill of the direction, once", async () => {
+    it("journals a stop-out's close against the position's entry, loss included (C5)", async () => {
+        const d = deps();
+        d.positions.push({
+            symbol: "BTCUSDT",
+            side: "long",
+            qty: "0.01",
+            positionId: "pos-1",
+            entryPrice: "41000",
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        await env.closePosition({
+            symbol: "BTCUSDT",
+            positionSide: "long",
+            amount: new Decimal("0.01"),
+            origin: "bot",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+            clientId: "grid:g-1:s-1:close",
+        });
+        d.fills.push(
+            openFill({ leg: "close", slotIndex: -1, side: "SELL", price: new Decimal("40000"), at: 3000 }),
+        );
+        env.fills();
+
+        const booked = d.journalEntries.at(-1)!;
+        expect(booked.tradeType).toBe("long");
+        expect(booked.entryPrice.toString()).toBe("41000");
+        // The loss reaches the journal, and with it the daily-loss count.
+        expect(booked.status).toBe("Lost");
+    });
+
+    it("charges a slot's close the opening's own fee, and keeps that fee across a reload (review #9)", () => {
+        const stored: Record<string, unknown>[] = [];
+        const d = deps();
+        d.value.openings = { read: () => ({}), write: (all) => void stored.push({ ...all }) };
+        d.fills.push(openFill({ fee: new Decimal("0.2") }));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+
+        expect(stored.at(-1)?.["g-1:0"]).toEqual(expect.objectContaining({ fee: "0.2" }));
+
+        const reloaded = createLiveGridEnvironment(baseEnv(), {
+            ...d.value,
+            openings: { read: () => stored.at(-1) ?? {}, write: () => undefined },
+        });
+        d.fills.push(
+            openFill({ leg: "close", orderId: "o-9", side: "SELL", price: new Decimal("42000"), fee: new Decimal("0.1"), at: 2000 }),
+        );
+        reloaded.fills();
+
+        const close = d.journalEntries.at(-1)!;
+        expect(close.totalFees.toString()).toBe("0.3");
+        // 0.01 × 1000 less both legs' fees.
+        expect(close.totalNetProfit.toString()).toBe("9.7");
+    });
+
+    it("books a stop-out at the venue's entry once, and leaves no stale opening behind (review #15)", async () => {
+        const d = deps();
+        d.fills.push(openFill({ fee: new Decimal("0.2") }));
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        const stopOut = {
+            symbol: "BTCUSDT",
+            positionSide: "long" as const,
+            amount: new Decimal("0.01"),
+            origin: "bot" as const,
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+            clientId: "grid:g-1:s-1:close",
+        };
+
+        // A retried stop asks twice; the entry must not be averaged with itself.
+        await env.closePosition(stopOut);
+        await env.closePosition(stopOut);
+        d.fills.push(openFill({ leg: "close", slotIndex: -1, orderId: "o-x", side: "SELL", price: new Decimal("40000"), fee: new Decimal("0.1"), at: 3000 }));
+        env.fills();
+
+        const exit = d.journalEntries.at(-1)!;
+        expect(exit.positionSize?.toString()).toBe("0.01");
+        // 0.01 × −1000, less the exit fee and the slot's opening fee it closed.
+        expect(exit.totalNetProfit.toString()).toBe("-10.3");
+
+        // The grid starts again: slot 0's next opening stands alone.
+        d.fills.push(openFill({ orderId: "o-n", price: new Decimal("39000"), fee: new Decimal("0.2"), at: 4000 }));
+        d.fills.push(openFill({ leg: "close", orderId: "o-m", side: "SELL", price: new Decimal("39500"), fee: new Decimal("0.1"), at: 5000 }));
+        env.fills();
+        const next = d.journalEntries.at(-1)!;
+        expect(next.entryPrice.toString()).toBe("39000");
+        expect(next.positionSize?.toString()).toBe("0.01");
+    });
+
+    const longPosition = { symbol: "BTCUSDT", side: "long" as const, qty: "0.01", positionId: "pos-1", entryPrice: "41000" };
+
+    it("names the venue position on each entry, also once the position is gone (review #8)", () => {
+        const d = deps();
+        d.positions.push({ ...longPosition });
+        d.fills.push(openFill());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+
+        d.positions.splice(0, 1);
+        d.fills.push(openFill({ leg: "close", orderId: "o-2", side: "SELL", price: new Decimal("42000"), at: 2000 }));
+        env.fills();
+
+        // The history sync skips a position its entries name.
+        expect(d.journalEntries.map((e) => e.venuePositionId)).toEqual(["pos-1", "pos-1"]);
+    });
+
+    it("puts the venue stop on the position the venue names, once", async () => {
         const d = deps();
         d.fills.push(openFill());
+        d.positions.push(longPosition);
         const env = createLiveGridEnvironment(baseEnv(), d.value);
 
         env.fills();
         await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        // The venue's endpoint takes the symbol and the position id
+        // (docs/bitunix-api/06_tp_sl.md, Place Position TP/SL Order).
+        // The gate checks a stop against the position's side and entry, so
+        // both go with it (review 2, N1).
         expect(d.placePositionStop).toHaveBeenCalledWith({
+            symbol: "BTCUSDT",
+            positionId: "pos-1",
             side: "long",
             price: new Decimal(38000),
+            entryPrice: new Decimal(41000),
         });
 
         d.fills.push(openFill({ slotIndex: 1, orderId: "o-2" }));
         env.fills();
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(d.placePositionStop).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses to send a stop for a position whose entry the venue does not name (N1)", async () => {
+        const d = deps();
+        d.positions.push({ ...longPosition, entryPrice: undefined });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        // Unsendable through the gate, so not sent: the grid opens nothing instead.
+        expect(d.placePositionStop).not.toHaveBeenCalled();
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).rejects.toThrow(VENUE_STOP_MISSING);
+    });
+
+    it("puts the run's resolved range stop at the venue, not only the grid's own (C2)", async () => {
+        const d = deps();
+        d.value.grids = () => [live({ stop_out: [] })];
+        d.value.rangeStops = () => ({ stop: new Decimal(39000) });
+        d.fills.push(openFill());
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenCalledWith(
+                expect.objectContaining({ side: "long", price: new Decimal(39000) }),
+            ),
+        );
+    });
+
+    it("puts the stop on a position found after a reload, without waiting for a fill", async () => {
+        const d = deps();
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenCalledWith(
+                expect.objectContaining({ positionId: "pos-1", side: "long" }),
+            ),
+        );
+    });
+
+    it("holds new openings until the venue names a fill's position, withdrawing nothing", async () => {
+        const d = deps();
+        d.fills.push(openFill());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        const opening = {
+            symbol: "BTCUSDT",
+            gridSide: "long" as const,
+            leg: "open" as const,
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        };
+
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        // The fill came in before the position channel named the position:
+        // nothing can be stopped yet, so nothing new opens — but the orders
+        // already resting stay, a lag of the channel is not a refusal.
+        expect(d.placePositionStop).not.toHaveBeenCalled();
+        await expect(env.placeGridOrder(opening)).rejects.toThrow("venue-stop-missing");
+        expect(d.cancelOrders).not.toHaveBeenCalled();
+
+        d.positions.push(longPosition);
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await expect(env.placeGridOrder(opening)).resolves.toEqual({ clientId: "c", result: { orderId: "o-new" } });
+    });
+
+    it("opens nothing more while a held position has no stop price to put at the venue", async () => {
+        const d = deps();
+        // No stop_out and no resolved range stop: nothing to protect it with.
+        d.value.grids = () => [live({ stop_out: [] })];
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        await expect(
+            env.placeGridOrder({
+                symbol: "BTCUSDT",
+                gridSide: "long",
+                leg: "open",
+                price: new Decimal(40000),
+                qty: new Decimal("0.01"),
+                clientId: "grid:g-1:s4:open",
+                attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+            }),
+        ).rejects.toThrow("venue-stop-missing");
+    });
+
+    it("gives a position its stop again after the last one closed", async () => {
+        const d = deps();
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        d.positions.splice(0, 1);
+        env.fills();
+        d.positions.push({ ...longPosition, positionId: "pos-2" });
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenLastCalledWith(
+                expect.objectContaining({ positionId: "pos-2" }),
+            ),
+        );
+    });
+
+    it("gives a new position on the same side its own stop, even between two reads (review #4)", async () => {
+        const d = deps();
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        // Closed and reopened between two reads: the side never looked empty.
+        d.positions.splice(0, 1, { ...longPosition, positionId: "pos-2" });
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenLastCalledWith(
+                expect.objectContaining({ positionId: "pos-2" }),
+            ),
+        );
+    });
+
+    it("moves the venue stop when the run's stop moved, e.g. a trailing range (review #13)", async () => {
+        const d = deps();
+        let stop = new Decimal(39000);
+        d.value.grids = () => [live({ stop_out: [] })];
+        d.value.rangeStops = () => ({ stop });
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        stop = new Decimal(39500);
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenLastCalledWith(
+                expect.objectContaining({ price: new Decimal(39500) }),
+            ),
+        );
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(d.placePositionStop).toHaveBeenCalledTimes(2);
+    });
+
+    describe("review #6 — a venue stop that vanished is noticed", () => {
+        async function protectedGrid(readPositionStops: LiveEnvironmentDeps["readPositionStops"]) {
+            let clock = 1000;
+            const d = deps({ readPositionStops });
+            d.positions.push(longPosition);
+            const env = createLiveGridEnvironment({ ...baseEnv(), now: () => clock }, d.value);
+            env.fills();
+            await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            return { d, env, advance: (ms: number) => (clock += ms) };
+        }
+        const opening = {
+            symbol: "BTCUSDT",
+            gridSide: "long" as const,
+            leg: "open" as const,
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        };
+
+        it("halts openings and puts the stop back when the venue no longer holds it", async () => {
+            const read = vi.fn(async () => [] as Decimal[]);
+            const { d, env, advance } = await protectedGrid(read);
+
+            advance(60_000);
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalledWith("BTCUSDT", "pos-1"));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            await expect(env.placeGridOrder(opening as never)).rejects.toThrow(VENUE_STOP_MISSING);
+            env.fills();
+            await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(2));
+        });
+
+        it("reads a stop at another price as not the grid's: it is put back at the grid's", async () => {
+            const read = vi.fn(async () => [new Decimal(37000)]);
+            const { d, env, advance } = await protectedGrid(read);
+
+            advance(60_000);
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalled());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            await expect(env.placeGridOrder(opening as never)).rejects.toThrow(VENUE_STOP_MISSING);
+            env.fills();
+            await vi.waitFor(() =>
+                expect(d.placePositionStop).toHaveBeenLastCalledWith(
+                    expect.objectContaining({ price: new Decimal(38000) }),
+                ),
+            );
+            expect(d.placePositionStop).toHaveBeenCalledTimes(2);
+        });
+
+        it("puts the stop at the symbol's tick, toward the position, and reads its echo as held (review 2 N13)", async () => {
+            // A relative range resolves to a price finer than the venue's tick;
+            // the venue keeps it at its tick, and an exact comparison with the
+            // unrounded price read every check as a vanished stop.
+            let clock = 1000;
+            const read = vi.fn(async () => [new Decimal("38000.1")]);
+            const d = deps({
+                grids: () => [live({ stop_out: [] })],
+                rangeStops: () => ({ stop: new Decimal("38000.04") }),
+                readPositionStops: read,
+            });
+            d.positions.push(longPosition);
+            const env = createLiveGridEnvironment({ ...baseEnv(), now: () => clock }, d.value);
+            env.fills();
+            await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            // Long: up to the next tick, so the stop never sits further from the entry.
+            expect(d.placePositionStop.mock.calls[0][0].price.toString()).toBe("38000.1");
+            clock += 60_000;
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalled());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            env.fills();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            expect(d.placePositionStop).toHaveBeenCalledTimes(1);
+            expect(d.cancelOrders).not.toHaveBeenCalled();
+        });
+
+        it("leaves a grid alone whose stop the venue still holds at its price", async () => {
+            const read = vi.fn(async () => [new Decimal(38000)]);
+            const { d, env, advance } = await protectedGrid(read);
+
+            advance(60_000);
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalled());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            await expect(env.placeGridOrder(opening as never)).resolves.toBeDefined();
+            expect(d.placePositionStop).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not read the venue's stops on every pass", async () => {
+            const read = vi.fn(async () => [new Decimal(38000)]);
+            const { env, advance } = await protectedGrid(read);
+
+            env.fills();
+            env.fills();
+            advance(1_000);
+            env.fills();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            expect(read).not.toHaveBeenCalled();
+        });
+
+        it("halts nothing when the stops cannot be read: unread is not gone", async () => {
+            const read = vi.fn(async () => {
+                throw new Error("venue down");
+            });
+            const { env, advance } = await protectedGrid(read);
+
+            advance(60_000);
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalled());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            await expect(env.placeGridOrder(opening as never)).resolves.toBeDefined();
+        });
+    });
+
+    it("places nothing while a venue read is owed, and starts that read (H4)", async () => {
+        const reconcile = vi.fn(async () => false);
+        const d = deps({ reconcile });
+        d.value.venue.needsReconcile = () => true;
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        const order = {
+            symbol: "BTCUSDT",
+            gridSide: "long" as const,
+            leg: "open" as const,
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        };
+
+        env.fills();
+
+        expect(reconcile).toHaveBeenCalledTimes(1);
+        // A stale book may already hold this slot's order, or its close.
+        await expect(env.placeGridOrder(order)).rejects.toThrow("reconcile-pending");
+        await expect(
+            env.placeGridOrder({ ...order, leg: "close", clientId: "grid:g-1:s0:close" }),
+        ).rejects.toThrow("reconcile-pending");
+    });
+
+    it("sends every grid placement through the venue throttle (H4)", async () => {
+        const place = vi.fn(<T,>(run: () => Promise<T>) => run());
+        const d = deps({ throttle: { place } });
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await env.placeGridOrder({
+            symbol: "BTCUSDT",
+            gridSide: "long",
+            leg: "open",
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        });
+
+        expect(place).toHaveBeenCalledTimes(1);
+        expect(base.placeGridOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it("halts the grid's openings while the venue refuses its stop, and retries it (H6)", async () => {
+        const d = deps();
+        d.placePositionStop.mockRejectedValueOnce(new Error("refused"));
+        d.orders.push({
+            orderId: "o-7",
+            clientId: "grid:g-1:s3:open",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            tradeSide: "OPEN",
+            qty: "0.01",
+            status: "NEW",
+        });
+        d.fills.push(openFill());
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        const opening = {
+            symbol: "BTCUSDT",
+            gridSide: "long" as const,
+            leg: "open" as const,
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        };
+
+        env.fills();
+        await vi.waitFor(() =>
+            expect(d.cancelOrders).toHaveBeenCalledWith([
+                { orderId: "o-7", clientId: "grid:g-1:s3:open", symbol: "BTCUSDT" },
+            ]),
+        );
+        await expect(env.placeGridOrder(opening)).rejects.toThrow("venue-stop-missing");
+        // A closing leg still goes out: it only shrinks the unprotected position.
+        await env.placeGridOrder({ ...opening, leg: "close", clientId: "grid:g-1:s0:close" });
+
+        // The next read retries the stop; once it holds, openings go out again.
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(2));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await expect(env.placeGridOrder(opening)).resolves.toEqual({ clientId: "c", result: { orderId: "o-new" } });
     });
 
     it("journals a close as a closed entry with its opening price", () => {
@@ -339,5 +1118,665 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(close.exitPrice?.toString()).toBe("42000");
         expect(close.exitOrigin).toBe("bot");
         expect(close.isPaper).toBe(false);
+    });
+});
+
+describe("FEAT-0879 review #5 — a position the venue closed on its own", () => {
+    const pos = (over: Partial<LiveBookPosition> = {}): LiveBookPosition => ({
+        symbol: "BTCUSDT",
+        side: "long",
+        qty: "0.01",
+        positionId: "pos-1",
+        entryPrice: "41000",
+        ...over,
+    });
+    const trade = (over: Partial<VenueTrade> & { q?: string; p?: string; f?: string } = {}): VenueTrade => {
+        const { q, p, f, ...rest } = over;
+        return {
+            tradeId: "t-1",
+            orderId: "o-1",
+            side: "BUY",
+            qty: new Decimal(q ?? "0.01"),
+            price: new Decimal(p ?? "41000"),
+            fee: new Decimal(f ?? "0.2"),
+            at: 5000,
+            ...rest,
+        };
+    };
+    const opened = trade({ tradeId: "t-1", clientId: "grid:g-1:s0:open" });
+    // The venue's own stop names no order of Cachy's.
+    const venueStop = trade({ tradeId: "t-2", orderId: "o-stop", side: "SELL", p: "38000", f: "0.19", at: 9000 });
+
+    function setup(trades: () => Promise<readonly VenueTrade[]>, over: Partial<LiveEnvironmentDeps> = {}) {
+        const readPositionTrades = vi.fn(trades);
+        const onExternalExit = vi.fn();
+        const d = deps({ readPositionTrades, onExternalExit, ...over });
+        return { d, readPositionTrades, onExternalExit };
+    }
+
+    it("journals the venue stop's exit at its own price and stops the run", async () => {
+        const { d, readPositionTrades, onExternalExit } = setup(async () => [opened, venueStop]);
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+
+        d.positions.splice(0);
+        env.fills();
+
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+        expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long");
+        const exit = d.journalEntries.find((entry) => entry.id === "live:exit:pos-1");
+        expect(exit?.tradeType).toBe("long");
+        expect(exit?.status).toBe("Lost");
+        expect(exit?.exitPrice?.toString()).toBe("38000");
+        // 0.01 × (38000 − 41000) less the stop's fee and the opening's.
+        expect(exit?.totalNetProfit.toString()).toBe("-30.39");
+    });
+
+    it("opens nothing after the venue's exit until the run has stopped, and asks again", async () => {
+        let now = 1000;
+        let status = "active";
+        const base = { ...baseEnv(), now: () => now } as GridRuntimeEnvironment;
+        const { d, onExternalExit } = setup(async () => [opened, venueStop], {
+            records: () => ({ "g-1": { status, liveAccountId: "acc-1" } }) as never,
+        });
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(base, d.value);
+        env.fills();
+        d.positions.splice(0);
+        env.fills();
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledTimes(1));
+
+        // The stop did not land: the grid still runs and must not lay its ladder again.
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).rejects.toThrow(VENUE_EXIT_UNEXPLAINED);
+        now += 10_000;
+        env.fills();
+        expect(onExternalExit).toHaveBeenCalledTimes(2);
+
+        status = "stopped";
+        env.fills();
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).resolves.toBeDefined();
+    });
+
+    it("keeps laying the ladder when the grid's own close emptied the position, and still checks", async () => {
+        const ownClose = trade({ tradeId: "t-2", side: "SELL", clientId: "grid:g-1:s0:close", p: "42000" });
+        const { d, readPositionTrades } = setup(async () => [opened, ownClose]);
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+
+        d.positions.splice(0);
+        d.fills.push({
+            gridId: "g-1",
+            slotIndex: 0,
+            leg: "close",
+            side: "SELL",
+            orderId: "o-2",
+            qty: new Decimal("0.01"),
+            price: new Decimal("42000"),
+            at: 3000,
+        });
+        env.fills();
+
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).resolves.toBeDefined();
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long"));
+    });
+
+    it("reads the old position's exit when a new one took its side in the same read (N4)", async () => {
+        const { d, readPositionTrades, onExternalExit } = setup(async () => [opened, venueStop]);
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+
+        // The stop closed pos-1 and a resting opening filled right after: one read shows pos-2.
+        d.positions.splice(0, 1, pos({ positionId: "pos-2" }));
+        env.fills();
+
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+        expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long");
+    });
+
+    it("counts no earlier position's closes towards a new one of the same size (N5)", async () => {
+        const pending = new Promise<readonly VenueTrade[]>(() => undefined);
+        const { d } = setup(() => pending);
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        // pos-1 closed by the grid itself, pos-2 of the same size already open.
+        d.positions.splice(0, 1, pos({ positionId: "pos-2" }));
+        d.fills.push({
+            gridId: "g-1",
+            slotIndex: 0,
+            leg: "close",
+            side: "SELL",
+            orderId: "o-2",
+            qty: new Decimal("0.01"),
+            price: new Decimal("42000"),
+            at: 3000,
+        });
+        env.fills();
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).resolves.toBeDefined();
+
+        // pos-2 goes with no close of the grid's: nothing explains it.
+        d.positions.splice(0);
+        env.fills();
+
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).rejects.toThrow(VENUE_EXIT_UNEXPLAINED);
+    });
+
+    it("adopts no position from a book the venue still owes a read (N6)", () => {
+        let owed = true;
+        const { d, readPositionTrades } = setup(async () => [opened, venueStop]);
+        d.value.venue = { ...d.value.venue, needsReconcile: () => owed };
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+
+        owed = false;
+        d.positions.splice(0);
+        env.fills();
+
+        expect(readPositionTrades).not.toHaveBeenCalled();
+    });
+
+    it("places no venue stop on a position from a book still owed a read (N6)", async () => {
+        let owed = true;
+        const { d } = setup(async () => []);
+        d.value.venue = { ...d.value.venue, needsReconcile: () => owed };
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(d.placePositionStop).not.toHaveBeenCalled();
+
+        owed = false;
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+    });
+
+    it("lets a new run open once the old one stopped with a side still awaiting its stop (N14)", async () => {
+        let status = "active";
+        const { d } = setup(async () => [], {
+            records: () => ({ "g-1": { status, liveAccountId: "acc-1" } }) as never,
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        // An opening filled; its position never showed before the run stopped.
+        d.fills.push({
+            gridId: "g-1",
+            slotIndex: 0,
+            leg: "open",
+            side: "BUY",
+            orderId: "o-1",
+            qty: new Decimal("0.01"),
+            price: new Decimal("41000"),
+            at: 2000,
+        });
+        env.fills();
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).rejects.toThrow(VENUE_STOP_MISSING);
+
+        status = "stopped";
+        env.fills();
+        status = "active";
+        env.fills();
+
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).resolves.toBeDefined();
+    });
+
+    it("books nothing when the grid's own close emptied the position", async () => {
+        const ownClose = trade({ tradeId: "t-2", side: "SELL", clientId: "grid:g-1:s0:close", p: "42000" });
+        const { d, readPositionTrades, onExternalExit } = setup(async () => [opened, ownClose]);
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        d.positions.splice(0);
+
+        env.fills();
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(1));
+        await Promise.resolve();
+        env.fills();
+
+        expect(readPositionTrades).toHaveBeenCalledTimes(1);
+        expect(onExternalExit).not.toHaveBeenCalled();
+        expect(d.journalEntries).toEqual([]);
+    });
+
+    it("opens nothing while the trades do not yet explain the empty position, and asks again", async () => {
+        let now = 1000;
+        const base = { ...baseEnv(), now: () => now } as GridRuntimeEnvironment;
+        let trades: VenueTrade[] = [opened];
+        const { d, readPositionTrades, onExternalExit } = setup(async () => trades);
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(base, d.value);
+        env.fills();
+        d.positions.splice(0);
+        env.fills();
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(1));
+
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).rejects.toThrow(VENUE_EXIT_UNEXPLAINED);
+
+        trades = [opened, venueStop];
+        now += 10_000;
+        env.fills();
+
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+    });
+
+    it("books no exit while the listed closes cover only part of the position", async () => {
+        // The trade list lags: the stop's first part is listed, its rest not yet.
+        const partOfStop = trade({ tradeId: "t-2", orderId: "o-stop", side: "SELL", q: "0.004", p: "38000" });
+        const { d, readPositionTrades, onExternalExit } = setup(async () => [opened, partOfStop]);
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        d.positions.splice(0);
+
+        env.fills();
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(onExternalExit).not.toHaveBeenCalled();
+        expect(d.journalEntries).toEqual([]);
+        await expect(
+            env.placeGridOrder(anOpening),
+        ).rejects.toThrow(VENUE_EXIT_UNEXPLAINED);
+    });
+
+    it("finds an exit that happened while the app was closed, from the stored slot", async () => {
+        const { d, readPositionTrades, onExternalExit } = setup(async () => [opened, venueStop], {
+            openings: {
+                read: () => ({
+                    "g-1:0": { direction: "long", price: "41000", qty: "0.01", at: 1, fee: "0.2", positionId: "pos-1" },
+                }),
+                write: vi.fn(),
+            },
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+        expect(readPositionTrades).toHaveBeenCalledWith("pos-1", "long");
+    });
+
+    it("finds it from the record a journalled opening really stores: rows and position (review 3 R4)", async () => {
+        const { d, onExternalExit } = setup(async () => [opened, venueStop], {
+            openings: {
+                read: () => ({
+                    "g-1:0": { direction: "long", price: "41000", qty: "0.01", at: 1, journalIds: ["live:o-1:0.01"], positionId: "pos-1" },
+                }),
+                write: vi.fn(),
+            },
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+        expect(d.complete).toHaveBeenCalledWith("live:o-1:0.01");
+    });
+
+    it("stores the venue position beside each open slot, so a reload can find it", () => {
+        const write = vi.fn();
+        const { d } = setup(async () => [], { openings: { read: () => ({}), write } });
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push({ gridId: "g-1", slotIndex: 0, leg: "open", side: "BUY", orderId: "o-1", qty: new Decimal("0.01"), price: new Decimal("41000"), at: 2000 });
+
+        env.fills();
+
+        expect(write.mock.calls.at(-1)?.[0]["g-1:0"]).toMatchObject({ positionId: "pos-1" });
+    });
+
+    it("takes an unread book for no position, not for a closed one", () => {
+        const { d, readPositionTrades } = setup(async () => [opened, venueStop]);
+        let owed = false;
+        d.value.venue = { ...d.value.venue, needsReconcile: () => owed };
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        owed = true;
+        d.positions.splice(0);
+
+        env.fills();
+
+        expect(readPositionTrades).not.toHaveBeenCalled();
+    });
+});
+
+describe("FEAT-0879 review 2 N7 — an opening's journal row closes with its slot", () => {
+    const fill = (over: Partial<LiveSlotFill> = {}): LiveSlotFill => ({
+        gridId: "g-1",
+        slotIndex: 0,
+        leg: "open",
+        side: "BUY",
+        orderId: "o-1",
+        qty: new Decimal("0.01"),
+        price: new Decimal("41000"),
+        at: 2000,
+        ...over,
+    });
+
+    it("closes the opening row when the slot's close is booked", () => {
+        const d = deps();
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(fill());
+        env.fills();
+        const openId = String(d.journalEntries[0].id);
+        expect(d.complete).not.toHaveBeenCalled();
+
+        d.fills.push(fill({ leg: "close", side: "SELL", orderId: "o-2", price: new Decimal("42000"), at: 3000 }));
+        env.fills();
+
+        expect(d.complete.mock.calls).toEqual([[openId]]);
+    });
+
+    it("closes the opening rows of a side the venue closed out", async () => {
+        const opened = {
+            tradeId: "t-1",
+            orderId: "o-1",
+            clientId: "grid:g-1:s0:open",
+            side: "BUY" as const,
+            qty: new Decimal("0.01"),
+            price: new Decimal("41000"),
+            fee: new Decimal("0.2"),
+            at: 2000,
+        };
+        const stop = { ...opened, tradeId: "t-2", orderId: "o-stop", clientId: undefined, side: "SELL" as const, price: new Decimal("38000") };
+        const onExternalExit = vi.fn();
+        const d = deps({ readPositionTrades: async () => [opened, stop], onExternalExit });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(fill());
+        env.fills();
+        const openId = String(d.journalEntries[0].id);
+
+        d.positions.splice(0);
+        env.fills();
+
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalled());
+        expect(d.complete).toHaveBeenCalledWith(openId);
+    });
+
+    it("closes the opening rows of the side a stop-out closes", async () => {
+        const d = deps();
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(fill());
+        env.fills();
+        const openId = String(d.journalEntries[0].id);
+
+        await env.closePosition({
+            symbol: "BTCUSDT",
+            positionId: "pos-1",
+            clientId: "grid:g-1:s-1:close",
+        } as never);
+
+        expect(d.complete).toHaveBeenCalledWith(openId);
+    });
+
+    it("closes a row opened before a reload", () => {
+        const d = deps({
+            openings: {
+                read: () => ({
+                    "g-1:0": { direction: "long", price: "41000", qty: "0.01", at: 1, journalIds: ["live:o-1:0.01"] },
+                }),
+                write: vi.fn(),
+            },
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        d.fills.push(fill({ leg: "close", side: "SELL", orderId: "o-2", price: new Decimal("42000"), at: 3000 }));
+        env.fills();
+
+        expect(d.complete).toHaveBeenCalledWith("live:o-1:0.01");
+    });
+});
+
+describe("FEAT-0879 review 3 R1/R10 — what a placement's answer does to the book", () => {
+    const opening = {
+        symbol: "BTCUSDT",
+        gridSide: "short" as const,
+        leg: "open" as const,
+        price: new Decimal(43000),
+        qty: new Decimal("0.01"),
+        clientId: "grid:g-1:s3:open",
+        attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+    };
+
+    it("lists the accepted order at once, so the next pass does not place it again", async () => {
+        const notePlaced = vi.fn();
+        const d = deps();
+        d.value.venue.notePlaced = notePlaced;
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        await env.placeGridOrder(opening);
+
+        expect(notePlaced).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "o-new",
+                clientId: "grid:g-1:s3:open",
+                symbol: "BTCUSDT",
+                side: "SELL",
+                tradeSide: "OPEN",
+                status: "NEW",
+                filledQty: "0",
+            }),
+        );
+    });
+
+    it("owes a venue read after a refused or unanswered placement (ADR-0031 decision 8)", async () => {
+        const onPlacementFailed = vi.fn();
+        const d = deps({ onPlacementFailed });
+        const base = { ...baseEnv(), placeGridOrder: vi.fn(async () => { throw new Error("429"); }) };
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await expect(env.placeGridOrder(opening)).rejects.toThrow("429");
+
+        expect(onPlacementFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it("owes a read when the answer names no order id: the order may rest unseen", async () => {
+        const onPlacementFailed = vi.fn();
+        const d = deps({ onPlacementFailed });
+        const base = { ...baseEnv(), placeGridOrder: vi.fn(async () => ({ clientId: "c", result: {} })) };
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await env.placeGridOrder(opening);
+
+        expect(onPlacementFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it("owes nothing after the gate's own refusal: it never reached the venue", async () => {
+        const onPlacementFailed = vi.fn();
+        const d = deps({ onPlacementFailed });
+        const refusal = new OrderRefusedError({ field: "mode", reason: "unsupported", messageKey: "x", values: {} });
+        const base = { ...baseEnv(), placeGridOrder: vi.fn(async () => { throw refusal; }) };
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await expect(env.placeGridOrder(opening)).rejects.toBe(refusal);
+
+        expect(onPlacementFailed).not.toHaveBeenCalled();
+    });
+});
+
+describe("FEAT-0879 review 3 R5 — openings rest as maker orders (ADR-0031 decision 9)", () => {
+    it("sends an opening POST_ONLY and leaves a close as the transport sends it", async () => {
+        const place = vi.fn(async () => ({ clientId: "c", result: { orderId: "o-new" } }));
+        const d = deps();
+        const env = createLiveGridEnvironment({ ...baseEnv(), placeGridOrder: place }, d.value);
+
+        await env.placeGridOrder(anOpening);
+        await env.placeGridOrder({ ...anOpening, leg: "close", clientId: "grid:g-1:s4:close" });
+
+        expect(place.mock.calls.map(([params]) => (params as { effect?: string }).effect)).toEqual(["POST_ONLY", undefined]);
+    });
+});
+
+describe("FEAT-0879 review 3 R9 — a stop-out cancels from a current book", () => {
+    const resting = (orderId: string, slot: number): LiveBookOrder => ({
+        orderId,
+        clientId: `grid:g-1:s${slot}:open`,
+        symbol: "BTCUSDT",
+        side: "BUY",
+        tradeSide: "OPEN",
+        qty: "0.01",
+        price: "40000",
+        status: "NEW",
+    });
+
+    function owedBook(read: (d: ReturnType<typeof deps>) => boolean) {
+        let owed = false;
+        const d = deps();
+        d.value.venue = { ...d.value.venue, needsReconcile: () => owed };
+        d.value.reconcile = vi.fn(async () => {
+            const ok = read(d);
+            if (ok) owed = false;
+            return ok;
+        });
+        d.orders.push(resting("o-1", 0));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        return { d, env, owe: () => (owed = true) };
+    }
+
+    it("reads an owed book before closing and withdraws the order the gap hid", async () => {
+        const { d, env, owe } = owedBook((d) => {
+            d.orders.push(resting("o-2", 1));
+            return true;
+        });
+        owe();
+        env.cancelOrdersOwnedBy("g-1");
+
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 0 });
+
+        expect(d.value.reconcile).toHaveBeenCalledWith(true);
+        const cancelled = d.cancelOrders.mock.calls.flatMap(([targets]) => (targets as Array<{ orderId: string }>).map((t) => t.orderId));
+        expect(cancelled).toEqual(["o-1", "o-2"]);
+    });
+
+    it("lets nothing close while the owed book cannot be read", async () => {
+        const { env, owe } = owedBook(() => false);
+        owe();
+        env.cancelOrdersOwnedBy("g-1");
+
+        expect((await env.settleCancels?.("g-1"))?.failed).toBeGreaterThan(0);
+    });
+});
+
+describe("FEAT-0879 review 3 R15 — a stop-out's close that never went out changes nothing", () => {
+    const stored = {
+        "g-1:0": { direction: "long", price: "41000", qty: "0.01", at: 1, fee: "0.2", journalIds: ["live:o-1:0.01"] },
+    };
+    const exit = {
+        symbol: "BTCUSDT",
+        positionSide: "long" as const,
+        amount: new Decimal("0.01"),
+        clientId: "grid:g-1:s-1:close",
+    };
+    function setup(
+        entryPrice: string,
+        close: () => Promise<undefined>,
+        over: Partial<LiveEnvironmentDeps> = {},
+    ) {
+        const d = deps({ openings: { read: () => stored, write: vi.fn() }, ...over });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice });
+        const closePosition = vi.fn(close);
+        const env = createLiveGridEnvironment({ ...baseEnv(), closePosition } as GridRuntimeEnvironment, d.value);
+        return { d, env, closePosition };
+    }
+
+    it("keeps the openings open and their rows untouched when the gate refuses the close", async () => {
+        const refusal = new OrderRefusedError({ field: "mode", reason: "unsupported", messageKey: "x", values: {} });
+        const onPlacementFailed = vi.fn();
+        const { d, env } = setup(
+            "41000",
+            async () => {
+                throw refusal;
+            },
+            { onPlacementFailed },
+        );
+
+        await expect(env.closePosition(exit as never)).rejects.toBe(refusal);
+
+        // The gate's refusal never left the device: no book read is owed.
+        expect(onPlacementFailed).not.toHaveBeenCalled();
+        expect(d.complete).not.toHaveBeenCalled();
+        expect(env.holdsSide("g-1", "long")).toBe(true);
+        expect(d.value.openings?.write).toHaveBeenLastCalledWith(
+            expect.objectContaining({ "g-1:0": expect.not.objectContaining({ closed: true }) }),
+        );
+    });
+
+    it("owes a book read when the close fails for any reason but a gate refusal", async () => {
+        // The venue no longer holds the position the book still names: the
+        // book is stale, and only a read can end the retry.
+        const onPlacementFailed = vi.fn();
+        const { env } = setup(
+            "41000",
+            async () => {
+                throw new Error("position not found");
+            },
+            { onPlacementFailed },
+        );
+
+        await expect(env.closePosition(exit as never)).rejects.toThrow("position not found");
+
+        expect(onPlacementFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes the ladder's rows when the close's answer was lost but its fill arrived", async () => {
+        const { d, env } = setup("41000", async () => {
+            throw new Error("network down");
+        });
+
+        await expect(env.closePosition(exit as never)).rejects.toThrow("network down");
+
+        // The order reached the venue after all: its fill comes back on the
+        // exit slot, which has no rows of its own.
+        d.fills.push({
+            gridId: "g-1",
+            slotIndex: -1,
+            leg: "close",
+            orderId: "o-2",
+            qty: new Decimal("0.01"),
+            price: new Decimal("42000"),
+            at: 2000,
+        });
+        env.fills();
+
+        expect(d.complete).toHaveBeenCalledWith("live:o-1:0.01");
+    });
+
+    it("closes the opening rows once the close is accepted", async () => {
+        const { d, env } = setup("41000", async () => undefined);
+
+        await env.closePosition(exit as never);
+
+        expect(d.complete).toHaveBeenCalledWith("live:o-1:0.01");
+    });
+
+    it("still closes a position whose entry price the venue does not state", async () => {
+        const { env, closePosition } = setup("", async () => undefined);
+
+        await env.closePosition(exit as never);
+
+        expect(closePosition).toHaveBeenCalledTimes(1);
     });
 });

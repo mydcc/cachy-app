@@ -63,7 +63,8 @@ import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTra
 import type { PositionTier } from "../../stores/market/types";
 import { logger } from "../logger";
 import type { PlaceGridOrderParams } from "../trade/gridOrder";
-import { otherLiveBudgets as liveBudgetsOf } from "./liveGridBook";
+import { otherLiveBudgets as liveBudgetsOf, type LiveSlotConflict } from "./liveGridBook";
+import { gridExitClientId } from "./liveGridVenue";
 import { safeTfToMs } from "../../utils/timeUtils";
 import {
   executingBotAccount,
@@ -154,6 +155,12 @@ export interface GridRuntimeEnvironment {
   placeGridOrder: (params: PlaceGridOrderParams) => Promise<unknown>;
   cancelOrdersOwnedBy: (botId: string) => number;
   cancelOpeningOrdersOwnedBy: (botId: string) => number;
+  /**
+   * FEAT-0879 — await the cancels sent for a bot so far; `failed` counts the
+   * orders the venue did not withdraw. Paper cancels synchronously and has
+   * none to await.
+   */
+  settleCancels?: (botId: string) => Promise<{ failed: number }>;
   closePosition: (params: BotCloseParams) => Promise<unknown>;
   recordBotExit: (positionId: string) => void;
   readCandles: (symbol: string, timeframe: string) => EvaluationCandle[];
@@ -212,6 +219,18 @@ export interface LiveGridPorts {
   confirmations: () => LiveRunConfirmations;
   /** The account's settings for a symbol, read from the venue (decision 7). */
   venueSettings: (symbol: string, accountId: string) => Promise<LiveVenueSettings | null>;
+  /**
+   * Decision 7 — a manual order or position, or another live grid, on the
+   * slot at the venue. The paper book says nothing about the venue, so the
+   * paper slot check alone would let a grid adopt a manual position.
+   * `includePositions` is false on a resume: the position on a side the grid
+   * still holds openings on is its own, since the venue names no owner; one on
+   * any other side of the grid still refuses.
+   */
+  slotConflict: (
+    grid: GridDocument,
+    options: { includePositions: boolean },
+  ) => LiveSlotConflict | null;
 }
 
 export type GridActionResult =
@@ -223,6 +242,29 @@ export const GRID_LEVERAGE_REQUIRED = "leverage-required";
 
 /** FEAT-0879 — a live grid with no venue runtime to run it (stage 3 builds one). */
 export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
+
+/** The lock key every live start shares (H9); no grid id can take this form. */
+const LIVE_START_LOCK = "\u0000live-start";
+
+/**
+ * Start refusals that only say the venue book could not be read right now.
+ * A triggered start with one of these is not consumed: the book may be
+ * current by the next close, and a run closed here would never start.
+ */
+const RETRYABLE_START_REFUSALS: ReadonlySet<string> = new Set([
+  "slot-conflict:unreadable",
+  "reconcile-pending",
+  "book-unreadable",
+]);
+/** How long a refused price stop waits before it may fire again (review #12). */
+const PRICE_STOP_RETRY_MS = 2_000;
+/** A price stop that keeps failing waits longer each time, up to this. */
+const PRICE_STOP_RETRY_MAX_MS = 60_000;
+
+/** 2 s after the first failure, doubling per failure, capped. */
+function priceStopRetryDelay(failures: number): number {
+  return Math.min(PRICE_STOP_RETRY_MS * 2 ** (failures - 1), PRICE_STOP_RETRY_MAX_MS);
+}
 
 
 
@@ -378,7 +420,10 @@ export class GridRuntime {
   private readonly pendingMarkAnchors = new Map<string, number>();
   private readonly heldBack = new Map<string, HeldBackLevels>();
   /** FEAT-0873 — pure price stops of every running grid, by grid id. */
-  private readonly priceStops = new Map<string, { symbol: string; stops: GridPriceStop[] }>();
+  private readonly priceStops = new Map<
+    string,
+    { symbol: string; stops: GridPriceStop[]; notBefore?: number; failures?: number }
+  >();
   /** Grids whose price stop has fired and whose stop has not finished yet. */
   private readonly firingPriceStops = new Set<string>();
 
@@ -454,15 +499,30 @@ export class GridRuntime {
     if (mark === null) return fired;
     for (const [gridId, entry] of this.priceStops) {
       if (entry.symbol !== symbol || this.firingPriceStops.has(gridId)) continue;
+      if (entry.notBefore !== undefined && Date.now() < entry.notBefore) continue;
       if (!priceStopReached(entry.stops, mark)) continue;
       this.priceStops.delete(gridId);
       this.firingPriceStops.add(gridId);
       fired.add(gridId);
+      const generation = this.generation;
       void this.stopGrid(gridId, "price_stop")
         .then((res) => {
-          if (!res.ok) {
-            logger.warn("alerts", `[GridRuntime] Price stop of ${gridId} refused: ${res.reason}`);
-          }
+          if (res.ok) return;
+          logger.warn("alerts", `[GridRuntime] Price stop of ${gridId} refused: ${res.reason}`);
+          // Review #12: a live grid's stop is refused while its book is owed a
+          // read, and then no reconcile re-registers it either. Kept armed, it
+          // fires again on a later tick — not on every one.
+          if (generation !== this.generation || this.priceStops.has(gridId)) return;
+          const status = readGridState(gridId)?.status;
+          if (status !== "active" && status !== "paused" && status !== "stopping") return;
+          // A stop that keeps failing backs off: a close rejected every 2 s
+          // would hammer the venue and never get further.
+          const failures = (entry.failures ?? 0) + 1;
+          this.priceStops.set(gridId, {
+            ...entry,
+            failures,
+            notBefore: Date.now() + priceStopRetryDelay(failures),
+          });
         })
         .finally(() => this.firingPriceStops.delete(gridId));
     }
@@ -675,6 +735,26 @@ export class GridRuntime {
     return next;
   }
 
+  /**
+   * FEAT-0879 H9 — a live grid's start, arming, resume and triggered start
+   * run one at a time across all grids. Each checks the live budget against
+   * the grids already running; two checked side by side would both see the
+   * same free budget and together exceed it. Always taken before the grid's
+   * own lock, never inside one, so the two cannot wait on each other.
+   */
+  private withLiveLock<T>(gridId: string, task: () => Promise<T>): Promise<T> {
+    let live: boolean;
+    try {
+      const grid = getGrid(gridId);
+      live = grid !== undefined && isLiveGrid(grid);
+    } catch {
+      // Unreadable: the task itself reports it; serialising costs nothing.
+      live = true;
+    }
+    if (!live) return this.withGridLock(gridId, task);
+    return this.withGridLock(LIVE_START_LOCK, () => this.withGridLock(gridId, task));
+  }
+
   private async runSelfMutation<T>(fn: () => Promise<T> | T): Promise<T> {
     const gen = this.generation;
     this.selfMutationDepth += 1;
@@ -762,6 +842,31 @@ export class GridRuntime {
     } catch (e) {
       logger.error("alerts", `[GridRuntime] Range of ${grid.id} could not be resolved`, e);
       return { ok: false, reason: "range-unresolved" };
+    }
+  }
+
+  /**
+   * FEAT-0879 (C2) — the stops of this run's range: a relative range carries
+   * its stop in the range, and a trailed run's stop has moved with its window.
+   * The live grid's venue stop must hold these, which the document alone does
+   * not state. Empty when the run's range cannot be resolved.
+   */
+  public runRangeStops(gridId: string): { stop?: Decimal; upperStop?: Decimal } {
+    try {
+      const grid = getGrid(gridId);
+      if (grid === undefined) return {};
+      const record = readGridState(gridId);
+      const range = this.resolveRange(grid, record?.rangeAnchor);
+      if (!range.ok) return {};
+      const trailed = trailedRunRange(grid, range, record?.trailShifts ?? 0);
+      if (!trailed.ok) return {};
+      return {
+        ...(trailed.stop !== undefined ? { stop: trailed.stop } : {}),
+        ...(trailed.upperStop !== undefined ? { upperStop: trailed.upperStop } : {}),
+      };
+    } catch (e) {
+      logger.warn("alerts", `[GridRuntime] Range stops of ${gridId} could not be read`, e);
+      return {};
     }
   }
 
@@ -1050,6 +1155,26 @@ export class GridRuntime {
     return checkLiveGrid(grid, { ...shape, venue });
   }
 
+  /**
+   * FEAT-0879 — the venue's slot check of a live start or resume. A check
+   * that cannot be read refuses: a slot nobody could see is not a free one.
+   */
+  private liveSlotConflict(
+    grid: GridDocument,
+    env: GridRuntimeEnvironment,
+    includePositions: boolean,
+  ): GridActionResult | null {
+    if (!isLiveGrid(grid)) return null;
+    if (!env.live) return { ok: false, reason: LIVE_RUNTIME_MISSING };
+    try {
+      const conflict = env.live.slotConflict(grid, { includePositions });
+      return conflict === null ? null : { ok: false, reason: `slot-conflict:${conflict.reason}` };
+    } catch (e) {
+      logger.warn("alerts", `[GridRuntime] Venue slot check of ${grid.id} could not be read`, e);
+      return { ok: false, reason: "slot-conflict:unreadable" };
+    }
+  }
+
   /** A running live grid acts only on its own bound, executing account. */
   private checkLiveRun(
     grid: GridDocument,
@@ -1080,7 +1205,7 @@ export class GridRuntime {
    * `waiting` and starts on the first close its trigger reads true (FEAT-0851).
    */
   public async startGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
-    return this.withGridLock(gridId, () => this.startGridInternal(gridId, undefined, options));
+    return this.withLiveLock(gridId, () => this.startGridInternal(gridId, undefined, options));
   }
 
   /** FEAT-0851 — return a waiting grid to `armed`. It holds nothing, so nothing is undone. */
@@ -1196,6 +1321,8 @@ export class GridRuntime {
       if (conflict !== null) {
         return { ok: false, reason: `slot-conflict:${conflict.reason}` };
       }
+      const venueConflict = this.liveSlotConflict(canonical, env, true);
+      if (venueConflict !== null) return venueConflict;
 
       // ADR-0027 point 11: a grid with a trigger is armed, not started. It
       // holds nothing while it waits; only the liquidation gate is asked now
@@ -1383,7 +1510,7 @@ export class GridRuntime {
   }
 
   public async resumeGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
-    return this.withGridLock(gridId, async () => {
+    return this.withLiveLock(gridId, async () => {
       const env = this.requireEnv();
       const grid = getGrid(gridId);
       if (!grid) return { ok: false, reason: "grid-not-found" };
@@ -1434,6 +1561,8 @@ export class GridRuntime {
       if (conflict !== null) {
         return { ok: false, reason: `slot-conflict:${conflict.reason}` };
       }
+      const venueConflict = this.liveSlotConflict(canonical, env, false);
+      if (venueConflict !== null) return venueConflict;
 
       const precheckSlots = this.computeSlots(canonical, env, state);
       if (!precheckSlots.ok) return precheckSlots;
@@ -1557,6 +1686,16 @@ export class GridRuntime {
         logger.error("alerts", `[GridRuntime] Failed to cancel orders for grid ${gridId}`, e);
         return { ok: false, reason: "cancel-failed" };
       }
+      // A venue cancels asynchronously: close only once every order is gone,
+      // or a resting leg could fill against the position being closed.
+      const settled = await env.settleCancels?.(grid.id);
+      if (settled !== undefined && settled.failed > 0) {
+        logger.error(
+          "alerts",
+          `[GridRuntime] ${settled.failed} order(s) of grid ${gridId} were not withdrawn; nothing closed`,
+        );
+        return { ok: false, reason: "cancel-failed" };
+      }
 
       // Step 3: Close owned positions SECOND via OrderGate — both of a neutral
       // grid (ADR-0027 point 14), each only for the grid's share.
@@ -1579,6 +1718,9 @@ export class GridRuntime {
                 ruleId: grid.id,
                 strategyHash: ruleSchema.gridContentHash(grid),
               },
+              // A live close is named, or its fill — the stop-out's loss —
+              // never reaches the journal and the daily-loss count (C5).
+              ...(isLiveGrid(grid) ? { clientId: gridExitClientId(grid.id, position.side) } : {}),
             }),
           );
           this.runOwnSync(() => env.syncBook?.());
@@ -2105,7 +2247,8 @@ export class GridRuntime {
 
       const capturedGen = this.generation;
       tasks.push(
-        this.withGridLock(grid.id, async () => {
+        // A waiting live grid's trigger starts it here (H9).
+        this.withLiveLock(grid.id, async () => {
           if (this.env !== env || this.generation !== capturedGen) return;
           if (!this.runtimeExecuting(env) || env.bookUnreadable()) return;
           let freshState: GridRuntimeRecord | undefined;
@@ -2348,6 +2491,15 @@ export class GridRuntime {
     const result = await this.startGridInternal(grid.id, { anchor: verdict.anchor_close });
     if (result.ok) {
       logger.log("alerts", `[GridRuntime] Grid ${grid.id} started on its trigger at ${verdict.anchor_close}`);
+      return;
+    }
+    // The venue book may be readable again on the next close: keep the
+    // trigger instead of ending the run with a refusal it did not decide.
+    if (RETRYABLE_START_REFUSALS.has(result.reason)) {
+      logger.warn(
+        "alerts",
+        `[GridRuntime] Grid ${grid.id} trigger fired; start deferred (${result.reason}), retried on the next close`,
+      );
       return;
     }
     patchGridState(grid.id, {

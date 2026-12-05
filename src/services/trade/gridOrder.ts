@@ -47,6 +47,11 @@ export interface PlaceGridOrderParams {
   /** FEAT-0869 — the grid's own leverage for an opening leg; absent: the account's. */
   leverage?: Decimal;
   effect?: PlaceOrderParams["effect"];
+  /**
+   * FEAT-0879 — when this symbol's leverage and margin mode were read for a
+   * live opening. Absent: the symbol panel's read dates the order.
+   */
+  accountStateAt?: number;
 }
 
 export interface GridOrderPorts {
@@ -187,7 +192,7 @@ export function createGridOrderService(ports: GridOrderPorts) {
         pendingGridNotional: params.pendingGridNotional,
         accountSize: ports.accountSize(),
         leverage: params.leverage ?? ports.leverage(),
-        accountStateAt: ports.remoteAccountStateAt(),
+        accountStateAt: params.accountStateAt ?? ports.remoteAccountStateAt(),
         availableMargin: balanceForMode?.available,
         availableMarginAt: balanceForMode?.at,
         stepSize,

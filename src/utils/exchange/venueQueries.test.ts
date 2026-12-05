@@ -17,6 +17,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  buildPendingOrdersQueryParams,
   buildPositionsHistoryQueryParams,
   buildSyncOrdersQueryParams,
   buildSyncQueryParams,
@@ -51,6 +52,29 @@ describe("buildPositionsHistoryQueryParams", () => {
   });
 });
 
+describe("buildSyncQueryParams — the trades of one position or order (FEAT-0879)", () => {
+  it("filters by the position or the order the venue names", () => {
+    expect(buildSyncQueryParams({ positionId: "1234567890123456789", limit: 100 })).toEqual({
+      limit: "100",
+      positionId: "1234567890123456789",
+    });
+    expect(buildSyncQueryParams({ orderId: "987" })).toEqual({ limit: "50", orderId: "987" });
+  });
+
+  it("pages by the documented skip, leaving the first page's out (N11)", () => {
+    expect(buildSyncQueryParams({ positionId: "1", limit: 100, skip: 200 })).toEqual({
+      limit: "100",
+      positionId: "1",
+      skip: "200",
+    });
+    expect(buildSyncQueryParams({ positionId: "1", limit: 100, skip: 0 })).toEqual({ limit: "100", positionId: "1" });
+  });
+
+  it("leaves an empty id out rather than filtering by nothing", () => {
+    expect(buildSyncQueryParams({ positionId: "", orderId: "" })).toEqual({ limit: "50" });
+  });
+});
+
 describe("buildSyncOrdersQueryParams", () => {
   it("defaults to 100 when no limit is given", () => {
     expect(buildSyncOrdersQueryParams({})).toEqual({ limit: "100" });
@@ -71,6 +95,29 @@ describe("buildSyncOrdersQueryParams", () => {
     expect(buildSyncOrdersQueryParams({ limit: NaN, endTime: 123 })).toEqual({
       limit: "100",
       endTime: "123",
+    });
+  });
+});
+
+// FEAT-0879: Bitunix lists 10 pending orders unless asked for more (limit up
+// to 100, then `skip`; docs/bitunix-api/07_trade.md, Get Pending Orders). A
+// live grid with more than ten resting orders read only ten after a reload
+// and would have laid the others a second time.
+describe("buildPendingOrdersQueryParams", () => {
+  it("asks Bitunix for a full page of 100, from the start", () => {
+    expect(buildPendingOrdersQueryParams("bitunix")).toEqual({ limit: "100", skip: "0" });
+  });
+
+  it("asks Bitunix for the page after the ones already read", () => {
+    expect(buildPendingOrdersQueryParams("bitunix", { skip: 200 })).toEqual({
+      limit: "100",
+      skip: "200",
+    });
+  });
+
+  it("leaves Bitget's read as it was", () => {
+    expect(buildPendingOrdersQueryParams("bitget", { skip: 200 })).toEqual({
+      category: "USDT-FUTURES",
     });
   });
 });

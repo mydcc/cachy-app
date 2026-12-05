@@ -47,6 +47,11 @@ export interface ClosePositionParams {
      */
     origin?: "bot";
     attribution?: BotAttribution;
+    /**
+     * FEAT-0879 — a live grid names its stop-out's close, so the fill that
+     * comes back is booked to the grid. A manual close carries none.
+     */
+    clientId?: string;
 }
 
 export interface ClosePositionPorts {
@@ -137,6 +142,7 @@ export function createClosePositionService(ports: ClosePositionPorts) {
                 reduceOnly: true,
                 tradeSide,
                 positionId,
+                ...(params.clientId !== undefined ? { clientId: params.clientId } : {}),
                 // BUG-0597: UTA names the side it closes (transactional
                 // direction + posSide). Bitunix keeps its convention untouched.
                 ...(ports.activeVenue() === "bitget"

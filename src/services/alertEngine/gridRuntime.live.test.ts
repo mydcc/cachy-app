@@ -73,7 +73,11 @@ import { tradeService } from "../tradeService";
 import { externalFeedStore } from "./externalFeedStore";
 import { notifyGridBookReset, setGridBookChangeListener } from "./gridBookBus";
 import { gridRuntime, type GridRuntimeEnvironment, type LiveGridPorts } from "./gridRuntime";
-import { patchGridState, readGridState, saveGrid } from "./gridStore";
+import { patchGridState, readGridState, readGridStates, readGrids, saveGrid } from "./gridStore";
+import { createLiveGridEnvironment } from "./liveGridEnvironment";
+import { createLiveVenueBook } from "./liveVenueBook";
+import type { LiveBookPosition } from "./liveGridBook";
+import type { JournalEntry } from "../../stores/types";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
@@ -241,7 +245,8 @@ function livePorts(overrides: Partial<LiveGridPorts> = {}): LiveGridPorts {
   return {
     limits: readyLimits,
     executingAccount: () => ({ id: "acc-1", venue: "bitunix" }),
-    confirmations: () => ({ "place-order": false, "cancel-order": false, "close-position": false }),
+    confirmations: () => ({ "place-order": false, "cancel-order": false }),
+    slotConflict: () => null,
     venueSettings: async () => ({
       marginMode: "ISOLATION",
       leverage: new Decimal(10),
@@ -338,6 +343,48 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
   });
 
+  it("checks one live start at a time, so two cannot both fit the same budget (H9)", async () => {
+    const order: string[] = [];
+    const releases: Array<() => void> = [];
+    configure(
+      livePorts({
+        venueSettings: async (symbol) => {
+          order.push(`read:${symbol}`);
+          await new Promise<void>((resolve) => releases.push(resolve));
+          order.push(`answer:${symbol}`);
+          return { marginMode: "ISOLATION", leverage: new Decimal(2), positionMode: "ONE_WAY" };
+        },
+      }),
+    );
+    // Both at the venue's one leverage for the symbol; the short's stop above
+    // its range then sits before its liquidation.
+    saveGrid(liveGrid({ leverage: "2", start_trigger: closeAbove("46000") }));
+    saveGrid(
+      liveGrid({
+        id: "grid-2",
+        side: "short",
+        leverage: "2",
+        stop_out: [{ ...closeAbove("47000"), timeframe: "1h" }],
+        start_trigger: closeAbove("46000"),
+      }),
+    );
+
+    const first = gridRuntime.startGrid("grid-1");
+    const second = gridRuntime.startGrid("grid-2");
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    // The second start has not read anything while the first is undecided:
+    // both would otherwise count the same free budget.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(releases).toHaveLength(1);
+    releases[0]();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]();
+
+    expect(await first).toEqual({ ok: true });
+    expect(await second).toEqual({ ok: true });
+    expect(order).toEqual(["read:BTCUSDT", "answer:BTCUSDT", "read:BTCUSDT", "answer:BTCUSDT"]);
+  });
+
   it("refuses a triggered start on any account but the bound one, never rebinding", async () => {
     let executing = "acc-1";
     configure(livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }));
@@ -358,6 +405,41 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(paperState.orders).toHaveLength(0);
   });
 
+  it("keeps an armed live grid on an unreadable venue book and asks again on the next close", async () => {
+    let unreadable = false;
+    let asks = 0;
+    configure(
+      livePorts({
+        slotConflict: () => {
+          asks++;
+          if (unreadable) throw new Error("book not loaded");
+          return null;
+        },
+      }),
+    );
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(readGridState("grid-1")?.status).toBe("waiting");
+    const asksAtArming = asks;
+
+    // A transient gap in the venue book: the trigger fires, the start may not run.
+    unreadable = true;
+    testCandles.push(makeCandle(2, "46500"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+    expect(readGridState("grid-1")).toMatchObject({ status: "waiting" });
+    expect(readGridState("grid-1")?.stopReason).toBeUndefined();
+    expect(asks).toBeGreaterThan(asksAtArming);
+
+    // The book is current again: the trigger is asked again, not burnt.
+    unreadable = false;
+    const asksAfterGap = asks;
+    testCandles.push(makeCandle(3, "46600"));
+    clockMs = 4 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS);
+    expect(asks).toBeGreaterThan(asksAfterGap);
+  });
+
   it("resumes only on the account stored beside the grid", async () => {
     configure(livePorts());
     saveGrid(liveGrid());
@@ -368,6 +450,63 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       reason: "account_unavailable",
     });
     expect(readGridState("grid-1")).toMatchObject({ status: "paused", liveAccountId: "acc-2" });
+  });
+
+  it("refuses a start on a slot the venue's book shows taken (C4, decision 7)", async () => {
+    const asked: boolean[] = [];
+    configure(
+      livePorts({
+        slotConflict: (_grid, options) => {
+          asked.push(options.includePositions);
+          return { reason: "manual-position" };
+        },
+      }),
+    );
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "slot-conflict:manual-position",
+    });
+    expect(asked).toEqual([true]);
+    expect(readGridState("grid-1")).toBeUndefined();
+  });
+
+  it("checks a resume's slot against orders and other grids, not its own position (C4)", async () => {
+    const asked: boolean[] = [];
+    configure(
+      livePorts({
+        slotConflict: (_grid, options) => {
+          asked.push(options.includePositions);
+          return { reason: "manual-order" };
+        },
+      }),
+    );
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1", openSlots: [] });
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "slot-conflict:manual-order",
+    });
+    expect(asked).toEqual([false]);
+    expect(readGridState("grid-1")?.status).toBe("paused");
+  });
+
+  it("refuses a start whose venue slot check cannot be read: unseen is not free", async () => {
+    configure(
+      livePorts({
+        slotConflict: () => {
+          throw new Error("book not loaded");
+        },
+      }),
+    );
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "slot-conflict:unreadable",
+    });
   });
 
   it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {
@@ -452,6 +591,56 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     expect(readGridState("grid-1")?.status).toBe("closed");
   });
 
+  it("names a live stop-out's close per side, so the venue fill is journalled (C5)", async () => {
+    const priceStop = (op: "lt" | "gt", value: string): Condition => ({
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op,
+      right: { kind: "constant", value },
+      timeframe: "1h",
+    });
+    saveGrid(
+      liveGrid({ side: "neutral", stop_out: [priceStop("lt", "38000"), priceStop("gt", "46000")] }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+    const held = (side: "long" | "short") => ({
+      positionId: `pos-${side}`,
+      symbol: "BTCUSDT",
+      side,
+      amount: "0.01",
+      entryPrice: "45000",
+      leverage: "10",
+      marginMode: "cross" as const,
+      realizedPnl: "0",
+      openedAt: 0,
+      origin: "bot" as const,
+      botId: "grid-1",
+      ruleId: "grid-1",
+      strategyHash: "hash-1",
+      gridOwnedAmount: "0.01",
+      gridEntryPrice: "45000",
+    });
+    let book = [held("long"), held("short")];
+    const closePosition = vi.fn(async (params: { positionSide: "long" | "short" }) => {
+      book = book.filter((p) => p.side !== params.positionSide);
+      return {};
+    });
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts(),
+        positions: () => book,
+        closePosition,
+      }),
+    );
+
+    expect((await gridRuntime.stopGrid("grid-1")).ok).toBe(true);
+    expect(closePosition.mock.calls.map(([p]) => (p as { clientId?: string }).clientId).sort()).toEqual([
+      "grid:grid-1:s-1:close",
+      "grid:grid-1:s-2:close",
+    ]);
+  });
+
   it("refuses a live start while the paper book executes", async () => {
     paperTradingService.setEnabled(true);
     gridRuntime.configure(buildTestEnv({ live: livePorts() }));
@@ -486,3 +675,156 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     expect(reads).toBe(0);
   });
 });
+
+/**
+ * FEAT-0879 stage 3b — the runtime on the live environment, against a venue
+ * book driven like the order channel. The units above each hold their part;
+ * this holds the seams between them, where a live fill was once invisible to
+ * the runtime and a second read of the fills came back empty.
+ */
+describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
+  function harness() {
+    const book = createLiveVenueBook(() => Date.now());
+    book.applySnapshot({ orders: [], positions: [] });
+    const placed: string[] = [];
+    let seq = 0;
+    let positions: LiveBookPosition[] = [];
+    const journal: JournalEntry[] = [];
+    const base = buildTestEnv({
+      paperEnabled: () => false,
+      placeGridOrder: async (params) => {
+        placed.push(params.clientId);
+        const orderId = `v-${++seq}`;
+        const buying = (params.gridSide === "long") === (params.leg === "open");
+        book.applyOrderMessage({
+          clientId: params.clientId,
+          orderId,
+          status: "NEW",
+          filledQty: "0",
+          symbol: params.symbol,
+          side: buying ? "BUY" : "SELL",
+          tradeSide: params.leg === "open" ? "OPEN" : "CLOSE",
+          qty: params.qty.toString(),
+          price: params.price.toString(),
+          at: Date.now(),
+        });
+        return { orderId };
+      },
+    });
+    const env = createLiveGridEnvironment(
+      { ...base, live: livePorts() },
+      {
+        isLiveActive: () => true,
+        venue: {
+          orders: () => book.orders(),
+          positions: () => positions,
+          bookUnreadable: () => book.bookUnreadable(),
+          needsReconcile: () => book.needsReconcile(),
+          drainFills: (gridId) => book.drainFills(gridId),
+        },
+        grids: () => readGrids(),
+        records: () => readGridStates(),
+        cancelOrders: async () => ({ failed: [] }),
+        placePositionStop: async () => undefined,
+        journal: {
+          addEntry: (entry) => {
+            journal.push(entry);
+            return true;
+          },
+          has: (id) => journal.some((entry) => String(entry.id) === id),
+        },
+        accountSize: () => new Decimal(10000),
+        liveBalance: () => new Decimal(100000),
+        liveFeeRate: () => new Decimal(0),
+        accountId: () => "acc-1",
+        strategyHash: () => "ab".repeat(32),
+        nextJournalId: () => `j-${journal.length + 1}`,
+        throttle: { place: (run) => run() },
+      },
+    );
+    gridRuntime.configure(env);
+
+    const fill = (clientId: string) => {
+      const order = book.orders().find((o) => o.clientId === clientId && o.status === "NEW");
+      if (order === undefined) throw new Error(`no resting ${clientId}`);
+      book.applyOrderMessage({
+        clientId,
+        orderId: order.orderId,
+        status: "FILLED",
+        filledQty: order.qty,
+        avgPrice: order.price,
+        symbol: order.symbol,
+        side: order.side,
+        tradeSide: order.tradeSide,
+        qty: order.qty,
+        price: order.price,
+        at: Date.now(),
+      });
+    };
+    return {
+      placed,
+      journal,
+      fill,
+      setPositions: (next: LiveBookPosition[]) => {
+        positions = next;
+      },
+    };
+  }
+
+  it("lays the ladder, and after a fill lays the slot's close instead of its opening again", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+
+    expect(await gridRuntime.startGrid("grid-1", { confirmLive: true } as never)).toEqual({ ok: true });
+    const ladder = [...h.placed];
+    expect(ladder.length).toBeGreaterThan(0);
+    expect(ladder.every((id) => id.endsWith(":open"))).toBe(true);
+
+    const first = ladder[0];
+    h.fill(first);
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+    h.placed.length = 0;
+    await gridRuntime.reconcileGrid("grid-1");
+
+    const slot = first.replace(/:open$/, "");
+    expect(h.placed).toContain(`${slot}:close`);
+    expect(h.placed).not.toContain(first);
+    expect(h.journal.map((entry) => entry.status)).toEqual(["Open"]);
+  });
+
+  it("closes the slot at a profit, journals it, and lays its opening again", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    const opening = h.placed[0];
+    const slot = opening.replace(/:open$/, "");
+    h.fill(opening);
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+    await gridRuntime.reconcileGrid("grid-1");
+
+    h.fill(`${slot}:close`);
+    h.setPositions([]);
+    h.placed.length = 0;
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(h.journal.map((entry) => entry.status)).toEqual(["Open", "Won"]);
+    expect(h.placed).toContain(opening);
+  });
+
+  it("names the run's resolved range stop, which the grid document does not carry (C2)", () => {
+    saveGrid(
+      liveGrid({
+        lower_price: undefined,
+        upper_price: undefined,
+        relative_range: { below_pct: "5", above_pct: "5", stop_pct: "10" },
+        stop_out: [],
+      }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", rangeAnchor: "40000" });
+
+    // 40000 less 10 %: the stop the venue must hold for this run.
+    expect(gridRuntime.runRangeStops("grid-1").stop?.toString()).toBe("36000");
+    expect(gridRuntime.runRangeStops("missing")).toEqual({});
+  });
+});
+

@@ -55,6 +55,31 @@ const WATCHDOG_TIMEOUT = 20000;
 const INITIAL_BACKOFF_DELAY = 1000;
 const CONNECTION_TIMEOUT_MS = 10000;
 
+/**
+ * FEAT-0879 — listeners told whenever the private stream went down or came
+ * back. Order messages sent in between were missed, so a reader that keeps
+ * its own book of the venue (a live grid) must read it again.
+ */
+const privateStreamGapListeners = new Set<() => void>();
+
+/** Adds a gap listener; the returned function removes exactly that one. */
+export function onPrivateStreamGap(fn: () => void): () => void {
+  privateStreamGapListeners.add(fn);
+  return () => {
+    privateStreamGapListeners.delete(fn);
+  };
+}
+
+function announcePrivateStreamGap(): void {
+  for (const listener of privateStreamGapListeners) {
+    try {
+      listener();
+    } catch (e) {
+      logger.error("network", "[BitunixWS] A private stream gap listener failed", e);
+    }
+  }
+}
+
 export class BitunixWebSocketService {
   // Trade Listeners
 
@@ -999,6 +1024,7 @@ export class BitunixWebSocketService {
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
       accountState.markBalanceUnmeasured();
+      announcePrivateStreamGap();
     }
   }
 
@@ -1088,6 +1114,8 @@ export class BitunixWebSocketService {
             this.reconnectAttemptsPrivate = 0;
             this.oversizedFrameWarnedPrivate = false;
             this.subscribePrivate();
+            // Back after a gap: what the venue sent meanwhile is unknown here.
+            announcePrivateStreamGap();
           } else {
             logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code}`);
             this.cleanup("private");

@@ -1071,15 +1071,20 @@ export interface GridMarketWatcherPort {
 }
 
 let activeGridWatcher: GridMarketWatcherPort | null = null;
+/** FEAT-0879 — the live grid's wiring while the runtime is up; torn down with it. */
+let liveGridTeardown: (() => void) | null = null;
 let heldGridSubscriptions: Array<{ symbol: string; channel: string }> = [];
 let unsubscribeMarkCandlesListener: (() => void) | null = null;
 
 export function syncGridMarketSubscriptions(watcher: GridMarketWatcherPort | null): void {
     const desiredMap = new Map<string, { symbol: string; channel: string }>();
-    if (watcher !== null && ruleSchema.isReady() && paperState.enabled) {
+    if (watcher !== null && ruleSchema.isReady()) {
         try {
             const states = readGridStates();
             for (const grid of readGrids()) {
+                // Paper grids watch the market while paper executes; a live
+                // grid (FEAT-0879) watches it while paper does not.
+                if (!paperState.enabled && grid.consequence_level !== "send") continue;
                 // FEAT-0851 — a waiting grid reads its start trigger on each close.
                 if (!isGridWatchingMarket(states[grid.id]?.status)) continue;
                 desiredMap.set(`${grid.symbol}|price`, {
@@ -1302,6 +1307,9 @@ function disarmRuleEngine(): void {
     syncGridMarketSubscriptions(null);
     activeGridWatcher = null;
     setGridBookChangeListener(null);
+    const teardownLiveGrid = liveGridTeardown;
+    liveGridTeardown = null;
+    teardownLiveGrid?.();
     gridRuntime.configure(null);
 }
 
@@ -1599,19 +1607,39 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
         closeWithTradeService = (params) => tradeService.closePosition(params);
         activeGridWatcher = marketWatcher;
 
-        gridRuntime.configure(
-            gridRuntimeEnvironment({
-                tradeService,
-                paperExchange,
-                paperTradingService,
-                externalFeedStore,
-                readCandles: readClosedCandles,
-                readMarkCandles,
-                ensureMarkCandles: wiring.ensureMarkCandles,
-                onDroppedTrendFilter: wiring.droppedVetoSink,
-                syncSubscriptions: () => syncGridMarketSubscriptions(activeGridWatcher),
-            }),
-        );
+        const paperGridEnvironment = gridRuntimeEnvironment({
+            tradeService,
+            paperExchange,
+            paperTradingService,
+            externalFeedStore,
+            readCandles: readClosedCandles,
+            readMarkCandles,
+            ensureMarkCandles: wiring.ensureMarkCandles,
+            onDroppedTrendFilter: wiring.droppedVetoSink,
+            syncSubscriptions: () => syncGridMarketSubscriptions(activeGridWatcher),
+        });
+        // FEAT-0879 (ADR-0031): the live grid wraps the paper environment. It
+        // reads the paper book unchanged while paper executes, and acts only
+        // in the one tab holding the live lock, for the active account.
+        const { omsService, subscribeOrderTransitions } = await import("../services/omsService");
+        const { mountLiveGrid } = await import("./liveGridMount");
+        const { onPrivateStreamGap } = await import("../services/bitunixWs");
+        // Two overlapping inits both disarmed before either mounted: the one
+        // mounting last must not leave the other's listener and admission behind.
+        liveGridTeardown?.();
+        const liveGrid = mountLiveGrid({
+            base: paperGridEnvironment,
+            tradeService,
+            oms: {
+                positions: () => omsService.getPositions(),
+                subscribe: subscribeOrderTransitions,
+                updatePosition: (position) => omsService.updatePosition(position),
+                removePosition: (symbol, side) => omsService.removePosition(symbol, side),
+            },
+            subscribeGaps: onPrivateStreamGap,
+        });
+        liveGridTeardown = liveGrid.teardown;
+        gridRuntime.configure(liveGrid.env);
         unsubscribeMarkCandlesListener =
             wiring.subscribeMarkCandles?.((symbol, timeframe) => {
                 void gridRuntime.notifyMarkCandlesUpdated(symbol, timeframe);

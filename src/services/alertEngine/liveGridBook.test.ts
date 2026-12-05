@@ -145,6 +145,17 @@ describe("ADR-0031 decision 7 — the slot is read from the venue's book", () =>
         });
     });
 
+    it("leaves a filled or cancelled order out: only a resting one holds the slot", () => {
+        expect(
+            conflict({
+                orders: [
+                    order({ orderId: "m-1", clientId: "manual-1", status: "FILLED" }),
+                    order({ orderId: "m-2", clientId: "manual-2", status: "CANCELED" }),
+                ],
+            }),
+        ).toBeNull();
+    });
+
     it("refuses a manual opening order on the slot, whatever its price", () => {
         expect(conflict({ orders: [order({ clientId: "manual-1" })] })).toEqual({
             reason: "manual-order",

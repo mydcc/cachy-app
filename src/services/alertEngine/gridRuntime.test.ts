@@ -89,7 +89,7 @@ import {
   gridSlotOpenClientId,
   type GridRuntimeEnvironment,
 } from "./gridRuntime";
-import { deleteGrid, patchGridState, readGridState, saveGrid } from "./gridStore";
+import { deleteGrid, patchGridState, readGridState, saveGrid, writeGridState } from "./gridStore";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
@@ -335,6 +335,42 @@ describe("FEAT-0820 — stopping a grid with a manual remainder", () => {
       }),
     );
     expect(recordBotExit).toHaveBeenCalledWith("paper-pos-grid");
+  });
+
+  it("closes nothing while a cancel at the venue failed, and stays stopping (C3)", async () => {
+    saveGrid(makeGrid());
+    patchGridState("grid-1", { status: "active" });
+    paperState.setPositions([
+      {
+        positionId: "paper-pos-grid",
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: "1",
+        entryPrice: "55000",
+        leverage: "10",
+        marginMode: "cross",
+        realizedPnl: "0",
+        openedAt: Date.now(),
+        origin: "bot",
+        botId: "grid-1",
+        ruleId: "grid-1",
+        strategyHash: "hash-1",
+        gridOwnedAmount: "1",
+        gridEntryPrice: "50000",
+      },
+    ]);
+    const closePosition = vi.fn(async () => ({}));
+    const settleCancels = vi.fn(async () => ({ failed: 1 }));
+    gridRuntime.configure(buildTestEnv({ closePosition, settleCancels }));
+
+    expect(await gridRuntime.stopGrid("grid-1", "manual")).toEqual({
+      ok: false,
+      reason: "cancel-failed",
+    });
+    expect(settleCancels).toHaveBeenCalledWith("grid-1");
+    expect(closePosition).not.toHaveBeenCalled();
+    // The durable marker stays, so the stop is retried rather than forgotten.
+    expect(readGridState("grid-1")?.status).toBe("stopping");
   });
 });
 
@@ -1719,6 +1755,24 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
   });
 });
 
+describe("FEAT-0879 review 3 R1 — a live grid watches the market while paper is off", () => {
+  it("holds price and candle subscriptions for a running live grid only", () => {
+    paperState.setEnabled(false);
+    saveGrid(makeGrid({ id: "grid-paper-off" }));
+    saveGrid(makeGrid({ id: "grid-live", symbol: "ETHUSDT", consequence_level: "send" }));
+    writeGridState("grid-paper-off", { status: "active" });
+    writeGridState("grid-live", { status: "active", liveAccountId: "acc-1" });
+    const watcher = { register: vi.fn(), unregister: vi.fn() };
+
+    syncGridMarketSubscriptions(watcher);
+
+    expect(watcher.register).toHaveBeenCalledWith("ETHUSDT", "price", "stateless");
+    expect(watcher.register).toHaveBeenCalledWith("ETHUSDT", "kline_1h", "stateless");
+    expect(watcher.register).not.toHaveBeenCalledWith("BTCUSDT", "price", "stateless");
+    syncGridMarketSubscriptions(null);
+  });
+});
+
 describe("FEAT-0851 — one-shot start trigger and relative range (ADR-0027 points 11–12)", () => {
   /** Candle `i` closes at `(i + 1)` hours; the clock is set past the close under test. */
   let clockMs = 0;
@@ -2185,6 +2239,64 @@ describe("FEAT-0873 — a price stop fires on the mark price inside the candle",
     expect(
       paperState.positions.filter((p) => p.botId === "grid-1" && new Decimal(p.amount).gt(0)),
     ).toHaveLength(0);
+  });
+
+  it("keeps a refused price stop armed while the book cannot be read, and fires it later (review #12)", async () => {
+    let unreadable = false;
+    gridRuntime.configure(buildTestEnv({ bookUnreadable: () => unreadable }));
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    // A live book owed a read: the stop is refused and nothing re-registers it.
+    unreadable = true;
+    const stop = vi.spyOn(gridRuntime, "stopGrid");
+    tick("37990");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readGridState("grid-1")?.status).toBe("active");
+    // Within the wait it is not fired on every tick.
+    tick("37985");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stop).toHaveBeenCalledTimes(1);
+    stop.mockRestore();
+
+    unreadable = false;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
+    try {
+      tick("37980");
+      await vi.waitFor(() => expect(readGridState("grid-1")?.status).toBe("closed"));
+      expect(readGridState("grid-1")?.stopReason).toBe("price_stop");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("backs off a price stop that keeps failing instead of retrying it every 2 s", async () => {
+    let unreadable = false;
+    gridRuntime.configure(buildTestEnv({ bookUnreadable: () => unreadable }));
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    unreadable = true;
+    const stop = vi.spyOn(gridRuntime, "stopGrid");
+    tick("37990");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    // The 2 s wait is over: a second try, which fails again.
+    const clock = vi.spyOn(Date, "now");
+    clock.mockReturnValue(Date.now() + 5_000);
+    tick("37985");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stop).toHaveBeenCalledTimes(2);
+    const secondFailure = Date.now();
+
+    // 3 s after the second failure: the wait has doubled to 4 s, so no third try.
+    clock.mockReturnValue(secondFailure + 3_000);
+    tick("37980");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stop).toHaveBeenCalledTimes(2);
+    clock.mockRestore();
+    stop.mockRestore();
   });
 
   it("reads the mark price, not the last price", async () => {

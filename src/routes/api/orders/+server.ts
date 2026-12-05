@@ -94,7 +94,7 @@ function rebuiltQuery(
   // name the same action — and only the discriminant narrows the union for
   // the builders below.
   if (action === "pending" && payload.type === "pending") {
-    return queryStringForVenue(venue, buildPendingOrdersQueryParams(venue));
+    return queryStringForVenue(venue, buildPendingOrdersQueryParams(venue, payload));
   }
   if (action === "history" && payload.type === "history") {
     return queryStringForVenue(venue, buildOrdersHistoryQueryParams(venue, payload));

@@ -503,7 +503,7 @@ describe("OrderManagementSystem state-machine properties", () => {
     );
   });
 
-  it("prunes only zero-amount positions when exceeding MAX_POSITIONS, never active non-zero positions", () => {
+  it("drops a closed position at once and never evicts an active non-zero one", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 20 }),
@@ -538,16 +538,13 @@ describe("OrderManagementSystem state-machine properties", () => {
           }
 
           const remaining = omsService.getPositions();
-          // Every active position must survive
+          // Every active position must survive, even above MAX_POSITIONS.
           for (let i = 0; i < activeCount; i++) {
             expect(remaining.some((p) => p.symbol === `ACTIVE${i}USDT`)).toBe(true);
           }
-          // Exact surviving count: closed positions are pruned down to MAX_POSITIONS (50),
-          // while activeCount > 50 keeps all active positions and 0 closed positions.
-          const expectedTotal = Math.max(Math.min(50, closedCount + activeCount), activeCount);
-          expect(remaining.length).toBe(expectedTotal);
-          const remainingClosed = remaining.filter((p) => p.amount.isZero()).length;
-          expect(remainingClosed).toBe(expectedTotal - activeCount);
+          // A push that reports no amount is a close, not a position to keep.
+          expect(remaining.length).toBe(activeCount);
+          expect(remaining.every((p) => p.amount.gt(0))).toBe(true);
         },
       ),
       { numRuns: 30 },

@@ -396,5 +396,24 @@ describe('OrderManagementSystem', () => {
       expect(position.positionId).toBe('new-id');
       expect(position.positionMode).toBe('one_way');
     });
+
+    it('drops the position when a push reports zero amount, keeping the other side', () => {
+      const held = {
+        entryPrice: new Decimal('50000'),
+        unrealizedPnl: new Decimal('0'),
+        leverage: new Decimal('10'),
+        marginMode: 'isolated' as const,
+        lastUpdated: Date.now(),
+      };
+      omsService.updatePosition({ ...held, symbol: 'BTCUSDT', side: 'long', amount: new Decimal('1.5'), positionId: 'p-1' });
+      omsService.updatePosition({ ...held, symbol: 'BTCUSDT', side: 'short', amount: new Decimal('0.5'), positionId: 'p-2' });
+
+      // The venue closed the long: its channel push says qty 0.
+      omsService.updatePosition({ ...held, symbol: 'BTCUSDT', side: 'long', amount: new Decimal('0') });
+
+      const positions = omsService.getPositions();
+      expect(positions.map((p) => p.side)).toEqual(['short']);
+      expect(positions[0].positionId).toBe('p-2');
+    });
   });
 });

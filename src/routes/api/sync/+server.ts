@@ -43,6 +43,10 @@ const SyncRequestSchema = z.object({
   startTime: z.number().int().optional(),
   endTime: z.number().int().optional(),
   limit: z.union([z.number(), z.string()]).optional(),
+  // FEAT-0879: a venue id, never free text — it lands in the signed query.
+  positionId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  orderId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  skip: z.number().int().min(0).max(100_000).optional(),
 });
 
 export const POST: RequestHandler = async ({ request, getClientAddress }) => {

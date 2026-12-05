@@ -83,6 +83,12 @@ export function buildSyncQueryParams(input: {
   limit?: number | string;
   startTime?: number;
   endTime?: number;
+  /** FEAT-0879 — only the trades of this position (a venue stop's exit). */
+  positionId?: string;
+  /** FEAT-0879 — only the trades of this order (a close without a price). */
+  orderId?: string;
+  /** FEAT-0879 — the documented page offset; the first page leaves it out. */
+  skip?: number;
 }): Record<string, string> {
   const requested = Number(input.limit ?? SYNC_LIMIT_DEFAULT);
   const limit = Number.isNaN(requested)
@@ -94,6 +100,9 @@ export function buildSyncQueryParams(input: {
   // route has always dropped it.
   if (input.startTime) params.startTime = String(input.startTime);
   if (input.endTime) params.endTime = String(input.endTime);
+  if (input.positionId) params.positionId = input.positionId;
+  if (input.orderId) params.orderId = input.orderId;
+  if (input.skip) params.skip = String(input.skip);
   return params;
 }
 
@@ -164,14 +173,22 @@ export function buildTpslWriteBody(params: Record<string, unknown>): string {
  * the validated payload rather than each formatting their own — a default only
  * one side applies is a `PRESIGNED_DIVERGENCE` on the next order-history load.
  *
- * `pending` takes no filter at all on Bitunix, which is why it returns `{}`
- * rather than a defaulted limit. Bitget wants its product type, as it does on
- * every other mix endpoint.
+ * Bitunix lists only 10 pending orders unless asked for more: `limit` goes up
+ * to 100 and `skip` pages past them (docs/bitunix-api/07_trade.md, Get Pending
+ * Orders). Asking without them read ten, so a live grid with more resting
+ * orders saw part of its ladder and would have laid the rest again. Bitget
+ * wants its product type, as it does on every other mix endpoint.
  */
-export function buildPendingOrdersQueryParams(venue: Venue): Record<string, string> {
+export const PENDING_ORDERS_PAGE = 100;
+
+export function buildPendingOrdersQueryParams(
+  venue: Venue,
+  page: { skip?: number } = {},
+): Record<string, string> {
   // UTA's `unfilled-orders` takes an optional `category`; sending it keeps the
   // read scoped to futures the same way the other three reads are.
-  return venue === "bitunix" ? {} : { category: "USDT-FUTURES" };
+  if (venue !== "bitunix") return { category: "USDT-FUTURES" };
+  return { limit: String(PENDING_ORDERS_PAGE), skip: String(page.skip ?? 0) };
 }
 
 /**

@@ -33,6 +33,7 @@ import type { GridDocument } from "../../lib/rules/types";
 import type { OrderIntent } from "../orderGate";
 import { isGridPaperOnly, isLiveGrid } from "./botAccount";
 import type { GridLifecycleStatus, GridRuntimeRecord } from "./gridStore";
+import type { JournalEntry } from "../../stores/types";
 import { liveGridReadiness, type LiveGridLimits, type LiveGridRefusal } from "./liveGridReadiness";
 
 /** Decision 3 — the only venue a live grid trades until another passes the conformance tests. */
@@ -138,12 +139,16 @@ export function checkLiveGrid(grid: GridDocument, ctx: LiveGridContext): LiveGri
   if (accountId === undefined) return refuse("account_unavailable");
   const venue = ctx.venue;
   if (venue === null) return refuse("live-venue-settings-unknown");
-  if (venue.marginMode !== "ISOLATION") return refuse("live-margin-not-isolated");
-  if (!venue.leverage.eq(new Decimal(grid.leverage ?? "0"))) return refuse("live-leverage-mismatch");
-  if (grid.side === "neutral" && venue.positionMode !== "HEDGE") {
-    return refuse("live-hedge-mode-required");
-  }
-  return { ok: true, accountId };
+  const mismatch = venueSettingsRefusal(grid, venue);
+  return mismatch === null ? { ok: true, accountId } : refuse(mismatch);
+}
+
+/** Decision 7 — why the account's settings for the symbol do not fit the grid, or `null`. */
+export function venueSettingsRefusal(grid: GridDocument, venue: LiveVenueSettings): string | null {
+  if (venue.marginMode !== "ISOLATION") return "live-margin-not-isolated";
+  if (!venue.leverage.eq(new Decimal(grid.leverage ?? "0"))) return "live-leverage-mismatch";
+  if (grid.side === "neutral" && venue.positionMode !== "HEDGE") return "live-hedge-mode-required";
+  return null;
 }
 
 /**
@@ -154,6 +159,9 @@ export function checkLiveGrid(grid: GridDocument, ctx: LiveGridContext): LiveGri
 export function liveGridPrecheck(grid: GridDocument, ctx: LiveGridContext): string | null {
   if (!isLiveGrid(grid)) return "not-a-live-grid";
   if (grid.leverage === undefined) return "leverage-required";
+  // Decision 9: a live opening rests as a maker; one placed through the price
+  // would be a taker order the venue cancels, pass after pass.
+  if (grid.open_on_start === true) return "live-open-on-start-unsupported";
   const leverage = new Decimal(grid.leverage);
 
   const [notReady] = liveGridReadiness(ctx.limits, {
@@ -178,8 +186,11 @@ export interface LiveGridAdmissionPorts {
   grid: (gridId: string) => GridDocument | undefined;
   record: (gridId: string) => GridRuntimeRecord | undefined;
   limits: () => LiveGridLimits;
-  /** The budgets every other live grid holds a reservation for (decision 6). */
-  otherLiveBudgets: (gridId: string) => Decimal;
+  /**
+   * The budgets every other live grid holds a reservation for (decision 6);
+   * `null` when the stores cannot be read — never zero in its place.
+   */
+  otherLiveBudgets: (gridId: string) => Decimal | null;
   executingAccount: () => LiveExecutingAccount | null;
 }
 
@@ -193,6 +204,93 @@ export const LIVE_GRID_RUNNING: ReadonlySet<GridLifecycleStatus> = new Set<GridL
   "paused",
   "stopping",
 ]);
+
+/**
+ * Review 2, N3 — the `SYMBOL:side` slots running live grids hold on one
+ * account. A position there is the grid's, whether or not an entry names it
+ * yet; a neutral grid holds both sides.
+ */
+export function liveGridHeldSides(
+  grids: readonly GridDocument[],
+  records: Readonly<Record<string, GridRuntimeRecord>>,
+  accountId: string | undefined,
+): Set<string> {
+  const held = new Set<string>();
+  if (accountId === undefined) return held;
+  for (const grid of grids) {
+    const record = records[grid.id];
+    if (!isLiveGrid(grid) || record === undefined || !LIVE_GRID_RUNNING.has(record.status)) continue;
+    if (record.liveAccountId !== accountId) continue;
+    const symbol = grid.symbol.trim().toUpperCase();
+    for (const side of grid.side === "neutral" ? (["long", "short"] as const) : [grid.side]) {
+      held.add(`${symbol}:${side}`);
+    }
+  }
+  return held;
+}
+
+/** The clock difference allowed between a fill's time and its position's. */
+const POSITION_TIME_SLACK_MS = 5_000;
+
+/**
+ * Whether a live grid already journalled this closed venue position, though no
+ * row learned its id (a round trip inside a socket gap). The venue holds one
+ * position per symbol and side at a time, so a grid fill on that side within
+ * the position's lifetime belongs to it.
+ */
+export interface LiveGridJournalIndex {
+  /**
+   * Whether a live grid already journalled this closed venue position, though
+   * no row learned its id (a round trip inside a socket gap). The venue holds
+   * one position per symbol and side at a time, so a grid fill on that side
+   * within the position's lifetime belongs to it.
+   */
+  matches(position: { symbol: string; side: "long" | "short"; openedAt: number; closedAt: number }): boolean;
+}
+
+/**
+ * The journal read once, so a history sync compares each position against its
+ * own symbol and side instead of dating every row again per position.
+ */
+export function createLiveGridJournalIndex(
+  entries: readonly JournalEntry[],
+  accountId: string | undefined,
+): LiveGridJournalIndex {
+  if (accountId === undefined) return { matches: () => false };
+  const times = new Map<string, number[]>();
+  for (const row of entries) {
+    if (row.origin !== "bot" || row.botId === undefined || row.isPaper !== false) continue;
+    if (row.provider !== LIVE_GRID_VENUE || row.accountId !== accountId) continue;
+    if (row.venuePositionId !== undefined || row.tradeType === undefined) continue;
+    const key = `${row.symbol.trim().toUpperCase()}:${row.tradeType}`;
+    const at = times.get(key) ?? [];
+    for (const iso of [row.entryDate, row.exitDate]) {
+      if (iso === undefined) continue;
+      const when = Date.parse(iso);
+      if (!Number.isNaN(when)) at.push(when);
+    }
+    times.set(key, at);
+  }
+  for (const at of times.values()) at.sort((a, b) => a - b);
+  return {
+    matches(position) {
+      if (position.openedAt <= 0) return false;
+      const at = times.get(`${position.symbol.trim().toUpperCase()}:${position.side}`);
+      if (at === undefined) return false;
+      const from = position.openedAt - POSITION_TIME_SLACK_MS;
+      const to = position.closedAt + POSITION_TIME_SLACK_MS;
+      // First time at or after the window's start; the rows are sorted.
+      let lo = 0;
+      let hi = at.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (at[mid] < from) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo < at.length && at[lo] <= to;
+    },
+  };
+}
 
 /**
  * Decision 4 — the gate's admission of a bot's order outside paper. It names
@@ -231,10 +329,14 @@ export function createLiveGridAdmission(
       if (!LIVE_GRID_RUNNING.has(record.status)) return false;
       if (kind === "reduce") return true;
       if (record.status !== "active") return false;
+      // Unread is not zero: counted as nothing, an opening could pass the
+      // trader's total (M7).
+      const otherLiveBudgets = ports.otherLiveBudgets(grid.id);
+      if (otherLiveBudgets === null) return false;
       const refusals = liveGridReadiness(ports.limits(), {
         budget: new Decimal(grid.sizing.amount),
         leverage: new Decimal(grid.leverage ?? "0"),
-        otherLiveBudgets: ports.otherLiveBudgets(grid.id),
+        otherLiveBudgets,
       });
       return refusals.length === 0;
     } catch {

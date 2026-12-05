@@ -4,7 +4,7 @@ title: Run a grid on a Bitunix account inside the trader's own limits
 type: feature
 status: in-progress
 assignee: claude
-branch: feat/live-grid-venue
+branch: feat/live-grid-wiring
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -68,27 +68,74 @@ in stages, each its own PR with human review:
   with `live-runtime-missing` until stage 3. The runtime no longer needs the
   paper book to tick or to stop: it runs while paper or an exchange account
   executes, and each grid's own account check decides.
-- Stage 3a in review (`feat/live-grid-venue`) — the building blocks, no
-  live path yet: throttled placement, fill intake by `clientId`
-  (`liveGridVenue.ts`); the venue book and its slot check, including the
-  venue's own position id (`liveGridBook.ts`, `liveVenueBook.ts`,
-  `liveGridOmsBook.ts`); what a grid does at the venue
-  (`liveGridOps.ts`: withdraw its own openings, the position stop — also
-  for a relative range — and the journal entry per fill, a partial close
-  booked as its own size); and the environment that reads it
-  (`liveGridEnvironment.ts`). Nothing registers `env.live` or the gate's
-  admission, so every live start is still refused with
-  `live-runtime-missing`.
-- Stage 3b, not built: the production wiring. It must first close the
-  review findings that made stage 3 unmountable — the environment frozen at
-  init, the slot check never called, the unaawaitable cancel before a
-  close, the unjournalled stop-out, the single-slot OMS observer, the
-  unreadable-book and reconcile-gate wiring, the paper balance and fee at a
-  live start, and the atomic budget reservation.
-- Stage 3c, not built: the account's leverage and margin mode read for the
-  grid's own symbol (today only the trade panel's symbol is known, and any
-  other symbol must refuse).
-- Open: stages 2–4. Each stage is claimed on its own branch while it is
+- Stage 3a shipped (#4757): the building blocks — throttled placement, fill
+  intake by `clientId`, the venue book and its slot check, the grid's
+  actions at the venue, and the environment that reads them.
+- Stage 3b in review (`feat/live-grid-wiring`): the production wiring, after
+  closing the stage 3 review's findings. The environment reads the venue's
+  book on every call rather than once at init; the venue slot check runs at
+  start and resume; a stop closes only after its cancels settled; a
+  stop-out's close carries a grid `clientId` and is journalled at its entry;
+  openings halt while the venue refuses the position stop; the OMS serves
+  several order listeners; the book is reconciled from the venue (all pages
+  of pending orders, order detail for the rest) before any placement; the
+  live balance and the venue's fee replace the paper ones; a start holds a
+  lock in this tab and Web Locks across tabs; fills carry the venue's
+  average price, fee and fill time and are journalled once. The account's
+  leverage and margin mode are read for the grid's own symbol, for the
+  executing account only (formerly stage 3c). `alerts.svelte.ts` mounts
+  the live environment (`liveGridWiring.ts`, `src/stores/liveGridMount.ts`)
+  and registers the admission. The editor still saves every grid as
+  `simulate`, so no surface makes a grid live before stage 4.
+  The second review of the wiring added: the book reads itself at mount,
+  after every private-socket gap and on a back-off, and stays owed when a
+  read cannot account for a grid order; partial fills reach the grid as
+  they happen; positions are read from the venue when the book is read; the
+  venue stop is kept per position and at the run's current price, and is
+  checked at the venue; a position the venue closed itself (its stop, a
+  liquidation, a close by hand) is read back through its trades
+  (`/api/sync` by `positionId`/`orderId`), journalled once and stops the
+  run; a recovered market close is priced by its trades; a live grid's
+  position is not imported again by the history sync; a refused price stop
+  is fired again.
+  A third pass over the branch added: the venue stop request carries what
+  the order gate checks, goes out at the symbol's tick toward the position
+  and is compared as sent; a live order is booked only by its new part,
+  fill and fee marks persisted; an exit is followed per venue position and
+  only from a current book; an opening's journal row is closed with its
+  slot; the history sync leaves a running live grid's open side alone;
+  trade history is paged by `skip`, a trade without a side counts only
+  where the order, the grid leg or reduce-only proves it; positions read
+  while paper or another account executes never reach the live OMS.
+  A fourth pass found the live path not driven end to end and closed it:
+  grid fills and live prices drive the runtime, a beat reads an owed book
+  and places missing stops, an accepted order is listed from its answer;
+  the venue side survives booking; openings go `POST_ONLY` and open-on-start
+  is refused live; each opening is dated by a read of its own symbol; a
+  refused request owes a read with a growing back-off; manual orders and the
+  venue's own stop owe a read; only a Bitunix account is read, and only for
+  a trader with live grids; a closed opening row no longer unmeasures the
+  day; reload restore keeps the position id; stop-outs close only from a
+  current book; the history sync skips a position a grid fill falls into; a
+  resume refuses a side the grid holds nothing of.
+- Open decision (owner): a manual add to a live grid's position. The venue
+  holds one position per side and cannot split ownership, so a stop-out
+  closes the add with it. Proposed: refuse manual adds while a live grid
+  holds the side.
+- Known gaps after stage 3b: a live grid's cancel carries no bot
+  attribution (the audit shows it as manual); an order the venue no longer
+  knows keeps the book owed and can stall the grid; long and short at once
+  on ONE_WAY (M10) and an account switch (decision 12) are not handled; the
+  cumulative `fee` on the Bitunix order channel and the fee sign in the
+  trade history are taken from the docs, not verified on a live account.
+- Unverified at the venue: whether a `clientId` is free again once its
+  order has ended (error `30042` is listed; the grid reuses one id per slot
+  and leg), and whether `tradeSide`/`positionId` are accepted on a one-way
+  account (documented as "only required in hedge mode"). Both need a live
+  account before stage 4 offers live grids.
+- Stage 4, not built: the surfaces — choosing live in the editor with its
+  confirmation, live grids shown under their account.
+- Open: stage 4. Each stage is claimed on its own branch while it is
   worked on; after its merge the item returns to `specced` with this note
   updated, in a follow-up docs PR.
 

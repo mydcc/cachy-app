@@ -31,7 +31,6 @@ import {
     LIVE_GRID_PLACEMENT_INTERVAL_MS,
     createLiveFillBook,
     createPlacementThrottle,
-    createReconcileGate,
     gridClientIdOf,
     liveGridVenueStops,
     missingVenueStops,
@@ -93,41 +92,6 @@ describe("ADR-0031 decision 8 — throttled placement", () => {
     });
 });
 
-describe("ADR-0031 decision 8 — nothing is placed before a reconcile", () => {
-    it("may place at first, and not again until reconciled after a gap", () => {
-        const gate = createReconcileGate();
-
-        expect(gate.mayPlace()).toBe(true);
-        gate.require("gap");
-        expect(gate.mayPlace()).toBe(false);
-        gate.satisfied();
-        expect(gate.mayPlace()).toBe(true);
-    });
-
-    it.each(["restart", "refused", "rate-limited"] as const)(
-        "requires a reconcile after a %s",
-        (reason) => {
-            const gate = createReconcileGate();
-            gate.require(reason);
-
-            expect(gate.mayPlace()).toBe(false);
-            expect(gate.pending).toEqual([reason]);
-            gate.satisfied();
-            expect(gate.pending).toEqual([]);
-        },
-    );
-
-    it("stays blocked while a second cause arrives before the reconcile", () => {
-        const gate = createReconcileGate();
-        gate.require("gap");
-        gate.require("rate-limited");
-
-        expect(gate.pending).toEqual(["gap", "rate-limited"]);
-        gate.satisfied();
-        expect(gate.mayPlace()).toBe(true);
-    });
-});
-
 describe("ADR-0031 decision 8 — fills matched by clientId", () => {
     const event = (over: Partial<Parameters<ReturnType<typeof createLiveFillBook>["apply"]>[0]> = {}) => ({
         clientId: "grid-1",
@@ -169,6 +133,35 @@ describe("ADR-0031 decision 8 — fills matched by clientId", () => {
         }
         expect(book.drain("g-1").map((f) => f.qty.toString())).toEqual(["0.004", "0.006"]);
         expect(book.drain("g-1")).toEqual([]);
+    });
+
+    it("books the slot's next cycle: its clientId repeats, its venue order does not", () => {
+        const book = createLiveFillBook();
+
+        book.apply(event({ clientId: "grid:g-1:s0:open", orderId: "o-1", filledQty: "0.01" }));
+        // The slot closed and opened again: same deterministic clientId, a new
+        // venue order, and its cumulative fill starts from zero.
+        const next = book.apply(event({ clientId: "grid:g-1:s0:open", orderId: "o-2", filledQty: "0.01", at: 5 }));
+
+        expect(next).toMatchObject({ kind: "fill" });
+        expect(book.drain("g-1").map((f) => f.orderId)).toEqual(["o-1", "o-2"]);
+    });
+
+    it("books each fill's own share of the order's fee (M3)", () => {
+        const book = createLiveFillBook();
+
+        // The venue reports the order's fee so far, as it does its filled size.
+        book.apply(event({ clientId: "grid:g-1:s2:open", orderId: "o-1", filledQty: "0.004", fee: "0.01" }));
+        book.apply(event({ clientId: "grid:g-1:s2:open", orderId: "o-1", filledQty: "0.01", fee: "0.025" }));
+
+        expect(book.drain("g-1").map((f) => f.fee?.toString())).toEqual(["0.01", "0.015"]);
+    });
+
+    it("leaves a fill's fee unknown when the venue names none", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ clientId: "grid:g-1:s2:open", orderId: "o-1" }));
+
+        expect(book.drain("g-1")[0].fee).toBeUndefined();
     });
 
     it("books nothing twice for a repeated event", () => {
@@ -232,10 +225,81 @@ describe("ADR-0031 decision 8 — fills matched by clientId", () => {
                 leg: "close",
                 orderId: "ord-1",
                 qty: new Decimal("0.5"),
+                cumulative: new Decimal("0.5"),
                 price: new Decimal("41000.5"),
                 at: 77,
             },
         ]);
+    });
+});
+
+describe("FEAT-0879 review 2 — what an order has booked, across reloads and prices", () => {
+    const event = (over: Partial<Parameters<ReturnType<typeof createLiveFillBook>["apply"]>[0]> = {}) => ({
+        clientId: "grid:g-1:s0:open",
+        orderId: "o-1",
+        status: "PARTIALLY_FILLED" as const,
+        filledQty: "0.4",
+        avgPrice: "40000",
+        at: 1,
+        ...over,
+    });
+
+    function memoryMarks() {
+        let stored: Record<string, unknown> = {};
+        return {
+            read: () => stored,
+            write: (all: Record<string, unknown>) => {
+                stored = JSON.parse(JSON.stringify(all));
+            },
+        };
+    }
+
+    it("books only what was not booked before a reload (N2)", () => {
+        const marks = memoryMarks();
+        createLiveFillBook(marks).apply(event({ fee: "0.08" }));
+
+        // The page reloads; the venue now reports the order further filled.
+        const fill = createLiveFillBook(marks).apply(event({ filledQty: "0.7", fee: "0.14", at: 2 }));
+
+        expect(fill.kind).toBe("fill");
+        if (fill.kind !== "fill") return;
+        expect(fill.fill.qty.toString()).toBe("0.3");
+        expect(fill.fill.fee?.toString()).toBe("0.06");
+    });
+
+    it("prices a later part of an order at its own price, not the order's average (N8)", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ filledQty: "0.004", avgPrice: "39000" }));
+
+        const second = book.apply(event({ filledQty: "0.01", avgPrice: "38940", at: 2 }));
+
+        if (second.kind !== "fill") throw new Error(second.kind);
+        // (0.01 × 38940 − 0.004 × 39000) / 0.006
+        expect(second.fill.price.toString()).toBe("38900");
+    });
+
+    it("gives a fill after one without a fee only its share of the order's fee (N9)", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ filledQty: "0.004" }));
+
+        const second = book.apply(event({ filledQty: "0.01", fee: "0.2", at: 2 }));
+
+        if (second.kind !== "fill") throw new Error(second.kind);
+        // The first fill's fee was estimated when it was booked: counting the
+        // whole 0.2 now would charge it twice.
+        expect(second.fill.fee?.toString()).toBe("0.12");
+
+        // From here on the venue's own cumulative is the reference.
+        const third = book.apply(event({ filledQty: "0.02", fee: "0.4", at: 3 }));
+        if (third.kind !== "fill") throw new Error(third.kind);
+        expect(third.fill.fee?.toString()).toBe("0.2");
+    });
+
+    it("reads a fee the venue states as a deduction as the cost it is (N9)", () => {
+        const fill = createLiveFillBook().apply(event({ fee: "-0.08" }));
+
+        if (fill.kind !== "fill") throw new Error(fill.kind);
+        expect(fill.fill.fee?.toString()).toBe("0.08");
     });
 });
 

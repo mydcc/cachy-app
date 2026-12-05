@@ -28,6 +28,7 @@ import type { GridDocument } from "../../lib/rules/types";
 import type { OrderIntent } from "../orderGate";
 import type { GridRuntimeRecord } from "./gridStore";
 import {
+  liveGridHeldSides,
     checkLiveGrid,
     createLiveGridAdmission,
     deriveLiveGrid,
@@ -202,6 +203,13 @@ describe("ADR-0031 — the checks before a live start, arming or resume", () => 
         expect(triggered(undefined)).toEqual({ ok: false, reason: "account_unavailable" });
     });
 
+    it("refuses a grid that would open through the market at its start (decision 9, review 3 R5)", () => {
+        expect(checkLiveGrid(liveGrid({ open_on_start: true }), context())).toEqual({
+            ok: false,
+            reason: "live-open-on-start-unsupported",
+        });
+    });
+
     it("refuses an account on any other venue by name (decision 3)", () => {
         expect(checkLiveGrid(liveGrid(), context({ executing: { id: "acc-1", venue: "bitget" } }))).toEqual({
             ok: false,
@@ -371,6 +379,15 @@ describe("ADR-0031 decision 4 — admitting a live grid's order at the gate", ()
         expect(roomy(intent("grid"))).toBe(true);
     });
 
+    it("admits no opening while the other grids' budgets cannot be read, but lets the run close (M7)", () => {
+        const blind = admission({ otherLiveBudgets: () => null });
+
+        // Unread is not zero: counting it as nothing would let this grid
+        // open past the total the trader set.
+        expect(blind(intent("grid"))).toBe(false);
+        expect(blind(intent("reduce"))).toBe(true);
+    });
+
     it("opens only while the run is active and closes only while it runs", () => {
         const at = (status: GridRuntimeRecord["status"]) =>
             admission({ record: () => ({ status, liveAccountId: "acc-1" }) });
@@ -392,4 +409,31 @@ describe("ADR-0031 decision 4 — admitting a live grid's order at the gate", ()
 
         expect(admit(intent("reduce"))).toBe(false);
     });
+});
+
+describe("FEAT-0879 review 2, N3 — the sides running live grids hold", () => {
+  const grid = (id: string, side: "long" | "short" | "neutral", level = "send") =>
+    ({ id, symbol: " btcusdt ", side, consequence_level: level }) as unknown as GridDocument;
+  const running = (account: string, status = "active") =>
+    ({ status, liveAccountId: account }) as unknown as GridRuntimeRecord;
+
+  it("names both sides of a neutral grid and one side of a long", () => {
+    const held = liveGridHeldSides(
+      [grid("n", "neutral"), grid("l", "long")],
+      { n: running("acc-1"), l: running("acc-1") },
+      "acc-1",
+    );
+
+    expect([...held].sort()).toEqual(["BTCUSDT:long", "BTCUSDT:short"]);
+  });
+
+  it("leaves out a grid on another account, a stopped one and a paper one", () => {
+    const held = liveGridHeldSides(
+      [grid("a", "long"), grid("b", "short"), grid("c", "long", "simulate")],
+      { a: running("acc-2"), b: running("acc-1", "stopped"), c: running("acc-1") },
+      "acc-1",
+    );
+
+    expect([...held]).toEqual([]);
+  });
 });

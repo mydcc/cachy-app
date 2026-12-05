@@ -25,8 +25,11 @@
  */
 
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
+import { logger } from "../logger";
 import {
+  type FillMarksStore,
   createLiveFillBook,
+  gridClientIdOf,
   type LiveSlotFill,
   type VenueOrderEvent,
 } from "./liveGridVenue";
@@ -52,6 +55,11 @@ export interface LiveVenueBook {
   applySnapshot(snapshot: VenueSnapshot): void;
   applyOrderMessage(message: VenueOrderMessage): OrderMessageResult;
   drainFills(gridId: string): LiveSlotFill[];
+  /**
+   * An order the venue just accepted, listed from its answer: the channel's
+   * echo comes later, and a pass in between would place the slot again.
+   */
+  notePlaced(message: VenueOrderMessage): void;
   orders(): readonly LiveBookOrder[];
   positions(): readonly LiveBookPosition[];
   /** `true` until the first read, and after a gap until the next one. */
@@ -60,6 +68,13 @@ export interface LiveVenueBook {
   markGap(): void;
   markRefused(): void;
   markRateLimited(): void;
+  /**
+   * A REST read starts. What the channel reports until the snapshot lands is
+   * newer than that snapshot, so it is replayed over it rather than lost.
+   */
+  beginRead(): void;
+  /** The read failed: stop holding messages for a snapshot that won't come. */
+  abortRead(): void;
 }
 
 /** The venue reports a cumulative filled quantity; this keeps the last one. */
@@ -68,19 +83,38 @@ const cumulativeOf = (orders: readonly LiveBookOrder[], orderId: string): string
   return match === undefined ? undefined : (match.filledQty ?? "0");
 };
 
-export function createLiveVenueBook(): LiveVenueBook {
-  const fills = createLiveFillBook();
+/**
+ * `now` dates a fill recovered from a read that names no change time: the
+ * arrival is at or after the fill, so a loss is counted on its day or later,
+ * never on a day that is already over (a 1970 date left it out entirely).
+ */
+export function createLiveVenueBook(
+  now: () => number = Date.now,
+  marks?: FillMarksStore,
+): LiveVenueBook {
+  const fills = createLiveFillBook(marks);
   let orders: LiveBookOrder[] = [];
   let positions: readonly LiveBookPosition[] = [];
   let read = false;
   let needsReconcile = true;
+  let duringRead: VenueOrderMessage[] | null = null;
+  let placedDuringRead: VenueOrderMessage[] = [];
+  // A gap or refusal noted while a read runs: that read began before it and
+  // cannot have seen what it lost, so the book stays owed after it lands.
+  let owedSinceReadBegan = false;
+  const markOwed = () => {
+    needsReconcile = true;
+    if (duringRead !== null) owedSinceReadBegan = true;
+  };
 
   const applyEvent = (message: VenueOrderMessage): OrderMessageResult => {
     const outcome = fills.apply({
       clientId: message.clientId,
       orderId: message.orderId,
+      side: message.side,
       status: message.status,
       filledQty: message.filledQty,
+      fee: message.fee,
       // A limit order fills at its price; the channel sends its own average
       // when it trades better, which then wins.
       avgPrice: message.avgPrice ?? message.price,
@@ -94,6 +128,38 @@ export function createLiveVenueBook(): LiveVenueBook {
     return outcome.kind === "fill" ? "applied" : "ignored";
   };
 
+  const applyOrderMessage = (message: VenueOrderMessage): OrderMessageResult => {
+    if (duringRead !== null) duringRead.push(message);
+    // An order nobody owns is not cached: adopting it would make it look
+    // like the grid's own the next time the book is read.
+    const outcome = applyEvent(message);
+    if (outcome === "unaccounted") return outcome;
+    const index = orders.findIndex((order) => order.orderId === message.orderId);
+    const next = bookOrderOf(message);
+    if (index === -1) orders = [...orders, next];
+    else orders = orders.map((order, i) => (i === index ? next : order));
+    return outcome;
+  };
+
+  const bookOrderOf = (message: VenueOrderMessage): LiveBookOrder => ({
+    orderId: message.orderId ?? message.clientId,
+    clientId: message.clientId,
+    symbol: message.symbol,
+    side: message.side,
+    tradeSide: message.tradeSide,
+    reduceOnly: message.reduceOnly,
+    qty: message.qty,
+    price: message.price,
+    filledQty: String(message.filledQty),
+    status: message.status,
+  });
+
+  /** Lists a placed order unless the venue has already said something about it. */
+  const listPlaced = (message: VenueOrderMessage): void => {
+    if (orders.some((order) => order.orderId === message.orderId)) return;
+    orders = [...orders, bookOrderOf(message)];
+  };
+
   return {
     applySnapshot(snapshot) {
       orders = snapshot.orders.map((order) => ({ ...order }));
@@ -101,44 +167,43 @@ export function createLiveVenueBook(): LiveVenueBook {
       read = true;
       // Whatever filled while the channel was down is recovered here, and the
       // fill book's delta accounting keeps it from booking twice.
+      let unaccountedGridOrder = false;
       for (const order of orders) {
-        applyEvent({
+        const outcome = applyEvent({
           clientId: order.clientId ?? "",
           orderId: order.orderId,
           status: order.status as VenueOrderEvent["status"],
           filledQty: order.filledQty ?? cumulativeOf(orders, order.orderId) ?? "0",
           avgPrice: order.avgPrice ?? order.price,
-          at: 0,
+          fee: order.fee,
+          at: order.updatedAt ?? now(),
           symbol: order.symbol,
           side: order.side,
           tradeSide: order.tradeSide,
           reduceOnly: order.reduceOnly,
           qty: order.qty,
         } as VenueOrderMessage);
+        // Review #3: a grid's own order this read could not book (a market
+        // close without a price) keeps placements halted. The trader's own
+        // orders are in the snapshot too, and are not the grid's to book.
+        if (outcome === "unaccounted" && gridClientIdOf(order.clientId ?? "") !== null) {
+          unaccountedGridOrder = true;
+          logger.warn("alerts", `[LiveGrid] Order ${order.orderId} could not be booked; placements stay halted`);
+        }
       }
-      needsReconcile = false;
+      needsReconcile = owedSinceReadBegan || unaccountedGridOrder;
+      owedSinceReadBegan = false;
+      const later = duringRead ?? [];
+      duringRead = null;
+      for (const message of later) applyOrderMessage(message);
+      // Placed while the read ran: it may have been answered too early to list them.
+      for (const message of placedDuringRead) listPlaced(message);
+      placedDuringRead = [];
     },
-    applyOrderMessage(message) {
-      // An order nobody owns is not cached: adopting it would make it look
-      // like the grid's own the next time the book is read.
-      const outcome = applyEvent(message);
-      if (outcome === "unaccounted") return outcome;
-      const index = orders.findIndex((order) => order.orderId === message.orderId);
-      const next: LiveBookOrder = {
-        orderId: message.orderId ?? message.clientId,
-        clientId: message.clientId,
-        symbol: message.symbol,
-        side: message.side,
-        tradeSide: message.tradeSide,
-        reduceOnly: message.reduceOnly,
-        qty: message.qty,
-        price: message.price,
-        filledQty: String(message.filledQty),
-        status: message.status,
-      };
-      if (index === -1) orders = [...orders, next];
-      else orders = orders.map((order, i) => (i === index ? next : order));
-      return outcome;
+    applyOrderMessage,
+    notePlaced(message) {
+      if (duringRead !== null) placedDuringRead.push(message);
+      listPlaced(message);
     },
     drainFills(gridId) {
       return fills.drain(gridId);
@@ -155,14 +220,18 @@ export function createLiveVenueBook(): LiveVenueBook {
     needsReconcile() {
       return needsReconcile;
     },
-    markGap() {
-      needsReconcile = true;
+    markGap: markOwed,
+    markRefused: markOwed,
+    markRateLimited: markOwed,
+    beginRead() {
+      duringRead = [];
+      placedDuringRead = [];
+      owedSinceReadBegan = false;
     },
-    markRefused() {
-      needsReconcile = true;
-    },
-    markRateLimited() {
-      needsReconcile = true;
+    abortRead() {
+      duringRead = null;
+      placedDuringRead = [];
+      owedSinceReadBegan = false;
     },
   };
 }

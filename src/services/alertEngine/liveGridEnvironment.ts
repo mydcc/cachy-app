@@ -27,54 +27,272 @@
  */
 
 import { Decimal } from "decimal.js";
+import { logger } from "../logger";
 
 import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
 import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
+import type { PlaceGridOrderParams } from "../trade/gridOrder";
+import { OrderRefusedError } from "../orderGate";
+import type { VenueOrderMessage } from "./liveVenueBook";
 import type { GridRuntimeRecord } from "./gridStore";
-import { liveOrderOwner, type LiveBookOrder, type LiveBookPosition } from "./liveGridBook";
-import { ensureVenueStops, liveGridJournalEntry, withdrawOpeningOrders } from "./liveGridOps";
+import {
+  liveOrderOwner,
+  ownedRestingOrders,
+  type LiveBookOrder,
+  type LiveBookPosition,
+  isResting,
+} from "./liveGridBook";
+import {
+  ensureVenueStops,
+  liveGridJournalEntry,
+  withdrawOwnedOrders,
+  type LivePositionStop,
+} from "./liveGridOps";
+import { LIVE_GRID_RUNNING } from "./liveGrid";
+import { tradesSummary, type VenueTrade } from "./liveGridVenueReads";
 import type { LiveCancelFn } from "./liveGridOps";
-import { gridClientIdOf, type LiveSlotFill } from "./liveGridVenue";
+import {
+  createPlacementThrottle,
+  gridClientIdOf,
+  gridExitSide,
+  gridExitSlot,
+  liveGridVenueStops,
+  missingVenueStops,
+  type LiveSlotFill,
+} from "./liveGridVenue";
 
 /** The venue's own book, as the runtime reads it. */
 export interface LiveVenueBook {
   orders: () => readonly LiveBookOrder[];
   positions: () => readonly LiveBookPosition[];
   bookUnreadable: () => boolean;
+  /** A gap, a refusal or an order nobody owns: read the venue before placing. */
+  needsReconcile: () => boolean;
   /** The grid's fills since the last read; a read consumes them. */
   drainFills: (gridId: string) => LiveSlotFill[];
+  /** An order the venue just accepted, listed before the channel echoes it. */
+  notePlaced: (message: VenueOrderMessage) => void;
 }
 
 export interface LiveEnvironmentDeps {
   /** Whether an exchange account executes now (paper off and one bound). */
   isLiveActive: () => boolean;
   venue: LiveVenueBook;
-  grid: (gridId: string) => GridDocument | undefined;
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   cancelOrders: LiveCancelFn;
-  placePositionStop: (stop: { side: "long" | "short"; price: Decimal }) => Promise<void>;
-  journal: { addEntry: (entry: JournalEntry) => boolean };
+  /** The venue's own stop on one position (decision 5), addressed by its id. */
+  placePositionStop: (stop: LivePositionStop) => Promise<void>;
+  journal: {
+    addEntry: (entry: JournalEntry) => boolean;
+    /** Whether an entry with this id is already recorded. */
+    has: (id: string) => boolean;
+    /**
+     * N7 — closes an opening's row once its slot has closed: the result lives
+     * in the close's row, and an `Open` row left behind reads as a position.
+     */
+    complete?: (id: string) => void;
+  };
   accountSize: () => Decimal;
+  /**
+   * The executing account's available balance as the venue measured it;
+   * `null` while unmeasured. A start sized against the paper balance would
+   * reserve money the account may not have.
+   */
+  liveBalance: () => Decimal | null;
+  /** The executing account's taker rate, the one a grid's exposure is reserved at. */
+  liveFeeRate: () => Decimal;
   accountId: () => string;
   /** FEAT-0806 — the strategy hash the run fills under. */
   strategyHash: (grid: GridDocument) => string;
   nextJournalId: () => string | number;
-  /** The venue fee of a fill in quote currency. */
-  feeOf?: (fill: LiveSlotFill) => Decimal;
+  /**
+   * The run's resolved range stops (a relative range, a trailed ladder): the
+   * grid document alone does not carry them, and the venue stop must.
+   */
+  rangeStops?: (gridId: string) => { stop?: Decimal; upperStop?: Decimal };
+  /**
+   * M2 — where a slot's opening fill is kept on this device, so its close
+   * after a reload still books against it. Absent: kept in memory only.
+   */
+  openings?: {
+    read: () => Readonly<Record<string, unknown>>;
+    write: (all: Record<string, StoredOpening>) => void;
+  };
+  /**
+   * Reads the venue into the book (`liveGridReconcile.ts`); shared, never
+   * doubled. `urgent` reads now, whatever back-off is running.
+   */
+  reconcile?: (urgent?: boolean) => Promise<boolean>;
+  /**
+   * The stop-loss prices of the pending TP/SL orders on one position, read at
+   * the venue now; throws when unread (review #6).
+   */
+  readPositionStops?: (symbol: string, positionId: string) => Promise<readonly Decimal[]>;
+  /**
+   * Review #5 — every trade of one venue position, read now; throws when
+   * unread. Absent, a position the venue closed on its own is not booked.
+   */
+  readPositionTrades?: (positionId: string, side: "long" | "short") => Promise<readonly VenueTrade[]>;
+  /** Review #5 — the venue closed a grid's position itself (its stop): stop the run. */
+  onExternalExit?: (gridId: string) => void;
+  /**
+   * ADR-0031 decision 8 — a placement the venue refused, rate-limited or left
+   * unanswered: the book is read before the next one.
+   */
+  onPlacementFailed?: () => void;
+  /** The venue accepted a placement. */
+  onPlacementAccepted?: () => void;
+  /**
+   * When the grid's symbol settings were last read and found to fit it, for an
+   * opening's age check; throws the refusal when they are unknown or differ.
+   */
+  openingAccountState?: (grid: GridDocument) => Promise<number>;
+  /** Keeps placements below the venue's rate limit; one per interval by default. */
+  throttle?: { place: <T>(run: () => Promise<T>) => Promise<T> };
 }
+
+/** As many fills as the paper book keeps; the run's open slots are durable beyond it. */
+const LIVE_FILL_HISTORY = 500;
+
+/** A slot's opening fill as it is kept on the device: strings, not Decimals. */
+export interface StoredOpening {
+  direction: "long" | "short";
+  price: string;
+  qty: string;
+  at: number;
+  /** What the opening fills cost, so the close carries it (review #9). */
+  fee?: string;
+  /** A close has filled since: the slot's next opening starts afresh. */
+  closed?: boolean;
+  /**
+   * The venue position the slot's direction held when last stored: a reload
+   * finds the position the venue closed while the app was not running.
+   */
+  positionId?: string;
+  /** N7 — the journal rows this opening wrote, closed with the slot. */
+  journalIds?: string[];
+}
+
+/** The stored openings that read back whole; anything else is left out. */
+type OpeningRecord = { price: Decimal; qty: Decimal; at: number; fee?: Decimal; journalIds?: string[] };
+
+/** The grid a slot key (`<gridId>:<slotIndex>`) belongs to. */
+const gridOfSlot = (slot: string): string => slot.slice(0, slot.lastIndexOf(":"));
+
+function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
+  string,
+  OpeningRecord & { direction: "long" | "short"; closed: boolean; positionId?: string }
+> {
+  const out = new Map<
+    string,
+    OpeningRecord & { direction: "long" | "short"; closed: boolean; positionId?: string }
+  >();
+  for (const [slot, value] of Object.entries(raw)) {
+    if (typeof value !== "object" || value === null) continue;
+    const v = value as Partial<StoredOpening>;
+    if (v.direction !== "long" && v.direction !== "short") continue;
+    if (typeof v.price !== "string" || typeof v.qty !== "string") continue;
+    if (typeof v.at !== "number" || !Number.isFinite(v.at)) continue;
+    try {
+      const price = new Decimal(v.price);
+      const qty = new Decimal(v.qty);
+      if (!price.isFinite() || !price.gt(0) || !qty.isFinite() || !qty.gt(0)) continue;
+      let fee: Decimal | undefined;
+      if (typeof v.fee === "string") {
+        const parsed = new Decimal(v.fee);
+        if (parsed.isFinite() && !parsed.isNegative()) fee = parsed;
+      }
+      out.set(slot, {
+        direction: v.direction,
+        price,
+        qty,
+        at: v.at,
+        ...(fee !== undefined ? { fee } : {}),
+        closed: v.closed === true,
+        ...(typeof v.positionId === "string" && v.positionId !== "" ? { positionId: v.positionId } : {}),
+        ...(Array.isArray(v.journalIds)
+          ? { journalIds: v.journalIds.filter((id): id is string => typeof id === "string") }
+          : {}),
+      });
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
+/** The venue's order id in a placement answer, or `null` when it names none. */
+function placedOrderId(answer: unknown): string | null {
+  const id = (answer as { result?: { orderId?: unknown } } | null | undefined)?.result?.orderId;
+  return typeof id === "string" && id !== "" ? id : null;
+}
+
+/** The resting order a placement asked for, as the book lists it. */
+function placedMessage(params: PlaceGridOrderParams, orderId: string, at: number): VenueOrderMessage {
+  return {
+    orderId,
+    clientId: params.clientId,
+    symbol: params.symbol,
+    side: params.gridSide === "long" ? "BUY" : "SELL",
+    tradeSide: params.leg === "open" ? "OPEN" : "CLOSE",
+    reduceOnly: params.leg === "close",
+    qty: params.qty.toString(),
+    price: params.price.toString(),
+    status: "NEW",
+    filledQty: "0",
+    at,
+  };
+}
+
+/** A venue price read as money, or `null` when it states none. */
+function positiveDecimal(raw: string | undefined): Decimal | null {
+  if (raw === undefined || raw === "") return null;
+  try {
+    const value = new Decimal(raw);
+    return value.isFinite() && value.gt(0) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** H4 — a placement refused while the venue's book is owed a read. */
+export const RECONCILE_PENDING = "reconcile-pending";
+
+/** How often a placed venue stop is checked at the venue (review #6). */
+export const STOP_VERIFY_MS = 30_000;
+
+const realClock = {
+  now: () => Date.now(),
+  sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+};
+
+/** H6 — an opening refused while the venue holds no stop for the grid. */
+export const VENUE_STOP_MISSING = "venue-stop-missing";
+
+/**
+ * Review #5 — an opening refused while one of the grid's positions is gone
+ * and the venue's trades do not yet say who closed it.
+ */
+export const VENUE_EXIT_UNEXPLAINED = "venue-exit-unexplained";
+
+/** How long an unexplained exit waits before its trades are read again. */
+const EXIT_RETRY_MS = 5_000;
 
 /** The slot a venue position belongs to, when a running live grid holds it. */
 function ownerOfPosition(
   position: LiveBookPosition,
   grids: readonly GridDocument[],
   records: Readonly<Record<string, GridRuntimeRecord>>,
+  accountId: string,
 ): GridDocument | undefined {
   const symbol = position.symbol.trim().toUpperCase();
   return grids.find((grid) => {
     if (grid.consequence_level !== "send" || grid.symbol.trim().toUpperCase() !== symbol) return false;
+    // Decision 3: a grid bound to another account owns nothing on this one.
+    if (records[grid.id]?.liveAccountId !== accountId) return false;
     const status = records[grid.id]?.status;
     if (status !== "active" && status !== "paused" && status !== "stopping") return false;
     return grid.side === "neutral" || grid.side === position.side;
@@ -114,18 +332,34 @@ function asPaperOrder(order: LiveBookOrder, gridId: string): PaperOrder {
   } as unknown as PaperOrder;
 }
 
-function asPaperFill(fill: LiveSlotFill): PaperFill {
+/**
+ * A fill's identity across reloads: the venue's order and its filled size
+ * after the fill. A venue read after a reload hands a partial fill back; the
+ * same id lets it be recognised instead of booked twice.
+ */
+function liveFillId(fill: LiveSlotFill): string | null {
+  if (fill.orderId === undefined || fill.cumulative === undefined) return null;
+  return `live:${fill.orderId}:${fill.cumulative.toString()}`;
+}
+
+/**
+ * The fill as the runtime reads it. The runtime knows a slot's last leg only
+ * by the grid's clientId on the fill; without it a filled opening reads as
+ * never filled and is laid again.
+ */
+function asPaperFill(fill: LiveSlotFill, grid: GridDocument, fillId: string, fee: Decimal): PaperFill {
+  const side = fill.side ?? (fill.leg === "open" ? "BUY" : "SELL");
   return {
-    fillId: `${fill.orderId ?? fill.gridId}:${fill.slotIndex}:${fill.leg}:${fill.at}`,
+    fillId,
     orderId: fill.orderId ?? "",
-    clientOrderId: undefined,
-    symbol: "",
-    side: fill.leg === "open" ? "BUY" : "SELL",
+    clientOrderId: `grid:${fill.gridId}:s${fill.slotIndex}:${fill.leg}`,
+    symbol: grid.symbol,
+    side,
     tradeSide: fill.leg === "open" ? "OPEN" : "CLOSE",
     orderType: "LIMIT",
     qty: fill.qty.toString(),
     price: fill.price.toString(),
-    fee: "0",
+    fee: fee.toString(),
     realizedPnl: "0",
     positionId: "",
     createdAt: fill.at,
@@ -145,33 +379,633 @@ function directionOfOpen(fill: LiveSlotFill, grid: GridDocument): "long" | "shor
   return fill.side === "SELL" ? "short" : "long";
 }
 
+/** The runtime's environment, plus what only the live side can say. */
+export type LiveGridEnvironment = GridRuntimeEnvironment & {
+  /** Whether an opening of this grid on this side is still unclosed. */
+  holdsSide: (gridId: string, side: "long" | "short") => boolean;
+};
+
 /**
  * The live environment: the paper one with the venue's book while an
- * exchange account executes.
+ * exchange account executes, decided anew on every read.
  */
 export function createLiveGridEnvironment(
   base: GridRuntimeEnvironment,
   deps: LiveEnvironmentDeps,
-): GridRuntimeEnvironment {
+): LiveGridEnvironment {
   const active = () => deps.isLiveActive();
-  const stopsPlaced = new Map<string, Set<"long" | "short">>();
+  const throttle = deps.throttle ?? createPlacementThrottle(realClock);
+  /**
+   * The venue stop put on each side, with the position it went on and its
+   * price (reviews #4 and #13): a new position on the same side, or a stop
+   * that moved, is not covered by the stop that is already there.
+   */
+  const stopsPlaced = new Map<
+    string,
+    Map<"long" | "short", { positionId: string; price: Decimal; checkedAt: number }>
+  >();
+  const clock = () => base.now?.() ?? Date.now();
+  const verifying = new Set<string>();
+  /**
+   * Review #6: a stop the venue accepted can still vanish — deleted by hand,
+   * or failed when it triggered. Every stop put on a position is checked at
+   * the venue now and then; one that is gone is reported, openings halt, and
+   * the next pass puts it back. A read that fails proves nothing gone.
+   */
+  const verifyStops = (grid: GridDocument): void => {
+    const placedStops = stopsPlaced.get(grid.id);
+    if (deps.readPositionStops === undefined || placedStops === undefined) return;
+    for (const [side, held] of placedStops) {
+      const key = `${grid.id}:${side}`;
+      if (verifying.has(key) || clock() - held.checkedAt < STOP_VERIFY_MS) continue;
+      verifying.add(key);
+      void deps
+        .readPositionStops(grid.symbol, held.positionId)
+        .then(
+          (prices) => {
+            held.checkedAt = clock();
+            if (placedStops.get(side) !== held || prices.some((price) => price.eq(held.price))) return;
+            logger.error(
+              "alerts",
+              `[LiveGrid] The venue no longer holds the ${side} stop of grid ${grid.id}; openings halted`,
+            );
+            placedStops.delete(side);
+            unprotected.add(grid.id);
+            withdraw(grid.id, "open");
+          },
+          (e: unknown) => {
+            held.checkedAt = clock();
+            logger.warn("alerts", `[LiveGrid] The stops of grid ${grid.id} could not be read`, e);
+          },
+        )
+        .finally(() => verifying.delete(key));
+    }
+  };
+  /**
+   * The last venue position id seen per grid and direction (review #8): a
+   * close's entry still names its position after the venue dropped it, and a
+   * position gone since is read back (review #5).
+   */
+  const knownPositionIds = new Map<string, string>();
   const openDirections = new Map<string, "long" | "short">();
+  let stored: ReturnType<typeof readOpenings>;
+  try {
+    stored = readOpenings(deps.openings?.read() ?? {});
+  } catch (e) {
+    logger.error("alerts", "[LiveGrid] Stored openings could not be read", e);
+    stored = new Map();
+  }
+  /** N7 — the journal rows each open slot's opening wrote, closed with it. */
+  const openingRows = new Map<string, string[]>();
   /** The fill that opened a slot, so its close knows its entry and its size. */
-  const openingFills = new Map<string, { price: Decimal; qty: Decimal; at: number }>();
+  const openingFills = new Map<string, OpeningRecord>();
+  /** Slots whose close has filled since their opening: the next opening replaces it. */
+  const closedSlots = new Set<string>();
+  for (const [slot, opening] of stored) {
+    openDirections.set(slot, opening.direction);
+    openingFills.set(slot, {
+      price: opening.price,
+      qty: opening.qty,
+      at: opening.at,
+      ...(opening.fee !== undefined ? { fee: opening.fee } : {}),
+    });
+    if (opening.closed) {
+      closedSlots.add(slot);
+      continue;
+    }
+    if (opening.journalIds !== undefined && opening.journalIds.length > 0) {
+      openingRows.set(slot, opening.journalIds);
+    }
+    if (opening.positionId !== undefined) {
+      knownPositionIds.set(`${gridOfSlot(slot)}:${opening.direction}`, opening.positionId);
+    }
+  }
+  const persistOpenings = (): void => {
+    if (deps.openings === undefined) return;
+    const all: Record<string, StoredOpening> = {};
+    for (const [key, fill] of openingFills) {
+      const dir = openDirections.get(key);
+      if (dir === undefined) continue;
+      all[key] = {
+        direction: dir,
+        price: fill.price.toString(),
+        qty: fill.qty.toString(),
+        at: fill.at,
+        ...(fill.fee !== undefined ? { fee: fill.fee.toString() } : {}),
+        ...(closedSlots.has(key) ? { closed: true } : {}),
+        ...(openingRows.has(key) ? { journalIds: openingRows.get(key) } : {}),
+      };
+      const sideKey = `${gridOfSlot(key)}:${dir}`;
+      const positionId = closedSlots.has(key)
+        ? undefined
+        : ([...pendingExits.values()].find((exit) => `${exit.gridId}:${exit.side}` === sideKey)?.positionId ??
+          knownPositionIds.get(sideKey));
+      if (positionId !== undefined) all[key] = { ...all[key], positionId };
+    }
+    try {
+      deps.openings.write(all);
+    } catch (e) {
+      // Kept in memory still; only a reload loses it, and the log says so.
+      logger.error("alerts", "[LiveGrid] Openings could not be stored", e);
+    }
+  };
+  /**
+   * Keeps a slot's opening, in memory and on the device. A partial fill of an
+   * opening still running joins it at the average price, so its close books
+   * against all of it; after a close the next opening starts afresh.
+   */
+  const rememberOpening = (slot: string, direction: "long" | "short", opening: OpeningRecord): void => {
+    const running = closedSlots.has(slot) ? undefined : openingFills.get(slot);
+    const qty = running === undefined ? opening.qty : running.qty.plus(opening.qty);
+    const price =
+      running === undefined
+        ? opening.price
+        : running.price.times(running.qty).plus(opening.price.times(opening.qty)).div(qty);
+    const fee =
+      running?.fee === undefined && opening.fee === undefined
+        ? undefined
+        : (running?.fee ?? new Decimal(0)).plus(opening.fee ?? 0);
+    openDirections.set(slot, direction);
+    openingFills.set(slot, { price, qty, at: running?.at ?? opening.at, ...(fee !== undefined ? { fee } : {}) });
+    closedSlots.delete(slot);
+    persistOpenings();
+  };
+
+  /** N7 — the slot has closed: so have the rows its opening wrote. */
+  const completeOpeningRows = (slot: string): void => {
+    const ids = openingRows.get(slot);
+    if (ids === undefined) return;
+    openingRows.delete(slot);
+    for (const id of ids) {
+      try {
+        deps.journal.complete?.(id);
+      } catch (e) {
+        logger.error("alerts", `[LiveGrid] Opening row ${id} could not be closed`, e);
+      }
+    }
+  };
+
+  /**
+   * Books a stop-out's close slot at the venue position's entry and closes
+   * the slots that position grew from; returns the undo for a close that was
+   * never sent. Without a usable entry price nothing is rewritten.
+   */
+  const rememberExit = (
+    gridId: string,
+    slot: string,
+    side: "long" | "short",
+    params: { symbol: string; amount?: Decimal },
+  ): (() => void) => {
+    const symbol = params.symbol.trim().toUpperCase();
+    const held = deps.venue
+      .positions()
+      .find((p) => p.symbol.trim().toUpperCase() === symbol && p.side === side);
+    const entry = positiveDecimal(held?.entryPrice);
+    if (held === undefined || entry === null) return () => undefined;
+    const before = {
+      fills: new Map(openingFills),
+      closed: new Set(closedSlots),
+      directions: new Map(openDirections),
+    };
+    openDirections.set(slot, side);
+    // Review #15: the slots this position grew from close with it — their own
+    // closes never come — so their fees move onto the exit, and a restarted
+    // grid's next opening on them stands alone.
+    let openingFee: Decimal | undefined;
+    for (const [key, opening] of openingFills) {
+      if (key === slot || gridOfSlot(key) !== gridId) continue;
+      if (closedSlots.has(key) || openDirections.get(key) !== side) continue;
+      if (opening.fee !== undefined) openingFee = (openingFee ?? new Decimal(0)).plus(opening.fee);
+      closedSlots.add(key);
+    }
+    const previous = closedSlots.has(slot) ? undefined : openingFills.get(slot);
+    // Set, not averaged: the venue's entry is the whole position's, and a
+    // retried stop asks again for the same one.
+    openingFills.set(slot, {
+      price: entry,
+      qty: params.amount ?? new Decimal(held.qty),
+      at: base.now?.() ?? Date.now(),
+      ...(openingFee !== undefined || previous?.fee !== undefined ? { fee: openingFee ?? previous?.fee } : {}),
+    });
+    closedSlots.delete(slot);
+    persistOpenings();
+    return () => {
+      openingFills.clear();
+      for (const [key, value] of before.fills) openingFills.set(key, value);
+      closedSlots.clear();
+      for (const key of before.closed) closedSlots.add(key);
+      openDirections.clear();
+      for (const [key, value] of before.directions) openDirections.set(key, value);
+      persistOpenings();
+    };
+  };
 
   const liveGrids = () => deps.grids().filter((grid) => grid.consequence_level === "send");
+  /**
+   * The fills handed to the runtime, oldest first. The runtime reads them
+   * several times in one pass, as it reads the paper book's; the venue's
+   * queue is drained into this once.
+   */
+  let history: PaperFill[] = [];
 
-  const book: GridRuntimeEnvironment = {
+  /**
+   * The cancels sent per grid and not yet settled. The runtime's cancel
+   * returns a count at once; a stop-out awaits these before it closes, so a
+   * close never races an order still resting at the venue.
+   */
+  const pendingCancels = new Map<string, Promise<{ failed: number }>>();
+  /** Orders a cancel went out for, so a stop-out does not ask twice. */
+  const cancelSent = new Map<string, Set<string>>();
+  /** Grids whose venue stop was refused: they open nothing until it holds. */
+  const unprotected = new Set<string>();
+  const protecting = new Set<string>();
+  const withdraw = (botId: string, leg?: "open" | "close", unsentOnly = false): number => {
+    const asked = cancelSent.get(botId) ?? new Set<string>();
+    cancelSent.set(botId, asked);
+    const targets = ownedRestingOrders(botId, deps.venue.orders(), leg).filter(
+      (order) => !unsentOnly || !asked.has(order.orderId),
+    );
+    for (const order of targets) asked.add(order.orderId);
+    const sent = withdrawOwnedOrders(botId, targets, deps.cancelOrders, leg).then(
+      (result) => ({ failed: result.failed.length }),
+      // A call that threw settled nothing: every target counts as failed.
+      () => ({ failed: targets.length }),
+    );
+    const before = pendingCancels.get(botId) ?? Promise.resolve({ failed: 0 });
+    pendingCancels.set(
+      botId,
+      Promise.all([before, sent]).then(([a, b]) => ({ failed: a.failed + b.failed })),
+    );
+    return targets.length;
+  };
+
+  /**
+   * The grid's own positions at the venue, by side: only one the venue names
+   * can carry a stop, because its endpoint addresses the position by id.
+   */
+  const ownPositions = (grid: GridDocument): Map<"long" | "short", string> => {
+    const grids = liveGrids();
+    const records = deps.records();
+    const accountId = deps.accountId();
+    const out = new Map<"long" | "short", string>();
+    for (const position of deps.venue.positions()) {
+      if (position.positionId === undefined) continue;
+      if (ownerOfPosition(position, grids, records, accountId)?.id !== grid.id) continue;
+      out.set(position.side, position.positionId);
+    }
+    return out;
+  };
+
+  /** Review #5 — exits waiting for the venue's trades to explain them. */
+  const pendingExits = new Map<
+    string,
+    {
+      gridId: string;
+      side: "long" | "short";
+      positionId: string;
+      nextAt: number;
+      reading: boolean;
+      /** The grid's own closes cover what was held: the read only confirms it. */
+      provisional: boolean;
+    }
+  >();
+  /**
+   * Per venue position id (N5): the size it had when last seen, and the
+   * grid's own closes since. A new position starts from nothing, never from
+   * the count of the one it replaced.
+   */
+  const lastSeenQty = new Map<string, Decimal>();
+  const closedSinceSeen = new Map<string, Decimal>();
+  /**
+   * Grids the venue closed out, with when their stop is asked for again: they
+   * open nothing until the run has left the running states, so a stop that
+   * did not land cannot leave a ladder laid again under a booked loss.
+   */
+  const closedByVenue = new Map<string, number>();
+  const exitUnexplained = (gridId: string): boolean =>
+    closedByVenue.has(gridId) ||
+    [...pendingExits.values()].some((exit) => exit.gridId === gridId && !exit.provisional);
+
+  const notePositions = (grid: GridDocument): void => {
+    // N6: an owed or unread book names positions that may be gone; adopting
+    // them would persist stale ids and misread the next exit.
+    if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
+    let changed = false;
+    for (const [side, positionId] of ownPositions(grid)) {
+      const key = `${grid.id}:${side}`;
+      // N4: a different id on a known side is adopted by `watchExits`, after
+      // the old position's exit has been opened — never over it here.
+      if (!knownPositionIds.has(key)) {
+        knownPositionIds.set(key, positionId);
+        changed = true;
+      }
+      if (knownPositionIds.get(key) !== positionId) continue;
+      const qty = deps.venue.positions().find((p) => p.positionId === positionId)?.qty;
+      if (qty === undefined) continue;
+      const seen = new Decimal(qty);
+      if (!lastSeenQty.get(positionId)?.eq(seen)) {
+        lastSeenQty.set(positionId, seen);
+        closedSinceSeen.set(positionId, new Decimal(0));
+      }
+    }
+    if (changed) persistOpenings();
+  };
+
+  /**
+   * Review #5 — books an exit the grid did not make (the venue's stop, a
+   * liquidation, a close by hand). Only once the venue's trades cover the
+   * whole position: a trade list that lags would otherwise read the stop as
+   * absent, and the grid would lay its ladder again under a loss nobody saw.
+   */
+  const explainExit = async (grid: GridDocument, side: "long" | "short", positionId: string) => {
+    const read = deps.readPositionTrades;
+    if (read === undefined) return "explained" as const;
+    const trades = await read(positionId, side);
+    const openSide = side === "long" ? "BUY" : "SELL";
+    const opens = trades.filter((t) => t.side === openSide);
+    const closes = trades.filter((t) => t.side !== openSide);
+    const opened = tradesSummary(opens);
+    const closed = tradesSummary(closes);
+    if (opened === null || closed === null || closed.qty.lt(opened.qty)) return "pending" as const;
+    const external = closes.filter(
+      (t) => t.clientId === undefined || gridClientIdOf(t.clientId)?.gridId !== grid.id,
+    );
+    const exit = tradesSummary(external);
+    if (exit === null) return "explained" as const;
+    const id = `live:exit:${positionId}`;
+    if (!deps.journal.has(id)) {
+      const last = external.reduce((a, b) => (b.at >= a.at ? b : a));
+      deps.journal.addEntry(
+        liveGridJournalEntry({
+          id,
+          fill: {
+            gridId: grid.id,
+            slotIndex: gridExitSlot(side),
+            leg: "close",
+            side: openSide === "BUY" ? "SELL" : "BUY",
+            orderId: last.orderId,
+            qty: exit.qty,
+            price: exit.price,
+            at: exit.at,
+            fee: exit.fee,
+          },
+          grid,
+          direction: side,
+          accountId: deps.accountId(),
+          accountSize: deps.accountSize(),
+          fee: exit.fee,
+          venuePositionId: positionId,
+          strategyHash: deps.strategyHash(grid),
+          stopPrice: null,
+          opening: {
+            price: opened.price,
+            qty: opened.qty,
+            at: Math.min(...opens.map((t) => t.at)),
+            fee: opened.fee,
+          },
+        }),
+      );
+    }
+    return "external" as const;
+  };
+
+  const settleExit = (key: string, grid: GridDocument, outcome: "explained" | "external") => {
+    const exit = pendingExits.get(key);
+    pendingExits.delete(key);
+    if (exit !== undefined) {
+      const sideKey = `${exit.gridId}:${exit.side}`;
+      if (knownPositionIds.get(sideKey) === exit.positionId) knownPositionIds.delete(sideKey);
+      lastSeenQty.delete(exit.positionId);
+      closedSinceSeen.delete(exit.positionId);
+    }
+    if (outcome === "external" && exit !== undefined) {
+      // N14: the side holds nothing now; its stop is no longer awaited.
+      openedSides.get(grid.id)?.delete(exit.side);
+      // The slots this position grew from are closed with it: their own
+      // closes never come.
+      for (const slot of openingFills.keys()) {
+        if (gridOfSlot(slot) !== grid.id || openDirections.get(slot) !== exit.side) continue;
+        closedSlots.add(slot);
+        completeOpeningRows(slot);
+      }
+    }
+    persistOpenings();
+    if (outcome === "external") {
+      logger.warn("alerts", `[LiveGrid] The venue closed grid ${grid.id}'s ${exit?.side} position; stopping it`);
+      closedByVenue.set(grid.id, clock() + EXIT_RETRY_MS);
+      deps.onExternalExit?.(grid.id);
+    }
+  };
+
+  /**
+   * Review #5 — a position the grid held that the venue no longer lists. Only
+   * a current book can say so: an unread one would read every position as gone.
+   */
+  const watchExits = (grid: GridDocument): void => {
+    const status = deps.records()[grid.id]?.status;
+    if (status === undefined || !LIVE_GRID_RUNNING.has(status)) {
+      // A stopped grid hands its positions back; nothing of it is watched.
+      for (const side of ["long", "short"] as const) knownPositionIds.delete(`${grid.id}:${side}`);
+      for (const [key, exit] of [...pendingExits]) if (exit.gridId === grid.id) pendingExits.delete(key);
+      closedByVenue.delete(grid.id);
+      // N14: a later run starts with no side awaiting a stop and none refused.
+      openedSides.delete(grid.id);
+      unprotected.delete(grid.id);
+      return;
+    }
+    const askAgainAt = closedByVenue.get(grid.id);
+    if (askAgainAt !== undefined && clock() >= askAgainAt) {
+      closedByVenue.set(grid.id, clock() + EXIT_RETRY_MS);
+      deps.onExternalExit?.(grid.id);
+    }
+    if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
+    const current = ownPositions(grid);
+    const now = clock();
+    let adopted = false;
+    for (const side of ["long", "short"] as const) {
+      const sideKey = `${grid.id}:${side}`;
+      const currentId = current.get(side);
+      // A position the venue lists again was never gone.
+      for (const [key, exit] of [...pendingExits]) {
+        if (exit.gridId !== grid.id || exit.side !== side || exit.positionId !== currentId) continue;
+        pendingExits.delete(key);
+        knownPositionIds.set(sideKey, exit.positionId);
+      }
+      const known = knownPositionIds.get(sideKey);
+      if (known === undefined || currentId === known) continue;
+      const held = lastSeenQty.get(known);
+      const provisional = held !== undefined && (closedSinceSeen.get(known) ?? new Decimal(0)).gte(held);
+      const exitKey = `${sideKey}:${known}`;
+      if (!pendingExits.has(exitKey)) {
+        pendingExits.set(exitKey, { gridId: grid.id, side, positionId: known, nextAt: now, reading: false, provisional });
+      }
+      // N4: the side's new position (if any) is watched from here on, with
+      // its own counts; the old one stays pending until its trades explain it.
+      if (currentId === undefined) knownPositionIds.delete(sideKey);
+      else knownPositionIds.set(sideKey, currentId);
+      adopted = true;
+    }
+    if (adopted) persistOpenings();
+    for (const [exitKey, exit] of [...pendingExits]) {
+      if (exit.gridId !== grid.id || exit.reading || now < exit.nextAt) continue;
+      exit.reading = true;
+      void explainExit(grid, exit.side, exit.positionId)
+        .then(
+          (outcome) => {
+            if (outcome === "pending") exit.nextAt = clock() + EXIT_RETRY_MS;
+            else settleExit(exitKey, grid, outcome);
+          },
+          (e) => {
+            logger.warn("alerts", `[LiveGrid] The trades of position ${exit.positionId} could not be read`, e);
+            exit.nextAt = clock() + EXIT_RETRY_MS;
+          },
+        )
+        .finally(() => {
+          exit.reading = false;
+        });
+    }
+  };
+
+  /** Sides that filled an opening since their position last carried a stop. */
+  const openedSides = new Map<string, Set<"long" | "short">>();
+
+  /**
+   * Decision 5 — every position the grid holds carries the venue's stop. It
+   * is decided by the position the venue names, not by a fill, so a position
+   * found after a reload is covered as well. A refusal is not swallowed: the
+   * grid's openings are withdrawn and refused until a later read places the
+   * stop, so no position grows unprotected. A fill whose position the venue
+   * does not name yet holds new openings without withdrawing anything: that
+   * is the channel's lag, not a refusal.
+   */
+  /**
+   * N13 — a venue stop at the symbol's tick, as the venue will hold it: a
+   * long's up and a short's down, toward the position, so rounding never
+   * widens the loss. Unknown tick: the price as computed.
+   */
+  const atTick = (grid: GridDocument, side: "long" | "short", price: Decimal): Decimal => {
+    const step = base.symbolSteps?.(grid.symbol)?.priceStep;
+    if (step === undefined || !step.isFinite() || !step.gt(0)) return price;
+    const ticks = price.div(step);
+    return (side === "long" ? ticks.ceil() : ticks.floor()).times(step);
+  };
+
+  const protect = (grid: GridDocument): void => {
+    if (protecting.has(grid.id)) return;
+    // N6: an owed book's positions may be gone or replaced; a stop placed on
+    // them addresses the wrong position. The next current read places it.
+    if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
+    verifyStops(grid);
+    const placedStops =
+      stopsPlaced.get(grid.id) ??
+      new Map<"long" | "short", { positionId: string; price: Decimal; checkedAt: number }>();
+    stopsPlaced.set(grid.id, placedStops);
+    const positions = ownPositions(grid);
+    const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
+    openedSides.set(grid.id, opened);
+    const range = deps.rangeStops?.(grid.id);
+    const wanted = liveGridVenueStops(grid, range?.stop, range?.upperStop);
+    const priced = new Set(wanted.map((s) => s.side));
+    // A stop holds only for the position it went on and at the price it went
+    // at. A position gone — or replaced by a new one between two reads — took
+    // its stop with it; a stop the run has moved since must move at the venue.
+    const placed = new Set<"long" | "short">();
+    for (const [side, held] of [...placedStops]) {
+      if (positions.get(side) !== held.positionId) {
+        placedStops.delete(side);
+        continue;
+      }
+      const want = wanted.find((stop) => stop.side === side);
+      if (want !== undefined && atTick(grid, side, want.price).eq(held.price)) placed.add(side);
+    }
+    // Held, but no stop price to put at the venue: the position stays, the
+    // grid adds nothing to it until a stop can be named.
+    const unpriced = [...positions.keys()].filter((side) => !priced.has(side));
+    const awaiting = [...[...opened].filter((side) => !positions.has(side)), ...unpriced];
+    const due = missingVenueStops(grid, placed, range?.stop, range?.upperStop).filter((stop) =>
+      positions.has(stop.side),
+    );
+    if (due.length === 0) {
+      if (awaiting.length > 0) unprotected.add(grid.id);
+      else unprotected.delete(grid.id);
+      return;
+    }
+    protecting.add(grid.id);
+    const refuse = (sides: readonly string[]) => {
+      logger.error(
+        "alerts",
+        `[LiveGrid] The venue refused the stop of grid ${grid.id} (${sides.join(", ")}); openings halted`,
+      );
+      unprotected.add(grid.id);
+      withdraw(grid.id, "open");
+    };
+    // A side without a position is left out here, not failed: there is
+    // nothing at the venue to put its stop on yet.
+    const skip = new Set<"long" | "short">([
+      ...placed,
+      ...(["long", "short"] as const).filter((side) => !positions.has(side)),
+    ]);
+    void ensureVenueStops(
+      grid,
+      skip,
+      async (stop) => {
+        const positionId = positions.get(stop.side);
+        if (positionId === undefined) throw new Error("venue-position-unknown");
+        // N1: the gate checks a stop against its position's entry; without
+        // one the stop is unsendable, and is refused here, visibly.
+        const entry = deps.venue.positions().find((p) => p.positionId === positionId)?.entryPrice;
+        const entryPrice = entry === undefined || entry === "" ? null : new Decimal(entry);
+        if (entryPrice === null || !entryPrice.isFinite() || !entryPrice.gt(0)) {
+          throw new Error("venue-position-entry-unknown");
+        }
+        const price = atTick(grid, stop.side, stop.price);
+        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop, price, entryPrice });
+        // The price as sent: the venue's echo is compared with this one.
+        placedStops.set(stop.side, { positionId, price, checkedAt: clock() });
+        opened.delete(stop.side);
+      },
+      range?.stop,
+      range?.upperStop,
+    )
+      .then(
+        (result) => {
+          if (result.failed.length > 0) refuse(result.failed);
+          else if (awaiting.length > 0) unprotected.add(grid.id);
+          else unprotected.delete(grid.id);
+        },
+        () => refuse(["unknown"]),
+      )
+      .finally(() => protecting.delete(grid.id));
+  };
+
+  const holdsSide = (gridId: string, side: "long" | "short"): boolean =>
+    [...openingFills.keys()].some(
+      (slot) => gridOfSlot(slot) === gridId && !closedSlots.has(slot) && openDirections.get(slot) === side,
+    );
+
+  const book: LiveGridEnvironment = {
+    holdsSide,
     ...base,
-    bookUnreadable: () => active() && deps.venue.bookUnreadable(),
+    bookUnreadable: () => {
+      if (!active()) return base.bookUnreadable();
+      // The runtime asks this on every pass, so an owed read is started here:
+      // nothing else in the live path runs while the book is unread.
+      if (deps.venue.needsReconcile()) void deps.reconcile?.();
+      return deps.venue.bookUnreadable();
+    },
+    // Unmeasured reads as nothing available, so a start is refused rather
+    // than sized against a number nobody read.
+    availableBalance: () => (active() ? (deps.liveBalance() ?? new Decimal(0)) : base.availableBalance()),
+    feeRate: () => (active() ? deps.liveFeeRate() : base.feeRate()),
     positions: () => {
       if (!active()) return base.positions();
       const grids = liveGrids();
       const records = deps.records();
+      const accountId = deps.accountId();
       return deps.venue
         .positions()
         .map((position) => {
-          const owner = ownerOfPosition(position, grids, records);
+          const owner = ownerOfPosition(position, grids, records, accountId);
           // Without the venue's position id a close would address a guess.
           if (owner === undefined || position.positionId === undefined) return null;
           return asPaperPosition(position, owner);
@@ -181,75 +1015,185 @@ export function createLiveGridEnvironment(
     orders: () => {
       if (!active()) return base.orders();
       return deps.venue.orders().flatMap((order) => {
+        // Only what still rests: a filled or cancelled order listed here
+        // would read as the slot's order and keep it from being re-placed.
+        if (!isResting(order)) return [];
         const owner = liveOrderOwner(order.clientId);
         return owner === null ? [] : [asPaperOrder(order, owner)];
       });
     },
-    cancelOrdersOwnedBy: (botId) => {
-      if (!active()) return base.cancelOrdersOwnedBy(botId);
-      const targets = deps
-        .venue.orders()
-        .filter((order) => liveOrderOwner(order.clientId) === botId);
-      void withdrawOpeningOrders(botId, targets, deps.cancelOrders).catch(() => ({
-        cancelled: 0,
-        failed: [],
-      }));
-      // The runtime reads a count, so the destinations are counted as named.
-      return targets.length;
+    cancelOrdersOwnedBy: (botId) =>
+      active() ? withdraw(botId) : base.cancelOrdersOwnedBy(botId),
+    cancelOpeningOrdersOwnedBy: (botId) =>
+      active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
+    placeGridOrder: async (params) => {
+      if (!active()) return base.placeGridOrder(params);
+      // Either leg: a stale book may already hold this slot's order or its
+      // close, and a second one is the doubled ladder the read exists to stop.
+      if (deps.venue.needsReconcile()) {
+        void deps.reconcile?.();
+        throw new Error(RECONCILE_PENDING);
+      }
+      if (params.leg === "open" && unprotected.has(params.attribution.botId)) {
+        throw new Error(VENUE_STOP_MISSING);
+      }
+      if (params.leg === "open" && exitUnexplained(params.attribution.botId)) {
+        throw new Error(VENUE_EXIT_UNEXPLAINED);
+      }
+      // Decision 9: an opening only ever rests; a close takes the default.
+      let sent = params.leg === "open" ? { ...params, effect: "POST_ONLY" as const } : params;
+      if (params.leg === "open" && deps.openingAccountState !== undefined) {
+        const grid = liveGrids().find((g) => g.id === params.attribution.botId);
+        if (grid !== undefined) sent = { ...sent, accountStateAt: await deps.openingAccountState(grid) };
+      }
+      let answer: unknown;
+      try {
+        answer = await throttle.place(() => base.placeGridOrder(sent));
+      } catch (e) {
+        // The gate's refusal never left the device; anything else may have.
+        if (!(e instanceof OrderRefusedError)) deps.onPlacementFailed?.();
+        throw e;
+      }
+      const orderId = placedOrderId(answer);
+      if (orderId === null) {
+        // It may rest at the venue under an id nobody told: read it.
+        deps.onPlacementFailed?.();
+        return answer;
+      }
+      deps.venue.notePlaced(placedMessage(params, orderId, clock()));
+      deps.onPlacementAccepted?.();
+      return answer;
     },
-    cancelOpeningOrdersOwnedBy: (botId) => {
-      if (!active()) return base.cancelOpeningOrdersOwnedBy(botId);
-      const targets = deps.venue
-        .orders()
-        .filter((order) => liveOrderOwner(order.clientId) === botId);
-      const openings = targets.filter(
-        (order) => gridClientIdOf(order.clientId ?? "")?.leg === "open",
-      );
-      void withdrawOpeningOrders(botId, openings, deps.cancelOrders).catch(() => ({
-        cancelled: 0,
-        failed: [],
-      }));
-      return openings.length;
+    closePosition: async (params) => {
+      if (!active()) return base.closePosition(params);
+      const parsed = params.clientId === undefined ? null : gridClientIdOf(params.clientId);
+      const exitSide = parsed === null ? null : gridExitSide(parsed.slotIndex);
+      if (parsed === null || exitSide === null) return base.closePosition(params);
+      // The close's fill comes back without an entry: keep the position's
+      // own, so the stop-out books its real result (C5). Set before it goes
+      // out, since the fill can arrive before the answer does.
+      const restore = rememberExit(parsed.gridId, `${parsed.gridId}:${parsed.slotIndex}`, exitSide, params);
+      try {
+        const answer = await base.closePosition(params);
+        for (const slot of closedSlots) {
+          if (gridOfSlot(slot) === parsed.gridId && openDirections.get(slot) === exitSide) completeOpeningRows(slot);
+        }
+        persistOpenings();
+        return answer;
+      } catch (e) {
+        // Only the gate's refusal is known not to have left the device.
+        if (e instanceof OrderRefusedError) restore();
+        // Anything else may have reached the venue: the book it was decided
+        // on is no longer provably current, so it owes a read.
+        else deps.onPlacementFailed?.();
+        throw e;
+      }
+    },
+    settleCancels: async (botId) => {
+      const settle = async () => {
+        const pending = pendingCancels.get(botId);
+        if (pending === undefined) return { failed: 0 };
+        pendingCancels.delete(botId);
+        return pending;
+      };
+      const sent = await settle();
+      // A refused cancel closes nothing anyway, and its read waits its turn.
+      if (sent.failed > 0 || !active() || !deps.venue.needsReconcile()) {
+        cancelSent.delete(botId);
+        return sent;
+      }
+      // Review 3 R9: the cancels went out of a book that may miss an order;
+      // what a gap hid would fill beside the position being closed.
+      const read = (await deps.reconcile?.(true)) ?? false;
+      if (!read || deps.venue.needsReconcile()) return { failed: sent.failed + 1 };
+      withdraw(botId, undefined, true);
+      const hidden = await settle();
+      cancelSent.delete(botId);
+      return { failed: sent.failed + hidden.failed };
     },
     fills: () => {
       if (!active()) return base.fills();
+      if (deps.venue.needsReconcile()) void deps.reconcile?.();
       const out: PaperFill[] = [];
       for (const grid of liveGrids()) {
+        notePositions(grid);
         for (const fill of deps.venue.drainFills(grid.id)) {
+          const knownId = liveFillId(fill);
+          // Booked before a reload: neither the journal nor the runtime may
+          // see it twice — the runtime would lay its counter-order again.
+          if (knownId !== null && deps.journal.has(knownId)) continue;
+          const id = knownId ?? deps.nextJournalId();
           const slot = `${fill.gridId}:${fill.slotIndex}`;
+          // The venue's own fee; unnamed, an estimate at the account's taker
+          // rate — a cost left out would shrink the day's loss.
+          const fee = fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate());
           if (fill.leg === "open") {
-            openDirections.set(slot, directionOfOpen(fill, grid));
-            openingFills.set(slot, { price: fill.price, qty: fill.qty, at: fill.at });
+            rememberOpening(slot, directionOfOpen(fill, grid), {
+              price: fill.price,
+              qty: fill.qty,
+              at: fill.at,
+              fee,
+            });
           }
           const direction =
             openDirections.get(slot) ?? (grid.side === "neutral" ? "long" : grid.side);
           const opening = fill.leg === "close" ? openingFills.get(slot) : undefined;
+          if (fill.leg === "close") {
+            closedSlots.add(slot);
+            completeOpeningRows(slot);
+            // The exit slot itself has no rows: a stop-out's close whose
+            // answer was lost still has to close the ladder rows it took the
+            // position from, or they stay open in the journal forever.
+            if (fill.slotIndex < 0) {
+              for (const ladderSlot of closedSlots) {
+                if (gridOfSlot(ladderSlot) !== grid.id) continue;
+                if (openDirections.get(ladderSlot) !== direction) continue;
+                completeOpeningRows(ladderSlot);
+              }
+            }
+            persistOpenings();
+            const held = knownPositionIds.get(`${grid.id}:${direction}`);
+            if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held)) {
+              closedSinceSeen.set(held, (closedSinceSeen.get(held) ?? new Decimal(0)).plus(fill.qty));
+            }
+          }
           const entry = liveGridJournalEntry({
-            id: deps.nextJournalId(),
+            id,
             fill,
             grid,
             direction,
             accountId: deps.accountId(),
             accountSize: deps.accountSize(),
-            fee: deps.feeOf ? deps.feeOf(fill) : new Decimal(0),
+            fee,
+            venuePositionId: knownPositionIds.get(`${grid.id}:${direction}`),
             strategyHash: deps.strategyHash(grid),
             stopPrice: null,
             opening,
           });
           deps.journal.addEntry(entry);
-          out.push(asPaperFill(fill));
           if (fill.leg === "open") {
-            const placed = stopsPlaced.get(grid.id) ?? new Set<"long" | "short">();
-            stopsPlaced.set(grid.id, placed);
-            void ensureVenueStops(grid, placed, async (stop) => {
-              await deps.placePositionStop(stop);
-              placed.add(stop.side);
-            }).catch(() => ({ placed: [], failed: [] }));
+            openingRows.set(slot, [...(openingRows.get(slot) ?? []), String(id)]);
+            persistOpenings();
+          }
+          out.push(asPaperFill(fill, grid, String(id), fee));
+          if (fill.leg === "open" && fill.slotIndex >= 0) {
+            const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
+            opened.add(direction);
+            openedSides.set(grid.id, opened);
           }
         }
+        // After the fills: the grid's own closes tell an exit it made itself.
+        watchExits(grid);
+        // Every read: a new position, one found after a reload, and a stop
+        // refused before all get theirs here.
+        protect(grid);
       }
-      return out;
+      if (out.length > 0) history = [...history, ...out].slice(-LIVE_FILL_HISTORY);
+      return [...history];
     },
   };
-  return active() ? book : base;
+  // Every read decides on its own whether an account executes: the runtime
+  // builds its environment once, and an account switched on after that must
+  // not leave a live grid reading — and closing against — the paper book.
+  return book;
 }

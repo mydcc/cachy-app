@@ -40,6 +40,21 @@ export function registerOrderTransitionObserver(fn: OrderTransitionObserver | nu
     transitionObserver = fn;
 }
 
+/**
+ * Further listeners beside the notification slot. A live grid reads its fills
+ * here: sharing the one slot meant whichever registered last silenced the
+ * other, and a grid's teardown switched the notifications off too.
+ */
+const transitionSubscribers = new Set<OrderTransitionObserver>();
+
+/** Adds a listener; the returned function removes exactly that listener. */
+export function subscribeOrderTransitions(fn: OrderTransitionObserver): () => void {
+    transitionSubscribers.add(fn);
+    return () => {
+        transitionSubscribers.delete(fn);
+    };
+}
+
 class OrderManagementSystem {
     private orders = new Map<string, OMSOrder>();
     private positions = new Map<string, OMSPosition>();
@@ -95,16 +110,27 @@ class OrderManagementSystem {
          */
         if (previous?.status !== order.status) {
             this.announceTransition(order);
+        } else if (!previous.filledAmount.eq(order.filledAmount)) {
+            // FEAT-0879 review #2: a partial fill keeps the status "pending",
+            // but a live grid books every growing fill. The notification slot
+            // still hears only status changes, so it does not chime per part.
+            this.announceTransition(order, false);
         }
     }
 
-    private announceTransition(order: OMSOrder): void {
-        if (!transitionObserver) return;
-        try {
-            transitionObserver(order);
-        } catch (e) {
-            // An observer must never break order bookkeeping.
-            logger.warn("market", "[OMS] Transition observer threw", e);
+    private announceTransition(order: OMSOrder, includeNotifications = true): void {
+        const listeners =
+            transitionObserver && includeNotifications
+                ? [transitionObserver, ...transitionSubscribers]
+                : [...transitionSubscribers];
+        for (const listener of listeners) {
+            try {
+                listener(order);
+            } catch (e) {
+                // An observer must never break order bookkeeping, nor keep
+                // the next one from hearing about it.
+                logger.warn("market", "[OMS] Transition observer threw", e);
+            }
         }
     }
 
@@ -201,6 +227,18 @@ class OrderManagementSystem {
             positionId: position.positionId ?? existing?.positionId,
             positionMode: position.positionMode ?? existing?.positionMode,
         };
+        // A push that reports no amount is the venue saying the position is
+        // gone (its position channel sends qty 0 on a close, a TP/SL trigger
+        // or a liquidation). Storing it would leave a flat position that still
+        // carries the old id: the live grid would take it for its own, watch
+        // for an exit that never comes, and try to close a position that no
+        // longer exists.
+        if (merged.amount.isZero()) {
+            if (this.positions.delete(key)) {
+                logger.log("market", `[OMS] Position Removed: ${position.symbol} ${position.side}`);
+            }
+            return;
+        }
         this.positions.set(key, merged);
         logger.log("market", `[OMS] Position Updated: ${position.symbol} ${position.side}`);
 

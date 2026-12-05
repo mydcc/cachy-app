@@ -1,0 +1,347 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0879 review 3 — one live cycle through the production path.
+ *
+ * Runtime, mounted live grid, order gate with the trader's limits, trade
+ * service, OMS and journal are the real ones; only the signed transport is
+ * replaced by a venue in memory. Fills arrive as the private order channel
+ * delivers them, into the OMS.
+ */
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Decimal } from "decimal.js";
+
+vi.mock("$app/env", () => ({ browser: true, dev: true }));
+vi.mock("../services/logger", () => ({
+    logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+vi.mock("../services/toastService.svelte", () => ({
+    toastService: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), add: vi.fn() },
+}));
+vi.mock("../lib/appAuth", () => ({ appFetch: vi.fn(), appAuthHeaders: () => ({}) }));
+
+const venue = vi.hoisted(() => ({
+    orders: [] as Array<Record<string, unknown>>,
+    positions: [] as Array<Record<string, unknown>>,
+    stops: [] as Array<Record<string, unknown>>,
+    trades: [] as Array<Record<string, unknown>>,
+    unknown: [] as string[],
+    nextId: 1,
+}));
+vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
+    const original = await importOriginal<typeof import("../utils/exchange/browserSigning")>();
+    const answer = (data: unknown) => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(data),
+        json: async () => data,
+    });
+    return {
+        ...original,
+        exchangeSignedFetch: vi.fn(async (request: { cachyPath: string; action?: string; payload?: unknown }) => {
+            const path = request.cachyPath.split("?")[0];
+            const payload = (request.payload ?? {}) as Record<string, unknown>;
+            const action = request.action ?? String(payload.type ?? "");
+            if (path === "/api/orders" && payload.type === "place-order") {
+                const orderId = `v-${venue.nextId++}`;
+                venue.orders.push({ ...payload, orderId });
+                return answer({ orderId, clientId: payload.clientId });
+            }
+            if (path === "/api/orders" && payload.type === "pending") {
+                const orders = venue.orders
+                    .filter((o) => o.done !== true)
+                    .map((o) => ({
+                        orderId: o.orderId,
+                        clientId: o.clientId,
+                        symbol: o.symbol,
+                        side: o.side,
+                        amount: o.qty,
+                        price: o.price,
+                        filled: "0",
+                        fee: "0",
+                        status: "NEW",
+                        reduceOnly: o.reduceOnly === true,
+                    }));
+                return answer({ orders: payload.skip ? [] : orders });
+            }
+            if (path === "/api/positions") return answer({ data: { positions: venue.positions } });
+            if (path === "/api/leverage-margin-mode") {
+                return answer({ data: { symbol: "BTCUSDT", marginCoin: "USDT", leverage: "10", marginMode: "ISOLATION" } });
+            }
+            if (path === "/api/tpsl") {
+                if (action === "pending") {
+                    return answer(venue.stops.map((s) => ({ id: "s-1", symbol: "BTCUSDT", positionId: s.positionId, slPrice: s.slPrice })));
+                }
+                venue.stops.push(payload);
+                return answer({ orderId: "s-1" });
+            }
+            if (path === "/api/sync") return answer({ data: venue.trades });
+            venue.unknown.push(`${path} ${action}`);
+            return answer({ data: {} });
+        }),
+    };
+});
+
+import { migrateAccounts } from "./settings/accounts";
+vi.mock("./settings.svelte", async () => {
+    const actual = await vi.importActual<typeof import("./settings.svelte")>("./settings.svelte");
+    return {
+        settingsState: {
+            ...actual.settingsState,
+            apiProvider: "bitunix",
+            ...migrateAccounts({ apiKeys: { bitunix: { key: "live-test-key", secret: "live-test-secret" } } }),
+            // A getter on the real store, which the spread above does not carry.
+            feeRates: { bitunix: { taker: "0.06", maker: "0.02" } },
+        },
+    };
+});
+
+import { ruleSchema } from "../lib/rules/ruleSchema";
+import type { GridDocument } from "../lib/rules/types";
+import { gridRuntime } from "../services/alertEngine/gridRuntime";
+import { readGridState, saveGrid } from "../services/alertEngine/gridStore";
+import { externalFeedStore } from "../services/alertEngine/externalFeedStore";
+import { omsService, subscribeOrderTransitions } from "../services/omsService";
+import type { OMSOrder } from "../services/omsTypes";
+import { paperExchange } from "../services/paperExchange";
+import { paperTradingService } from "../services/paperTradingService";
+import { rmsService } from "../services/rmsService";
+import { tradeService } from "../services/tradeService";
+import { accountState } from "./account.svelte";
+import { gridRuntimeEnvironment } from "./alerts.svelte";
+import { confirmationPolicyStore } from "./confirmationPolicy.svelte";
+import { journalState } from "./journal.svelte";
+import { mountLiveGrid } from "./liveGridMount";
+import { marketState } from "./market.svelte";
+import { paperState } from "./paperTrading.svelte";
+import { riskState } from "./riskLimits.svelte";
+
+const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
+const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
+
+function liveGrid(): GridDocument {
+    return {
+        kind: "grid",
+        schema_version: 1,
+        id: "grid-live",
+        name: "BTC live range",
+        symbol: "BTCUSDT",
+        side: "long",
+        evaluation_timeframe: "1h",
+        lower_price: "40000",
+        upper_price: "44000",
+        level_count: 4,
+        spacing: "arithmetic",
+        sizing: { basis: "quote_budget", amount: "4000" },
+        stop_out: [
+            {
+                kind: "compare",
+                left: { kind: "price", field: "close" },
+                op: "lt",
+                right: { kind: "constant", value: "38000" },
+                timeframe: "1h",
+            },
+        ],
+        consequence_level: "send",
+        enabled: true,
+        provenance: { source: "human", created_at_ms: 1700000000000 },
+        leverage: "10",
+    };
+}
+
+function fill(order: Record<string, unknown>): void {
+    order.done = true;
+    venue.trades.unshift({
+        tradeId: `t-${String(order.orderId)}`,
+        orderId: order.orderId,
+        clientId: order.clientId,
+        side: order.side,
+        qty: order.qty,
+        price: order.price,
+        fee: "0.1",
+        ctime: Date.now(),
+    });
+    omsService.updateOrder({
+        id: String(order.orderId),
+        clientOrderId: String(order.clientId),
+        symbol: "BTCUSDT",
+        side: String(order.side).toLowerCase() as OMSOrder["side"],
+        type: "limit",
+        status: "filled",
+        price: new Decimal(String(order.price)),
+        amount: new Decimal(String(order.qty)),
+        filledAmount: new Decimal(String(order.qty)),
+        avgPrice: new Decimal(String(order.price)),
+        fee: new Decimal("0.1"),
+        timestamp: Date.now(),
+        updatedAt: Date.now(),
+    });
+}
+
+let teardown: () => void = () => undefined;
+
+beforeAll(async () => {
+    const mod = (await import(/* @vite-ignore */ WASM_JS)) as { default: (binary: BufferSource) => Promise<unknown> };
+    await mod.default(readFileSync(WASM_BINARY));
+    ruleSchema.setLoader(async () => mod as never);
+    await ruleSchema.load();
+});
+
+beforeEach(() => {
+    localStorage.clear();
+    Object.assign(venue, { orders: [], positions: [], stops: [], trades: [], unknown: [], nextId: 1 });
+    vi.stubGlobal("navigator", {
+        ...globalThis.navigator,
+        locks: { request: async (_n: string, _o: unknown, run: (lock: { name: string }) => unknown) => run({ name: "l" }) },
+    });
+    paperTradingService.destroy();
+    // As at app start: it points the price feed at the market data, paper or not.
+    paperTradingService.install();
+    paperTradingService.setEnabled(false);
+    paperState.setEnabled(false);
+    omsService.reset();
+    accountState.reset();
+    accountState.setPositionMode("HEDGE");
+    accountState.updateBalanceFromWs({ coin: "USDT", available: "50000", margin: "0", frozen: "0" });
+    journalState.set([]);
+    riskState.setLiveGridsEnabled(true);
+    riskState.setLimit("maxLeverage", "20");
+    riskState.setLimit("maxDailyLossUsdt", "100000");
+    riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "100000");
+    riskState.setLimit("maxLiveGridBudgetUsdt", "100000");
+    riskState.setLimit("maxLiveGridsTotalBudgetUsdt", "100000");
+    confirmationPolicyStore.setRequired("place-order", false);
+    confirmationPolicyStore.setRequired("cancel-order", false);
+    rmsService.installGateHooks();
+    marketState.symbolMeta["BTCUSDT"] = {
+        symbol: "BTCUSDT",
+        basePrecision: 3,
+        quotePrecision: 1,
+        minTradeVolume: new Decimal("0.001"),
+        maxLimitOrderVolume: new Decimal("100"),
+        symbolStatus: "OPEN",
+        isApiSupported: true,
+    } as never;
+    marketState.setPositionTiers("BTCUSDT", [
+        { level: 1, startValue: null, endValue: null, leverage: 125, maintenanceMarginRate: new Decimal("0.004") },
+    ]);
+    const entry = marketState.getOrCreateSymbol("BTCUSDT");
+    entry.lastPrice = new Decimal(45000);
+    entry.markPrice = new Decimal(45000);
+    entry.lastPriceUpdatedAt = Date.now();
+    entry.markPriceUpdatedAt = Date.now();
+
+    const base = gridRuntimeEnvironment({
+        tradeService,
+        paperExchange,
+        paperTradingService,
+        externalFeedStore,
+        readCandles: () => [],
+        readMarkCandles: () => [],
+    });
+    const live = mountLiveGrid({
+        base: { ...base, ensureSymbolMeta: async () => {}, readFeeds: () => [] },
+        tradeService,
+        oms: {
+            positions: () => omsService.getPositions(),
+            subscribe: subscribeOrderTransitions,
+            updatePosition: (position) => omsService.updatePosition(position),
+            removePosition: (symbol, side) => omsService.removePosition(symbol, side),
+        },
+        subscribeGaps: () => () => undefined,
+    });
+    teardown = live.teardown;
+    gridRuntime.configure(live.env);
+});
+
+afterEach(() => {
+    teardown();
+    gridRuntime.configure(null);
+    rmsService.uninstallGateHooks();
+    riskState.setLiveGridsEnabled(false);
+    vi.unstubAllGlobals();
+});
+
+describe("FEAT-0879 — a live cycle through the production path", () => {
+    it(
+        "lays maker openings, answers a fill with its close and stop, journals the cycle and re-opens",
+        async () => {
+            saveGrid(liveGrid());
+
+            // The first ask may come before the venue's book has been read.
+            await vi.waitFor(async () => expect(await gridRuntime.startGrid("grid-live")).toEqual({ ok: true }), {
+                timeout: 5_000,
+                interval: 100,
+            });
+
+            const openings = venue.orders.filter((o) => o.tradeSide === "OPEN");
+            expect(openings.length).toBeGreaterThan(0);
+            expect(openings.every((o) => o.effect === "POST_ONLY")).toBe(true);
+            expect(new Set(openings.map((o) => o.clientId)).size).toBe(openings.length);
+
+            const opened = openings[openings.length - 1];
+            venue.positions.push({
+                positionId: "pos-1",
+                symbol: "BTCUSDT",
+                side: "LONG",
+                size: opened.qty,
+                entryPrice: opened.price,
+                leverage: "10",
+                marginMode: "ISOLATION",
+                unrealizedPnl: "0",
+            });
+            omsService.updatePosition({
+                symbol: "BTCUSDT",
+                side: "long",
+                amount: new Decimal(String(opened.qty)),
+                entryPrice: new Decimal(String(opened.price)),
+                unrealizedPnl: new Decimal(0),
+                leverage: new Decimal(10),
+                marginMode: "isolated",
+                positionId: "pos-1",
+                lastUpdated: Date.now(),
+            });
+            fill(opened);
+
+            await vi.waitFor(() => expect(venue.orders.some((o) => o.tradeSide === "CLOSE")).toBe(true), { timeout: 5_000 });
+            await vi.waitFor(() => expect(venue.stops.length).toBeGreaterThan(0), { timeout: 5_000 });
+            expect(journalState.entries.map((e) => e.status)).toEqual(["Open"]);
+
+            const close = venue.orders.find((o) => o.tradeSide === "CLOSE")!;
+            const placedBefore = venue.orders.length;
+            venue.positions.splice(0);
+            omsService.removePosition("BTCUSDT", "long");
+            fill(close);
+
+            await vi.waitFor(() => expect(journalState.entries.some((e) => e.status === "Won")).toBe(true), { timeout: 5_000 });
+            await vi.waitFor(
+                () => expect(venue.orders.slice(placedBefore).some((o) => o.clientId === opened.clientId)).toBe(true),
+                { timeout: 8_000 },
+            );
+            expect(journalState.entries.find((e) => e.status === "Closed")?.resultInCloseRow).toBe(true);
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
+            expect(readGridState("grid-live")?.status).toBe("active");
+            expect(venue.unknown).toEqual([]);
+        },
+        30_000,
+    );
+});

@@ -58,6 +58,8 @@ export interface BotCloseParams {
   /** Bot-owned close: carried on the intent so the provenance refusals apply. */
   origin?: "bot";
   attribution?: BotAttribution;
+  /** FEAT-0879 — a live grid's stop-out names its close (see `gridExitClientId`). */
+  clientId?: string;
 }
 
 /**

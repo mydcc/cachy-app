@@ -29,6 +29,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { tradeService } from "./tradeService";
 import { OrderRefusedError } from "./orderGate";
 import { Decimal } from "decimal.js";
+import { positionStopParams } from "./alertEngine/liveGridOps";
 
 vi.mock("./omsService", () => ({
     omsService: {
@@ -137,6 +138,23 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
         expect(params.slPrice).toBe("55000");
         expect("tpPrice" in params).toBe(false);
         expect("tpStopType" in params).toBe(false);
+    });
+
+    it("lets a live grid's position stop through the real gate (FEAT-0879 review 2, N1)", async () => {
+        const spy = spyRequest();
+
+        await tradeService.placePositionTpSl(
+            positionStopParams({
+                symbol: "BTCUSDT",
+                positionId: "pos-1",
+                side: "long",
+                price: new Decimal(55000),
+                entryPrice: new Decimal(60000),
+            }),
+        );
+
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(sentParams(spy)).toMatchObject({ slPrice: "55000", slStopType: "MARK_PRICE" });
     });
 
     it("refuses a TP on the wrong side of entry before transport", async () => {

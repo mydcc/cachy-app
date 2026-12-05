@@ -28,6 +28,31 @@ import type { JournalEntry } from "../../stores/types";
 import { ownedRestingOrders, type LiveBookOrder } from "./liveGridBook";
 import type { LiveSlotFill } from "./liveGridVenue";
 import { missingVenueStops, type LiveVenueStop } from "./liveGridVenue";
+import type { PlacePositionTpSlParams } from "../trade/tpSlService";
+
+/** Decision 5 — the venue stop on one position, with what the gate checks it against. */
+export interface LivePositionStop {
+  symbol: string;
+  positionId: string;
+  side: "long" | "short";
+  price: Decimal;
+  /** The position's entry: the gate refuses a stop it cannot place on a side of it. */
+  entryPrice: Decimal;
+}
+
+/**
+ * Review 2, N1 — the request for a live grid's venue stop. The gate refuses a
+ * TP/SL without the position's side and entry, so both travel with it; a
+ * stop on the mark price, as decision 5 asks.
+ */
+export function positionStopParams(stop: LivePositionStop): PlacePositionTpSlParams {
+  return {
+    symbol: stop.symbol,
+    positionId: stop.positionId,
+    context: { side: stop.side, entryPrice: stop.entryPrice },
+    stopLoss: { price: stop.price, stopType: "MARK_PRICE" },
+  };
+}
 
 /** One order the venue is asked to cancel, named so nothing else can be hit. */
 export interface LiveCancelTarget {
@@ -50,7 +75,21 @@ export async function withdrawOpeningOrders(
   orders: readonly LiveBookOrder[],
   cancel: LiveCancelFn,
 ): Promise<{ cancelled: number; failed: string[] }> {
-  const targets: LiveCancelTarget[] = ownedRestingOrders(gridId, orders, "open").map((order) => ({
+  return withdrawOwnedOrders(gridId, orders, cancel, "open");
+}
+
+/**
+ * Decisions 9 and 12 — withdraw this grid's own resting orders, one by one;
+ * `leg` narrows it to its openings or its closes. A stop-out takes both: a
+ * closing leg left resting would trade against whatever the venue holds next.
+ */
+export async function withdrawOwnedOrders(
+  gridId: string,
+  orders: readonly LiveBookOrder[],
+  cancel: LiveCancelFn,
+  leg?: "open" | "close",
+): Promise<{ cancelled: number; failed: string[] }> {
+  const targets: LiveCancelTarget[] = ownedRestingOrders(gridId, orders, leg).map((order) => ({
     orderId: order.orderId,
     clientId: order.clientId,
     symbol: order.symbol,
@@ -71,10 +110,12 @@ export async function ensureVenueStops(
   grid: GridDocument,
   placed: ReadonlySet<"long" | "short">,
   place: LivePlaceStopFn,
+  rangeStop?: Decimal,
+  upperRangeStop?: Decimal,
 ): Promise<{ placed: ("long" | "short")[]; failed: ("long" | "short")[] }> {
   const done: ("long" | "short")[] = [];
   const failed: ("long" | "short")[] = [];
-  for (const stop of missingVenueStops(grid, placed)) {
+  for (const stop of missingVenueStops(grid, placed, rangeStop, upperRangeStop)) {
     try {
       await place(stop);
       done.push(stop.side);
@@ -101,7 +142,10 @@ export interface LiveJournalInput {
   /** The venue stop of that side, when it is known. */
   stopPrice: Decimal | null;
   /** The slot's opening fill; required for a close. */
-  opening?: { price: Decimal; qty: Decimal; at: number };
+  /** The venue position the fill belongs to, when it has been seen (review #8). */
+  venuePositionId?: string;
+  /** The slot's opening; its `fee` is what the opening fills cost in all. */
+  opening?: { price: Decimal; qty: Decimal; at: number; fee?: Decimal };
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -124,7 +168,14 @@ export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
     : new Decimal(0);
   const signedMove =
     direction === "long" ? fill.price.minus(entryPrice) : entryPrice.minus(fill.price);
-  const realizedPnl = closing ? signedMove.times(positionSize).minus(input.fee) : new Decimal(0);
+  // Review #9: an open entry counts nothing towards the day's loss, so the
+  // close carries its share of the opening fee as well as its own.
+  const openingFeeShare =
+    closing && opening?.fee !== undefined && opening.qty.gt(0)
+      ? opening.fee.times(positionSize).div(opening.qty)
+      : new Decimal(0);
+  const fees = closing ? input.fee.plus(openingFeeShare) : input.fee;
+  const realizedPnl = closing ? signedMove.times(positionSize).minus(fees) : new Decimal(0);
   const base: JournalEntry = {
     id: input.id,
     date: iso(closing && opening ? opening.at : fill.at),
@@ -135,13 +186,13 @@ export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
     accountSize: input.accountSize,
     riskPercentage: input.accountSize.gt(0) ? riskAmount.div(input.accountSize).times(100) : new Decimal(0),
     leverage: new Decimal(grid.leverage ?? "1"),
-    fees: input.fee,
+    fees,
     entryPrice,
     stopLossPrice: input.stopPrice ?? new Decimal(0),
     totalRR: riskAmount.gt(0) ? realizedPnl.div(riskAmount) : new Decimal(0),
     totalNetProfit: realizedPnl,
     riskAmount,
-    totalFees: input.fee,
+    totalFees: fees,
     entryFee: closing ? undefined : input.fee,
     exitFee: closing ? input.fee : undefined,
     entryFeeType: closing ? undefined : "taker",
@@ -157,8 +208,13 @@ export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
     strategyHash: input.strategyHash,
     accountId: input.accountId,
     provider: "bitunix",
-    isManual: false,
+    // Not a history-sync import: Cachy writes this from the venue's fill
+    // report. `isManual: false` is the sync's mark — it would make the day's
+    // loss counter demand a same-day sync before any opening, and the next
+    // sync would delete this row while it is still open.
+    isManual: true,
     isPaper: false,
+    ...(input.venuePositionId !== undefined ? { venuePositionId: input.venuePositionId } : {}),
   };
   if (!closing) return base;
   return {

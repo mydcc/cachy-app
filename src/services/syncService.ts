@@ -17,6 +17,8 @@
 
 import { parseTimestamp, generateId } from "../utils/utils";
 import { journalState } from "../stores/journal.svelte";
+import { readGridStates, readGrids } from "./alertEngine/gridStore";
+import { createLiveGridJournalIndex, liveGridHeldSides } from "./alertEngine/liveGrid";
 import { riskState } from "../stores/riskLimits.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { settingsState } from "../stores/settings.svelte";
@@ -398,10 +400,41 @@ export const syncService = {
         symbolSlMap[k].sort((a, b) => a.ctime - b.ctime);
       });
 
+      // FEAT-0879 review #8: a live grid journals its own position fill by
+      // fill, fees included. Imported again as one position, its loss would
+      // count twice against the day's limit, so the sync leaves it alone.
+      const gridPositionIds = new Set(
+        journalState.entries
+          .map((j) => j.venuePositionId)
+          .filter((id): id is string => typeof id === "string" && id !== ""),
+      );
+
+      // Review 2, N3: a grid's first fill can be journalled before the venue
+      // names its position, so no entry carries the id yet; the side a
+      // running live grid holds is its own all the same.
+      let liveHeld = new Set<string>();
+      try {
+        liveHeld = liveGridHeldSides(readGrids(), readGridStates(), settingsState.activeAccountId);
+      } catch (e) {
+        console.warn("[Sync] Live grids could not be read; their open positions are left alone", e);
+        liveHeld = new Set(["*"]);
+      }
+      const directionOf = (side: string): "long" | "short" => {
+        const s = side.toLowerCase();
+        return s.includes("sell") || s.includes("short") ? "short" : "long";
+      };
+      const heldByLiveGrid = (symbol: string, side: string): boolean => {
+        if (liveHeld.has("*")) return true;
+        const dir = directionOf(side);
+        return liveHeld.has(`${String(symbol).trim().toUpperCase()}:${dir}`);
+      };
+
       // Process Pending (Open) Positions
       const pendingEntries: JournalEntry[] = [];
       for (const p of pendingPositions) {
         const uniqueId = String(p.positionId || `OPEN-${p.symbol}-${p.ctime}`);
+        if (gridPositionIds.has(uniqueId)) continue;
+        if (heldByLiveGrid(p.symbol, p.side || "")) continue;
 
         const existingEntry = journalState.entries.find(
           (e) => String(e.tradeId) === uniqueId,
@@ -473,10 +506,22 @@ export const syncService = {
       for (const pe of pendingEntries) {
         if (pe.tradeId) existingHistoryIds.add(String(pe.tradeId));
       }
+      for (const id of gridPositionIds) existingHistoryIds.add(id);
 
+      const liveGridJournal = createLiveGridJournalIndex(
+        currentJournal,
+        settingsState.activeAccountId ?? undefined,
+      );
       const filteredHistory = historyPositions.filter((p: RawSyncPosition) => {
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
         if (existingHistoryIds.has(uniqueId)) return false;
+        const journalled = liveGridJournal.matches({
+          symbol: p.symbol,
+          side: directionOf(p.side || ""),
+          openedAt: parseTimestamp(p.ctime),
+          closedAt: parseTimestamp(p.mtime || p.ctime),
+        });
+        if (journalled) return false;
         // Track ID to deduplicate within the API response itself
         existingHistoryIds.add(uniqueId);
         return true;

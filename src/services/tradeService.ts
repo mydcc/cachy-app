@@ -1164,6 +1164,17 @@ class TradeService {
         return this.positionLifecycle.readFreshPositions(provider);
     }
 
+    /**
+     * FEAT-0879 — the active Bitunix account's open positions, read from the
+     * venue now. Throws when no read is possible: a live grid's book that
+     * cannot list the account's positions must stay unread, never empty.
+     */
+    public async readVenuePositions(): Promise<NormalizedPosition[]> {
+        const positions = await this.readFreshPositions("bitunix");
+        if (positions === null) throw new Error("apiErrors.missingCredentials");
+        return positions;
+    }
+
     private verifyFlat(
         provider: Venue,
         symbol?: string,

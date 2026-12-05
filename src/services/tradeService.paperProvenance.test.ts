@@ -280,3 +280,30 @@ describe("FEAT-0879 — a live grid's order at the transport seam (ADR-0031 deci
         expect(exchangeSignedFetchMock).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("FEAT-0879 review 3 R7 — a live opening is dated by its own symbol's read", () => {
+    it("goes out when the grid read its symbol just now, however old the symbol panel's read is", async () => {
+        registerLiveGridAdmission((intent) => intent.attribution?.botId === "grid-1");
+        tradeState.remoteAccountStateAt = Date.now() - 600_000;
+        accountState.reset();
+        accountState.updateBalanceFromWs({ coin: "USDT", available: "5000", margin: "0", frozen: "0" });
+        exchangeSignedFetchMock.mockResolvedValue({
+            ok: true,
+            text: async () => JSON.stringify({ code: "0", data: {} }),
+        });
+
+        await tradeService.placeGridOrder({
+            symbol: "BTCUSDT",
+            gridSide: "long",
+            leg: "open",
+            price: new Decimal(49000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:grid-1:s0:open",
+            attribution: { botId: "grid-1", ruleId: "grid-1", strategyHash: "ab".repeat(32) },
+            leverage: new Decimal(5),
+            accountStateAt: Date.now(),
+        });
+
+        expect(exchangeSignedFetchMock).toHaveBeenCalledTimes(1);
+    });
+});

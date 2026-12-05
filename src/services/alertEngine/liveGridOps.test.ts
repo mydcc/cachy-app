@@ -222,7 +222,7 @@ describe("ADR-0031 decision 10 — every live fill is journalled at once", () =>
             strategyHash: "ab".repeat(32),
             accountId: "acc-1",
             provider: "bitunix",
-            isManual: false,
+            isManual: true,
             isPaper: false,
             leverage: new Decimal(5),
             entryPrice: new Decimal(41000),
@@ -269,6 +269,20 @@ describe("ADR-0031 decision 10 — every live fill is journalled at once", () =>
         expect(entry.positionSize?.toString()).toBe("0.004");
         // 0.004 × 1000 less the closing fee.
         expect(entry.totalNetProfit.toString()).toBe("3.9");
+    });
+
+    it("charges a close its share of the opening fee, so the day's loss counts both legs (review #9)", () => {
+        const entry = liveGridJournalEntry(
+            input({
+                fill: fill({ leg: "close", qty: new Decimal("0.004"), price: new Decimal("42000") }),
+                opening: { price: new Decimal("41000"), qty: new Decimal("0.01"), at: 0, fee: new Decimal("0.2") },
+                fee: new Decimal("0.1"),
+            }),
+        );
+
+        // 0.004 × 1000, less the closing fee 0.1 and 0.4 of the opening fee 0.2.
+        expect(entry.totalNetProfit.toString()).toBe("3.82");
+        expect(entry.totalFees.toString()).toBe("0.18");
     });
 
     it("signs a short's result the other way round", () => {
