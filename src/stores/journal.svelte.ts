@@ -27,6 +27,8 @@ export class JournalManager {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlightSave: Promise<void> | null = null;
   private pendingSaveRequested = false;
+  /** Counts synchronous writes, so an older snapshot still serializing is dropped. */
+  private syncWrites = 0;
   private effectActive = false;
   private unloadHandler: (() => void) | null = null;
 
@@ -55,7 +57,7 @@ export class JournalManager {
   destroy() {
     // BUG-0442: revoke the store's own definition of "alive" first.
     //
-    // `scheduleSave`, `save` and `saveSync` all gate on this flag, so clearing
+    // `scheduleSave`, `save` and `persistNow` all gate on this flag, so clearing
     // it is what actually makes a destroyed store inert. Disposing the timer
     // and the listeners below only stops what happens to be pending: the next
     // mutation would arm a fresh timer, and `flush()` reaches `save()` without
@@ -160,8 +162,8 @@ export class JournalManager {
    */
   persistNow(): boolean {
     if (!browser || !this.effectActive || typeof localStorage === "undefined") return false;
-    // A save in flight holds an older snapshot: it has to write once more.
-    if (this.inFlightSave) this.pendingSaveRequested = true;
+    // A save in flight holds an older snapshot: it must take a new one.
+    this.syncWrites += 1;
     try {
       const data = $state.snapshot(this.entries);
       const json = JSON.stringify(data);
@@ -195,8 +197,13 @@ export class JournalManager {
       try {
         do {
           this.pendingSaveRequested = false;
+          const writes = this.syncWrites;
           const data = $state.snapshot(this.entries);
           const json = await serializationService.stringifyAsync(data);
+          if (writes !== this.syncWrites) {
+            this.pendingSaveRequested = true;
+            continue;
+          }
           const current = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
 
           // Dirty check: only save if data actually changed

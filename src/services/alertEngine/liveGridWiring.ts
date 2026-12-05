@@ -561,10 +561,14 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       // The tab lock is granted after the mount's read, and live grids can be
       // switched on later: an owed book is read before anyone asks to start.
       if (venue.needsReconcile()) void reconcile();
-      if (!runningLiveGrid()) return;
+      const running = runningLiveGrid();
+      // BUG-0885: a fill waiting on the device counts toward the day's loss
+      // even when no grid runs any more.
+      if (!running && !venue.hasQueuedFills()) return;
       // Reads an owed book, books what the channel brought, watches the
       // positions and places a stop still missing.
       env.fills();
+      if (!running) return;
       for (const symbol of deps.watchedSymbols?.() ?? []) {
         const price = deps.lastPrice?.(symbol);
         if (price !== undefined && price !== null) deps.onPrice?.(symbol, price);

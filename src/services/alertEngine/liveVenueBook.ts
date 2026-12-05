@@ -60,6 +60,10 @@ export interface LiveVenueBook {
   discardForeignFills(gridId: string, account: string): LiveSlotFill[];
   /** BUG-0885 — a drained fill is journalled on the device. */
   settleFill(fill: LiveSlotFill): void;
+  /** BUG-0885 — the runtime has a fill the journal still lacks. */
+  markFillDelivered(fill: LiveSlotFill): void;
+  /** Whether a fill is still waiting to be drained. */
+  hasQueuedFills(): boolean;
   /**
    * An order the venue just accepted, listed from its answer: the channel's
    * echo comes later, and a pass in between would place the slot again.
@@ -276,6 +280,10 @@ export function createLiveVenueBook(
     settleFill(fill) {
       fills.settle(fill);
     },
+    markFillDelivered(fill) {
+      fills.markDelivered(fill);
+    },
+    hasQueuedFills: () => fills.hasQueued(),
     orders() {
       align();
       return orders;

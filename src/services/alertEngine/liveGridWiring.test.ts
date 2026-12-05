@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { createLiveFillBook } from "./liveGridVenue";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
@@ -1237,5 +1238,43 @@ describe("BUG-0884 — the back-off belongs to the account session it grew in", 
     await refuse();
     at += RECONCILE_RETRY_MS;
     expect(await s.wiring.reconcile()).toBe(true);
+  });
+});
+
+describe("BUG-0885 — a fill waiting on the device is journalled without a running grid", () => {
+  it("books it on the next beat after a reload", async () => {
+    vi.useFakeTimers();
+    try {
+      let stored: Record<string, unknown> = {};
+      const fillMarks = {
+        read: () => stored,
+        write: (all: unknown) => {
+          stored = JSON.parse(JSON.stringify(all));
+        },
+      };
+      createLiveFillBook(fillMarks).apply({
+        clientId: "grid:g-1:s0:open",
+        orderId: "o-1",
+        side: "BUY",
+        status: "FILLED",
+        filledQty: "0.01",
+        avgPrice: "40000",
+        at: 1,
+        account: "acc-1",
+      });
+      const addEntry = vi.fn(() => true);
+      setup({
+        fillMarks,
+        records: () => ({}),
+        journal: { addEntry, has: () => false, persist: () => true },
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(createLiveFillBook(fillMarks).hasQueued()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

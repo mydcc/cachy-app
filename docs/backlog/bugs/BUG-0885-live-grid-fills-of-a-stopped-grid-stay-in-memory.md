@@ -38,7 +38,9 @@ The mark is written before the fill is journalled.
 A booked fill is stored with its order's mark in one write and dropped only once
 the journal has reached the device (`journalState.persistNow`). A reload in
 between hands it out again; the journal id `live:<order>:<size>` keeps it from
-being booked twice.
+being booked twice. A fill the runtime got while the journal could not be stored
+is marked delivered, so a replay only journals it, and the beat drains waiting
+fills even when no grid runs.
 
 ## Acceptance criteria
 

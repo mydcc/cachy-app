@@ -297,6 +297,53 @@ describe("FEAT-0879 review 2 — what an order has booked, across reloads and pr
         expect(createLiveFillBook(marks).drain("g-1").map((f) => f.qty.toString())).toEqual(["0.3"]);
     });
 
+    it("settles a fill by what it is, not by which object it is (BUG-0885)", () => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        book.apply(event());
+
+        book.settle({ ...book.drain("g-1")[0] });
+
+        expect(createLiveFillBook(marks).drain("g-1")).toEqual([]);
+    });
+
+    it("remembers across a reload that the runtime already had the fill (BUG-0885)", () => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        book.apply(event());
+        const [fill] = book.drain("g-1");
+        expect(fill.delivered).toBeUndefined();
+
+        book.markDelivered(fill);
+
+        expect(createLiveFillBook(marks).drain("g-1")[0].delivered).toBe(true);
+    });
+
+    it("says whether a fill is still waiting (BUG-0885)", () => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        expect(book.hasQueued()).toBe(false);
+        book.apply(event());
+        expect(createLiveFillBook(marks).hasQueued()).toBe(true);
+        book.drain("g-1");
+        expect(book.hasQueued()).toBe(false);
+    });
+
+    it("never guesses a stored fill it cannot read (BUG-0885)", () => {
+        const marks = memoryMarks();
+        createLiveFillBook(marks).apply(event());
+        const all = JSON.parse(JSON.stringify(marks.read()));
+        const mark = Object.values(all)[0] as { queued: Array<Record<string, unknown>> };
+        mark.queued = [
+            { ...mark.queued[0], side: "HOLD" },
+            { ...mark.queued[0], fee: "NaN" },
+            { ...mark.queued[0], at: 9 },
+        ];
+        marks.write(all);
+
+        expect(createLiveFillBook(marks).drain("g-1").map((f) => f.at)).toEqual([9]);
+    });
+
     it("forgets a discarded fill of another account on the device too (BUG-0885)", () => {
         const marks = memoryMarks();
         createLiveFillBook(marks).apply(event({ account: "acc-1" }));
@@ -307,7 +354,14 @@ describe("FEAT-0879 review 2 — what an order has booked, across reloads and pr
     });
 
     it("never evicts the mark of an order with a fill still queued (BUG-0885)", () => {
-        const marks = memoryMarks();
+        // Copied on read only: a copy on each of the 4000 writes times the test out.
+        let stored: Record<string, unknown> = {};
+        const marks = {
+            read: () => JSON.parse(JSON.stringify(stored)) as Record<string, unknown>,
+            write: (all: Record<string, unknown>) => {
+                stored = all;
+            },
+        };
         const book = createLiveFillBook(marks);
         book.apply(event({ orderId: "kept", clientId: "grid:g-keep:s0:open" }));
         for (let i = 0; i < 2001; i++) {
