@@ -34,7 +34,8 @@ function fakeLocks(): TabLocks {
     callback: (lock: { name: string } | null) => unknown,
   ): Promise<unknown> => {
     let letGo: () => void = () => undefined;
-    const done = new Promise<void>((resolve) => (letGo = resolve));
+    // Held until the callback's promise settles, as the browser holds it.
+    new Promise<void>((resolve) => (letGo = resolve));
     let released = false;
     const releaseLock = (): void => {
       if (released) return;
