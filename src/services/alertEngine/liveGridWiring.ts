@@ -39,6 +39,7 @@ import {
   createLiveGridAdmission,
   LIVE_GRID_RUNNING,
   LIVE_GRID_VENUE,
+  venueSettingsRefusal,
   type LiveVenueSettings,
 } from "./liveGrid";
 import { findLiveSlotConflict, otherLiveBudgets } from "./liveGridBook";
@@ -134,6 +135,8 @@ export interface LiveGridWiringDeps {
 export const RECONCILE_RETRY_MS = 5_000;
 /** The longest wait after refusals in a row; each one doubles it. */
 export const RECONCILE_RETRY_MAX_MS = 60_000;
+/** How long one read of a symbol's settings dates openings, well inside the gate's limit. */
+export const ACCOUNT_STATE_REUSE_MS = 30_000;
 /**
  * How often the live grid looks again on its own: a held-back level's price,
  * a position named after its fill, a read that is owed.
@@ -376,6 +379,31 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     }),
   );
 
+  const settingsReads = new Map<string, { at: number; settings: LiveVenueSettings }>();
+  /**
+   * The gate refuses an opening whose account state is older than a minute,
+   * and nothing else reads a grid's symbol while it runs.
+   */
+  const openingAccountState = async (grid: GridDocument): Promise<number> => {
+    const account = bookAccount();
+    if (account === null) throw new Error("account_unavailable");
+    const key = `${account.id}:${grid.symbol}`;
+    let read = settingsReads.get(key);
+    if (read === undefined || now() - read.at >= ACCOUNT_STATE_REUSE_MS) {
+      const at = now();
+      const settings = await ports.venueSettings(grid.symbol, account.id);
+      if (settings === null) throw new Error("live-venue-settings-unknown");
+      read = { at, settings };
+      settingsReads.set(key, read);
+    }
+    const mismatch = venueSettingsRefusal(grid, read.settings);
+    if (mismatch !== null) {
+      settingsReads.delete(key);
+      throw new Error(mismatch);
+    }
+    return read.at;
+  };
+
   const env = createLiveGridEnvironment(
     { ...deps.base, live: ports },
     {
@@ -411,6 +439,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       nextJournalId: () => deps.nextJournalId(),
       rangeStops: (gridId) => deps.rangeStops(gridId),
       reconcile,
+      openingAccountState,
       onPlacementFailed: refused,
       onPlacementAccepted: () => {
         refusals = 0;

@@ -704,3 +704,50 @@ describe("FEAT-0879 review 3 R6/R10 — when the venue is read at all", () => {
     expect(await s.wiring.reconcile()).toBe(true);
   });
 });
+
+describe("FEAT-0879 review 3 R7 — each live opening carries a fresh read of its symbol", () => {
+  const opening = {
+    symbol: "BTCUSDT",
+    gridSide: "long" as const,
+    leg: "open" as const,
+    price: new Decimal(40000),
+    qty: new Decimal("0.01"),
+    clientId: "grid:g-1:s0:open",
+    attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+  };
+  async function ready(over: Partial<LiveGridWiringDeps> = {}) {
+    let at = 1_000_000;
+    const place = vi.fn(async (_params: unknown) => ({ clientId: "c", result: { orderId: "o-1" } }));
+    const read = vi.fn(async () => ({ leverage: new Decimal(5), marginMode: "ISOLATION" }));
+    const s = setup({
+      base: { paperEnabled: () => false, bookUnreadable: () => false, now: () => at, placeGridOrder: place } as never,
+      now: () => at,
+      readLeverageMarginMode: read,
+      ...over,
+    });
+    await s.wiring.reconcile();
+    return { s, place, read, advance: (ms: number) => (at += ms), at: () => at };
+  }
+
+  it("dates the opening by the read, reuses it briefly and reads again once it has aged", async () => {
+    const r = await ready();
+
+    await r.s.wiring.env.placeGridOrder(opening);
+    expect(r.place.mock.calls[0][0]).toMatchObject({ accountStateAt: r.at() });
+    r.advance(10_000);
+    await r.s.wiring.env.placeGridOrder({ ...opening, clientId: "grid:g-1:s1:open" });
+    expect(r.read).toHaveBeenCalledTimes(1);
+    r.advance(61_000);
+    await r.s.wiring.env.placeGridOrder({ ...opening, clientId: "grid:g-1:s2:open" });
+
+    expect(r.read).toHaveBeenCalledTimes(2);
+    expect(r.place.mock.calls[2][0]).toMatchObject({ accountStateAt: r.at() });
+  });
+
+  it("opens nothing once the account's leverage no longer matches the grid's", async () => {
+    const r = await ready({ readLeverageMarginMode: async () => ({ leverage: new Decimal(20), marginMode: "ISOLATION" }) });
+
+    await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("live-leverage-mismatch");
+    expect(r.place).not.toHaveBeenCalled();
+  });
+});

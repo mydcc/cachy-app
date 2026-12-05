@@ -142,6 +142,11 @@ export interface LiveEnvironmentDeps {
   onPlacementFailed?: () => void;
   /** The venue accepted a placement. */
   onPlacementAccepted?: () => void;
+  /**
+   * When the grid's symbol settings were last read and found to fit it, for an
+   * opening's age check; throws the refusal when they are unknown or differ.
+   */
+  openingAccountState?: (grid: GridDocument) => Promise<number>;
   /** Keeps placements below the venue's rate limit; one per interval by default. */
   throttle?: { place: <T>(run: () => Promise<T>) => Promise<T> };
 }
@@ -947,10 +952,14 @@ export function createLiveGridEnvironment(
       if (params.leg === "open" && exitUnexplained(params.attribution.botId)) {
         throw new Error(VENUE_EXIT_UNEXPLAINED);
       }
+      // Decision 9: an opening only ever rests; a close takes the default.
+      let sent = params.leg === "open" ? { ...params, effect: "POST_ONLY" as const } : params;
+      if (params.leg === "open" && deps.openingAccountState !== undefined) {
+        const grid = liveGrids().find((g) => g.id === params.attribution.botId);
+        if (grid !== undefined) sent = { ...sent, accountStateAt: await deps.openingAccountState(grid) };
+      }
       let answer: unknown;
       try {
-        // Decision 9: an opening only ever rests; a close takes the default.
-        const sent = params.leg === "open" ? { ...params, effect: "POST_ONLY" as const } : params;
         answer = await throttle.place(() => base.placeGridOrder(sent));
       } catch (e) {
         // The gate's refusal never left the device; anything else may have.

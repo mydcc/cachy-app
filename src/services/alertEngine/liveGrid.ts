@@ -138,12 +138,16 @@ export function checkLiveGrid(grid: GridDocument, ctx: LiveGridContext): LiveGri
   if (accountId === undefined) return refuse("account_unavailable");
   const venue = ctx.venue;
   if (venue === null) return refuse("live-venue-settings-unknown");
-  if (venue.marginMode !== "ISOLATION") return refuse("live-margin-not-isolated");
-  if (!venue.leverage.eq(new Decimal(grid.leverage ?? "0"))) return refuse("live-leverage-mismatch");
-  if (grid.side === "neutral" && venue.positionMode !== "HEDGE") {
-    return refuse("live-hedge-mode-required");
-  }
-  return { ok: true, accountId };
+  const mismatch = venueSettingsRefusal(grid, venue);
+  return mismatch === null ? { ok: true, accountId } : refuse(mismatch);
+}
+
+/** Decision 7 — why the account's settings for the symbol do not fit the grid, or `null`. */
+export function venueSettingsRefusal(grid: GridDocument, venue: LiveVenueSettings): string | null {
+  if (venue.marginMode !== "ISOLATION") return "live-margin-not-isolated";
+  if (!venue.leverage.eq(new Decimal(grid.leverage ?? "0"))) return "live-leverage-mismatch";
+  if (grid.side === "neutral" && venue.positionMode !== "HEDGE") return "live-hedge-mode-required";
+  return null;
 }
 
 /**
