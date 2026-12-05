@@ -92,6 +92,25 @@ export function gridWatchedSymbols(): readonly string[] {
   return watchedSymbols();
 }
 
+type GridAccountLeaver = (change: () => void) => Promise<{ failed: number }>;
+
+let accountLeaver: GridAccountLeaver | null = null;
+
+export function setGridAccountLeaver(next: GridAccountLeaver | null): void {
+  accountLeaver = next;
+}
+
+/**
+ * ADR-0031 decision 12 — runs `change` (a switch away from the executing
+ * account) after live openings are withdrawn. Without a grid runtime it runs
+ * at once.
+ */
+export function leaveGridAccount(change: () => void): Promise<{ failed: number }> {
+  if (accountLeaver !== null) return accountLeaver(change);
+  change();
+  return Promise.resolve({ failed: 0 });
+}
+
 export function setGridSlotReservationCheck(next: GridSlotReservationCheck | null): void {
   slotReservationCheck = next;
 }

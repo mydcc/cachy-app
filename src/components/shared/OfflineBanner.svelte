@@ -23,6 +23,7 @@
     import { toastService } from "../../services/toastService.svelte";
     import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
     import ConfirmActionModal from "./ConfirmActionModal.svelte";
+    import { leaveLiveAccount } from "./leaveLiveAccount";
     import { _ } from "../../locales/i18n";
 
     /**
@@ -88,7 +89,7 @@
             pendingSwitch = { id: target.id, name: target.name, providerName };
             return;
         }
-        settingsState.setActiveAccount(target.id, auth);
+        await leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth));
         await completeSwitch(newProvider, providerName);
     }
 
@@ -198,13 +199,9 @@
             const target = pendingSwitch;
             pendingSwitch = null;
             if (!target) return;
-            settingsState.setActiveAccount(
-                target.id,
-                confirmationPolicyStore.authorizeSwitchFromConfirmation(confirmedAt),
-            );
-            void completeSwitch(
-                settingsState.apiProvider,
-                target.providerName,
+            const auth = confirmationPolicyStore.authorizeSwitchFromConfirmation(confirmedAt);
+            void leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth)).then(() =>
+                completeSwitch(settingsState.apiProvider, target.providerName),
             );
         }}
         oncancel={() => (pendingSwitch = null)}

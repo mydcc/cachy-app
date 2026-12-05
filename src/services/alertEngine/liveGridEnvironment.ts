@@ -619,7 +619,10 @@ export function createLiveGridEnvironment(
   /** Grids whose venue stop was refused: they open nothing until it holds. */
   const unprotected = new Set<string>();
   const protecting = new Set<string>();
+  /** Grids with a withdrawal of more than their openings waiting to settle. */
+  const withdrawingAll = new Set<string>();
   const withdraw = (botId: string, leg?: "open" | "close", unsentOnly = false): number => {
+    if (leg !== "open") withdrawingAll.add(botId);
     const asked = cancelSent.get(botId) ?? new Set<string>();
     cancelSent.set(botId, asked);
     const targets = ownedRestingOrders(botId, deps.venue.orders(), leg).filter(
@@ -1098,17 +1101,21 @@ export function createLiveGridEnvironment(
       };
       const sent = await settle();
       // A refused cancel closes nothing anyway, and its read waits its turn.
+      // Withdrawing openings only (decision 12) must not take a hidden close.
+      const leg = withdrawingAll.has(botId) ? undefined : "open";
       if (sent.failed > 0 || !active() || !deps.venue.needsReconcile()) {
         cancelSent.delete(botId);
+        withdrawingAll.delete(botId);
         return sent;
       }
       // Review 3 R9: the cancels went out of a book that may miss an order;
       // what a gap hid would fill beside the position being closed.
       const read = (await deps.reconcile?.(true)) ?? false;
       if (!read || deps.venue.needsReconcile()) return { failed: sent.failed + 1 };
-      withdraw(botId, undefined, true);
+      withdraw(botId, leg, true);
       const hidden = await settle();
       cancelSent.delete(botId);
+      withdrawingAll.delete(botId);
       return { failed: sent.failed + hidden.failed };
     },
     fills: () => {

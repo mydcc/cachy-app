@@ -698,6 +698,8 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     const book = createLiveVenueBook(() => Date.now());
     book.applySnapshot({ orders: [], positions: [] });
     const placed: string[] = [];
+    const cancelled: string[] = [];
+    const hooks: { onCancel?: () => void } = {};
     let seq = 0;
     let positions: LiveBookPosition[] = [];
     const journal: JournalEntry[] = [];
@@ -735,7 +737,28 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
         },
         grids: () => readGrids(),
         records: () => readGridStates(),
-        cancelOrders: async () => ({ failed: [] }),
+        cancelOrders: async (targets) => {
+          cancelled.push(...targets.map((target) => target.clientId ?? ""));
+          // The venue answers the cancel on the order channel.
+          for (const target of targets) {
+            const order = book.orders().find((o) => o.orderId === target.orderId);
+            if (order === undefined) continue;
+            book.applyOrderMessage({
+              clientId: order.clientId ?? "",
+              orderId: order.orderId,
+              status: "CANCELED",
+              filledQty: "0",
+              symbol: order.symbol,
+              side: order.side,
+              tradeSide: order.tradeSide,
+              qty: order.qty,
+              price: order.price,
+              at: Date.now(),
+            });
+          }
+          hooks.onCancel?.();
+          return { failed: [] };
+        },
         placePositionStop: async () => undefined,
         journal: {
           addEntry: (entry) => {
@@ -774,6 +797,8 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     };
     return {
       placed,
+      cancelled,
+      hooks,
       journal,
       fill,
       setPositions: (next: LiveBookPosition[]) => {
@@ -820,6 +845,48 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
 
     expect(h.journal.map((entry) => entry.status)).toEqual(["Open", "Won"]);
     expect(h.placed).toContain(opening);
+  });
+
+  it("withdraws only its openings before the account is left, and places none meanwhile (decision 12)", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    const opening = h.placed[0];
+    const slot = opening.replace(/:open$/, "");
+    h.fill(opening);
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+    await gridRuntime.reconcileGrid("grid-1");
+    const openings = h.placed.filter((id) => id.endsWith(":open") && id !== opening);
+    expect(openings.length).toBeGreaterThan(0);
+    h.placed.length = 0;
+
+    // A tick arrives while the cancels are out: it must not lay them again.
+    let tick: Promise<unknown> = Promise.resolve();
+    h.hooks.onCancel = () => {
+      tick = gridRuntime.reconcileGrid("grid-1");
+    };
+    let cancelledAtChange: string[] = [];
+    let placedAtChange: string[] = ["change never ran"];
+    const result = await gridRuntime.leaveLiveAccount(() => {
+      cancelledAtChange = [...h.cancelled];
+      placedAtChange = [...h.placed];
+    });
+
+    expect(result).toEqual({ failed: 0 });
+    expect([...cancelledAtChange].sort()).toEqual([...openings].sort());
+    expect(cancelledAtChange).not.toContain(`${slot}:close`);
+    expect(placedAtChange).toEqual([]);
+    expect(readGridState("grid-1")?.status).toBe("active");
+    await tick;
+  });
+
+  it("changes the account at once when no live grid runs on it", () => {
+    harness();
+    const change = vi.fn();
+
+    void gridRuntime.leaveLiveAccount(change);
+
+    expect(change).toHaveBeenCalledTimes(1);
   });
 
   it("names the run's resolved range stop, which the grid document does not carry (C2)", () => {

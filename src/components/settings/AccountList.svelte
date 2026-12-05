@@ -45,6 +45,7 @@
     } from "../../stores/settings/accounts";
     import AccountCard from "./AccountCard.svelte";
     import ConfirmActionModal from "../shared/ConfirmActionModal.svelte";
+    import { leaveLiveAccount } from "../shared/leaveLiveAccount";
     import Button from "../shared/Button.svelte";
 
     /** The switch waiting on a human, when the policy asks first. */
@@ -95,17 +96,15 @@
             pendingSwitch = target;
             return;
         }
-        settingsState.setActiveAccount(target.id, auth);
+        void leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth));
     }
 
     function confirmSwitch(confirmedAt: number) {
         const target = pendingSwitch;
         pendingSwitch = null;
         if (!target) return;
-        settingsState.setActiveAccount(
-            target.id,
-            confirmationPolicyStore.authorizeSwitchFromConfirmation(confirmedAt),
-        );
+        const auth = confirmationPolicyStore.authorizeSwitchFromConfirmation(confirmedAt);
+        void leaveLiveAccount(() => settingsState.setActiveAccount(target.id, auth));
     }
 
     async function handleRemove(account: ExchangeAccount) {
@@ -122,7 +121,13 @@
             }),
             "confirm",
         );
-        if (confirmed === true) settingsState.removeAccount(account.id);
+        if (confirmed !== true) return;
+        // Removing the executing account takes its keys away (ADR-0031 decision 12).
+        if (account.id !== settingsState.activeAccountId) {
+            settingsState.removeAccount(account.id);
+            return;
+        }
+        await leaveLiveAccount(() => settingsState.removeAccount(account.id));
     }
 </script>
 

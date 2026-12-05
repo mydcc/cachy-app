@@ -1327,7 +1327,8 @@
         "confirmAnyway": "Trotzdem live schalten",
         "cancel": "Abbrechen"
       },
-      "liveHidden": "Live-Grids unter einem anderen Konto: {count}"
+      "liveHidden": "Live-Grids unter einem anderen Konto: {count}",
+      "leaveCancelFailed": "{count} ruhende Live-Grid-Order(s) konnten vor dem Wechsel nicht zurückgezogen werden und liegen womöglich noch bei der Börse. Prüfe das Konto."
     }
   },
   "journal": {

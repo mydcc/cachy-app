@@ -1671,6 +1671,25 @@ describe("FEAT-0879 review 3 R9 — a stop-out cancels from a current book", () 
         expect(cancelled).toEqual(["o-1", "o-2"]);
     });
 
+    it("leaves a hidden close resting when only the openings are withdrawn (decision 12)", async () => {
+        const { d, env, owe } = owedBook((d) => {
+            d.orders.push(resting("o-2", 1), {
+                ...resting("o-3", 2),
+                clientId: "grid:g-1:s2:close",
+                side: "SELL",
+                tradeSide: "CLOSE",
+            });
+            return true;
+        });
+        owe();
+        env.cancelOpeningOrdersOwnedBy("g-1");
+
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 0 });
+
+        const cancelled = d.cancelOrders.mock.calls.flatMap(([targets]) => (targets as Array<{ orderId: string }>).map((t) => t.orderId));
+        expect(cancelled).toEqual(["o-1", "o-2"]);
+    });
+
     it("lets nothing close while the owed book cannot be read", async () => {
         const { env, owe } = owedBook(() => false);
         owe();

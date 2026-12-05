@@ -100,6 +100,7 @@ vi.mock("../shared/ModalFrame.svelte", async () => ({
 }));
 
 import AccountList from "./AccountList.svelte";
+import { setGridAccountLeaver } from "../../services/alertEngine/gridBookBus";
 import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
 
 let host: HTMLDivElement;
@@ -192,6 +193,29 @@ describe("AccountList", () => {
         expect(facts).toContain("Second");
         // ...and nothing has travelled yet.
         expect(settings.setActiveAccount).not.toHaveBeenCalled();
+    });
+
+    it("withdraws the live openings before it switches (ADR-0031 decision 12)", () => {
+        const changes: Array<() => void> = [];
+        setGridAccountLeaver((change) => {
+            changes.push(change);
+            return new Promise(() => {});
+        });
+        try {
+            render();
+            makeActiveButtons()[1].click();
+            flushSync();
+            buttonLabelled("Confirm").click();
+            flushSync();
+
+            // Not switched until the withdrawal runs the change itself.
+            expect(settings.setActiveAccount).not.toHaveBeenCalled();
+            expect(changes).toHaveLength(1);
+            changes[0]();
+            expect(settings.setActiveAccount).toHaveBeenCalledWith("acc-2", expect.anything());
+        } finally {
+            setGridAccountLeaver(null);
+        }
     });
 
     it("switches only once the human has confirmed", () => {

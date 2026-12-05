@@ -1327,7 +1327,8 @@
         "confirmAnyway": "Run live anyway",
         "cancel": "Cancel"
       },
-      "liveHidden": "Live grids listed under another account: {count}"
+      "liveHidden": "Live grids listed under another account: {count}",
+      "leaveCancelFailed": "{count} resting live-grid order(s) could not be withdrawn before the switch and may still rest at the venue. Check the account."
     }
   },
   "journal": {
