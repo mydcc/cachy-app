@@ -110,7 +110,6 @@ describe("the OMS order, as the book reads it", () => {
 
 describe("the OMS-backed book", () => {
     function wiring() {
-        let orders: OMSOrder[] = [];
         let positions: OMSPosition[] = [];
         const listeners = new Set<(order: OMSOrder) => void>();
         const observe = vi.fn((fn: (order: OMSOrder) => void) => {
@@ -120,7 +119,6 @@ describe("the OMS-backed book", () => {
             };
         });
         const book = createOmsVenueBook({
-            orders: () => orders,
             positions: () => positions,
             observeOrder: observe,
             now: () => 9_000_000,
@@ -128,9 +126,6 @@ describe("the OMS-backed book", () => {
         return {
             book,
             observe,
-            setOrders: (next: OMSOrder[]) => {
-                orders = next;
-            },
             setPositions: (next: OMSPosition[]) => {
                 positions = next;
             },
@@ -165,11 +160,11 @@ describe("the OMS-backed book", () => {
         expect(w.listeners.size).toBe(1);
     });
 
-    it("reads unreadable until the first reconcile", () => {
+    it("reads unreadable until the first venue read lands", () => {
         const w = wiring();
 
         expect(w.book.bookUnreadable()).toBe(true);
-        w.book.reconcile();
+        w.book.applySnapshot({ orders: [], positions: [] });
         expect(w.book.bookUnreadable()).toBe(false);
         expect(w.book.needsReconcile()).toBe(false);
     });
@@ -196,38 +191,45 @@ describe("the OMS-backed book", () => {
 
     it("dates a recovered fill at the venue's change time or now, never at 1970 (M5)", () => {
         const w = wiring();
-        w.book.reconcile();
+        w.book.applySnapshot({ orders: [], positions: [] });
         w.book.markGap();
-        w.setOrders([
-            omsOrder({ id: "o-1", status: "filled", filledAmount: new Decimal("0.01"), updatedAt: 5_000_000 }),
-            omsOrder({
-                id: "o-2",
-                clientOrderId: "grid:g-1:s1:open",
-                status: "filled",
-                filledAmount: new Decimal("0.01"),
-            }),
-        ]);
-        w.book.reconcile();
+        w.book.applySnapshot({
+            orders: [
+                omsOrder({ id: "o-1", status: "filled", filledAmount: new Decimal("0.01"), updatedAt: 5_000_000 }),
+                omsOrder({
+                    id: "o-2",
+                    clientOrderId: "grid:g-1:s1:open",
+                    status: "filled",
+                    filledAmount: new Decimal("0.01"),
+                }),
+            ].map((order) => mapOmsOrder(order)!),
+            positions: [],
+        });
 
         expect(w.book.drainFills("g-1").map((f) => f.at)).toEqual([5_000_000, 9_000_000]);
     });
 
     it("recovers a fill that landed while the socket was down", () => {
         const w = wiring();
-        w.book.reconcile();
+        w.book.applySnapshot({ orders: [], positions: [] });
         w.book.markGap();
 
-        w.setOrders([omsOrder({ status: "filled", filledAmount: new Decimal("0.01") })]);
-        w.book.reconcile();
-        w.book.reconcile();
+        const read = {
+            orders: [mapOmsOrder(omsOrder({ status: "filled", filledAmount: new Decimal("0.01") }))!],
+            positions: [],
+        };
+        w.book.applySnapshot(read);
+        w.book.applySnapshot(read);
 
         expect(w.book.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.01"]);
     });
 
-    it("serves the positions the OMS holds", () => {
+    it("serves the positions the OMS holds now, not as of the last read", () => {
         const w = wiring();
+        w.book.applySnapshot({ orders: [], positions: [] });
+        // The position channel and the REST position read both land in the
+        // OMS; a copy taken at the last read would miss a position opened since.
         w.setPositions([omsPosition()]);
-        w.book.reconcile();
 
         expect(w.book.positions()).toEqual([
             {

@@ -60,6 +60,13 @@ export interface LiveVenueBook {
   markGap(): void;
   markRefused(): void;
   markRateLimited(): void;
+  /**
+   * A REST read starts. What the channel reports until the snapshot lands is
+   * newer than that snapshot, so it is replayed over it rather than lost.
+   */
+  beginRead(): void;
+  /** The read failed: stop holding messages for a snapshot that won't come. */
+  abortRead(): void;
 }
 
 /** The venue reports a cumulative filled quantity; this keeps the last one. */
@@ -79,6 +86,7 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
   let positions: readonly LiveBookPosition[] = [];
   let read = false;
   let needsReconcile = true;
+  let duringRead: VenueOrderMessage[] | null = null;
 
   const applyEvent = (message: VenueOrderMessage): OrderMessageResult => {
     const outcome = fills.apply({
@@ -97,6 +105,30 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
       return "unaccounted";
     }
     return outcome.kind === "fill" ? "applied" : "ignored";
+  };
+
+  const applyOrderMessage = (message: VenueOrderMessage): OrderMessageResult => {
+    if (duringRead !== null) duringRead.push(message);
+    // An order nobody owns is not cached: adopting it would make it look
+    // like the grid's own the next time the book is read.
+    const outcome = applyEvent(message);
+    if (outcome === "unaccounted") return outcome;
+    const index = orders.findIndex((order) => order.orderId === message.orderId);
+    const next: LiveBookOrder = {
+      orderId: message.orderId ?? message.clientId,
+      clientId: message.clientId,
+      symbol: message.symbol,
+      side: message.side,
+      tradeSide: message.tradeSide,
+      reduceOnly: message.reduceOnly,
+      qty: message.qty,
+      price: message.price,
+      filledQty: String(message.filledQty),
+      status: message.status,
+    };
+    if (index === -1) orders = [...orders, next];
+    else orders = orders.map((order, i) => (i === index ? next : order));
+    return outcome;
   };
 
   return {
@@ -122,29 +154,11 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
         } as VenueOrderMessage);
       }
       needsReconcile = false;
+      const later = duringRead ?? [];
+      duringRead = null;
+      for (const message of later) applyOrderMessage(message);
     },
-    applyOrderMessage(message) {
-      // An order nobody owns is not cached: adopting it would make it look
-      // like the grid's own the next time the book is read.
-      const outcome = applyEvent(message);
-      if (outcome === "unaccounted") return outcome;
-      const index = orders.findIndex((order) => order.orderId === message.orderId);
-      const next: LiveBookOrder = {
-        orderId: message.orderId ?? message.clientId,
-        clientId: message.clientId,
-        symbol: message.symbol,
-        side: message.side,
-        tradeSide: message.tradeSide,
-        reduceOnly: message.reduceOnly,
-        qty: message.qty,
-        price: message.price,
-        filledQty: String(message.filledQty),
-        status: message.status,
-      };
-      if (index === -1) orders = [...orders, next];
-      else orders = orders.map((order, i) => (i === index ? next : order));
-      return outcome;
-    },
+    applyOrderMessage,
     drainFills(gridId) {
       return fills.drain(gridId);
     },
@@ -168,6 +182,12 @@ export function createLiveVenueBook(now: () => number = Date.now): LiveVenueBook
     },
     markRateLimited() {
       needsReconcile = true;
+    },
+    beginRead() {
+      duringRead = [];
+    },
+    abortRead() {
+      duringRead = null;
     },
   };
 }

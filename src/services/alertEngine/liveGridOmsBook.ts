@@ -18,10 +18,12 @@
 /**
  * FEAT-0879 stage 3 — the OMS as the live grid's book.
  *
- * The private `order` and `position` channels already land in the order
- * management system, and the REST reads put what they learned there too. A
- * second cache would drift from it, so the live book reads the OMS: pending
- * sorts of questions ("is that order still resting?") have one answer.
+ * The private `order` and `position` channels land in the order management
+ * system, and the REST position read does too, so positions are read from
+ * there as they are now. The REST pending-order list never reaches the OMS:
+ * after a reload it would read as "no orders" and a grid would lay a second
+ * ladder. Orders are therefore cached here, filled by a venue read
+ * (`liveGridReconcile.ts`) and kept current by the order channel.
  */
 
 import { Decimal } from "decimal.js";
@@ -96,7 +98,6 @@ export function mapOmsPosition(position: OMSPosition): {
 }
 
 export interface OmsBookPorts {
-  orders: () => readonly OMSOrder[];
   positions: () => readonly OMSPosition[];
   /**
    * Subscribes to the OMS's order transitions; the returned function removes
@@ -110,32 +111,25 @@ export interface OmsBookPorts {
 export interface OmsVenueBook extends LiveVenueBook {
   /** Attach to the OMS; returns the detach. */
   subscribe: () => () => void;
-  /** The REST read has landed: take the OMS as the truth. */
-  reconcile: () => void;
   /** The venue's own position stop was refused: halt placements. */
   markStopFailed: () => void;
 }
 
 /**
- * The book a live grid reads: the venue cache, fed by the OMS on every order
- * transition and replaced by it on every reconcile.
+ * The book a live grid reads: the venue's orders as last read and updated by
+ * every OMS order transition since, and the OMS's positions.
  */
 export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
   const now = ports.now ?? Date.now;
   const book = createLiveVenueBook(now);
 
-  const snapshot = () => {
-    book.applySnapshot({
-      orders: ports.orders().flatMap((order) => {
-        const mapped = mapOmsOrder(order);
-        return mapped === null ? [] : [mapped];
-      }),
-      positions: ports.positions().map(mapOmsPosition),
-    });
-  };
-
   return {
     ...book,
+    // The OMS is the venue's position state as it is now: the position
+    // channel and the REST read both write there. The orders are not — the
+    // OMS never holds the REST pending list — so those come from a read
+    // (`liveGridReconcile.ts`) and the order channel.
+    positions: () => ports.positions().map(mapOmsPosition),
     subscribe() {
       const listener = (order: OMSOrder) => {
         const mapped = mapOmsOrder(order);
@@ -160,9 +154,6 @@ export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
         });
       };
       return ports.observeOrder(listener);
-    },
-    reconcile() {
-      snapshot();
     },
     markStopFailed() {
       book.markRefused();
