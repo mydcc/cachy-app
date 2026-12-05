@@ -121,13 +121,18 @@ them.
 
 7. **The venue's settings are checked, never changed.** A live start is
    refused unless the symbol is in isolated margin, the symbol's leverage on
-   the account equals the grid's, and a neutral grid's account is in hedge
-   mode. Cachy changes no account setting. ADR-0027 point 8 applies: a manual
-   position or order on the symbol and side refuses the start.
+   the account equals the grid's, and the account is in hedge mode: one-way
+   netting would let an opposite order consume the grid's position, and the
+   venue documents `tradeSide` for hedge mode only. Cachy changes no account
+   setting. ADR-0027 point 8 applies: a manual position or order on the symbol
+   and side refuses the start, and while the grid runs the order gate refuses a
+   manual open or add there, because the venue keeps one position per side and
+   the grid's stop would close the addition with it.
 
 8. **The venue is the book; the runtime's view is a cache.** Fills come from
    the private `order` channel and are confirmed against the venue's order
-   and position state, matched by the deterministic `clientId`. After a socket
+   and position state, matched by the deterministic `clientId`. An id the venue accepted is not
+   sent again; a slot's later orders carry a cycle suffix. After a socket
    gap, a restart, a refused request or a rate-limit answer, the runtime
    reconciles from the venue's REST state *before* it places anything;
    placements are throttled below the venue's limit. A partial fill is a fill

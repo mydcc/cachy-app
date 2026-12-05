@@ -28,6 +28,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { Decimal } from "decimal.js";
+import { BitunixApiError } from "../trade/tradeErrors";
 
 import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
@@ -1797,5 +1798,81 @@ describe("FEAT-0879 review 3 R15 — a stop-out's close that never went out chan
         await env.closePosition(exit as never);
 
         expect(closePosition).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("FEAT-0879 — a venue order never needs a clientId a second time", () => {
+    const opening = {
+        symbol: "BTCUSDT",
+        gridSide: "long" as const,
+        leg: "open" as const,
+        qty: new Decimal("0.01"),
+        price: new Decimal(40000),
+        clientId: "grid:g-1:s0:open",
+        attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "ab".repeat(32) },
+    };
+
+    function run(answers: Array<"ok" | Error>) {
+        const sent: string[] = [];
+        const noted: string[] = [];
+        const base = baseEnv();
+        base.placeGridOrder = async (params) => {
+            sent.push(params.clientId);
+            const answer = answers.shift() ?? "ok";
+            if (answer !== "ok") throw answer;
+            return { result: { orderId: `o-${sent.length}` } };
+        };
+        const d = deps();
+        d.value.venue.notePlaced = (message) => noted.push(message.clientId);
+        let stored: Record<string, number> = {};
+        d.value.clientCycles = { read: () => stored, write: (all) => void (stored = { ...all }) };
+        const env = createLiveGridEnvironment(base, d.value);
+        const place = () => env.placeGridOrder(opening as never).catch(() => undefined);
+        return { sent, noted, place, d, base };
+    }
+
+    it("sends a new id once the venue accepted the last one, also after a reload", async () => {
+        const r = run([]);
+
+        await r.place();
+        await r.place();
+        await createLiveGridEnvironment(r.base, r.d.value).placeGridOrder(opening as never);
+
+        expect(r.sent).toEqual(["grid:g-1:s0:open", "grid:g-1:s0:open:c1", "grid:g-1:s0:open:c2"]);
+        expect(r.noted).toEqual(r.sent);
+    });
+
+    it("keeps the id after a request nobody answered, so the venue can still refuse a double", async () => {
+        const r = run([new Error("timeout")]);
+
+        await r.place();
+        await r.place();
+
+        expect(r.sent).toEqual(["grid:g-1:s0:open", "grid:g-1:s0:open"]);
+    });
+
+    it("moves on when the venue names the id as used", async () => {
+        const r = run([new BitunixApiError(30042, "apiErrors.generic")]);
+
+        await r.place();
+        await r.place();
+
+        expect(r.sent).toEqual(["grid:g-1:s0:open", "grid:g-1:s0:open:c1"]);
+    });
+
+    it("lists a later cycle's order under the slot's own id", () => {
+        const d = deps();
+        d.orders.push({
+            orderId: "o-9",
+            clientId: "grid:g-1:s0:open:c3",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            tradeSide: "OPEN",
+            qty: "0.01",
+            status: "NEW",
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.orders().map((order) => order.clientOrderId)).toEqual(["grid:g-1:s0:open"]);
     });
 });

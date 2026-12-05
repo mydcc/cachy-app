@@ -50,6 +50,7 @@ import type { LiveGridLimits } from "./liveGridReadiness";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
+import type { ClientCycleStore } from "./liveGridClientIds";
 import type { FillMarksStore } from "./liveGridVenue";
 import {
   readAllTrades,
@@ -104,6 +105,7 @@ export interface LiveGridWiringDeps {
   onExternalExit: (gridId: string) => void;
   /** Review 2, N2 — each order's booked fill, kept on the device across reloads. */
   fillMarks: FillMarksStore;
+  clientCycles?: ClientCycleStore;
   removeOmsPosition: (symbol: string, side: "long" | "short") => void;
   /** The account's leverage and margin mode for one symbol, read for it alone. */
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
@@ -464,6 +466,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       },
       journal: deps.journal,
       openings: deps.openings,
+      clientCycles: deps.clientCycles,
       accountSize: () => deps.accountSize(),
       liveBalance: () => deps.liveBalance(),
       liveFeeRate: () => deps.liveFeeRate(),

@@ -53,6 +53,7 @@ import {
 import { LIVE_GRID_RUNNING } from "./liveGrid";
 import { tradesSummary, type VenueTrade } from "./liveGridVenueReads";
 import type { LiveCancelFn } from "./liveGridOps";
+import { createClientIdCycles, isDuplicateClientId, type ClientCycleStore } from "./liveGridClientIds";
 import {
   createPlacementThrottle,
   gridClientIdOf,
@@ -145,6 +146,8 @@ export interface LiveEnvironmentDeps {
   onPlacementFailed?: () => void;
   /** The venue accepted a placement. */
   onPlacementAccepted?: () => void;
+  /** Each grid id's cycle, kept on the device across reloads. */
+  clientCycles?: ClientCycleStore;
   /**
    * When the grid's symbol settings were last read and found to fit it, for an
    * opening's age check; throws the refusal when they are unknown or differ.
@@ -326,7 +329,8 @@ function asPaperOrder(order: LiveBookOrder, gridId: string): PaperOrder {
     qty: order.qty,
     price: order.price,
     status: order.status,
-    clientOrderId: order.clientId,
+    // The runtime knows a slot by its own id, whatever cycle the venue's is.
+    clientOrderId: order.clientId?.replace(/:c\d+$/, ""),
     origin: "bot",
     botId: gridId,
   } as unknown as PaperOrder;
@@ -619,6 +623,7 @@ export function createLiveGridEnvironment(
   /** Grids whose venue stop was refused: they open nothing until it holds. */
   const unprotected = new Set<string>();
   const protecting = new Set<string>();
+  const cycles = createClientIdCycles(deps.clientCycles);
   /** Grids with a withdrawal of more than their openings waiting to settle. */
   const withdrawingAll = new Set<string>();
   const withdraw = (botId: string, leg?: "open" | "close", unsentOnly = false): number => {
@@ -1049,10 +1054,13 @@ export function createLiveGridEnvironment(
         const grid = liveGrids().find((g) => g.id === params.attribution.botId);
         if (grid !== undefined) sent = { ...sent, accountStateAt: await deps.openingAccountState(grid) };
       }
+      sent = { ...sent, clientId: cycles.wire(params.clientId) };
       let answer: unknown;
       try {
         answer = await throttle.place(() => base.placeGridOrder(sent));
+        cycles.advance(params.clientId);
       } catch (e) {
+        if (isDuplicateClientId(e)) cycles.advance(params.clientId);
         // The gate's refusal never left the device; anything else may have.
         if (!(e instanceof OrderRefusedError)) deps.onPlacementFailed?.();
         throw e;
@@ -1063,7 +1071,7 @@ export function createLiveGridEnvironment(
         deps.onPlacementFailed?.();
         return answer;
       }
-      deps.venue.notePlaced(placedMessage(params, orderId, clock()));
+      deps.venue.notePlaced(placedMessage(sent, orderId, clock()));
       deps.onPlacementAccepted?.();
       return answer;
     },
@@ -1076,14 +1084,17 @@ export function createLiveGridEnvironment(
       // own, so the stop-out books its real result (C5). Set before it goes
       // out, since the fill can arrive before the answer does.
       const restore = rememberExit(parsed.gridId, `${parsed.gridId}:${parsed.slotIndex}`, exitSide, params);
+      const ownId = params.clientId as string;
       try {
-        const answer = await base.closePosition(params);
+        const answer = await base.closePosition({ ...params, clientId: cycles.wire(ownId) });
+        cycles.advance(ownId);
         for (const slot of closedSlots) {
           if (gridOfSlot(slot) === parsed.gridId && openDirections.get(slot) === exitSide) completeOpeningRows(slot);
         }
         persistOpenings();
         return answer;
       } catch (e) {
+        if (isDuplicateClientId(e)) cycles.advance(ownId);
         // Only the gate's refusal is known not to have left the device.
         if (e instanceof OrderRefusedError) restore();
         // Anything else may have reached the venue: the book it was decided

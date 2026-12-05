@@ -118,21 +118,19 @@ in stages, each its own PR with human review:
   day; reload restore keeps the position id; stop-outs close only from a
   current book; the history sync skips a position a grid fill falls into; a
   resume refuses a side the grid holds nothing of.
-- Open decision (owner): a manual add to a live grid's position. The venue
-  holds one position per side and cannot split ownership, so a stop-out
-  closes the add with it. Proposed: refuse manual adds while a live grid
-  holds the side.
+- Decided (owner): no manual add to a side a running live grid holds; the
+  order gate refuses it in every tab. An amendment raising the size of a
+  resting order placed outside Cachy is not covered.
 - Known gaps after stage 3b: a live grid's cancel carries no bot
   attribution (the audit shows it as manual); an order the venue no longer
-  knows keeps the book owed and can stall the grid; long and short at once
-  on ONE_WAY (M10) is not handled; the
+  knows keeps the book owed and can stall the grid; the
   cumulative `fee` on the Bitunix order channel and the fee sign in the
   trade history are taken from the docs, not verified on a live account.
-- Unverified at the venue: whether a `clientId` is free again once its
-  order has ended (error `30042` is listed; the grid reuses one id per slot
-  and leg), and whether `tradeSide`/`positionId` are accepted on a one-way
-  account (documented as "only required in hedge mode"). Both need a live
-  account before stage 4 offers live grids.
+- Not verifiable on a live account for now, so the grid no longer depends on
+  it: live grids need hedge mode, where `tradeSide`/`positionId` are
+  documented, and an accepted `clientId` is never sent again (a cycle suffix
+  per slot and leg). Whether the venue limits the id's length is not
+  documented and not verified.
 - Stage 4 in review (`feat/live-grid-surfaces`): the surfaces. "Run live"
   writes the `send` copy after a confirmation naming account, budget, venue
   stop and limits; the editor keeps a grid's consequence level; paper and

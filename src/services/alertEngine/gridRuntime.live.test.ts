@@ -844,7 +844,8 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     await gridRuntime.reconcileGrid("grid-1");
 
     expect(h.journal.map((entry) => entry.status)).toEqual(["Open", "Won"]);
-    expect(h.placed).toContain(opening);
+    // The same slot again, under its next cycle's id.
+    expect(h.placed).toContain(`${opening}:c1`);
   });
 
   it("withdraws only its openings before the account is left, and places none meanwhile (decision 12)", async () => {

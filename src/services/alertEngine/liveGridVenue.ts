@@ -81,7 +81,6 @@ export interface GridClientId {
   leg: "open" | "close";
 }
 
-/** `grid:<id>:s<n>:open|close`, the id every grid order carries. */
 /**
  * The slot a stop-out's close is booked under. The ladder's slots count from
  * zero, so the two sides of a neutral grid take the indices below it: each
@@ -103,8 +102,9 @@ export function gridExitClientId(gridId: string, side: "long" | "short"): string
   return `grid:${gridId}:s${gridExitSlot(side)}:close`;
 }
 
+/** `grid:<id>:s<n>:open|close`, the id every grid order carries, with `:c<n>` from its second cycle on. */
 export function gridClientIdOf(clientId: string): GridClientId | null {
-  const match = /^grid:(.+):s(-?\d+):(open|close)$/.exec(clientId);
+  const match = /^grid:(.+):s(-?\d+):(open|close)(?::c\d+)?$/.exec(clientId);
   if (match === null) return null;
   const slotIndex = Number(match[2]); // audit: safe — the slot index is a position in the ladder, not money
   if (!Number.isSafeInteger(slotIndex)) return null;

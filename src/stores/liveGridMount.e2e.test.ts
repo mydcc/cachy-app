@@ -333,8 +333,9 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             fill(close);
 
             await vi.waitFor(() => expect(journalState.entries.some((e) => e.status === "Won")).toBe(true), { timeout: 5_000 });
+            // The slot is laid again under its next cycle's id: no id is sent twice.
             await vi.waitFor(
-                () => expect(venue.orders.slice(placedBefore).some((o) => o.clientId === opened.clientId)).toBe(true),
+                () => expect(venue.orders.slice(placedBefore).some((o) => o.clientId === `${opened.clientId}:c1`)).toBe(true),
                 { timeout: 8_000 },
             );
             expect(journalState.entries.find((e) => e.status === "Closed")?.resultInCloseRow).toBe(true);

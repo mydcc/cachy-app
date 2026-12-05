@@ -235,6 +235,16 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
         }
       },
     },
+    clientCycles: {
+      read: () => storedOpeningsOf(storage()?.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_CLIENT_CYCLES_KEY) ?? null),
+      write: (all) => {
+        try {
+          storage()?.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_CLIENT_CYCLES_KEY, JSON.stringify(all));
+        } catch (e) {
+          logger.error("alerts", "[LiveGrid] The order id cycles could not be stored", e);
+        }
+      },
+    },
     openings: {
       read: () => storedOpeningsOf(storage()?.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_OPENINGS_KEY) ?? null),
       write: (all: Record<string, StoredOpening>) => {
