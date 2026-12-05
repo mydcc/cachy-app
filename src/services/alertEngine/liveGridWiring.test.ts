@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 import type { GridDocument } from "../../lib/rules/types";
@@ -29,6 +29,7 @@ import {
   RECONCILE_RETRY_MS,
   type LiveGridWiringDeps,
 } from "./liveGridWiring";
+import { settleGridOrder, unsettledGridOrders } from "./gridBookBus";
 
 vi.mock("../logger", () => ({
   logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -54,6 +55,12 @@ const grid = (over: Partial<GridDocument> = {}) =>
     ...over,
   }) as unknown as GridDocument;
 
+// A wiring left running keeps beating and publishes on the shared grid bus.
+const mounted: Array<ReturnType<typeof createLiveGridWiring>> = [];
+afterEach(() => {
+  for (const wiring of mounted.splice(0)) wiring.teardown();
+});
+
 function setup(over: Partial<LiveGridWiringDeps> = {}) {
   const listeners = new Set<(order: OMSOrder) => void>();
   const gapListeners = new Set<() => void>();
@@ -74,6 +81,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     limits: readyLimits,
     paperEnabled: () => false,
     activeAccount: () => ({ id: "acc-1", exchange: "bitunix" }),
+    accountSession: () => 0,
     requires: () => false,
     tabLock: { held: () => tabHeld, release: released },
     omsPositions: () => [],
@@ -113,6 +121,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     ...over,
   };
   const wiring = createLiveGridWiring(deps);
+  mounted.push(wiring);
   return {
     wiring,
     listeners,
@@ -938,5 +947,295 @@ describe("FEAT-0879 — a withdrawal never goes out under another account", () =
     expect(owner.wiring.env.live?.accountTradedElsewhere?.()).toBeUndefined();
     expect(other.wiring.env.live?.accountTradedElsewhere?.()).toBe("acc-1");
     expect(paper.wiring.env.live?.accountTradedElsewhere?.()).toBeUndefined();
+  });
+});
+
+describe("BUG-0883 — the trader settles an order the venue forgot", () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  function forgotten(over: Partial<LiveGridWiringDeps> = {}) {
+    const pending = {
+      orderId: "o-1",
+      clientId: "grid:g-1:s0:open",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      amount: "0.01",
+      price: "41000",
+      filled: "0",
+      fee: "0",
+      status: "NEW",
+    };
+    const readPendingPage = vi.fn(async () => [] as never[]).mockResolvedValueOnce([pending] as never);
+    const s = setup({
+      readPendingPage,
+      readOrderDetail: async () => {
+        throw new Error("order not found");
+      },
+      ...over,
+    });
+    const dropStream = () => {
+      for (const gap of s.gapListeners) gap();
+    };
+    return { s, readPendingPage, dropStream };
+  }
+
+  it("publishes the halting order and settles it on the trader's word", async () => {
+    const f = forgotten();
+    await vi.waitFor(() => expect(f.readPendingPage).toHaveBeenCalledTimes(1));
+    await flush();
+    f.dropStream();
+
+    await vi.waitFor(() =>
+      expect(unsettledGridOrders()).toEqual([
+        { orderId: "o-1", gridId: "g-1", symbol: "BTCUSDT", leg: "open", qty: "0.01" },
+      ]),
+    );
+
+    expect(await settleGridOrder("o-1")).toBe(true);
+    expect(unsettledGridOrders()).toEqual([]);
+    f.s.wiring.teardown();
+  });
+
+  it("offers and settles nothing for a grid bound to another account", async () => {
+    let active = "acc-1";
+    const f = forgotten({ activeAccount: () => ({ id: active, exchange: "bitunix" }) });
+    await vi.waitFor(() => expect(f.readPendingPage).toHaveBeenCalledTimes(1));
+    await flush();
+    active = "acc-2";
+    f.dropStream();
+    await vi.waitFor(() => expect(f.readPendingPage.mock.calls.length).toBeGreaterThan(1));
+    await flush();
+
+    expect(unsettledGridOrders()).toEqual([]);
+    expect(await settleGridOrder("o-1")).toBe(false);
+    f.s.wiring.teardown();
+  });
+
+  it("withdraws the list and the way to settle on teardown", async () => {
+    const f = forgotten();
+    await vi.waitFor(() => expect(f.readPendingPage).toHaveBeenCalledTimes(1));
+    await flush();
+    f.dropStream();
+    await vi.waitFor(() => expect(unsettledGridOrders()).toHaveLength(1));
+
+    f.s.wiring.teardown();
+
+    expect(unsettledGridOrders()).toEqual([]);
+    expect(await settleGridOrder("o-1")).toBe(false);
+  });
+});
+
+describe("BUG-0883 — an order whose grid names no account", () => {
+  it.each([
+    ["has no binding", { status: "active" as const }],
+    ["has no record", undefined],
+  ])("is still offered to the account that cached it when the grid %s", async (_case, record) => {
+    const readPendingPage = vi.fn(async () => [] as never[]).mockResolvedValueOnce([
+      { orderId: "o-n", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT", side: "BUY", amount: "0.01", price: "41000", filled: "0", fee: "0", status: "NEW" },
+    ] as never);
+    const s = setup({
+      readPendingPage,
+      readOrderDetail: async () => {
+        throw new Error("order not found");
+      },
+    });
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (record === undefined) delete s.records["g-1"];
+    else s.records["g-1"] = record;
+
+    for (const gap of s.gapListeners) gap();
+    await s.wiring.reconcile(true);
+
+    await vi.waitFor(() => expect(unsettledGridOrders().map((o) => o.orderId)).toEqual(["o-n"]));
+    s.wiring.teardown();
+  });
+});
+
+describe("BUG-0884 — the live book belongs to the account that executes", () => {
+  const resting = {
+    orderId: "o-a",
+    clientId: "grid:g-1:s0:close",
+    symbol: "BTCUSDT",
+    side: "SELL",
+    amount: "0.01",
+    price: "43000",
+    filled: "0",
+    fee: "0",
+    status: "NEW",
+  };
+
+  function twoAccounts() {
+    let active = "acc-1";
+    const venue = { pendingA: [resting] as unknown[] };
+    const readOrderDetail = vi.fn(async () => {
+      // Another account's keys know nothing about this order.
+      if (active !== "acc-1") throw new Error("order not found");
+      return { ...resting, filled: "0.01", avgPrice: "43000", status: "FILLED" } as never;
+    });
+    const s = setup({
+      activeAccount: () => ({ id: active, exchange: "bitunix" }),
+      readPendingPage: async () => (active === "acc-1" ? venue.pendingA : []) as never[],
+      readOrderDetail,
+    });
+    const read = async () => {
+      for (const gap of s.gapListeners) gap();
+      return s.wiring.reconcile(true);
+    };
+    return {
+      s,
+      venue,
+      readOrderDetail,
+      read,
+      switchTo: (id: string) => {
+        active = id;
+      },
+    };
+  }
+
+  it("reads the second account without asking for the first one's orders", async () => {
+    const t = twoAccounts();
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+
+    t.switchTo("acc-2");
+
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+    expect(t.readOrderDetail).not.toHaveBeenCalled();
+    t.s.wiring.teardown();
+  });
+
+  it("still books a fill that happened while the other account executed", async () => {
+    const t = twoAccounts();
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+    t.switchTo("acc-2");
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+
+    t.venue.pendingA = [];
+    t.switchTo("acc-1");
+
+    await vi.waitFor(async () => expect(await t.read()).toBe(true));
+    expect(t.readOrderDetail).toHaveBeenCalledWith("o-a");
+    t.s.wiring.teardown();
+  });
+});
+
+describe("BUG-0884 — an account session, a settlement and another venue", () => {
+  const resting = {
+    orderId: "o-1",
+    clientId: "grid:g-1:s0:open",
+    symbol: "BTCUSDT",
+    side: "BUY",
+    amount: "0.01",
+    price: "41000",
+    filled: "0",
+    fee: "0",
+    status: "NEW",
+  };
+
+  it("does not report an order settled when the account switched under the settlement", async () => {
+    let active = "acc-1";
+    const readPendingPage = vi.fn(async () => [] as never[]).mockResolvedValueOnce([resting] as never);
+    const s = setup({
+      activeAccount: () => ({ id: active, exchange: "bitunix" }),
+      readPendingPage,
+      readOrderDetail: async () => {
+        throw new Error("order not found");
+      },
+      readTrades: async () => {
+        active = "acc-2";
+        return { data: [] };
+      },
+    });
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const gap of s.gapListeners) gap();
+    await s.wiring.reconcile(true);
+    expect(unsettledGridOrders()).toHaveLength(1);
+
+    expect(await settleGridOrder("o-1")).toBe(false);
+  });
+
+  it("reads again after the account session rotated", async () => {
+    let session = 0;
+    const readPendingPage = vi.fn(async () => [] as never[]);
+    const s = setup({ accountSession: () => session, readPendingPage });
+    expect(await s.wiring.reconcile(true)).toBe(true);
+    const before = readPendingPage.mock.calls.length;
+
+    session += 1;
+
+    expect(await s.wiring.reconcile(true)).toBe(true);
+    expect(readPendingPage.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("keeps the cache through a visit to another venue", async () => {
+    let active = { id: "acc-1", exchange: "bitunix" };
+    const readPendingPage = vi.fn(async () => [] as never[]);
+    const s = setup({ activeAccount: () => active, readPendingPage });
+    expect(await s.wiring.reconcile(true)).toBe(true);
+    const before = readPendingPage.mock.calls.length;
+
+    active = { id: "bg-1", exchange: "bitget" };
+    s.wiring.env.orders();
+    active = { id: "acc-1", exchange: "bitunix" };
+
+    expect(await s.wiring.reconcile(true)).toBe(true);
+    expect(readPendingPage.mock.calls.length).toBe(before);
+  });
+});
+
+describe("BUG-0884 — the back-off belongs to the account session it grew in", () => {
+  const resting = {
+    orderId: "o-9",
+    clientId: "grid:g-1:s2:open",
+    symbol: "BTCUSDT",
+    side: "BUY",
+    amount: "0.01",
+    price: "41000",
+    filled: "0",
+    fee: "0",
+    status: "NEW",
+  };
+
+  it("reads again at once after a read the switch dropped", async () => {
+    let session = 0;
+    const readPendingPage = vi
+      .fn(async () => [] as never[])
+      .mockImplementationOnce(async () => {
+        session += 1;
+        return [];
+      });
+    const s = setup({ now: () => 1_000, accountSession: () => session, readPendingPage });
+    expect(await s.wiring.reconcile(true)).toBe(false);
+
+    expect(await s.wiring.reconcile()).toBe(true);
+  });
+
+  it("starts the new session without the refusals of the old one", async () => {
+    let at = 1_000;
+    let session = 0;
+    const s = setup({
+      now: () => at,
+      accountSession: () => session,
+      readPendingPage: async () => [resting] as never,
+      cancelOrder: async () => {
+        throw new Error("refused");
+      },
+    });
+    await s.wiring.reconcile();
+    const refuse = async () => {
+      s.wiring.env.cancelOrdersOwnedBy("g-1");
+      await s.wiring.env.settleCancels?.("g-1");
+    };
+    await refuse();
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(true);
+    await refuse();
+
+    session += 1;
+
+    expect(await s.wiring.reconcile()).toBe(true);
+    await refuse();
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(true);
   });
 });

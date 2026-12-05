@@ -56,6 +56,7 @@ import { riskState } from "./riskLimits.svelte";
 import { activeAccount } from "./settings/activeAccount";
 import { settingsState } from "./settings.svelte";
 import { tradeState } from "./trade.svelte";
+import { accountEpoch } from "../services/accountEpoch.svelte";
 
 /** Percentages, as the venue and the Settings state them, to the fraction the runtime multiplies by. */
 const PERCENT = 100;
@@ -144,6 +145,7 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     limits: () => riskState.liveGridLimits(),
     paperEnabled: () => paperState.enabled,
     activeAccount: () => activeAccount(),
+    accountSession: () => accountEpoch.seq,
     requires: (action) => confirmationPolicyStore.requires(action),
     tabLock,
     omsPositions: deps.oms.positions,
@@ -173,8 +175,9 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
       if (!Array.isArray(response?.orders)) throw new Error("pending-orders-unreadable");
       return response.orders;
     },
-    // A venue that cannot find the order throws here, and the reconcile stays
-    // owed: an order that might still rest is never read as gone.
+    // A venue that cannot find the order throws here: the order is never read
+    // as gone. The book stays owed and names it for the trader to settle
+    // (BUG-0883).
     readOrderDetail: (orderId) => tradeService.getOrderDetail(orderId),
     readPositions: () => tradeService.readVenuePositions(),
     readPositionTpSl: (symbol, positionId) => {

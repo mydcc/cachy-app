@@ -451,6 +451,47 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
   });
 
+  it.each([
+    ["a start", {}],
+    ["an arming", { start_trigger: closeAbove("46000") }],
+  ])("drops the queued fills of the old account when %s binds another one (BUG-0884)", async (_name, over) => {
+    const dropForeignFills = vi.fn();
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts(),
+        dropForeignFills,
+        placeGridOrder: async () => ({ result: { orderId: "o-1" } }),
+      }),
+    );
+    setLivePrice("42000");
+    saveGrid(liveGrid(over));
+    patchGridState("grid-1", { status: "closed", liveAccountId: "acc-0", openSlots: [] });
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(dropForeignFills).toHaveBeenCalledWith("grid-1", "acc-1");
+  });
+
+  it("keeps the queued fills when a start binds the same account again (BUG-0884)", async () => {
+    const dropForeignFills = vi.fn();
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts(),
+        dropForeignFills,
+        placeGridOrder: async () => ({ result: { orderId: "o-1" } }),
+      }),
+    );
+    setLivePrice("42000");
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "closed", liveAccountId: "acc-1", openSlots: [] });
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(dropForeignFills).not.toHaveBeenCalled();
+  });
+
   it("resumes only on the account stored beside the grid", async () => {
     configure(livePorts());
     saveGrid(liveGrid());
@@ -737,7 +778,9 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           needsReconcile: () => book.needsReconcile(),
           // The fake venue lists the order on its channel before it answers.
           notePlaced: () => undefined,
-          drainFills: (gridId) => book.drainFills(gridId),
+          markGap: () => book.markGap(),
+          drainFills: (gridId, account) => book.drainFills(gridId, account),
+          discardForeignFills: (gridId, account) => book.discardForeignFills(gridId, account),
         },
         grids: () => readGrids(),
         records: () => readGridStates(),

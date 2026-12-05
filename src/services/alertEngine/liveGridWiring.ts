@@ -47,11 +47,12 @@ import { findLiveSlotConflict, otherLiveBudgets } from "./liveGridBook";
 import { createLiveGridEnvironment, type StoredOpening } from "./liveGridEnvironment";
 import { createOmsVenueBook, mapOmsOrder } from "./liveGridOmsBook";
 import type { LiveGridLimits } from "./liveGridReadiness";
+import { publishUnsettledGridOrders, setGridOrderSettler, type UnsettledGridOrder } from "./gridBookBus";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
 import type { ClientCycleStore } from "./liveGridClientIds";
-import type { FillMarksStore } from "./liveGridVenue";
+import { gridClientIdOf, type FillMarksStore } from "./liveGridVenue";
 import {
   readAllTrades,
   liveBookOrderOf,
@@ -68,6 +69,8 @@ export interface LiveGridWiringDeps {
   limits: () => LiveGridLimits;
   paperEnabled: () => boolean;
   activeAccount: () => { id: string; exchange: string } | undefined;
+  /** The account session's counter; it rotates on every switch. */
+  accountSession: () => number;
   /** Whether the confirmation policy would ask before this action (FEAT-0024). */
   requires: (action: "place-order" | "cancel-order") => boolean;
   tabLock: LiveTabLock;
@@ -218,6 +221,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       ? {}
       : { isWatchedSymbol: (symbol: string) => watchedSymbols().includes(symbol) }),
     marks: deps.fillMarks,
+    accountId: () => bookAccount()?.id,
+    accountSession: () => deps.accountSession(),
   });
   const unsubscribe = venue.subscribe();
   const now = deps.now ?? Date.now;
@@ -267,15 +272,47 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   let refusals = 0;
   const retryDelay = (): number =>
     refusals <= 1 ? RECONCILE_RETRY_MS : Math.min(RECONCILE_RETRY_MS * 2 ** (refusals - 1), RECONCILE_RETRY_MAX_MS);
+  // BUG-0884: a failed read and a run of refusals count for the account
+  // session they happened in; the next one starts without a back-off.
+  let backoffSession = deps.accountSession();
+  const enterSession = (): void => {
+    const session = deps.accountSession();
+    if (session === backoffSession) return;
+    backoffSession = session;
+    failedAt = null;
+    refusals = 0;
+  };
   const refused = (): void => {
+    enterSession();
     refusals++;
     venue.markRefused();
     failedAt = now();
   };
+  /**
+   * BUG-0883 — only orders of grids bound to the account that executes: the
+   * cache outlives a switch, and another account's keys prove nothing here.
+   */
+  const unsettledHere = (): UnsettledGridOrder[] => {
+    const account = bookAccount()?.id;
+    if (account === undefined) return [];
+    const all = records();
+    return reconciler.unsettled().flatMap((order) => {
+      const owner = order.clientId === undefined ? null : gridClientIdOf(order.clientId);
+      if (owner === null) return [];
+      // The list is the executing account's cache; a grid without a binding
+      // would otherwise keep the book owed with no way out.
+      const bound = all[owner.gridId]?.liveAccountId;
+      if (bound !== undefined && bound !== account) return [];
+      return [{ orderId: order.orderId, gridId: owner.gridId, symbol: order.symbol, leg: owner.leg, qty: order.qty }];
+    });
+  };
+  const publishUnsettled = (): void => publishUnsettledGridOrders(unsettledHere());
   const readBook = async (): Promise<boolean> => {
+    const session = deps.accountSession();
     for (let pass = 0; pass < RECONCILE_PASSES; pass++) {
       gapSeen = false;
       const ok = await reconciler.ensure();
+      publishUnsettled();
       if (!ok) break;
       if (!venue.needsReconcile()) {
         failedAt = null;
@@ -290,19 +327,35 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       // waits like a failed read, so it is not read again on every pass.
       if (!gapSeen) break;
     }
-    failedAt = now();
+    enterSession();
+    // A read the switch dropped is no failure of the session that follows.
+    if (session === backoffSession) failedAt = now();
     return false;
   };
   const reconcile = (urgent = false): Promise<boolean> => {
     if (bookAccount() === null || !liveWanted()) return Promise.resolve(false);
     if (!venue.needsReconcile()) return Promise.resolve(true);
     if (inFlight !== null) return inFlight;
+    enterSession();
     if (!urgent && failedAt !== null && now() - failedAt < retryDelay()) return Promise.resolve(false);
     inFlight = readBook().finally(() => {
       inFlight = null;
     });
     return inFlight;
   };
+  const settleOrder = async (orderId: string): Promise<boolean> => {
+    // A read that already runs began without the trader's word.
+    while (inFlight !== null) await inFlight;
+    const listed = () => unsettledHere().some((order) => order.orderId === orderId);
+    if (!listed()) return false;
+    const account = bookAccount()?.id;
+    const epoch = venue.accountEpoch();
+    reconciler.confirmGone(orderId);
+    await reconcile(true);
+    // Another account lists nothing of this one's: gone from its list is not settled.
+    return bookAccount()?.id === account && venue.accountEpoch() === epoch && !listed();
+  };
+  setGridOrderSettler(settleOrder);
   let coalesced: ReturnType<typeof setTimeout> | null = null;
   /** Reads once the burst is over; the book stays owed until then. */
   const reconcileSoon = (): void => {
@@ -500,6 +553,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   void reconcile();
 
   const beat = (): void => {
+    publishUnsettled();
     if (bookAccount() === null) return;
     try {
       // The tab lock is granted after the mount's read, and live grids can be
@@ -528,6 +582,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       unsubscribe();
       unsubscribeActivity();
       unsubscribeGaps();
+      setGridOrderSettler(null);
+      publishUnsettledGridOrders([]);
       deps.registerAdmission(null);
       deps.registerHold(null);
       deps.tabLock.release();

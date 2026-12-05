@@ -2,7 +2,7 @@
 id: BUG-0883
 title: A live grid stalls for good on a resting order the venue no longer knows
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: execution
 data_class: A
 adr: ADR-0031
 depends_on: []
+assignee: claude
+branch: fix/live-grid-forgotten-order
 ---
 
 # BUG-0883 — A live grid stalls for good on a resting order the venue no longer knows
@@ -33,15 +35,17 @@ there is no way out: neither the trader nor a later read can settle the order.
 
 ## Fix
 
-Needs a decision before it is built: what settles such an order. Whatever it
-is, it must not guess a fill or a cancel (money path), and the trader must be
-told which order halts the grid.
+Decided by the owner on 2026-12-05: the trader confirms "checked at the
+exchange" for the named order. The venue's detail still wins if it answers
+again. Otherwise the order's trades are booked as filled and the rest counts
+as cancelled (ADR-0031 decision 8). Nothing settles on its own: a settlement
+that fails, or an account switch, spends the confirmation.
 
 ## Acceptance criteria
 
-- [ ] The halted grid names the order that halts it
-- [ ] The decided way out is covered by a test that fails without it
-- [ ] Nothing is placed while the order's fate is unknown
+- [x] The halted grid names the order that halts it
+- [x] The decided way out is covered by a test that fails without it
+- [x] Nothing is placed while the order's fate is unknown
 
 ## Out of scope
 

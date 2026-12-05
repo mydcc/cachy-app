@@ -140,6 +140,11 @@ export interface GridRuntimeEnvironment {
   orders: () => readonly PaperOrder[];
   fills: () => readonly PaperFill[];
   /**
+   * BUG-0884 — a start or an arming bound the grid to another account: fills
+   * still queued from the previous one must not be booked under this one.
+   */
+  dropForeignFills?: (gridId: string, accountId: string) => void;
+  /**
    * BUG-0875 — the price the paper book settles resting orders against, or
    * `null` without one. An opening order is placed only where it rests on
    * the maker side of this price; anything else would fill on the next tick.
@@ -1388,6 +1393,16 @@ export class GridRuntime {
     }
   }
 
+  private dropReboundFills(
+    gridId: string,
+    env: GridRuntimeEnvironment,
+    previous: string | undefined,
+    bound: string | undefined,
+  ): void {
+    if (previous === undefined || bound === undefined || previous === bound) return;
+    env.dropForeignFills?.(gridId, bound);
+  }
+
   /** A running live grid acts only on its own bound, executing account. */
   private checkLiveRun(
     grid: GridDocument,
@@ -1565,6 +1580,7 @@ export class GridRuntime {
           lastTrendFilter: null,
           openSlots: [],
         });
+        this.dropReboundFills(canonical.id, env, prevState?.liveAccountId, liveAccountId);
         env.syncSubscriptions?.();
         return { ok: true };
       }
@@ -1651,6 +1667,7 @@ export class GridRuntime {
         }
       };
       rollback = restorePrevState;
+      this.dropReboundFills(canonical.id, env, prevState?.liveAccountId, liveAccountId);
 
       // ADR-0027 point 13: only the start may open through the price, and only
       // when the document says so. Every later pass holds those levels back.

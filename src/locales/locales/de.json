@@ -1337,6 +1337,14 @@
         "action": "Lokal beenden",
         "confirm": "Das Konto dieses Grids existiert nicht mehr. Das Beenden ändert nur dieses Gerät: Hinterlassene Orders oder Positionen bleiben bei der Börse.",
         "execute": "Grid beenden"
+      },
+      "unsettled": {
+        "opening": "{grid}: Alle Live-Orders sind angehalten. Die Börse gibt keine Auskunft zur Eröffnungsorder {id} ({qty} {symbol}).",
+        "closing": "{grid}: Alle Live-Orders sind angehalten. Die Börse gibt keine Auskunft zur Schließorder {id} ({qty} {symbol}).",
+        "action": "Bei der Börse geprüft",
+        "confirm": "Bestätige nur, wenn diese Order bei der Börse nicht mehr ruht. Gefundene Trades werden als ausgeführt gebucht; der Rest gilt als storniert und kann neu gelegt werden.",
+        "execute": "Order abrechnen",
+        "failed": "Nicht abgerechnet: Die Trades der Order ließen sich nicht lesen oder passen nicht. Der Halt bleibt."
       }
     }
   },
