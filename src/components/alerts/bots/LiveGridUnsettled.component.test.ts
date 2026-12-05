@@ -1,0 +1,122 @@
+// @vitest-environment happy-dom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { flushSync, mount, unmount } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import en from "../../../locales/locales/en.json";
+import { publishUnsettledGridOrders, setGridOrderSettler } from "../../../services/alertEngine/gridBookBus";
+
+vi.mock("../../../services/logger", () => ({
+  logger: { debug: vi.fn(), error: vi.fn(), log: vi.fn(), warn: vi.fn() },
+}));
+vi.mock("../../../locales/i18n", async () => {
+  const { readable } = await import("svelte/store");
+  const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
+    let value: unknown = en;
+    for (const part of key.split(".")) value = (value as Record<string, unknown>)?.[part];
+    if (typeof value !== "string") return key;
+    return Object.entries(options?.values ?? {}).reduce(
+      (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
+      value,
+    );
+  };
+  return { _: readable(translate), locale: readable("en") };
+});
+
+import LiveGridUnsettled from "./LiveGridUnsettled.svelte";
+
+const order = { orderId: "v-17", gridId: "g-1", symbol: "BTCUSDT", leg: "open" as const, qty: "0.01" };
+
+let host: HTMLElement;
+let component: Record<string, unknown> | null = null;
+
+const buttons = () => Array.from(host.querySelectorAll("button"));
+const click = (label: string) => {
+  buttons().find((b) => b.textContent?.trim() === label)!.click();
+  flushSync();
+};
+const text = en.botsList.grid.unsettled;
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  component = mount(LiveGridUnsettled, { target: host, props: { gridName: () => "BTC range" } });
+  flushSync();
+});
+
+afterEach(() => {
+  if (component) unmount(component);
+  component = null;
+  host.remove();
+  publishUnsettledGridOrders([]);
+  setGridOrderSettler(null);
+});
+
+describe("BUG-0883 — the order that halts a live grid", () => {
+  it("shows nothing while no order is unsettled", () => {
+    expect(host.textContent?.trim()).toBe("");
+  });
+
+  it("names the grid, the symbol and the venue's order id", () => {
+    publishUnsettledGridOrders([order]);
+    flushSync();
+
+    for (const part of ["BTC range", "BTCUSDT", "v-17", "0.01"]) expect(host.textContent).toContain(part);
+  });
+
+  it("settles only after the confirmation", async () => {
+    const settle = vi.fn(async () => true);
+    setGridOrderSettler(settle);
+    publishUnsettledGridOrders([order]);
+    flushSync();
+
+    click(text.action);
+    expect(settle).not.toHaveBeenCalled();
+    click(text.execute);
+
+    await vi.waitFor(() => expect(settle).toHaveBeenCalledWith("v-17"));
+  });
+
+  it("sends nothing when the trader backs out", () => {
+    const settle = vi.fn(async () => true);
+    setGridOrderSettler(settle);
+    publishUnsettledGridOrders([order]);
+    flushSync();
+
+    click(text.action);
+    click(en.common.cancel);
+
+    expect(settle).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain(text.confirm);
+  });
+
+  it.each([
+    ["is not settled", async () => false],
+    ["fails", async () => Promise.reject(new Error("boom"))],
+  ])("says so when the order %s", async (_case, settle) => {
+    setGridOrderSettler(settle);
+    publishUnsettledGridOrders([order]);
+    flushSync();
+
+    click(text.action);
+    click(text.execute);
+
+    await vi.waitFor(() => expect(host.textContent).toContain(text.failed));
+  });
+});

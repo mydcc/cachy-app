@@ -42,6 +42,22 @@ export interface VenueReadPorts {
    * (a market close). Absent, such a fill stays unpriced and the book owed.
    */
   orderTrades?: (orderId: string, side: "BUY" | "SELL") => Promise<readonly VenueTrade[]>;
+  /** BUG-0883 — the trader's word that an order without an answer no longer rests. */
+  confirmedGone?: (orderId: string) => boolean;
+}
+
+/**
+ * BUG-0883 — resting grid orders that left the pending list and whose detail
+ * the venue does not give. Their fate is unknown, so the book stays owed
+ * until the venue answers or the trader confirms them.
+ */
+export class UnsettledOrdersError extends Error {
+  constructor(
+    readonly orders: readonly LiveBookOrder[],
+    cause?: unknown,
+  ) {
+    super(`order-detail-missing:${orders.map((order) => order.orderId).join(",")}`, { cause });
+  }
 }
 
 const positiveOrNull = (raw: string | undefined): Decimal | null => {
@@ -71,6 +87,34 @@ async function priceByTrades(
   return { ...order, avgPrice: summary.price.toString(), fee: summary.fee.toString() };
 }
 
+/**
+ * BUG-0883 — an order the trader confirmed as gone: what its trades prove is
+ * booked as filled, the rest counts as cancelled. Trades that cannot be read,
+ * name another order or prove less than was already booked settle nothing.
+ */
+async function settleByTrades(
+  order: LiveBookOrder,
+  orderTrades: VenueReadPorts["orderTrades"],
+): Promise<LiveBookOrder> {
+  if (orderTrades === undefined) throw new UnsettledOrdersError([order]);
+  const trades = await orderTrades(order.orderId, order.side);
+  if (trades.some((trade) => trade.orderId !== order.orderId)) {
+    throw new Error(`order-trades-foreign:${order.orderId}`);
+  }
+  const summary = tradesSummary(trades);
+  const filled = summary?.qty ?? new Decimal(0);
+  if (filled.lt(order.filledQty || "0")) throw new Error(`order-trades-short:${order.orderId}`);
+  if (summary === null) return { ...order, filledQty: "0", status: "CANCELED" };
+  return {
+    ...order,
+    filledQty: filled.toString(),
+    avgPrice: summary.price.toString(),
+    fee: summary.fee.toString(),
+    ...(summary.at > 0 ? { updatedAt: summary.at } : {}),
+    status: filled.gte(order.qty) ? "FILLED" : "CANCELED",
+  };
+}
+
 export async function readVenueSnapshot(
   cached: readonly LiveBookOrder[],
   ports: VenueReadPorts,
@@ -84,15 +128,26 @@ export async function readVenueSnapshot(
       order.clientId !== undefined &&
       gridClientIdOf(order.clientId) !== null,
   );
-  const finals = await Promise.all(
+  const unsettled: LiveBookOrder[] = [];
+  let failure: unknown;
+  const answers = await Promise.all(
     vanished.map(async (order) => {
-      const detail = await ports.orderDetail(order.orderId);
+      let detail: LiveBookOrder | null = null;
+      try {
+        detail = await ports.orderDetail(order.orderId);
+      } catch (error) {
+        failure = error;
+      }
+      if (detail !== null) return priceByTrades(detail, ports.orderTrades);
+      if (ports.confirmedGone?.(order.orderId)) return settleByTrades(order, ports.orderTrades);
       // Without it the fill (or the cancel) stays unknown, and a book that
       // guesses either way places against a ladder that is not there.
-      if (detail === null) throw new Error(`order-detail-missing:${order.orderId}`);
-      return priceByTrades(detail, ports.orderTrades);
+      unsettled.push(order);
+      return null;
     }),
   );
+  if (unsettled.length > 0) throw new UnsettledOrdersError(unsettled, failure);
+  const finals = answers.filter((order) => order !== null);
   return { orders: [...pending, ...finals], positions };
 }
 
@@ -102,6 +157,10 @@ export interface VenueReconciler {
    * current. Concurrent callers share one read.
    */
   ensure(): Promise<boolean>;
+  /** BUG-0883 — the orders whose unknown fate keeps the book owed. */
+  unsettled(): readonly LiveBookOrder[];
+  /** The trader's word for one of them; the next read settles it by its trades. */
+  confirmGone(orderId: string): void;
 }
 
 export function createVenueReconciler(
@@ -110,15 +169,24 @@ export function createVenueReconciler(
   onError: (error: unknown) => void = () => undefined,
 ): VenueReconciler {
   let running: Promise<boolean> | null = null;
+  let unsettled: readonly LiveBookOrder[] = [];
+  const confirmed = new Set<string>();
 
   const run = async (): Promise<boolean> => {
     book.beginRead();
     try {
-      const snapshot = await readVenueSnapshot(book.orders(), ports);
+      const snapshot = await readVenueSnapshot(book.orders(), {
+        ...ports,
+        confirmedGone: (orderId) => confirmed.has(orderId),
+      });
       book.applySnapshot(snapshot);
+      unsettled = [];
+      confirmed.clear();
       return true;
     } catch (error) {
       book.abortRead();
+      // Any other failure says nothing new about the orders already named.
+      if (error instanceof UnsettledOrdersError) unsettled = error.orders;
       // The book stays owed: placements remain refused until a read lands.
       onError(error);
       return false;
@@ -126,6 +194,10 @@ export function createVenueReconciler(
   };
 
   return {
+    unsettled: () => unsettled,
+    confirmGone(orderId) {
+      if (unsettled.some((order) => order.orderId === orderId)) confirmed.add(orderId);
+    },
     ensure() {
       if (running !== null) return running;
       if (!book.needsReconcile()) return Promise.resolve(true);

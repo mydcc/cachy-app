@@ -250,3 +250,99 @@ describe("FEAT-0879 H3 — reconciling the cached book", () => {
     expect(book.orders().map((o) => o.status)).toEqual(["FILLED"]);
   });
 });
+
+describe("BUG-0883 — an order the venue no longer answers for", () => {
+  const ports = (over: Record<string, unknown> = {}) => ({
+    pendingOrders: async () => [],
+    positions: async () => [],
+    orderDetail: async (): Promise<LiveBookOrder | null> => {
+      throw new Error("venue: order not found");
+    },
+    orderTrades: async () => [] as VenueTrade[],
+    ...over,
+  });
+
+  function setup(over: Record<string, unknown> = {}, cached: Partial<LiveBookOrder> = {}) {
+    const book = createLiveVenueBook(() => 5000);
+    book.applySnapshot({ orders: [order(cached)], positions: [] });
+    book.markGap();
+    return { book, reconciler: createVenueReconciler(book, ports(over)) };
+  }
+
+  it("names the order that halts the book, and keeps the book owed", async () => {
+    const { book, reconciler } = setup();
+
+    expect(await reconciler.ensure()).toBe(false);
+
+    expect(reconciler.unsettled().map((o) => o.orderId)).toEqual(["o-1"]);
+    expect(book.needsReconcile()).toBe(true);
+  });
+
+  it("settles it as cancelled once the trader confirmed and no trade names it", async () => {
+    const { book, reconciler } = setup();
+    await reconciler.ensure();
+
+    reconciler.confirmGone("o-1");
+
+    expect(await reconciler.ensure()).toBe(true);
+    expect(book.orders()).toMatchObject([{ orderId: "o-1", status: "CANCELED", filledQty: "0" }]);
+    expect(book.drainFills("g-1")).toEqual([]);
+    expect(reconciler.unsettled()).toEqual([]);
+  });
+
+  it.each([
+    ["0.004", "CANCELED"],
+    ["0.01", "FILLED"],
+  ])("books the %s its trades prove and ends it as %s", async (qty, status) => {
+    const { book, reconciler } = setup({ orderTrades: async () => [trade({ side: "BUY", qty } as never)] });
+    await reconciler.ensure();
+
+    reconciler.confirmGone("o-1");
+    await reconciler.ensure();
+
+    expect(book.orders()[0].status).toBe(status);
+    const fills = book.drainFills("g-1");
+    expect(fills.map((f) => [f.qty.toString(), f.price.toString(), f.fee?.toString()])).toEqual([[qty, "39000", "0.1"]]);
+  });
+
+  it.each([
+    ["the trades cannot be read", async () => { throw new Error("trades-unreadable"); }, {}],
+    ["a trade names another order", async () => [trade({ orderId: "o-9" })], {}],
+    ["the trades prove less than was already booked", async () => [], { filledQty: "0.004", avgPrice: "41000", status: "PARTIALLY_FILLED" }],
+  ])("stays halted although confirmed when %s", async (_case, orderTrades, cached) => {
+    const { book, reconciler } = setup({ orderTrades }, cached);
+    await reconciler.ensure();
+
+    reconciler.confirmGone("o-1");
+
+    expect(await reconciler.ensure()).toBe(false);
+    expect(book.needsReconcile()).toBe(true);
+    expect(reconciler.unsettled().map((o) => o.orderId)).toEqual(["o-1"]);
+  });
+
+  it("takes the venue's answer over the confirmation when there is one again", async () => {
+    let known = false;
+    const { book, reconciler } = setup({
+      orderDetail: async () => {
+        if (!known) throw new Error("venue: busy");
+        return order({ status: "FILLED", filledQty: "0.01", avgPrice: "40990" });
+      },
+    });
+    await reconciler.ensure();
+    reconciler.confirmGone("o-1");
+    known = true;
+
+    await reconciler.ensure();
+
+    expect(book.orders()[0].status).toBe("FILLED");
+  });
+
+  it("takes no confirmation for an order it has not named", async () => {
+    const { reconciler } = setup();
+
+    reconciler.confirmGone("o-1");
+
+    expect(await reconciler.ensure()).toBe(false);
+    expect(reconciler.unsettled().map((o) => o.orderId)).toEqual(["o-1"]);
+  });
+});
