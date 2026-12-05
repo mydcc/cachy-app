@@ -37,6 +37,7 @@ import type { GridRuntimeEnvironment, LiveGridPorts } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
 import {
   createLiveGridAdmission,
+  createLiveGridHold,
   LIVE_GRID_RUNNING,
   LIVE_GRID_VENUE,
   venueSettingsRefusal,
@@ -129,6 +130,8 @@ export interface LiveGridWiringDeps {
   strategyHash: (grid: GridDocument) => string;
   nextJournalId: () => string | number;
   registerAdmission: (fn: ((intent: OrderIntent) => boolean) | null) => void;
+  /** Refuses manual adds to a side a running live grid holds. */
+  registerHold: (fn: ((intent: OrderIntent) => boolean) | null) => void;
 }
 
 /** How long a failed read of the venue's book waits before the next try. */
@@ -383,6 +386,15 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     },
   };
 
+  // Read past `grids()`/`records()`, which swallow a failed read, and past the
+  // tab lock: a second tab places manual orders beside the grid too.
+  deps.registerHold(
+    createLiveGridHold({
+      grids: () => deps.grids(),
+      records: () => deps.records(),
+      activeAccountId: () => deps.activeAccount()?.id,
+    }),
+  );
   deps.registerAdmission(
     createLiveGridAdmission({
       grid: (id) => grids().find((g) => g.id === id),
@@ -506,6 +518,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       unsubscribeActivity();
       unsubscribeGaps();
       deps.registerAdmission(null);
+      deps.registerHold(null);
       deps.tabLock.release();
     },
   };

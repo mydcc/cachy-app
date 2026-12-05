@@ -1289,7 +1289,7 @@
         "liveVenueSettingsUnknown": "Margin-Modus, Hebel und Positionsmodus dieses Symbols konnten bei der Börse nicht gelesen werden, deshalb wurde nichts gestartet.",
         "liveMarginNotIsolated": "Dieses Symbol steht auf dem Konto nicht auf Isolated Margin. Stelle es an der Börse auf Isolated um; Cachy ändert das nicht für dich.",
         "liveLeverageMismatch": "Der Hebel des Kontos für dieses Symbol weicht vom Hebel des Grids ab. Stelle beide gleich ein; Cachy ändert das nicht für dich.",
-        "liveHedgeModeRequired": "Ein neutrales Live-Grid braucht das Konto im Hedge-Modus. Cachy ändert das nicht für dich.",
+        "liveHedgeModeRequired": "Ein Live-Grid braucht das Konto im Hedge-Modus. Cachy ändert das nicht für dich.",
         "liveGridsOff": "Live-Grids sind in Einstellungen → Risiko & Kill Switch abgeschaltet.",
         "liveLimitUnset": {
           "maxLeverage": "Der maximale Hebel ist nicht gesetzt. Setze ihn unter Einstellungen → Risiko & Kill Switch.",
@@ -5009,7 +5009,8 @@
     "unsupportedTimeInForce": "Order abgelehnt: {exchange} akzeptiert die Gültigkeit {timeInForce} nicht. Die Order wurde nicht gesendet.",
     "unsupportedTpSlAtEntry": "Order abgelehnt: {exchange} kann Take-Profit und Stop-Loss nicht mit der Einstiegsorder zusammen übernehmen. Sie wären stillschweigend verworfen worden und die Position wäre ungeschützt geöffnet worden.",
     "unplaceableStop": "Order abgelehnt: {exchange} kann den Stop-Loss für diese Order nicht platzieren — weder zusammen mit der Einstiegsorder noch als separate Order. Die Order wurde nicht gesendet. Die Positionsgröße braucht einen Stop, daher lässt sich eine Entry ohne Stop hier nicht berechnen — nutze eine Venue, die den Stop tragen kann.",
-    "unsupportedMultipleTakeProfits": "Order abgelehnt: {exchange} trägt nur ein Take-Profit-Ziel an der Einstiegsorder, es wurden aber {count} übergeben. Die überzähligen Ziele wären ohne Fehlermeldung verworfen worden."
+    "unsupportedMultipleTakeProfits": "Order abgelehnt: {exchange} trägt nur ein Take-Profit-Ziel an der Einstiegsorder, es wurden aber {count} übergeben. Die überzähligen Ziele wären ohne Fehlermeldung verworfen worden.",
+    "liveGridHoldsSide": "Order abgelehnt: Ein laufendes Live-Grid hält dieses Symbol und diese Seite. Die Börse führt nur eine Position je Seite, der Stop des Grids würde deine Aufstockung mit schließen. Stoppe zuerst das Grid."
   },
   "workerErrors": {
     "eventError": "Worker Fehler Event",

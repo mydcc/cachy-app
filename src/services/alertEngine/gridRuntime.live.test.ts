@@ -250,7 +250,7 @@ function livePorts(overrides: Partial<LiveGridPorts> = {}): LiveGridPorts {
     venueSettings: async () => ({
       marginMode: "ISOLATION",
       leverage: new Decimal(10),
-      positionMode: "ONE_WAY",
+      positionMode: "HEDGE",
     }),
     ...overrides,
   };
@@ -352,7 +352,7 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
           order.push(`read:${symbol}`);
           await new Promise<void>((resolve) => releases.push(resolve));
           order.push(`answer:${symbol}`);
-          return { marginMode: "ISOLATION", leverage: new Decimal(2), positionMode: "ONE_WAY" };
+          return { marginMode: "ISOLATION", leverage: new Decimal(2), positionMode: "HEDGE" };
         },
       }),
     );

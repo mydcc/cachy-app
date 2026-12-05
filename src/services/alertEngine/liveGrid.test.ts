@@ -86,7 +86,7 @@ function context(overrides: Partial<LiveGridContext> = {}): LiveGridContext {
         executing: { id: "acc-1", venue: "bitunix" },
         bind: true,
         policy: { "place-order": false, "cancel-order": false },
-        venue: { marginMode: "ISOLATION", leverage: new Decimal(5), positionMode: "ONE_WAY" },
+        venue: { marginMode: "ISOLATION", leverage: new Decimal(5), positionMode: "HEDGE" },
         ...overrides,
     };
 }
@@ -254,7 +254,7 @@ describe("ADR-0031 — the checks before a live start, arming or resume", () => 
     });
 
     it("refuses when the account's symbol leverage differs from the grid's (decision 7)", () => {
-        const venue = { marginMode: "ISOLATION", leverage: new Decimal(10), positionMode: "ONE_WAY" } as const;
+        const venue = { marginMode: "ISOLATION", leverage: new Decimal(10), positionMode: "HEDGE" } as const;
 
         expect(checkLiveGrid(liveGrid(), context({ venue }))).toEqual({
             ok: false,
@@ -265,12 +265,15 @@ describe("ADR-0031 — the checks before a live start, arming or resume", () => 
         expect(checkLiveGrid(liveGrid(), context({ venue: same }))).toMatchObject({ ok: true });
     });
 
-    it("refuses a neutral grid unless the account is in hedge mode (decision 7)", () => {
-        const neutral = liveGrid({ side: "neutral" });
-        const hedge = { marginMode: "ISOLATION", leverage: new Decimal(5), positionMode: "HEDGE" } as const;
+    it("refuses every live grid unless the account is in hedge mode (decision 7)", () => {
+        const oneWay = { marginMode: "ISOLATION", leverage: new Decimal(5), positionMode: "ONE_WAY" } as const;
 
-        expect(checkLiveGrid(neutral, context())).toEqual({ ok: false, reason: "live-hedge-mode-required" });
-        expect(checkLiveGrid(neutral, context({ venue: hedge }))).toMatchObject({ ok: true });
+        for (const side of ["long", "short", "neutral"] as const) {
+            expect(checkLiveGrid(liveGrid({ side }), context({ venue: oneWay }))).toEqual({
+                ok: false,
+                reason: "live-hedge-mode-required",
+            });
+        }
     });
 
     it("refuses a paper grid: it has nothing to check here", () => {

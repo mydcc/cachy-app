@@ -4256,6 +4256,7 @@ export type TranslationKey =
   | "orderGate.unsupportedTpSlAtEntry"
   | "orderGate.unplaceableStop"
   | "orderGate.unsupportedMultipleTakeProfits"
+  | "orderGate.liveGridHoldsSide"
   | "trade.closeAbortedSafety"
   | "trade.closeAllFailed"
   | "trade.closeAllUnverified"

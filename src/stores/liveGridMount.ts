@@ -38,7 +38,7 @@ import {
   buildTpslReadQueryParams,
 } from "../utils/exchange/venueQueries";
 import { logger } from "../services/logger";
-import { registerLiveGridAdmission } from "../services/orderGate";
+import { registerLiveGridAdmission, registerLiveGridHold } from "../services/orderGate";
 import type { OMSOrder, OMSPosition } from "../services/omsTypes";
 import { gridRuntime, type GridRuntimeEnvironment } from "../services/alertEngine/gridRuntime";
 import { gridWatchedSymbols, notifyGridPrice } from "../services/alertEngine/gridBookBus";
@@ -256,6 +256,7 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     strategyHash: (grid) => ruleSchema.gridContentHash(grid),
     nextJournalId: () => generateId(),
     registerAdmission: (fn) => registerLiveGridAdmission(fn),
+    registerHold: (fn) => registerLiveGridHold(fn),
   });
   // A tab that takes the lock over from a closed one acts on a book nobody
   // read: read the venue before the runtime does anything with it.

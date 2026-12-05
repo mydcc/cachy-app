@@ -633,6 +633,18 @@ export function registerLiveGridAdmission(fn: LiveGridAdmission | null): void {
     liveGridAdmission = fn;
 }
 
+/** Whether a running live grid holds the side a manual order would add to. */
+export type LiveGridHold = (intent: OrderIntent) => boolean;
+
+let liveGridHold: LiveGridHold | null = null;
+
+/** The live grid runtime registers its hold here (FEAT-0879). */
+export function registerLiveGridHold(fn: LiveGridHold | null): void {
+    liveGridHold = fn;
+}
+
+export const LIVE_GRID_HOLD_MESSAGE_KEY = "orderGate.liveGridHoldsSide";
+
 /** Whether an intent is a bot's grid order outside paper that a live grid's admission names. */
 function admittedLiveGrid(intent: OrderIntent): boolean {
     return (
@@ -932,6 +944,25 @@ class OrderGate {
                 messageKey: BOT_PAPER_ONLY_MESSAGE_KEY,
                 values: {},
             });
+        }
+
+        // --- live grid hold (FEAT-0879) ------------------------------------
+        // Paper has its own slot rule at the simulated book.
+        if (
+            (kind === "open" || kind === "add") &&
+            intent.origin !== "bot" &&
+            displayed.paperMode !== true &&
+            liveGridHold !== null
+        ) {
+            checked.push("liveGridHold");
+            if (liveGridHold(intent)) {
+                return refuse({
+                    field: "symbol",
+                    reason: "unsupported",
+                    messageKey: LIVE_GRID_HOLD_MESSAGE_KEY,
+                    values: {},
+                });
+            }
         }
 
         // --- account -------------------------------------------------------

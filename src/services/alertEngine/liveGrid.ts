@@ -147,7 +147,9 @@ export function checkLiveGrid(grid: GridDocument, ctx: LiveGridContext): LiveGri
 export function venueSettingsRefusal(grid: GridDocument, venue: LiveVenueSettings): string | null {
   if (venue.marginMode !== "ISOLATION") return "live-margin-not-isolated";
   if (!venue.leverage.eq(new Decimal(grid.leverage ?? "0"))) return "live-leverage-mismatch";
-  if (grid.side === "neutral" && venue.positionMode !== "HEDGE") return "live-hedge-mode-required";
+  // One-way netting would let an opposite order eat the grid's position, and
+  // the venue documents `tradeSide` for hedge mode only.
+  if (venue.positionMode !== "HEDGE") return "live-hedge-mode-required";
   return null;
 }
 
@@ -227,6 +229,39 @@ export function liveGridHeldSides(
     }
   }
   return held;
+}
+
+/** What the manual-add hold reads. */
+export interface LiveGridHoldPorts {
+  grids: () => readonly GridDocument[];
+  records: () => Readonly<Record<string, GridRuntimeRecord>>;
+  activeAccountId: () => string | undefined;
+}
+
+/**
+ * Whether a manual order would open or add on a side a running live grid holds.
+ * The venue keeps one position per side and cannot split ownership, so the
+ * grid's stop-out would close the add with it. Unreadable stores hold
+ * everything; a side the order does not name is any side of the symbol.
+ */
+export function createLiveGridHold(ports: LiveGridHoldPorts): (intent: OrderIntent) => boolean {
+  return (intent) => {
+    try {
+      const held = liveGridHeldSides(
+        ports.grids(),
+        ports.records(),
+        intent.displayed.accountId ?? ports.activeAccountId(),
+      );
+      const symbol = String(intent.payload.symbol ?? intent.displayed.symbol ?? "")
+        .trim()
+        .toUpperCase();
+      const side = String(intent.payload.side ?? intent.displayed.side ?? "").toUpperCase();
+      const sides = side === "BUY" ? ["long"] : side === "SELL" ? ["short"] : ["long", "short"];
+      return sides.some((direction) => held.has(`${symbol}:${direction}`));
+    } catch {
+      return true;
+    }
+  };
 }
 
 /** The clock difference allowed between a fill's time and its position's. */

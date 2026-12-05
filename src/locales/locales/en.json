@@ -1289,7 +1289,7 @@
         "liveVenueSettingsUnknown": "The exchange's margin mode, leverage and position mode for this symbol could not be read, so nothing was started.",
         "liveMarginNotIsolated": "This symbol is not in isolated margin on the account. Switch it to isolated on the exchange; Cachy does not change it for you.",
         "liveLeverageMismatch": "The account's leverage for this symbol differs from the grid's. Set them equal; Cachy does not change it for you.",
-        "liveHedgeModeRequired": "A neutral live grid needs the account in hedge mode. Cachy does not change it for you.",
+        "liveHedgeModeRequired": "A live grid needs the account in hedge mode. Cachy does not change it for you.",
         "liveGridsOff": "Live grids are switched off in Settings → Risk & Kill Switch.",
         "liveLimitUnset": {
           "maxLeverage": "The maximum leverage is not set. Set it under Settings → Risk & Kill Switch.",
@@ -5079,7 +5079,8 @@
     "unsupportedTimeInForce": "Order refused: {exchange} does not accept the time in force {timeInForce}. The order was not sent.",
     "unsupportedTpSlAtEntry": "Order refused: {exchange} cannot carry a take profit and stop loss on the entry order. They would have been dropped silently and the position would have opened unprotected.",
     "unplaceableStop": "Order refused: {exchange} cannot place the stop loss for this order — neither attached to the entry nor as a separate order. The order was not sent. Position sizing needs a stop, so an entry without one cannot be calculated here — use a venue that can carry the stop.",
-    "unsupportedMultipleTakeProfits": "Order refused: {exchange} carries only one take-profit target on an entry order, but {count} were supplied. The surplus targets would have been discarded without an error."
+    "unsupportedMultipleTakeProfits": "Order refused: {exchange} carries only one take-profit target on an entry order, but {count} were supplied. The surplus targets would have been discarded without an error.",
+    "liveGridHoldsSide": "Order refused: a running live grid holds this symbol and side. The exchange keeps one position per side, so the grid's stop would close your add with it. Stop the grid first."
   },
   "trade": {
     "closeAbortedSafety": "Close aborted for safety. Failed to cancel open orders.",

@@ -58,6 +58,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
   const listeners = new Set<(order: OMSOrder) => void>();
   const gapListeners = new Set<() => void>();
   const admissions: Array<unknown> = [];
+  const holds: Array<((intent: OrderIntent) => boolean) | null> = [];
   let tabHeld = true;
   const released = vi.fn();
   const grids: GridDocument[] = [grid()];
@@ -90,7 +91,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     removeOmsPosition: () => undefined,
     readOrderDetail: async () => null,
     readLeverageMarginMode: async () => ({ leverage: new Decimal(5), marginMode: "ISOLATION" }),
-    positionMode: () => "ONE_WAY",
+    positionMode: () => "HEDGE",
     cancelOrder: async () => undefined,
     placePositionStop: async () => undefined,
     grids: () => grids,
@@ -106,6 +107,9 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     registerAdmission: (fn) => {
       admissions.push(fn);
     },
+    registerHold: (fn) => {
+      holds.push(fn);
+    },
     ...over,
   };
   const wiring = createLiveGridWiring(deps);
@@ -113,6 +117,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     wiring,
     listeners,
     gapListeners,
+    holds,
     admissions,
     released,
     grids,
@@ -839,5 +844,54 @@ describe("FEAT-0879 review 3 R14 — a resume does not take over a manual positi
     await s.wiring.reconcile();
 
     expect(s.wiring.env.live?.slotConflict(grid(), { includePositions: false })).toEqual({ reason: "manual-position" });
+  });
+});
+
+describe("FEAT-0879 — a side a live grid holds takes no manual add", () => {
+  const manualOpen = (side: "BUY" | "SELL", symbol = "BTCUSDT") =>
+    ({
+      kind: "open",
+      endpoint: "/api/orders",
+      payload: { symbol, side },
+      displayed: { provider: "bitunix", accountFingerprint: "fp", paperMode: false, accountId: "acc-1", symbol, side },
+    }) as OrderIntent;
+  const running = (status: "active" | "paused" | "stopping" | "stopped") => ({
+    grids: () => [grid({ id: "g-1" })],
+    records: () => ({ "g-1": { status, openSlots: [], liveAccountId: "acc-1" } }),
+  });
+
+  it("holds the grid's side while it runs, and only that side and symbol", () => {
+    for (const status of ["active", "paused", "stopping"] as const) {
+      const held = setup(running(status)).holds[0]!;
+
+      expect(held(manualOpen("BUY"))).toBe(true);
+      expect(held(manualOpen("SELL"))).toBe(false);
+      expect(held(manualOpen("BUY", "ETHUSDT"))).toBe(false);
+    }
+    expect(setup(running("stopped")).holds[0]!(manualOpen("BUY"))).toBe(false);
+  });
+
+  it("holds it in a tab that does not own the runtime too", () => {
+    const s = setup({ ...running("active"), tabLock: { held: () => false, release: () => undefined } as never });
+
+    expect(s.holds[0]!(manualOpen("BUY"))).toBe(true);
+  });
+
+  it("holds everything while the grids cannot be read: unread is not free", () => {
+    const s = setup({
+      records: () => {
+        throw new Error("corrupt");
+      },
+    });
+
+    expect(s.holds[0]!(manualOpen("BUY"))).toBe(true);
+  });
+
+  it("lets go at teardown", () => {
+    const s = setup();
+
+    s.wiring.teardown();
+
+    expect(s.holds.at(-1)).toBeNull();
   });
 });
