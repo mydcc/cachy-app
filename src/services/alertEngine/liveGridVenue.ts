@@ -155,6 +155,11 @@ export interface LiveFillBook {
   drain(gridId: string, account?: string): LiveSlotFill[];
   /** Removes and returns the grid's queued fills observed under another account. */
   discardForeign(gridId: string, account: string): LiveSlotFill[];
+  /**
+   * BUG-0885 — the fill is journalled on the device: drop the copy a reload
+   * would otherwise hand out again.
+   */
+  settle(fill: LiveSlotFill): void;
   /** The cumulative size already booked for an order; zero when none was. */
   booked(orderId: string): Decimal;
 }
@@ -168,12 +173,88 @@ interface OrderMark {
   fee: Decimal;
   /** The filled size up to which the booked fee is the venue's own (N9). */
   feeThrough: Decimal;
+  /** BUG-0885 — this order's fills not yet journalled. */
+  queued: QueuedFill[];
+}
+
+/** A booked fill and the account it was observed under. */
+interface QueuedFill {
+  fill: LiveSlotFill;
+  account: string | undefined;
+}
+
+interface StoredFill {
+  gridId: string;
+  slotIndex: number;
+  leg: "open" | "close";
+  side?: "BUY" | "SELL";
+  orderId?: string;
+  qty: string;
+  price: string;
+  at: number;
+  fee?: string;
+  cumulative?: string;
+  account?: string;
+}
+
+interface StoredMark {
+  cum: string;
+  notional: string;
+  fee: string;
+  feeThrough: string;
+  queued?: StoredFill[];
 }
 
 /** Where the marks are kept on the device, so a reload books only what is new (N2). */
 export interface FillMarksStore {
   read: () => Readonly<Record<string, unknown>>;
-  write: (all: Record<string, { cum: string; notional: string; fee: string; feeThrough: string }>) => void;
+  write: (all: Record<string, StoredMark>) => void;
+}
+
+function storedFill({ fill, account }: QueuedFill): StoredFill {
+  const { qty, price, fee, cumulative, ...rest } = fill;
+  return {
+    ...rest,
+    qty: qty.toString(),
+    price: price.toString(),
+    ...(fee !== undefined ? { fee: fee.toString() } : {}),
+    ...(cumulative !== undefined ? { cumulative: cumulative.toString() } : {}),
+    ...(account !== undefined ? { account } : {}),
+  };
+}
+
+/** A stored fill read back, or `null`: an unreadable one is never guessed. */
+function queuedFill(raw: unknown): QueuedFill | null {
+  const v = raw as Partial<StoredFill> | null;
+  if (v === null || typeof v !== "object") return null;
+  const { gridId, slotIndex, leg, at, account } = v;
+  if (typeof gridId !== "string" || !Number.isInteger(slotIndex) || !Number.isFinite(at)) return null;
+  if (leg !== "open" && leg !== "close") return null;
+  try {
+    const qty = new Decimal(String(v.qty));
+    const price = new Decimal(String(v.price));
+    const fee = v.fee === undefined ? undefined : new Decimal(v.fee);
+    const cumulative = v.cumulative === undefined ? undefined : new Decimal(v.cumulative);
+    if (!qty.isFinite() || !qty.gt(0) || !price.isFinite() || !price.gt(0)) return null;
+    if (fee?.isFinite() === false || cumulative?.isFinite() === false) return null;
+    return {
+      account,
+      fill: {
+        gridId,
+        slotIndex: slotIndex as number,
+        leg,
+        side: v.side,
+        orderId: v.orderId,
+        qty,
+        price,
+        at: at as number,
+        ...(fee !== undefined ? { fee } : {}),
+        ...(cumulative !== undefined ? { cumulative } : {}),
+      },
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** As many orders as the marks remember; an older one's fills were long since booked. */
@@ -191,13 +272,17 @@ function readMarks(store: FillMarksStore | undefined): Map<string, OrderMark> {
     const v = value as Partial<Record<keyof OrderMark, unknown>> | null;
     if (v === null || typeof v !== "object") continue;
     try {
-      const mark: OrderMark = {
+      const amounts = {
         cum: new Decimal(String(v.cum)),
         notional: new Decimal(String(v.notional)),
         fee: new Decimal(String(v.fee)),
         feeThrough: new Decimal(String(v.feeThrough)),
       };
-      if (Object.values(mark).every((d) => d.isFinite() && !d.isNegative())) out.set(key, mark);
+      if (!Object.values(amounts).every((d) => d.isFinite() && !d.isNegative())) continue;
+      const queued = (Array.isArray(v.queued) ? v.queued : [])
+        .map(queuedFill)
+        .filter((entry) => entry !== null);
+      out.set(key, { ...amounts, queued });
     } catch {
       continue;
     }
@@ -237,17 +322,43 @@ function feeOf(
  */
 export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
   const marks = readMarks(store);
-  const pending = new Map<string, Array<{ fill: LiveSlotFill; account: string | undefined }>>();
+  const pending = new Map<string, QueuedFill[]>();
+  const enqueue = (entry: QueuedFill) => {
+    const queue = pending.get(entry.fill.gridId) ?? [];
+    queue.push(entry);
+    pending.set(entry.fill.gridId, queue);
+  };
+  // BUG-0885: what no page journalled yet is handed out again, oldest first.
+  [...marks.values()]
+    .flatMap((mark) => mark.queued)
+    .sort((a, b) => a.fill.at - b.fill.at)
+    .forEach(enqueue);
+  /** Drops entries from their orders' stored queues. */
+  const forget = (entries: readonly QueuedFill[]) => {
+    for (const entry of entries) {
+      for (const mark of marks.values()) {
+        const index = mark.queued.indexOf(entry);
+        if (index !== -1) mark.queued.splice(index, 1);
+      }
+    }
+  };
+  /** Drained and awaiting `settle`. */
+  const handedOut = new Map<LiveSlotFill, QueuedFill>();
   const persist = () => {
     if (store === undefined) return;
-    while (marks.size > MAX_FILL_MARKS) marks.delete(marks.keys().next().value as string);
-    const all: Record<string, { cum: string; notional: string; fee: string; feeThrough: string }> = {};
+    // A mark with a fill still queued is that fill's only copy: never evicted.
+    for (const [key, mark] of marks) {
+      if (marks.size <= MAX_FILL_MARKS) break;
+      if (mark.queued.length === 0) marks.delete(key);
+    }
+    const all: Record<string, StoredMark> = {};
     for (const [key, m] of marks) {
       all[key] = {
         cum: m.cum.toString(),
         notional: m.notional.toString(),
         fee: m.fee.toString(),
         feeThrough: m.feeThrough.toString(),
+        ...(m.queued.length > 0 ? { queued: m.queued.map(storedFill) } : {}),
       };
     }
     try {
@@ -273,7 +384,7 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       // of the last one and never book it.
       const key = event.orderId ?? event.clientId;
       const zero = new Decimal(0);
-      const mark = marks.get(key) ?? { cum: zero, notional: zero, fee: zero, feeThrough: zero };
+      const mark = marks.get(key) ?? { cum: zero, notional: zero, fee: zero, feeThrough: zero, queued: [] };
       if (cumulative.lte(mark.cum)) {
         // A replay (or an order the venue reports twice) books nothing new.
         return { kind: "ignored" };
@@ -295,14 +406,6 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       const price = mark.cum.gt(0) && own.isFinite() && own.gt(0) ? own : average;
       const stated = feeOf(mark, event.fee, cumulative);
       const fee = stated?.delta;
-      marks.delete(key);
-      marks.set(key, {
-        cum: cumulative,
-        notional,
-        fee: stated === undefined ? mark.fee : stated.total,
-        feeThrough: stated === undefined ? mark.feeThrough : cumulative,
-      });
-      persist();
       const fill: LiveSlotFill = {
         ...order,
         side: event.side,
@@ -313,9 +416,18 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
         at: event.at,
         ...(fee !== undefined ? { fee } : {}),
       };
-      const queue = pending.get(order.gridId) ?? [];
-      queue.push({ fill, account: event.account });
-      pending.set(order.gridId, queue);
+      const entry: QueuedFill = { fill, account: event.account };
+      marks.delete(key);
+      marks.set(key, {
+        cum: cumulative,
+        notional,
+        fee: stated === undefined ? mark.fee : stated.total,
+        feeThrough: stated === undefined ? mark.feeThrough : cumulative,
+        // BUG-0885: stored with the mark in one write, so neither exists alone.
+        queued: [...mark.queued, entry],
+      });
+      persist();
+      enqueue(entry);
       return { kind: "fill", fill };
     },
     booked: (orderId) => marks.get(orderId)?.cum ?? new Decimal(0),
@@ -324,14 +436,29 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       const mine = (entry: (typeof queue)[number]) =>
         account === undefined || entry.account === undefined || entry.account === account;
       pending.set(gridId, queue.filter((entry) => !mine(entry)));
-      return queue.filter(mine).map((entry) => entry.fill);
+      return queue.filter(mine).map((entry) => {
+        handedOut.set(entry.fill, entry);
+        return entry.fill;
+      });
     },
     discardForeign(gridId, account) {
       const queue = pending.get(gridId) ?? [];
       const foreign = (entry: (typeof queue)[number]) =>
         entry.account !== undefined && entry.account !== account;
       pending.set(gridId, queue.filter((entry) => !foreign(entry)));
-      return queue.filter(foreign).map((entry) => entry.fill);
+      const dropped = queue.filter(foreign);
+      if (dropped.length > 0) {
+        forget(dropped);
+        persist();
+      }
+      return dropped.map((entry) => entry.fill);
+    },
+    settle(fill) {
+      const entry = handedOut.get(fill);
+      if (entry === undefined) return;
+      handedOut.delete(fill);
+      forget([entry]);
+      persist();
     },
   };
 }

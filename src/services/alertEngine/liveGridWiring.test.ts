@@ -105,7 +105,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     grids: () => grids,
     records: () => records,
     rangeStops: () => ({}),
-    journal: { addEntry: () => true, has: () => false },
+    journal: { addEntry: () => true, has: () => false, persist: () => true },
     openings: { read: () => ({}), write: () => undefined },
     accountSize: () => new Decimal(10000),
     liveBalance: () => new Decimal(5000),
@@ -512,7 +512,7 @@ describe("FEAT-0879 review #5 — the wiring reads a vanished position's trades"
       omsPositions: () => held as never,
       readTrades,
       onExternalExit,
-      journal: { addEntry, has: () => false },
+      journal: { addEntry, has: () => false, persist: () => true },
     });
     await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
     s.wiring.env.fills();

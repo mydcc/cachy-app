@@ -58,6 +58,8 @@ export interface LiveVenueBook {
   drainFills(gridId: string, account?: string): LiveSlotFill[];
   /** BUG-0884 — drops the grid's queued fills of other accounts and names them. */
   discardForeignFills(gridId: string, account: string): LiveSlotFill[];
+  /** BUG-0885 — a drained fill is journalled on the device. */
+  settleFill(fill: LiveSlotFill): void;
   /**
    * An order the venue just accepted, listed from its answer: the channel's
    * echo comes later, and a pass in between would place the slot again.
@@ -270,6 +272,9 @@ export function createLiveVenueBook(
     },
     discardForeignFills(gridId, account) {
       return fills.discardForeign(gridId, account);
+    },
+    settleFill(fill) {
+      fills.settle(fill);
     },
     orders() {
       align();

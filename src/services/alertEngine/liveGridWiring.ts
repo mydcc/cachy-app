@@ -122,6 +122,8 @@ export interface LiveGridWiringDeps {
   journal: {
     addEntry: (entry: JournalEntry) => boolean;
     has: (id: string) => boolean;
+    /** Writes the journal now; false when it did not reach the device. */
+    persist: () => boolean;
     /** N7 — closes an opening's row once its slot has closed. */
     complete?: (id: string) => void;
   };

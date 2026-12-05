@@ -26,6 +26,7 @@
  * the first fill of a direction, and every fill is journalled at once.
  */
 
+import { createLiveFillBook } from "./liveGridVenue";
 import { describe, expect, it, vi } from "vitest";
 import { Decimal } from "decimal.js";
 import { BitunixApiError } from "../trade/tradeErrors";
@@ -129,6 +130,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             notePlaced: () => undefined,
             markGap: () => undefined,
             discardForeignFills: () => [],
+            settleFill: () => undefined,
             drainFills: (gridId) => {
                 const mine = fills.filter((f) => f.gridId === gridId);
                 for (const fill of mine) fills.splice(fills.indexOf(fill), 1);
@@ -143,6 +145,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             addEntry,
             has: (id: string) => journalEntries.some((entry) => String(entry.id) === id),
             complete,
+            persist: () => true,
         },
         accountSize: () => new Decimal(10000),
         liveBalance: () => new Decimal(2500),
@@ -1956,5 +1959,98 @@ describe("FEAT-0879 — a venue order never needs a clientId a second time", () 
         const env = createLiveGridEnvironment(baseEnv(), d.value);
 
         expect(env.orders().map((order) => order.clientOrderId)).toEqual(["grid:g-1:s0:open"]);
+    });
+});
+
+describe("BUG-0885 — a recovered fill survives a reload until it is journalled", () => {
+    function device() {
+        let stored: Record<string, unknown> = {};
+        return {
+            read: () => stored,
+            write: (all: Record<string, unknown>) => {
+                stored = JSON.parse(JSON.stringify(all));
+            },
+        };
+    }
+
+    /** One page: its own fill book over the device, and the journal it has stored. */
+    function page(marks: ReturnType<typeof device>, journal: JournalEntry[], stores = true) {
+        const book = createLiveFillBook(marks);
+        const d = deps();
+        d.journalEntries.push(...journal);
+        d.value.venue.drainFills = (gridId, account) => book.drain(gridId, account);
+        d.value.venue.settleFill = (fill) => book.settle(fill);
+        d.value.journal.persist = () => stores;
+        return { book, d, env: createLiveGridEnvironment(baseEnv(), d.value) };
+    }
+
+    const read = {
+        clientId: "grid:g-1:s0:open",
+        orderId: "o-1",
+        side: "BUY" as const,
+        status: "FILLED" as const,
+        filledQty: "0.01",
+        avgPrice: "40000",
+        at: 1,
+        account: "acc-1",
+    };
+
+    it("journals it after a reload between the venue read and the drain, once", () => {
+        const marks = device();
+        page(marks, []).book.apply(read);
+
+        const second = page(marks, []);
+        second.env.fills();
+        expect(second.d.addEntry).toHaveBeenCalledTimes(1);
+
+        const third = page(marks, second.d.journalEntries);
+        expect(third.book.apply(read)).toEqual({ kind: "ignored" });
+        third.env.fills();
+        expect(third.d.addEntry).not.toHaveBeenCalled();
+    });
+
+    it("keeps it while the journal could not be stored", () => {
+        const marks = device();
+        const first = page(marks, [], false);
+        first.book.apply(read);
+        first.env.fills();
+
+        // The entry never reached the device, so the next page journals it.
+        const second = page(marks, []);
+        second.env.fills();
+        expect(second.d.addEntry).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not count a replayed opening twice", () => {
+        const marks = device();
+        let openings: Record<string, unknown> = {};
+        const port = {
+            read: () => openings,
+            write: (all: unknown) => {
+                openings = JSON.parse(JSON.stringify(all));
+            },
+        };
+        const first = page(marks, [], false);
+        first.d.value.openings = port;
+        first.book.apply(read);
+        createLiveGridEnvironment(baseEnv(), first.d.value).fills();
+
+        const second = page(marks, []);
+        second.d.value.openings = port;
+        createLiveGridEnvironment(baseEnv(), second.d.value).fills();
+
+        expect(openings["g-1:0"]).toMatchObject({ qty: "0.01", journalIds: ["live:o-1:0.01"] });
+    });
+
+    it("drops it without a second entry when the journal already holds it", () => {
+        const marks = device();
+        const first = page(marks, [], false);
+        first.book.apply(read);
+        first.env.fills();
+
+        const second = page(marks, first.d.journalEntries);
+        second.env.fills();
+        expect(second.d.addEntry).not.toHaveBeenCalled();
+        expect(createLiveFillBook(marks).drain("g-1")).toEqual([]);
     });
 });

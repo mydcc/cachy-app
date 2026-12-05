@@ -78,6 +78,8 @@ export interface LiveVenueBook {
   drainFills: (gridId: string, account?: string) => LiveSlotFill[];
   /** Drops the grid's queued fills of other accounts and names them. */
   discardForeignFills: (gridId: string, account: string) => LiveSlotFill[];
+  /** A drained fill is journalled on the device. */
+  settleFill: (fill: LiveSlotFill) => void;
   /** The book missed something: read the venue before placing again. */
   markGap: () => void;
   /** An order the venue just accepted, listed before the channel echoes it. */
@@ -97,6 +99,8 @@ export interface LiveEnvironmentDeps {
     addEntry: (entry: JournalEntry) => boolean;
     /** Whether an entry with this id is already recorded. */
     has: (id: string) => boolean;
+    /** Writes the journal now; false when it did not reach the device. */
+    persist: () => boolean;
     /**
      * N7 — closes an opening's row once its slot has closed: the result lives
      * in the close's row, and an `Open` row left behind reads as a position.
@@ -1152,6 +1156,10 @@ export function createLiveGridEnvironment(
     },
     fills: () => {
       if (!active()) return base.fills();
+      /** BUG-0885 — the queued copy goes only once the journal holds the fill. */
+      const settleIfStored = (fill: LiveSlotFill) => {
+        if (deps.journal.persist()) deps.venue.settleFill(fill);
+      };
       if (deps.venue.needsReconcile()) void deps.reconcile?.();
       const out: PaperFill[] = [];
       const account = deps.accountId();
@@ -1166,13 +1174,18 @@ export function createLiveGridEnvironment(
           const knownId = liveFillId(fill);
           // Booked before a reload: neither the journal nor the runtime may
           // see it twice — the runtime would lay its counter-order again.
-          if (knownId !== null && deps.journal.has(knownId)) continue;
+          if (knownId !== null && deps.journal.has(knownId)) {
+            settleIfStored(fill);
+            continue;
+          }
           const id = knownId ?? deps.nextJournalId();
           const slot = `${fill.gridId}:${fill.slotIndex}`;
           // The venue's own fee; unnamed, an estimate at the account's taker
           // rate — a cost left out would shrink the day's loss.
           const fee = fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate());
-          if (fill.leg === "open") {
+          // BUG-0885: a replay after a journal that could not be stored finds
+          // its part already in the stored opening.
+          if (fill.leg === "open" && !openingRows.get(slot)?.includes(String(id))) {
             rememberOpening(slot, directionOfOpen(fill, grid), {
               price: fill.price,
               qty: fill.qty,
@@ -1216,10 +1229,11 @@ export function createLiveGridEnvironment(
             opening,
           });
           deps.journal.addEntry(entry);
-          if (fill.leg === "open") {
+          if (fill.leg === "open" && !openingRows.get(slot)?.includes(String(id))) {
             openingRows.set(slot, [...(openingRows.get(slot) ?? []), String(id)]);
             persistOpenings();
           }
+          settleIfStored(fill);
           out.push(asPaperFill(fill, grid, String(id), fee));
           if (fill.leg === "open" && fill.slotIndex >= 0) {
             const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
