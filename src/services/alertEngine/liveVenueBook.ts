@@ -64,6 +64,8 @@ export interface LiveVenueBook {
   markFillDelivered(fill: LiveSlotFill): void;
   /** Whether `drainFills` with the same arguments would hand out a fill. */
   hasQueuedFills(gridId: string, account?: string): boolean;
+  /** Whether a fill of the grid is not yet settled. */
+  holdsFill(gridId: string): boolean;
   /**
    * An order the venue just accepted, listed from its answer: the channel's
    * echo comes later, and a pass in between would place the slot again.
@@ -284,6 +286,7 @@ export function createLiveVenueBook(
       fills.markDelivered(fill);
     },
     hasQueuedFills: (gridId, account) => fills.hasQueued(gridId, account),
+    holdsFill: (gridId) => fills.holds(gridId),
     orders() {
       align();
       return orders;

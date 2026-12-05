@@ -128,6 +128,17 @@ export function removeGridAccount(accountId: string, remove: () => void): Promis
   return Promise.resolve(true);
 }
 
+let journalHold: ((gridId: string) => boolean) | null = null;
+
+export function setGridJournalHold(next: ((gridId: string) => boolean) | null): void {
+  journalHold = next;
+}
+
+/** BUG-0887 — whether a fill of the grid is booked but not yet in the journal. */
+export function gridAwaitsJournal(gridId: string): boolean {
+  return journalHold?.(gridId) ?? false;
+}
+
 /** BUG-0883 — a resting grid order whose fate the venue does not give. */
 export interface UnsettledGridOrder {
   orderId: string;

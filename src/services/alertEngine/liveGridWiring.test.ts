@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { gridAwaitsJournal } from "./gridBookBus";
 import { createLiveFillBook } from "./liveGridVenue";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
@@ -1312,5 +1313,33 @@ describe("BUG-0885 — a waiting fill nothing can drain leaves the beat idle", (
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("BUG-0887 — a grid with a fill the journal lacks is held", () => {
+  it("says so while the wiring runs, and no longer after teardown", () => {
+    let stored: Record<string, unknown> = {};
+    const fillMarks = {
+      read: () => stored,
+      write: (all: unknown) => {
+        stored = JSON.parse(JSON.stringify(all));
+      },
+    };
+    createLiveFillBook(fillMarks).apply({
+      clientId: "grid:g-1:s0:open",
+      orderId: "o-1",
+      side: "BUY",
+      status: "FILLED",
+      filledQty: "0.01",
+      avgPrice: "40000",
+      at: 1,
+      account: "acc-2",
+    });
+    const s = setup({ fillMarks });
+
+    expect(gridAwaitsJournal("g-1")).toBe(true);
+    expect(gridAwaitsJournal("g-2")).toBe(false);
+    s.wiring.teardown();
+    expect(gridAwaitsJournal("g-1")).toBe(false);
   });
 });

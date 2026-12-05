@@ -167,6 +167,8 @@ export interface LiveFillBook {
   markDelivered(fill: LiveSlotFill): void;
   /** Whether `drain` with the same arguments would hand out a fill. */
   hasQueued(gridId: string, account?: string): boolean;
+  /** Whether a fill of the grid is unsettled, here or as stored by another page. */
+  holds(gridId: string): boolean;
   /** The cumulative size already booked for an order; zero when none was. */
   booked(orderId: string): Decimal;
 }
@@ -495,6 +497,10 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       at.queued[at.index] = { ...entry, fill: { ...entry.fill, delivered: true } };
       persist();
     },
+    holds: (gridId) =>
+      [marks, readMarks(store)].some((all) =>
+        [...all.values()].some((mark) => mark.queued.some((entry) => entry.fill.gridId === gridId)),
+      ),
     hasQueued: (gridId, account) => (pending.get(gridId) ?? []).some((entry) => ofAccount(entry, account)),
   };
 }

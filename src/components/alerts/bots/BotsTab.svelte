@@ -51,6 +51,7 @@
     } from "../../../lib/rules/types";
     import { Decimal } from "decimal.js";
     import { readRuleStore } from "../../../services/alertEngine/armRule";
+    import { gridAwaitsJournal } from "../../../services/alertEngine/gridBookBus";
     import {
         deleteBot,
         isBot,
@@ -560,6 +561,14 @@
                     $_("settings.automation.deleteGridRefused", {
                         values: { name: pending.name },
                     }),
+                    "error",
+                );
+                return;
+            }
+            // BUG-0887: only the grid's document can journal a waiting fill.
+            if (gridAwaitsJournal(pending.id)) {
+                uiState.showToast(
+                    $_("settings.automation.deleteGridUnjournalled", { values: { name: pending.name } }),
                     "error",
                 );
                 return;

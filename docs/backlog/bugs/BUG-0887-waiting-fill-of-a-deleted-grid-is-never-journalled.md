@@ -2,7 +2,8 @@
 id: BUG-0887
 title: A fill still waiting when its grid is deleted is never journalled
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -32,13 +33,15 @@ The stored fill does not carry what a journal entry needs from its grid.
 
 ## Fix
 
-Open: store those fields with the queued fill, or refuse the deletion while a
-fill is waiting.
+The deletion is refused while a fill of the grid is unsettled, in this page or
+as another page stored it (`gridAwaitsJournal`). The delete dialog is the only
+path that removes a grid with a run, and the editor never changes a grid's
+`consequence_level`.
 
 ## Acceptance criteria
 
-- [ ] A test deletes a grid with a waiting fill and fails without the fix
-- [ ] The fill is journalled exactly once, or the deletion is refused
+- [x] A test deletes a grid with a waiting fill and fails without the fix
+- [x] The fill is journalled exactly once, or the deletion is refused
 
 ## Out of scope
 

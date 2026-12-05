@@ -47,7 +47,12 @@ import { findLiveSlotConflict, otherLiveBudgets } from "./liveGridBook";
 import { createLiveGridEnvironment, type StoredOpening } from "./liveGridEnvironment";
 import { createOmsVenueBook, mapOmsOrder } from "./liveGridOmsBook";
 import type { LiveGridLimits } from "./liveGridReadiness";
-import { publishUnsettledGridOrders, setGridOrderSettler, type UnsettledGridOrder } from "./gridBookBus";
+import {
+  publishUnsettledGridOrders,
+  setGridJournalHold,
+  setGridOrderSettler,
+  type UnsettledGridOrder,
+} from "./gridBookBus";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
@@ -358,6 +363,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     return bookAccount()?.id === account && venue.accountEpoch() === epoch && !listed();
   };
   setGridOrderSettler(settleOrder);
+  // BUG-0887: a grid's document is what journals its fills, so it stays until they are in.
+  setGridJournalHold((gridId) => venue.holdsFill(gridId));
   let coalesced: ReturnType<typeof setTimeout> | null = null;
   /** Reads once the burst is over; the book stays owed until then. */
   const reconcileSoon = (): void => {
@@ -604,6 +611,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       unsubscribeActivity();
       unsubscribeGaps();
       setGridOrderSettler(null);
+      setGridJournalHold(null);
       publishUnsettledGridOrders([]);
       deps.registerAdmission(null);
       deps.registerHold(null);

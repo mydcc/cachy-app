@@ -118,6 +118,7 @@ vi.mock("../../../locales/i18n", async () => {
 });
 
 import BotsTabTestHost, { botsTabHost } from "./BotsTabTestHost.svelte";
+import { setGridJournalHold } from "../../../services/alertEngine/gridBookBus";
 import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
 import { alertState } from "../../../stores/alerts.svelte";
@@ -935,6 +936,28 @@ describe("FEAT-0841 — compact automation desk", () => {
     // Its save is refused (`saveGridEdit`); the trader's input is not dropped unasked.
     expect(alertPanelState.gridMode).toBe(true);
     expect(alertPanelState.hasUnsavedDraft).toBe(true);
+  });
+
+  it("refuses to delete a grid with a fill the journal lacks — BUG-0887", () => {
+    localStorage.clear();
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    const toast = vi.spyOn(uiState, "showToast");
+    setGridJournalHold((gridId) => gridId === "grid-a");
+
+    try {
+      rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
+      flushSync();
+      confirmDelete("grid", "grid-a");
+
+      expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(true);
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("not in the journal yet"), "error");
+    } finally {
+      setGridJournalHold(null);
+      toast.mockRestore();
+    }
   });
 
   it("refuses a grid delete when exposure appears while the question is open", () => {

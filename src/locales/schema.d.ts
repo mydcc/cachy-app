@@ -2919,6 +2919,7 @@ export type TranslationKey =
   | "settings.automation.deleteBotExposure"
   | "settings.automation.deleteGridConfirm"
   | "settings.automation.deleteGridRefused"
+  | "settings.automation.deleteGridUnjournalled"
   | "settings.automation.deleteGridChanged"
   | "settings.automation.derivedFrom"
   | "settings.automation.lineage.fromAlarm"
