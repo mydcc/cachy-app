@@ -140,6 +140,8 @@ function directionConflict(
   const openingSide = direction === "long" ? "BUY" : "SELL";
   for (const order of orders) {
     if (normSymbol(order.symbol) !== target) continue;
+    // Only a resting order holds the slot; the cache keeps finished ones.
+    if (!isResting(order)) continue;
     if (isClosing(order) || order.side !== openingSide) continue;
     if (liveOrderOwner(order.clientId) === grid.id) continue;
     const owner = liveOrderOwner(order.clientId);
