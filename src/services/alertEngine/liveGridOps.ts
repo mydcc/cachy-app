@@ -28,6 +28,31 @@ import type { JournalEntry } from "../../stores/types";
 import { ownedRestingOrders, type LiveBookOrder } from "./liveGridBook";
 import type { LiveSlotFill } from "./liveGridVenue";
 import { missingVenueStops, type LiveVenueStop } from "./liveGridVenue";
+import type { PlacePositionTpSlParams } from "../trade/tpSlService";
+
+/** Decision 5 — the venue stop on one position, with what the gate checks it against. */
+export interface LivePositionStop {
+  symbol: string;
+  positionId: string;
+  side: "long" | "short";
+  price: Decimal;
+  /** The position's entry: the gate refuses a stop it cannot place on a side of it. */
+  entryPrice: Decimal;
+}
+
+/**
+ * Review 2, N1 — the request for a live grid's venue stop. The gate refuses a
+ * TP/SL without the position's side and entry, so both travel with it; a
+ * stop on the mark price, as decision 5 asks.
+ */
+export function positionStopParams(stop: LivePositionStop): PlacePositionTpSlParams {
+  return {
+    symbol: stop.symbol,
+    positionId: stop.positionId,
+    context: { side: stop.side, entryPrice: stop.entryPrice },
+    stopLoss: { price: stop.price, stopType: "MARK_PRICE" },
+  };
+}
 
 /** One order the venue is asked to cancel, named so nothing else can be hit. */
 export interface LiveCancelTarget {

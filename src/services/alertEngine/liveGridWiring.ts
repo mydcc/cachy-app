@@ -42,6 +42,7 @@ import { createOmsVenueBook } from "./liveGridOmsBook";
 import type { LiveGridLimits } from "./liveGridReadiness";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
+import type { LivePositionStop } from "./liveGridOps";
 import {
   readAllTrades,
   liveBookOrderOf,
@@ -93,12 +94,7 @@ export interface LiveGridWiringDeps {
   /** The account-wide position mode as last read, or `undefined`. */
   positionMode: () => string | undefined;
   cancelOrder: (symbol: string, orderId: string) => Promise<unknown>;
-  placePositionStop: (stop: {
-    symbol: string;
-    positionId: string;
-    side: "long" | "short";
-    price: Decimal;
-  }) => Promise<unknown>;
+  placePositionStop: (stop: LivePositionStop) => Promise<unknown>;
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   rangeStops: (gridId: string) => { stop?: Decimal; upperStop?: Decimal };

@@ -43,6 +43,7 @@ import { gridRuntime, type GridRuntimeEnvironment } from "../services/alertEngin
 import { readGridStates, readGrids } from "../services/alertEngine/gridStore";
 import { createLiveGridWiring, type LiveGridWiring } from "../services/alertEngine/liveGridWiring";
 import type { StoredOpening } from "../services/alertEngine/liveGridEnvironment";
+import { positionStopParams } from "../services/alertEngine/liveGridOps";
 import { acquireLiveTabLock, type TabLocks } from "../services/alertEngine/liveGridTabLock";
 import { accountState } from "./account.svelte";
 import { confirmationPolicyStore } from "./confirmationPolicy.svelte";
@@ -189,12 +190,7 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
       ),
     positionMode: () => accountState.positionMode,
     cancelOrder: (symbol, orderId) => tradeService.cancelOrder(symbol, orderId),
-    placePositionStop: (stop) =>
-      tradeService.placePositionTpSl({
-        symbol: stop.symbol,
-        positionId: stop.positionId,
-        stopLoss: { price: stop.price, stopType: "MARK_PRICE" },
-      }),
+    placePositionStop: (stop) => tradeService.placePositionTpSl(positionStopParams(stop)),
     grids: () => readGrids(),
     records: () => readGridStates(),
     rangeStops: (gridId) => gridRuntime.runRangeStops(gridId),

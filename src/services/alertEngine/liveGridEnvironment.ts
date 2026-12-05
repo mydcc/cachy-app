@@ -41,7 +41,12 @@ import {
   type LiveBookPosition,
   isResting,
 } from "./liveGridBook";
-import { ensureVenueStops, liveGridJournalEntry, withdrawOwnedOrders } from "./liveGridOps";
+import {
+  ensureVenueStops,
+  liveGridJournalEntry,
+  withdrawOwnedOrders,
+  type LivePositionStop,
+} from "./liveGridOps";
 import { LIVE_GRID_RUNNING } from "./liveGrid";
 import { tradesSummary, type VenueTrade } from "./liveGridVenueReads";
 import type { LiveCancelFn } from "./liveGridOps";
@@ -74,12 +79,7 @@ export interface LiveEnvironmentDeps {
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   cancelOrders: LiveCancelFn;
   /** The venue's own stop on one position (decision 5), addressed by its id. */
-  placePositionStop: (stop: {
-    symbol: string;
-    positionId: string;
-    side: "long" | "short";
-    price: Decimal;
-  }) => Promise<void>;
+  placePositionStop: (stop: LivePositionStop) => Promise<void>;
   journal: {
     addEntry: (entry: JournalEntry) => boolean;
     /** Whether an entry with this id is already recorded. */
@@ -755,7 +755,14 @@ export function createLiveGridEnvironment(
       async (stop) => {
         const positionId = positions.get(stop.side);
         if (positionId === undefined) throw new Error("venue-position-unknown");
-        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop });
+        // N1: the gate checks a stop against its position's entry; without
+        // one the stop is unsendable, and is refused here, visibly.
+        const entry = deps.venue.positions().find((p) => p.positionId === positionId)?.entryPrice;
+        const entryPrice = entry === undefined || entry === "" ? null : new Decimal(entry);
+        if (entryPrice === null || !entryPrice.isFinite() || !entryPrice.gt(0)) {
+          throw new Error("venue-position-entry-unknown");
+        }
+        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop, entryPrice });
         placedStops.set(stop.side, { positionId, price: stop.price, checkedAt: clock() });
         opened.delete(stop.side);
       },

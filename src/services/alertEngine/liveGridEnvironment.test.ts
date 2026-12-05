@@ -664,7 +664,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(next.positionSize?.toString()).toBe("0.01");
     });
 
-    const longPosition = { symbol: "BTCUSDT", side: "long" as const, qty: "0.01", positionId: "pos-1" };
+    const longPosition = { symbol: "BTCUSDT", side: "long" as const, qty: "0.01", positionId: "pos-1", entryPrice: "41000" };
 
     it("names the venue position on each entry, also once the position is gone (review #8)", () => {
         const d = deps();
@@ -691,17 +691,35 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
         // The venue's endpoint takes the symbol and the position id
         // (docs/bitunix-api/06_tp_sl.md, Place Position TP/SL Order).
+        // The gate checks a stop against the position's side and entry, so
+        // both go with it (review 2, N1).
         expect(d.placePositionStop).toHaveBeenCalledWith({
             symbol: "BTCUSDT",
             positionId: "pos-1",
             side: "long",
             price: new Decimal(38000),
+            entryPrice: new Decimal(41000),
         });
 
         d.fills.push(openFill({ slotIndex: 1, orderId: "o-2" }));
         env.fills();
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(d.placePositionStop).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses to send a stop for a position whose entry the venue does not name (N1)", async () => {
+        const d = deps();
+        d.positions.push({ ...longPosition, entryPrice: undefined });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        // Unsendable through the gate, so not sent: the grid opens nothing instead.
+        expect(d.placePositionStop).not.toHaveBeenCalled();
+        await expect(
+            env.placeGridOrder({ leg: "open", attribution: { botId: "g-1" } } as never),
+        ).rejects.toThrow(VENUE_STOP_MISSING);
     });
 
     it("puts the run's resolved range stop at the venue, not only the grid's own (C2)", async () => {
