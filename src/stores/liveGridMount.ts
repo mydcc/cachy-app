@@ -138,13 +138,14 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
   const locks =
     typeof navigator !== "undefined" ? (navigator as { locks?: TabLocks }).locks : undefined;
 
-  return createLiveGridWiring({
+  const tabLock = acquireLiveTabLock(locks);
+  const wiring = createLiveGridWiring({
     base: deps.base,
     limits: () => riskState.liveGridLimits(),
     paperEnabled: () => paperState.enabled,
     activeAccount: () => activeAccount(),
     requires: (action) => confirmationPolicyStore.requires(action),
-    tabLock: acquireLiveTabLock(locks),
+    tabLock,
     omsPositions: deps.oms.positions,
     subscribeOrders: deps.oms.subscribe,
     subscribeGaps: deps.subscribeGaps,
@@ -256,4 +257,10 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     nextJournalId: () => generateId(),
     registerAdmission: (fn) => registerLiveGridAdmission(fn),
   });
+  // A tab that takes the lock over from a closed one acts on a book nobody
+  // read: read the venue before the runtime does anything with it.
+  tabLock.whenHeld(() => {
+    void wiring.reconcile(true);
+  });
+  return wiring;
 }

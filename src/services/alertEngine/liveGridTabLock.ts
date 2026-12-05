@@ -32,6 +32,10 @@ export interface TabLocks {
     options: { ifAvailable: true },
     callback: (lock: { name: string } | null) => Promise<unknown> | unknown,
   ): Promise<unknown>;
+  request(
+    name: string,
+    callback: (lock: { name: string }) => Promise<unknown> | unknown,
+  ): Promise<unknown>;
 }
 
 export interface LiveTabLock {
@@ -39,27 +43,42 @@ export interface LiveTabLock {
   held(): boolean;
   /** Let go, so another tab can take over. */
   release(): void;
+  /** Runs `fn` when this tab trades live: now, or once the other tab lets go. */
+  whenHeld(fn: () => void): void;
 }
 
 export const LIVE_TAB_LOCK_NAME = "cachy-live-grids";
 
 export function acquireLiveTabLock(locks: TabLocks | undefined): LiveTabLock {
   let held = false;
+  let granted = false;
+  let queued = false;
   let release: () => void = () => undefined;
   let released = false;
+  const waiting: Array<() => void> = [];
+
+  const hold = (lock: { name: string } | null): Promise<void> | undefined => {
+    if (lock === null || released) return undefined;
+    granted = true;
+    held = true;
+    for (const fn of waiting.splice(0)) fn();
+    // The lock lasts as long as this promise stays pending.
+    return new Promise<void>((resolve) => {
+      release = () => {
+        held = false;
+        resolve();
+      };
+    });
+  };
 
   if (locks !== undefined) {
     void locks
-      .request(LIVE_TAB_LOCK_NAME, { ifAvailable: true }, (lock) => {
-        if (lock === null || released) return undefined;
-        held = true;
-        // The lock lasts as long as this promise stays pending.
-        return new Promise<void>((resolve) => {
-          release = () => {
-            held = false;
-            resolve();
-          };
-        });
+      .request(LIVE_TAB_LOCK_NAME, { ifAvailable: true }, hold)
+      .then(() => {
+        // Another tab holds it: queue behind it and take over when it lets go.
+        if (granted || queued || released) return;
+        queued = true;
+        return locks.request(LIVE_TAB_LOCK_NAME, hold);
       })
       .catch(() => {
         held = false;
@@ -71,6 +90,10 @@ export function acquireLiveTabLock(locks: TabLocks | undefined): LiveTabLock {
     release() {
       released = true;
       release();
+    },
+    whenHeld(fn) {
+      if (held) fn();
+      else waiting.push(fn);
     },
   };
 }
