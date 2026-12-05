@@ -96,8 +96,11 @@ export function mapOmsPosition(position: OMSPosition): {
 export interface OmsBookPorts {
   orders: () => readonly OMSOrder[];
   positions: () => readonly OMSPosition[];
-  /** Where the OMS announces an order transition; `null` unregisters. */
-  observeOrder: (fn: ((order: OMSOrder) => void) | null) => void;
+  /**
+   * Subscribes to the OMS's order transitions; the returned function removes
+   * this listener only, never another one (the notifications listen too).
+   */
+  observeOrder: (fn: (order: OMSOrder) => void) => () => void;
 }
 
 export interface OmsVenueBook extends LiveVenueBook {
@@ -148,8 +151,7 @@ export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
           price: mapped.price,
         });
       };
-      ports.observeOrder(listener);
-      return () => ports.observeOrder(null);
+      return ports.observeOrder(listener);
     },
     reconcile() {
       snapshot();

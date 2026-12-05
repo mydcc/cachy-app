@@ -112,9 +112,12 @@ describe("the OMS-backed book", () => {
     function wiring() {
         let orders: OMSOrder[] = [];
         let positions: OMSPosition[] = [];
-        let observer: ((order: OMSOrder) => void) | null = null;
-        const observe = vi.fn((fn: ((order: OMSOrder) => void) | null) => {
-            observer = fn;
+        const listeners = new Set<(order: OMSOrder) => void>();
+        const observe = vi.fn((fn: (order: OMSOrder) => void) => {
+            listeners.add(fn);
+            return () => {
+                listeners.delete(fn);
+            };
         });
         const book = createOmsVenueBook({
             orders: () => orders,
@@ -130,7 +133,8 @@ describe("the OMS-backed book", () => {
             setPositions: (next: OMSPosition[]) => {
                 positions = next;
             },
-            push: (order: OMSOrder) => observer?.(order),
+            push: (order: OMSOrder) => listeners.forEach((fn) => fn(order)),
+            listeners,
         };
     }
 
@@ -144,7 +148,20 @@ describe("the OMS-backed book", () => {
         expect(w.observe).toHaveBeenCalledTimes(1);
         expect(w.book.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.01"]);
         off();
-        expect(w.observe).toHaveBeenLastCalledWith(null);
+        expect(w.listeners.size).toBe(0);
+    });
+
+    it("detaches only its own listener, leaving another one in place (H7)", () => {
+        const w = wiring();
+        const other = vi.fn();
+        w.listeners.add(other);
+        const off = w.book.subscribe();
+
+        off();
+        w.push(omsOrder());
+
+        expect(other).toHaveBeenCalledTimes(1);
+        expect(w.listeners.size).toBe(1);
     });
 
     it("reads unreadable until the first reconcile", () => {

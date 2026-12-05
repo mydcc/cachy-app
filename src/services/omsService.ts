@@ -40,6 +40,21 @@ export function registerOrderTransitionObserver(fn: OrderTransitionObserver | nu
     transitionObserver = fn;
 }
 
+/**
+ * Further listeners beside the notification slot. A live grid reads its fills
+ * here: sharing the one slot meant whichever registered last silenced the
+ * other, and a grid's teardown switched the notifications off too.
+ */
+const transitionSubscribers = new Set<OrderTransitionObserver>();
+
+/** Adds a listener; the returned function removes exactly that listener. */
+export function subscribeOrderTransitions(fn: OrderTransitionObserver): () => void {
+    transitionSubscribers.add(fn);
+    return () => {
+        transitionSubscribers.delete(fn);
+    };
+}
+
 class OrderManagementSystem {
     private orders = new Map<string, OMSOrder>();
     private positions = new Map<string, OMSPosition>();
@@ -99,12 +114,17 @@ class OrderManagementSystem {
     }
 
     private announceTransition(order: OMSOrder): void {
-        if (!transitionObserver) return;
-        try {
-            transitionObserver(order);
-        } catch (e) {
-            // An observer must never break order bookkeeping.
-            logger.warn("market", "[OMS] Transition observer threw", e);
+        const listeners = transitionObserver
+            ? [transitionObserver, ...transitionSubscribers]
+            : [...transitionSubscribers];
+        for (const listener of listeners) {
+            try {
+                listener(order);
+            } catch (e) {
+                // An observer must never break order bookkeeping, nor keep
+                // the next one from hearing about it.
+                logger.warn("market", "[OMS] Transition observer threw", e);
+            }
         }
     }
 
