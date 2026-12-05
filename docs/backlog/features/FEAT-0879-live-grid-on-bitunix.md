@@ -98,6 +98,15 @@ in stages, each its own PR with human review:
   run; a recovered market close is priced by its trades; a live grid's
   position is not imported again by the history sync; a refused price stop
   is fired again.
+  A third pass over the branch added: the venue stop request carries what
+  the order gate checks, goes out at the symbol's tick toward the position
+  and is compared as sent; a live order is booked only by its new part,
+  fill and fee marks persisted; an exit is followed per venue position and
+  only from a current book; an opening's journal row is closed with its
+  slot; the history sync leaves a running live grid's open side alone;
+  trade history is paged by `skip`, a trade without a side counts only
+  where the order, the grid leg or reduce-only proves it; positions read
+  while paper or another account executes never reach the live OMS.
 - Open decision (owner): a manual add to a live grid's position. The venue
   holds one position per side and cannot split ownership, so a stop-out
   closes the add with it. Proposed: refuse manual adds while a live grid
