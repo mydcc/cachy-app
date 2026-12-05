@@ -1326,7 +1326,8 @@
         "confirm": "Run live",
         "confirmAnyway": "Run live anyway",
         "cancel": "Cancel"
-      }
+      },
+      "liveHidden": "Live grids listed under another account: {count}"
     }
   },
   "journal": {

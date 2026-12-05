@@ -790,6 +790,16 @@ export class GridRuntime {
     }
   }
 
+  /**
+   * FEAT-0879 — the venue book a live grid's row is read against; `null` while
+   * paper executes or no venue runtime exists.
+   */
+  public liveBook(): GridBook | null {
+    const env = this.env;
+    if (!env?.live || env.paperEnabled()) return null;
+    return this.buildBook(env);
+  }
+
   private buildBook(env: GridRuntimeEnvironment): GridBook {
     let grids: GridDocument[] = [];
     let states: Record<string, GridRuntimeRecord> = {};

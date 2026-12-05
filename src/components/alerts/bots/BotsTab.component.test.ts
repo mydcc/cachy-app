@@ -127,6 +127,7 @@ import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { settingsState } from "../../../stores/settings.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
 import { riskState } from "../../../stores/riskLimits.svelte";
+import { activeAccount } from "../../../stores/settings/activeAccount";
 import { gridRuntime } from "../../../services/alertEngine/gridRuntime";
 import { readGrids, saveGrid, writeGridState } from "../../../services/alertEngine/gridStore";
 import type { GridDocument } from "../../../lib/rules/types";
@@ -420,6 +421,56 @@ describe("FEAT-0879 — Run live from the grid list", () => {
     const written = readGrids();
     expect(written.map((g) => g.consequence_level)).toEqual(["simulate", "send"]);
     expect(start).toHaveBeenCalledWith(written[1].id, undefined);
+  });
+});
+
+describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)", () => {
+  const row = () => host.querySelector('[data-testid="control-grid-row-grid-live"]');
+  const hidden = () => host.querySelector('[data-testid="grids-live-hidden"]');
+
+  function listLiveGrid(options: { paper: boolean; boundTo?: string }) {
+    paperState.setEnabled(options.paper);
+    saveGrid(grid("grid-live", { consequence_level: "send" }));
+    writeGridState("grid-live", {
+      status: "active",
+      openSlots: [],
+      liveAccountId: options.boundTo ?? activeAccount()!.id,
+    });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+  }
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is not listed while paper trading is on, and the list says one is elsewhere", () => {
+    listLiveGrid({ paper: true });
+
+    expect(row()).toBeNull();
+    expect(hidden()?.textContent).toContain("1");
+  });
+
+  it("is not listed under another account", () => {
+    listLiveGrid({ paper: false, boundTo: "someone-else" });
+
+    expect(row()).toBeNull();
+    expect(hidden()).not.toBeNull();
+  });
+
+  it("is listed under its account with the venue book's state", () => {
+    vi.spyOn(gridRuntime, "liveBook").mockImplementation(() => ({
+      executingAccount: `live:${activeAccount()!.id}`,
+      positions: [],
+      orders: [],
+    }));
+
+    listLiveGrid({ paper: false });
+
+    expect(hidden()).toBeNull();
+    expect(host.querySelector('[data-testid="control-grid-state-grid-live"]')?.textContent?.trim()).toBe(
+      translation(en as Record<string, unknown>, "botsList.state.active"),
+    );
   });
 });
 

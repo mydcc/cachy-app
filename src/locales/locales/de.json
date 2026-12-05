@@ -1326,7 +1326,8 @@
         "confirm": "Live schalten",
         "confirmAnyway": "Trotzdem live schalten",
         "cancel": "Abbrechen"
-      }
+      },
+      "liveHidden": "Live-Grids unter einem anderen Konto: {count}"
     }
   },
   "journal": {

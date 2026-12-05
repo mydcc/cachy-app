@@ -1153,6 +1153,7 @@ export type TranslationKey =
   | "botsList.grid.runLive.confirm"
   | "botsList.grid.runLive.confirmAnyway"
   | "botsList.grid.runLive.cancel"
+  | "botsList.grid.liveHidden"
   | "journal.title"
   | "journal.viewScreenshot"
   | "journal.closeLightbox"

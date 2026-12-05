@@ -107,8 +107,8 @@
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import LiveGridConfirm from "./LiveGridConfirm.svelte";
     import { runGridLive } from "../../../services/alertEngine/runGridLive";
-    import { isGridPaperOnly } from "../../../services/alertEngine/botAccount";
-    import type { GridStartOptions } from "../../../services/alertEngine/gridRuntime";
+    import { isGridPaperOnly, isLiveGrid } from "../../../services/alertEngine/botAccount";
+    import { gridRuntime, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
     import { riskState } from "../../../stores/riskLimits.svelte";
     import { activeAccount } from "../../../stores/settings/activeAccount";
     import { gridFilledInWindow } from "../../../lib/calculators/gridLadder";
@@ -767,7 +767,7 @@
     let gridRealizedById = $derived.by(() => {
         const records = botTrackRecords(
             entriesForTradeMode(journalState.entries, "paper"),
-        );
+        ).concat(botTrackRecords(entriesForTradeMode(journalState.entries, "live")));
         const totals = new Map<string, Decimal>();
         for (const rec of records) {
             totals.set(rec.botId, (totals.get(rec.botId) ?? new Decimal(0)).plus(rec.totalPnl));
@@ -794,6 +794,29 @@
         startRefusedReason: string | null;
     }
 
+    /**
+     * ADR-0028 — a live grid is listed under the account it is bound to only;
+     * an unbound one under any account that could bind it.
+     */
+    let listedGrids = $derived.by(() => {
+        const account = paperState.enabled ? undefined : activeAccount();
+        return gridRead.grids.filter((grid) => {
+            if (!isLiveGrid(grid)) return true;
+            if (account?.exchange !== "bitunix") return false;
+            return (gridRead.states[grid.id]?.liveAccountId ?? account.id) === account.id;
+        });
+    });
+    let hiddenLiveGridCount = $derived(gridRead.grids.length - listedGrids.length);
+
+    /* The venue book is no rune: a listed live grid is read again on a beat. */
+    const LIVE_ROW_TICK_MS = 2_000;
+    let liveTick = $state(0);
+    $effect(() => {
+        if (!listedGrids.some(isLiveGrid)) return;
+        const handle = setInterval(() => (liveTick += 1), LIVE_ROW_TICK_MS);
+        return () => clearInterval(handle);
+    });
+
     let gridBaseViews = $derived.by<ControlGridView[]>(() => {
         const activeGrids = gridRead.grids.map((g) => ({
             grid: g,
@@ -806,13 +829,17 @@
             activeGrids,
             bookUnreadable: paperState.bookUnreadable,
         };
-        return gridRead.grids.map((grid) => {
+        void liveTick;
+        const venueBook = listedGrids.some(isLiveGrid) ? gridRuntime.liveBook() : null;
+        return listedGrids.map((grid) => {
             const rec = gridRead.states[grid.id];
-            const life = deriveGridState(grid, rec, book);
-            const positions = paperState.positions.filter(
+            // Without a venue runtime a live grid reads as account unavailable.
+            const own = isLiveGrid(grid) ? (venueBook ?? { ...book, executingAccount: null, positions: [], orders: [] }) : book;
+            const life = deriveGridState(grid, rec, own);
+            const positions = own.positions.filter(
                 (p) => p.origin === "bot" && p.botId === grid.id,
             );
-            const restingOrderCount = paperState.orders.filter(
+            const restingOrderCount = own.orders.filter(
                 (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
             ).length;
             // FEAT-0872: once trailed, only the window's open slots count.
@@ -1454,6 +1481,12 @@
                             count: gridViews.filter((v) => v.status === "account_unavailable").length,
                         },
                     })}
+                </p>
+            {/if}
+
+            {#if hiddenLiveGridCount > 0}
+                <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="grids-live-hidden">
+                    {$_("botsList.grid.liveHidden", { values: { count: hiddenLiveGridCount } })}
                 </p>
             {/if}
 
