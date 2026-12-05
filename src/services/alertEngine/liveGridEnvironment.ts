@@ -121,8 +121,11 @@ export interface LiveEnvironmentDeps {
     read: () => Readonly<Record<string, unknown>>;
     write: (all: Record<string, StoredOpening>) => void;
   };
-  /** Reads the venue into the book (`liveGridReconcile.ts`); shared, never doubled. */
-  reconcile?: () => Promise<boolean>;
+  /**
+   * Reads the venue into the book (`liveGridReconcile.ts`); shared, never
+   * doubled. `urgent` reads now, whatever back-off is running.
+   */
+  reconcile?: (urgent?: boolean) => Promise<boolean>;
   /**
    * The stop-loss prices of the pending TP/SL orders on one position, read at
    * the venue now; throws when unread (review #6).
@@ -539,11 +542,18 @@ export function createLiveGridEnvironment(
    * close never races an order still resting at the venue.
    */
   const pendingCancels = new Map<string, Promise<{ failed: number }>>();
+  /** Orders a cancel went out for, so a stop-out does not ask twice. */
+  const cancelSent = new Map<string, Set<string>>();
   /** Grids whose venue stop was refused: they open nothing until it holds. */
   const unprotected = new Set<string>();
   const protecting = new Set<string>();
-  const withdraw = (botId: string, leg?: "open" | "close"): number => {
-    const targets = ownedRestingOrders(botId, deps.venue.orders(), leg);
+  const withdraw = (botId: string, leg?: "open" | "close", unsentOnly = false): number => {
+    const asked = cancelSent.get(botId) ?? new Set<string>();
+    cancelSent.set(botId, asked);
+    const targets = ownedRestingOrders(botId, deps.venue.orders(), leg).filter(
+      (order) => !unsentOnly || !asked.has(order.orderId),
+    );
+    for (const order of targets) asked.add(order.orderId);
     const sent = withdrawOwnedOrders(botId, targets, deps.cancelOrders, leg).then(
       (result) => ({ failed: result.failed.length }),
       // A call that threw settled nothing: every target counts as failed.
@@ -1019,10 +1029,26 @@ export function createLiveGridEnvironment(
       return base.closePosition(params);
     },
     settleCancels: async (botId) => {
-      const pending = pendingCancels.get(botId);
-      if (pending === undefined) return { failed: 0 };
-      pendingCancels.delete(botId);
-      return pending;
+      const settle = async () => {
+        const pending = pendingCancels.get(botId);
+        if (pending === undefined) return { failed: 0 };
+        pendingCancels.delete(botId);
+        return pending;
+      };
+      const sent = await settle();
+      // A refused cancel closes nothing anyway, and its read waits its turn.
+      if (sent.failed > 0 || !active() || !deps.venue.needsReconcile()) {
+        cancelSent.delete(botId);
+        return sent;
+      }
+      // Review 3 R9: the cancels went out of a book that may miss an order;
+      // what a gap hid would fill beside the position being closed.
+      const read = (await deps.reconcile?.(true)) ?? false;
+      if (!read || deps.venue.needsReconcile()) return { failed: sent.failed + 1 };
+      withdraw(botId, undefined, true);
+      const hidden = await settle();
+      cancelSent.delete(botId);
+      return { failed: sent.failed + hidden.failed };
     },
     fills: () => {
       if (!active()) return base.fills();

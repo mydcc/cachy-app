@@ -1629,3 +1629,53 @@ describe("FEAT-0879 review 3 R5 — openings rest as maker orders (ADR-0031 deci
         expect(place.mock.calls.map(([params]) => (params as { effect?: string }).effect)).toEqual(["POST_ONLY", undefined]);
     });
 });
+
+describe("FEAT-0879 review 3 R9 — a stop-out cancels from a current book", () => {
+    const resting = (orderId: string, slot: number): LiveBookOrder => ({
+        orderId,
+        clientId: `grid:g-1:s${slot}:open`,
+        symbol: "BTCUSDT",
+        side: "BUY",
+        tradeSide: "OPEN",
+        qty: "0.01",
+        price: "40000",
+        status: "NEW",
+    });
+
+    function owedBook(read: (d: ReturnType<typeof deps>) => boolean) {
+        let owed = false;
+        const d = deps();
+        d.value.venue = { ...d.value.venue, needsReconcile: () => owed };
+        d.value.reconcile = vi.fn(async () => {
+            const ok = read(d);
+            if (ok) owed = false;
+            return ok;
+        });
+        d.orders.push(resting("o-1", 0));
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        return { d, env, owe: () => (owed = true) };
+    }
+
+    it("reads an owed book before closing and withdraws the order the gap hid", async () => {
+        const { d, env, owe } = owedBook((d) => {
+            d.orders.push(resting("o-2", 1));
+            return true;
+        });
+        owe();
+        env.cancelOrdersOwnedBy("g-1");
+
+        expect(await env.settleCancels?.("g-1")).toEqual({ failed: 0 });
+
+        expect(d.value.reconcile).toHaveBeenCalledWith(true);
+        const cancelled = d.cancelOrders.mock.calls.flatMap(([targets]) => (targets as Array<{ orderId: string }>).map((t) => t.orderId));
+        expect(cancelled).toEqual(["o-1", "o-2"]);
+    });
+
+    it("lets nothing close while the owed book cannot be read", async () => {
+        const { env, owe } = owedBook(() => false);
+        owe();
+        env.cancelOrdersOwnedBy("g-1");
+
+        expect((await env.settleCancels?.("g-1"))?.failed).toBeGreaterThan(0);
+    });
+});

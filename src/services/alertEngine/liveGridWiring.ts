@@ -148,7 +148,7 @@ const RECONCILE_PASSES = 3;
 export interface LiveGridWiring {
   env: GridRuntimeEnvironment;
   /** Reads the venue into the book now; `true` once it is current. */
-  reconcile: () => Promise<boolean>;
+  reconcile: (urgent?: boolean) => Promise<boolean>;
   /** Detaches the order listener and the admission, and lets go of the tab. */
   teardown: () => void;
 }
@@ -280,11 +280,11 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     failedAt = now();
     return false;
   };
-  const reconcile = (): Promise<boolean> => {
+  const reconcile = (urgent = false): Promise<boolean> => {
     if (bookAccount() === null || !liveWanted()) return Promise.resolve(false);
     if (!venue.needsReconcile()) return Promise.resolve(true);
     if (inFlight !== null) return inFlight;
-    if (failedAt !== null && now() - failedAt < retryDelay()) return Promise.resolve(false);
+    if (!urgent && failedAt !== null && now() - failedAt < retryDelay()) return Promise.resolve(false);
     inFlight = readBook().finally(() => {
       inFlight = null;
     });
