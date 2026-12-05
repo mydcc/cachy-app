@@ -144,6 +144,8 @@ export const ACCOUNT_STATE_REUSE_MS = 30_000;
 export const LIVE_GRID_BEAT_MS = 1_000;
 /** Reads in a row while gaps keep falling into them, before backing off. */
 const RECONCILE_PASSES = 3;
+/** A gap is read after this quiet moment, so a burst of orders is one read. */
+const RECONCILE_COALESCE_MS = 250;
 
 export interface LiveGridWiring {
   env: GridRuntimeEnvironment;
@@ -201,9 +203,15 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   /** A trader without live grids owes the venue no reads. */
   const liveWanted = (): boolean => deps.limits().enabled || runningLiveGrid();
 
+  const watchedSymbols = deps.watchedSymbols;
   const venue = createOmsVenueBook({
     positions: () => deps.omsPositions(),
     observeOrder: deps.subscribeOrders,
+    // An order on a symbol no live grid trades cannot change its book. A
+    // caller that names no watched symbols gets every gap marked, as before.
+    ...(watchedSymbols === undefined
+      ? {}
+      : { isWatchedSymbol: (symbol: string) => watchedSymbols().includes(symbol) }),
     marks: deps.fillMarks,
   });
   const unsubscribe = venue.subscribe();
@@ -290,11 +298,20 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     });
     return inFlight;
   };
+  let coalesced: ReturnType<typeof setTimeout> | null = null;
+  /** Reads once the burst is over; the book stays owed until then. */
+  const reconcileSoon = (): void => {
+    if (coalesced !== null) return;
+    coalesced = setTimeout(() => {
+      coalesced = null;
+      void reconcile();
+    }, RECONCILE_COALESCE_MS);
+  };
   // R1: the book has booked the transition before this listener hears it.
   const unsubscribeActivity = deps.subscribeOrders((order) => {
     if (venue.needsReconcile()) {
       gapSeen = true;
-      void reconcile();
+      reconcileSoon();
       return;
     }
     const mapped = mapOmsOrder(order);
@@ -305,7 +322,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   const unsubscribeGaps = deps.subscribeGaps(() => {
     venue.markGap();
     gapSeen = true;
-    void reconcile();
+    reconcileSoon();
   });
 
   const ports: LiveGridPorts = {
@@ -484,6 +501,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     reconcile,
     teardown() {
       clearInterval(beatTimer);
+      if (coalesced !== null) clearTimeout(coalesced);
       unsubscribe();
       unsubscribeActivity();
       unsubscribeGaps();

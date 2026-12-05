@@ -311,4 +311,23 @@ describe("FEAT-0879 review 3 R8 — a manual order is seen, never adopted", () =
         unsubscribe();
         omsService.reset();
     });
+
+    it("stays current for an order on a symbol no live grid trades", () => {
+        omsService.reset();
+        const book = createOmsVenueBook({
+            positions: () => [],
+            observeOrder: subscribeOrderTransitions,
+            isWatchedSymbol: (symbol) => symbol === "ETHUSDT",
+        });
+        const unsubscribe = book.subscribe();
+        book.applySnapshot({ orders: [], positions: [] });
+
+        omsService.updateOrder(omsOrder({ id: "m-1", clientOrderId: "cachy-123", symbol: "BTCUSDT" }));
+        expect(book.needsReconcile()).toBe(false);
+
+        omsService.updateOrder(omsOrder({ id: "m-2", clientOrderId: "cachy-124", symbol: "ETHUSDT" }));
+        expect(book.needsReconcile()).toBe(true);
+        unsubscribe();
+        omsService.reset();
+    });
 });

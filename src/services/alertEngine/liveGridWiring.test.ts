@@ -310,6 +310,32 @@ describe("FEAT-0879 review #1 — the venue's book is read without anyone asking
     expect(readPendingPage).toHaveBeenCalledTimes(2);
   });
 
+  it("coalesces a burst of gaps into one read", async () => {
+    const readPendingPage = vi.fn(async () => []);
+    const s = setup({ readPendingPage });
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(1));
+
+    for (const gap of s.gapListeners) gap();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    for (const gap of s.gapListeners) gap();
+
+    await vi.waitFor(() => expect(readPendingPage).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(readPendingPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a scheduled read when torn down", async () => {
+    const readPendingPage = vi.fn(async () => []);
+    const s = setup({ readPendingPage });
+    await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
+
+    for (const gap of s.gapListeners) gap();
+    s.wiring.teardown();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    expect(readPendingPage).toHaveBeenCalledTimes(1);
+  });
+
   it("stops listening for gaps when torn down", () => {
     const s = setup();
 

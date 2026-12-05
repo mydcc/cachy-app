@@ -109,6 +109,11 @@ export interface OmsBookPorts {
   observeOrder: (fn: (order: OMSOrder) => void) => () => void;
   /** The clock for a fill the venue does not date; defaults to `Date.now`. */
   now?: () => number;
+  /**
+   * Whether a symbol belongs to a running live grid. An order elsewhere
+   * cannot have changed this grid's book, so it does not owe a read.
+   */
+  isWatchedSymbol?: (symbol: string) => boolean;
   /** Where each order's booked fill is kept on the device (review 2, N2). */
   marks?: FillMarksStore;
 }
@@ -139,9 +144,12 @@ export function createOmsVenueBook(ports: OmsBookPorts): OmsVenueBook {
       const listener = (order: OMSOrder) => {
         const mapped = mapOmsOrder(order);
         // R8: somebody else's order — a manual one, the venue's own stop —
-        // is never adopted, but the book is no longer what was read.
+        // is never adopted, but the book is no longer what was read. Only on
+        // a symbol a live grid trades: elsewhere nothing of its book moved.
         if (mapped === null) {
-          book.markGap();
+          if (ports.isWatchedSymbol === undefined || ports.isWatchedSymbol(order.symbol)) {
+            book.markGap();
+          }
           return;
         }
         book.applyOrderMessage({
