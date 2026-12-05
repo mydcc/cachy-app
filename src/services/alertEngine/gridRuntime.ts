@@ -242,6 +242,9 @@ export const GRID_LEVERAGE_REQUIRED = "leverage-required";
 /** FEAT-0879 — a live grid with no venue runtime to run it (stage 3 builds one). */
 export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
 
+/** The lock key every live start shares (H9); no grid id can take this form. */
+const LIVE_START_LOCK = "\u0000live-start";
+
 
 
 export interface GridStartOptions {
@@ -693,6 +696,26 @@ export class GridRuntime {
     return next;
   }
 
+  /**
+   * FEAT-0879 H9 — a live grid's start, arming, resume and triggered start
+   * run one at a time across all grids. Each checks the live budget against
+   * the grids already running; two checked side by side would both see the
+   * same free budget and together exceed it. Always taken before the grid's
+   * own lock, never inside one, so the two cannot wait on each other.
+   */
+  private withLiveLock<T>(gridId: string, task: () => Promise<T>): Promise<T> {
+    let live: boolean;
+    try {
+      const grid = getGrid(gridId);
+      live = grid !== undefined && isLiveGrid(grid);
+    } catch {
+      // Unreadable: the task itself reports it; serialising costs nothing.
+      live = true;
+    }
+    if (!live) return this.withGridLock(gridId, task);
+    return this.withGridLock(LIVE_START_LOCK, () => this.withGridLock(gridId, task));
+  }
+
   private async runSelfMutation<T>(fn: () => Promise<T> | T): Promise<T> {
     const gen = this.generation;
     this.selfMutationDepth += 1;
@@ -1118,7 +1141,7 @@ export class GridRuntime {
    * `waiting` and starts on the first close its trigger reads true (FEAT-0851).
    */
   public async startGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
-    return this.withGridLock(gridId, () => this.startGridInternal(gridId, undefined, options));
+    return this.withLiveLock(gridId, () => this.startGridInternal(gridId, undefined, options));
   }
 
   /** FEAT-0851 — return a waiting grid to `armed`. It holds nothing, so nothing is undone. */
@@ -1423,7 +1446,7 @@ export class GridRuntime {
   }
 
   public async resumeGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
-    return this.withGridLock(gridId, async () => {
+    return this.withLiveLock(gridId, async () => {
       const env = this.requireEnv();
       const grid = getGrid(gridId);
       if (!grid) return { ok: false, reason: "grid-not-found" };
@@ -2160,7 +2183,8 @@ export class GridRuntime {
 
       const capturedGen = this.generation;
       tasks.push(
-        this.withGridLock(grid.id, async () => {
+        // A waiting live grid's trigger starts it here (H9).
+        this.withLiveLock(grid.id, async () => {
           if (this.env !== env || this.generation !== capturedGen) return;
           if (!this.runtimeExecuting(env) || env.bookUnreadable()) return;
           let freshState: GridRuntimeRecord | undefined;

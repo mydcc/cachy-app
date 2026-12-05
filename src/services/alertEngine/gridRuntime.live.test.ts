@@ -339,6 +339,48 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
   });
 
+  it("checks one live start at a time, so two cannot both fit the same budget (H9)", async () => {
+    const order: string[] = [];
+    const releases: Array<() => void> = [];
+    configure(
+      livePorts({
+        venueSettings: async (symbol) => {
+          order.push(`read:${symbol}`);
+          await new Promise<void>((resolve) => releases.push(resolve));
+          order.push(`answer:${symbol}`);
+          return { marginMode: "ISOLATION", leverage: new Decimal(2), positionMode: "ONE_WAY" };
+        },
+      }),
+    );
+    // Both at the venue's one leverage for the symbol; the short's stop above
+    // its range then sits before its liquidation.
+    saveGrid(liveGrid({ leverage: "2", start_trigger: closeAbove("46000") }));
+    saveGrid(
+      liveGrid({
+        id: "grid-2",
+        side: "short",
+        leverage: "2",
+        stop_out: [{ ...closeAbove("47000"), timeframe: "1h" }],
+        start_trigger: closeAbove("46000"),
+      }),
+    );
+
+    const first = gridRuntime.startGrid("grid-1");
+    const second = gridRuntime.startGrid("grid-2");
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    // The second start has not read anything while the first is undecided:
+    // both would otherwise count the same free budget.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(releases).toHaveLength(1);
+    releases[0]();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]();
+
+    expect(await first).toEqual({ ok: true });
+    expect(await second).toEqual({ ok: true });
+    expect(order).toEqual(["read:BTCUSDT", "answer:BTCUSDT", "read:BTCUSDT", "answer:BTCUSDT"]);
+  });
+
   it("refuses a triggered start on any account but the bound one, never rebinding", async () => {
     let executing = "acc-1";
     configure(livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }));
