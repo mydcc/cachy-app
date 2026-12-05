@@ -726,6 +726,49 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         );
     });
 
+    it("gives a new position on the same side its own stop, even between two reads (review #4)", async () => {
+        const d = deps();
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        // Closed and reopened between two reads: the side never looked empty.
+        d.positions.splice(0, 1, { ...longPosition, positionId: "pos-2" });
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenLastCalledWith(
+                expect.objectContaining({ positionId: "pos-2" }),
+            ),
+        );
+    });
+
+    it("moves the venue stop when the run's stop moved, e.g. a trailing range (review #13)", async () => {
+        const d = deps();
+        let stop = new Decimal(39000);
+        d.value.grids = () => [live({ stop_out: [] })];
+        d.value.rangeStops = () => ({ stop });
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        stop = new Decimal(39500);
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenLastCalledWith(
+                expect.objectContaining({ price: new Decimal(39500) }),
+            ),
+        );
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(d.placePositionStop).toHaveBeenCalledTimes(2);
+    });
+
     it("places nothing while a venue read is owed, and starts that read (H4)", async () => {
         const reconcile = vi.fn(async () => false);
         const d = deps({ reconcile });

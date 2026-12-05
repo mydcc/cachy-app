@@ -276,7 +276,12 @@ export function createLiveGridEnvironment(
 ): GridRuntimeEnvironment {
   const active = () => deps.isLiveActive();
   const throttle = deps.throttle ?? createPlacementThrottle(realClock);
-  const stopsPlaced = new Map<string, Set<"long" | "short">>();
+  /**
+   * The venue stop put on each side, with the position it went on and its
+   * price (reviews #4 and #13): a new position on the same side, or a stop
+   * that moved, is not covered by the stop that is already there.
+   */
+  const stopsPlaced = new Map<string, Map<"long" | "short", { positionId: string; price: Decimal }>>();
   const openDirections = new Map<string, "long" | "short">();
   let stored: ReturnType<typeof readOpenings>;
   try {
@@ -400,18 +405,27 @@ export function createLiveGridEnvironment(
    */
   const protect = (grid: GridDocument): void => {
     if (protecting.has(grid.id)) return;
-    const placed = stopsPlaced.get(grid.id) ?? new Set<"long" | "short">();
-    stopsPlaced.set(grid.id, placed);
+    const placedStops =
+      stopsPlaced.get(grid.id) ?? new Map<"long" | "short", { positionId: string; price: Decimal }>();
+    stopsPlaced.set(grid.id, placedStops);
     const positions = ownPositions(grid);
     const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
     openedSides.set(grid.id, opened);
-    // A side whose position is gone lost its stop with it; the next position
-    // on that side needs one of its own.
-    for (const side of [...placed]) {
-      if (!positions.has(side)) placed.delete(side);
-    }
     const range = deps.rangeStops?.(grid.id);
-    const priced = new Set(liveGridVenueStops(grid, range?.stop, range?.upperStop).map((s) => s.side));
+    const wanted = liveGridVenueStops(grid, range?.stop, range?.upperStop);
+    const priced = new Set(wanted.map((s) => s.side));
+    // A stop holds only for the position it went on and at the price it went
+    // at. A position gone — or replaced by a new one between two reads — took
+    // its stop with it; a stop the run has moved since must move at the venue.
+    const placed = new Set<"long" | "short">();
+    for (const [side, held] of [...placedStops]) {
+      if (positions.get(side) !== held.positionId) {
+        placedStops.delete(side);
+        continue;
+      }
+      const want = wanted.find((stop) => stop.side === side);
+      if (want !== undefined && want.price.eq(held.price)) placed.add(side);
+    }
     // Held, but no stop price to put at the venue: the position stays, the
     // grid adds nothing to it until a stop can be named.
     const unpriced = [...positions.keys()].filter((side) => !priced.has(side));
@@ -446,7 +460,7 @@ export function createLiveGridEnvironment(
         const positionId = positions.get(stop.side);
         if (positionId === undefined) throw new Error("venue-position-unknown");
         await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop });
-        placed.add(stop.side);
+        placedStops.set(stop.side, { positionId, price: stop.price });
         opened.delete(stop.side);
       },
       range?.stop,
