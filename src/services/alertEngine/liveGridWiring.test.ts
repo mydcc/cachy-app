@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 import type { GridDocument } from "../../lib/rules/types";
@@ -54,6 +54,12 @@ const grid = (over: Partial<GridDocument> = {}) =>
     stop_out: [],
     ...over,
   }) as unknown as GridDocument;
+
+// A wiring left running keeps beating and publishes on the shared grid bus.
+const mounted: Array<ReturnType<typeof createLiveGridWiring>> = [];
+afterEach(() => {
+  for (const wiring of mounted.splice(0)) wiring.teardown();
+});
 
 function setup(over: Partial<LiveGridWiringDeps> = {}) {
   const listeners = new Set<(order: OMSOrder) => void>();
@@ -114,6 +120,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     ...over,
   };
   const wiring = createLiveGridWiring(deps);
+  mounted.push(wiring);
   return {
     wiring,
     listeners,
@@ -943,8 +950,6 @@ describe("FEAT-0879 — a withdrawal never goes out under another account", () =
 });
 
 describe("BUG-0883 — the trader settles an order the venue forgot", () => {
-  // The read after a gap waits on the coalescing timer, which a loaded runner delays.
-  const slow = { timeout: 5_000 };
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   function forgotten(over: Partial<LiveGridWiringDeps> = {}) {
     const pending = {
@@ -982,7 +987,6 @@ describe("BUG-0883 — the trader settles an order the venue forgot", () => {
       expect(unsettledGridOrders()).toEqual([
         { orderId: "o-1", gridId: "g-1", symbol: "BTCUSDT", leg: "open", qty: "0.01" },
       ]),
-      slow,
     );
 
     expect(await settleGridOrder("o-1")).toBe(true);
@@ -997,7 +1001,7 @@ describe("BUG-0883 — the trader settles an order the venue forgot", () => {
     await flush();
     active = "acc-2";
     f.dropStream();
-    await vi.waitFor(() => expect(f.readPendingPage.mock.calls.length).toBeGreaterThan(1), slow);
+    await vi.waitFor(() => expect(f.readPendingPage.mock.calls.length).toBeGreaterThan(1));
     await flush();
 
     expect(unsettledGridOrders()).toEqual([]);
@@ -1010,7 +1014,7 @@ describe("BUG-0883 — the trader settles an order the venue forgot", () => {
     await vi.waitFor(() => expect(f.readPendingPage).toHaveBeenCalledTimes(1));
     await flush();
     f.dropStream();
-    await vi.waitFor(() => expect(unsettledGridOrders()).toHaveLength(1), slow);
+    await vi.waitFor(() => expect(unsettledGridOrders()).toHaveLength(1));
 
     f.s.wiring.teardown();
 
@@ -1041,7 +1045,7 @@ describe("BUG-0883 — an order whose grid names no account", () => {
     for (const gap of s.gapListeners) gap();
     await s.wiring.reconcile(true);
 
-    await vi.waitFor(() => expect(unsettledGridOrders().map((o) => o.orderId)).toEqual(["o-n"]), slow);
+    await vi.waitFor(() => expect(unsettledGridOrders().map((o) => o.orderId)).toEqual(["o-n"]));
     s.wiring.teardown();
   });
 });
