@@ -47,6 +47,7 @@ import {
   createPlacementThrottle,
   gridClientIdOf,
   gridExitSide,
+  missingVenueStops,
   type LiveSlotFill,
 } from "./liveGridVenue";
 
@@ -69,7 +70,13 @@ export interface LiveEnvironmentDeps {
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   cancelOrders: LiveCancelFn;
-  placePositionStop: (stop: { side: "long" | "short"; price: Decimal }) => Promise<void>;
+  /** The venue's own stop on one position (decision 5), addressed by its id. */
+  placePositionStop: (stop: {
+    symbol: string;
+    positionId: string;
+    side: "long" | "short";
+    price: Decimal;
+  }) => Promise<void>;
   journal: { addEntry: (entry: JournalEntry) => boolean };
   accountSize: () => Decimal;
   /**
@@ -232,16 +239,57 @@ export function createLiveGridEnvironment(
   };
 
   /**
-   * Decision 5 — put the venue stop for every direction still without one. A
-   * refusal is not swallowed: the grid's openings are withdrawn and refused
-   * until a later read places the stop, so no position grows unprotected.
+   * The grid's own positions at the venue, by side: only one the venue names
+   * can carry a stop, because its endpoint addresses the position by id.
+   */
+  const ownPositions = (grid: GridDocument): Map<"long" | "short", string> => {
+    const grids = liveGrids();
+    const records = deps.records();
+    const accountId = deps.accountId();
+    const out = new Map<"long" | "short", string>();
+    for (const position of deps.venue.positions()) {
+      if (position.positionId === undefined) continue;
+      if (ownerOfPosition(position, grids, records, accountId)?.id !== grid.id) continue;
+      out.set(position.side, position.positionId);
+    }
+    return out;
+  };
+
+  /** Sides that filled an opening since their position last carried a stop. */
+  const openedSides = new Map<string, Set<"long" | "short">>();
+
+  /**
+   * Decision 5 — every position the grid holds carries the venue's stop. It
+   * is decided by the position the venue names, not by a fill, so a position
+   * found after a reload is covered as well. A refusal is not swallowed: the
+   * grid's openings are withdrawn and refused until a later read places the
+   * stop, so no position grows unprotected. A fill whose position the venue
+   * does not name yet holds new openings without withdrawing anything: that
+   * is the channel's lag, not a refusal.
    */
   const protect = (grid: GridDocument): void => {
     if (protecting.has(grid.id)) return;
-    protecting.add(grid.id);
     const placed = stopsPlaced.get(grid.id) ?? new Set<"long" | "short">();
     stopsPlaced.set(grid.id, placed);
+    const positions = ownPositions(grid);
+    const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
+    openedSides.set(grid.id, opened);
+    // A side whose position is gone lost its stop with it; the next position
+    // on that side needs one of its own.
+    for (const side of [...placed]) {
+      if (!positions.has(side)) placed.delete(side);
+    }
+    const awaiting = [...opened].filter((side) => !positions.has(side));
     const range = deps.rangeStops?.(grid.id);
+    const due = missingVenueStops(grid, placed, range?.stop, range?.upperStop).filter((stop) =>
+      positions.has(stop.side),
+    );
+    if (due.length === 0) {
+      if (awaiting.length > 0) unprotected.add(grid.id);
+      else unprotected.delete(grid.id);
+      return;
+    }
+    protecting.add(grid.id);
     const refuse = (sides: readonly string[]) => {
       logger.error(
         "alerts",
@@ -250,12 +298,21 @@ export function createLiveGridEnvironment(
       unprotected.add(grid.id);
       withdraw(grid.id, "open");
     };
+    // A side without a position is left out here, not failed: there is
+    // nothing at the venue to put its stop on yet.
+    const skip = new Set<"long" | "short">([
+      ...placed,
+      ...(["long", "short"] as const).filter((side) => !positions.has(side)),
+    ]);
     void ensureVenueStops(
       grid,
-      placed,
+      skip,
       async (stop) => {
-        await deps.placePositionStop(stop);
+        const positionId = positions.get(stop.side);
+        if (positionId === undefined) throw new Error("venue-position-unknown");
+        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop });
         placed.add(stop.side);
+        opened.delete(stop.side);
       },
       range?.stop,
       range?.upperStop,
@@ -263,6 +320,7 @@ export function createLiveGridEnvironment(
       .then(
         (result) => {
           if (result.failed.length > 0) refuse(result.failed);
+          else if (awaiting.length > 0) unprotected.add(grid.id);
           else unprotected.delete(grid.id);
         },
         () => refuse(["unknown"]),
@@ -376,10 +434,15 @@ export function createLiveGridEnvironment(
           });
           deps.journal.addEntry(entry);
           out.push(asPaperFill(fill));
-          if (fill.leg === "open") protect(grid);
+          if (fill.leg === "open" && fill.slotIndex >= 0) {
+            const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
+            opened.add(direction);
+            openedSides.set(grid.id, opened);
+          }
         }
-        // A refused stop is retried on every read until it holds.
-        if (unprotected.has(grid.id)) protect(grid);
+        // Every read: a new position, one found after a reload, and a stop
+        // refused before all get theirs here.
+        protect(grid);
       }
       return out;
     },

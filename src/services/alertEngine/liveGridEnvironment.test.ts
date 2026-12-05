@@ -445,14 +445,21 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(booked.status).toBe("Lost");
     });
 
-    it("places the venue stop after the first fill of the direction, once", async () => {
+    const longPosition = { symbol: "BTCUSDT", side: "long" as const, qty: "0.01", positionId: "pos-1" };
+
+    it("puts the venue stop on the position the venue names, once", async () => {
         const d = deps();
         d.fills.push(openFill());
+        d.positions.push(longPosition);
         const env = createLiveGridEnvironment(baseEnv(), d.value);
 
         env.fills();
         await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        // The venue's endpoint takes the symbol and the position id
+        // (docs/bitunix-api/06_tp_sl.md, Place Position TP/SL Order).
         expect(d.placePositionStop).toHaveBeenCalledWith({
+            symbol: "BTCUSDT",
+            positionId: "pos-1",
             side: "long",
             price: new Decimal(38000),
         });
@@ -468,12 +475,80 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         d.value.grids = () => [live({ stop_out: [] })];
         d.value.rangeStops = () => ({ stop: new Decimal(39000) });
         d.fills.push(openFill());
+        d.positions.push(longPosition);
         const env = createLiveGridEnvironment(baseEnv(), d.value);
 
         env.fills();
 
         await vi.waitFor(() =>
-            expect(d.placePositionStop).toHaveBeenCalledWith({ side: "long", price: new Decimal(39000) }),
+            expect(d.placePositionStop).toHaveBeenCalledWith(
+                expect.objectContaining({ side: "long", price: new Decimal(39000) }),
+            ),
+        );
+    });
+
+    it("puts the stop on a position found after a reload, without waiting for a fill", async () => {
+        const d = deps();
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenCalledWith(
+                expect.objectContaining({ positionId: "pos-1", side: "long" }),
+            ),
+        );
+    });
+
+    it("holds new openings until the venue names a fill's position, withdrawing nothing", async () => {
+        const d = deps();
+        d.fills.push(openFill());
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        const opening = {
+            symbol: "BTCUSDT",
+            gridSide: "long" as const,
+            leg: "open" as const,
+            price: new Decimal(40000),
+            qty: new Decimal("0.01"),
+            clientId: "grid:g-1:s4:open",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+        };
+
+        env.fills();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        // The fill came in before the position channel named the position:
+        // nothing can be stopped yet, so nothing new opens — but the orders
+        // already resting stay, a lag of the channel is not a refusal.
+        expect(d.placePositionStop).not.toHaveBeenCalled();
+        await expect(env.placeGridOrder(opening)).rejects.toThrow("venue-stop-missing");
+        expect(d.cancelOrders).not.toHaveBeenCalled();
+
+        d.positions.push(longPosition);
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await expect(env.placeGridOrder(opening)).resolves.toEqual({ orderId: "o-new" });
+    });
+
+    it("gives a position its stop again after the last one closed", async () => {
+        const d = deps();
+        d.positions.push(longPosition);
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        env.fills();
+        await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        d.positions.splice(0, 1);
+        env.fills();
+        d.positions.push({ ...longPosition, positionId: "pos-2" });
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(d.placePositionStop).toHaveBeenLastCalledWith(
+                expect.objectContaining({ positionId: "pos-2" }),
+            ),
         );
     });
 
@@ -535,6 +610,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             status: "NEW",
         });
         d.fills.push(openFill());
+        d.positions.push(longPosition);
         const env = createLiveGridEnvironment(baseEnv(), d.value);
         const opening = {
             symbol: "BTCUSDT",
