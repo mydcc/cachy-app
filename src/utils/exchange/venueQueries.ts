@@ -164,14 +164,22 @@ export function buildTpslWriteBody(params: Record<string, unknown>): string {
  * the validated payload rather than each formatting their own — a default only
  * one side applies is a `PRESIGNED_DIVERGENCE` on the next order-history load.
  *
- * `pending` takes no filter at all on Bitunix, which is why it returns `{}`
- * rather than a defaulted limit. Bitget wants its product type, as it does on
- * every other mix endpoint.
+ * Bitunix lists only 10 pending orders unless asked for more: `limit` goes up
+ * to 100 and `skip` pages past them (docs/bitunix-api/07_trade.md, Get Pending
+ * Orders). Asking without them read ten, so a live grid with more resting
+ * orders saw part of its ladder and would have laid the rest again. Bitget
+ * wants its product type, as it does on every other mix endpoint.
  */
-export function buildPendingOrdersQueryParams(venue: Venue): Record<string, string> {
+export const PENDING_ORDERS_PAGE = 100;
+
+export function buildPendingOrdersQueryParams(
+  venue: Venue,
+  page: { skip?: number } = {},
+): Record<string, string> {
   // UTA's `unfilled-orders` takes an optional `category`; sending it keeps the
   // read scoped to futures the same way the other three reads are.
-  return venue === "bitunix" ? {} : { category: "USDT-FUTURES" };
+  if (venue !== "bitunix") return { category: "USDT-FUTURES" };
+  return { limit: String(PENDING_ORDERS_PAGE), skip: String(page.skip ?? 0) };
 }
 
 /**

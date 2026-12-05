@@ -225,6 +225,8 @@ export const HistorySchema = BaseRequestSchema.extend({
 export const PendingSchema = BaseRequestSchema.extend({
   type: z.literal("pending"),
   symbol: z.string().optional(),
+  /** Bitunix pages pending orders; the orders already read (FEAT-0879). */
+  skip: z.number().int().min(0).max(100_000).optional(),
 });
 
 // --- Union Schema for the Route ---

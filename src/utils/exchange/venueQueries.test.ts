@@ -17,6 +17,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  buildPendingOrdersQueryParams,
   buildPositionsHistoryQueryParams,
   buildSyncOrdersQueryParams,
   buildSyncQueryParams,
@@ -71,6 +72,29 @@ describe("buildSyncOrdersQueryParams", () => {
     expect(buildSyncOrdersQueryParams({ limit: NaN, endTime: 123 })).toEqual({
       limit: "100",
       endTime: "123",
+    });
+  });
+});
+
+// FEAT-0879: Bitunix lists 10 pending orders unless asked for more (limit up
+// to 100, then `skip`; docs/bitunix-api/07_trade.md, Get Pending Orders). A
+// live grid with more than ten resting orders read only ten after a reload
+// and would have laid the others a second time.
+describe("buildPendingOrdersQueryParams", () => {
+  it("asks Bitunix for a full page of 100, from the start", () => {
+    expect(buildPendingOrdersQueryParams("bitunix")).toEqual({ limit: "100", skip: "0" });
+  });
+
+  it("asks Bitunix for the page after the ones already read", () => {
+    expect(buildPendingOrdersQueryParams("bitunix", { skip: 200 })).toEqual({
+      limit: "100",
+      skip: "200",
+    });
+  });
+
+  it("leaves Bitget's read as it was", () => {
+    expect(buildPendingOrdersQueryParams("bitget", { skip: 200 })).toEqual({
+      category: "USDT-FUTURES",
     });
   });
 });
