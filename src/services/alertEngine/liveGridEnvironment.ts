@@ -42,11 +42,14 @@ import {
   isResting,
 } from "./liveGridBook";
 import { ensureVenueStops, liveGridJournalEntry, withdrawOwnedOrders } from "./liveGridOps";
+import { LIVE_GRID_RUNNING } from "./liveGrid";
+import { tradesSummary, type VenueTrade } from "./liveGridVenueReads";
 import type { LiveCancelFn } from "./liveGridOps";
 import {
   createPlacementThrottle,
   gridClientIdOf,
   gridExitSide,
+  gridExitSlot,
   liveGridVenueStops,
   missingVenueStops,
   type LiveSlotFill,
@@ -115,6 +118,13 @@ export interface LiveEnvironmentDeps {
    * the venue now; throws when unread (review #6).
    */
   readPositionStops?: (symbol: string, positionId: string) => Promise<readonly Decimal[]>;
+  /**
+   * Review #5 — every trade of one venue position, read now; throws when
+   * unread. Absent, a position the venue closed on its own is not booked.
+   */
+  readPositionTrades?: (positionId: string) => Promise<readonly VenueTrade[]>;
+  /** Review #5 — the venue closed a grid's position itself (its stop): stop the run. */
+  onExternalExit?: (gridId: string) => void;
   /** Keeps placements below the venue's rate limit; one per interval by default. */
   throttle?: { place: <T>(run: () => Promise<T>) => Promise<T> };
 }
@@ -132,16 +142,27 @@ export interface StoredOpening {
   fee?: string;
   /** A close has filled since: the slot's next opening starts afresh. */
   closed?: boolean;
+  /**
+   * The venue position the slot's direction held when last stored: a reload
+   * finds the position the venue closed while the app was not running.
+   */
+  positionId?: string;
 }
 
 /** The stored openings that read back whole; anything else is left out. */
 type OpeningRecord = { price: Decimal; qty: Decimal; at: number; fee?: Decimal };
 
+/** The grid a slot key (`<gridId>:<slotIndex>`) belongs to. */
+const gridOfSlot = (slot: string): string => slot.slice(0, slot.lastIndexOf(":"));
+
 function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
   string,
-  OpeningRecord & { direction: "long" | "short"; closed: boolean }
+  OpeningRecord & { direction: "long" | "short"; closed: boolean; positionId?: string }
 > {
-  const out = new Map<string, OpeningRecord & { direction: "long" | "short"; closed: boolean }>();
+  const out = new Map<
+    string,
+    OpeningRecord & { direction: "long" | "short"; closed: boolean; positionId?: string }
+  >();
   for (const [slot, value] of Object.entries(raw)) {
     if (typeof value !== "object" || value === null) continue;
     const v = value as Partial<StoredOpening>;
@@ -164,6 +185,7 @@ function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
         at: v.at,
         ...(fee !== undefined ? { fee } : {}),
         closed: v.closed === true,
+        ...(typeof v.positionId === "string" && v.positionId !== "" ? { positionId: v.positionId } : {}),
       });
     } catch {
       continue;
@@ -185,6 +207,15 @@ const realClock = {
 
 /** H6 — an opening refused while the venue holds no stop for the grid. */
 export const VENUE_STOP_MISSING = "venue-stop-missing";
+
+/**
+ * Review #5 — an opening refused while one of the grid's positions is gone
+ * and the venue's trades do not yet say who closed it.
+ */
+export const VENUE_EXIT_UNEXPLAINED = "venue-exit-unexplained";
+
+/** How long an unexplained exit waits before its trades are read again. */
+const EXIT_RETRY_MS = 5_000;
 
 /** The slot a venue position belongs to, when a running live grid holds it. */
 function ownerOfPosition(
@@ -340,6 +371,12 @@ export function createLiveGridEnvironment(
         .finally(() => verifying.delete(key));
     }
   };
+  /**
+   * The last venue position id seen per grid and direction (review #8): a
+   * close's entry still names its position after the venue dropped it, and a
+   * position gone since is read back (review #5).
+   */
+  const knownPositionIds = new Map<string, string>();
   const openDirections = new Map<string, "long" | "short">();
   let stored: ReturnType<typeof readOpenings>;
   try {
@@ -361,6 +398,9 @@ export function createLiveGridEnvironment(
       ...(opening.fee !== undefined ? { fee: opening.fee } : {}),
     });
     if (opening.closed) closedSlots.add(slot);
+    else if (opening.positionId !== undefined) {
+      knownPositionIds.set(`${gridOfSlot(slot)}:${opening.direction}`, opening.positionId);
+    }
   }
   const persistOpenings = (): void => {
     if (deps.openings === undefined) return;
@@ -376,6 +416,10 @@ export function createLiveGridEnvironment(
         ...(fill.fee !== undefined ? { fee: fill.fee.toString() } : {}),
         ...(closedSlots.has(key) ? { closed: true } : {}),
       };
+      const positionId = closedSlots.has(key)
+        ? undefined
+        : knownPositionIds.get(`${gridOfSlot(key)}:${dir}`);
+      if (positionId !== undefined) all[key] = { ...all[key], positionId };
     }
     try {
       deps.openings.write(all);
@@ -455,13 +499,190 @@ export function createLiveGridEnvironment(
     return out;
   };
 
+  /** Review #5 — exits waiting for the venue's trades to explain them. */
+  const pendingExits = new Map<
+    string,
+    {
+      gridId: string;
+      side: "long" | "short";
+      positionId: string;
+      nextAt: number;
+      reading: boolean;
+      /** The grid's own closes cover what was held: the read only confirms it. */
+      provisional: boolean;
+    }
+  >();
+  /** The size a grid's position had when last seen, and the grid's own closes since. */
+  const lastSeenQty = new Map<string, Decimal>();
+  const closedSinceSeen = new Map<string, Decimal>();
   /**
-   * The last venue position id seen per grid and direction (review #8): a
-   * close's entry still names its position after the venue dropped it.
+   * Grids the venue closed out, with when their stop is asked for again: they
+   * open nothing until the run has left the running states, so a stop that
+   * did not land cannot leave a ladder laid again under a booked loss.
    */
-  const knownPositionIds = new Map<string, string>();
+  const closedByVenue = new Map<string, number>();
+  const exitUnexplained = (gridId: string): boolean =>
+    closedByVenue.has(gridId) ||
+    [...pendingExits.values()].some((exit) => exit.gridId === gridId && !exit.provisional);
+
   const notePositions = (grid: GridDocument): void => {
-    for (const [side, positionId] of ownPositions(grid)) knownPositionIds.set(`${grid.id}:${side}`, positionId);
+    let changed = false;
+    for (const [side, positionId] of ownPositions(grid)) {
+      const key = `${grid.id}:${side}`;
+      const qty = deps.venue.positions().find((p) => p.positionId === positionId)?.qty;
+      if (qty !== undefined && !pendingExits.has(key)) {
+        const seen = new Decimal(qty);
+        if (!lastSeenQty.get(key)?.eq(seen)) {
+          lastSeenQty.set(key, seen);
+          closedSinceSeen.set(key, new Decimal(0));
+        }
+      }
+      // An exit still unexplained keeps its position id until it is booked.
+      if (pendingExits.has(key) || knownPositionIds.get(key) === positionId) continue;
+      knownPositionIds.set(key, positionId);
+      changed = true;
+    }
+    if (changed) persistOpenings();
+  };
+
+  /**
+   * Review #5 — books an exit the grid did not make (the venue's stop, a
+   * liquidation, a close by hand). Only once the venue's trades cover the
+   * whole position: a trade list that lags would otherwise read the stop as
+   * absent, and the grid would lay its ladder again under a loss nobody saw.
+   */
+  const explainExit = async (grid: GridDocument, side: "long" | "short", positionId: string) => {
+    const read = deps.readPositionTrades;
+    if (read === undefined) return "explained" as const;
+    const trades = await read(positionId);
+    const openSide = side === "long" ? "BUY" : "SELL";
+    const opens = trades.filter((t) => t.side === openSide);
+    const closes = trades.filter((t) => t.side !== openSide);
+    const opened = tradesSummary(opens);
+    const closed = tradesSummary(closes);
+    if (opened === null || closed === null || closed.qty.lt(opened.qty)) return "pending" as const;
+    const external = closes.filter(
+      (t) => t.clientId === undefined || gridClientIdOf(t.clientId)?.gridId !== grid.id,
+    );
+    const exit = tradesSummary(external);
+    if (exit === null) return "explained" as const;
+    const id = `live:exit:${positionId}`;
+    if (!deps.journal.has(id)) {
+      const last = external.reduce((a, b) => (b.at >= a.at ? b : a));
+      deps.journal.addEntry(
+        liveGridJournalEntry({
+          id,
+          fill: {
+            gridId: grid.id,
+            slotIndex: gridExitSlot(side),
+            leg: "close",
+            side: openSide === "BUY" ? "SELL" : "BUY",
+            orderId: last.orderId,
+            qty: exit.qty,
+            price: exit.price,
+            at: exit.at,
+            fee: exit.fee,
+          },
+          grid,
+          direction: side,
+          accountId: deps.accountId(),
+          accountSize: deps.accountSize(),
+          fee: exit.fee,
+          venuePositionId: positionId,
+          strategyHash: deps.strategyHash(grid),
+          stopPrice: null,
+          opening: {
+            price: opened.price,
+            qty: opened.qty,
+            at: Math.min(...opens.map((t) => t.at)),
+            fee: opened.fee,
+          },
+        }),
+      );
+    }
+    return "external" as const;
+  };
+
+  const settleExit = (key: string, grid: GridDocument, outcome: "explained" | "external") => {
+    const exit = pendingExits.get(key);
+    pendingExits.delete(key);
+    knownPositionIds.delete(key);
+    lastSeenQty.delete(key);
+    closedSinceSeen.delete(key);
+    if (outcome === "external" && exit !== undefined) {
+      // The slots this position grew from are closed with it: their own
+      // closes never come.
+      for (const slot of openingFills.keys()) {
+        if (gridOfSlot(slot) === grid.id && openDirections.get(slot) === exit.side) closedSlots.add(slot);
+      }
+    }
+    persistOpenings();
+    if (outcome === "external") {
+      logger.warn("alerts", `[LiveGrid] The venue closed grid ${grid.id}'s ${exit?.side} position; stopping it`);
+      closedByVenue.set(grid.id, clock() + EXIT_RETRY_MS);
+      deps.onExternalExit?.(grid.id);
+    }
+  };
+
+  /**
+   * Review #5 — a position the grid held that the venue no longer lists. Only
+   * a current book can say so: an unread one would read every position as gone.
+   */
+  const watchExits = (grid: GridDocument): void => {
+    const status = deps.records()[grid.id]?.status;
+    if (status === undefined || !LIVE_GRID_RUNNING.has(status)) {
+      // A stopped grid hands its positions back; nothing of it is watched.
+      for (const side of ["long", "short"] as const) {
+        knownPositionIds.delete(`${grid.id}:${side}`);
+        pendingExits.delete(`${grid.id}:${side}`);
+      }
+      closedByVenue.delete(grid.id);
+      return;
+    }
+    const askAgainAt = closedByVenue.get(grid.id);
+    if (askAgainAt !== undefined && clock() >= askAgainAt) {
+      closedByVenue.set(grid.id, clock() + EXIT_RETRY_MS);
+      deps.onExternalExit?.(grid.id);
+    }
+    if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
+    const current = ownPositions(grid);
+    const now = clock();
+    for (const side of ["long", "short"] as const) {
+      const key = `${grid.id}:${side}`;
+      const known = knownPositionIds.get(key);
+      if (known === undefined) continue;
+      if (current.get(side) === known) {
+        pendingExits.delete(key);
+        continue;
+      }
+      const held = lastSeenQty.get(key);
+      const provisional = held !== undefined && (closedSinceSeen.get(key) ?? new Decimal(0)).gte(held);
+      const exit = pendingExits.get(key) ?? {
+        gridId: grid.id,
+        side,
+        positionId: known,
+        nextAt: now,
+        reading: false,
+        provisional,
+      };
+      pendingExits.set(key, exit);
+      if (exit.reading || now < exit.nextAt) continue;
+      exit.reading = true;
+      void explainExit(grid, side, known)
+        .then(
+          (outcome) => {
+            if (outcome === "pending") exit.nextAt = clock() + EXIT_RETRY_MS;
+            else settleExit(key, grid, outcome);
+          },
+          (e) => {
+            logger.warn("alerts", `[LiveGrid] The trades of position ${known} could not be read`, e);
+            exit.nextAt = clock() + EXIT_RETRY_MS;
+          },
+        )
+        .finally(() => {
+          exit.reading = false;
+        });
+    }
   };
 
   /** Sides that filled an opening since their position last carried a stop. */
@@ -605,6 +826,9 @@ export function createLiveGridEnvironment(
       if (params.leg === "open" && unprotected.has(params.attribution.botId)) {
         throw new Error(VENUE_STOP_MISSING);
       }
+      if (params.leg === "open" && exitUnexplained(params.attribution.botId)) {
+        throw new Error(VENUE_EXIT_UNEXPLAINED);
+      }
       return throttle.place(() => base.placeGridOrder(params));
     },
     closePosition: async (params) => {
@@ -684,6 +908,10 @@ export function createLiveGridEnvironment(
           if (fill.leg === "close") {
             closedSlots.add(slot);
             persistOpenings();
+            const key = `${grid.id}:${direction}`;
+            if (fill.slotIndex >= 0 && lastSeenQty.has(key)) {
+              closedSinceSeen.set(key, (closedSinceSeen.get(key) ?? new Decimal(0)).plus(fill.qty));
+            }
           }
           const entry = liveGridJournalEntry({
             id,
@@ -706,6 +934,8 @@ export function createLiveGridEnvironment(
             openedSides.set(grid.id, opened);
           }
         }
+        // After the fills: the grid's own closes tell an exit it made itself.
+        watchExits(grid);
         // Every read: a new position, one found after a reload, and a stop
         // refused before all get theirs here.
         protect(grid);

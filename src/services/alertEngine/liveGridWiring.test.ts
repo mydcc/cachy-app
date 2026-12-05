@@ -78,6 +78,8 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     readPendingPage: async () => [],
     readPositions: async () => [],
     readPositionTpSl: async () => [],
+    readTrades: async () => ({ data: [] }),
+    onExternalExit: () => undefined,
     updateOmsPosition: () => undefined,
     removeOmsPosition: () => undefined,
     readOrderDetail: async () => null,
@@ -396,3 +398,53 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
   });
 });
 
+
+describe("FEAT-0879 review #5 — the wiring reads a vanished position's trades", () => {
+  it("books the venue's own close and asks the runtime to stop the grid", async () => {
+    const held = [
+      {
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: new Decimal("0.01"),
+        entryPrice: new Decimal(41000),
+        leverage: new Decimal(5),
+        unrealizedPnl: new Decimal(0),
+        marginMode: "isolated",
+        positionId: "pos-1",
+      },
+    ];
+    const readTrades = vi.fn(async () => ({
+      data: [
+        { tradeId: "t-2", orderId: "o-stop", qty: "0.01", price: "38000", side: "SELL", fee: "0.19", ctime: 9000 },
+        {
+          tradeId: "t-1",
+          orderId: "o-1",
+          clientId: "grid:g-1:s0:open",
+          qty: "0.01",
+          price: "41000",
+          side: "BUY",
+          fee: "0.2",
+          ctime: 5000,
+        },
+      ],
+    }));
+    const onExternalExit = vi.fn();
+    const addEntry = vi.fn(() => true);
+    const s = setup({
+      base: { paperEnabled: () => false, bookUnreadable: () => false, now: () => 1000, fills: () => [] } as never,
+      omsPositions: () => held as never,
+      readTrades,
+      onExternalExit,
+      journal: { addEntry, has: () => false },
+    });
+    await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
+    s.wiring.env.fills();
+
+    held.splice(0);
+    s.wiring.env.fills();
+
+    await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+    expect(readTrades).toHaveBeenCalledWith({ positionId: "pos-1" });
+    expect(addEntry).toHaveBeenCalledWith(expect.objectContaining({ id: "live:exit:pos-1", status: "Lost" }));
+  });
+});

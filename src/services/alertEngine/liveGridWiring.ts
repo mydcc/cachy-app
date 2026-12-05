@@ -43,6 +43,7 @@ import type { LiveGridLimits } from "./liveGridReadiness";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import {
+  readAllTrades,
   liveBookOrderOf,
   omsPositionOf,
   positionStopPricesOf,
@@ -79,6 +80,13 @@ export interface LiveGridWiringDeps {
   updateOmsPosition: (position: OMSPosition) => void;
   /** The pending TP/SL rows of one position at the venue, as answered. */
   readPositionTpSl: (symbol: string, positionId: string) => Promise<unknown>;
+  /**
+   * Review #3/#5 — one page of the account's trades for a position or an
+   * order, newest first, older than `endTime` when given (`/api/sync`).
+   */
+  readTrades: (filter: { positionId?: string; orderId?: string; endTime?: number }) => Promise<unknown>;
+  /** Review #5 — the venue closed a grid's position on its own: stop the run. */
+  onExternalExit: (gridId: string) => void;
   removeOmsPosition: (symbol: string, side: "long" | "short") => void;
   /** The account's leverage and margin mode for one symbol, read for it alone. */
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
@@ -176,6 +184,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         });
         return [];
       },
+      orderTrades: (orderId) =>
+        readAllTrades((endTime) => deps.readTrades({ orderId, ...(endTime !== undefined ? { endTime } : {}) })),
       orderDetail: async (orderId) => {
         const order = await deps.readOrderDetail(orderId);
         return order === null ? null : liveBookOrderOf(order);
@@ -331,6 +341,11 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       nextJournalId: () => deps.nextJournalId(),
       rangeStops: (gridId) => deps.rangeStops(gridId),
       reconcile,
+      readPositionTrades: (positionId) =>
+        readAllTrades((endTime) =>
+          deps.readTrades({ positionId, ...(endTime !== undefined ? { endTime } : {}) }),
+        ),
+      onExternalExit: (gridId) => deps.onExternalExit(gridId),
       readPositionStops: async (symbol, positionId) =>
         positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
     },

@@ -33,6 +33,7 @@ import { generateId, unwrapApiEnvelope, type ApiEnvelope } from "../utils/utils"
 import {
   buildLeverageMarginModeQueryParams,
   buildPendingOrdersQueryParams,
+  buildSyncQueryParams,
   buildTpslReadQueryParams,
 } from "../utils/exchange/venueQueries";
 import { logger } from "../services/logger";
@@ -159,6 +160,20 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
         { exchange: "bitunix", action: "pending", params },
         undefined,
         buildTpslReadQueryParams(params),
+      );
+    },
+    readTrades: (filter) => {
+      // The venue's page size: a position's history is walked back page by page.
+      const payload = { ...filter, limit: 100 };
+      return tradeService.signedRequest<unknown>("/api/sync", payload, undefined, buildSyncQueryParams(payload));
+    },
+    onExternalExit: (gridId) => {
+      void gridRuntime.stopGrid(gridId, "stop_out").then(
+        (result) => {
+          // Not landing is retried by the environment, which opens nothing meanwhile.
+          if (!result.ok) logger.warn("alerts", `[LiveGrid] Stop after the venue's exit refused: ${result.reason}`);
+        },
+        (e: unknown) => logger.error("alerts", "[LiveGrid] Stop after the venue's exit failed", e),
       );
     },
     updateOmsPosition: deps.oms.updatePosition,
