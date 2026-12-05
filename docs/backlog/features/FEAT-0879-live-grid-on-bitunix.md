@@ -107,6 +107,17 @@ in stages, each its own PR with human review:
   trade history is paged by `skip`, a trade without a side counts only
   where the order, the grid leg or reduce-only proves it; positions read
   while paper or another account executes never reach the live OMS.
+  A fourth pass found the live path not driven end to end and closed it:
+  grid fills and live prices drive the runtime, a beat reads an owed book
+  and places missing stops, an accepted order is listed from its answer;
+  the venue side survives booking; openings go `POST_ONLY` and open-on-start
+  is refused live; each opening is dated by a read of its own symbol; a
+  refused request owes a read with a growing back-off; manual orders and the
+  venue's own stop owe a read; only a Bitunix account is read, and only for
+  a trader with live grids; a closed opening row no longer unmeasures the
+  day; reload restore keeps the position id; stop-outs close only from a
+  current book; the history sync skips a position a grid fill falls into; a
+  resume refuses a side the grid holds nothing of.
 - Open decision (owner): a manual add to a live grid's position. The venue
   holds one position per side and cannot split ownership, so a stop-out
   closes the add with it. Proposed: refuse manual adds while a live grid
@@ -117,6 +128,11 @@ in stages, each its own PR with human review:
   on ONE_WAY (M10) and an account switch (decision 12) are not handled; the
   cumulative `fee` on the Bitunix order channel and the fee sign in the
   trade history are taken from the docs, not verified on a live account.
+- Unverified at the venue: whether a `clientId` is free again once its
+  order has ended (error `30042` is listed; the grid reuses one id per slot
+  and leg), and whether `tradeSide`/`positionId` are accepted on a one-way
+  account (documented as "only required in hedge mode"). Both need a live
+  account before stage 4 offers live grids.
 - Stage 4, not built: the surfaces — choosing live in the editor with its
   confirmation, live grids shown under their account.
 - Open: stage 4. Each stage is claimed on its own branch while it is
