@@ -227,6 +227,18 @@ class OrderManagementSystem {
             positionId: position.positionId ?? existing?.positionId,
             positionMode: position.positionMode ?? existing?.positionMode,
         };
+        // A push that reports no amount is the venue saying the position is
+        // gone (its position channel sends qty 0 on a close, a TP/SL trigger
+        // or a liquidation). Storing it would leave a flat position that still
+        // carries the old id: the live grid would take it for its own, watch
+        // for an exit that never comes, and try to close a position that no
+        // longer exists.
+        if (merged.amount.isZero()) {
+            if (this.positions.delete(key)) {
+                logger.log("market", `[OMS] Position Removed: ${position.symbol} ${position.side}`);
+            }
+            return;
+        }
         this.positions.set(key, merged);
         logger.log("market", `[OMS] Position Updated: ${position.symbol} ${position.side}`);
 
