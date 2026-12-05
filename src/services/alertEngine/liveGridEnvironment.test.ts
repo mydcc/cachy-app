@@ -926,6 +926,36 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             expect(d.placePositionStop).toHaveBeenCalledTimes(2);
         });
 
+        it("puts the stop at the symbol's tick, toward the position, and reads its echo as held (review 2 N13)", async () => {
+            // A relative range resolves to a price finer than the venue's tick;
+            // the venue keeps it at its tick, and an exact comparison with the
+            // unrounded price read every check as a vanished stop.
+            let clock = 1000;
+            const read = vi.fn(async () => [new Decimal("38000.1")]);
+            const d = deps({
+                grids: () => [live({ stop_out: [] })],
+                rangeStops: () => ({ stop: new Decimal("38000.04") }),
+                readPositionStops: read,
+            });
+            d.positions.push(longPosition);
+            const env = createLiveGridEnvironment({ ...baseEnv(), now: () => clock }, d.value);
+            env.fills();
+            await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(1));
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            // Long: up to the next tick, so the stop never sits further from the entry.
+            expect(d.placePositionStop.mock.calls[0][0].price.toString()).toBe("38000.1");
+            clock += 60_000;
+            env.fills();
+            await vi.waitFor(() => expect(read).toHaveBeenCalled());
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            env.fills();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            expect(d.placePositionStop).toHaveBeenCalledTimes(1);
+            expect(d.cancelOrders).not.toHaveBeenCalled();
+        });
+
         it("leaves a grid alone whose stop the venue still holds at its price", async () => {
             const read = vi.fn(async () => [new Decimal(38000)]);
             const { d, env, advance } = await protectedGrid(read);

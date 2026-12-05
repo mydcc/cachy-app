@@ -753,6 +753,18 @@ export function createLiveGridEnvironment(
    * does not name yet holds new openings without withdrawing anything: that
    * is the channel's lag, not a refusal.
    */
+  /**
+   * N13 — a venue stop at the symbol's tick, as the venue will hold it: a
+   * long's up and a short's down, toward the position, so rounding never
+   * widens the loss. Unknown tick: the price as computed.
+   */
+  const atTick = (grid: GridDocument, side: "long" | "short", price: Decimal): Decimal => {
+    const step = base.symbolSteps?.(grid.symbol)?.priceStep;
+    if (step === undefined || !step.isFinite() || !step.gt(0)) return price;
+    const ticks = price.div(step);
+    return (side === "long" ? ticks.ceil() : ticks.floor()).times(step);
+  };
+
   const protect = (grid: GridDocument): void => {
     if (protecting.has(grid.id)) return;
     // N6: an owed book's positions may be gone or replaced; a stop placed on
@@ -779,7 +791,7 @@ export function createLiveGridEnvironment(
         continue;
       }
       const want = wanted.find((stop) => stop.side === side);
-      if (want !== undefined && want.price.eq(held.price)) placed.add(side);
+      if (want !== undefined && atTick(grid, side, want.price).eq(held.price)) placed.add(side);
     }
     // Held, but no stop price to put at the venue: the position stays, the
     // grid adds nothing to it until a stop can be named.
@@ -821,8 +833,10 @@ export function createLiveGridEnvironment(
         if (entryPrice === null || !entryPrice.isFinite() || !entryPrice.gt(0)) {
           throw new Error("venue-position-entry-unknown");
         }
-        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop, entryPrice });
-        placedStops.set(stop.side, { positionId, price: stop.price, checkedAt: clock() });
+        const price = atTick(grid, stop.side, stop.price);
+        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop, price, entryPrice });
+        // The price as sent: the venue's echo is compared with this one.
+        placedStops.set(stop.side, { positionId, price, checkedAt: clock() });
         opened.delete(stop.side);
       },
       range?.stop,
