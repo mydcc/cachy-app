@@ -110,13 +110,19 @@ class OrderManagementSystem {
          */
         if (previous?.status !== order.status) {
             this.announceTransition(order);
+        } else if (!previous.filledAmount.eq(order.filledAmount)) {
+            // FEAT-0879 review #2: a partial fill keeps the status "pending",
+            // but a live grid books every growing fill. The notification slot
+            // still hears only status changes, so it does not chime per part.
+            this.announceTransition(order, false);
         }
     }
 
-    private announceTransition(order: OMSOrder): void {
-        const listeners = transitionObserver
-            ? [transitionObserver, ...transitionSubscribers]
-            : [...transitionSubscribers];
+    private announceTransition(order: OMSOrder, includeNotifications = true): void {
+        const listeners =
+            transitionObserver && includeNotifications
+                ? [transitionObserver, ...transitionSubscribers]
+                : [...transitionSubscribers];
         for (const listener of listeners) {
             try {
                 listener(order);

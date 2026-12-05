@@ -83,4 +83,21 @@ describe("order transitions reach every subscriber", () => {
     first();
     second();
   });
+
+  it("tells a subscriber each time a resting order fills further, without a notification each time (review #2)", () => {
+    const notified: string[] = [];
+    const filled: string[] = [];
+    registerOrderTransitionObserver((o) => notified.push(o.status));
+    const unsubscribe = subscribeOrderTransitions((o) => filled.push(o.filledAmount.toString()));
+
+    omsService.updateOrder(order("pending"));
+    omsService.updateOrder({ ...order("pending"), filledAmount: new Decimal("0.4") });
+    omsService.updateOrder({ ...order("pending"), filledAmount: new Decimal("0.4") });
+    omsService.updateOrder({ ...order("pending"), filledAmount: new Decimal("0.7") });
+
+    // A partial fill stays "pending": the grid must still see it grow.
+    expect(filled).toEqual(["0", "0.4", "0.7"]);
+    expect(notified).toEqual(["pending"]);
+    unsubscribe();
+  });
 });

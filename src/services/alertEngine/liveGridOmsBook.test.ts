@@ -27,6 +27,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 import type { OMSOrder, OMSPosition } from "../omsTypes";
+import { omsService, subscribeOrderTransitions } from "../omsService";
 import { createOmsVenueBook, mapOmsOrder, mapOmsPosition } from "./liveGridOmsBook";
 
 function omsOrder(over: Partial<OMSOrder> = {}): OMSOrder {
@@ -245,5 +246,22 @@ describe("the OMS-backed book", () => {
                 leverage: "5",
             },
         ]);
+    });
+});
+
+describe("FEAT-0879 review #2 — a partial fill reaches the grid through the real OMS", () => {
+    it("books each growing partial fill of a resting order as its own delta", () => {
+        omsService.reset();
+        const book = createOmsVenueBook({ positions: () => [], observeOrder: subscribeOrderTransitions });
+        const unsubscribe = book.subscribe();
+        book.applySnapshot({ orders: [], positions: [] });
+
+        omsService.updateOrder(omsOrder());
+        omsService.updateOrder(omsOrder({ filledAmount: new Decimal("0.004") }));
+        omsService.updateOrder(omsOrder({ filledAmount: new Decimal("0.007") }));
+
+        expect(book.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.004", "0.003"]);
+        unsubscribe();
+        omsService.reset();
     });
 });
