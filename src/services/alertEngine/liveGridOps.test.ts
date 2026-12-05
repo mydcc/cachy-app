@@ -222,7 +222,7 @@ describe("ADR-0031 decision 10 — every live fill is journalled at once", () =>
             strategyHash: "ab".repeat(32),
             accountId: "acc-1",
             provider: "bitunix",
-            isManual: false,
+            isManual: true,
             isPaper: false,
             leverage: new Decimal(5),
             entryPrice: new Decimal(41000),

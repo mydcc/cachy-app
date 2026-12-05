@@ -53,6 +53,8 @@ import { riskState } from "../stores/riskLimits.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { orderGate, OrderRefusedError, type OrderIntent } from "./orderGate";
 import { CONSTANTS } from "../lib/constants";
+import { liveGridJournalEntry } from "./alertEngine/liveGridOps";
+import type { GridDocument } from "../lib/rules/types";
 
 const ACCOUNT = { provider: "bitunix", accountFingerprint: "abcd…wxyz" };
 
@@ -817,6 +819,35 @@ describe("BUG-0499 — an unmeasurable day refuses opens", () => {
         expect(orderGate.verify(openIntent()).refusal?.reason).toBe("missing");
 
         riskState.recordHistorySync(Date.now());
+        expect(orderGate.verify(openIntent()).approved).toBe(true);
+    });
+
+    it("counts a live grid's own fill without demanding a same-day history sync (H2)", () => {
+        riskState.setLimit("maxDailyLossUsdt", "10000");
+        const now = Date.now();
+        const grid = { id: "g-1", symbol: "BTCUSDT", side: "long", leverage: "5" } as GridDocument;
+        const common = {
+            grid,
+            direction: "long" as const,
+            accountId: "acc-1",
+            accountSize: new Decimal(1000),
+            fee: new Decimal("0.1"),
+            strategyHash: "ab".repeat(32),
+            stopPrice: null,
+        };
+        // Written by Cachy from the venue's fill report, not imported by the
+        // history sync: the first live entry of a day must not stop every
+        // opening until a sync runs.
+        journal.entries = [
+            liveGridJournalEntry({
+                ...common,
+                id: "j-close",
+                fill: { gridId: "g-1", slotIndex: 0, leg: "close", qty: new Decimal("0.01"), price: new Decimal(40000), at: now },
+                opening: { price: new Decimal(41000), qty: new Decimal("0.01"), at: now - 1000 },
+            }) as unknown as Record<string, unknown>,
+        ];
+
+        expect(rmsService.realizedPnlToday(now).toString()).toBe("-10.1");
         expect(orderGate.verify(openIntent()).approved).toBe(true);
     });
 

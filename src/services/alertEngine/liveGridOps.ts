@@ -173,7 +173,11 @@ export function liveGridJournalEntry(input: LiveJournalInput): JournalEntry {
     strategyHash: input.strategyHash,
     accountId: input.accountId,
     provider: "bitunix",
-    isManual: false,
+    // Not a history-sync import: Cachy writes this from the venue's fill
+    // report. `isManual: false` is the sync's mark — it would make the day's
+    // loss counter demand a same-day sync before any opening, and the next
+    // sync would delete this row while it is still open.
+    isManual: true,
     isPaper: false,
   };
   if (!closing) return base;
