@@ -72,6 +72,14 @@ export interface LiveEnvironmentDeps {
   placePositionStop: (stop: { side: "long" | "short"; price: Decimal }) => Promise<void>;
   journal: { addEntry: (entry: JournalEntry) => boolean };
   accountSize: () => Decimal;
+  /**
+   * The executing account's available balance as the venue measured it;
+   * `null` while unmeasured. A start sized against the paper balance would
+   * reserve money the account may not have.
+   */
+  liveBalance: () => Decimal | null;
+  /** The executing account's taker rate, the one a grid's exposure is reserved at. */
+  liveFeeRate: () => Decimal;
   accountId: () => string;
   /** FEAT-0806 — the strategy hash the run fills under. */
   strategyHash: (grid: GridDocument) => string;
@@ -265,6 +273,10 @@ export function createLiveGridEnvironment(
   const book: GridRuntimeEnvironment = {
     ...base,
     bookUnreadable: () => active() && deps.venue.bookUnreadable(),
+    // Unmeasured reads as nothing available, so a start is refused rather
+    // than sized against a number nobody read.
+    availableBalance: () => (active() ? (deps.liveBalance() ?? new Decimal(0)) : base.availableBalance()),
+    feeRate: () => (active() ? deps.liveFeeRate() : base.feeRate()),
     positions: () => {
       if (!active()) return base.positions();
       const grids = liveGrids();

@@ -129,6 +129,8 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
         placePositionStop,
         journal: { addEntry },
         accountSize: () => new Decimal(10000),
+        liveBalance: () => new Decimal(2500),
+        liveFeeRate: () => new Decimal("0.0005"),
         accountId: () => "acc-1",
         strategyHash: () => "ab".repeat(32),
         nextJournalId: () => `j-${journalEntries.length + 1}`,
@@ -228,6 +230,31 @@ describe("ADR-0031 decision 8 — the book a live grid reads", () => {
         const env = createLiveGridEnvironment(baseEnv(), d.value);
 
         expect(env.orders().map((o) => o.orderId)).toEqual(["o-1", "o-2"]);
+    });
+
+    it("sizes a live start against the venue's balance and fee, not the paper account's (H8)", () => {
+        const d = deps();
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        expect(env.availableBalance().toString()).toBe("2500");
+        expect(env.feeRate().toString()).toBe("0.0005");
+    });
+
+    it("reads no balance while the venue's is unmeasured, so a start is refused (H8)", () => {
+        const d = deps({ liveBalance: () => null });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        expect(env.availableBalance().toString()).toBe("0");
+    });
+
+    it("keeps the paper balance and fee while paper executes (H8)", () => {
+        const d = deps({ isLiveActive: () => false });
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        expect(env.availableBalance()).toEqual(base.availableBalance());
+        expect(env.feeRate()).toEqual(base.feeRate());
     });
 
     it("reads the paper book while paper executes", () => {
