@@ -1347,6 +1347,17 @@ export class GridRuntime {
     return { risks: gate.verdict === "confirm" ? gate.risks : [] };
   }
 
+  /** FEAT-0907 — where a ladder that depends on the start price would sit now. */
+  private armingPlacement(grid: GridDocument, env: GridRuntimeEnvironment): GridRunPlacement {
+    if (grid.relative_range === undefined && grid.side !== "neutral") return {};
+    const price = env.referencePrice(grid.symbol);
+    if (price === null) return {};
+    return {
+      rangeAnchor: grid.relative_range === undefined ? undefined : price.toString(),
+      startPrice: grid.side === "neutral" ? price.toString() : undefined,
+    };
+  }
+
   /**
    * FEAT-0874 — the gate a grid with a trigger passes when it is armed, so the
    * trader answers it now rather than learning at the trigger that the start
@@ -1638,13 +1649,12 @@ export class GridRuntime {
       // holds nothing while it waits; only the liquidation gate is asked now
       // (FEAT-0874), so a risk is accepted or refused before the trigger fires.
       if (arming) {
-        // An absolute one-directional ladder is known now; the rest are
-        // checked again when the trigger fires.
-        if (canonical.relative_range === undefined && canonical.side !== "neutral") {
-          const armedSlots = this.computeSlots(canonical, env);
-          if (armedSlots.ok && gridSlotsBelowFee(armedSlots.slots, env.feeRate())) {
-            return { ok: false, reason: GRID_SPACING_BELOW_FEE };
-          }
+        // FEAT-0907: the same fee check the start runs. An absolute
+        // one-directional ladder is known now; a relative or neutral one is
+        // read on the current price, and the trigger's start asks again.
+        const armedSlots = this.computeSlots(canonical, env, this.armingPlacement(canonical, env));
+        if (armedSlots.ok && gridSlotsBelowFee(armedSlots.slots, env.feeRate())) {
+          return { ok: false, reason: GRID_SPACING_BELOW_FEE };
         }
         const armingGate = this.armingGateOf(canonical, env);
         if ("refusal" in armingGate) return { ok: false, reason: armingGate.refusal };

@@ -2,7 +2,7 @@
 id: FEAT-0907
 title: The fee refusal is visible when a trigger-started grid is armed
 type: feature
-status: idea
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]

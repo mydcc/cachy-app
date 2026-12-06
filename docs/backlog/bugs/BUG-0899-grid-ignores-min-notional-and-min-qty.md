@@ -2,7 +2,8 @@
 id: BUG-0899
 title: A grid places orders below the venue's minimum notional or quantity
 type: bug
-status: done
+status: in-progress
+assignee: opencode
 priority: P1
 milestone: none
 editions: [community, pro, private]
