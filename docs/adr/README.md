@@ -67,5 +67,6 @@ Do **not** write one for ordinary features, refactors, or bug fixes.
 | [0029](0029-an-external-feed-names-its-source-and-its-age.md) | An external feed names its source and its age, and an unreadable veto fails open | Accepted |
 | [0030](0030-a-strategy-draft-goes-out-browser-direct-and-comes-back-unarmed.md) | A strategy draft goes out browser-direct under its own consent, and comes back unarmed | Accepted |
 | [0031](0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md) | A live grid trades one account, behind the gate and inside the trader's own limits | Proposed |
+| [0032](0032-an-unreadable-journal-is-saved-before-it-is-replaced.md) | An unreadable journal is saved before it is replaced, and only on the trader's word | Proposed |
 
 _Statuses move to `Accepted` when the pull request introducing them merges._
