@@ -454,70 +454,29 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
   it.each([
     ["a start", {}],
     ["an arming", { start_trigger: closeAbove("46000") }],
-  ])("hands the waiting fills over before %s binds another account (BUG-0888)", async (_name, over) => {
-    const boundThen: Array<string | undefined> = [];
-    const releaseReboundFills = vi.fn(() => {
-      boundThen.push(readGridState("grid-1")?.liveAccountId);
-      return true;
-    });
-    const bindOpenings = vi.fn((_id: string, _previous: string | undefined, _bound: string) => {
-      boundThen.push(readGridState("grid-1")?.liveAccountId);
-    });
+  ])("refuses %s on another account than the one the grid is bound to (ADR-0031 decision 3)", async (_name, over) => {
+    const placeGridOrder = vi.fn(async () => ({ result: { orderId: "o-1" } }));
+    const releaseReboundFills = vi.fn(() => true);
+    const bindOpenings = vi.fn();
     gridRuntime.configure(
       buildTestEnv({
         now: () => clockMs,
         live: livePorts(),
         releaseReboundFills,
         bindOpenings,
-        placeGridOrder: async () => ({ result: { orderId: "o-1" } }),
+        placeGridOrder,
       }),
     );
     setLivePrice("42000");
     saveGrid(liveGrid(over));
     patchGridState("grid-1", { status: "closed", liveAccountId: "acc-0", openSlots: [] });
 
-    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "account_unavailable" });
 
-    expect(releaseReboundFills).toHaveBeenCalledWith("grid-1", "acc-0", "acc-1");
-    expect(bindOpenings).toHaveBeenCalledWith("grid-1", "acc-0", "acc-1");
-    expect(boundThen).toEqual(["acc-0", "acc-1"]);
-  });
-
-  it("switches no openings for a start refused after the release (BUG-0888)", async () => {
-    const bindOpenings = vi.fn();
-    gridRuntime.configure(
-      buildTestEnv({
-        now: () => clockMs,
-        live: livePorts(),
-        releaseReboundFills: () => true,
-        bindOpenings,
-        availableBalance: () => new Decimal(0),
-      }),
-    );
-    setLivePrice("42000");
-    saveGrid(liveGrid());
-    patchGridState("grid-1", { status: "closed", liveAccountId: "acc-0", openSlots: [] });
-
-    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "insufficient-balance" });
-
-    expect(bindOpenings).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["a start", {}],
-    ["an arming", { start_trigger: closeAbove("46000") }],
-  ])("refuses %s on another account while a fill cannot be journalled (BUG-0888)", async (_name, over) => {
-    const placeGridOrder = vi.fn(async () => ({ result: { orderId: "o-1" } }));
-    gridRuntime.configure(
-      buildTestEnv({ now: () => clockMs, live: livePorts(), releaseReboundFills: () => false, placeGridOrder }),
-    );
-    setLivePrice("42000");
-    saveGrid(liveGrid(over));
-    patchGridState("grid-1", { status: "closed", liveAccountId: "acc-0", openSlots: [] });
-
-    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "fills-unjournalled" });
-
+    // Nothing moved: not the binding, not a waiting fill, not an opening, not an order.
     expect(readGridState("grid-1")).toMatchObject({ status: "closed", liveAccountId: "acc-0" });
+    expect(releaseReboundFills).not.toHaveBeenCalled();
+    expect(bindOpenings).not.toHaveBeenCalled();
     expect(placeGridOrder).not.toHaveBeenCalled();
   });
 

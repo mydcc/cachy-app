@@ -2,7 +2,7 @@
 id: BUG-0890
 title: A fill reported after a rebinding is booked under the new account
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -43,15 +43,25 @@ Orders are not remembered per account.
 
 ## Fix
 
-Remember the account each grid order was sent on, journal its fills under it
-and price a close off that account's set-aside opening (`<slot>@<account>`).
-Without the opening the close books only its fees as realised PnL.
+Owner decision, 2026-12-06: a grid belongs to one account for good, and an
+account's grids are invisible under any other. A stored binding is never
+replaced — not by the trader's own start or arming either
+(`liveGridPrecheck`, `src/services/alertEngine/liveGrid.ts`): a start on another
+account is refused with `account_unavailable`. A grid never bound still takes
+the executing account on its first confirmed start. To use another account the
+trader makes a new grid there.
+
+This removes the cause instead of guarding the booking: with no rebinding, a
+fill of an account's order can only ever be booked under that account (the fill
+book already holds another account's fills, BUG-0884). The release and
+re-binding hooks of BUG-0888 stay for the never-bound case. No per-order account
+memory is needed.
 
 ## Acceptance criteria
 
-- [ ] A test reports an old order's fill after a rebinding and fails without the fix
-- [ ] The fill is journalled under the account the order was sent on
-- [ ] A late close is priced off that account's opening
+- [x] A start or an arming on another account than the stored one is refused, and fails without the fix (`liveGrid.test.ts`, `gridRuntime.live.test.ts`)
+- [x] Nothing moves on the refusal: binding, waiting fills, openings, orders
+- [x] A grid never bound still binds on its first confirmed start
 
 ## Out of scope
 
