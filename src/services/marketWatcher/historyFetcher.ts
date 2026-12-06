@@ -108,7 +108,7 @@ export class HistoryFetcher {
         this.historyLocks.add(lockKey);
         try {
             // 1. Try Load from DB
-            const stored = await storageService.getKlines(symbol, tf);
+            const stored = await storageService.getKlines(provider, symbol, tf);
             if (stored && stored.length > 0) {
                 marketState.updateSymbolKlines(symbol, tf, stored, "rest");
             }
@@ -131,7 +131,7 @@ export class HistoryFetcher {
                 // Apply fillGaps to initial batch
                 const filled1 = this.fillGaps(klines1, safeTfToMs(tf));
                 marketState.updateSymbolKlines(symbol, tf, filled1, "rest");
-                storageService.saveKlines(symbol, tf, filled1); // Async save
+                storageService.saveKlines(provider, symbol, tf, filled1); // Async save
 
                 // Check if we have enough history now
                 const currentLen = klines1.length;
@@ -389,7 +389,7 @@ export class HistoryFetcher {
                     if (klines && klines.length > 0) {
                       const filled = this.fillGaps(klines, safeTfToMs(tf));
                       marketState.updateSymbolKlines(symbol, tf, filled, "rest");
-                      storageService.saveKlines(symbol, tf, filled);
+                      storageService.saveKlines(provider, symbol, tf, filled);
                     }
                 }
             } catch (e) {
