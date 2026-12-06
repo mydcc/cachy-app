@@ -136,6 +136,8 @@ export interface GridJournalPort {
   queued: (gridId: string) => readonly LiveSlotFill[];
   /** Books the waiting fills of a grid whose account is gone, under that account. */
   journalOrphaned: (gridId: string, accountId: string) => void;
+  /** ADR-0032 — drops a fill the trader chose to discard from what this page remembers. */
+  settle?: (fill: LiveSlotFill) => void;
 }
 
 let journalPort: GridJournalPort | null = null;
@@ -146,6 +148,10 @@ export function setGridJournalPort(next: GridJournalPort | null): void {
 
 export function queuedGridFills(gridId: string): readonly LiveSlotFill[] {
   return journalPort?.queued(gridId) ?? [];
+}
+
+export function settleGridFill(fill: LiveSlotFill): void {
+  journalPort?.settle?.(fill);
 }
 
 /** Without a live engine nothing is booked: the fills stay on the device. */
