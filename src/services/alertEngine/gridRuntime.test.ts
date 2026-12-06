@@ -3154,7 +3154,7 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
     saveGrid(
       makeGrid({
         sizing: { basis: "quote_budget", amount: "8000" },
-        trailing: { max_shifts: 2, limit_price: "60000" },
+        leverage: "5", trailing: { max_shifts: 2, limit_price: "60000" },
       }),
     );
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
@@ -3182,8 +3182,31 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
     expect(openingIds()).toEqual(openIds([2, 3, 4]));
   });
 
+  it("holds the window when the shifted ladder would exceed the venue's leverage limit (BUG-0897)", async () => {
+    // The start window opens on 40000..43000 (notional 7040), the shifted one
+    // on 41000..44000 (7240): the venue's first tier ends between them.
+    marketState.setPositionTiers("BTCUSDT", [
+      { level: 1, startValue: null, endValue: 7100, leverage: 10, maintenanceMarginRate: new Decimal("0.004") },
+      { level: 2, startValue: 7100, endValue: null, leverage: 2, maintenanceMarginRate: new Decimal("0.01") },
+    ]);
+    saveGrid(
+      makeGrid({
+        leverage: "5",
+        sizing: { basis: "quote_budget", amount: "8000" },
+        trailing: { max_shifts: 2, limit_price: "60000" },
+      }),
+    );
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(openingIds()).toEqual(openIds([0, 1, 2, 3]));
+
+    await closeCandle(3, "47500");
+
+    expect(readGridState("grid-1")?.trailShifts ?? 0).toBe(0);
+    expect(openingIds()).toEqual(openIds([0, 1, 2, 3]));
+  });
+
   it("never moves on a tick, only on a close", async () => {
-    saveGrid(makeGrid({ trailing: { max_shifts: 5, limit_price: "60000" } }));
+    saveGrid(makeGrid({ leverage: "5", trailing: { max_shifts: 5, limit_price: "60000" } }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
     setLivePrice("47500");
     await gridRuntime.reconcileGrid("grid-1");
@@ -3192,7 +3215,7 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
   });
 
   it("stops before the outer line would pass the limit price", async () => {
-    saveGrid(makeGrid({ trailing: { max_shifts: 5, limit_price: "45500" } }));
+    saveGrid(makeGrid({ leverage: "5", trailing: { max_shifts: 5, limit_price: "45500" } }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
     await closeCandle(2, "47500");
     expect(readGridState("grid-1")?.trailShifts).toBe(1);
@@ -3203,7 +3226,7 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
 
   it("keeps the close of a level it moved past while that level holds a position", async () => {
     setLivePrice("40500");
-    saveGrid(makeGrid({ trailing: { max_shifts: 5, limit_price: "60000" } }));
+    saveGrid(makeGrid({ leverage: "5", trailing: { max_shifts: 5, limit_price: "60000" } }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
     expect(openingIds()).toEqual(openIds([0]));
 
@@ -3242,7 +3265,7 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
       right: { kind: "constant", value: "38000" },
       timeframe: "1h",
     };
-    saveGrid(makeGrid({ stop_out: [markStop], trailing: { max_shifts: 5, limit_price: "60000" } }));
+    saveGrid(makeGrid({ stop_out: [markStop], leverage: "5", trailing: { max_shifts: 5, limit_price: "60000" } }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
 
     await closeCandle(2, "47500");
@@ -3254,7 +3277,7 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
   });
 
   it("caps a stored shift count at the document's max_shifts", async () => {
-    saveGrid(makeGrid({ trailing: { max_shifts: 2, limit_price: "60000" } }));
+    saveGrid(makeGrid({ leverage: "5", trailing: { max_shifts: 2, limit_price: "60000" } }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
     patchGridState("grid-1", { trailShifts: 7 });
     buildTestEnv().cancelOpeningOrdersOwnedBy("grid-1");
@@ -3264,7 +3287,7 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
   });
 
   it("rebuilds the moved window from the runtime record", async () => {
-    saveGrid(makeGrid({ trailing: { max_shifts: 5, limit_price: "60000" } }));
+    saveGrid(makeGrid({ leverage: "5", trailing: { max_shifts: 5, limit_price: "60000" } }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
     await closeCandle(2, "46500");
     expect(readGridState("grid-1")?.trailShifts).toBe(1);
@@ -3278,7 +3301,7 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
   });
 
   it("leaves stop_out where the trader set it", async () => {
-    saveGrid(makeGrid({ trailing: { max_shifts: 5, limit_price: "60000" } }));
+    saveGrid(makeGrid({ leverage: "5", trailing: { max_shifts: 5, limit_price: "60000" } }));
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
     await closeCandle(2, "45100");
     expect(readGridState("grid-1")?.trailShifts).toBe(1);
@@ -3304,7 +3327,7 @@ describe("FEAT-0872 — a trailing grid moves its window on a closed candle", ()
             timeframe: "1h",
           },
         ],
-        trailing: { max_shifts: 5, limit_price: "30000" },
+        leverage: "5", trailing: { max_shifts: 5, limit_price: "30000" },
       }),
     );
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
@@ -3325,7 +3348,7 @@ describe("FEAT-0872 — a trailing relative range moves its stop along", () => {
     const { lower_price: _lower, upper_price: _upper, ...rest } = makeGrid({
       stop_out: [],
       relative_range: { below_pct: "5", above_pct: "5", stop_pct: "10" },
-      trailing: { max_shifts: 5, limit_price: "60000" },
+      leverage: "5", trailing: { max_shifts: 5, limit_price: "60000" },
     });
     return rest;
   }
