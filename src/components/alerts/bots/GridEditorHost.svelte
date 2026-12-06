@@ -147,6 +147,7 @@
     accountEquity={equity}
     candlesFor={context.candlesFor}
     stepsFor={context.stepsFor}
+    symbols={context.symbols?.()}
     leverageFor={(symbol) => context.leverageFor(symbol)}
     tiersFor={(symbol) => context.tiersFor(symbol)}
     t={translator()}
