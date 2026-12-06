@@ -294,7 +294,7 @@ Every task follows the same three phases. The point is proactive conflict avoida
 **3. After finishing (mandatory cleanup — also when abandoning):**
 - Retire your session worktree at session end with plain git: `git worktree remove .worktrees/<session>` from the main checkout. Never retire another agent's worktree (see Ownership above).
 - After every merge, re-scan (`git worktree list` against open PRs): remove your own merged trees immediately, report someone else's stale trees by name instead of staying silent.
-- After every merge, refresh your local main branch from GH (`git fetch origin develop`, fast-forward `develop` if it is checked out) so the next task starts from the current tip.
+- After every merge — and again before creating a session worktree — fast-forward the shared checkout's `develop` to `origin/develop` (`git fetch origin develop && git merge --ff-only origin/develop`). The code index builds its base generation from that checkout's tree; while it lags, every worktree commit re-resolves the develop delta and its dependents. A fast-forward that does not apply (local commits or changes in the shared checkout) stops and is reported, never forced.
 - Update the item: `status: done` (+ shipped version) when merged; otherwise leave a short state note ("what exists, what is open") so the next agent can continue instead of doing archaeology.
 - Never leave uncommitted changes behind: commit them to the branch or save a patch.
 - **Remote branches need no cleanup:** GitHub deletes a branch automatically once its PR merges, so never run `git push origin --delete <branch>` (a safety net blocks it anyway) — name a stale remote branch in your report and leave it to the user.
