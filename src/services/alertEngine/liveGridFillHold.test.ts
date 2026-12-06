@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 import { CONSTANTS } from "../../lib/constants";
@@ -134,12 +134,86 @@ describe("BUG-0889 — unreadable fills go only on the trader's word", () => {
 
   it("writes nothing over a damaged store it cannot set aside", () => {
     localStorage.setItem(key, "{not json");
-    localStorage.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_DAMAGE_KEY, "{also broken");
+    const full = {
+      length: 0,
+      key: () => null,
+      getItem: (name: string) => localStorage.getItem(name),
+      setItem: (name: string, value: string) => {
+        if (name !== key) throw new Error("quota");
+        localStorage.setItem(name, value);
+      },
+    } as unknown as Storage;
 
-    nextFill();
+    expect(() => fillMarksStore(full).write({})).toThrow("quota");
 
     expect(localStorage.getItem(key)).toBe("{not json");
+  });
+
+  /** The venue reports order `o-1` filled up to 0.02. */
+  const reportOrder = () =>
+    createLiveFillBook(fillMarksStore(localStorage)).apply({
+      clientId: "grid:g-1:s0:open",
+      orderId: "o-1",
+      side: "BUY",
+      filledQty: "0.02",
+      avgPrice: "40000",
+      at: 3,
+    });
+  const lostMark = { cum: "x", notional: "0", fee: "0", feeThrough: "0" };
+
+  it("never books anew an order whose mark cannot be read, after a reload either", () => {
+    localStorage.setItem(key, JSON.stringify({ "o-1": lostMark }));
+    nextFill();
+
     expect(gridJournalHold("g-1")).toBe("unreadable");
+    expect(reportOrder()).toEqual({ kind: "unaccounted" });
+    expect(reportOrder()).toEqual({ kind: "unaccounted" });
+    expect(unreadableGridFills("g-1")).toContain("o-1");
+  });
+
+  it("does not bring a discarded mark back with the engine's next write", () => {
+    localStorage.setItem(key, JSON.stringify({ "o-1": lostMark }));
+    const book = createLiveFillBook(fillMarksStore(localStorage));
+
+    expect(discardUnreadableGridFills("g-1", unreadableGridFills("g-1"))).toBe(true);
+    book.apply({ clientId: "grid:g-2:s0:open", orderId: "o-2", side: "BUY", filledQty: "0.01", avgPrice: "40000", at: 2 });
+
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("sets aside only what the write would lose, never a readable fill", () => {
+    storeMarks([garbled, { ...fill, orderId: "o-kept" }]);
+
+    nextFill();
+    nextFill();
+
+    const aside = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? "").filter((name) =>
+      name.startsWith(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_DAMAGE_PREFIX),
+    );
+    expect(aside).toHaveLength(1);
+    expect(localStorage.getItem(aside[0])).toContain("o-bad");
+    expect(localStorage.getItem(aside[0])).not.toContain("o-kept");
+  });
+
+  it("offers the discard although the journal cannot be read", () => {
+    storeMarks([garbled]);
+    localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, "{not json");
+
+    expect(gridJournalHold("g-1")).toBe("unreadable");
+    expect(discardUnreadableGridFills("g-1", unreadableGridFills("g-1"))).toBe(true);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("answers, rather than throws, while the storage cannot be read", () => {
+    const blocked = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      expect(gridJournalHold("g-1")).toBe("unreadable");
+      expect(unreadableGridFills("g-1")).toBe("");
+    } finally {
+      blocked.mockRestore();
+    }
   });
 
   it("discards what was shown, and no fill that can still be read", () => {

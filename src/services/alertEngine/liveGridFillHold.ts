@@ -32,12 +32,20 @@ import type { LiveSlotFill } from "./liveGridVenue";
 export type GridJournalHold = "waiting" | "unreadable" | "journal-unreadable";
 
 const MARKS_KEY = CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY;
-const COPIES_KEY = CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_DAMAGE_KEY;
+const ASIDE_PREFIX = CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_DAMAGE_PREFIX;
+
+/** Something that cannot be read; `grid` is `null` when it names none. */
+interface Damage {
+  grid: string | null;
+  /** As the trader is shown it. */
+  text: string;
+}
+
+const concerns = (damage: Damage, gridId: string | undefined) =>
+  gridId === undefined || damage.grid === null || damage.grid === gridId;
 
 /** Whether the journal on the device holds a fill; `null` when it cannot be read. */
-type Journalled = ((fill: LiveSlotFill) => boolean) | null;
-
-function journalOnDevice(): Journalled {
+function journalOnDevice(): ((fill: LiveSlotFill) => boolean) | null {
   try {
     const journal: unknown = JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) ?? "[]");
     if (!Array.isArray(journal)) return null;
@@ -62,47 +70,62 @@ function asRecord(text: string): Record<string, unknown> | null {
   }
 }
 
+const ownerOf = (item: unknown): string | null => {
+  const owner = (item as { gridId?: unknown } | null)?.gridId;
+  return typeof owner === "string" ? owner : null;
+};
+
+/** The one grid a mark's queued fills name, or `null`. */
+function markOwner(value: unknown): string | null {
+  const queued = (value as { queued?: unknown } | null)?.queued;
+  if (!Array.isArray(queued)) return null;
+  const owners = new Set(queued.map(ownerOf));
+  return owners.size === 1 ? [...owners][0] : null;
+}
+
 interface ReadStore {
-  /** What cannot be read, as text the trader can be shown. */
-  damage: string[];
-  /** The fills the engine can still hand out. */
+  damage: Damage[];
+  /** The fills the engine can hand out. */
   fills: LiveSlotFill[];
   /** The text without the damage; `null` when nothing of it can be read. */
   rest: string | null;
 }
 
-/**
- * One stored text of fill marks, as far as it concerns `gridId` (every grid
- * without one). A fill in a mark the engine drops is damage too unless the
- * journal already holds it: nothing would ever hand it out.
- */
-function readStore(text: string, gridId: string | undefined, journalled: Journalled): ReadStore {
+/** The stored fill marks as far as they concern `gridId`, every grid without one. */
+function readStore(text: string, gridId?: string): ReadStore {
   const marks = asRecord(text);
-  if (marks === null) return { damage: [text], fills: [], rest: null };
-  const damage: string[] = [];
+  if (marks === null) return { damage: [{ grid: null, text }], fills: [], rest: null };
+  const damage: Damage[] = [];
   const fills: LiveSlotFill[] = [];
   const rest: Record<string, unknown> = { ...marks };
   for (const [key, value] of Object.entries(marks)) {
-    const queued = (value as { queued?: unknown } | null)?.queued;
-    if (queued === undefined) continue;
+    // Without its amounts the engine drops the whole mark: what the order has
+    // filled so far is lost with it, queued fills or not.
+    if (readMarkAmounts(value) === null) {
+      const found = { grid: markOwner(value), text: JSON.stringify({ [key]: value }) };
+      if (!concerns(found, gridId)) continue;
+      damage.push(found);
+      delete rest[key];
+      continue;
+    }
     const mark = value as Record<string, unknown>;
+    const queued = mark.queued;
+    if (queued === undefined) continue;
     if (!Array.isArray(queued)) {
-      damage.push(JSON.stringify({ [key]: value }));
+      damage.push({ grid: null, text: JSON.stringify({ [key]: value }) });
       const { queued: _lost, ...kept } = mark;
       rest[key] = kept;
       continue;
     }
-    const handedOut = readMarkAmounts(value) !== null;
     const kept = queued.filter((item) => {
-      const owner = (item as { gridId?: unknown } | null)?.gridId;
-      if (gridId !== undefined && typeof owner === "string" && owner !== gridId) return true;
+      const grid = ownerOf(item);
+      if (!concerns({ grid, text: "" }, gridId)) return true;
       const fill = readStoredFill(item);
-      if (fill !== null && handedOut) {
+      if (fill !== null) {
         fills.push(fill);
         return true;
       }
-      if (fill !== null && journalled?.(fill) === true) return true;
-      damage.push(JSON.stringify({ [key]: item }));
+      damage.push({ grid, text: JSON.stringify({ [key]: item }) });
       return false;
     });
     if (kept.length < queued.length) rest[key] = { ...mark, queued: kept };
@@ -110,75 +133,67 @@ function readStore(text: string, gridId: string | undefined, journalled: Journal
   return { damage, fills, rest: JSON.stringify(rest) };
 }
 
-/** The damaged texts set aside before the engine rewrote its store. */
-function copies(): { list: string[]; unreadable: string | null } {
-  const raw = localStorage.getItem(COPIES_KEY);
-  if (raw === null) return { list: [], unreadable: null };
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
-      return { list: parsed as string[], unreadable: null };
-    }
-  } catch {
-    // Reported below as damage of its own.
-  }
-  return { list: [], unreadable: raw };
+/** What was set aside before the engine rewrote its store, each under its own key. */
+function setAside(storage: Storage): Array<Damage & { key: string; raw: string }> {
+  const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? "");
+  return keys
+    .filter((key) => key.startsWith(ASIDE_PREFIX))
+    .sort()
+    .map((key) => {
+      const raw = storage.getItem(key) ?? "";
+      const v = asRecord(raw);
+      return typeof v?.text === "string" && (v.grid === null || typeof v.grid === "string")
+        ? { key, raw, grid: v.grid, text: v.text }
+        : { key, raw, grid: null, text: raw };
+    });
 }
 
-function inspect(gridId: string, journalled: Journalled) {
-  const live = readStore(localStorage.getItem(MARKS_KEY) ?? "{}", gridId, journalled);
-  const aside = copies();
-  const damage = [
-    ...live.damage,
-    ...aside.list.flatMap((text) => readStore(text, gridId, journalled).damage),
-    ...(aside.unreadable !== null ? [aside.unreadable] : []),
-  ];
-  return { live, aside, damage: [...new Set(damage)] };
+function inspect(gridId: string) {
+  const live = readStore(localStorage.getItem(MARKS_KEY) ?? "{}", gridId);
+  const aside = setAside(localStorage).filter((entry) => concerns(entry, gridId));
+  const damage = [...new Set([...live.damage, ...aside].map((found) => found.text))].join("\n");
+  return { live, aside, damage };
 }
 
 export function gridJournalHold(gridId: string): GridJournalHold | null {
   try {
-    const journalled = journalOnDevice();
-    const { live, damage } = inspect(gridId, journalled);
+    const { live, damage } = inspect(gridId);
+    if (damage !== "") return "unreadable";
     const fills = [...live.fills, ...queuedGridFills(gridId)];
+    if (fills.length === 0) return null;
+    const journalled = journalOnDevice();
     // Without the journal nothing tells a booked fill from one still owed.
-    if (journalled === null && (fills.length > 0 || damage.length > 0)) return "journal-unreadable";
-    if (damage.length > 0) return "unreadable";
+    if (journalled === null) return "journal-unreadable";
     // The stored journal is the proof: a queued copy another tab still holds is stale.
-    return fills.some((fill) => journalled?.(fill) !== true) ? "waiting" : null;
+    return fills.some((fill) => !journalled(fill)) ? "waiting" : null;
   } catch {
     return "unreadable";
   }
 }
 
-/** What of the stored fills keeps `gridId` from being read, or "". */
+/** What of the stored fills keeps `gridId` from being read; "" for nothing to show. */
 export function unreadableGridFills(gridId: string): string {
-  const journalled = journalOnDevice();
-  return journalled === null ? "" : inspect(gridId, journalled).damage.join("\n");
+  try {
+    return inspect(gridId).damage;
+  } catch {
+    return "";
+  }
 }
 
 /**
- * Discards exactly what `unreadableGridFills` showed; `false`, with nothing
- * written, when the store changed since or cannot be written. Fills that can
- * be read stay.
+ * Discards exactly what `unreadableGridFills` showed; `false` when the store
+ * changed since or cannot be written. Fills that can be read stay.
  */
 export function discardUnreadableGridFills(gridId: string, shown: string): boolean {
-  const journalled = journalOnDevice();
-  if (journalled === null || shown === "") return false;
+  if (shown === "") return false;
   try {
-    const { live, aside, damage } = inspect(gridId, journalled);
-    if (damage.join("\n") !== shown) return false;
+    const { live, aside, damage } = inspect(gridId);
+    if (damage !== shown) return false;
     if (live.damage.length > 0) {
       if (live.rest === null) localStorage.removeItem(MARKS_KEY);
       else localStorage.setItem(MARKS_KEY, live.rest);
     }
-    // A copy stays only while it holds another grid's damage.
-    const left = aside.list.flatMap((text) => {
-      const { rest } = readStore(text, gridId, journalled);
-      return rest !== null && readStore(rest, undefined, journalled).damage.length > 0 ? [rest] : [];
-    });
-    if (left.length === 0) localStorage.removeItem(COPIES_KEY);
-    else localStorage.setItem(COPIES_KEY, JSON.stringify(left));
+    for (const entry of aside) localStorage.removeItem(entry.key);
     logger.warn("alerts", `[LiveGrid] Unreadable stored fills were discarded for grid ${gridId}`);
     return true;
   } catch (e) {
@@ -188,22 +203,31 @@ export function discardUnreadableGridFills(gridId: string, shown: string): boole
 }
 
 /**
- * The fill marks on the device. A damaged text is set aside before the engine
- * rewrites it; while that fails, nothing is written over it.
+ * The fill marks on the device. A mark the engine cannot read stays where it
+ * is; whatever else a write would lose is set aside first, and while that
+ * fails nothing is written.
  */
 export function fillMarksStore(storage: Storage): FillMarksStore {
   return {
     read: () => asRecord(storage.getItem(MARKS_KEY) ?? "{}") ?? {},
     write: (all) => {
       const before = storage.getItem(MARKS_KEY);
-      if (before !== null && readStore(before, undefined, journalOnDevice()).damage.length > 0) {
-        const raw = storage.getItem(COPIES_KEY);
-        const kept: unknown = raw === null ? [] : JSON.parse(raw);
-        // Copies that cannot be read are never replaced: the write fails instead.
-        if (!Array.isArray(kept)) throw new Error("The set-aside fill marks cannot be read");
-        if (!kept.includes(before)) storage.setItem(COPIES_KEY, JSON.stringify([...kept, before]));
+      const next: Record<string, unknown> = { ...all };
+      if (before !== null) {
+        for (const [key, value] of Object.entries(asRecord(before) ?? {})) {
+          if (!(key in next) && readMarkAmounts(value) === null) next[key] = value;
+        }
+        const surviving = new Set(readStore(JSON.stringify(next)).damage.map((found) => found.text));
+        const lost = readStore(before).damage.filter((found) => !surviving.has(found.text));
+        const kept = new Set(lost.length > 0 ? setAside(storage).map((entry) => entry.raw) : []);
+        for (const { grid, text } of lost) {
+          const raw = JSON.stringify({ grid, text });
+          if (kept.has(raw)) continue;
+          const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+          storage.setItem(`${ASIDE_PREFIX}${suffix}`, raw);
+        }
       }
-      storage.setItem(MARKS_KEY, JSON.stringify(all));
+      storage.setItem(MARKS_KEY, JSON.stringify(next));
     },
   };
 }

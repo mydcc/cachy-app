@@ -3366,7 +3366,7 @@
       "deleteGridUnjournalled": "Grid „{name}“ kann nicht gelöscht werden: Eine seiner Ausführungen steht noch nicht im Journal. Schließe andere Cachy-Tabs, lade die App neu und versuche es erneut; ist sein Börsenkonto noch eingerichtet, lass es aktiv.",
       "deleteGridFillsUnreadable": "Grid „{name}“ kann nicht gelöscht werden: Seine gespeicherten Ausführungen sind nicht lesbar, eine Ausführung könnte verloren gehen.",
       "deleteGridJournalUnreadable": "Grid „{name}“ kann nicht gelöscht werden: Das gespeicherte Journal ist nicht lesbar, fehlende Ausführungen lassen sich nicht prüfen.",
-      "deleteGridDiscardWarning": "Verwerfen entfernt die folgenden Daten endgültig. Eine darin beschriebene Ausführung erreicht das Journal nie; prüfe sie vorher in der Historie deiner Börse.",
+      "deleteGridDiscardWarning": "Verwerfen entfernt die folgenden Daten endgültig. Eine darin beschriebene Ausführung erreicht das Journal womöglich nie, und eine noch offene Order kann später doppelt verbucht werden; prüfe das vorher in der Historie deiner Börse.",
       "deleteGridDiscard": "Unlesbare Ausführungen verwerfen und löschen",
       "deleteGridDiscardFailed": "Für Grid „{name}“ wurde nichts verworfen: Die gespeicherten Ausführungen haben sich geändert oder lassen sich nicht schreiben. Prüfe die Anzeige und versuche es erneut.",
       "deleteGridChanged": "Dieses Grid wurde in einem anderen Tab geändert oder gelöscht. Lade die Liste neu.",

@@ -547,19 +547,10 @@
     function discardAndDelete(): void {
         const pending = pendingDelete;
         if (!pending) return;
-        if (!discardUnreadableGridFills(pending.id, unreadableFills)) {
-            unreadableFills = unreadableGridFills(pending.id);
-            uiState.showToast(
-                $_("settings.automation.deleteGridDiscardFailed", { values: { name: pending.name } }),
-                "error",
-            );
-            return;
-        }
-        unreadableFills = "";
-        confirmDelete();
+        confirmDelete(true);
     }
 
-    function confirmDelete(): void {
+    function confirmDelete(discardUnreadable: boolean): void {
         const pending = pendingDelete;
         if (!pending) return;
         if (pending.kind === "grid") {
@@ -581,10 +572,20 @@
             ) {
                 // Keep the question open: the trader can see why it was refused
                 // and stop/close the grid before trying again.
+                unreadableFills = "";
                 uiState.showToast(
                     $_("settings.automation.deleteGridRefused", {
                         values: { name: pending.name },
                     }),
+                    "error",
+                );
+                return;
+            }
+            // BUG-0889: only now, with the grid still deletable, is anything discarded.
+            if (discardUnreadable && !discardUnreadableGridFills(pending.id, unreadableFills)) {
+                unreadableFills = unreadableGridFills(pending.id);
+                uiState.showToast(
+                    $_("settings.automation.deleteGridDiscardFailed", { values: { name: pending.name } }),
                     "error",
                 );
                 return;
@@ -1345,7 +1346,7 @@
                     variant="danger"
                     size="xs"
                     disabled={kind === "bot" && pendingBotDeleteBlocked}
-                    onClick={confirmDelete}
+                    onClick={() => confirmDelete(false)}
                 >
                     {$_("common.delete")}
                 </Button>

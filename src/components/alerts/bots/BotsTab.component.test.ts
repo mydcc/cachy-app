@@ -1097,6 +1097,54 @@ describe("FEAT-0841 — compact automation desk", () => {
     }
   });
 
+  it("discards nothing for a grid that gained exposure while asked — BUG-0889", () => {
+    localStorage.clear();
+    const key = CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY;
+    localStorage.setItem(key, "{broken");
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    const previousPositions = [...paperState.positions];
+
+    try {
+      rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
+      flushSync();
+      confirmDelete("grid", "grid-a");
+      const discard = host.querySelector<HTMLButtonElement>('[data-testid="grid-delete-discard-grid-a"] button');
+      expect(discard).not.toBeNull();
+      paperState.setPositions([
+        {
+          positionId: "paper-pos-grid-a",
+          symbol: "BTCUSDT",
+          side: "long",
+          amount: "2",
+          entryPrice: "55000",
+          leverage: "10",
+          marginMode: "cross",
+          realizedPnl: "0",
+          openedAt: Date.now(),
+          origin: "bot",
+          botId: "grid-a",
+          ruleId: "grid-a",
+          strategyHash: "hash-1",
+          gridOwnedAmount: "1",
+          gridEntryPrice: "50000",
+        },
+      ]);
+      flushSync();
+      discard!.click();
+      flushSync();
+
+      expect(localStorage.getItem(key)).toBe("{broken");
+      expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(true);
+      expect(host.querySelector('[data-testid="grid-delete-discard-grid-a"]'), "stale offer").toBeNull();
+    } finally {
+      paperState.setPositions(previousPositions);
+      localStorage.clear();
+    }
+  });
+
   it("returns focus to the grid delete button when its question is cancelled", () => {
     localStorage.clear();
     saveGrid(grid("grid-a"));

@@ -326,28 +326,30 @@ function unreadable(key: string): void {
   logger.error("alerts", `[LiveGrid] The stored fills of order ${key} could not be read in full`);
 }
 
-function readMarks(store: FillMarksStore | undefined): Map<string, OrderMark> {
+function readMarks(store: FillMarksStore | undefined): { marks: Map<string, OrderMark>; lost: Set<string> } {
   const out = new Map<string, OrderMark>();
+  /** BUG-0889 — orders whose booked amount cannot be read: nothing of them is booked. */
+  const lost = new Set<string>();
   let raw: Readonly<Record<string, unknown>>;
   try {
     raw = store?.read() ?? {};
   } catch {
-    return out;
+    return { marks: out, lost };
   }
   for (const [key, value] of Object.entries(raw)) {
-    const v = value as { queued?: unknown } | null;
-    if (v === null || typeof v !== "object") continue;
-    const amounts = readMarkAmounts(v);
+    const amounts = readMarkAmounts(value);
     if (amounts === null) {
+      lost.add(key);
       unreadable(key);
       continue;
     }
+    const v = value as { queued?: unknown };
     const stored: unknown[] = Array.isArray(v.queued) ? v.queued : [];
     const queued = stored.map(queuedFill).filter((entry) => entry !== null);
     if (queued.length < stored.length) unreadable(key);
     out.set(key, { ...amounts, queued });
   }
-  return out;
+  return { marks: out, lost };
 }
 
 /**
@@ -381,7 +383,7 @@ function feeOf(
  * journal and the PnL would otherwise invent one.
  */
 export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
-  const marks = readMarks(store);
+  const { marks, lost } = readMarks(store);
   const pending = new Map<string, QueuedFill[]>();
   /** Whether a queued fill is the account's to take; unnamed on either side, it is. */
   const ofAccount = (entry: QueuedFill, account: string | undefined) =>
@@ -455,6 +457,8 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       // cycle, so keying by it would read the next cycle's fill as a replay
       // of the last one and never book it.
       const key = event.orderId ?? event.clientId;
+      // Without the mark the whole cumulative would be booked a second time.
+      if (lost.has(key)) return { kind: "unaccounted" };
       const zero = new Decimal(0);
       const mark = marks.get(key) ?? { cum: zero, notional: zero, fee: zero, feeThrough: zero, queued: [] };
       if (cumulative.lte(mark.cum)) {

@@ -37,10 +37,11 @@ Let the trader see what is stored and discard it with an explicit confirmation
 that names the consequence. Never discard it on its own.
 
 Branch `fix/live-grid-unreadable-fill-store`. The engine rewrote its fill marks
-on the next fill and so dropped what it could not read; it now sets a damaged
-text aside first, and writes nothing while that fails. The refused delete shows
+on the next fill and so dropped what it could not read. A mark it cannot read now
+stays where it is and nothing of that order is booked; anything else a write
+would lose is set aside first, and while that fails nothing is written. The refused delete shows
 the damaged data and offers to discard exactly that; readable fills stay. An
-unreadable journal is reported as such and offers no discard.
+unreadable journal is reported as such (BUG-0891).
 
 ## Acceptance criteria
 
