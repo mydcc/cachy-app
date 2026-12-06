@@ -111,7 +111,11 @@
                 data-testid="grid-backtest-days"
                 value={String(days)}
                 disabled={busy}
-                onchange={(e) => ondays(Number(e.currentTarget.value))}
+                onchange={(e) => {
+                    // Pick the offered period by its text, so no number is parsed.
+                    const picked = GRID_BACKTEST_PERIODS_DAYS.find((d) => String(d) === e.currentTarget.value);
+                    if (picked !== undefined) ondays(picked);
+                }}
                 class="rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-1 py-1 text-[var(--text-primary)]"
             >
                 {#each GRID_BACKTEST_PERIODS_DAYS as d (d)}

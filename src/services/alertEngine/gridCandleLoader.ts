@@ -118,7 +118,7 @@ export async function loadGridCandles(
     const capped = Math.ceil(windowMs / candleMs) > cap;
     const fromMs = nowMs - wanted * candleMs;
 
-    let cached: Kline[] = [];
+    let cached: Kline[];
     try {
         cached = windowOf(await source.read(venue, symbol, timeframe), fromMs, nowMs, candleMs);
     } catch {

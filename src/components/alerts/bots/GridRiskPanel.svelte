@@ -65,6 +65,13 @@
         return liq.insideRange || liq.beforeStopOut === true || liq.aboveMaxLeverage;
     }
 
+    /** Only the buffer line explains itself; the other markers are labelled. */
+    function markerTitle(marker: Marker): string | undefined {
+        return marker.kind === "buffer"
+            ? t("settings.automation.grid.bufferLine", { price: marker.price.toFixed() })
+            : undefined;
+    }
+
     let directions = $derived<GridDirectionPreview[]>(preview.directions);
 
     let markers = $derived.by<Marker[]>(() => {
@@ -226,7 +233,7 @@
             <span
                 class="legend-item"
                 data-testid={marker.kind === "buffer" ? "grid-buffer-line" : undefined}
-                title={marker.kind === "buffer" ? t("settings.automation.grid.bufferLine", { price: marker.price.toFixed() }) : undefined}
+                title={markerTitle(marker)}
             >
                 <i class={`dot dot-${marker.kind}`}></i>{marker.label} {priceText(marker.price)}
             </span>
