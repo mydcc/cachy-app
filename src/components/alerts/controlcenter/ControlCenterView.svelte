@@ -50,6 +50,7 @@
     import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
     import { controlCenterUnread } from "../../../stores/controlCenterUnread.svelte";
     import { tradeState } from "../../../stores/trade.svelte";
+    import { uiState } from "../../../stores/ui.svelte";
     import type { TranslationKey } from "../../../locales/schema";
 
     let { window: win }: { window?: WindowBase } = $props();
@@ -347,6 +348,18 @@
                     <h2 id="cc-inspector-title-{instanceId}" class="cc-section-title">
                         {$_("dashboard.controlCenter.inspectorTitle")}
                     </h2>
+                    {#if alertPanelState.gridMode}
+                        <button
+                            type="button"
+                            class="cc-log-close"
+                            aria-label={$_("settings.automation.grid.howItWorks")}
+                            title={$_("settings.automation.grid.howItWorks")}
+                            data-testid="cc-inspector-gridbot-help"
+                            onclick={() => uiState.toggleGridbotModal(true)}
+                        >
+                            ?
+                        </button>
+                    {/if}
                     <button
                         type="button"
                         class="cc-log-close"

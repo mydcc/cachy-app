@@ -3486,6 +3486,7 @@
         "pnlHelp": "Realisiert, unrealisiert und MTM beziehen sich nur auf den Grid-Anteil.",
         "createButton": "Grid-Bot erstellen",
         "createTitle": "Grid-Bot erstellen",
+        "howItWorks": "Wie funktioniert der GridBot?",
         "editTitle": "Grid-Bot bearbeiten",
         "name": "Name",
         "symbol": "Symbol",

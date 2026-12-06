@@ -144,7 +144,8 @@ export async function loadInstruction(
     | "changelog"
     | "guide"
     | "privacy"
-    | "whitepaper",
+    | "whitepaper"
+    | "gridbot",
   lang?: string
 ): Promise<InstructionContent> {
   // KaTeX styles load on demand (cached after the first call). Failures only
