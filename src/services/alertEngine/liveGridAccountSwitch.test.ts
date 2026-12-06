@@ -150,7 +150,7 @@ describe("what a switch leaves behind", () => {
 });
 
 describe("a grid bound anew", () => {
-  it("loses the queued fills of other accounts and keeps its own", () => {
+  it("hands over the fills of the account it leaves and keeps the new one's", () => {
     const t = setup();
     t.book.applyOrderMessage({ ...order, filledQty: "0.004", status: "PARTIALLY_FILLED", at: 1 });
     t.state.account = "acc-2";
@@ -164,7 +164,9 @@ describe("a grid bound anew", () => {
       at: 2,
     });
 
-    expect(t.book.discardForeignFills("g-1", "acc-2").map((f) => f.orderId)).toEqual(["o-1"]);
+    const taken = t.book.takeReboundFills("g-1", undefined, "acc-2");
+    expect(taken.map((entry) => entry.account)).toEqual(["acc-1"]);
+    t.book.settleFill(taken[0].fill);
 
     expect(t.book.drainFills("g-1").map((f) => f.orderId)).toEqual(["o-2"]);
   });

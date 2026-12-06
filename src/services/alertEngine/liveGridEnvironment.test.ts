@@ -129,7 +129,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             needsReconcile: () => false,
             notePlaced: () => undefined,
             markGap: () => undefined,
-            discardForeignFills: () => [],
+            takeReboundFills: () => [],
             settleFill: () => undefined,
             markFillDelivered: () => undefined,
             unsettledFills: (gridId) => fills.filter((f) => f.gridId === gridId),
@@ -1663,16 +1663,6 @@ describe("BUG-0884 — nothing of one account is written under another", () => {
         expect(drainFills).toHaveBeenCalledWith("g-1", "acc-1");
     });
 
-    it("drops from the venue's queue what another account left for a grid bound anew", () => {
-        const d = deps();
-        const discard = vi.fn((_gridId: string, _accountId: string) => [fill]);
-        d.value.venue.discardForeignFills = discard;
-
-        createLiveGridEnvironment(baseEnv(), d.value).dropForeignFills?.("g-1", "acc-2");
-
-        expect(discard).toHaveBeenCalledWith("g-1", "acc-2");
-    });
-
     it("does not list an order whose answer arrived under another account", async () => {
         let account = "acc-1";
         const d = deps({ accountId: () => account });
@@ -1819,6 +1809,23 @@ describe("FEAT-0879 review 3 R15 — a stop-out's close that never went out chan
         expect(d.value.openings?.write).toHaveBeenLastCalledWith(
             expect.objectContaining({ "g-1:0": expect.not.objectContaining({ closed: true }) }),
         );
+    });
+
+    it("leaves the exit slot unclaimed when the gate refuses the close", async () => {
+        const write = vi.fn();
+        const refusal = new OrderRefusedError({ field: "mode", reason: "unsupported", messageKey: "x", values: {} });
+        const { env } = setup(
+            "41000",
+            async () => {
+                throw refusal;
+            },
+            { openings: { read: () => ({ "g-1:-1": { direction: "long", price: "41000", qty: "0.01", at: 1 } }), write } },
+        );
+
+        await expect(env.closePosition(exit as never)).rejects.toBe(refusal);
+
+        expect(write.mock.calls.at(-1)?.[0]["g-1:-1"]).toBeDefined();
+        expect(write.mock.calls.at(-1)?.[0]["g-1:-1"]).not.toHaveProperty("account");
     });
 
     it("owes a book read when the close fails for any reason but a gate refusal", async () => {
@@ -2160,5 +2167,185 @@ describe("BUG-0885 — a recovered fill survives a reload until it is journalled
         expect(drain.mock.results.flatMap((r) => r.value)).toHaveLength(1);
         expect(second.d.addEntry).not.toHaveBeenCalled();
         expect(createLiveFillBook(marks).drain("g-1")).toEqual([]);
+    });
+});
+
+describe("BUG-0888 — a slot's opening belongs to the account that filled it", () => {
+    const slotFill = (leg: "open" | "close", price: number, qty: string, orderId: string): LiveSlotFill => ({
+        gridId: "g-1",
+        slotIndex: 4,
+        leg,
+        side: leg === "open" ? "BUY" : "SELL",
+        orderId,
+        qty: new Decimal(qty),
+        cumulative: new Decimal(qty),
+        price: new Decimal(price),
+        at: 1,
+    });
+
+    function twoAccounts() {
+        let account = "acc-1";
+        let stored: Record<string, unknown> = {};
+        const openings = {
+            read: () => stored,
+            write: (all: unknown) => {
+                stored = JSON.parse(JSON.stringify(all));
+            },
+        };
+        const waiting: Array<{ fill: LiveSlotFill; account: string }> = [];
+        const boot = () => {
+            const d = deps({
+                openings,
+                accountId: () => account,
+                records: () => ({ "g-1": { status: "active", liveAccountId: account } }),
+            });
+            d.value.venue.takeReboundFills = () => [...waiting];
+            d.value.venue.settleFill = (done) => {
+                const at = waiting.findIndex((entry) => entry.fill === done);
+                if (at !== -1) waiting.splice(at, 1);
+            };
+            const env = createLiveGridEnvironment(baseEnv(), d.value);
+            return {
+                d,
+                env,
+                book(fill: LiveSlotFill) {
+                    d.fills.push(fill);
+                    env.fills();
+                    return d.journalEntries.at(-1)!;
+                },
+                rebind(next: string) {
+                    const released = env.releaseReboundFills?.("g-1", account, next);
+                    env.bindOpenings?.("g-1", account, next);
+                    account = next;
+                    return released;
+                },
+            };
+        };
+        return {
+            boot,
+            waiting,
+            store: (all: Record<string, unknown>) => {
+                stored = all;
+            },
+        };
+    }
+
+    it.each(["still waiting at the rebinding", "journalled before it"])(
+        "never prices the new account's close off an opening %s",
+        (when) => {
+            const t = twoAccounts();
+            const s = t.boot();
+            const old = slotFill("open", 40000, "0.01", "o-old");
+            if (when === "journalled before it") s.book(old);
+            else t.waiting.push({ fill: old, account: "acc-1" });
+
+            expect(s.rebind("acc-2")).toBe(true);
+            const oldRow = String(s.d.journalEntries[0].id);
+            expect(s.env.holdsSide("g-1", "long")).toBe(false);
+            s.book(slotFill("open", 42000, "0.02", "o-new"));
+            const close = s.book(slotFill("close", 43000, "0.02", "o-close"));
+
+            expect(close.entryPrice?.toString()).toBe("42000");
+            expect(close.accountId).toBe("acc-2");
+            expect(s.d.complete).not.toHaveBeenCalledWith(oldRow);
+        },
+    );
+
+    it("gives the account its opening back when the grid is bound to it again, after a reload too", () => {
+        const t = twoAccounts();
+        const first = t.boot();
+        first.book(slotFill("open", 40000, "0.01", "o-old"));
+        first.rebind("acc-2");
+        first.book(slotFill("open", 42000, "0.02", "o-new"));
+
+        const s = t.boot();
+        // `account` outlives the reload: bind back from the second account.
+        s.rebind("acc-1");
+        expect(s.env.holdsSide("g-1", "long")).toBe(true);
+        const close = s.book(slotFill("close", 41000, "0.01", "o-close"));
+
+        expect(close.entryPrice?.toString()).toBe("40000");
+    });
+
+    it("awaits no exit of a position the left account held without a remembered opening", async () => {
+        const t = twoAccounts();
+        const s = t.boot();
+        const readPositionTrades = vi.fn(async () => []);
+        s.d.value.readPositionTrades = readPositionTrades;
+        s.d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1" });
+        s.env.fills();
+
+        s.rebind("acc-2");
+        s.d.positions.splice(0);
+        s.env.fills();
+
+        await expect(s.env.placeGridOrder(anOpening)).resolves.toBeDefined();
+        expect(readPositionTrades).not.toHaveBeenCalled();
+    });
+
+    it("keeps the left account's openings in use when the start is refused", () => {
+        const t = twoAccounts();
+        const s = t.boot();
+        s.d.value.journal.persist = () => false;
+        t.waiting.push({ fill: slotFill("open", 40000, "0.01", "o-old"), account: "acc-1" });
+
+        expect(s.env.releaseReboundFills?.("g-1", "acc-1", "acc-2")).toBe(false);
+        expect(s.env.holdsSide("g-1", "long")).toBe(true);
+    });
+
+    it("takes an opening stored without an account to be the left account's", () => {
+        const t = twoAccounts();
+        t.store({ "g-1:4": { direction: "long", price: "40000", qty: "0.01", at: 1 } });
+        const s = t.boot();
+
+        s.rebind("acc-2");
+        expect(s.env.holdsSide("g-1", "long")).toBe(false);
+        s.rebind("acc-1");
+        expect(s.env.holdsSide("g-1", "long")).toBe(true);
+    });
+
+    const openWithPosition = {
+        "g-1:4": { direction: "long", price: "40000", qty: "0.01", at: 1, positionId: "pos-A", account: "acc-1" },
+    };
+
+    it("still awaits the exit of a position that closed while the grid was bound elsewhere", async () => {
+        const t = twoAccounts();
+        t.store(openWithPosition);
+        const s = t.boot();
+        const readPositionTrades = vi.fn(async () => []);
+        s.d.value.readPositionTrades = readPositionTrades;
+
+        s.rebind("acc-2");
+        s.env.fills();
+        s.rebind("acc-1");
+        s.env.fills();
+
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledWith("pos-A", "long"));
+    });
+
+    it("awaits no exit of a stale position when a grid is bound for the first time", async () => {
+        const t = twoAccounts();
+        const s = t.boot();
+        const readPositionTrades = vi.fn(async () => []);
+        s.d.value.readPositionTrades = readPositionTrades;
+        s.d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1" });
+        s.env.fills();
+
+        s.env.bindOpenings?.("g-1", undefined, "acc-2");
+        s.d.positions.splice(0);
+        s.env.fills();
+
+        await expect(s.env.placeGridOrder(anOpening)).resolves.toBeDefined();
+        expect(readPositionTrades).not.toHaveBeenCalled();
+    });
+
+    it("switches no openings before the binding is written", () => {
+        const t = twoAccounts();
+        t.store(openWithPosition);
+        const s = t.boot();
+
+        expect(s.env.releaseReboundFills?.("g-1", "acc-1", "acc-2")).toBe(true);
+
+        expect(s.env.holdsSide("g-1", "long")).toBe(true);
     });
 });
