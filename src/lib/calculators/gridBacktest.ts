@@ -31,9 +31,32 @@
  */
 
 import { Decimal } from "decimal.js";
-import type { EvaluationCandle } from "../rules/types";
-import { counterOrderOf, type GridSlot } from "./gridLadder";
+import type { EvaluationCandle, GridDirection } from "../rules/types";
+import {
+  counterOrderOf,
+  gridTrailedSlots,
+  gridTrailShiftDue,
+  type GridRange,
+  type GridSlot,
+} from "./gridLadder";
 import type { GridPriceStop } from "../../services/alertEngine/gridPriceStop";
+
+/**
+ * FEAT-0872 — a trailing grid, as the runtime moves it (ADR-0027 point 15): on
+ * a closed candle whose close passes the next line, within both bounds, the
+ * window moves one step; its resting openings are cancelled and placed again
+ * against that close; a level the window left keeps its closing order.
+ */
+export interface GridReplayTrail {
+  side: GridDirection;
+  range: GridRange;
+  lines: readonly Decimal[];
+  priceStep?: Decimal;
+  maxShifts: number;
+  limitPrice: Decimal;
+  /** The price stops once the window has moved `shifts` steps; they move with it. */
+  stopsAt?: (shifts: number) => readonly GridPriceStop[];
+}
 
 export interface GridReplayInput {
   slots: readonly GridSlot[];
@@ -47,6 +70,8 @@ export interface GridReplayInput {
   /** Slots opened at once at the start, at their own line and a taker fee (`open_on_start`). */
   takerOpenings?: readonly number[];
   stops: readonly GridPriceStop[];
+  /** Set for a trailing grid; `slots` are then the base window (zero shifts). */
+  trail?: GridReplayTrail;
   candles: readonly EvaluationCandle[];
   candleMs: number;
   /** A candle is read only when it closed at or before this time. */
@@ -75,6 +100,8 @@ export interface GridReplayResult {
   /** Realised PnL plus the held positions at the last close, minus fees. */
   equity: Decimal;
   stopped: { candleIndex: number; price: Decimal } | null;
+  /** How many steps a trailing window moved; 0 for a fixed grid. */
+  trailShifts: number;
   /** What this replay cannot know; reported as such, never as zero. */
   notModelled: string[];
 }
@@ -143,12 +170,17 @@ function reachedStop(
 }
 
 export function replayGrid(input: GridReplayInput): GridReplayResult {
-  const { slots, stops, makerFeeRate, takerFeeRate } = input;
+  const { slots, makerFeeRate, takerFeeRate, trail } = input;
+  let stops = input.stops;
   const closed = input.candles.filter((c) => c.open_time_ms + input.candleMs <= input.asOfMs);
   const orders = new Map<number, RestingOrder>();
   const heldAt = new Map<number, Decimal>();
+  // Every slot the replay has met: a window that moved on keeps the levels it
+  // left, because one of them may still hold a position.
+  const known = new Map<number, GridSlot>(slots.map((s) => [s.index, s]));
+  let trailShifts = 0;
   for (const index of input.restingOpenings) {
-    const slot = slots.find((s) => s.index === index);
+    const slot = known.get(index);
     if (slot) orders.set(index, { leg: "open", price: slot.openPrice });
   }
 
@@ -198,7 +230,7 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
       // Taken at the start, before the candle's stop can act (pessimistic): the
       // order stands at the level's own line, so it fills there, never beyond.
       for (const index of input.takerOpenings ?? []) {
-        const slot = slots.find((s) => s.index === index);
+        const slot = known.get(index);
         if (!slot) continue;
         book(0, slot, "open", slot.openPrice, "taker");
         const next = counterOrderOf(slot, "open");
@@ -208,7 +240,7 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
 
     const stopPrice = reachedStop(stops, c);
     if (stopPrice !== null) {
-      for (const slot of slots) {
+      for (const slot of known.values()) {
         if (heldAt.has(slot.index)) book(i, slot, "close", stopPrice, "taker");
       }
       orders.clear();
@@ -216,7 +248,7 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
       break;
     }
 
-    for (const slot of slots) {
+    for (const slot of known.values()) {
       const order = orders.get(slot.index);
       if (!order) continue;
       const buy = sideOf(slot, order.leg) === "buy";
@@ -233,7 +265,7 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
     // A held-back level rests from the next candle on once a candle has closed
     // past its line; the runtime watches ticks, this reads closed candles only.
     for (const index of [...held]) {
-      const slot = slots.find((s) => s.index === index);
+      const slot = known.get(index);
       if (!slot) continue;
       const close = new Decimal(raw.close);
       const passed = slot.side === "long" ? close.gt(slot.openPrice) : close.lt(slot.openPrice);
@@ -241,11 +273,54 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
       held.delete(index);
       orders.set(index, { leg: "open", price: slot.openPrice });
     }
+
+    // One step at most per closed candle, read on the close (ADR-0027 point 15).
+    if (
+      trail !== undefined &&
+      gridTrailShiftDue(
+        trail.side,
+        trail.range,
+        trail.lines,
+        trailShifts,
+        lastClose,
+        { maxShifts: trail.maxShifts, limitPrice: trail.limitPrice },
+        trail.priceStep,
+      )
+    ) {
+      const next = gridTrailedSlots(
+        trail.side,
+        trail.range,
+        trail.lines,
+        slots,
+        trailShifts + 1,
+        trail.priceStep,
+        // A level the window left is already known; none is rebuilt.
+        new Set<number>(),
+      );
+      // A window that cannot be built stays put, as in the runtime.
+      if (next.ok) {
+        trailShifts += 1;
+        for (const slot of next.value.slots) known.set(slot.index, slot);
+        stops = trail.stopsAt?.(trailShifts) ?? stops;
+        // The runtime cancels the resting openings and places the window again
+        // against the close: a level on the resting side rests, another is
+        // held back; a level holding a position keeps its closing order.
+        for (const [index, order] of [...orders]) if (order.leg === "open") orders.delete(index);
+        held.clear();
+        for (const slot of next.value.slots) {
+          if (heldAt.has(slot.index)) continue;
+          const rests =
+            slot.side === "long" ? slot.openPrice.lt(lastClose) : slot.openPrice.gt(lastClose);
+          if (rests) orders.set(slot.index, { leg: "open", price: slot.openPrice });
+          else held.add(slot.index);
+        }
+      }
+    }
   }
 
   let unrealised = new Decimal(0);
   if (lastClose !== null) {
-    for (const slot of slots) {
+    for (const slot of known.values()) {
       const entry = heldAt.get(slot.index);
       if (!entry) continue;
       const move = slot.side === "long" ? lastClose.minus(entry) : entry.minus(lastClose);
@@ -261,6 +336,7 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
     fees,
     equity: realised.plus(unrealised).minus(fees.maker).minus(fees.taker),
     stopped,
+    trailShifts,
     notModelled: [...GRID_REPLAY_NOT_MODELLED],
   };
 }

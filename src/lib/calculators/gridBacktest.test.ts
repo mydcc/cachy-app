@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from "vitest";
 import { Decimal } from "decimal.js";
-import type { GridSlot } from "./gridLadder";
+import { gridLines, gridSlots, type GridRange, type GridSlot } from "./gridLadder";
 import type { EvaluationCandle } from "../rules/types";
 import { planGridStart, replayGrid, type GridReplayInput } from "./gridBacktest";
 
@@ -230,5 +230,75 @@ describe("replayGrid — held-back levels and open_on_start", () => {
       [1, "close", "130", "maker"],
     ]);
     expect(result.fees.taker.toString()).toBe("0.24");
+  });
+});
+
+describe("replayGrid — a trailing window (FEAT-0872, ADR-0027 point 15)", () => {
+  // Long grid 100–200 in steps of 25: the first shift is due on a close above 225.
+  const range: GridRange = { lower: D(100), upper: D(200), levelCount: 4, spacing: "arithmetic" };
+  const lines = (() => {
+    const l = gridLines(range);
+    if (!l.ok) throw new Error(l.reason);
+    return l.value;
+  })();
+  const base = (() => {
+    const s = gridSlots("long", lines, D(1000));
+    if (!s.ok) throw new Error(s.reason);
+    return s.value;
+  })();
+  const trailInput = (candles: EvaluationCandle[], extra: Partial<GridReplayInput> = {}, limit = 300) =>
+    input(candles, {
+      slots: base,
+      restingOpenings: [0, 1, 2, 3],
+      trail: { side: "long", range, lines, maxShifts: 3, limitPrice: D(limit) },
+      ...extra,
+    });
+  const flat = (i: number) => candle(i, 210, 211, 209, 210);
+  const jump = (i: number, close: number) => candle(i, 210, close + 1, 209, close);
+
+  it("moves the window one step on a close past the next line and rests the shifted-in level", () => {
+    const result = replayGrid(trailInput([flat(0), jump(1, 230), candle(2, 230, 231, 199, 230)]));
+
+    expect(result.trailShifts).toBe(1);
+    expect(result.fills.map((f) => [f.slotIndex, f.leg, f.price.toString()])).toEqual([[4, "open", "200"]]);
+  });
+
+  it("does not move on a close at the next line, nor past the limit price", () => {
+    const at = replayGrid(trailInput([flat(0), jump(1, 225)]));
+    const capped = replayGrid(trailInput([flat(0), jump(1, 230)], {}, 224));
+
+    expect(at.trailShifts).toBe(0);
+    expect(capped.trailShifts).toBe(0);
+  });
+
+  it("keeps the closing order of a level the window left", () => {
+    // Candle 1 fills levels 0 and 1 on its way down, then closes at 230: the
+    // window moves and level 0 leaves it while it still holds a position.
+    const result = replayGrid(
+      trailInput([candle(0, 150, 151, 149, 150), candle(1, 150, 240, 99, 230), candle(2, 230, 231, 229, 230)]),
+    );
+
+    expect(result.trailShifts).toBe(1);
+    const closes = result.fills.filter((f) => f.leg === "close").map((f) => f.slotIndex);
+    expect(closes).toContain(0);
+  });
+
+  it("cancels the opening of a level the window left, so it never opens again", () => {
+    const result = replayGrid(trailInput([flat(0), jump(1, 230), candle(2, 230, 231, 90, 100)]));
+
+    expect(result.fills.map((f) => f.slotIndex)).not.toContain(0);
+    expect(result.fills.map((f) => f.slotIndex)).toContain(1);
+  });
+
+  it("moves the price stop with the window", () => {
+    const stopsAt = (shifts: number) => [{ op: "lte" as const, price: D(100).plus(25 * shifts) }];
+    const result = replayGrid(
+      trailInput([flat(0), jump(1, 230), candle(2, 230, 231, 124, 230)], {
+        stops: stopsAt(0),
+        trail: { side: "long", range, lines, maxShifts: 3, limitPrice: D(300), stopsAt },
+      }),
+    );
+
+    expect(result.stopped).toEqual({ candleIndex: 2, price: D(125) });
   });
 });
