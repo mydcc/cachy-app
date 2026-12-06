@@ -89,6 +89,7 @@ import {
   gridSlotOpenClientId,
   type GridRuntimeEnvironment,
 } from "./gridRuntime";
+import { deriveGridReplay } from "./gridBacktestDocument";
 import { deleteGrid, patchGridState, readGridState, saveGrid, writeGridState } from "./gridStore";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
@@ -3263,5 +3264,66 @@ describe("FEAT-0872 — a trailing relative range moves its stop along", () => {
     await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS);
     expect(readGridState("grid-1")?.status).toBe("closed");
     expect(readGridState("grid-1")?.stopReason).toBe("stop_out");
+  });
+});
+
+describe("FEAT-0880 — the backtest places the same openings as the runtime (ADR-0033)", () => {
+  // One document, one start price: the orders the runtime rests and the openings the
+  // replay derives must be the same set, at the same prices and quantities. A drift
+  // between the two rule paths would make every backtest report a different grid.
+  const stop = (op: "lt" | "gt", value: string): Condition => ({
+    kind: "compare",
+    left: { kind: "price", field: "close" },
+    op,
+    right: { kind: "constant", value },
+    timeframe: "1h",
+  });
+  const cases: [string, Partial<GridDocument>, string][] = [
+    ["a long grid below the price", {}, "45000"],
+    ["a long grid with levels on both sides of the price", {}, "42500"],
+    ["a short grid", { side: "short", id: "grid-s", stop_out: [stop("gt", "46000")] }, "42500"],
+    [
+      "a neutral grid",
+      { side: "neutral", id: "grid-n", stop_out: [stop("lt", "38000"), stop("gt", "46000")] },
+      "42500",
+    ],
+  ];
+
+  it.each(cases)("%s", async (_name, overrides, price) => {
+    setLivePrice(price);
+    const grid = makeGrid(overrides);
+    saveGrid(grid);
+
+    const env = buildTestEnv();
+    const started = await gridRuntime.startGrid(grid.id);
+    expect(started).toEqual({ ok: true });
+
+    const derived = deriveGridReplay(grid, {
+      startPrice: new Decimal(price),
+      steps: env.symbolSteps(grid.symbol),
+      candles: [],
+      candleMs: HOUR_MS,
+      asOfMs: 0,
+      makerFeeRate: new Decimal(0),
+      takerFeeRate: new Decimal(0),
+    });
+    if (!derived.ok) throw new Error(derived.reason);
+
+    const runtimeOpenings = derived.input.slots
+      .map((slot) => {
+        const order = paperState.orders.find(
+          (o) => o.clientOrderId === gridSlotOpenClientId(grid.id, slot.index),
+        );
+        return order === undefined
+          ? null
+          : [slot.index, new Decimal(order.price!).toString(), new Decimal(order.qty).toString()];
+      })
+      .filter((row) => row !== null);
+    const replayOpenings = derived.input.slots
+      .filter((slot) => derived.input.restingOpenings.includes(slot.index))
+      .map((slot) => [slot.index, slot.openPrice.toString(), slot.quantity.toString()]);
+
+    expect(replayOpenings.length).toBeGreaterThan(0);
+    expect(runtimeOpenings).toEqual(replayOpenings);
   });
 });
