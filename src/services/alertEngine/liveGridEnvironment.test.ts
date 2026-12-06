@@ -127,6 +127,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
             positions: () => positions,
             bookUnreadable: () => false,
             needsReconcile: () => false,
+            fillsUnreadable: () => false,
             notePlaced: () => undefined,
             markGap: () => undefined,
             takeReboundFills: () => [],
@@ -2347,5 +2348,19 @@ describe("BUG-0888 — a slot's opening belongs to the account that filled it", 
         expect(s.env.releaseReboundFills?.("g-1", "acc-1", "acc-2")).toBe(true);
 
         expect(s.env.holdsSide("g-1", "long")).toBe(true);
+    });
+});
+
+describe("BUG-0889 — a grid with an order that cannot be booked", () => {
+    it("places nothing for that grid", async () => {
+        const place = vi.fn(async () => ({ clientId: "c", result: { orderId: "o-new" } }));
+        const d = deps();
+        d.value.venue.fillsUnreadable = (gridId) => gridId === "g-1";
+        const env = createLiveGridEnvironment({ ...baseEnv(), placeGridOrder: place }, d.value);
+
+        await expect(env.placeGridOrder(anOpening)).rejects.toThrow("fills-unreadable");
+        await expect(env.placeGridOrder({ ...anOpening, leg: "close" })).rejects.toThrow("fills-unreadable");
+
+        expect(place).not.toHaveBeenCalled();
     });
 });

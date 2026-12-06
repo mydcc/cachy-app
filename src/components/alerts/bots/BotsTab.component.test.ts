@@ -944,7 +944,13 @@ describe("FEAT-0841 — compact automation desk", () => {
       localStorage.setItem(
         CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY,
         JSON.stringify({
-          "o-1": { queued: [{ gridId: "grid-a", slotIndex: 0, leg: "open", qty: "1", price: "40000", at: 1 }] },
+          "o-1": {
+            cum: "1",
+            notional: "40000",
+            fee: "0",
+            feeThrough: "0",
+            queued: [{ gridId: "grid-a", slotIndex: 0, leg: "open", qty: "1", cumulative: "1", price: "40000", at: 1 }],
+          },
         }),
       );
     function askToDelete(): void {
@@ -1000,6 +1006,31 @@ describe("FEAT-0841 — compact automation desk", () => {
       } finally {
         toast.mockRestore();
       }
+    });
+
+    it("discards unreadable fills only on the named button, and deletes only when asked again — BUG-0889", () => {
+      const key = CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY;
+      saveGrid(grid("grid-a"));
+      localStorage.setItem(key, "{broken");
+      const discard = () => host.querySelector<HTMLButtonElement>('[data-testid="grid-delete-discard-grid-a"] button');
+
+      askToDelete();
+
+      expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(true);
+      expect(localStorage.getItem(key)).toBe("{broken");
+      expect(host.querySelector('[data-testid="grid-delete-unreadable-grid-a"]')?.textContent).toContain("{broken");
+      expect(discard(), "no discard offered").not.toBeNull();
+
+      discard()!.click();
+      flushSync();
+
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(discard(), "stale offer").toBeNull();
+      expect(readGrids().some((entry) => entry.id === "grid-a"), "deleted along with the discard").toBe(true);
+
+      confirmDelete("grid", "grid-a");
+
+      expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
     });
 
     it("journals an orphaned grid's waiting fill first, then deletes it", () => {

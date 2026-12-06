@@ -73,6 +73,8 @@ export interface LiveVenueBook {
   bookUnreadable: () => boolean;
   /** A gap, a refusal or an order nobody owns: read the venue before placing. */
   needsReconcile: () => boolean;
+  /** BUG-0889 — an order of the grid cannot be booked until its mark is discarded. */
+  fillsUnreadable: (gridId: string) => boolean;
   /**
    * The grid's fills since the last read; a read consumes them. With an
    * account, only the fills observed under it.
@@ -310,6 +312,8 @@ function positiveDecimal(raw: string | undefined): Decimal | null {
 
 /** H4 — a placement refused while the venue's book is owed a read. */
 export const RECONCILE_PENDING = "reconcile-pending";
+/** BUG-0889 — the refusal for a grid with an order whose fill mark cannot be read. */
+export const FILLS_UNREADABLE = "fills-unreadable";
 
 /** How often a placed venue stop is checked at the venue (review #6). */
 export const STOP_VERIFY_MS = 30_000;
@@ -1293,6 +1297,10 @@ export function createLiveGridEnvironment(
       if (deps.venue.needsReconcile()) {
         void deps.reconcile?.();
         throw new Error(RECONCILE_PENDING);
+      }
+      // Either leg: what the order has filled is unknown, so is the next one.
+      if (deps.venue.fillsUnreadable(params.attribution.botId)) {
+        throw new Error(FILLS_UNREADABLE);
       }
       if (params.leg === "open" && unprotected.has(params.attribution.botId)) {
         throw new Error(VENUE_STOP_MISSING);

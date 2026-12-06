@@ -77,6 +77,8 @@ export interface LiveVenueBook {
   /** `true` until the first read, and after a gap until the next one. */
   bookUnreadable(): boolean;
   needsReconcile(): boolean;
+  /** BUG-0889 — see `LiveFillBook.unreadableFor`. */
+  fillsUnreadable(gridId: string): boolean;
   markGap(): void;
   markRefused(): void;
   markRateLimited(): void;
@@ -184,6 +186,8 @@ export function createLiveVenueBook(
       needsReconcile = true;
       return "unaccounted";
     }
+    // BUG-0889: an order with an unreadable mark halts its grid, not the book:
+    // a book owed for it could never be read, and no grid could even stop.
     return outcome.kind === "fill" ? "applied" : "ignored";
   };
 
@@ -300,6 +304,7 @@ export function createLiveVenueBook(
       align();
       return !read;
     },
+    fillsUnreadable: (gridId) => fills.unreadableFor(gridId),
     needsReconcile() {
       align();
       return needsReconcile;

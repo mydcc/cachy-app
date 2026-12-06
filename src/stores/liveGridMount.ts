@@ -43,6 +43,7 @@ import type { OMSOrder, OMSPosition } from "../services/omsTypes";
 import { gridRuntime, type GridRuntimeEnvironment } from "../services/alertEngine/gridRuntime";
 import { gridWatchedSymbols, notifyGridPrice } from "../services/alertEngine/gridBookBus";
 import { readGridStates, readGrids } from "../services/alertEngine/gridStore";
+import { fillMarksStore } from "../services/alertEngine/liveGridFillHold";
 import { createLiveGridWiring, type LiveGridWiring } from "../services/alertEngine/liveGridWiring";
 import type { StoredOpening } from "../services/alertEngine/liveGridEnvironment";
 import { positionStopParams } from "../services/alertEngine/liveGridOps";
@@ -230,10 +231,14 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
       },
     },
     fillMarks: {
-      read: () => storedOpeningsOf(storage()?.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY) ?? null),
+      read: () => {
+        const device = storage();
+        return device ? fillMarksStore(device).read() : {};
+      },
       write: (all) => {
         try {
-          storage()?.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY, JSON.stringify(all));
+          const device = storage();
+          if (device) fillMarksStore(device).write(all);
         } catch (e) {
           logger.error("alerts", "[LiveGrid] The booked fills could not be stored", e);
         }

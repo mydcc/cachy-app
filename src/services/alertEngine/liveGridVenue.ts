@@ -147,7 +147,9 @@ export type FillIntakeResult =
   | { kind: "fill"; fill: LiveSlotFill }
   | { kind: "ignored" }
   /** An order the runtime cannot account for: placements halt until it is read. */
-  | { kind: "unaccounted" };
+  | { kind: "unaccounted" }
+  /** BUG-0889 — the order's mark cannot be read: only its grid is halted. */
+  | { kind: "unreadable" };
 
 export interface LiveFillBook {
   apply(event: VenueOrderEvent): FillIntakeResult;
@@ -176,6 +178,8 @@ export interface LiveFillBook {
   queued(gridId: string): LiveSlotFill[];
   /** The cumulative size already booked for an order; zero when none was. */
   booked(orderId: string): Decimal;
+  /** BUG-0889 — whether an order of the grid cannot be booked: its mark is unreadable. */
+  unreadableFor(gridId: string): boolean;
 }
 
 /** What one order has booked so far: its filled size, value and fee. */
@@ -230,6 +234,8 @@ interface StoredMark {
 export interface FillMarksStore {
   read: () => Readonly<Record<string, unknown>>;
   write: (all: Record<string, StoredMark>) => void;
+  /** BUG-0889 — whether something stored, or set aside, names the grid and cannot be read. */
+  holdsUnreadable?(gridId: string): boolean;
 }
 
 function storedFill({ fill, account }: QueuedFill): StoredFill {
@@ -263,9 +269,11 @@ function queuedFill(raw: unknown): QueuedFill | null {
     const qty = new Decimal(String(v.qty));
     const price = new Decimal(String(v.price));
     const fee = v.fee === undefined ? undefined : new Decimal(v.fee);
-    const cumulative = v.cumulative === undefined ? undefined : new Decimal(v.cumulative);
+    // Every stored fill names one: without it nothing matches it in the journal.
+    if (v.cumulative === undefined) return null;
+    const cumulative = new Decimal(v.cumulative);
     if (!qty.isFinite() || !qty.gt(0) || !price.isFinite() || !price.gt(0)) return null;
-    if (fee?.isFinite() === false || cumulative?.isFinite() === false) return null;
+    if (fee?.isFinite() === false || !cumulative.isFinite()) return null;
     // A negative share would lower the day's loss: dropped, so it is estimated.
     const stated = fee?.isNegative() ? undefined : fee;
     return {
@@ -297,32 +305,26 @@ export function liveFillId(fill: LiveSlotFill): string | null {
   return `live:${order}:${fill.cumulative.toString()}`;
 }
 
-/**
- * BUG-0887 — a grid's fills as the stored marks queue them. `unreadable` when
- * one of them, or one that names no grid, cannot be read back.
- */
-export function storedQueuedFills(
-  raw: Readonly<Record<string, unknown>>,
-  gridId: string,
-): { fills: LiveSlotFill[]; unreadable: boolean } {
-  const fills: LiveSlotFill[] = [];
-  let unreadable = false;
-  for (const value of Object.values(raw)) {
-    const queued = (value as { queued?: unknown } | null)?.queued;
-    if (queued === undefined) continue;
-    if (!Array.isArray(queued)) {
-      unreadable = true;
-      continue;
-    }
-    for (const item of queued) {
-      const owner = (item as { gridId?: unknown } | null)?.gridId;
-      if (typeof owner === "string" && owner !== gridId) continue;
-      const entry = queuedFill(item);
-      if (entry === null) unreadable = true;
-      else fills.push(entry.fill);
-    }
+/** One queued fill read back from the store, or `null` when it cannot be. */
+export function readStoredFill(raw: unknown): LiveSlotFill | null {
+  return queuedFill(raw)?.fill ?? null;
+}
+
+/** An order mark's amounts, or `null` when the engine drops the whole mark. */
+export function readMarkAmounts(value: unknown): Pick<OrderMark, "cum" | "notional" | "fee" | "feeThrough"> | null {
+  const v = value as Partial<Record<keyof OrderMark, unknown>> | null;
+  if (v === null || typeof v !== "object") return null;
+  try {
+    const amounts = {
+      cum: new Decimal(String(v.cum)),
+      notional: new Decimal(String(v.notional)),
+      fee: new Decimal(String(v.fee)),
+      feeThrough: new Decimal(String(v.feeThrough)),
+    };
+    return Object.values(amounts).every((d) => d.isFinite() && !d.isNegative()) ? amounts : null;
+  } catch {
+    return null;
   }
-  return { fills, unreadable };
 }
 
 /** As many orders as the marks remember; an older one's fills were long since booked. */
@@ -332,37 +334,37 @@ function unreadable(key: string): void {
   logger.error("alerts", `[LiveGrid] The stored fills of order ${key} could not be read in full`);
 }
 
-function readMarks(store: FillMarksStore | undefined): Map<string, OrderMark> {
+function readMarks(
+  store: FillMarksStore | undefined,
+): { marks: Map<string, OrderMark>; lost: Map<string, string | null> } {
   const out = new Map<string, OrderMark>();
+  /**
+   * BUG-0889 — orders whose booked amount cannot be read, so nothing of them is
+   * booked; each with the grid it is known to belong to.
+   */
+  const lost = new Map<string, string | null>();
   let raw: Readonly<Record<string, unknown>>;
   try {
     raw = store?.read() ?? {};
   } catch {
-    return out;
+    return { marks: out, lost };
   }
   for (const [key, value] of Object.entries(raw)) {
-    const v = value as Partial<Record<keyof OrderMark, unknown>> | null;
-    if (v === null || typeof v !== "object") continue;
-    try {
-      const amounts = {
-        cum: new Decimal(String(v.cum)),
-        notional: new Decimal(String(v.notional)),
-        fee: new Decimal(String(v.fee)),
-        feeThrough: new Decimal(String(v.feeThrough)),
-      };
-      if (!Object.values(amounts).every((d) => d.isFinite() && !d.isNegative())) {
-        unreadable(key);
-        continue;
-      }
-      const stored: unknown[] = Array.isArray(v.queued) ? v.queued : [];
-      const queued = stored.map(queuedFill).filter((entry) => entry !== null);
-      if (queued.length < stored.length) unreadable(key);
-      out.set(key, { ...amounts, queued });
-    } catch {
+    const amounts = readMarkAmounts(value);
+    if (amounts === null) {
+      const queued = (value as { queued?: unknown } | null)?.queued;
+      const owner = Array.isArray(queued) ? (queued[0] as { gridId?: unknown } | null)?.gridId : undefined;
+      lost.set(key, typeof owner === "string" ? owner : null);
       unreadable(key);
+      continue;
     }
+    const v = value as { queued?: unknown };
+    const stored: unknown[] = Array.isArray(v.queued) ? v.queued : [];
+    const queued = stored.map(queuedFill).filter((entry) => entry !== null);
+    if (queued.length < stored.length) unreadable(key);
+    out.set(key, { ...amounts, queued });
   }
-  return out;
+  return { marks: out, lost };
 }
 
 /**
@@ -396,8 +398,19 @@ function feeOf(
  * journal and the PnL would otherwise invent one.
  */
 export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
-  const marks = readMarks(store);
+  const { marks, lost } = readMarks(store);
   const pending = new Map<string, QueuedFill[]>();
+  /** Whether the order's mark is still unreadable; a discarded one no longer is. */
+  const stillLost = (key: string): boolean => {
+    if (!lost.has(key)) return false;
+    try {
+      if (store === undefined || key in store.read()) return true;
+    } catch {
+      return true;
+    }
+    lost.delete(key);
+    return false;
+  };
   /** Whether a queued fill is the account's to take; unnamed on either side, it is. */
   const ofAccount = (entry: QueuedFill, account: string | undefined) =>
     account === undefined || entry.account === undefined || entry.account === account;
@@ -470,6 +483,11 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       // cycle, so keying by it would read the next cycle's fill as a replay
       // of the last one and never book it.
       const key = event.orderId ?? event.clientId;
+      // Without the mark the whole cumulative would be booked a second time.
+      if (stillLost(key)) {
+        lost.set(key, order.gridId);
+        return { kind: "unreadable" };
+      }
       const zero = new Decimal(0);
       const mark = marks.get(key) ?? { cum: zero, notional: zero, fee: zero, feeThrough: zero, queued: [] };
       if (cumulative.lte(mark.cum)) {
@@ -518,6 +536,15 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       return { kind: "fill", fill };
     },
     booked: (orderId) => marks.get(orderId)?.cum ?? new Decimal(0),
+    unreadableFor(gridId) {
+      if ([...lost].some(([key, owner]) => owner === gridId && stillLost(key))) return true;
+      // One unreadable fill in a readable mark loses no order, but it is owed.
+      try {
+        return store?.holdsUnreadable?.(gridId) ?? false;
+      } catch {
+        return true;
+      }
+    },
     drain(gridId, account) {
       const queue = pending.get(gridId) ?? [];
       const mine = (entry: QueuedFill) => ofAccount(entry, account);

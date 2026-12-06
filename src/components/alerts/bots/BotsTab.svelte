@@ -52,7 +52,11 @@
     import { Decimal } from "decimal.js";
     import { readRuleStore } from "../../../services/alertEngine/armRule";
     import { journalOrphanedGridFills } from "../../../services/alertEngine/gridBookBus";
-    import { gridJournalHold } from "../../../services/alertEngine/liveGridFillHold";
+    import {
+        discardUnreadableGridFills,
+        gridJournalHold,
+        unreadableGridFills,
+    } from "../../../services/alertEngine/liveGridFillHold";
     import {
         deleteBot,
         isBot,
@@ -519,6 +523,7 @@
         gridStopConfirmId = null;
         deleteTrigger = trigger;
         pendingDelete = { kind, id, name };
+        unreadableFills = "";
     }
 
     // The question takes focus the moment it exists; nothing to clean up.
@@ -534,6 +539,24 @@
         deleteTrigger = null;
         // Back to the row action that opened the question, not to <body>.
         trigger?.focus();
+    }
+
+    /** BUG-0889 — what the open question shows as unreadable, or "". */
+    let unreadableFills = $state("");
+
+    /** Discards only: deleting stays the question's own answer. */
+    function discardUnreadable(): void {
+        const pending = pendingDelete;
+        if (!pending) return;
+        if (!discardUnreadableGridFills(pending.id, unreadableFills)) {
+            unreadableFills = unreadableGridFills(pending.id);
+            uiState.showToast(
+                $_("settings.automation.deleteGridDiscardFailed", { values: { name: pending.name } }),
+                "error",
+            );
+            return;
+        }
+        unreadableFills = "";
     }
 
     function confirmDelete(): void {
@@ -580,11 +603,14 @@
                 }
             }
             const hold = gridJournalHold(pending.id);
+            unreadableFills = hold === "unreadable" ? unreadableGridFills(pending.id) : "";
             if (hold !== null) {
                 const key =
                     hold === "waiting"
                         ? "settings.automation.deleteGridUnjournalled"
-                        : "settings.automation.deleteGridFillsUnreadable";
+                        : hold === "unreadable"
+                          ? "settings.automation.deleteGridFillsUnreadable"
+                          : "settings.automation.deleteGridJournalUnreadable";
                 uiState.showToast($_(key, { values: { name: pending.name } }), "error");
                 return;
             }
@@ -1326,6 +1352,19 @@
                 <Button variant="ghost" size="xs" onClick={cancelDelete}>
                     {$_("common.cancel")}
                 </Button>
+                {#if kind === "grid" && unreadableFills !== ""}
+                    <span class="risk-badge" role="status">
+                        {$_("settings.automation.deleteGridDiscardWarning")}
+                    </span>
+                    <pre
+                        class="unreadable-fills"
+                        data-testid={`grid-delete-unreadable-${pendingDelete.id}`}>{unreadableFills}</pre>
+                    <span data-testid={`grid-delete-discard-${pendingDelete.id}`}>
+                        <Button variant="danger" size="xs" onClick={discardUnreadable}>
+                            {$_("settings.automation.deleteGridDiscard")}
+                        </Button>
+                    </span>
+                {/if}
             </div>
         {/if}
     {/snippet}
@@ -2217,6 +2256,16 @@
 
     .error-row td {
         white-space: normal;
+    }
+
+    .unreadable-fills {
+        flex-basis: 100%;
+        max-height: 8rem;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+        user-select: text;
+        color: var(--text-secondary);
     }
 
     .inline-confirm {

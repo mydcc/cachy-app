@@ -78,3 +78,9 @@ describe("gridRefusalKey — live grid refusals (FEAT-0879)", () => {
     expect(lookup(de, key), `de: ${key}`).toEqual(expect.any(String));
   });
 });
+
+describe("BUG-0889 — a grid with an unreadable fill", () => {
+  it("names the cause and the way out", () => {
+    expect(gridRefusalKey("fills-unreadable")).toBe("botsList.grid.refusal.fillsUnreadable");
+  });
+});
