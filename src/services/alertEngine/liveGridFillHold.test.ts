@@ -222,6 +222,22 @@ describe("BUG-0889 — unreadable fills go only on the trader's word", () => {
     ).toBe("fill");
   });
 
+  it("halts the grid of one unreadable fill in a readable mark, across writes and reloads, until discarded", () => {
+    const { cumulative: _none, ...nameless } = fill;
+    storeMarks([nameless]);
+    const boot = () => createLiveFillBook(fillMarksStore(localStorage));
+    const book = boot();
+    expect(book.unreadableFor("g-1")).toBe(true);
+    expect(book.unreadableFor("g-2")).toBe(false);
+
+    nextFill();
+
+    expect(boot().unreadableFor("g-1")).toBe(true);
+    expect(discardUnreadableGridFills("g-1", unreadableGridFills("g-1"))).toBe(true);
+    expect(book.unreadableFor("g-1")).toBe(false);
+    expect(boot().unreadableFor("g-1")).toBe(false);
+  });
+
   it("shows a stored fill nothing could ever match in the journal", () => {
     const { cumulative: _none, ...nameless } = fill;
     storeMarks([nameless]);

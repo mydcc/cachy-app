@@ -234,6 +234,8 @@ interface StoredMark {
 export interface FillMarksStore {
   read: () => Readonly<Record<string, unknown>>;
   write: (all: Record<string, StoredMark>) => void;
+  /** BUG-0889 — whether something stored, or set aside, names the grid and cannot be read. */
+  holdsUnreadable?(gridId: string): boolean;
 }
 
 function storedFill({ fill, account }: QueuedFill): StoredFill {
@@ -534,7 +536,15 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       return { kind: "fill", fill };
     },
     booked: (orderId) => marks.get(orderId)?.cum ?? new Decimal(0),
-    unreadableFor: (gridId) => [...lost].some(([key, owner]) => owner === gridId && stillLost(key)),
+    unreadableFor(gridId) {
+      if ([...lost].some(([key, owner]) => owner === gridId && stillLost(key))) return true;
+      // One unreadable fill in a readable mark loses no order, but it is owed.
+      try {
+        return store?.holdsUnreadable?.(gridId) ?? false;
+      } catch {
+        return true;
+      }
+    },
     drain(gridId, account) {
       const queue = pending.get(gridId) ?? [];
       const mine = (entry: QueuedFill) => ofAccount(entry, account);

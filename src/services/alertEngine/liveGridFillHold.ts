@@ -210,6 +210,11 @@ export function discardUnreadableGridFills(gridId: string, shown: string): boole
 export function fillMarksStore(storage: Storage): FillMarksStore {
   return {
     read: () => asRecord(storage.getItem(MARKS_KEY) ?? "{}") ?? {},
+    // Only what names the grid: damage naming none holds deletions, not trading.
+    holdsUnreadable: (gridId) =>
+      [...readStore(storage.getItem(MARKS_KEY) ?? "{}", gridId).damage, ...setAside(storage)].some(
+        (found) => found.grid === gridId,
+      ),
     write: (all) => {
       const before = storage.getItem(MARKS_KEY);
       const next: Record<string, unknown> = { ...all };
