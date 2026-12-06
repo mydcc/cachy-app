@@ -3038,6 +3038,7 @@ export type TranslationKey =
   | "settings.automation.grid.pnlHelp"
   | "settings.automation.grid.createButton"
   | "settings.automation.grid.createTitle"
+  | "settings.automation.grid.howItWorks"
   | "settings.automation.grid.editTitle"
   | "settings.automation.grid.name"
   | "settings.automation.grid.symbol"

@@ -3486,6 +3486,7 @@
         "pnlHelp": "Realized, unrealized, and MTM cover only the grid-owned share.",
         "createButton": "Create grid bot",
         "createTitle": "Create a grid bot",
+        "howItWorks": "How does the GridBot work?",
         "editTitle": "Edit grid bot",
         "name": "Name",
         "symbol": "Symbol",

@@ -22,6 +22,7 @@ import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBotEditor from "./GridBotEditor.svelte";
+import { uiState } from "../../../stores/ui.svelte";
 import type { EvaluationCandle, GridDocument } from "../../../lib/rules/types";
 
 function lookup(bundle: Record<string, unknown>, key: string): string {
@@ -148,6 +149,29 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             "BTCUSDT",
             "ETHUSDT",
         ]);
+    });
+
+    it("opens the GridBot explainer from its title", () => {
+        const open = vi.spyOn(uiState, "toggleGridbotModal").mockResolvedValue(undefined);
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        const button = host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-gridbot-help"]');
+        expect(button, "the editor title carries no explainer button").not.toBeNull();
+        expect(button!.getAttribute("aria-label")).toBe("How does the GridBot work?");
+        button!.click();
+        expect(open).toHaveBeenCalledWith(true);
+        open.mockRestore();
     });
 
     it("carries its help texts in tooltips, not as running copy", () => {

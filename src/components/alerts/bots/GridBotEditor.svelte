@@ -48,6 +48,7 @@
     } from "../../../lib/calculators/gridEditorPreview";
     import { gridTrailReach } from "../../../lib/calculators/gridLadder";
     import type { PositionTier } from "../../../stores/market/types";
+    import { uiState } from "../../../stores/ui.svelte";
     import {
         gridLiquidationGate,
         type GridLiquidationRisk,
@@ -905,9 +906,21 @@
     class="flex flex-col gap-3"
     data-testid="grid-bot-editor"
 >
-    <h4 class="text-sm font-semibold text-[var(--text-primary)]">
-        {t(creating ? "settings.automation.grid.createTitle" : "settings.automation.grid.editTitle")}
-    </h4>
+    <div class="flex items-center justify-between gap-2">
+        <h4 class="text-sm font-semibold text-[var(--text-primary)]">
+            {t(creating ? "settings.automation.grid.createTitle" : "settings.automation.grid.editTitle")}
+        </h4>
+        <button
+            type="button"
+            class="rounded border border-[var(--border-color)] px-2 py-0.5 text-xs text-[var(--text-secondary)]"
+            aria-label={t("settings.automation.grid.howItWorks")}
+            title={t("settings.automation.grid.howItWorks")}
+            data-testid="grid-editor-gridbot-help"
+            onclick={() => uiState.toggleGridbotModal(true)}
+        >
+            ?
+        </button>
+    </div>
     <fieldset class="editor-fieldset">
         <legend>{t("settings.automation.grid.groupMarket")}</legend>
         <div class="editor-field-grid">

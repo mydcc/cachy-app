@@ -361,6 +361,20 @@ class UiManager {
     }
   }
 
+  get showGridbotModal() {
+    return windowManager.isOpen("gridbot");
+  }
+
+  async toggleGridbotModal(show: boolean) {
+    if (show) {
+      const { loadInstruction } = await import("../services/markdownLoader");
+      const { html, title } = await loadInstruction("gridbot");
+      windowManager.toggle("gridbot", () => new MarkdownWindow(html, title, { id: "gridbot", windowType: "gridbot" }));
+    } else {
+      windowManager.close("gridbot");
+    }
+  }
+
   async toggleWhitepaperModal(show: boolean) {
     if (show) {
       const { loadInstruction } = await import("../services/markdownLoader");

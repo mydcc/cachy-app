@@ -592,6 +592,29 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
+        it("offers the GridBot explainer in the inspector header on a grid only", () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const open = vi.spyOn(uiState, "toggleGridbotModal").mockResolvedValue(undefined);
+            try {
+                render();
+                selectAlarm("a");
+                const help = () =>
+                    pane()!.querySelector<HTMLButtonElement>('[data-testid="cc-inspector-gridbot-help"]');
+                expect(help(), "an alarm shows the grid explainer").toBeNull();
+
+                alertPanelState.gridMode = true;
+                flushSync();
+
+                expect(help(), "a grid in the inspector has no explainer button").not.toBeNull();
+                help()!.click();
+                expect(open).toHaveBeenCalledWith(true);
+            } finally {
+                alertPanelState.gridMode = false;
+                open.mockRestore();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
         it("never shows the pane while the composer holds the draft", () => {
             localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
             try {
