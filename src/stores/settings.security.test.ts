@@ -370,7 +370,6 @@ describe("SettingsManager chart settings (scale modes & reset)", () => {
     settingsState.chartFixedDecimals = 7;
     settingsState.chartShowGrid = false;
     settingsState.chartWatermark = true;
-    settingsState.chartSecondsVisible = true;
     settingsState.chartCountdownEnabled = true;
 
     settingsState.resetChartSettings();
@@ -381,7 +380,6 @@ describe("SettingsManager chart settings (scale modes & reset)", () => {
     expect(settingsState.chartFixedDecimals).toBe(2);
     expect(settingsState.chartShowGrid).toBe(true);
     expect(settingsState.chartWatermark).toBe(false);
-    expect(settingsState.chartSecondsVisible).toBe(false);
     expect(settingsState.chartCountdownEnabled).toBe(false);
   });
 

@@ -2557,8 +2557,6 @@
       "styleDashed": "Dashed",
       "styleDotted": "Dotted",
       "timeSection": "Time Scale & Countdown",
-      "secondsVisible": "Show Seconds",
-      "secondsVisibleDesc": "Include seconds in time axis stamps",
       "fixEdges": "Fix Edges",
       "fixEdgesDesc": "Prevent scrolling past the left/right chart edge",
       "countdownEnabled": "Candle Close Countdown",

@@ -1251,12 +1251,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             quotePrecision,
         );
         const minMove = new Decimal(10).pow(-decimals).toNumber();
-        // The stock secondsVisible only affects Second-weight ticks, which
-        // never occur at >=1m timeframes - the formatters make the toggle
-        // real (UTC labels with :SS appended when enabled).
-        const axisFormatters = buildAxisFormatters(
-            settingsState.chartSecondsVisible,
-        );
+        const axisFormatters = buildAxisFormatters();
 
         chart.applyOptions({
             grid: {
@@ -1275,7 +1270,6 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 horzLine: { style: crosshairStyleMap[settingsState.chartCrosshairStyle] },
             },
             timeScale: {
-                secondsVisible: settingsState.chartSecondsVisible,
                 fixLeftEdge: settingsState.chartFixEdges,
                 fixRightEdge: settingsState.chartFixEdges,
                 tickMarkFormatter: axisFormatters.tickMarkFormatter,

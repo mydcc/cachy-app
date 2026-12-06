@@ -2243,8 +2243,6 @@ export type TranslationKey =
   | "settings.chart.styleDashed"
   | "settings.chart.styleDotted"
   | "settings.chart.timeSection"
-  | "settings.chart.secondsVisible"
-  | "settings.chart.secondsVisibleDesc"
   | "settings.chart.fixEdges"
   | "settings.chart.fixEdgesDesc"
   | "settings.chart.countdownEnabled"

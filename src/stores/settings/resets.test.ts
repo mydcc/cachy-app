@@ -104,7 +104,6 @@ const chartDefaults: ChartResetTarget = {
     chartWatermark: false,
     chartCrosshairMode: "magnet",
     chartCrosshairStyle: "dashed",
-    chartSecondsVisible: false,
     chartFixEdges: true,
     chartCountdownEnabled: false,
 };
@@ -212,7 +211,6 @@ describe("resetChart", () => {
             chartWatermark: true,
             chartCrosshairMode: "hidden",
             chartCrosshairStyle: "dotted",
-            chartSecondsVisible: true,
             chartFixEdges: false,
             chartCountdownEnabled: true,
         };

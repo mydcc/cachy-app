@@ -259,7 +259,6 @@ export const PERSISTENCE_SCHEMA: readonly FieldSchema[] = Object.freeze(([
     { key: "chartWatermark", save: "direct", load: "coalesce", section: "core" },
     { key: "chartCrosshairMode", save: "direct", load: "coalesce", section: "core" },
     { key: "chartCrosshairStyle", save: "direct", load: "coalesce", section: "core" },
-    { key: "chartSecondsVisible", save: "direct", load: "coalesce", section: "core" },
     { key: "chartFixEdges", save: "direct", load: "coalesce", section: "core" },
     { key: "chartCountdownEnabled", save: "direct", load: "coalesce", section: "core" },
     { key: "enableDockingCentered", save: "direct", load: "coalesce", section: "display" },
