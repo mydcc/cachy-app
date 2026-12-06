@@ -805,6 +805,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           positions: () => positions,
           bookUnreadable: () => book.bookUnreadable(),
           needsReconcile: () => book.needsReconcile(),
+          fillsUnreadable: (gridId) => book.fillsUnreadable(gridId),
           // The fake venue lists the order on its channel before it answers.
           notePlaced: () => undefined,
           markGap: () => book.markGap(),

@@ -22,6 +22,7 @@ import { CONSTANTS } from "../../lib/constants";
 import { setGridJournalPort } from "./gridBookBus";
 import { discardUnreadableGridFills, fillMarksStore, gridJournalHold, unreadableGridFills } from "./liveGridFillHold";
 import { createLiveFillBook } from "./liveGridVenue";
+import { createLiveVenueBook } from "./liveVenueBook";
 
 const fill = {
   gridId: "g-1",
@@ -166,8 +167,8 @@ describe("BUG-0889 — unreadable fills go only on the trader's word", () => {
     nextFill();
 
     expect(gridJournalHold("g-1")).toBe("unreadable");
-    expect(reportOrder()).toEqual({ kind: "unaccounted" });
-    expect(reportOrder()).toEqual({ kind: "unaccounted" });
+    expect(reportOrder()).toEqual({ kind: "unreadable" });
+    expect(reportOrder()).toEqual({ kind: "unreadable" });
     expect(unreadableGridFills("g-1")).toContain("o-1");
   });
 
@@ -178,6 +179,55 @@ describe("BUG-0889 — unreadable fills go only on the trader's word", () => {
     expect(discardUnreadableGridFills("g-1", unreadableGridFills("g-1"))).toBe(true);
     book.apply({ clientId: "grid:g-2:s0:open", orderId: "o-2", side: "BUY", filledQty: "0.01", avgPrice: "40000", at: 2 });
 
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  const pendingOrder = {
+    orderId: "o-1",
+    clientId: "grid:g-1:s0:open",
+    symbol: "BTCUSDT",
+    side: "BUY",
+    qty: "0.04",
+    price: "40000",
+    filledQty: "0.02",
+    status: "PARTIALLY_FILLED",
+  };
+
+  it("halts only the grid of an order it cannot book, not the whole book", () => {
+    localStorage.setItem(key, JSON.stringify({ "o-1": lostMark }));
+    const venue = createLiveVenueBook(() => 1, fillMarksStore(localStorage));
+
+    venue.applySnapshot({ orders: [pendingOrder], positions: [] });
+
+    expect(venue.needsReconcile()).toBe(false);
+    expect(venue.fillsUnreadable("g-1")).toBe(true);
+    expect(venue.fillsUnreadable("g-2")).toBe(false);
+  });
+
+  it("halts the grid a stored fill of an unreadable mark names, before any report", () => {
+    localStorage.setItem(key, JSON.stringify({ "o-1": { ...lostMark, queued: [fill] } }));
+
+    expect(createLiveFillBook(fillMarksStore(localStorage)).unreadableFor("g-1")).toBe(true);
+  });
+
+  it("releases the grid in the running book once the mark is discarded", () => {
+    localStorage.setItem(key, JSON.stringify({ "o-1": { ...lostMark, queued: [fill] } }));
+    const book = createLiveFillBook(fillMarksStore(localStorage));
+
+    expect(discardUnreadableGridFills("g-1", unreadableGridFills("g-1"))).toBe(true);
+
+    expect(book.unreadableFor("g-1")).toBe(false);
+    expect(
+      book.apply({ clientId: "grid:g-1:s0:open", orderId: "o-1", side: "BUY", filledQty: "0.02", avgPrice: "40000", at: 3 }).kind,
+    ).toBe("fill");
+  });
+
+  it("shows a stored fill nothing could ever match in the journal", () => {
+    const { cumulative: _none, ...nameless } = fill;
+    storeMarks([nameless]);
+
+    expect(gridJournalHold("g-1")).toBe("unreadable");
+    expect(discardUnreadableGridFills("g-1", unreadableGridFills("g-1"))).toBe(true);
     expect(gridJournalHold("g-1")).toBeNull();
   });
 

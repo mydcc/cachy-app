@@ -544,13 +544,22 @@
     /** BUG-0889 — what the open question shows as unreadable, or "". */
     let unreadableFills = $state("");
 
-    function discardAndDelete(): void {
+    /** Discards only: deleting stays the question's own answer. */
+    function discardUnreadable(): void {
         const pending = pendingDelete;
         if (!pending) return;
-        confirmDelete(true);
+        if (!discardUnreadableGridFills(pending.id, unreadableFills)) {
+            unreadableFills = unreadableGridFills(pending.id);
+            uiState.showToast(
+                $_("settings.automation.deleteGridDiscardFailed", { values: { name: pending.name } }),
+                "error",
+            );
+            return;
+        }
+        unreadableFills = "";
     }
 
-    function confirmDelete(discardUnreadable: boolean): void {
+    function confirmDelete(): void {
         const pending = pendingDelete;
         if (!pending) return;
         if (pending.kind === "grid") {
@@ -572,20 +581,10 @@
             ) {
                 // Keep the question open: the trader can see why it was refused
                 // and stop/close the grid before trying again.
-                unreadableFills = "";
                 uiState.showToast(
                     $_("settings.automation.deleteGridRefused", {
                         values: { name: pending.name },
                     }),
-                    "error",
-                );
-                return;
-            }
-            // BUG-0889: only now, with the grid still deletable, is anything discarded.
-            if (discardUnreadable && !discardUnreadableGridFills(pending.id, unreadableFills)) {
-                unreadableFills = unreadableGridFills(pending.id);
-                uiState.showToast(
-                    $_("settings.automation.deleteGridDiscardFailed", { values: { name: pending.name } }),
                     "error",
                 );
                 return;
@@ -1346,7 +1345,7 @@
                     variant="danger"
                     size="xs"
                     disabled={kind === "bot" && pendingBotDeleteBlocked}
-                    onClick={() => confirmDelete(false)}
+                    onClick={confirmDelete}
                 >
                     {$_("common.delete")}
                 </Button>
@@ -1361,7 +1360,7 @@
                         class="unreadable-fills"
                         data-testid={`grid-delete-unreadable-${pendingDelete.id}`}>{unreadableFills}</pre>
                     <span data-testid={`grid-delete-discard-${pendingDelete.id}`}>
-                        <Button variant="danger" size="xs" onClick={discardAndDelete}>
+                        <Button variant="danger" size="xs" onClick={discardUnreadable}>
                             {$_("settings.automation.deleteGridDiscard")}
                         </Button>
                     </span>
