@@ -4480,6 +4480,7 @@
     "invalidTrade": "Ungültiger Trade.",
     "priceFetchFailed": "Preisabruf fehlgeschlagen.",
     "atrFetchFailed": "ATR Abruf fehlgeschlagen.",
+    "atrNotEnoughData": "ATR konnte für diesen Timeframe nicht berechnet werden (zu wenige Kerzen).",
     "saveFailed": "Speichern fehlgeschlagen.",
     "modifyFailed": "Änderung der Order fehlgeschlagen.",
     "createFailed": "Order konnte nicht erstellt werden."

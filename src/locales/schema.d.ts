@@ -3861,6 +3861,7 @@ export type TranslationKey =
   | "errors.invalidTrade"
   | "errors.priceFetchFailed"
   | "errors.atrFetchFailed"
+  | "errors.atrNotEnoughData"
   | "errors.saveFailed"
   | "errors.modifyFailed"
   | "errors.createFailed"
