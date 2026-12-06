@@ -385,16 +385,87 @@ export function combineAccountSnapshots(snapshots: readonly AccountSnapshot[]): 
 
 /**
  * BUG-0875 — the levels a grid held back because their opening order would
- * have crossed the price. Each threshold is the line the price has to pass
- * before the nearest held-back level of that direction can rest: above
- * `longThreshold`, below `shortThreshold`. A neutral grid can hold back both
- * (FEAT-0871). `unpriced` means the grid had no price at all and waits for any.
+ * have crossed the price, or (BUG-0896) would sit on the line last touched.
+ * Each threshold is the line the price has to reach before the nearest
+ * held-back level of that direction can rest: the level's own closing line,
+ * at or above `longThreshold`, at or below `shortThreshold`. A neutral grid
+ * can hold back both (FEAT-0871). `unpriced` means the grid had no price at
+ * all and waits for any.
  */
 interface HeldBackLevels {
   symbol: string;
   longThreshold: Decimal | null;
   shortThreshold: Decimal | null;
   unpriced: boolean;
+}
+
+/**
+ * BUG-0896 — the one-level gap. The line a grid last touched carries no
+ * order: below it only buys rest, above it only sells. So an opening order
+ * of a long level rests only on a line below it, of a short level only on a
+ * line above it. Without a touch yet (a fresh start) nothing is in the way.
+ */
+function clearsLastTouched(side: GridDirection, openPrice: Decimal, lastTouched: Decimal | null): boolean {
+  if (lastTouched === null) return true;
+  return side === "long" ? openPrice.lt(lastTouched) : openPrice.gt(lastTouched);
+}
+
+/** The newest fill of one grid in a run, as its slot and leg. */
+interface OwnFill {
+  fillId: string;
+  slotIndex: number;
+  leg: "open" | "close";
+}
+
+/** The newest fill of grid `gridId` in this run, or `null` before its first. */
+function newestOwnFill(
+  gridId: string,
+  fills: readonly PaperFill[],
+  runtime: GridRuntimeRecord | undefined,
+): OwnFill | null {
+  let newest: OwnFill | null = null;
+  for (const fill of runFillsSince(fills, runtime?.startedAt, runtime?.startedAfterFillId)) {
+    const parsed = parseGridOrderClientId(fill.clientOrderId);
+    if (parsed !== null && parsed.gridId === gridId) {
+      newest = { fillId: fill.fillId, slotIndex: parsed.slotIndex, leg: parsed.leg };
+    }
+  }
+  return newest;
+}
+
+/**
+ * BUG-0896 — the line this run touched last: the line of its latest own fill,
+ * or the line a later watched price move reached (the highest line at or
+ * below an upward move, the lowest at or above a downward one), or the start
+ * price until either happens.
+ */
+function lastTouchedLine(
+  slots: readonly GridSlot[],
+  lastFill: OwnFill | null,
+  runtime: GridRuntimeRecord | undefined,
+): Decimal | null {
+  const touch = runtime?.lastTouch;
+  // A touch counts while no own fill came after it (order, not clock).
+  const touchCounts = touch !== undefined && touch.afterFillId === lastFill?.fillId;
+  if (touch !== undefined && touchCounts) {
+    const price = new Decimal(touch.price);
+    // A start splits the ladder at its price, wherever that falls between lines.
+    if (touch.direction === "start") return price;
+    let line: Decimal | null = null;
+    for (const slot of slots) {
+      for (const candidate of [slot.openPrice, slot.closePrice]) {
+        if (touch.direction === "up" ? candidate.gt(price) : candidate.lt(price)) continue;
+        if (line === null || (touch.direction === "up" ? candidate.gt(line) : candidate.lt(line))) {
+          line = candidate;
+        }
+      }
+    }
+    if (line !== null) return line;
+  }
+  if (lastFill === null) return null;
+  const slot = slots.find((s) => s.index === lastFill.slotIndex);
+  if (slot === undefined) return null;
+  return lastFill.leg === "open" ? slot.openPrice : slot.closePrice;
 }
 
 /** True when an opening order at `openPrice` rests instead of filling at `price`. */
@@ -495,6 +566,19 @@ export class GridRuntime {
   }
 
   /**
+   * BUG-0896 — the touch a run restarts from when it takes openings again
+   * after a pause or a trend-filter withdrawal: the current price, as at a
+   * start. Nothing when there is no price; the old line then stays.
+   */
+  private restartTouch(
+    symbol: string,
+    env: GridRuntimeEnvironment,
+  ): Pick<GridRuntimeRecord, "lastTouch"> {
+    const price = env.referencePrice(symbol);
+    return price === null ? {} : { lastTouch: { price: price.toString(), direction: "start" } };
+  }
+
+  /**
    * BUG-0875 — a price the paper book settled against. A grid holding back
    * levels is reconciled once the price has passed the nearest of them, so the
    * level is placed as a resting order rather than one that crosses the book.
@@ -505,11 +589,22 @@ export class GridRuntime {
     const stopped = this.firePriceStops(normSym, this.env);
     for (const [gridId, held] of this.heldBack) {
       if (held.symbol !== normSym || stopped.has(gridId) || this.locks.has(gridId)) continue;
-      const due =
-        held.unpriced ||
-        (held.longThreshold !== null && price.gt(held.longThreshold)) ||
-        (held.shortThreshold !== null && price.lt(held.shortThreshold));
-      if (!due) continue;
+      const upward = held.longThreshold !== null && price.gte(held.longThreshold);
+      const downward = held.shortThreshold !== null && price.lte(held.shortThreshold);
+      if (!held.unpriced && !upward && !downward) continue;
+      const state = readGridState(gridId);
+      if (state?.status !== "active") continue;
+      if (upward || downward) {
+        // The price reached a line: that line is now the empty one (BUG-0896).
+        const newest = newestOwnFill(gridId, this.env.fills(), state);
+        patchGridState(gridId, {
+          lastTouch: {
+            price: price.toString(),
+            direction: upward ? "up" : "down",
+            ...(newest !== null ? { afterFillId: newest.fillId } : {}),
+          },
+        });
+      }
       void this.reconcileGrid(gridId).then((res) => {
         if (!res.ok) {
           logger.warn("alerts", `[GridRuntime] Held-back level placement refused for ${gridId}: ${res.reason}`);
@@ -1623,6 +1718,8 @@ export class GridRuntime {
         startPrice,
         trailShifts: undefined,
         lastTrailAnchorMs: undefined,
+        // BUG-0896: the start price is the first gap; nothing above it buys yet.
+        lastTouch: { price: livePrice.toString(), direction: "start" },
         // FEAT-0876: what the trader accepted holds for this run's strategy, so
         // a resume asks only for a risk it did not accept, or after an edit.
         liquidationRiskAcceptedHash: gate.risks.length > 0 ? strategyHash : undefined,
@@ -1801,6 +1898,9 @@ export class GridRuntime {
         .filter((o) => o.origin === "bot" && o.botId === gridId && !isClosingOrder(o)).length;
       patchGridState(gridId, {
         status: "active",
+        // BUG-0896: a pause leaves no record of where the price went; the
+        // price it resumes at is the new first gap.
+        ...this.restartTouch(canonical.symbol, env),
         liquidationRiskAcceptedHash: gate.risks.length > 0 ? strategyHash : undefined,
         liquidationRisksAccepted: gate.risks.length > 0 ? gate.risks : undefined,
       });
@@ -2142,12 +2242,15 @@ export class GridRuntime {
     );
     // One pass over the run's fills, oldest first, so each slot keeps its latest leg.
     const latestSlotFill = new Map<number, "open" | "close">();
+    let lastOwnFill: OwnFill | null = null;
     for (const fill of runFills) {
       const parsed = parseGridOrderClientId(fill.clientOrderId);
       if (parsed !== null && parsed.gridId === grid.id) {
         latestSlotFill.set(parsed.slotIndex, parsed.leg);
+        lastOwnFill = { fillId: fill.fillId, slotIndex: parsed.slotIndex, leg: parsed.leg };
       }
     }
+    const lastTouched = lastTouchedLine(allSlots, lastOwnFill, runtime);
 
     // Reconcile durable open-slot inventory so fill eviction past MAX_FILLS
     // cannot revert an open un-countered slot into a fresh opening order.
@@ -2285,6 +2388,8 @@ export class GridRuntime {
 
         const openTarget = counterOrderOf(slot, "close");
         if (openTarget.price.lt(lowerBound) || openTarget.price.gt(upperBound)) continue;
+        // The line it would close on: reaching it is what lets the level rest.
+        const releaseLine = counterOrderOf(slot, "open").price;
 
         // BUG-0875: an opening order on the wrong side of the price is not a
         // grid level, it is a market order at a taker fee. Hold it back until
@@ -2295,16 +2400,16 @@ export class GridRuntime {
         const opensThroughPrice = options.openThroughPrice === true && referencePrice !== null;
         if (
           !opensThroughPrice &&
-          (referencePrice === null || !restsAsMaker(slot.side, openTarget.price, referencePrice))
+          (referencePrice === null ||
+            !restsAsMaker(slot.side, openTarget.price, referencePrice) ||
+            !clearsLastTouched(slot.side, openTarget.price, lastTouched))
         ) {
           heldBackAny = true;
           if (referencePrice !== null) {
             if (slot.side === "long") {
-              heldBackLong =
-                heldBackLong === null ? openTarget.price : Decimal.min(heldBackLong, openTarget.price);
+              heldBackLong = heldBackLong === null ? releaseLine : Decimal.min(heldBackLong, releaseLine);
             } else {
-              heldBackShort =
-                heldBackShort === null ? openTarget.price : Decimal.max(heldBackShort, openTarget.price);
+              heldBackShort = heldBackShort === null ? releaseLine : Decimal.max(heldBackShort, releaseLine);
             }
           }
           continue;
@@ -2536,7 +2641,10 @@ export class GridRuntime {
 
           if (unavailableFeeds.length > 0) {
             if (freshState.lastTrendFilter === false) {
-              patchGridState(grid.id, { lastTrendFilter: true });
+              patchGridState(grid.id, {
+                lastTrendFilter: true,
+                ...this.restartTouch(grid.symbol, env),
+              });
               if (freshState.status === "active") {
                 await this.reconcileGridUnlocked(grid, env);
               }
@@ -2562,7 +2670,10 @@ export class GridRuntime {
               freshState.lastTrendFilter === null ||
               freshState.lastTrendFilter === undefined
             ) {
-              patchGridState(grid.id, { lastTrendFilter: true });
+              patchGridState(grid.id, {
+                lastTrendFilter: true,
+                ...this.restartTouch(grid.symbol, env),
+              });
             }
             if (freshState.status === "active" && wasBlocked) {
               await this.reconcileGridUnlocked(grid, env);

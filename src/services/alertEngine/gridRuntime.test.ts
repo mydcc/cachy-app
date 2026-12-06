@@ -2072,16 +2072,119 @@ describe("BUG-0875 — a grid start never buys or sells through the market", () 
     expect(paperState.fills.filter((f) => f.botId === "grid-1")).toHaveLength(0);
   });
 
-  it("places a skipped level once the price has moved past its line, as a resting order", async () => {
+  it("places a skipped level only once the price has reached the line above it", async () => {
     setLivePrice("42500");
     saveGrid(makeGrid());
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
     expect(restingOpens("grid-1")).not.toContain("43000");
 
+    // Past 43000 but short of 44000: 43000 is the line last crossed, so it stays empty.
     setLivePrice("43500");
+    await gridRuntime.reconcileGrid("grid-1");
+    expect(restingOpens("grid-1")).not.toContain("43000");
+
+    setLivePrice("44000");
 
     await vi.waitFor(() => {
       expect(restingOpens("grid-1")).toContain("43000");
+    });
+    expect(paperState.fills.filter((f) => f.botId === "grid-1")).toHaveLength(0);
+  });
+
+  it("never buys back on the line it just sold on, however the book is reconciled", async () => {
+    // Long slot 2 buys on 42000 and sells on 43000; slot 3 opens on 43000.
+    setLivePrice("42500");
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    setLivePrice("41900");
+    await vi.waitFor(() => {
+      expect(paperState.fills.filter((f) => f.clientOrderId === "grid:grid-1:s2:open")).toHaveLength(1);
+      expect(paperState.orders.some((o) => o.clientOrderId === "grid:grid-1:s2:close")).toBe(true);
+    });
+    setLivePrice("43000");
+    await vi.waitFor(() => {
+      expect(paperState.fills.filter((f) => f.clientOrderId === "grid:grid-1:s2:close")).toHaveLength(1);
+      expect(restingOpens("grid-1")).toContain("42000");
+    });
+
+    // A tick above the line sold on, a book reconcile, then a tick back down to it.
+    setLivePrice("43100");
+    await gridRuntime.reconcileGrid("grid-1");
+    expect(restingOpens("grid-1")).not.toContain("43000");
+    setLivePrice("43000");
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(paperState.fills.filter((f) => f.clientOrderId === "grid:grid-1:s3:open")).toHaveLength(0);
+    expect(restingOpens("grid-1")).not.toContain("43000");
+  });
+
+  async function sellOnFortyThreeThousand(): Promise<void> {
+    setLivePrice("42500");
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    setLivePrice("41900");
+    await vi.waitFor(() => {
+      expect(paperState.orders.some((o) => o.clientOrderId === "grid:grid-1:s2:close")).toBe(true);
+    });
+    setLivePrice("43000");
+    await vi.waitFor(() => {
+      expect(paperState.fills.filter((f) => f.clientOrderId === "grid:grid-1:s2:close")).toHaveLength(1);
+    });
+  }
+
+  it("releases the level again once the price reaches the line above it after the sell (BUG-0896)", async () => {
+    await sellOnFortyThreeThousand();
+    await gridRuntime.reconcileGrid("grid-1");
+    expect(restingOpens("grid-1")).not.toContain("43000");
+
+    setLivePrice("44000");
+
+    await vi.waitFor(() => {
+      expect(restingOpens("grid-1")).toContain("43000");
+    });
+  });
+
+  it("does not let a price touch recorded before the latest own fill override that fill (BUG-0896)", async () => {
+    await sellOnFortyThreeThousand();
+    // A tick above the line sold on, so the level could rest as a maker.
+    setLivePrice("43100");
+    // A touch from before the sell, however its clock reads: an own fill is newer.
+    patchGridState("grid-1", {
+      lastTouch: { price: "45000", direction: "up", afterFillId: "a-fill-that-is-no-longer-the-latest" },
+    });
+
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(restingOpens("grid-1")).not.toContain("43000");
+  });
+
+  it("places a short grid's skipped level only once the price has reached the line below it", async () => {
+    // Short slot 0 opens on 41000 and closes on 40000.
+    setLivePrice("41500");
+    saveGrid(
+      makeGrid({
+        side: "short",
+        stop_out: [
+          {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gt",
+            right: { kind: "constant", value: "46000" },
+            timeframe: "1h",
+          },
+        ],
+      }),
+    );
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    setLivePrice("40500");
+    await gridRuntime.reconcileGrid("grid-1");
+    expect(restingOpens("grid-1")).not.toContain("41000");
+
+    setLivePrice("40000");
+    await vi.waitFor(() => {
+      expect(restingOpens("grid-1")).toContain("41000");
     });
     expect(paperState.fills.filter((f) => f.botId === "grid-1")).toHaveLength(0);
   });

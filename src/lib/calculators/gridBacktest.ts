@@ -266,12 +266,13 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
     for (const [index, order] of created) orders.set(index, order);
 
     // A held-back level rests from the next candle on once a candle has closed
-    // past its line; the runtime watches ticks, this reads closed candles only.
+    // on the line it would close on, so the line just crossed stays empty
+    // (BUG-0896); the runtime watches ticks, this reads closed candles only.
     for (const index of [...held]) {
       const slot = known.get(index);
       if (!slot) continue;
       const close = new Decimal(raw.close);
-      const passed = slot.side === "long" ? close.gt(slot.openPrice) : close.lt(slot.openPrice);
+      const passed = slot.side === "long" ? close.gte(slot.closePrice) : close.lte(slot.closePrice);
       if (!passed) continue;
       held.delete(index);
       orders.set(index, { leg: "open", price: slot.openPrice });
