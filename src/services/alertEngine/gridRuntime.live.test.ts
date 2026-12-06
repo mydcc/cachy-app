@@ -567,6 +567,22 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     }
   });
 
+  it("refuses a start where a level falls under the venue's minimum quantity (BUG-0899)", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+    marketState.symbolMeta["BTCUSDT"] = {
+      ...marketState.symbolMeta["BTCUSDT"],
+      minTradeVolume: new Decimal("1"),
+    };
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "grid-below-min-quantity",
+    });
+    expect(readGridState("grid-1")).toBeUndefined();
+    expect(paperState.orders).toHaveLength(0);
+  });
+
   it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {
     configure(
       livePorts({

@@ -127,6 +127,8 @@ import {
 export interface GridSymbolSteps {
   priceStep?: Decimal;
   quantityStep?: Decimal;
+  /** BUG-0899 — the venue's smallest order quantity, when it states one. */
+  minQuantity?: Decimal;
 }
 
 export interface GridRuntimeEnvironment {
@@ -263,6 +265,9 @@ export const GRID_LEVERAGE_REQUIRED = "leverage-required";
 
 /** A start whose every cycle would lose to its fees is refused. */
 export const GRID_SPACING_BELOW_FEE = "spacing-below-fee";
+
+/** BUG-0899 — a live grid with a level under the venue's minimum order quantity. */
+export const GRID_BELOW_MIN_QUANTITY = "grid-below-min-quantity";
 
 /** BUG-0898 — a live grid whose symbol's tick size or quantity step is not known. */
 export const SYMBOL_STEPS_UNKNOWN = "symbol-steps-unknown";
@@ -1279,13 +1284,19 @@ export class GridRuntime {
     if (isLiveGrid(grid) && !(isPositiveStep(steps.priceStep) && isPositiveStep(steps.quantityStep))) {
       return { ok: false, reason: SYMBOL_STEPS_UNKNOWN };
     }
-    return buildGridLadder(
-      grid,
-      resolved,
-      steps,
-      run,
-      retiredWanted,
-    );
+    const ladder = buildGridLadder(grid, resolved, steps, run, retiredWanted);
+    // BUG-0899: a level under the venue's minimum is rejected at placement and
+    // leaves a hole in the ladder, a missing opening or take-profit leg.
+    const min = steps.minQuantity;
+    if (
+      ladder.ok &&
+      isLiveGrid(grid) &&
+      min !== undefined &&
+      ladder.slots.some((slot) => slot.quantity.lt(min))
+    ) {
+      return { ok: false, reason: GRID_BELOW_MIN_QUANTITY };
+    }
+    return ladder;
   }
 
   /**

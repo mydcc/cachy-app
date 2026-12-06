@@ -1290,6 +1290,7 @@
         "liveConfirmationPerOrder": "Deine Bestätigungs-Einstellungen fragen vor jeder Order, jedem Storno oder jedem Schließen nach. Darauf kann ein Live-Grid nicht warten; schalte diese Bestätigungen ab, um es laufen zu lassen.",
         "liveVenueSettingsUnknown": "Margin-Modus, Hebel und Positionsmodus dieses Symbols konnten bei der Börse nicht gelesen werden, deshalb wurde nichts gestartet.",
         "symbolStepsUnknown": "Tickgröße oder Mengenschritt dieses Symbols sind nicht bekannt, deshalb wurde nichts gestartet.",
+        "gridBelowMinQuantity": "Mindestens ein Level liegt unter der Mindestmenge der Börse, deshalb wurde nichts gestartet. Erhöhe das Budget oder verringere die Levelzahl.",
         "liveMarginNotIsolated": "Dieses Symbol steht auf dem Konto nicht auf Isolated Margin. Stelle es an der Börse auf Isolated um; Cachy ändert das nicht für dich.",
         "liveLeverageMismatch": "Der Hebel des Kontos für dieses Symbol weicht vom Hebel des Grids ab. Stelle beide gleich ein; Cachy ändert das nicht für dich.",
         "liveHedgeModeRequired": "Ein Live-Grid braucht das Konto im Hedge-Modus. Cachy ändert das nicht für dich.",

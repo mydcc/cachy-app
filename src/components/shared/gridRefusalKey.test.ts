@@ -39,6 +39,7 @@ const LIVE_REASONS: Record<string, string> = {
   "live-venue-unsupported": "botsList.grid.refusal.liveVenueUnsupported",
   "live-open-on-start-unsupported": "botsList.grid.refusal.liveOpenOnStartUnsupported",
   "live-confirmation-per-order": "botsList.grid.refusal.liveConfirmationPerOrder",
+  "grid-below-min-quantity": "botsList.grid.refusal.gridBelowMinQuantity",
   "symbol-steps-unknown": "botsList.grid.refusal.symbolStepsUnknown",
   "live-venue-settings-unknown": "botsList.grid.refusal.liveVenueSettingsUnknown",
   "live-margin-not-isolated": "botsList.grid.refusal.liveMarginNotIsolated",
