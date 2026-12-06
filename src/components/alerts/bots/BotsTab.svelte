@@ -56,6 +56,7 @@
         discardHeldGridFill,
         discardUnreadableGridFills,
         gridJournalHold,
+        heldFillIds,
         heldGridFills,
         releaseHeldGridFill,
         resetUnreadableJournal,
@@ -581,12 +582,6 @@
                 view.restingOrderCount === 0,
         );
 
-    /**
-     * ADR-0032 — entries this page holds but has not written would be written
-     * over the empty journal, past the trader's answer for their fills.
-     */
-    const canResetJournal = (): boolean => gridsIdle() && journalState.entries.length === 0;
-
     function saveJournalText(): void {
         if (journalText === "") return;
         try {
@@ -606,12 +601,17 @@
     function resetJournal(): void {
         const pending = pendingDelete;
         if (!pending || !journalSaved || !journalResetAsked) return;
-        if (!resetUnreadableJournal(journalText, canResetJournal())) {
+        if (!resetUnreadableJournal(journalText, gridsIdle())) {
             journalText = unreadableJournal() ?? "";
             journalResetAsked = false;
             uiState.showToast($_("settings.automation.journalResetFailed"), "error");
             return;
         }
+        // A fill this page already booked into its journal while the stored one
+        // was unreadable waits for the trader's answer like its stored copy: its
+        // entry must not reach the new journal first.
+        const held = heldFillIds();
+        journalState.entries = journalState.entries.filter((entry) => !held.has(String(entry.id)));
         journalText = "";
         journalSaved = false;
         journalResetAsked = false;

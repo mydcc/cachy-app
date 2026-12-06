@@ -293,6 +293,15 @@ function heldOf(storage: Storage, gridId: string): HeldGridFill[] {
   return out;
 }
 
+/** ADR-0032 — the journal ids of every fill that still waits for the trader's answer. */
+export function heldFillIds(): Set<string> {
+  try {
+    return heldIds(localStorage);
+  } catch {
+    return new Set();
+  }
+}
+
 /** ADR-0032 — the fills of `gridId` that still wait for the trader to journal or discard them. */
 export function heldGridFills(gridId: string): HeldGridFill[] {
   try {

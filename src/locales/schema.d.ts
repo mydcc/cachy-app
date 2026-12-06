@@ -1492,6 +1492,7 @@ export type TranslationKey =
   | "journal.accountUnknown"
   | "journal.saveFailed"
   | "journal.saveError"
+  | "journal.unreadableKept"
   | "journal.filterClosed"
   | "journal.riskAmount"
   | "journal.maxProfit"

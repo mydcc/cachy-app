@@ -1709,6 +1709,7 @@
     "accountUnknown": "Entferntes Konto",
     "saveFailed": "Journal konnte nicht gespeichert werden. Speicher voll?",
     "saveError": "Fehler beim Speichern des Journals.",
+    "unreadableKept": "Das gespeicherte Journal ist nicht lesbar, deshalb schreibt Cachy nichts darüber. Neue Einträge bleiben in dieser Sitzung. Öffne Bots, wähle bei einem Grid „Löschen“, speichere den Journaltext und setze das Journal dort zurück.",
     "filterClosed": "Geschlossen",
     "riskAmount": "Risikobetrag",
     "maxProfit": "Max. Gewinn",
