@@ -33,6 +33,7 @@ import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import {
   counterOrderOf,
   gridExposure,
+  gridSlotsBelowFee,
   gridTrailShiftDue,
   type GridRange,
   type GridSlot,
@@ -259,6 +260,9 @@ function sharesBook(grid: GridDocument, env: GridRuntimeEnvironment): boolean {
 
 /** FEAT-0876 — the refusal of a start, arming or resume of a grid that states no leverage. */
 export const GRID_LEVERAGE_REQUIRED = "leverage-required";
+
+/** A start whose every cycle would lose to its fees is refused. */
+export const GRID_SPACING_BELOW_FEE = "spacing-below-fee";
 
 /** FEAT-0879 — a live grid with no venue runtime to run it (stage 3 builds one). */
 export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
@@ -1514,6 +1518,14 @@ export class GridRuntime {
       // holds nothing while it waits; only the liquidation gate is asked now
       // (FEAT-0874), so a risk is accepted or refused before the trigger fires.
       if (arming) {
+        // An absolute one-directional ladder is known now; the rest are
+        // checked again when the trigger fires.
+        if (canonical.relative_range === undefined && canonical.side !== "neutral") {
+          const armedSlots = this.computeSlots(canonical, env);
+          if (armedSlots.ok && gridSlotsBelowFee(armedSlots.slots, env.feeRate())) {
+            return { ok: false, reason: GRID_SPACING_BELOW_FEE };
+          }
+        }
         const armingGate = this.armingGateOf(canonical, env);
         if ("refusal" in armingGate) return { ok: false, reason: armingGate.refusal };
         const confirmed = confirmsRisks(options, armingGate.risks);
@@ -1562,6 +1574,10 @@ export class GridRuntime {
         canonical.side === "neutral" && livePrice !== null ? livePrice.toString() : undefined;
       const slotsRes = this.computeSlots(canonical, env, { rangeAnchor, startPrice });
       if (!slotsRes.ok) return slotsRes;
+      // A ladder whose cycle loses to its fees only ever pays them.
+      if (gridSlotsBelowFee(slotsRes.slots, env.feeRate())) {
+        return { ok: false, reason: GRID_SPACING_BELOW_FEE };
+      }
 
       if (livePrice === null) {
         return { ok: false, reason: "price-unavailable" };

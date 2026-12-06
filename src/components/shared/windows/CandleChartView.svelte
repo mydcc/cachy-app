@@ -1658,17 +1658,13 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             sellLimit: $_("chart.lines.sellLimit"),
         };
 
-        const gridLevels: GridLevelLineInput[] = gridOverlay.levels.map((desc) => {
-            const priceText = desc.price.toFixed();
-            return {
-                id: desc.id,
-                price: desc.price,
-                filled: desc.filled,
-                title: desc.filled
-                    ? $_("chart.lines.gridLevelFilled", { values: { price: priceText } })
-                    : $_("chart.lines.gridLevel", { values: { price: priceText } }),
-            };
-        });
+        // The price scale's own label already carries the price; the title names the line.
+        const gridLevels: GridLevelLineInput[] = gridOverlay.levels.map((desc) => ({
+            id: desc.id,
+            price: desc.price,
+            filled: desc.filled,
+            title: desc.filled ? $_("chart.lines.gridLevelFilled") : $_("chart.lines.gridLevel"),
+        }));
 
         untrack(() => {
             void tpSlState.ensureFresh();

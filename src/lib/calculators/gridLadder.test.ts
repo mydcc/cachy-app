@@ -37,6 +37,7 @@ import {
   gridTrailedSlots,
   gridWorstCase,
   minimumViableSpacing,
+  gridSlotsBelowFee,
   narrowestSpacing,
   type GridRange,
 } from "./gridLadder";
@@ -270,6 +271,37 @@ describe("fees against spacing", () => {
     expect(narrowestSpacing(linesOf({ upper: d("400"), levelCount: 2, spacing: "geometric" }))?.toString()).toBe("1");
     // Arithmetic: the top slot is relatively the narrowest, 200 / 175 − 1.
     expect(narrowestSpacing(linesOf())?.toString()).toBe(d(200).div(175).minus(1).toString());
+  });
+});
+
+describe("a ladder whose cycle loses to its fees", () => {
+  const slot = (open: string, close: string) => ({
+    index: 0,
+    side: "long" as const,
+    openPrice: d(open),
+    closePrice: d(close),
+    quantity: d("1"),
+  });
+
+  it("is below the fee when one slot spans no more than the break-even spacing", () => {
+    const f = d("0.0006");
+    const edge = d("100").times((minimumViableSpacing(f) ?? d(NaN)).plus(1));
+    expect(gridSlotsBelowFee([slot("100", "110"), slot("100", edge.toString())], f)).toBe(true);
+    expect(gridSlotsBelowFee([slot("100", "110"), slot("100", "100.2")], f)).toBe(false);
+  });
+
+  it("reads a short slot, which opens on the upper line, the same way", () => {
+    expect(gridSlotsBelowFee([slot("100.1", "100")], d("0.0006"))).toBe(true);
+  });
+
+  it("answers below the fee for a slot without a usable lower price", () => {
+    expect(gridSlotsBelowFee([slot("0", "100")], d("0.0006"))).toBe(true);
+    expect(gridSlotsBelowFee([slot("-5", "100")], d("0.0006"))).toBe(true);
+    expect(gridSlotsBelowFee([slot("NaN", "100")], d("0.0006"))).toBe(true);
+  });
+
+  it("answers below the fee for a rate that is not a fee", () => {
+    expect(gridSlotsBelowFee([slot("100", "200")], d("1"))).toBe(true);
   });
 });
 

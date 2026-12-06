@@ -40,6 +40,16 @@ function makeTranslator(bundle: Record<string, unknown>) {
     };
 }
 
+/** What a figure says, visible or in its tooltip: text plus every `aria-label` and `title` inside. */
+function spoken(el: Element | null): string {
+    if (el === null) return "";
+    const attrs = [el, ...el.querySelectorAll("[aria-label],[title]")].flatMap((node) => [
+        node.getAttribute("aria-label") ?? "",
+        node.getAttribute("title") ?? "",
+    ]);
+    return [el.textContent ?? "", ...attrs].join(" ");
+}
+
 function setInput(input: HTMLInputElement, value: string): void {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     setter?.call(input, value);
@@ -671,11 +681,11 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         it("shows the buffer line and the worst case of each side, and saves a neutral grid", () => {
             const onsave = mountNeutral();
 
-            expect(host.querySelector('[data-testid="grid-buffer-line"]')!.textContent).toContain(
+            expect(spoken(host.querySelector('[data-testid="grid-buffer-line"]'))).toContain(
                 "Buffer line at 42000",
             );
-            const long = host.querySelector('[data-testid="grid-worst-case-long"]')!.textContent!;
-            const short = host.querySelector('[data-testid="grid-worst-case-short"]')!.textContent!;
+            const long = spoken(host.querySelector('[data-testid="grid-worst-case-long"]'));
+            const short = spoken(host.querySelector('[data-testid="grid-worst-case-short"]'));
             // The test translator leaves ICU plurals unresolved; the app resolves them.
             expect(long).toContain("Long side");
             expect(long).toContain("38000");
@@ -847,9 +857,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
             const entry = host.querySelector<HTMLElement>('[data-testid="grid-immediate-entry"]');
             expect(entry).not.toBeNull();
-            expect(entry!.textContent).toContain("taker fee");
-            expect(entry!.textContent).not.toContain("nothing opens");
-            expect(entry!.textContent).toContain("Estimated at the last closed candle");
+            expect(spoken(entry)).toContain("taker fee");
+            expect(spoken(entry)).not.toContain("nothing opens");
+            expect(spoken(entry)).toContain("Estimated at the last closed candle");
 
             host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
             flushSync();
@@ -860,9 +870,46 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         it("says nothing opens when the price is above every long level", () => {
             mountAt("45000");
             checkOpenOnStart();
-            expect(host.querySelector('[data-testid="grid-immediate-entry"]')!.textContent).toContain(
+            expect(spoken(host.querySelector('[data-testid="grid-immediate-entry"]'))).toContain(
                 "nothing opens at once",
             );
+        });
+
+        it("counts the levels that rest now and the ones that wait for the price", () => {
+            // Lines 40000…44000, long: the levels opening at 40000, 41000 and
+            // 42000 rest below 42500; the one at 43000 waits (BUG-0875).
+            mountAt("42500");
+            const split = () => host.querySelector('[data-testid="grid-level-split"]')?.textContent?.trim();
+            expect(split()).toBe("4 levels · 3 resting · 1 waiting");
+
+            checkOpenOnStart();
+            expect(split()).toBe("4 levels · 3 resting · 1 taken at start");
+        });
+
+        it("is paper only: a live grid offers it disabled and never saves it", () => {
+            const onsave = vi.fn(() => null);
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: { ...editableGrid, consequence_level: "send", open_on_start: true },
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+
+            const box = host.querySelector<HTMLInputElement>("#grid-edit-grid-edit-open-on-start")!;
+            expect(box.disabled).toBe(true);
+            expect(host.querySelector('[data-testid="grid-open-on-start-paper-only"]')?.textContent).toContain(
+                "paper only",
+            );
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+            expect(onsave).toHaveBeenCalledTimes(1);
+            expect("open_on_start" in (onsave.mock.calls[0][0] as GridDocument)).toBe(false);
         });
     });
 
@@ -1014,15 +1061,15 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
             // 43 000 x (1 - 1/50) is about 42 166 with the fee taken from margin:
             // liquidated before the 42 000 level fills.
-            const estimate = host.querySelector('[data-testid="grid-liquidation"]');
-            expect(estimate?.textContent).toContain("after 1 of 4 opening levels");
+            const estimate = spoken(host.querySelector('[data-testid="grid-liquidation"]'));
+            expect(estimate).toContain("after 1 of 4 opening levels");
             const warning = host.querySelector('[data-testid="grid-liquidation-warning"]');
             expect(warning?.textContent).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"),
             );
             expect(warning?.textContent).toContain("stop-out at 38000");
             // No tiers were supplied, so the estimate says it assumes no maintenance.
-            expect(estimate?.textContent).toContain(
+            expect(estimate).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationMaintenanceUnknown"),
             );
         });
@@ -1030,7 +1077,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         it("shows the estimate without a warning when the liquidation lies beyond the stop-out", () => {
             mountAt("2");
 
-            expect(host.querySelector('[data-testid="grid-liquidation"]')?.textContent).toContain(
+            expect(spoken(host.querySelector('[data-testid="grid-liquidation"]'))).toContain(
                 "after 4 of 4 opening levels",
             );
             expect(host.querySelector('[data-testid="grid-liquidation-warning"]')).toBeNull();
@@ -1038,15 +1085,15 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
         it("estimates at the leverage typed into the grid, not the account's", () => {
             mountAt("2");
-            expect(host.querySelector('[data-testid="grid-liquidation"]')?.textContent).toContain(
+            expect(spoken(host.querySelector('[data-testid="grid-liquidation"]'))).toContain(
                 "after 4 of 4 opening levels",
             );
 
             setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "50");
 
-            const estimate = host.querySelector('[data-testid="grid-liquidation"]');
-            expect(estimate?.textContent).toContain("after 1 of 4 opening levels");
-            expect(estimate?.textContent).toContain("at 50x");
+            const estimate = spoken(host.querySelector('[data-testid="grid-liquidation"]'));
+            expect(estimate).toContain("after 1 of 4 opening levels");
+            expect(estimate).toContain("at 50x");
         });
 
         it("writes the stated leverage into the document", () => {

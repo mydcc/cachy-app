@@ -354,7 +354,8 @@ export class PriceLineManager {
             seen.add(level.id);
             const priceNum = level.price.toNumber();
             const color = level.filled ? colors.filled : colors.resting;
-            const lineWidth: 1 | 2 = level.filled ? 2 : 1;
+            // One pixel for every level: a filled one is told apart by its style and colour.
+            const lineWidth = 1;
             const lineStyle = level.filled ? LINE_STYLE_SOLID : LINE_STYLE_DOTTED;
             const existing = this.gridLevelLines.get(level.id);
             if (existing) {

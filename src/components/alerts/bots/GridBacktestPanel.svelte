@@ -28,16 +28,24 @@
     import InfoTip from "../../shared/InfoTip.svelte";
     import type { SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
+    import { GRID_BACKTEST_PERIODS_DAYS } from "../../../services/alertEngine/gridCandleLoader";
 
     interface Props {
         /** The last result, or `null` before the first run. */
         outcome: GridBacktestCacheOutcome | null;
         busy: boolean;
+        /** 0..1 while candles load, `null` when nothing is known yet. */
+        progress?: number | null;
+        /** The period replayed, in days. */
+        days: number;
+        ondays: (days: number) => void;
+        /** The draft cannot be run yet (a trigger value is missing). */
+        blocked?: boolean;
         onrun: () => void;
         t: SentenceTranslator;
     }
 
-    let { outcome, busy, onrun, t }: Props = $props();
+    let { outcome, busy, progress = null, days, ondays, blocked = false, onrun, t }: Props = $props();
 
     function money(value: Decimal): string {
         return value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
@@ -47,6 +55,7 @@
         "no-candles": "settings.automation.grid.backtestRefusedNoCandles",
         "timeframe-unsupported": "settings.automation.grid.backtestRefusedTimeframe",
         "leverage-required": "settings.automation.grid.backtestRefusedLeverage",
+        "candles-unavailable": "settings.automation.grid.backtestRefusedUnavailable",
     };
 
     const UNMODELLED: Record<string, string> = {
@@ -68,6 +77,17 @@
             ? t(key)
             : t("settings.automation.grid.backtestRefusedOther", { reason: outcome.reason });
     });
+    /** Missing history is a state of the data, not a mistake of the trader: no alarm colour. */
+    let refusalIsNeutral = $derived(
+        outcome !== null && !outcome.ok && (outcome.reason === "no-candles" || outcome.reason === "candles-unavailable"),
+    );
+    let runLabel = $derived(
+        !busy
+            ? t("settings.automation.grid.backtestRun")
+            : progress !== null && progress > 0
+              ? t("settings.automation.grid.backtestLoading", { percent: Math.min(99, Math.floor(progress * 100)) })
+              : t("settings.automation.grid.backtestRunning"),
+    );
     let report = $derived(outcome?.ok ? outcome.report : null);
     let source = $derived(outcome?.ok ? outcome.source : null);
 
@@ -85,22 +105,56 @@
 >
     <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="font-semibold text-[var(--text-primary)]">{t("settings.automation.grid.backtestTitle")}</span>
+        <label class="flex items-center gap-1 text-[var(--text-secondary)]">
+            <span>{t("settings.automation.grid.backtestPeriod")}</span>
+            <select
+                data-testid="grid-backtest-days"
+                value={String(days)}
+                disabled={busy}
+                onchange={(e) => {
+                    // Pick the offered period by its text, so no number is parsed.
+                    const picked = GRID_BACKTEST_PERIODS_DAYS.find((d) => String(d) === e.currentTarget.value);
+                    if (picked !== undefined) ondays(picked);
+                }}
+                class="rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-1 py-1 text-[var(--text-primary)]"
+            >
+                {#each GRID_BACKTEST_PERIODS_DAYS as d (d)}
+                    <option value={String(d)}>{t("settings.automation.grid.backtestPeriodDays", { days: d })}</option>
+                {/each}
+            </select>
+        </label>
         <button
             type="button"
             data-testid="grid-backtest-run"
-            disabled={busy}
+            disabled={busy || blocked}
             class="rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
             onclick={onrun}
         >
-            {t(busy ? "settings.automation.grid.backtestRunning" : "settings.automation.grid.backtestRun")}
+            {runLabel}
         </button>
     </div>
     <InfoTip text={t("settings.automation.grid.backtestHint")} />
 
     {#if refusal !== null}
-        <p class="text-[var(--danger-color)]" role="alert" data-testid="grid-backtest-refusal">{refusal}</p>
+        <p
+            class={refusalIsNeutral ? "text-[var(--text-secondary)]" : "text-[var(--danger-color)]"}
+            role={refusalIsNeutral ? "status" : "alert"}
+            data-testid="grid-backtest-refusal"
+        >
+            {refusal}
+        </p>
     {/if}
 
+    {#if outcome?.ok && outcome.partial}
+        <p class="text-[var(--text-secondary)]" role="status" data-testid="grid-backtest-partial">
+            {t(
+                outcome.partial.failed
+                    ? "settings.automation.grid.backtestPartialFailed"
+                    : "settings.automation.grid.backtestPartial",
+                { covered: outcome.partial.coveredDays, asked: outcome.partial.askedDays },
+            )}
+        </p>
+    {/if}
     {#if report !== null}
         <p class="text-[var(--text-primary)]" data-testid="grid-backtest-summary">
             {t("settings.automation.grid.backtestSummary", {

@@ -127,6 +127,19 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
         expect(summary).toContain("equity 8.60");
     });
 
+    it("says when the replay ran on less history than asked", () => {
+        show({ ok: true, report: report(), source, partial: { coveredDays: 12, askedDays: 90, failed: false } });
+
+        expect(text("grid-backtest-partial")).toContain("12");
+        expect(text("grid-backtest-partial")).toContain("90");
+    });
+
+    it("says nothing about coverage when the whole period was replayed", () => {
+        show({ ok: true, report: report(), source });
+
+        expect(text("grid-backtest-partial")).toBeNull();
+    });
+
     it("shows maker and taker fees as their own line", () => {
         show({ ok: true, report: report(), source });
 
@@ -213,7 +226,8 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
     });
 
     it.each([
-        ["no-candles", "No cached candles"],
+        ["no-candles", "no candle history"],
+        ["candles-unavailable", "Run the backtest again"],
         ["timeframe-unsupported", "Calendar-month candles"],
         ["leverage-required", "State a leverage first"],
         ["internal-error", "could not run: internal-error"],

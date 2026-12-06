@@ -3327,3 +3327,41 @@ describe("FEAT-0880 — the backtest places the same openings as the runtime (AD
     expect(runtimeOpenings).toEqual(replayOpenings);
   });
 });
+
+describe("A start whose every cycle loses to its fees is refused", () => {
+  // 40000…40100 in 4 levels: 25 apart, 0.0625 % — below the 0.12 % two taker
+  // fees of 0.06 % take out of a round trip.
+  const tight = { lower_price: "40000", upper_price: "40100" };
+  const ownOrders = () => paperState.orders.filter((o) => o.botId === "grid-1");
+
+  beforeEach(() => {
+    paperState.setConfig("takerFeeBps", "6"); // 0.06%
+  });
+
+  it("refuses the start and places nothing", async () => {
+    saveGrid(makeGrid(tight));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "spacing-below-fee" });
+    expect(ownOrders()).toHaveLength(0);
+    expect(readGridState("grid-1")?.status ?? "armed").not.toBe("active");
+  });
+
+  it("refuses the arming of an absolute ladder, before the trigger can fire", async () => {
+    const trigger: Condition = {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gt",
+      right: { kind: "constant", value: "46000" },
+      timeframe: "1h",
+    };
+    saveGrid(makeGrid({ ...tight, start_trigger: trigger }));
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "spacing-below-fee" });
+    expect(readGridState("grid-1")?.status ?? "armed").not.toBe("waiting");
+  });
+
+  it("starts a ladder whose cycle earns more than its fees", async () => {
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+  });
+});
