@@ -134,6 +134,9 @@ export function planGridStart(
   return plan;
 }
 
+/** The fill model a report names (ADR-0033 point 10); bump it when a fill rule changes. */
+export const GRID_REPLAY_MODEL_VERSION = 1;
+
 export const GRID_REPLAY_NOT_MODELLED = [
   "funding",
   "slippage",

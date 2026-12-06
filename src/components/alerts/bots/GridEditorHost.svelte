@@ -151,6 +151,7 @@
     tiersFor={(symbol) => context.tiersFor(symbol)}
     t={translator()}
     onsave={save}
+    onbacktest={context.backtest ? (draft) => context.backtest!(draft) : undefined}
     onsaveandstart={startable && context.paperEnabled ? saveAndStart : undefined}
     {oncancel}
     {defaultSymbol}

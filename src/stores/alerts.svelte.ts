@@ -21,6 +21,7 @@ import { browser } from "$app/env";
 import { _ } from "../locales/i18n";
 import { Decimal } from "decimal.js";
 import type { GridEditorContext } from "../services/alertEngine/editGrid";
+import { backtestGridOnCache } from "../services/alertEngine/gridBacktestOnCache";
 import { migrateAlertsToRuleDocuments } from "../services/alertEngine/migrateAlertsToRules";
 import {
     clearBotClosing,
@@ -886,6 +887,24 @@ export const gridEditorContext: GridEditorContext = {
                     ? new Decimal(10).pow(-meta.basePrecision)
                     : undefined,
         };
+    },
+    backtest(grid) {
+        const venue = settingsState.apiProvider || "bitunix";
+        const symbol = normalizeSymbol(grid.symbol, venue);
+        return backtestGridOnCache(
+            grid,
+            {
+                venue,
+                symbol,
+                steps: gridEditorContext.stepsFor(symbol),
+                makerFeeRate: paperState.numeric("makerFeeBps").div(10_000),
+                takerFeeRate: paperState.numeric("takerFeeBps").div(10_000),
+                tiers: marketState.positionTiers[symbol],
+                asOfMs: Date.now(),
+            },
+            // Loaded on use: the service opens IndexedDB when it is constructed.
+            async (v, s, tf) => (await import("../services/storageService")).storageService.getKlines(v, s, tf),
+        );
     },
     start(gridId, options) {
         return startGridBot(gridId, options);

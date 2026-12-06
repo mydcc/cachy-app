@@ -4,7 +4,7 @@ title: Backtest a grid document on historical candles, honestly
 type: feature
 status: in-progress
 assignee: opencode
-branch: feature/kline-cache-venue
+branch: feature/grid-backtest-ui
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -65,20 +65,20 @@ decided by the owner on 2026-12-04. Rule bots stay in IDEA-0827.
       outages)
 - [x] The replay evaluates only closed candles; a test with a future candle in
       the input proves it is never read
-- [ ] The runtime and the backtest share the ladder, sizing and stop-out code;
+- [x] The runtime and the backtest share the ladder, sizing and stop-out code;
       a test fails if they diverge for the same document
 - [x] A candle touching a level and the stop books the stop first
 - [x] A candle that only touches a resting order's price does not fill it
 - [x] A counter-order created by a fill does not fill in the same candle
 - [x] A candle that gaps beyond a resting order or the stop fills at the open
-- [ ] Fees appear as their own line, split by maker and taker; the report
+- [x] Fees appear as their own line, split by maker and taker; the report
       states that funding and slippage are not modelled
-- [ ] The report shows realised PnL, mark-to-market equity and the
+- [x] The report shows realised PnL, mark-to-market equity and the
       liquidation path check, and names document hash, window and data source
-- [ ] Candles are read through the existing kline cache, carry no user
+- [x] Candles are read through the existing kline cache, carry no user
       identity, and the backtest runs offline on cached data
-- [ ] The report makes no return promise and labels itself a simulation
-- [ ] German and English strings
+- [x] The report makes no return promise and labels itself a simulation
+- [x] German and English strings
 
 ## Progress
 
@@ -98,7 +98,7 @@ from `GridRuntime.ladderOf`, which now calls it), start split, stops and trailed
 window, and names what candles cannot read (`start_trigger`, `trend_filter`,
 indicator `stop_out`). Stage 5: `runGridBacktest` returns the replay, the live liquidation gate
 (`gridLiquidationGate`, same inputs as a live start), the candles that reached its worst-case
-liquidation price, and the unmodelled factors. Stage 6: a divergence test in `gridRuntime.test.ts` starts long, short and neutral grids in the real runtime and requires the opening orders it rests to equal the replay's resting openings (slot, price, quantity). Venue-aware kline cache key: `venue:symbol:tf:chunk` (ADR-0033 point 8). Open: the UI. Branch: `feature/grid-backtest-divergence`.
+liquidation price, and the unmodelled factors. Stage 6: a divergence test in `gridRuntime.test.ts` starts long, short and neutral grids in the real runtime and requires the opening orders it rests to equal the replay's resting openings (slot, price, quantity). Venue-aware kline cache key: `venue:symbol:tf:chunk` (ADR-0033 point 8). Stage 7: the editor's backtest panel (`GridBacktestPanel`) runs `backtestGridOnCache` on the venue-keyed cache, shows the replay, the liquidation verdict and every unmodelled factor, and hides the report as soon as the draft changes. Open: none known beyond the acceptance criteria review. Branch: `feature/grid-backtest-ui`.
 
 ## Out of scope
 

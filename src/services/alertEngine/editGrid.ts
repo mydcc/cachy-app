@@ -36,6 +36,7 @@
 import type { Decimal } from "decimal.js";
 import type { EvaluationCandle, GridDocument, TimeframeString } from "../../lib/rules/types";
 import type { GridActionResult, GridStartOptions } from "./gridRuntime";
+import type { GridBacktestCacheOutcome } from "./gridBacktestOnCache";
 import type { PositionTier } from "../../stores/market/types";
 import { readGrids, readGridState, saveGrid } from "./gridStore";
 import { deriveGridState, type GridBook } from "./gridState";
@@ -65,6 +66,11 @@ export interface GridEditorContext {
   book(): GridBook;
   candlesFor(symbol: string, timeframe: TimeframeString): readonly EvaluationCandle[];
   stepsFor(symbol: string): { priceStep?: Decimal; quantityStep?: Decimal };
+  /**
+   * FEAT-0880 — replay a grid on the candles cached for the venue (ADR-0033).
+   * Absent where no cache is read.
+   */
+  backtest?(grid: GridDocument): Promise<GridBacktestCacheOutcome>;
   /** Start a stored grid through the runtime. */
   start(gridId: string, options?: GridStartOptions): Promise<GridActionResult>;
   /** The grid store changed; lists re-read it. */

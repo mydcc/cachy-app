@@ -28,6 +28,8 @@
     import { Decimal } from "decimal.js";
     import { logger } from "../../../services/logger";
     import Button from "../../shared/Button.svelte";
+    import GridBacktestPanel from "./GridBacktestPanel.svelte";
+    import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import {
         computeGridPreview,
         DEFAULT_GRID_ATR_PERIOD,
@@ -96,6 +98,11 @@
             options?: { confirmLiquidationRisk?: boolean },
         ) => Promise<string | null>;
         oncancel: () => void;
+        /**
+         * FEAT-0880 — replays `draft` on the candles the device cached. Absent:
+         * the editor offers no backtest.
+         */
+        onbacktest?: (draft: GridDocument) => Promise<GridBacktestCacheOutcome>;
         /** FEAT-0853 — the market a new grid starts on; a stored grid keeps its own. */
         defaultSymbol?: string;
         /**
@@ -117,6 +124,7 @@
         onsave,
         onsaveandstart,
         oncancel,
+        onbacktest,
         defaultSymbol,
         onedit,
     }: Props = $props();
@@ -657,6 +665,39 @@
                 created_at_ms: Date.now(),
             },
         };
+    }
+
+    /**
+     * FEAT-0880 — what a backtest result was run for. Any change to the inputs
+     * hides the result: a report beside a different grid would be read as that
+     * grid's.
+     */
+    let draftKey = $derived(
+        JSON.stringify([
+            normalizedSym, side, timeframe, rangeMode, lowerPrice, upperPrice, belowPct, abovePct,
+            stopPct, levelCountRaw, spacing, quoteBudget, openOnStart, trailingOn, trailMaxShiftsRaw,
+            trailLimitRaw, leverageRaw, trendRow, triggerRow, stopOutRows,
+        ]),
+    );
+    let backtestResult = $state<{ key: string; outcome: GridBacktestCacheOutcome } | null>(null);
+    let backtestBusy = $state(false);
+    let backtestOutcome = $derived(backtestResult?.key === draftKey ? backtestResult.outcome : null);
+
+    async function runBacktest(): Promise<void> {
+        const backtest = onbacktest;
+        if (!backtest || backtestBusy) return;
+        const doc = assembleAndValidate();
+        if (!doc) return;
+        const key = draftKey;
+        backtestBusy = true;
+        try {
+            backtestResult = { key, outcome: await backtest(doc) };
+        } catch (e) {
+            logger.error("alerts", "[Automation] A grid backtest failed", e);
+            backtestResult = { key, outcome: { ok: false, reason: "internal-error" } };
+        } finally {
+            backtestBusy = false;
+        }
     }
 
     function handleSave(): void {
@@ -1446,6 +1487,10 @@
                 </div>
             {/if}
         </div>
+    {/if}
+
+    {#if onbacktest}
+        <GridBacktestPanel outcome={backtestOutcome} busy={backtestBusy} onrun={runBacktest} {t} />
     {/if}
 
     {#snippet liquidationBlock(liq: GridLiquidationPreview, stopPrice: Decimal | null)}
