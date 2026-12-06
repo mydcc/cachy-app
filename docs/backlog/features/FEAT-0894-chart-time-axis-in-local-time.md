@@ -1,5 +1,5 @@
 ---
-id: FEAT-0881
+id: FEAT-0894
 title: Show the chart time axis and crosshair in local time
 type: feature
 status: done
@@ -13,7 +13,7 @@ depends_on: []
 size: S
 ---
 
-# FEAT-0881 — Show the chart time axis and crosshair in local time
+# FEAT-0894 — Show the chart time axis and crosshair in local time
 
 ## Problem
 
