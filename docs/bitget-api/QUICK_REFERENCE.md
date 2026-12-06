@@ -1,9 +1,9 @@
 # Bitget Classic Futures API - Quick Reference
 
 > ⚠️ **Bitget's V1 API generation is decommissioned.** Cachy's signed REST calls
-> use UTA V3 (`/api/v3/*`) and public market data V2; the private WebSocket is
-> out of scope (BUG-0598). This cheat sheet documents the **V2/V3** surface.
-> `09_v1_vs_v2.md` has the V1→V2 delta and the hazard.
+> use UTA V3 (`/api/v3/*`), public market data V2, and the WebSocket the V2
+> public/private sockets (BUG-0598). This cheat sheet documents the **V2/V3**
+> surface. `09_v1_vs_v2.md` has the V1→V2 delta and the hazard.
 
 ---
 

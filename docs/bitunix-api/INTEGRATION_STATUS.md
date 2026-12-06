@@ -183,22 +183,22 @@ All of these are surfaced today:
 
 ## 4. Prioritised gaps (recommendation)
 
-1. **`trading_pairs`** — order validation and precision; the basis for
-   everything else
+1. ~~**`trading_pairs`**~~ — done: `fetchTradingPairInfo` is read by the order
+   panel and `tradeService.placeOrder` (precision, min/max sizes)
 2. ~~**Account settings block**~~ — done (FEAT-0068):
    `get_leverage_margin_mode` (read) + `change_leverage`,
    `change_margin_mode`, `change_position_mode`, `adjust_position_margin`
-   (write). Bitget remains open — the request format is documented as of
-   FEAT-0525, but the endpoints sit on the decommissioned V1 API, so the
-   migration in BUG-0576 has to land before they can be wired.
+   (write). Bitget remains open: its signed REST already runs on UTA V3 (BUG-0596/0597),
+   but the account-settings writes stay refused by the adapter's
+   `SUPPORTS.accountSettings` gate until the UTA request formats are verified.
 3. ~~**Complete `place_order`**~~ — done (FEAT-0069): `tpPrice`/`slPrice`
    atomic, `effect`, `clientId`
 4. ~~**`tpsl/place_order` + `tpsl/position/place_order`**~~ — done (FEAT-0070):
    set TP/SL after the fact, position-wide and partial
-5. **Native endpoints instead of client loops** — `cancel_all_orders`,
-   `close_all_position`, `flash_close_position`, `modify_order`
+5. ~~**Native endpoints instead of client loops**~~ — done:
+   `cancel_all_orders`, `close_all_position`, `flash_close_position`,
+   `modify_order`
 6. ~~**Subscribe to the private TP/SL WS channel**~~ — done: `tp_sl` channel
    subscribed, `tpSlState.updateFromWs()` processes pushes live instead of only
    via the 30s REST cache
-7. Nice-to-have: `tickers` batch channel (best bid/ask), funding history,
-   position tiers
+7. Nice-to-have: `tickers` batch channel (best bid/ask)

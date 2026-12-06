@@ -122,8 +122,9 @@ not documented.
 - `history-position` gained a `posMode` field, with values `one_way_mode` and
   `hedge_mode`
 
-That last one matters: it is a documented way to **read the account's position
-mode**, which Cachy currently does not do — see `INTEGRATION_STATUS.md`.
+That last one matters: it is a documented way to read the account's position
+mode. Cachy now reads the mode from `holdMode` on UTA positions and orders (see
+`INTEGRATION_STATUS.md`).
 
 ### 2025-07-08 — WebSocket `positions` channel gained mark price
 
@@ -136,7 +137,7 @@ not use them.
 ### 2025-06-09 — `contracts` gained `maxMarketOrderQty` and `maxOrderQty`
 
 Both are read by Cachy at
-[`src/types/apiSchemas.ts:143`](../../src/types/apiSchemas.ts) — the one V2 call it already makes.
+[`src/types/apiSchemas.ts:146-147`](../../src/types/apiSchemas.ts) — the one V2 call it already makes.
 
 ### 2025-05-19 — ⚠️ weekly backend release window
 

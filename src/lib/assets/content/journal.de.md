@@ -15,13 +15,14 @@ Diese Anleitung erklärt dir **jedes einzelne Feature** und **jedes Diagramm** i
    - [Filter & Suchfunktionen](#filter-suchfunktionen)
    - [Tags & Notizen System](#tags-notizen)
    - [Pivot-Modus](#pivot-modus)
+   - [Bot-Track-Record](#bot-track-record)
 3. [Performance Dashboard](#performance-dashboard)
    - [Performance Tab](#perf-tab)
    - [Quality Tab](#quality-tab)
    - [Direction Tab](#direction-tab)
    - [Discipline Tab](#discipline-tab)
    - [Costs Tab](#costs-tab)
-4. [Deep Dive Analysen (Pro)](#deep-dive)
+4. [Deep Dive Analysen](#deep-dive)
    - [Forecast](#dd-forecast)
    - [Performance](#dd-performance)
    - [Leakage](#dd-leakage)
@@ -67,7 +68,7 @@ Das Journal hat drei Hauptansichten:
 
 1. **Übersicht:** Charts und Dashboards — das Performance Dashboard mit 5 Tabs (Performance, Quality, Direction, Discipline, Costs).
 2. **Trades-Tabelle:** Zeigt alle deine Trades in einer detaillierten Übersicht mit Filter- und Sortierfunktionen.
-3. **Deep Dive:** 10 spezialisierte Analyse-Tabs für Pro-User (unten beschrieben).
+3. **Deep Dive:** 10 spezialisierte Analyse-Tabs (unten beschrieben).
 
 <a id="datenmanagement"></a>
 
@@ -75,7 +76,7 @@ Das Journal hat drei Hauptansichten:
 
 **Datenquellen:**
 
-- **Sync (Bitunix):** Holt automatisch deine Trade-Historie vom Broker. PnL, Gebühren und Funding werden exakt übernommen. Nutze den "Sync Bitunix"-Button, um neue Trades abzurufen (automatischer Sync nur für Bitunix).
+- **Sync (Bitunix):** Holt automatisch deine Trade-Historie vom Broker. PnL, Gebühren und Funding werden exakt übernommen. Nutze den "Sync Bitunix"-Button, um neue Trades abzurufen (automatischer Sync nur für Bitunix). Syncing erfordert Pro; ohne Pro bleibt der Button deaktiviert.
 
 - **CSV Import:** Importiere Trades aus anderen Quellen oder Backup-Dateien. Achte auf das richtige Format.
 
@@ -91,9 +92,14 @@ Das Journal hat drei Hauptansichten:
 
 Die Toolbar über der Tabelle bietet mehrere Filter:
 
-- **Suchfeld:** Suche nach Symbolen (z.B. "BTC") oder Tags (z.B. "Breakout")
+- **Suchfeld:** Freitextsuche über Notizen und Tags (z.B. "Breakout")
+- **Symbol-Filter:** Dropdown der im Journal vorhandenen Symbole (z.B. "BTC")
 - **Status-Filter:** Zeige nur Won, Lost oder Open Trades
-- **Datums-Filter:** Von/Bis für zeitliche Eingrenzung
+- **Tag-Filter:** Tabelle auf einen Tag eingrenzen, wenn deine Trades Tags tragen
+- **Datums-Filter:** Von/Bis für zeitliche Eingrenzung, plus Schnellwahl (Heute, Woche, Monat, 30 Tage, YTD, Alle)
+- **Origin- & Bot-Filter:** Alle Trades, nur Bots, nur manuelle, und ein bestimmter Bot (siehe Bot-Track-Record)
+- **Live / Paper / Alle:** Zwischen echten Trades, simulierten Paper-Trades oder beiden wechseln
+- **Pivot-Modus:** Gruppiert die Tabelle nach Symbol
 - **Spalten-Einstellungen:** Zahnrad-Icon: sichtbare Spalten wählen
 
 <a id="tags-notizen"></a>
@@ -123,13 +129,20 @@ Gruppiert alle Trades nach Symbolen und zeigt aggregierte Statistiken.
 
 **Was sehe ich?**
 
-- Symbol
-- Anzahl Trades (davon gewonnen)
-- Win Rate pro Symbol
+- Symbol (Klick auf eine Zeile klappt ihre Trades auf)
+- Anzahl Trades
 - Gesamt PnL pro Symbol
 
 **Wozu nutzen?**
 Erkenne sofort, mit welchen Assets du harmonierst und welche Coins dein Konto vernichten. Fokussiere dich auf profitable Symbole!
+
+<a id="bot-track-record"></a>
+
+### Bot-Track-Record
+
+Über den Trade-Zeilen fasst eine Karte pro Bot zusammen, was die Exits des Bots selbst eingebracht haben: Trades, Win Rate, Avg R, Expectancy, Max Drawdown, Gesamt PnL, durchschnittliche Haltedauer und eine Equity-Sparkline. Grid-Bots zeigen zusätzlich Unrealized PnL und Mark-to-Market-Equity. Klick auf eine Karte zeigt nur die Trades dieses Bots; erneuter Klick (oder "Alle Trades anzeigen") hebt den Filter auf. Ein Versions-Badge erscheint, wenn ein Bot mit mehr als einer Strategie-Version gehandelt hat. Eine gelöschte Regel behält ihren Record und wird als "gelöscht" markiert.
+
+Trades, die vor der Attribution geschlossen wurden, tragen keine Bot-Zuordnung: Sie bleiben aus jedem Bot-Record draußen und werden in einem Hinweis unter den Karten gezählt.
 
 ---
 
@@ -168,14 +181,15 @@ Die Entwicklung deines Kapitals über die Zeit. Jeder Trade verändert die Kurve
 #### 📉 Drawdown Chart
 
 **Was zeigt es?**
-Wie weit bist du vom bisherigen Höchststand (All-Time High) entfernt? Der Drawdown ist der „Schmerz-Indikator", in % unter Höchststand (0 % = neues All-Time High).
+Wie weit bist du vom bisherigen Höchststand entfernt? Der Drawdown ist der „Schmerz-Indikator", in Kontowährung ($) unter dem Höchststand deines kumulierten PnL (0 = neues All-Time High).
 
 **Interpretation:**
 
-- **0% - 5%:** Gesund, normale Schwankungen
-- **5% - 15%:** Moderate Korrektur, beobachten
-- **15% - 25%:** Kritisch! Strategie überprüfen
-- **> 25%:** ALARM! Sofort pausieren und Fehleranalyse
+- **0:** Auf All-Time High
+- **Kleine negative Werte:** Gesund, normale Schwankungen
+- **Moderate Korrektur:** Beobachten und ins Verhältnis zur Kontogröße setzen
+- **Große negative Werte:** Kritisch! Strategie überprüfen
+- **Tiefer als ~25% deines Kapitals:** ALARM! Sofort pausieren und Fehleranalyse
 
 **Wichtig zu verstehen:**
 Ein 50% Drawdown benötigt 100% Gewinn zum Ausgleich! Halte Drawdowns klein.
@@ -183,8 +197,10 @@ Ein 50% Drawdown benötigt 100% Gewinn zum Ausgleich! Halte Drawdowns klein.
 **Formel:**
 
 ```
-Drawdown % = ((Aktuelles Kapital - All-Time High) / All-Time High) × 100
+Drawdown = Aktueller kumulierter PnL - kumulierter PnL des All-Time-High
 ```
+
+(negativ oder null, in Kontowährung)
 
 #### 📊 Monthly PnL (Monatlicher Gewinn/Verlust)
 
@@ -213,7 +229,7 @@ Dieser Tab zeigt die **Qualität deiner Trades** und wichtige Kennzahlen.
 #### 🎯 Win Rate Chart
 
 **Was zeigt es?**
-Die prozentuale Entwicklung deiner Gewinn-Trades über die Zeit.
+Den Anteil deiner geschlossenen Trades, die als Gewinn, Verlust oder Breakeven endeten, jeweils getrennt nach Long und Short, als Doughnut. Eine gleitende Win-Rate-Kurve über die Zeit findest du im Deep Dive unter Performance.
 
 **Interpretation:**
 
@@ -231,12 +247,18 @@ Zentrale Kennzahlen deiner Trading-Performance in einer kompakten Übersicht.
 
 **Metriken:**
 
-1. **Win Rate** (Gewinnrate)
+Die Statistik-Box über den fünf Tabs zeigt:
+
+1. **Total P/L**
+   - Netto-Ergebnis der Trades im aktuellen Filter
+   - Grün bei positiv, Rot bei negativ
+
+2. **Win Rate** (Gewinnrate)
    - Prozentsatz gewonnener Trades
    - Grün wenn ≥ 50%, neutral wenn < 50%
    - Formel: `(Gewinn-Trades / Gesamt-Trades) × 100`
 
-2. **Profit Factor** (PF)
+3. **Profit Factor** (PF)
    - Verhältnis Bruttogewinn zu Bruttoverlust
    - Grün wenn ≥ 1.5, darunter neutral
    - **> 1.0** = Profitabel
@@ -244,19 +266,17 @@ Zentrale Kennzahlen deiner Trading-Performance in einer kompakten Übersicht.
    - **> 2.0** = Exzellentes System
    - Formel: `Bruttogewinn / |Bruttoverlust|`
 
-3. **Expectancy** (Erwartungswert)
-   - Durchschnittlicher Gewinn pro Trade in $
-   - Positiv = langfristig profitabel
-   - Formel: `(Win Rate × Avg Win) - (Loss Rate × Avg Loss)`
+4. **Total Trades**
+   - Anzahl geschlossener Trades im Filter
 
-4. **Avg W/L** (Durchschnittlicher Gewinn/Verlust)
-   - Zeigt durchschnittlichen Gewinn-Trade vs. Verlust-Trade
-   - Grün zeigt Avg Win, Rot zeigt Avg Loss
-   - Sollte mindestens 1:1 sein
+5. **Avg R/R**
+   - Durchschnittlicher R-Multiple deiner Trades (siehe Formeln)
+   - Grün wenn ≥ 1R, neutral darunter
 
-5. **L/S Win Rate** (Long/Short Win Rate)
-   - Win Rate aufgeteilt nach Long und Short
-   - Erkenne deinen Bias (bist du besser in Longs oder Shorts?)
+6. **Max Drawdown**
+   - Tiefster Peak-to-Trough-Verlust deines kumulierten PnL, in Kontowährung
+
+Expectancy, Avg W/L und die Long/Short-Win-Rate stehen in der Statistik-Kachel des Direction Tabs.
 
 **Handlungsempfehlungen:**
 
@@ -299,11 +319,13 @@ Kumulativer PnL von Longs vs. Shorts über die Zeit, eine Linie pro Richtung.
 
 #### 📋 Trading Stats (Direction)
 
-Zeigt zusätzliche Statistiken speziell für Long vs. Short:
+Zeigt zusätzliche Statistiken in einer Kachel:
 
-- Anzahl Trades Long/Short
-- Win Rate Long/Short
-- Gesamt PnL Long/Short
+- Win Rate
+- Profit Factor
+- Expectancy
+- Avg W/L (durchschnittlicher Gewinn vs. durchschnittlicher Verlust)
+- Win Rate getrennt nach Long und Short
 
 #### 🏆 Top / Bottom Symbole
 
@@ -438,9 +460,9 @@ Doughnut-Chart mit Aufteilung der Gebührenarten, als prozentuale Verteilung:
 
 <a id="deep-dive"></a>
 
-## Deep Dive Analysen (Pro)
+## Deep Dive Analysen
 
-Die Deep Dive Analysen sind für fortgeschrittene Trader und erfordern Pro-Zugang, freigeschaltet bei aktivem VIP-Theme (Freischaltcode beim Support erfragen). Hier geht es in die Tiefe deiner Performance. Achsen, Farben und Einheiten folgen der Legende oben.
+Die Deep Dive Analysen sind für fortgeschrittene Trader und ohne Pro-Plan verfügbar. Hier geht es in die Tiefe deiner Performance. Sie analysieren die Auswahl des Live-/Paper-/Alle-Schalters; im Paper-Modus weist ein Banner darauf hin, dass die Fills simuliert sind, und im Alle-Modus ein Hinweis darauf, dass die Analyse nur echte Trades zeigt. Achsen, Farben und Einheiten folgen der Legende oben.
 
 <a id="dd-forecast"></a>
 
@@ -568,73 +590,15 @@ Die Stunden, in denen du am meisten Geld verlierst.
 
 Wann bist du am besten? Dieser Tab analysiert Zeit-bezogene Muster.
 
-#### ⏰ Hourly PnL Analysis
-
-**Was zeigt es?**
-Detaillierte stündliche Aufschlüsselung mit **Brutto-Gewinnen** (grün) und **Brutto-Verlusten** (rot) pro Stunde.
-
-**Interpretation:**
-
-- **Nur grün, kein rot:** Perfekte Stunde! ✅
-- **Viel rot, wenig grün:** Vermeide diese Stunde ❌
-- **Beides ausgeglichen:** Neutral
-
-**Beispiel:**
-Stunde 14 (14:00 Uhr): +200$ Gewinn, -150$ Verlust → Netto +50$, aber volatil.
-Stunde 9 (09:00 Uhr): +300$ Gewinn, -20$ Verlust → Netto +280$, exzellent!
-
-#### 📅 Day of Week PnL
-
-**Was zeigt es?**
-Deine Performance pro Wochentag (Montag bis Sonntag), Balken grün/rot für Gewinn/Verlust.
-
-**Interpretation:**
-
-- Viele Trader haben "schwache Tage" (z.B. Montag = Markt unsicher, Freitag = Müdigkeit)
-
-**Handlungsempfehlungen:**
-
-- Trade nur an deinen starken Tagen
-- Vermeide schwache Tage oder erhöhe Vorsicht
-
-#### ⏱️ Duration vs PnL (Bubble Chart)
-
-**Was zeigt es?**
-Ein Streudiagramm (Scatter Plot), das die Haltedauer deiner Trades gegen den Gewinn/Verlust zeigt. Jeder Punkt = ein Trade; Punktgröße = Positionsgröße.
-
-**Interpretation:**
-
-- **Grüne Punkte rechts oben:** Lange gehaltene Gewinner → Gut! Du lässt Gewinner laufen.
-- **Rote Punkte links unten:** Schnell geschlossene Verlierer → Gut! Du schneidest Verluste früh.
-- **Rote Punkte rechts:** Lange gehaltene Verlierer → PROBLEM! Du hältst Verlierer zu lange.
-- **Grüne Punkte links:** Schnell geschlossene Gewinner → Du schneidest Gewinner zu früh ab.
-
-**Ideales Muster:**
-Grüne Punkte weiter rechts und höher als rote Punkte. (Let Winners Run, Cut Losers Fast)
-
-#### 📊 Duration Analysis (Bucketed)
-
-**Was zeigt es?**
-Trades gruppiert in Zeitfenster (z.B. 0-15 Min, 15-30 Min, 30-60 Min, etc.), Balken = durchschnittlicher PnL pro Fenster.
-
-**Interpretation:**
-
-- Welche Haltedauer ist am profitabelsten?
-
-**Beispiel:**
-
-- 0-15 Min: -50$ (Scalps funktionieren nicht)
-- 1-4 Stunden: +200$ (Sweet Spot!)
-- > 24 Stunden: -100$ (Overnight-Positionen sind verlustreich)
-
-**Handlungsempfehlungen:**
-
-- Fokussiere dich auf deine profitabelsten Zeitfenster
-- Vermeide Zeitfenster mit Verlusten
-
 #### 📅 Calendar Heat Map
 
-Eine Kalenderansicht, in der jeder Tag nach dem PnL dieses Tages eingefärbt ist: Grüne Tage = Gewinn, rote Tage = Verlust, Farbintensität = Betrag, grau/weiß = keine Trades. Zeigt Wochen- oder Monatsmuster.
+Eine Kalenderansicht, in der jeder Tag nach dem PnL dieses Tages eingefärbt ist: Grüne Tage = Gewinn, rote Tage = Verlust, Farbintensität = Betrag, grau/weiß = keine Trades. Jahres-Pills wechseln das angezeigte Jahr; ein Klick auf einen Tag filtert das Journal auf dieses Datum. Zeigt Wochen- oder Monatsmuster.
+
+#### 🗓️ Confluence Matrix
+
+Ein Wochentag-×-Stunde-Raster: Zeilen sind Montag bis Sonntag, Spalten 0-23 Uhr. Zellfarbe und -intensität kodieren den PnL aller Trades, die in diesem Slot geschlossen wurden, die Zahl in einer Zelle ist die Trade-Anzahl, und Hover zeigt Tag, Stunde, PnL und Trade-Anzahl exakt.
+
+Deine Performance nach Tagesstunde findest du im Discipline Tab des Performance Dashboards.
 
 ---
 
@@ -712,15 +676,18 @@ Scatter Plot: Korreliert dein Risiko mit dem Ergebnis? Jeder Punkt = ein Trade (
 
 ### 7. Market - Marktbedingungen
 
-Dieser Tab analysiert, wie du in verschiedenen Marktphasen performst (Trending, Ranging, Volatile, etc.).
+Dieser Tab analysiert deine Performance über Volatilitätsregime und Hebel.
 
 **Was zeigt es?**
-Performance aufgeschlüsselt nach erkannten Marktbedingungen.
+
+- **ATR-Volatilität:** PnL gruppiert in Niedrig-, Normal- und Hoch-Volatilität (ATR beim Entry).
+- **Leverage-Verteilung:** Wie oft du welchen Hebel gehandelt hast.
+- **Asset Bubble:** Eine Blase pro Symbol; X-Achse = Win Rate, Y-Achse = PnL, Blasengröße = Trade-Anzahl.
 
 **Interpretation:**
 
-- Findest du heraus, in welcher Marktphase du am besten bist
-- Z.B. viele Trader sind gut in Trending Markets, aber schlecht in Ranging Markets
+- Finde heraus, in welchem Volatilitätsregime du am besten bist
+- Prüfe, ob hoher Hebel mit schlechteren Ergebnissen einhergeht
 
 ---
 
@@ -758,6 +725,13 @@ Erweiterte Analyse deiner Gewinn- und Verlustserien, als Balken oder Linien darg
 
 ### 9. Strategies - Strategie-Performance
 
+Dieser Tab bewertet deine getaggten Strategien.
+
+#### 📈 Strategy Evolution
+
+**Was zeigt es?**
+Kumulierter PnL pro Tag über die Zeit, eine Linie pro Tag (deine fünf meistgehandelten Tags). Eine steigende Linie heißt, die Strategie wächst; eine flache oder fallende heißt, sie tut es nicht.
+
 #### 🏷️ Tag-based PnL
 
 **Was zeigt es?**
@@ -774,24 +748,18 @@ Die Performance jeder Strategie, die du via Tags markiert hast. Balken pro Tag, 
 - Tag "Reversal": -300$ → Funktioniert NICHT! ❌
 - **Aktion:** Fokus auf Breakouts, vermeide Reversals.
 
+#### 🏆 Most Profitable Strategy
+
+**Was zeigt es?**
+Den Tag mit dem höchsten Gesamt-PnL und seinen PnL in Dollar.
+
 **Warum ist das extrem wertvoll?**
 Die Strategie-Auswertung gruppiert nach Tags: Mit Tags siehst du schwarz auf weiß, was funktioniert!
 
-#### 📊 Strategy Comparison
-
-**Was zeigt es?**
-Detaillierter Vergleich mehrerer Strategien mit zusätzlichen Metriken:
-
-- Win Rate pro Strategie
-- Profit Factor pro Strategie
-- Anzahl Trades pro Strategie
-- Durchschnittlicher Gewinn/Verlust
-
 **Handlungsempfehlungen:**
 
-- Eliminiere Strategien mit PF < 1.0
-- Skaliere Strategien mit PF > 2.0
-- Tracke mindestens 10 Trades pro Strategie für statistische Relevanz
+- Verwirf Tags, die dauerhaft verlieren
+- Fokussiere dich auf deine profitabelsten Tags
 
 ---
 
@@ -809,7 +777,7 @@ Die System Quality Number über deine Trade-Historie aufgetragen.
 - **Y-Achse:** SQN-Wert (`SQN = (√Anzahl Trades × Durchschnitt R-Multiple) / Standardabweichung R-Multiple`)
 - Schlecht unter 1.6, durchschnittlich ab 1.6, gut ab 2.0, exzellent ab 2.5.
 
-**Hinweis:** Der Tab braucht mindestens 30 Trades; mit weniger Trades bleibt er leer.
+**Hinweis:** Die Rolling-Kurve startet ab 20 Trades (ihrem Fenster). Die aktuelle SQN-Kachel braucht mindestens 30 Trades; mit weniger bleibt sie ausgeblendet.
 
 ---
 
@@ -869,19 +837,18 @@ Dies macht Trades mit unterschiedlichen Kontogrößen vergleichbar!
 
 ---
 
-### 4. Average RR (Risk/Reward)
+### 4. Average R/R (Durchschnittlicher R-Multiple)
 
-Das durchschnittlich realisierte Chance-Risiko-Verhältnis.
+Der mittlere R-Multiple über deine Trades mit definiertem Risiko. Die UI beschriftet ihn als "Avg R/R".
 
 $$
-\text{Avg RR} = \frac{\text{Avg Win}}{\text{Avg Loss}}
+\text{Avg R/R} = \frac{1}{N}\sum_{i=1}^{N} R_i \quad\text{mit}\quad R_i = \frac{\text{Realized PnL}_i}{\text{Initial Risk}_i}
 $$
 
 **Beispiel:**
 
-- Avg Win: $150
-- Avg Loss: $50
-- Avg RR: 150 / 50 = **3:1**
+- Drei Trades: +3R, -1R, +1R
+- Avg R/R: (3 - 1 + 1) / 3 = **1R**
 
 ---
 
@@ -946,13 +913,12 @@ $$
 
 ### 9. Efficiency
 
-Wie viel vom maximal möglichen Gewinn (MFE) hast du realisiert?
+Wie viel vom maximal möglichen Gewinn (MFE) hast du realisiert? Zwei Oberflächen nutzen verwandte, aber unterschiedliche Definitionen:
 
-$$
-\text{Efficiency} = \frac{\text{Realized PnL}}{\text{MFE}} \times 100
-$$
+- **Deep Dive → Execution** (Tooltip): `Efficiency = Realized PnL / MFE × 100`
+- **Journal-Tabelle, Efficiency-Spalte** (am Trade gespeichert): `Efficiency = Net PnL / (MFE × Positionsgröße)`
 
-**Beispiel:**
+**Beispiel (Execution):**
 
 - MFE: $500 (max. möglicher Gewinn)
 - Realized: $300 (tatsächlicher Gewinn)

@@ -157,8 +157,8 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/market/get_fun
 > transcription**, and is marked so a future reader does not mistake it for
 > vendor text.
 >
-> ⚠️ **The two REST endpoints are treated differently, and only one of the two
-> claims has code evidence.**
+> ⚠️ **The two REST endpoints are treated differently in Cachy, and both
+> treatments have code evidence.**
 >
 > | | Batch | History (this row) |
 > |---|---|---|
@@ -169,10 +169,10 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/market/get_fun
 > [src/services/api/marketData.ts](../../src/services/api/marketData.ts).
 > The history side is settled too: `fetchBitunixFundingRateHistory` reads the
 > value as an already-a-fraction (the example `-0.00001191`), with the reason
-> written next to the call. This file and `QUICK_REFERENCE.md` previously
-> asserted the opposite of each other here; both now carry the same
-> unresolved-and-unverified marking. **Check live wire data before relying on
-> this cell** — a 100× error in a funding rate is not visible in a single
+> written next to the call. This file and `QUICK_REFERENCE.md` now agree on
+> both conventions. What the vendor pages do **not** state is the actual scale
+> of either field, so **check live wire data before changing either
+> convention** — a 100× error in a funding rate is not visible in a single
 > reading.
 
 ### Response Example

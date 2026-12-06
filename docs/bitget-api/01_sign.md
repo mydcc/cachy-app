@@ -140,8 +140,8 @@ worked `queryString` examples are alphabetical too (`limit=20&symbol=BTCUSDT`,
 
 Cachy does the opposite. `signBitgetRequest` builds the query with
 `new URLSearchParams(params).toString()`, which is **insertion order, unsorted**,
-and [`src/utils/exchange/restSigningPlan.ts:202`](../../src/utils/exchange/restSigningPlan.ts) forbids applying the
-sorted comparator to a Bitget route, on the grounds that it would reorder the
+and [`src/utils/exchange/restSigningPlan.ts`](../../src/utils/exchange/restSigningPlan.ts) `queryStringForVenue` keeps the Bitget half in
+insertion order, on the grounds that sorting would reorder the
 prehash relative to what the signer does.
 
 ### ✅ Resolved for `/api/v3/*` (UTA) — observed live 2026-10-03
@@ -237,7 +237,7 @@ cannot be a valid timestamp for a credential created in 2018.
 
 Two of the four sources say seconds and the one concrete value on the wire is
 seconds. Cachy's implementation follows them —
-`Math.floor(Date.now() / 1000)` at [`src/services/bitgetWs.ts:424`](../../src/services/bitgetWs.ts). **Cachy is
+`Math.floor(Date.now() / 1000)` at [`src/services/bitgetWs.ts:751`](../../src/services/bitgetWs.ts). **Cachy is
 right and the prose is wrong.** REST uses milliseconds; WebSocket login uses
 seconds. Both use the same HMAC-SHA256 + base64.
 
@@ -295,7 +295,7 @@ Cachy corrects for drift rather than widening the window — see the
 Exceeding any of these returns `429 Too Many Requests`.
 
 The 20/s public ceiling is where Cachy's Bitget rate limiter setting comes from
-(`src/services/api/requestManager.ts:62`, commented *"Bitget: Usually 20 req/s"*).
+(`src/services/api/requestManager.ts:65`, commented *"Bitget: Usually 20 req/s"*).
 It is a public-market-data figure applied at the Cachy request layer, so it is
 neither the per-endpoint private limit nor the 6000/min overall ceiling.
 
