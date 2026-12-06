@@ -4,7 +4,7 @@ title: Backtest a grid document on historical candles, honestly
 type: feature
 status: in-progress
 assignee: opencode
-branch: feature/grid-backtest-document
+branch: feature/grid-backtest-trailing
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -88,9 +88,13 @@ it takes are the runtime's own pure functions (`gridSlots`, `counterOrderOf`,
 `gridPriceStops`), so no extraction of the runtime was needed. Stage 2: `planGridStart` splits the openings at the start price as the runtime does
 (resting / held back until a closed candle passes the line / taken at once with
 `open_on_start`, at the level's own line as taker); the engine replays held-back
-and taker openings. Open: trailing and neutral behaviour from a `GridDocument`, the
+and taker openings. Stage 3: a trailing window (`GridReplayTrail`) moves one
+step per closed candle through `gridTrailShiftDue`/`gridTrailedSlots`, cancels
+the resting openings, places the new window against the close, keeps the closing
+order of a level it left and moves the price stops with it. Open: deriving
+the slots, lines, trail and stops from a `GridDocument` (neutral grids), the
 divergence test against the runtime, the report with the liquidation path
-check, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-document`.
+check, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-trailing`.
 
 ## Out of scope
 
