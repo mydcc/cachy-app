@@ -33,12 +33,15 @@ Orders are not remembered per account.
 
 ## Fix
 
-Remember the account each grid order was sent on and journal its fills under it.
+Remember the account each grid order was sent on, journal its fills under it
+and price a close off that account's set-aside opening (`<slot>@<account>`).
+Without the opening the close books only its fees as realised PnL.
 
 ## Acceptance criteria
 
 - [ ] A test reports an old order's fill after a rebinding and fails without the fix
 - [ ] The fill is journalled under the account the order was sent on
+- [ ] A late close is priced off that account's opening
 
 ## Out of scope
 

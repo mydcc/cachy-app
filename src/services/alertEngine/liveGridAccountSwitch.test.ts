@@ -164,7 +164,9 @@ describe("a grid bound anew", () => {
       at: 2,
     });
 
-    expect(t.book.takeReboundFills("g-1", undefined, "acc-2").map((entry) => entry.account)).toEqual(["acc-1"]);
+    const taken = t.book.takeReboundFills("g-1", undefined, "acc-2");
+    expect(taken.map((entry) => entry.account)).toEqual(["acc-1"]);
+    t.book.settleFill(taken[0].fill);
 
     expect(t.book.drainFills("g-1").map((f) => f.orderId)).toEqual(["o-2"]);
   });

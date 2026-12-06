@@ -375,9 +375,20 @@ describe("FEAT-0879 review 2 — what an order has booked, across reloads and pr
         book.apply(event({ orderId: "o-3", account: undefined, at: 3 }));
 
         expect(book.takeRebound("g-1", previous, "acc-1").map((entry) => entry.account)).toEqual(owners);
-        // Off the hand-out queue, but still on the device until it is settled.
+        // A read: each stays queued, here and on the device, until it is settled.
         expect(book.takeRebound("g-1", previous, "acc-1")).toHaveLength(owners.length);
         expect(createLiveFillBook(marks).drain("g-1")).toHaveLength(3);
+        expect(book.drain("g-1")).toHaveLength(3);
+    });
+
+    it("hands a settled fill out no more (BUG-0888)", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ orderId: "o-1", account: "acc-0", at: 1 }));
+        book.apply(event({ orderId: "o-2", account: "acc-0", at: 2 }));
+
+        book.settle(book.takeRebound("g-1", "acc-0", "acc-1")[0].fill);
+
+        expect(book.drain("g-1").map((fill) => fill.orderId)).toEqual(["o-2"]);
     });
 
     it("never evicts the mark of an order with a fill still queued (BUG-0885)", () => {

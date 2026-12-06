@@ -635,6 +635,7 @@ export function createLiveGridEnvironment(
       fills: new Map(openingFills),
       closed: new Set(closedSlots),
       directions: new Map(openDirections),
+      accounts: new Map(slotAccounts),
     };
     openDirections.set(slot, side);
     slotAccounts.set(slot, deps.accountId());
@@ -666,6 +667,8 @@ export function createLiveGridEnvironment(
       for (const key of before.closed) closedSlots.add(key);
       openDirections.clear();
       for (const [key, value] of before.directions) openDirections.set(key, value);
+      slotAccounts.clear();
+      for (const [key, value] of before.accounts) slotAccounts.set(key, value);
       persistOpenings();
     };
   };
@@ -1057,6 +1060,14 @@ export function createLiveGridEnvironment(
       (slot) => gridOfSlot(slot) === gridId && !closedSlots.has(slot) && openDirections.get(slot) === side,
     );
 
+  /** Drops what was seen of the grid's venue positions: ids, exits, stops. */
+  const forgetVenueState = (gridId: string): void => {
+    for (const side of ["long", "short"] as const) knownPositionIds.delete(`${gridId}:${side}`);
+    for (const [key, exit] of [...pendingExits]) if (exit.gridId === gridId) pendingExits.delete(key);
+    closedByVenue.delete(gridId);
+    openedSides.delete(gridId);
+    unprotected.delete(gridId);
+  };
   /**
    * BUG-0888 — makes the grid's opening state that of `account`: another
    * account's slots are set aside and this one's come back. Without this a
@@ -1080,14 +1091,7 @@ export function createLiveGridEnvironment(
       closedSlots.delete(slot);
       moved = true;
     }
-    if (moved) {
-      // The venue positions and awaited stops seen so far were the other account's.
-      for (const side of ["long", "short"] as const) knownPositionIds.delete(`${gridId}:${side}`);
-      for (const [key, exit] of [...pendingExits]) if (exit.gridId === gridId) pendingExits.delete(key);
-      closedByVenue.delete(gridId);
-      openedSides.delete(gridId);
-      unprotected.delete(gridId);
-    }
+    if (moved) forgetVenueState(gridId);
     for (const [slot, state] of [...(parked.get(account) ?? [])]) {
       if (gridOfSlot(slot) !== gridId) continue;
       parked.get(account)?.delete(slot);
@@ -1268,8 +1272,15 @@ export function createLiveGridEnvironment(
       if (previous !== undefined) claimOpenings(gridId, previous);
       // BUG-0888: that account does not execute, so its balance is unknown.
       for (const { fill, account } of waiting()) bookFill(grid, fill, { id: account, size: new Decimal(0) });
+      // A refused start leaves the binding, and so the openings in use.
+      if (waiting().length > 0) return false;
+      // Also with no opening to set aside: a position may be known without one.
+      if (previous !== undefined && previous !== bound) {
+        forgetVenueState(gridId);
+        persistOpenings();
+      }
       useOpeningsOf(gridId, bound);
-      return waiting().length === 0;
+      return true;
     },
     placeGridOrder: async (params) => {
       if (!active()) return base.placeGridOrder(params);

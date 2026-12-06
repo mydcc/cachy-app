@@ -159,8 +159,8 @@ export interface LiveFillBook {
   /**
    * BUG-0888 — the unsettled fills a grid bound to `bound` must not keep, each
    * with the account to journal it under: the one the grid leaves, or for a
-   * grid never bound the one the fill was seen under. They leave the hand-out
-   * queue and stay stored until settled.
+   * grid never bound the one the fill was seen under. A read: each stays
+   * queued until it is settled.
    */
   takeRebound(gridId: string, previous: string | undefined, bound: string): ReboundFill[];
   /**
@@ -533,11 +533,13 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
           taken.push({ fill: entry.fill, account });
         }
       }
-      const keys = new Set(taken.map(({ fill }) => fillKey(fill)));
-      pending.set(gridId, (pending.get(gridId) ?? []).filter((entry) => !keys.has(fillKey(entry.fill))));
       return taken.sort((a, b) => a.fill.at - b.fill.at);
     },
     settle(fill) {
+      // BUG-0888: a rebinding journals a fill that was never drained.
+      const key = fillKey(fill);
+      const queue = pending.get(fill.gridId) ?? [];
+      pending.set(fill.gridId, queue.filter((entry) => fillKey(entry.fill) !== key));
       if (forget(fill)) persist();
     },
     markDelivered(fill) {

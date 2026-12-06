@@ -1811,6 +1811,23 @@ describe("FEAT-0879 review 3 R15 — a stop-out's close that never went out chan
         );
     });
 
+    it("leaves the exit slot unclaimed when the gate refuses the close", async () => {
+        const write = vi.fn();
+        const refusal = new OrderRefusedError({ field: "mode", reason: "unsupported", messageKey: "x", values: {} });
+        const { env } = setup(
+            "41000",
+            async () => {
+                throw refusal;
+            },
+            { openings: { read: () => ({ "g-1:-1": { direction: "long", price: "41000", qty: "0.01", at: 1 } }), write } },
+        );
+
+        await expect(env.closePosition(exit as never)).rejects.toBe(refusal);
+
+        expect(write.mock.calls.at(-1)?.[0]["g-1:-1"]).toBeDefined();
+        expect(write.mock.calls.at(-1)?.[0]["g-1:-1"]).not.toHaveProperty("account");
+    });
+
     it("owes a book read when the close fails for any reason but a gate refusal", async () => {
         // The venue no longer holds the position the book still names: the
         // book is stale, and only a read can end the retry.
@@ -2203,7 +2220,13 @@ describe("BUG-0888 — a slot's opening belongs to the account that filled it", 
                 },
             };
         };
-        return { boot, waiting };
+        return {
+            boot,
+            waiting,
+            store: (all: Record<string, unknown>) => {
+                stored = all;
+            },
+        };
     }
 
     it.each(["still waiting at the rebinding", "journalled before it"])(
@@ -2241,5 +2264,42 @@ describe("BUG-0888 — a slot's opening belongs to the account that filled it", 
         const close = s.book(slotFill("close", 41000, "0.01", "o-close"));
 
         expect(close.entryPrice?.toString()).toBe("40000");
+    });
+
+    it("awaits no exit of a position the left account held without a remembered opening", async () => {
+        const t = twoAccounts();
+        const s = t.boot();
+        const readPositionTrades = vi.fn(async () => []);
+        s.d.value.readPositionTrades = readPositionTrades;
+        s.d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1" });
+        s.env.fills();
+
+        s.rebind("acc-2");
+        s.d.positions.splice(0);
+        s.env.fills();
+
+        await expect(s.env.placeGridOrder(anOpening)).resolves.toBeDefined();
+        expect(readPositionTrades).not.toHaveBeenCalled();
+    });
+
+    it("keeps the left account's openings in use when the start is refused", () => {
+        const t = twoAccounts();
+        const s = t.boot();
+        s.d.value.journal.persist = () => false;
+        t.waiting.push({ fill: slotFill("open", 40000, "0.01", "o-old"), account: "acc-1" });
+
+        expect(s.env.releaseReboundFills?.("g-1", "acc-1", "acc-2")).toBe(false);
+        expect(s.env.holdsSide("g-1", "long")).toBe(true);
+    });
+
+    it("takes an opening stored without an account to be the left account's", () => {
+        const t = twoAccounts();
+        t.store({ "g-1:4": { direction: "long", price: "40000", qty: "0.01", at: 1 } });
+        const s = t.boot();
+
+        s.rebind("acc-2");
+        expect(s.env.holdsSide("g-1", "long")).toBe(false);
+        s.rebind("acc-1");
+        expect(s.env.holdsSide("g-1", "long")).toBe(true);
     });
 });
