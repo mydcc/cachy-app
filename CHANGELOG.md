@@ -11,18 +11,32 @@ history remains available in git.
 
 - Super-Alert: alerts move to a side panel backed by a rule engine that
   re-evaluates on every candle close, replacing the old modal and engine.
-- Alert conditions can be built on indicators and candlestick patterns, not
-  only a single price target, and can be created straight from the chart.
-- Rules compose richer operands — volume, Bollinger bandwidth and a window
-  operand — so squeeze and divergence setups fit in one condition.
-- Alerts gain per-rule frequency, validity periods and notes, plus a sound
-  channel and user-configured external channels; firings are announced,
-  counted and retired by a real sink.
-- Automation tab: promote an armed alert to a bot without rewriting it, and
-  run simulated bots on the paper-trading path — same rule language, same
-  evaluator, same order gate.
+- An alert builder with 16 condition types, nested groups and mixed leaves, so
+  indicator, candlestick-pattern, price, volume and window conditions combine
+  in one rule; alerts can be created from the panel, the chart, indicator
+  settings or a persistent drawing.
+- Veto conditions: funding rate, open interest, fear-and-greed, volatility
+  regime and UTC session can suppress a rule, and every suppressed firing is
+  logged instead of disappearing.
+- Alerts gain per-rule frequency, validity periods and notes, a sound channel
+  and user-configured external channels (Email, Discord, Telegram), a manage
+  list to pause, resume, duplicate and edit armed rules, and a firing log in
+  the control center.
+- The AI assistant can author a rule from prose — unarmed and browser-direct
+  — and a template library covers the common setups.
+- Automation desk: promote an armed alert to a bot without rewriting it, then
+  author the bot directly with exit conditions, firing policy, per-bot limits
+  and a guard history; its lifecycle state shows in the list, the positions
+  sidebar and its own journal track record.
+- Simulated bots run on the paper-trading path with the same rule language,
+  evaluator and order gate as a manual click, and several positions can run
+  side by side with fleet totals.
+- Grid bots: a paper grid and a live grid on Bitunix with its own leverage, a
+  liquidation preflight, neutral and trailing modes, an intra-candle price
+  stop, a PnL split into grid profit and realised total, and controls plus
+  chart visualisation in the inspector.
 - Named exchange accounts: keep several accounts per venue and always see
-  which one is active.
+  which one is active; every bot binds to one account.
 - Manage open positions without leaving the trade panel: add to a position
   with an average-entry preview, close part of it, and change leverage or
   margin mode.
@@ -39,16 +53,28 @@ history remains available in git.
   validated against trading-pair metadata before they leave.
 - Funding-rate history and 24-hour holding cost for Bitunix positions.
 - Notifications on order fills, rejections and cancels.
-- Paper-trading mode, configurable risk limits and a kill switch for the
-  execution path.
-- Journal overhaul: sticky columns, a fee breakdown and an analytics drawer.
+- Paper-trading mode, configurable risk limits and an explainable,
+  configurable kill switch for the execution path.
+- Journal overhaul: sticky columns, a fee breakdown and an analytics drawer,
+  plus a deep dive that analyses paper runs without mixing them into real
+  figures.
 - Chart and indicators: indicator panes with labels, an MFI sub-pane, a
   Pivots overlay, Ichimoku's lagging span, a chart-settings tab, and
   collapsible sub-panes.
+- Trading Academy grows into a reference: an Indicators & Setups tab and a
+  market-structure cockpit, live lesson charts over the selected symbol with
+  600 candles, timeframe and font-size controls, and lessons that follow the
+  trader's own settings.
+- A window manager worth the name: magnetic edge snapping, tiling to halves
+  and corners, snapping between windows, a keyboard window switcher,
+  per-window rules (also per instance and per symbol), focus-follows-mouse,
+  keep-above, and a resizable sidebar.
+- Density modes (compact, default, wide) and a settings pass that moves help
+  text into tooltips.
 - Automatic local backups via OPFS with a recovery dialog, plus periodic
   on-disk snapshots.
-- Trading Academy in English, and an interactive onboarding walkthrough with
-  a 3D duck companion.
+- An interactive onboarding walkthrough with a 3D duck companion, whose
+  behaviour can be configured in the settings.
 - Custom base URL for every AI provider.
 
 ### Changed

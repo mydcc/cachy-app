@@ -28,8 +28,8 @@ record the version it actually landed in, in this file, next to the target. A
 target that drifted by six minors is information, not a failure — it says the
 milestone was bigger than it looked.
 
-Current version: **1.6.0-beta.462** on `develop` (see `package.json` as single source); the next
-planned cut is the **1.6.0** stable release from `main`.
+Current version: the **1.6** line on `develop` (see `package.json` as single
+source); the next planned cut is the **1.6.0** stable release from `main`.
 
 ---
 

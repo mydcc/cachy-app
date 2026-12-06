@@ -31,8 +31,9 @@ and the exit criteria; the number floats.
 When a group completes, record the version it actually landed in. Drift is
 information — a group that slipped six minors was bigger than it looked.
 
-Current: **1.6.0-beta.462** on `develop` (beta channel; see `package.json` as single source); the next planned cut is
-the **1.6.0** stable release from `main`.
+Current: the **1.6** line on `develop` (beta channel; see `package.json` as
+single source); the next planned cut is the **1.6.0** stable release from
+`main`.
 
 ---
 

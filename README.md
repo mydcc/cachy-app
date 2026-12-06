@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg?style=for-the-badge)](LICENSE)
 
-Cachy is a comprehensive web application for crypto traders: a position-size calculator, a risk engine, a trade journal, live market data from Bitunix and Bitget — and a local rule engine through which the trader builds his own bots, from a plain alert to a simulated entry with a mandatory stop. Strategy exits are the next step on the roadmap ([`docs/ROADMAP.md`](docs/ROADMAP.md), Release 1.7+). It follows a strict **Local-First** architecture (LocalStorage), is privacy-focused, and every bot order passes the same verification gate as a manual click.
+Cachy is a comprehensive web application for crypto traders: a position-size calculator, a risk engine, a trade journal, live market data from Bitunix and Bitget — and a local rule engine through which the trader builds his own bots, from a plain alert to a simulated entry with a mandatory stop, up to grid bots that run on paper or live within the trader's own limits. The bot system keeps growing on the roadmap ([`docs/ROADMAP.md`](docs/ROADMAP.md), Release 1.7+). It follows a strict **Local-First** architecture (LocalStorage), is privacy-focused, and every bot order passes the same verification gate as a manual click.
 
 ![Cachy Dashboard](docs/dashboard-preview.png)
 
@@ -27,7 +27,7 @@ Cachy is a comprehensive web application for crypto traders: a position-size cal
 - **Real-time Data:** Integration of Bitunix Websockets for ultra-fast updates.
 - **Market Overview:** Real-time 24h statistics (Price, Change %, Volume, High, Low) for the selected symbol.
 - **Favorites System:** Save up to 12 favorite symbols for quick access. They are displayed in the sidebar (desktop) or below the main card (mobile), with the top 4 available as quick-select tiles on the calculator.
-- **Live Streaming:** Bitunix WebSockets push price, order book and ticker updates as they happen — no polling intervals to configure.
+- **Live Streaming:** Bitunix and Bitget WebSockets push price, order book and ticker updates as they happen — no polling intervals to configure.
 
 ### 🎯 Multi-Target Take Profit
 
@@ -40,6 +40,7 @@ Cachy is a comprehensive web application for crypto traders: a position-size cal
 - **Super-Alert side panel:** price, indicator and candlestick-pattern alerts built on one rule language, evaluated on candle close by a local rule engine (Rust/WASM) — no server ever sees the definition. See [`docs/alert-system.md`](docs/alert-system.md).
 - **Alert entry points:** arm from the panel, from a right-click on the chart, from indicator settings, or bind an alert to a persistent chart drawing.
 - **Alerts & Bots (control center):** promote an armed alert to a bot without rewriting it; simulated bots trade the paper account through the same order gate as a manual click — mandatory stop, precision limits and the kill switch included ([`docs/bot-parity.md`](docs/bot-parity.md)). The direction is any bot the trader wants, with the complete overview including bots that have not yet acted. Live sending stays off by design — see [`docs/adr/0020-automation-envelope-promotion-and-simulate-bots.md`](docs/adr/0020-automation-envelope-promotion-and-simulate-bots.md).
+- **Grid bots:** run a grid on the paper account or live on Bitunix within the trader's own limits, with its own leverage, a liquidation preflight, neutral and trailing modes, and an intra-candle price stop.
 - **Notifications:** in-app, browser and sound built in; Email, Discord and Telegram are opt-in with your own credentials.
 
 ### 📓 Integrated Journal, Notes & Presets
@@ -52,14 +53,14 @@ Cachy is a comprehensive web application for crypto traders: a position-size cal
 ### ⚙️ Customization & Tech
 
 - **Multi-API Support:** Choose between **Bitunix** (Default) and **Bitget** as your data source.
-- **Websocket Integration:** Real-time data feeds for price, order book, and ticker updates (Bitunix).
+- **Websocket Integration:** Real-time data feeds for price, order book, and ticker updates (Bitunix and Bitget).
 - **API Integration:** Optional API keys for auto-fetching account balance and private data.
 - **Privacy:** Your journal, settings, API keys, presets and notes are stored only in your browser's `localStorage` and are never sent to a Cachy server. The one optional exception is Global Chat message content — off by default, requires an explicit token, and every core function works without it. See [ADR-0001](docs/adr/0001-local-first-boundary.md).
 - **Safe execution:** paper-trading mode on the live code path, hard risk limits and a one-action kill switch at the execution boundary.
 - **Multi-account:** several named accounts per venue, with the active one unmistakable on screen.
 - **Client-side signing:** exchange requests are signed in the browser (WebCrypto), so API secrets never transit to the server. See [ADR-0013](docs/adr/0013-client-side-exchange-signing.md).
 - **Backup & Restore:** Back up all your settings, presets, and journal entries to a JSON file and restore them anytime.
-- **Themes:** Over 20 color themes (Dark, Light, Dracula, Nord, etc.).
+- **Themes:** 28 color themes (Dark, Light, Dracula, Nord, etc.).
 - **Multilingual:** German and English support.
 
 ### 🧩 Advanced Features
@@ -71,6 +72,7 @@ Cachy is a comprehensive web application for crypto traders: a position-size cal
 - **Debug Mode:** Optional system logs for better diagnostics.
 - **Symbol Normalization:** Improved handling of symbol suffixes for stable API mapping.
 - **Mobile Optimization:** Enhanced mobile layout with toggleable Sidebar/Market Overview.
+- **Window Workspace:** snap, tile and switch windows, with per-window rules and a resizable sidebar.
 - **Security:** Trading data and credentials remain local (`localStorage`). The only server-side data is optional Global Chat message content — see the Privacy note above.
 - **Global Chat (optional):** An opt-in chat backed by SpacetimeDB, reachable from the Cloud settings tab. Disabled by default and never carries journal, settings or key data.
 
