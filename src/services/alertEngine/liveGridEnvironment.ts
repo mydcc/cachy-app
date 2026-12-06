@@ -62,6 +62,7 @@ import {
   liveGridVenueStops,
   missingVenueStops,
   type LiveSlotFill,
+  liveFillId,
 } from "./liveGridVenue";
 
 /** The venue's own book, as the runtime reads it. */
@@ -76,6 +77,8 @@ export interface LiveVenueBook {
    * account, only the fills observed under it.
    */
   drainFills: (gridId: string, account?: string) => LiveSlotFill[];
+  /** The grid's fills not yet settled, drained or not. */
+  unsettledFills: (gridId: string) => LiveSlotFill[];
   /** Drops the grid's queued fills of other accounts and names them. */
   discardForeignFills: (gridId: string, account: string) => LiveSlotFill[];
   /** A drained fill is journalled on the device. */
@@ -350,18 +353,6 @@ function asPaperOrder(order: LiveBookOrder, gridId: string): PaperOrder {
 }
 
 /**
- * A fill's identity across reloads: the venue's order and its filled size
- * after the fill. A venue read after a reload hands a partial fill back; the
- * same id lets it be recognised instead of booked twice.
- */
-function liveFillId(fill: LiveSlotFill): string | null {
-  if (fill.cumulative === undefined) return null;
-  // Without the venue's order id the slot and the message time stand in.
-  const order = fill.orderId ?? `${fill.gridId}:${fill.slotIndex}:${fill.leg}:${fill.at}`;
-  return `live:${order}:${fill.cumulative.toString()}`;
-}
-
-/**
  * The fill as the runtime reads it. The runtime knows a slot's last leg only
  * by the grid's clientId on the fill; without it a filled opening reads as
  * never filled and is laid again.
@@ -402,6 +393,8 @@ function directionOfOpen(fill: LiveSlotFill, grid: GridDocument): "long" | "shor
 export type LiveGridEnvironment = GridRuntimeEnvironment & {
   /** Whether an opening of this grid on this side is still unclosed. */
   holdsSide: (gridId: string, side: "long" | "short") => boolean;
+  /** BUG-0887 — journals the waiting fills of a grid whose account is gone. */
+  journalOrphanedFills: (gridId: string, accountId: string) => void;
 };
 
 /**
@@ -1009,8 +1002,116 @@ export function createLiveGridEnvironment(
       (slot) => gridOfSlot(slot) === gridId && !closedSlots.has(slot) && openDirections.get(slot) === side,
     );
 
+  /** BUG-0885 — the queued copy goes only once the journal holds the fill. */
+  const settleIfStored = (fill: LiveSlotFill): boolean => {
+    const stored = deps.journal.persist();
+    if (stored) deps.venue.settleFill(fill);
+    return stored;
+  };
+  /**
+   * Marks the rows of closed slots complete and, once the journal holds the
+   * close, forgets them.
+   */
+  const settleClose = (fill: LiveSlotFill, slots: readonly string[]): boolean => {
+    const stored = settleIfStored(fill);
+    if (stored && slots.length > 0) {
+      for (const slot of slots) openingRows.delete(slot);
+      persistOpenings();
+    }
+    return stored;
+  };
+  /**
+   * Journals one drained fill under `account` and settles it once the journal
+   * is on the device; `null` when the journal already held it.
+   */
+  const bookFill = (grid: GridDocument, fill: LiveSlotFill, account: { id: string; size: Decimal }) => {
+    const knownId = liveFillId(fill);
+    // Booked before a reload: neither the journal nor the runtime may see it
+    // twice — the runtime would lay its counter-order again.
+    if (knownId !== null && deps.journal.has(knownId)) {
+      // The journal got the close by a later save: its rows close now.
+      const retained =
+        fill.leg === "close"
+          ? [...openingRows.keys()].filter((slot) => gridOfSlot(slot) === grid.id && closedSlots.has(slot))
+          : [];
+      retained.forEach(markRowsComplete);
+      settleClose(fill, retained);
+      return null;
+    }
+    const id = knownId ?? deps.nextJournalId();
+    const slot = `${fill.gridId}:${fill.slotIndex}`;
+    // The venue's own fee; unnamed, an estimate at the account's taker
+    // rate — a cost left out would shrink the day's loss.
+    const fee = fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate());
+    // BUG-0885: a replay after a journal that could not be stored finds
+    // its part already in the stored opening. The row's id goes in with
+    // the size, in one write, so neither is stored without the other.
+    if (fill.leg === "open" && !openingRows.get(slot)?.includes(String(id))) {
+      openingRows.set(slot, [...(openingRows.get(slot) ?? []), String(id)]);
+      rememberOpening(slot, directionOfOpen(fill, grid), { price: fill.price, qty: fill.qty, at: fill.at, fee });
+    }
+    const direction = openDirections.get(slot) ?? (grid.side === "neutral" ? "long" : grid.side);
+    const opening = fill.leg === "close" ? openingFills.get(slot) : undefined;
+    /** Slots whose rows this close completed; forgotten once that is stored. */
+    const closedRows: string[] = [];
+    if (fill.leg === "close") {
+      closedSlots.add(slot);
+      markRowsComplete(slot);
+      closedRows.push(slot);
+      // The exit slot itself has no rows: a stop-out's close whose answer
+      // was lost still has to close the ladder rows it took the position
+      // from, or they stay open in the journal forever.
+      if (fill.slotIndex < 0) {
+        for (const ladderSlot of closedSlots) {
+          if (gridOfSlot(ladderSlot) !== grid.id) continue;
+          if (openDirections.get(ladderSlot) !== direction) continue;
+          markRowsComplete(ladderSlot);
+          closedRows.push(ladderSlot);
+        }
+      }
+      persistOpenings();
+      const held = knownPositionIds.get(`${grid.id}:${direction}`);
+      if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held)) {
+        closedSinceSeen.set(held, (closedSinceSeen.get(held) ?? new Decimal(0)).plus(fill.qty));
+      }
+    }
+    deps.journal.addEntry(
+      liveGridJournalEntry({
+        id,
+        fill,
+        grid,
+        direction,
+        accountId: account.id,
+        accountSize: account.size,
+        fee,
+        venuePositionId: knownPositionIds.get(`${grid.id}:${direction}`),
+        strategyHash: deps.strategyHash(grid),
+        stopPrice: null,
+        opening,
+      }),
+    );
+    return { id, fee, direction, stored: settleClose(fill, closedRows) };
+  };
+  /**
+   * BUG-0887 — books the waiting fills of a grid whose account is gone. It
+   * reads no venue and hands nothing to the runtime: the run is over. The
+   * account's balance is unknown, so none is stated. The grid's orders went to
+   * that account, so a fill seen only after a switch is booked under it too.
+   */
+  const journalOrphanedFills = (gridId: string, accountId: string): void => {
+    const grid = liveGrids().find((candidate) => candidate.id === gridId);
+    if (grid === undefined) return;
+    // Taken off the hand-out queue, then read off the unsettled ones: a try the
+    // journal did not store can be repeated.
+    deps.venue.drainFills(gridId);
+    for (const fill of deps.venue.unsettledFills(gridId).sort((a, b) => a.at - b.at)) {
+      bookFill(grid, fill, { id: accountId, size: new Decimal(0) });
+    }
+  };
+
   const book: LiveGridEnvironment = {
     holdsSide,
+    journalOrphanedFills,
     ...base,
     bookUnreadable: () => {
       if (!active()) return base.bookUnreadable();
@@ -1163,25 +1264,7 @@ export function createLiveGridEnvironment(
     },
     fills: () => {
       if (!active()) return base.fills();
-      /** BUG-0885 — the queued copy goes only once the journal holds the fill. */
-      const settleIfStored = (fill: LiveSlotFill): boolean => {
-        const stored = deps.journal.persist();
-        if (stored) deps.venue.settleFill(fill);
-        return stored;
-      };
       if (deps.venue.needsReconcile()) void deps.reconcile?.();
-      /**
-       * Marks the rows of closed slots complete and, once the journal holds
-       * the close, forgets them.
-       */
-      const settleClose = (fill: LiveSlotFill, slots: readonly string[]): boolean => {
-        const stored = settleIfStored(fill);
-        if (stored && slots.length > 0) {
-          for (const slot of slots) openingRows.delete(slot);
-          persistOpenings();
-        }
-        return stored;
-      };
       const account = deps.accountId();
       const records = deps.records();
       for (const grid of liveGrids()) {
@@ -1191,79 +1274,9 @@ export function createLiveGridEnvironment(
         if (bound !== undefined && bound !== account) continue;
         notePositions(grid);
         for (const fill of deps.venue.drainFills(grid.id, bound === undefined ? account : undefined)) {
-          const knownId = liveFillId(fill);
-          // Booked before a reload: neither the journal nor the runtime may
-          // see it twice — the runtime would lay its counter-order again.
-          if (knownId !== null && deps.journal.has(knownId)) {
-            // The journal got the close by a later save: its rows close now.
-            const retained =
-              fill.leg === "close"
-                ? [...openingRows.keys()].filter(
-                    (slot) => gridOfSlot(slot) === grid.id && closedSlots.has(slot),
-                  )
-                : [];
-            retained.forEach(markRowsComplete);
-            settleClose(fill, retained);
-            continue;
-          }
-          const id = knownId ?? deps.nextJournalId();
-          const slot = `${fill.gridId}:${fill.slotIndex}`;
-          // The venue's own fee; unnamed, an estimate at the account's taker
-          // rate — a cost left out would shrink the day's loss.
-          const fee = fill.fee ?? fill.qty.times(fill.price).times(deps.liveFeeRate());
-          // BUG-0885: a replay after a journal that could not be stored finds
-          // its part already in the stored opening. The row's id goes in with
-          // the size, in one write, so neither is stored without the other.
-          if (fill.leg === "open" && !openingRows.get(slot)?.includes(String(id))) {
-            openingRows.set(slot, [...(openingRows.get(slot) ?? []), String(id)]);
-            rememberOpening(slot, directionOfOpen(fill, grid), {
-              price: fill.price,
-              qty: fill.qty,
-              at: fill.at,
-              fee,
-            });
-          }
-          const direction =
-            openDirections.get(slot) ?? (grid.side === "neutral" ? "long" : grid.side);
-          const opening = fill.leg === "close" ? openingFills.get(slot) : undefined;
-          /** Slots whose rows this close completed; forgotten once that is stored. */
-          const closedRows: string[] = [];
-          if (fill.leg === "close") {
-            closedSlots.add(slot);
-            markRowsComplete(slot);
-            closedRows.push(slot);
-            // The exit slot itself has no rows: a stop-out's close whose
-            // answer was lost still has to close the ladder rows it took the
-            // position from, or they stay open in the journal forever.
-            if (fill.slotIndex < 0) {
-              for (const ladderSlot of closedSlots) {
-                if (gridOfSlot(ladderSlot) !== grid.id) continue;
-                if (openDirections.get(ladderSlot) !== direction) continue;
-                markRowsComplete(ladderSlot);
-                closedRows.push(ladderSlot);
-              }
-            }
-            persistOpenings();
-            const held = knownPositionIds.get(`${grid.id}:${direction}`);
-            if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held)) {
-              closedSinceSeen.set(held, (closedSinceSeen.get(held) ?? new Decimal(0)).plus(fill.qty));
-            }
-          }
-          const entry = liveGridJournalEntry({
-            id,
-            fill,
-            grid,
-            direction,
-            accountId: deps.accountId(),
-            accountSize: deps.accountSize(),
-            fee,
-            venuePositionId: knownPositionIds.get(`${grid.id}:${direction}`),
-            strategyHash: deps.strategyHash(grid),
-            stopPrice: null,
-            opening,
-          });
-          deps.journal.addEntry(entry);
-          const stored = settleClose(fill, closedRows);
+          const booked = bookFill(grid, fill, { id: deps.accountId(), size: deps.accountSize() });
+          if (booked === null) continue;
+          const { id, fee, direction, stored } = booked;
           if (!fill.delivered) {
             // Readable at once: a fill marked delivered must not be lost to a
             // failure later in this pass.

@@ -47,7 +47,12 @@ import { findLiveSlotConflict, otherLiveBudgets } from "./liveGridBook";
 import { createLiveGridEnvironment, type StoredOpening } from "./liveGridEnvironment";
 import { createOmsVenueBook, mapOmsOrder } from "./liveGridOmsBook";
 import type { LiveGridLimits } from "./liveGridReadiness";
-import { publishUnsettledGridOrders, setGridOrderSettler, type UnsettledGridOrder } from "./gridBookBus";
+import {
+  publishUnsettledGridOrders,
+  setGridJournalPort,
+  setGridOrderSettler,
+  type UnsettledGridOrder,
+} from "./gridBookBus";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
@@ -552,6 +557,17 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
     },
   );
+  // BUG-0887: what a grid still owes the journal, and the way to book it once
+  // its account is gone.
+  setGridJournalPort({
+    queued: (gridId) => venue.unsettledFills(gridId),
+    // The journal is written whole and not synced between tabs: only the tab
+    // that trades writes it. Without locks none ever would, and the fill could
+    // never be booked.
+    journalOrphaned: (gridId, accountId) => {
+      if (deps.tabLock.held() || deps.tabLock.unsupported) env.journalOrphanedFills(gridId, accountId);
+    },
+  });
   void reconcile();
 
   /**
@@ -604,6 +620,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       unsubscribeActivity();
       unsubscribeGaps();
       setGridOrderSettler(null);
+      setGridJournalPort(null);
       publishUnsettledGridOrders([]);
       deps.registerAdmission(null);
       deps.registerHold(null);

@@ -2,7 +2,8 @@
 id: BUG-0887
 title: A fill still waiting when its grid is deleted is never journalled
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -32,13 +33,22 @@ The stored fill does not carry what a journal entry needs from its grid.
 
 ## Fix
 
-Open: store those fields with the queued fill, or refuse the deletion while a
-fill is waiting.
+A grid is not removed while the stored journal lacks one of its fills
+(`gridJournalHold`). It reads the device, so it holds without a live engine and
+in a second tab, and it refuses when the stored fills cannot be read.
+
+- The delete dialog asks it before removing a grid.
+- "Run live" keeps the copy of a refused start once a placement was tried (a
+  thrown one may still have reached the venue) or a fill waits; after a tried
+  placement the copy stays closed and bound to that account.
+- A grid whose account was removed has its waiting fills journalled under that
+  account, when it is ended and again before it is deleted. Only the tab that
+  trades writes the journal.
 
 ## Acceptance criteria
 
-- [ ] A test deletes a grid with a waiting fill and fails without the fix
-- [ ] The fill is journalled exactly once, or the deletion is refused
+- [x] A test deletes a grid with a waiting fill and fails without the fix
+- [x] The fill is journalled exactly once, or the deletion is refused
 
 ## Out of scope
 

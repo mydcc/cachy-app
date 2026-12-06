@@ -71,7 +71,7 @@ import { paperExchange } from "../paperExchange";
 import { paperTradingService } from "../paperTradingService";
 import { tradeService } from "../tradeService";
 import { externalFeedStore } from "./externalFeedStore";
-import { notifyGridBookReset, setGridBookChangeListener } from "./gridBookBus";
+import { notifyGridBookReset, setGridBookChangeListener, setGridJournalPort } from "./gridBookBus";
 import { gridRuntime, type GridRuntimeEnvironment, type LiveGridPorts } from "./gridRuntime";
 import { patchGridState, readGridState, readGridStates, readGrids, saveGrid } from "./gridStore";
 import { createLiveGridEnvironment } from "./liveGridEnvironment";
@@ -780,6 +780,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           notePlaced: () => undefined,
           markGap: () => book.markGap(),
           drainFills: (gridId, account) => book.drainFills(gridId, account),
+          unsettledFills: (gridId) => book.unsettledFills(gridId),
           discardForeignFills: (gridId, account) => book.discardForeignFills(gridId, account),
           settleFill: (fill) => book.settleFill(fill),
           markFillDelivered: (fill) => book.markFillDelivered(fill),
@@ -887,7 +888,8 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     const h = harness(totalForOne);
     saveTwoLiveGrids();
     h.hooks.refusePlacement = true;
-    expect((await gridRuntime.startGrid("grid-1")).ok).toBe(false);
+    // BUG-0887: a thrown placement may still have reached the venue.
+    expect(await gridRuntime.startGrid("grid-1")).toMatchObject({ ok: false, ordersSentOn: "acc-1" });
     expect(readGridState("grid-1")).toBeUndefined();
 
     h.hooks.refusePlacement = false;
@@ -1070,7 +1072,12 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     });
     expect(readGridState("grid-1")?.status).toBe("active");
 
+    const journalOrphaned = vi.fn();
+    setGridJournalPort({ queued: () => [], journalOrphaned });
     expect(await gridRuntime.endOrphanedGrid("grid-1", (id) => id !== "gone")).toEqual({ ok: true });
+    setGridJournalPort(null);
+    // BUG-0887: what still waits is booked under the account that is gone.
+    expect(journalOrphaned).toHaveBeenCalledExactlyOnceWith("grid-1", "gone");
     expect(readGridState("grid-1")).toMatchObject({ status: "closed", openSlots: [] });
     expect(paperState.orders).toHaveLength(0);
   });

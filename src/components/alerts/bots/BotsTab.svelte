@@ -51,6 +51,8 @@
     } from "../../../lib/rules/types";
     import { Decimal } from "decimal.js";
     import { readRuleStore } from "../../../services/alertEngine/armRule";
+    import { journalOrphanedGridFills } from "../../../services/alertEngine/gridBookBus";
+    import { gridJournalHold } from "../../../services/alertEngine/liveGridFillHold";
     import {
         deleteBot,
         isBot,
@@ -562,6 +564,28 @@
                     }),
                     "error",
                 );
+                return;
+            }
+            // BUG-0887: only the grid's document can journal a waiting fill.
+            // An orphaned grid's account is gone, so its fills are booked here.
+            const orphanedOn = isOrphanedGrid(current.grid)
+                ? gridRead.states[pending.id]?.liveAccountId
+                : undefined;
+            if (orphanedOn !== undefined) {
+                try {
+                    journalOrphanedGridFills(pending.id, orphanedOn);
+                } catch (e) {
+                    // The hold below still refuses what stayed unbooked.
+                    logger.error("alerts", "[Automation] A grid's waiting fills could not be journalled", e);
+                }
+            }
+            const hold = gridJournalHold(pending.id);
+            if (hold !== null) {
+                const key =
+                    hold === "waiting"
+                        ? "settings.automation.deleteGridUnjournalled"
+                        : "settings.automation.deleteGridFillsUnreadable";
+                uiState.showToast($_(key, { values: { name: pending.name } }), "error");
                 return;
             }
             if (removeGrid(pending.id)) {
