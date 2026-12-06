@@ -4,6 +4,7 @@ title: Backtest a grid document on historical candles, honestly
 type: feature
 status: in-progress
 assignee: opencode
+branch: feature/grid-backtest-engine
 priority: P3
 milestone: none
 editions: [community, pro, private]
