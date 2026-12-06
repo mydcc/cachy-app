@@ -4,6 +4,7 @@ title: A grid places orders below the venue's minimum notional or quantity
 type: bug
 status: in-progress
 assignee: opencode
+branch: fix/grid-order-rounding
 priority: P1
 milestone: none
 editions: [community, pro, private]
