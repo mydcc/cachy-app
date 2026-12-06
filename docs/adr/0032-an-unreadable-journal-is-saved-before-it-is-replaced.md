@@ -35,11 +35,12 @@ Facts that argue against a simple "reset it":
 3. Only after the save, and on an explicit second confirmation that names what
    is lost, the trader can **reset the journal to empty**. Reset writes `[]`; it
    keeps no partial parse.
-4. A reset does not release the grid by itself. With the journal empty, every
-   fill of that grid that is still stored counts as owed, so it is journalled
-   by its document on the next start, exactly as BUG-0887 requires. A fill that
-   the exchange already reported and that was booked only in the lost journal
-   is not recoverable and is shown as such, never silently re-booked.
+4. A reset does not release the grid, and it books nothing by itself. A fill
+   still stored for the grid may or may not have been in the lost journal, and
+   nothing can tell which. The grid stays held, and the trader is shown each
+   such fill and decides per fill: **journal it** (knowingly, possibly a
+   duplicate of an entry in the saved text) or **discard it**. Nothing is
+   decided by default, and no fill is booked or dropped without that answer.
 5. Repair by hand stays possible: the trader fixes the text outside the app and
    restores it through the existing backup import. No in-app text editor.
 
@@ -53,8 +54,9 @@ trader keeps a copy of whatever was there.
 ### What this costs
 
 A reset can lose journal entries that only the saved text still holds, and the
-trader must repair them by hand. A fill booked in the lost journal and still
-stored for its grid is journalled a second time.
+trader must repair them by hand. The grid stays undeletable until the trader
+has answered for every fill still stored for it, which costs a decision and
+time, never money.
 
 ### What is now forbidden
 
@@ -62,6 +64,8 @@ stored for its grid is journalled a second time.
   dialog and a separate explicit confirmation.
 - Parsing a damaged journal heuristically to salvage entries.
 - Sending the journal text anywhere (Class A).
+- Booking or dropping a fill that was stored for a grid before the trader
+  answered for it.
 - Treating a grid as free of owed fills because the journal could not be read.
 
 ## Alternatives considered
