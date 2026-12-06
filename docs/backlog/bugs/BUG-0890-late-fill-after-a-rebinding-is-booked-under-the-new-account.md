@@ -1,0 +1,49 @@
+---
+id: BUG-0890
+title: A fill reported after a rebinding is booked under the new account
+type: bug
+status: specced
+priority: P3
+milestone: none
+editions: [community, pro, private]
+area: execution
+data_class: A
+adr: ADR-0031
+depends_on: [BUG-0888]
+---
+
+# BUG-0890 — A fill reported after a rebinding is booked under the new account
+
+## Symptom
+
+A fill of the previous account's order that is only reported once the grid is
+bound to another account is journalled under the new one.
+
+## Evidence
+
+**Derived.** The fill book stamps a fill with the account executing when it is
+seen (`src/services/alertEngine/liveGridVenue.ts`), and the run books it under
+the executing account (`src/services/alertEngine/liveGridEnvironment.ts`).
+Nothing ties an order id to the account it was sent on. Whether a venue message
+can still arrive that late has not been observed.
+
+## Cause
+
+Orders are not remembered per account.
+
+## Fix
+
+Remember the account each grid order was sent on and journal its fills under it.
+
+## Acceptance criteria
+
+- [ ] A test reports an old order's fill after a rebinding and fails without the fix
+- [ ] The fill is journalled under the account the order was sent on
+
+## Out of scope
+
+- Trading two accounts at once.
+
+## Links
+
+- [`BUG-0888`](BUG-0888-rebinding-a-live-grid-drops-its-waiting-fills.md)

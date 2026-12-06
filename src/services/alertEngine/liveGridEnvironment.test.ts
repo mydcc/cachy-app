@@ -2152,3 +2152,94 @@ describe("BUG-0885 — a recovered fill survives a reload until it is journalled
         expect(createLiveFillBook(marks).drain("g-1")).toEqual([]);
     });
 });
+
+describe("BUG-0888 — a slot's opening belongs to the account that filled it", () => {
+    const slotFill = (leg: "open" | "close", price: number, qty: string, orderId: string): LiveSlotFill => ({
+        gridId: "g-1",
+        slotIndex: 4,
+        leg,
+        side: leg === "open" ? "BUY" : "SELL",
+        orderId,
+        qty: new Decimal(qty),
+        cumulative: new Decimal(qty),
+        price: new Decimal(price),
+        at: 1,
+    });
+
+    function twoAccounts() {
+        let account = "acc-1";
+        let stored: Record<string, unknown> = {};
+        const openings = {
+            read: () => stored,
+            write: (all: unknown) => {
+                stored = JSON.parse(JSON.stringify(all));
+            },
+        };
+        const waiting: Array<{ fill: LiveSlotFill; account: string }> = [];
+        const boot = () => {
+            const d = deps({
+                openings,
+                accountId: () => account,
+                records: () => ({ "g-1": { status: "active", liveAccountId: account } }),
+            });
+            d.value.venue.takeReboundFills = () => [...waiting];
+            d.value.venue.settleFill = (done) => {
+                const at = waiting.findIndex((entry) => entry.fill === done);
+                if (at !== -1) waiting.splice(at, 1);
+            };
+            const env = createLiveGridEnvironment(baseEnv(), d.value);
+            return {
+                d,
+                env,
+                book(fill: LiveSlotFill) {
+                    d.fills.push(fill);
+                    env.fills();
+                    return d.journalEntries.at(-1)!;
+                },
+                rebind(next: string) {
+                    const released = env.releaseReboundFills?.("g-1", account, next);
+                    account = next;
+                    return released;
+                },
+            };
+        };
+        return { boot, waiting };
+    }
+
+    it.each(["still waiting at the rebinding", "journalled before it"])(
+        "never prices the new account's close off an opening %s",
+        (when) => {
+            const t = twoAccounts();
+            const s = t.boot();
+            const old = slotFill("open", 40000, "0.01", "o-old");
+            if (when === "journalled before it") s.book(old);
+            else t.waiting.push({ fill: old, account: "acc-1" });
+
+            expect(s.rebind("acc-2")).toBe(true);
+            const oldRow = String(s.d.journalEntries[0].id);
+            expect(s.env.holdsSide("g-1", "long")).toBe(false);
+            s.book(slotFill("open", 42000, "0.02", "o-new"));
+            const close = s.book(slotFill("close", 43000, "0.02", "o-close"));
+
+            expect(close.entryPrice?.toString()).toBe("42000");
+            expect(close.accountId).toBe("acc-2");
+            expect(s.d.complete).not.toHaveBeenCalledWith(oldRow);
+        },
+    );
+
+    it("gives the account its opening back when the grid is bound to it again, after a reload too", () => {
+        const t = twoAccounts();
+        const first = t.boot();
+        first.book(slotFill("open", 40000, "0.01", "o-old"));
+        first.rebind("acc-2");
+        first.book(slotFill("open", 42000, "0.02", "o-new"));
+
+        const s = t.boot();
+        // `account` outlives the reload: bind back from the second account.
+        s.rebind("acc-1");
+        expect(s.env.holdsSide("g-1", "long")).toBe(true);
+        const close = s.book(slotFill("close", 41000, "0.01", "o-close"));
+
+        expect(close.entryPrice?.toString()).toBe("40000");
+    });
+});
