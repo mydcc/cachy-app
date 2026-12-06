@@ -29,6 +29,7 @@
     import { logger } from "../../../services/logger";
     import Button from "../../shared/Button.svelte";
     import GridBacktestPanel from "./GridBacktestPanel.svelte";
+    import GridRiskPanel from "./GridRiskPanel.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import {
@@ -389,10 +390,35 @@
         onedit?.();
     }
 
-    /** FEAT-0871 — the neutral buffer line's price in the preview, for the hint. */
-    let bufferPrice = $derived(
-        preview.ok && preview.bufferLine !== null ? preview.lines[preview.bufferLine] : null,
+    /** The liquidations a trader must not overlook, one per direction. */
+    let liquidationWarnings = $derived(
+        preview.ok
+            ? preview.directions.flatMap((dir) =>
+                  dir.liquidation &&
+                  (dir.liquidation.insideRange || dir.liquidation.beforeStopOut || dir.liquidation.aboveMaxLeverage)
+                      ? [{ direction: dir.direction, liquidation: dir.liquidation, stopOutPrice: dir.stopOutPrice }]
+                      : [],
+              )
+            : [],
     );
+
+    /**
+     * ADR-0031 decision 9 — a live grid's openings only rest, so it takes no
+     * position at start; the option is paper only.
+     */
+    let liveGridDoc = $derived(grid?.consequence_level === "send");
+
+    /**
+     * How many levels rest at once and how many wait for the price to cross
+     * their line (BUG-0875) — or, with a start position, are taken at start.
+     */
+    let levelSplit = $derived.by(() => {
+        if (!preview.ok) return null;
+        const levels = preview.slots.length;
+        if (preview.immediateEntry === null) return { levels, active: null, waiting: null };
+        const waiting = preview.immediateEntry.levels;
+        return { levels, active: levels - waiting, waiting };
+    });
 
     let atrSuggestion = $derived(
         suggestGridLevelsFromAtr({
@@ -654,7 +680,7 @@
             },
             // A neutral grid splits at the price it starts at, so no level lies
             // on its losing side and there is nothing to open at once.
-            ...(openOnStart && side !== "neutral" ? { open_on_start: true } : {}),
+            ...(openOnStart && side !== "neutral" && !liveGridDoc ? { open_on_start: true } : {}),
             // A neutral grid has no profitable direction to trail in (ADR-0027 point 15).
             ...(trailingOn && side !== "neutral" && trailLimit !== null
                 ? { trailing: { max_shifts: trailMaxShifts, limit_price: trailLimit.toString() } }
@@ -951,6 +977,17 @@
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-levels`}
             />
+            {#if levelSplit !== null}
+                <span class="text-xs text-[var(--text-secondary)]" data-testid="grid-level-split">
+                    {#if levelSplit.active === null}
+                        {t("settings.automation.grid.levelSplitUnpriced", { levels: levelSplit.levels })}
+                    {:else if openOnStart && side !== "neutral" && !liveGridDoc}
+                        {t("settings.automation.grid.levelSplitOnStart", { levels: levelSplit.levels, active: levelSplit.active, waiting: levelSplit.waiting })}
+                    {:else}
+                        {t("settings.automation.grid.levelSplit", { levels: levelSplit.levels, active: levelSplit.active, waiting: levelSplit.waiting })}
+                    {/if}
+                </span>
+            {/if}
         </label>
 
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-spacing`}>
@@ -1153,9 +1190,15 @@
                 id={`${idPrefix}-open-on-start`}
                 type="checkbox"
                 bind:checked={openOnStart}
+                disabled={liveGridDoc}
                 data-testid="grid-open-on-start"
             />
             {t("settings.automation.grid.openOnStart")}
+            {#if liveGridDoc}
+                <span class="text-[var(--text-secondary)]" data-testid="grid-open-on-start-paper-only">
+                    {t("settings.automation.grid.openOnStartPaperOnly")}
+                </span>
+            {/if}
             <InfoTip text={t(side === "long" ? "settings.automation.grid.openOnStartHintLong" : "settings.automation.grid.openOnStartHintShort")} />
         </label>
     </fieldset>
@@ -1379,92 +1422,20 @@
 
     {#if preview.ok}
         <div
-            class="flex flex-col gap-1 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-3 text-xs"
+            class="flex flex-col gap-2 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-3 text-xs"
             data-testid="grid-prestart-summary"
         >
-            <span class="font-semibold text-[var(--text-primary)]">
-                {t("settings.automation.grid.prestartTitle")}
-            </span>
-            <p class="text-[var(--text-secondary)]" data-testid="grid-estimated-budget">
-                {t("settings.automation.grid.estimatedBudget", {
-                    reserve: formatDec(preview.exposure.reserveWithFees),
-                    notional: formatDec(preview.exposure.notional),
-                    openFees: formatDec(preview.exposure.openFees),
-                    roundTripFees: formatDec(preview.exposure.roundTripFees),
-                })}
-            </p>
-            {#if side === "neutral"}
-                <p class="text-[var(--text-secondary)]" data-testid="grid-buffer-line">
-                    {#if bufferPrice !== null}
-                        {t("settings.automation.grid.bufferLine", { price: bufferPrice.toFixed() })}
-                    {/if}
-                </p>
-                <ul class="list-disc pl-4 text-[var(--text-secondary)]" data-testid="grid-worst-case-directions">
-                    {#each preview.directions as dir (dir.direction)}
-                        <li data-testid={`grid-worst-case-${dir.direction}`}>
-                            {#if dir.levels === 0}
-                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseNoLevelsLong" : "settings.automation.grid.worstCaseNoLevelsShort")}
-                            {:else if dir.worstCase && dir.stopOutPrice}
-                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseLong" : "settings.automation.grid.worstCaseShort", {
-                                    count: dir.levels,
-                                    stopPrice: dir.stopOutPrice.toFixed(),
-                                    loss: formatDec(dir.worstCase.loss),
-                                })}
-                            {:else}
-                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseNoStopLong" : "settings.automation.grid.worstCaseNoStopShort")}
-                            {/if}
-                        </li>
-                    {/each}
-                </ul>
-            {/if}
-            <p class="text-[var(--text-secondary)]" data-testid="grid-worst-case">
-                {#if preview.worstCase && preview.stopOutPrice}
-                    {#if preview.worstCaseSharePct !== null}
-                        {t("settings.automation.grid.worstCaseWithShare", {
-                            stopPrice: preview.stopOutPrice.toFixed(),
-                            loss: formatDec(preview.worstCase.loss),
-                            share: formatDec(preview.worstCaseSharePct),
-                        })}
-                    {:else}
-                        {t("settings.automation.grid.worstCaseNoShare", {
-                            stopPrice: preview.stopOutPrice.toFixed(),
-                            loss: formatDec(preview.worstCase.loss),
-                        })}
-                    {/if}
-                {:else}
-                    {t("settings.automation.grid.worstCaseNonPrice")}
-                {/if}
-                {#if rangeMode === "relative"}
-                    {t("settings.automation.grid.worstCaseEstimate")}
-                {/if}
-            </p>
-            {#if openOnStart && side !== "neutral"}
-                <p class="text-[var(--warning-color)]" data-testid="grid-immediate-entry">
-                    {#if preview.immediateEntry === null}
-                        {t("settings.automation.grid.immediateEntryUnpriced")}
-                    {:else if preview.immediateEntry.levels === 0}
-                        {t("settings.automation.grid.immediateEntryNone")}
-                    {:else}
-                        {t("settings.automation.grid.immediateEntry", {
-                            count: preview.immediateEntry.levels,
-                            notional: formatDec(preview.immediateEntry.notional),
-                            fee: formatDec(preview.immediateEntry.fee),
-                        })}
-                    {/if}
-                    {#if preview.immediateEntry !== null && preview.immediateEntry.levels > 0}
-                        {t("settings.automation.grid.immediateEntryEstimate")}
-                    {/if}
-                </p>
-            {/if}
-            {#if side === "neutral"}
-                {#each preview.directions as dir (dir.direction)}
-                    {#if dir.liquidation}
-                        {@render liquidationBlock(dir.liquidation, dir.stopOutPrice)}
-                    {/if}
-                {/each}
-            {:else if preview.liquidation}
-                {@render liquidationBlock(preview.liquidation, preview.stopOutPrice)}
-            {/if}
+            <GridRiskPanel
+                {preview}
+                {side}
+                price={lastPrice === null ? null : new Decimal(lastPrice)}
+                openOnStart={openOnStart && !liveGridDoc}
+                relative={rangeMode === "relative"}
+                {t}
+            />
+            {#each liquidationWarnings as warning (warning.direction)}
+                {@render liquidationWarning(warning.liquidation, warning.stopOutPrice)}
+            {/each}
             {#if liquidationGate?.verdict === "refused"}
                 <!-- FEAT-0874 — the runtime refuses this start; say so before it is tried. -->
                 <div
@@ -1501,35 +1472,16 @@
         <GridBacktestPanel outcome={backtestOutcome} busy={backtestBusy} onrun={runBacktest} {t} />
     {/if}
 
-    {#snippet liquidationBlock(liq: GridLiquidationPreview, stopPrice: Decimal | null)}
-        {#if liq.direction === "long" && side === "neutral"}
-            <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.directionLong")}</span>
-        {:else if side === "neutral"}
-            <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.directionShort")}</span>
-        {/if}
-        <p class="text-[var(--text-secondary)]" data-testid="grid-liquidation">
-            {#if liq.price}
-                {t("settings.automation.grid.liquidationEstimate", {
-                    leverage: liq.leverage.toFixed(),
-                    price: liq.price.toSignificantDigits(8).toFixed(),
-                    filled: liq.filledLevels,
-                    total: liq.totalLevels,
-                })}
-            {:else}
-                {t("settings.automation.grid.liquidationNone", {
-                    leverage: liq.leverage.toFixed(),
-                })}
-            {/if}
-            {#if !liq.maintenanceKnown}
-                {t("settings.automation.grid.liquidationMaintenanceUnknown")}
-            {/if}
-        </p>
+    {#snippet liquidationWarning(liq: GridLiquidationPreview, stopPrice: Decimal | null)}
         {#if liq.insideRange || liq.beforeStopOut || liq.aboveMaxLeverage}
             <ul
                 class="list-disc pl-4 text-[var(--danger-color)]"
                 role="alert"
                 data-testid="grid-liquidation-warning"
             >
+                {#if side === "neutral"}
+                    <li class="list-none -ml-4">{t(liq.direction === "long" ? "settings.automation.grid.directionLong" : "settings.automation.grid.directionShort")}</li>
+                {/if}
                 {#if liq.insideRange}
                     <li>{t("settings.automation.grid.liquidationInsideRange")}</li>
                 {/if}
