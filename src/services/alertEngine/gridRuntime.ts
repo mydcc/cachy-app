@@ -32,11 +32,7 @@ import { parseGridOrderClientId } from "../../lib/calculators/gridEditorPreview"
 import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import {
   counterOrderOf,
-  gridBufferLine,
   gridExposure,
-  gridLines,
-  gridSlots,
-  gridTrailedSlots,
   gridTrailShiftDue,
   type GridRange,
   type GridSlot,
@@ -95,6 +91,7 @@ import {
   setGridSlotReservationCheck,
   setGridWatchedSymbols,
 } from "./gridBookBus";
+import { buildGridLadder } from "./gridDocumentLadder";
 import { resolveGridRunRange, trailedRunRange, type GridRunRange } from "./gridRange";
 import {
   gridPriceStops,
@@ -1169,57 +1166,13 @@ export class GridRuntime {
     | { ok: false; reason: string } {
     const resolved = this.resolveRange(grid, run.rangeAnchor);
     if (!resolved.ok) return resolved;
-    const steps = env.symbolSteps(grid.symbol);
-    const range: GridRange = {
-      lower: resolved.lower,
-      upper: resolved.upper,
-      levelCount: grid.level_count,
-      spacing: grid.spacing,
-    };
-    const linesRes = gridLines(range, steps.priceStep);
-    if (!linesRes.ok) return { ok: false, reason: linesRes.reason };
-
-    let bufferLine: number | undefined;
-    if (grid.side === "neutral") {
-      const buffer =
-        run.startPrice === undefined
-          ? null
-          : gridBufferLine(linesRes.value, new Decimal(run.startPrice));
-      if (buffer === null) return { ok: false, reason: "start-price-missing" };
-      bufferLine = buffer;
-    }
-
-    const slotsRes = gridSlots(
-      grid.side,
-      linesRes.value,
-      new Decimal(grid.sizing.amount),
-      steps.quantityStep,
-      bufferLine,
-    );
-    if (!slotsRes.ok) return { ok: false, reason: slotsRes.reason };
-
-    const base = {
-      ok: true as const,
-      range,
-      lines: linesRes.value,
-      priceStep: steps.priceStep,
-    };
-    // FEAT-0872: never more than the document allows, whatever the record says.
-    const shifts = Math.min(run.trailShifts ?? 0, grid.trailing?.max_shifts ?? 0);
-    if (shifts === 0 || grid.side === "neutral") {
-      return { ...base, slots: slotsRes.value, retired: [] };
-    }
-    const trailed = gridTrailedSlots(
-      grid.side,
-      range,
-      linesRes.value,
-      slotsRes.value,
-      shifts,
-      steps.priceStep,
+    return buildGridLadder(
+      grid,
+      resolved,
+      env.symbolSteps(grid.symbol),
+      run,
       retiredWanted,
     );
-    if (!trailed.ok) return { ok: false, reason: trailed.reason };
-    return { ...base, slots: trailed.value.slots, retired: trailed.value.retired };
   }
 
   /**
