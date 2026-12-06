@@ -1269,7 +1269,7 @@
         "slotConflictManualPosition": "Du hältst auf diesem Symbol und dieser Seite selbst eine Position. Ein Grid handelt nicht daneben.",
         "slotConflictManualOrder": "Du hast auf diesem Symbol und dieser Seite selbst eine offene Order. Ein Grid handelt nicht daneben.",
         "fillsUnjournalled": "Eine Ausführung dieses Grids von einem anderen Konto steht noch nicht im Journal. Schaffe Platz im Browserspeicher oder lade die App neu und versuche es dann erneut.",
-        "fillsUnreadable": "Die gespeicherte Ausführung einer Order dieses Grids ist nicht lesbar. Wähle beim Grid „Löschen“, um sie zu sehen und zu verwerfen.",
+        "fillsUnreadable": "Eine gespeicherte Ausführung, von der dieses Grid abhängt, ist nicht lesbar. Wähle beim Grid „Löschen“, um sie zu sehen und zu verwerfen.",
         "slotConflictUnreadable": "Offene Orders und Positionen der Börse konnten noch nicht gelesen werden, deshalb wurde nichts gestartet. Versuche es gleich noch einmal.",
         "state": "Das Grid befindet sich in einem Zustand, der diese Aktion nicht erlaubt.",
         "internal": "Unerwarteter Fehler. Die Details stehen im Log.",

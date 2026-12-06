@@ -238,6 +238,18 @@ describe("BUG-0889 — unreadable fills go only on the trader's word", () => {
     expect(boot().unreadableFor("g-1")).toBe(false);
   });
 
+  it("halts every grid while a whole stored text cannot be read: any order may be in it", () => {
+    localStorage.setItem(key, "{not json");
+    const book = createLiveFillBook(fillMarksStore(localStorage));
+    expect(book.unreadableFor("g-1")).toBe(true);
+
+    nextFill();
+
+    expect(createLiveFillBook(fillMarksStore(localStorage)).unreadableFor("g-3")).toBe(true);
+    expect(discardUnreadableGridFills("g-1", unreadableGridFills("g-1"))).toBe(true);
+    expect(book.unreadableFor("g-3")).toBe(false);
+  });
+
   it("shows a stored fill nothing could ever match in the journal", () => {
     const { cumulative: _none, ...nameless } = fill;
     storeMarks([nameless]);

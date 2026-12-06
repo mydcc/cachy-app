@@ -39,8 +39,9 @@ that names the consequence. Never discard it on its own.
 Branch `fix/live-grid-unreadable-fill-store`. The engine rewrote its fill marks
 on the next fill and so dropped what it could not read. A mark it cannot read now
 stays where it is, nothing of that order is booked and its grid places nothing
-while the rest of the book goes on (damage that names no grid halts one only once
-its order is reported); anything else a write
+while the rest of the book goes on (a stored text that cannot be read at all halts
+every grid; other damage that names no grid halts one only once its order is
+reported); anything else a write
 would lose is set aside first, and while that fails nothing is written. The refused delete shows
 the damaged data and offers to discard exactly that; readable fills stay. An
 unreadable journal is reported as such (BUG-0891).

@@ -208,12 +208,20 @@ export function discardUnreadableGridFills(gridId: string, shown: string): boole
  * fails nothing is written.
  */
 export function fillMarksStore(storage: Storage): FillMarksStore {
+  // Asked before every placement: the marks are parsed only when they changed.
+  let parsed: { raw: string; damage: Damage[] } | undefined;
+  const liveDamage = (): Damage[] => {
+    const raw = storage.getItem(MARKS_KEY) ?? "{}";
+    if (parsed?.raw !== raw) parsed = { raw, damage: readStore(raw).damage };
+    return parsed.damage;
+  };
   return {
     read: () => asRecord(storage.getItem(MARKS_KEY) ?? "{}") ?? {},
-    // Only what names the grid: damage naming none holds deletions, not trading.
+    // What names the grid, and a whole text that cannot be read: any order may
+    // be in that one. Other damage naming none holds deletions, not trading.
     holdsUnreadable: (gridId) =>
-      [...readStore(storage.getItem(MARKS_KEY) ?? "{}", gridId).damage, ...setAside(storage)].some(
-        (found) => found.grid === gridId,
+      [...liveDamage(), ...setAside(storage)].some(
+        (found) => found.grid === gridId || (found.grid === null && asRecord(found.text) === null),
       ),
     write: (all) => {
       const before = storage.getItem(MARKS_KEY);
