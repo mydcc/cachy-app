@@ -1122,6 +1122,7 @@ export type TranslationKey =
   | "botsList.grid.refusal.liveVenueSettingsUnknown"
   | "botsList.grid.refusal.symbolStepsUnknown"
   | "botsList.grid.refusal.gridBelowMinQuantity"
+  | "botsList.grid.refusal.positionMismatch"
   | "botsList.grid.refusal.liveMarginNotIsolated"
   | "botsList.grid.refusal.liveLeverageMismatch"
   | "botsList.grid.refusal.liveHedgeModeRequired"

@@ -37,6 +37,7 @@ import type { GridRuntimeEnvironment } from "./gridRuntime";
 import {
     createLiveGridEnvironment,
     VENUE_EXIT_UNEXPLAINED,
+    VENUE_POSITION_REDUCED,
     VENUE_STOP_MISSING,
     type LiveEnvironmentDeps,
 } from "./liveGridEnvironment";
@@ -1128,6 +1129,76 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(close.exitPrice?.toString()).toBe("42000");
         expect(close.exitOrigin).toBe("bot");
         expect(close.isPaper).toBe(false);
+    });
+});
+
+describe("BUG-0900 — a position the venue reduced without a fill of the grid's own", () => {
+    const pos = (qty: string): LiveBookPosition => ({
+        symbol: "BTCUSDT",
+        side: "long",
+        qty,
+        positionId: "pos-1",
+        entryPrice: "41000",
+    });
+
+    function setup() {
+        let now = 1000;
+        const base = { ...baseEnv(), now: () => now } as GridRuntimeEnvironment;
+        const onPositionReduced = vi.fn();
+        const d = deps({ onPositionReduced });
+        d.positions.push(pos("0.05"));
+        const env = createLiveGridEnvironment(base, d.value);
+        env.fills();
+        return { d, env, onPositionReduced, advance: (ms: number) => (now += ms) };
+    }
+
+    it("halts the grid once the shortfall has stood for the debounce, and opens nothing meanwhile", async () => {
+        const { d, env, onPositionReduced, advance } = setup();
+
+        // ADL or a tiered reduction: 0.02 gone, no close of the grid's own booked.
+        d.positions.splice(0, 1, pos("0.03"));
+        env.fills();
+        expect(onPositionReduced).not.toHaveBeenCalled();
+
+        advance(20_000);
+        env.fills();
+        expect(onPositionReduced).toHaveBeenCalledWith("g-1");
+        await expect(env.placeGridOrder(anOpening)).rejects.toThrow(VENUE_POSITION_REDUCED);
+    });
+
+    it("does not read the grid's own close as a reduction, even when the venue shows it first", () => {
+        const { d, env, onPositionReduced, advance } = setup();
+
+        d.positions.splice(0, 1, pos("0.03"));
+        env.fills();
+        d.fills.push({
+            gridId: "g-1",
+            slotIndex: 0,
+            leg: "close",
+            side: "SELL",
+            orderId: "o-2",
+            qty: new Decimal("0.02"),
+            price: new Decimal("42000"),
+            at: 3000,
+        });
+        env.fills();
+        advance(20_000);
+        env.fills();
+
+        expect(onPositionReduced).not.toHaveBeenCalled();
+    });
+
+    it("lets a lagging read recover: the position shown whole again clears the suspicion", () => {
+        const { d, env, onPositionReduced, advance } = setup();
+
+        d.positions.splice(0, 1, pos("0.03"));
+        env.fills();
+        d.positions.splice(0, 1, pos("0.05"));
+        env.fills();
+        advance(20_000);
+        env.fills();
+
+        expect(onPositionReduced).not.toHaveBeenCalled();
     });
 });
 

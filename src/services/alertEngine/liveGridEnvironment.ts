@@ -159,6 +159,11 @@ export interface LiveEnvironmentDeps {
   /** Review #5 — the venue closed a grid's position itself (its stop): stop the run. */
   onExternalExit?: (gridId: string) => void;
   /**
+   * BUG-0900 — the venue made a position smaller with no fill of the grid's own
+   * behind it (ADL, a tiered liquidation reduction): halt the run, flatten nothing.
+   */
+  onPositionReduced?: (gridId: string) => void;
+  /**
    * ADR-0031 decision 8 — a placement the venue refused, rate-limited or left
    * unanswered: the book is read before the next one.
    */
@@ -334,6 +339,15 @@ export const VENUE_EXIT_UNEXPLAINED = "venue-exit-unexplained";
 
 /** How long an unexplained exit waits before its trades are read again. */
 const EXIT_RETRY_MS = 5_000;
+
+/**
+ * BUG-0900 — how long a position's shortfall must stand before the grid halts:
+ * the venue's position and the grid's own fills arrive on separate channels,
+ * and one can show a close before the other has booked it.
+ */
+const REDUCTION_CONFIRM_MS = 15_000;
+
+export const VENUE_POSITION_REDUCED = "venue-position-reduced";
 
 /** The slot a venue position belongs to, when a running live grid holds it. */
 function ownerOfPosition(
@@ -763,8 +777,13 @@ export function createLiveGridEnvironment(
    * did not land cannot leave a ladder laid again under a booked loss.
    */
   const closedByVenue = new Map<string, number>();
+  /** BUG-0900 — a position seen smaller than its own closes explain, until it stays so. */
+  const reductionSuspects = new Map<string, { gridId: string; shortfall: Decimal; since: number }>();
+  /** BUG-0900 — grids halted for a reduction; they open nothing until they stop. */
+  const reducedByVenue = new Set<string>();
   const exitUnexplained = (gridId: string): boolean =>
     closedByVenue.has(gridId) ||
+    reducedByVenue.has(gridId) ||
     [...pendingExits.values()].some((exit) => exit.gridId === gridId && !exit.provisional);
 
   const notePositions = (grid: GridDocument): void => {
@@ -784,6 +803,17 @@ export function createLiveGridEnvironment(
       const qty = deps.venue.positions().find((p) => p.positionId === positionId)?.qty;
       if (qty === undefined) continue;
       const seen = new Decimal(qty);
+      const before = lastSeenQty.get(positionId);
+      if (before !== undefined && seen.lt(before)) {
+        // What the grid's own closes since the last read explain is no reduction.
+        const shortfall = before.minus(closedSinceSeen.get(positionId) ?? 0).minus(seen);
+        if (shortfall.gt(0) && !reductionSuspects.has(positionId)) {
+          reductionSuspects.set(positionId, { gridId: grid.id, shortfall, since: clock() });
+        }
+      } else if (before !== undefined && seen.gt(before)) {
+        // The position grew back (a lagging read, or an opening): nothing was taken.
+        reductionSuspects.delete(positionId);
+      }
       if (!lastSeenQty.get(positionId)?.eq(seen)) {
         lastSeenQty.set(positionId, seen);
         closedSinceSeen.set(positionId, new Decimal(0));
@@ -889,6 +919,8 @@ export function createLiveGridEnvironment(
       for (const side of ["long", "short"] as const) knownPositionIds.delete(`${grid.id}:${side}`);
       for (const [key, exit] of [...pendingExits]) if (exit.gridId === grid.id) pendingExits.delete(key);
       closedByVenue.delete(grid.id);
+      reducedByVenue.delete(grid.id);
+      for (const [id, suspect] of [...reductionSuspects]) if (suspect.gridId === grid.id) reductionSuspects.delete(id);
       // N14: a later run starts with no side awaiting a stop and none refused.
       openedSides.delete(grid.id);
       unprotected.delete(grid.id);
@@ -927,6 +959,22 @@ export function createLiveGridEnvironment(
       adopted = true;
     }
     if (adopted) persistOpenings();
+    for (const [positionId, suspect] of [...reductionSuspects]) {
+      if (suspect.gridId !== grid.id) continue;
+      const stillShort = suspect.shortfall.minus(closedSinceSeen.get(positionId) ?? 0);
+      if (!stillShort.gt(0) || ![...current.values()].includes(positionId)) {
+        reductionSuspects.delete(positionId);
+        continue;
+      }
+      if (now - suspect.since < REDUCTION_CONFIRM_MS) continue;
+      reductionSuspects.delete(positionId);
+      reducedByVenue.add(grid.id);
+      logger.error(
+        "alerts",
+        `[LiveGrid] The venue reduced position ${positionId} of grid ${grid.id} by ${stillShort.toString()} with no fill of the grid's own; halting it`,
+      );
+      deps.onPositionReduced?.(grid.id);
+    }
     for (const [exitKey, exit] of [...pendingExits]) {
       if (exit.gridId !== grid.id || exit.reading || now < exit.nextAt) continue;
       exit.reading = true;
@@ -1304,6 +1352,9 @@ export function createLiveGridEnvironment(
       }
       if (params.leg === "open" && unprotected.has(params.attribution.botId)) {
         throw new Error(VENUE_STOP_MISSING);
+      }
+      if (params.leg === "open" && reducedByVenue.has(params.attribution.botId)) {
+        throw new Error(VENUE_POSITION_REDUCED);
       }
       if (params.leg === "open" && exitUnexplained(params.attribution.botId)) {
         throw new Error(VENUE_EXIT_UNEXPLAINED);

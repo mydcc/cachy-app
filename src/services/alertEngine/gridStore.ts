@@ -70,7 +70,17 @@ export type GridLifecycleStatus =
   | "closed";
 /** `start_refused`: the start trigger fired and the start was refused; not retried. */
 /** `price_stop`: a pure price stop reached by the mark price (FEAT-0873). */
-export type GridStopReason = "manual" | "stop_out" | "price_stop" | "start_refused";
+/**
+ * `position_mismatch` (BUG-0900): the venue made a live grid's position smaller
+ * with no fill of the grid's own (ADL, a tiered liquidation reduction). The run
+ * is paused with its orders withdrawn and its position left as it is.
+ */
+export type GridStopReason =
+  | "manual"
+  | "stop_out"
+  | "price_stop"
+  | "start_refused"
+  | "position_mismatch";
 
 /** FEAT-0872 — the most shifts any grid document may state (core: `GRID_MAX_SHIFTS`). */
 export const GRID_MAX_TRAIL_SHIFTS = 1000;
@@ -269,7 +279,8 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     obj.stopReason === "manual" ||
     obj.stopReason === "stop_out" ||
     obj.stopReason === "price_stop" ||
-    obj.stopReason === "start_refused"
+    obj.stopReason === "start_refused" ||
+    obj.stopReason === "position_mismatch"
   ) {
     record.stopReason = obj.stopReason;
   }
