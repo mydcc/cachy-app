@@ -11,7 +11,7 @@ import { describe, it, expect } from "vitest";
 import { Decimal } from "decimal.js";
 import type { GridSlot } from "./gridLadder";
 import type { EvaluationCandle } from "../rules/types";
-import { replayGrid, type GridReplayInput } from "./gridBacktest";
+import { planGridStart, replayGrid, type GridReplayInput } from "./gridBacktest";
 
 const MIN = 60_000;
 const D = (v: string | number) => new Decimal(v);
@@ -142,5 +142,93 @@ describe("replayGrid — ADR-0033 fill model", () => {
     expect(result.notModelled).toEqual(
       expect.arrayContaining(["funding", "slippage", "partial-fills", "queue-position", "outages"]),
     );
+  });
+});
+
+const ladder: GridSlot[] = [100, 110, 120].map((p, index) => ({
+  index,
+  side: "long" as const,
+  openPrice: D(p),
+  closePrice: D(p + 10),
+  quantity: D(1),
+}));
+const shortLadder: GridSlot[] = ladder.map((s) => ({ ...s, side: "short" as const, openPrice: s.closePrice, closePrice: s.openPrice }));
+
+describe("planGridStart — which openings rest at the start (BUG-0875, ADR-0027 point 13)", () => {
+  it("rests the long levels below the start price and holds back the others", () => {
+    const plan = planGridStart(ladder, D(115), false);
+
+    expect(plan.resting).toEqual([0, 1]);
+    expect(plan.heldBack).toEqual([2]);
+    expect(plan.takerOpenings).toEqual([]);
+  });
+
+  it("holds back a level that sits exactly on the start price", () => {
+    expect(planGridStart(ladder, D(110), false).heldBack).toEqual([1, 2]);
+  });
+
+  it("rests the short levels above the start price", () => {
+    const plan = planGridStart(shortLadder, D(115), false);
+
+    expect(plan.resting).toEqual([1, 2]);
+    expect(plan.heldBack).toEqual([0]);
+  });
+
+  it("takes the losing-side levels at once with open_on_start", () => {
+    const plan = planGridStart(ladder, D(115), true);
+
+    expect(plan.resting).toEqual([0, 1]);
+    expect(plan.takerOpenings).toEqual([2]);
+    expect(plan.heldBack).toEqual([]);
+  });
+});
+
+describe("replayGrid — held-back levels and open_on_start", () => {
+  it("rests a held-back level only after a candle closes past its line, from the next candle on", () => {
+    const base = { slots: [ladder[2]], restingOpenings: [], heldBack: [2] };
+    const early = replayGrid(input([candle(0, 125, 126, 100, 119)], base));
+    expect(early.fills).toHaveLength(0);
+
+    const released = replayGrid(
+      input([candle(0, 121, 122, 121, 121), candle(1, 121, 121, 120, 120), candle(2, 120, 120, 118, 119)], base),
+    );
+    // released by candle 0's close (121 > 120); candle 1 only touches 120; candle 2 trades through
+    expect(released.fills.map((f) => [f.candleIndex, f.leg])).toEqual([[2, "open"]]);
+  });
+
+  it("does not release a held-back level on a wick past its line when the candle closes short of it", () => {
+    const result = replayGrid(
+      input([candle(0, 119, 125, 118, 119), candle(1, 119, 119, 112, 113)], {
+        slots: [ladder[2]],
+        restingOpenings: [],
+        heldBack: [2],
+      }),
+    );
+
+    expect(result.fills).toHaveLength(0);
+  });
+
+  it("does not fill a held-back level in the candle that releases it", () => {
+    const result = replayGrid(
+      input([candle(0, 121, 122, 118, 121)], { slots: [ladder[2]], restingOpenings: [], heldBack: [2] }),
+    );
+
+    expect(result.fills).toHaveLength(0);
+  });
+
+  it("books a taker opening at its own line in the first candle, and rests its counter-order from the next", () => {
+    const result = replayGrid(
+      input([candle(0, 115, 131, 114, 130), candle(1, 130, 131, 129, 130)], {
+        slots: [ladder[2]],
+        restingOpenings: [],
+        takerOpenings: [2],
+      }),
+    );
+
+    expect(result.fills.map((f) => [f.candleIndex, f.leg, f.price.toString(), f.liquidity])).toEqual([
+      [0, "open", "120", "taker"],
+      [1, "close", "130", "maker"],
+    ]);
+    expect(result.fees.taker.toString()).toBe("0.24");
   });
 });
