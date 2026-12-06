@@ -38,6 +38,12 @@ export class JournalManager {
   private unreadableText: string | null = null;
   /** When the trader was last told; a blocked write is repeated no more than every half minute. */
   private unreadableNotedAt = 0;
+  /**
+   * BUG-0893 — entries older than the display limit. They are not shown, but
+   * they are stored text: every write puts them back in front, so a save never
+   * shortens the journal on disk.
+   */
+  private beyondLimit: unknown[] = [];
   private unloadHandler: (() => void) | null = null;
 
   constructor() {
@@ -124,6 +130,7 @@ export class JournalManager {
         // Assuming append-only: latest are at the end.
         const limit = 1000;
         const sliced = parsedData.length > limit ? parsedData.slice(-limit) : parsedData;
+        this.beyondLimit = parsedData.length > limit ? parsedData.slice(0, -limit) : [];
         this.entries = sliced.map((trade) => normalizeJournalEntry(trade));
 
         // Auto-calculate missing ATR values for closed trades. Nobody awaits
@@ -206,7 +213,7 @@ export class JournalManager {
     // A save in flight holds an older snapshot: it must take a new one.
     this.syncWrites += 1;
     try {
-      const data = $state.snapshot(this.entries);
+      const data = this.storedEntries();
       const json = JSON.stringify(data);
       const current = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
 
@@ -240,7 +247,7 @@ export class JournalManager {
         do {
           this.pendingSaveRequested = false;
           const writes = this.syncWrites;
-          const data = $state.snapshot(this.entries);
+          const data = this.storedEntries();
           const json = await serializationService.stringifyAsync(data);
           if (writes !== this.syncWrites) {
             this.pendingSaveRequested = true;
@@ -294,7 +301,7 @@ export class JournalManager {
     this.entries.push(entry);
     this.scheduleSave();
     if (this.entries.length > 1000) {
-      this.entries.shift();
+      this.beyondLimit.push($state.snapshot(this.entries.shift()));
     }
     return true;
   }
@@ -328,9 +335,25 @@ export class JournalManager {
     this.scheduleSave();
   }
 
+  /** Replaces what is shown; entries beyond the display limit stay stored (BUG-0893). */
   set(entries: JournalEntry[]) {
     this.entries = entries;
     this.scheduleSave();
+  }
+
+  /** Deliberately empties the journal, including the entries beyond the display limit. */
+  clear() {
+    this.beyondLimit = [];
+    this.set([]);
+  }
+
+  /** What is written: the entries beyond the limit first, minus any the shown ones replaced. */
+  private storedEntries(): unknown[] {
+    const shown = $state.snapshot(this.entries);
+    if (this.beyondLimit.length === 0) return shown;
+    const ids = new Set(shown.map((e) => String(e.id)));
+    const older = this.beyondLimit.filter((e) => !ids.has(String((e as { id?: unknown })?.id)));
+    return [...older, ...shown];
   }
 
   // Legacy support

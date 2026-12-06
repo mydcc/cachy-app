@@ -302,7 +302,7 @@ export const app = {
       "confirm",
     );
     if (confirmed) {
-      journalState.set([]);
+      journalState.clear();
     }
   },
 

@@ -2,7 +2,7 @@
 id: BUG-0893
 title: Loading the journal keeps the last 1000 entries and the next save drops the rest
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -21,7 +21,7 @@ next save, with no copy of the older entries.
 
 ## Evidence
 
-**Derived, not reproduced.** `JournalManager.load`
+**Reproduced** by `journal_limit.test.ts` before the fix. `JournalManager.load`
 (`src/stores/journal.svelte.ts`) slices the parsed array to the last 1000
 entries into `entries`; `persistNow` and `save` write `entries` back.
 Found in the review of BUG-0892.
@@ -37,7 +37,14 @@ write a shorter journal without a kept copy.
 
 ## Acceptance criteria
 
-- [ ] A test with 1001 stored entries leaves all 1001 stored after a save
+- [x] A test with 1001 stored entries leaves all 1001 stored after a save
+
+## Resolution
+
+`JournalManager` keeps the entries beyond the display limit (`beyondLimit`),
+also those pushed out by `addEntry`, and writes them in front of the shown ones
+on every save. `set` replaces only what is shown; `clear` (clear-journal action)
+drops them too.
 
 ## Out of scope
 
