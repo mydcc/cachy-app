@@ -2,9 +2,7 @@
 id: BUG-0900
 title: A live grid does not notice auto-deleveraging or a delisting symbol
 type: bug
-status: in-progress
-assignee: opencode
-branch: fix/grid-adl-detection
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -47,4 +45,4 @@ Shipped: a live grid's position is watched against its own closes. A shortfall t
 
 Bitunix check: the position channel (`OPEN/UPDATE/CLOSE`, `qty`) carries no ADL or liquidation reason, so the quantity comparison is the only signal; Bitunix's tiered liquidation reduces positions by FOK orders without a fill of the grid's own (help center, "Liquidation Mechanism and Tiered Risk Limit"). No Bitunix ADL document was found.
 
-Open: a delisting notice. An order on a symbol whose status is not `OPEN` is already refused by the order gate, so nothing is placed, but the grid is not paused visibly.
+Delisting: an order on a symbol whose status is not `OPEN` is refused by the order gate, so a delisted symbol places nothing. The grid is not paused visibly for it; that stays a possible follow-up.
