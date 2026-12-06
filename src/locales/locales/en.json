@@ -4513,6 +4513,7 @@
     "invalidTrade": "Invalid trade.",
     "priceFetchFailed": "Price fetch failed.",
     "atrFetchFailed": "ATR fetch failed.",
+    "atrNotEnoughData": "Could not compute the ATR for this timeframe (not enough candles).",
     "saveFailed": "Save failed.",
     "modifyFailed": "Failed to modify order.",
     "createFailed": "Failed to create order."
