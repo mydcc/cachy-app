@@ -75,7 +75,7 @@
     let { window: win }: Props = $props();
 
     // Top-Level Main Tab State
-    type JournalMainTab = "overview" | "table" | "deepDive";
+    type JournalMainTab = "overview" | "table" | "deepDive" | "bots";
     let activeMainTab: JournalMainTab = $state("table");
 
     // State for Chart Preset within Overview
@@ -814,6 +814,17 @@
                 <span class="tab-label-long">{$_("journal.presets.deepDive")}</span>
                 <span class="tab-label-short">{$_("journal.presets.deepDiveShort")}</span>
             </button>
+            <!-- FEAT-0613 escape: journal tab strip (class:active) — the shared tab bar is FEAT-0607's; this strip stays journal-local until then -->
+            <button
+                class="tab-btn"
+                class:active={activeMainTab === "bots"}
+                data-testid="journal-main-tab-bots"
+                onclick={() => (activeMainTab = "bots")}
+            >
+                <span class="tab-icon">🤖</span>
+                <span class="tab-label-long">{$_("journal.presets.botTrackRecord")}</span>
+                <span class="tab-label-short">{$_("journal.presets.botTrackRecordShort")}</span>
+            </button>
         </div>
     </div>
 
@@ -833,7 +844,7 @@
 
     <!-- TAB 2: JOURNAL TABLE (PRIMARY WORKFLOW) -->
     {#if activeMainTab === "table"}
-        <div class="table-view space-y-4">
+        <div class="table-view space-y-4" data-testid="journal-table-view">
             <JournalFilters
                 bind:searchQuery={tradeState.journalSearchQuery}
                 bind:filterStatus={tradeState.journalFilterStatus}
@@ -855,15 +866,6 @@
                 filteredCount={processedTrades.length}
                 ontoggleSettings={() => (showColumnSettings = !showColumnSettings)}
                 actions={syncAction}
-            />
-
-            <!-- FEAT-0812: one card per bot, above the rows they produced -->
-            <JournalBotCards
-                records={botRecords}
-                {botNames}
-                unattributedCount={unattributedTrades}
-                {selectedBotId}
-                onselect={selectBot}
             />
 
             <!-- Column Settings Dialog Popover -->
@@ -1013,6 +1015,25 @@
                 {themeColors}
                 {tradeMode}
                 onfilterDateChange={(data) => handleDateFilterChange(data)}
+            />
+        </div>
+    {/if}
+
+    <!-- TAB 4: BOT TRACK RECORD -->
+    {#if activeMainTab === "bots"}
+        <div class="bots-view space-y-4">
+            <!-- FEAT-0895: the record keeps its own room. A card still answers
+                 "show me this bot's trades"; it just answers by opening the
+                 trade tab instead of pushing the table down. -->
+            <JournalBotCards
+                records={botRecords}
+                {botNames}
+                unattributedCount={unattributedTrades}
+                {selectedBotId}
+                onselect={(botId) => {
+                    selectBot(botId);
+                    if (botId !== "") activeMainTab = "table";
+                }}
             />
         </div>
     {/if}

@@ -77,7 +77,7 @@ const EXPECTED_ESCAPES: Record<string, number> = {
   "src/components/inputs/ExchangeAccountControls.svelte": 2,
   "src/components/results/PlaceOrderPanel.svelte": 1,
   // FEAT-0613 — journal and window chrome.
-  "src/components/shared/JournalContent.svelte": 3,
+  "src/components/shared/JournalContent.svelte": 4,
   "src/components/shared/journal/JournalFilters.svelte": 3,
   "src/components/shared/journal/JournalTable.svelte": 2,
   "src/components/shared/journal/TradeDetailDrawer.svelte": 2,

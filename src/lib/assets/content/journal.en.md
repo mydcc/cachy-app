@@ -64,11 +64,12 @@ Successful trading is based on a repeatable process. The **Calculator** and the 
 
 ### Journal Overview & Navigation
 
-The Journal has three main views:
+The Journal has four main views:
 
 1. **Overview:** Charts and dashboards — the Performance Dashboard with 5 tabs (Performance, Quality, Direction, Discipline, Costs).
 2. **Trades table:** Shows all your trades in a detailed overview with filter and sort functions.
 3. **Deep Dive:** 10 specialized analysis tabs (described below).
+4. **Bot Track Record:** One card per bot, separate from the trade table (described below).
 
 <a id="data-management"></a>
 
@@ -140,7 +141,7 @@ Immediately recognize which assets you harmonize with and which coins destroy yo
 
 ### Bot track record
 
-Above the trade rows, one card per bot summarizes what the bot's own exits earned: Trades, Win rate, Avg R, Expectancy, Max drawdown, Total PnL, Avg holding and an equity sparkline. Grid bots also show Unrealized PnL and mark-to-market equity. Click a card to show only that bot's trades; click it again (or "Show all trades") to clear the filter. A version badge appears when a bot has traded with more than one strategy version. A deleted rule keeps its record and is marked "deleted".
+In the **Bot Track Record** tab, one card per bot summarizes what the bot's own exits earned: Trades, Win rate, Avg R, Expectancy, Max drawdown, Total PnL, Avg holding and an equity sparkline. Grid bots also show Unrealized PnL and mark-to-market equity. Click a card to open the trade table filtered to that bot; click it again (or "Show all trades") to clear the filter. A version badge appears when a bot has traded with more than one strategy version. A deleted rule keeps its record and is marked "deleted".
 
 Trades closed before attribution existed carry no bot attribution: they are left out of every bot record and counted in a note below the cards.
 

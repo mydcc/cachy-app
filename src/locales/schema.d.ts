@@ -1277,6 +1277,8 @@ export type TranslationKey =
   | "journal.presets.overviewShort"
   | "journal.presets.tableShort"
   | "journal.presets.deepDiveShort"
+  | "journal.presets.botTrackRecord"
+  | "journal.presets.botTrackRecordShort"
   | "journal.presets.compact"
   | "journal.presets.standard"
   | "journal.presets.feesExecution"

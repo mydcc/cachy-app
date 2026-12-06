@@ -64,11 +64,12 @@ Erfolgreiches Trading basiert auf einem wiederholbaren Prozess. Der **Calculator
 
 ### Journal-Übersicht & Navigation
 
-Das Journal hat drei Hauptansichten:
+Das Journal hat vier Hauptansichten:
 
 1. **Übersicht:** Charts und Dashboards — das Performance Dashboard mit 5 Tabs (Performance, Quality, Direction, Discipline, Costs).
 2. **Trades-Tabelle:** Zeigt alle deine Trades in einer detaillierten Übersicht mit Filter- und Sortierfunktionen.
 3. **Deep Dive:** 10 spezialisierte Analyse-Tabs (unten beschrieben).
+4. **Bot-Bilanz:** Eine Karte pro Bot, getrennt von der Trades-Tabelle (unten beschrieben).
 
 <a id="datenmanagement"></a>
 
@@ -140,7 +141,7 @@ Erkenne sofort, mit welchen Assets du harmonierst und welche Coins dein Konto ve
 
 ### Bot-Track-Record
 
-Über den Trade-Zeilen fasst eine Karte pro Bot zusammen, was die Exits des Bots selbst eingebracht haben: Trades, Win Rate, Avg R, Expectancy, Max Drawdown, Gesamt PnL, durchschnittliche Haltedauer und eine Equity-Sparkline. Grid-Bots zeigen zusätzlich Unrealized PnL und Mark-to-Market-Equity. Klick auf eine Karte zeigt nur die Trades dieses Bots; erneuter Klick (oder "Alle Trades anzeigen") hebt den Filter auf. Ein Versions-Badge erscheint, wenn ein Bot mit mehr als einer Strategie-Version gehandelt hat. Eine gelöschte Regel behält ihren Record und wird als "gelöscht" markiert.
+Im Tab **Bot-Bilanz** fasst eine Karte pro Bot zusammen, was die Exits des Bots selbst eingebracht haben: Trades, Win Rate, Avg R, Expectancy, Max Drawdown, Gesamt PnL, durchschnittliche Haltedauer und eine Equity-Sparkline. Grid-Bots zeigen zusätzlich Unrealized PnL und Mark-to-Market-Equity. Klick auf eine Karte öffnet die Trades-Tabelle, gefiltert auf genau diesen Bot; erneuter Klick (oder "Alle Trades anzeigen") hebt den Filter auf. Ein Versions-Badge erscheint, wenn ein Bot mit mehr als einer Strategie-Version gehandelt hat. Eine gelöschte Regel behält ihren Record und wird als "gelöscht" markiert.
 
 Trades, die vor der Attribution geschlossen wurden, tragen keine Bot-Zuordnung: Sie bleiben aus jedem Bot-Record draußen und werden in einem Hinweis unter den Karten gezählt.
 
