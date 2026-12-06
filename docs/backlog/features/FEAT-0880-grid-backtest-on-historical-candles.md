@@ -4,7 +4,7 @@ title: Backtest a grid document on historical candles, honestly
 type: feature
 status: in-progress
 assignee: opencode
-branch: feature/grid-backtest-trailing
+branch: feature/grid-backtest-derive
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -91,10 +91,13 @@ it takes are the runtime's own pure functions (`gridSlots`, `counterOrderOf`,
 and taker openings. Stage 3: a trailing window (`GridReplayTrail`) moves one
 step per closed candle through `gridTrailShiftDue`/`gridTrailedSlots`, cancels
 the resting openings, places the new window against the close, keeps the closing
-order of a level it left and moves the price stops with it. Open: deriving
-the slots, lines, trail and stops from a `GridDocument` (neutral grids), the
-divergence test against the runtime, the report with the liquidation path
-check, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-trailing`.
+order of a level it left and moves the price stops with it. Stage 4:
+`deriveGridReplay` builds the replay input from a `GridDocument` (neutral grids
+included) through the runtime's own range, ladder (`buildGridLadder`, extracted
+from `GridRuntime.ladderOf`, which now calls it), start split, stops and trailed
+window, and names what candles cannot read (`start_trigger`, `trend_filter`,
+indicator `stop_out`). Open: the divergence test against the runtime, the report with the liquidation path
+check, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-derive`.
 
 ## Out of scope
 
