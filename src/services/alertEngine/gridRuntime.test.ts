@@ -2119,6 +2119,46 @@ describe("BUG-0875 — a grid start never buys or sells through the market", () 
     expect(restingOpens("grid-1")).not.toContain("43000");
   });
 
+  async function sellOnFortyThreeThousand(): Promise<void> {
+    setLivePrice("42500");
+    saveGrid(makeGrid());
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    setLivePrice("41900");
+    await vi.waitFor(() => {
+      expect(paperState.orders.some((o) => o.clientOrderId === "grid:grid-1:s2:close")).toBe(true);
+    });
+    setLivePrice("43000");
+    await vi.waitFor(() => {
+      expect(paperState.fills.filter((f) => f.clientOrderId === "grid:grid-1:s2:close")).toHaveLength(1);
+    });
+  }
+
+  it("releases the level again once the price reaches the line above it after the sell (BUG-0896)", async () => {
+    await sellOnFortyThreeThousand();
+    await gridRuntime.reconcileGrid("grid-1");
+    expect(restingOpens("grid-1")).not.toContain("43000");
+
+    setLivePrice("44000");
+
+    await vi.waitFor(() => {
+      expect(restingOpens("grid-1")).toContain("43000");
+    });
+  });
+
+  it("does not let a price touch recorded before the latest own fill override that fill (BUG-0896)", async () => {
+    await sellOnFortyThreeThousand();
+    // A tick above the line sold on, so the level could rest as a maker.
+    setLivePrice("43100");
+    // A touch from before the sell, however its clock reads: an own fill is newer.
+    patchGridState("grid-1", {
+      lastTouch: { price: "45000", direction: "up", afterFillId: "a-fill-that-is-no-longer-the-latest" },
+    });
+
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(restingOpens("grid-1")).not.toContain("43000");
+  });
+
   it("places a short grid's skipped level only once the price has reached the line below it", async () => {
     // Short slot 0 opens on 41000 and closes on 40000.
     setLivePrice("41500");

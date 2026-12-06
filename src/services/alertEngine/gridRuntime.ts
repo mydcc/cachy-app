@@ -410,6 +410,29 @@ function clearsLastTouched(side: GridDirection, openPrice: Decimal, lastTouched:
   return side === "long" ? openPrice.lt(lastTouched) : openPrice.gt(lastTouched);
 }
 
+/** The newest fill of one grid in a run, as its slot and leg. */
+interface OwnFill {
+  fillId: string;
+  slotIndex: number;
+  leg: "open" | "close";
+}
+
+/** The newest fill of grid `gridId` in this run, or `null` before its first. */
+function newestOwnFill(
+  gridId: string,
+  fills: readonly PaperFill[],
+  runtime: GridRuntimeRecord | undefined,
+): OwnFill | null {
+  let newest: OwnFill | null = null;
+  for (const fill of runFillsSince(fills, runtime?.startedAt, runtime?.startedAfterFillId)) {
+    const parsed = parseGridOrderClientId(fill.clientOrderId);
+    if (parsed !== null && parsed.gridId === gridId) {
+      newest = { fillId: fill.fillId, slotIndex: parsed.slotIndex, leg: parsed.leg };
+    }
+  }
+  return newest;
+}
+
 /**
  * BUG-0896 — the line this run touched last: the line of its latest own fill,
  * or the line a later watched price move reached (the highest line at or
@@ -418,15 +441,13 @@ function clearsLastTouched(side: GridDirection, openPrice: Decimal, lastTouched:
  */
 function lastTouchedLine(
   slots: readonly GridSlot[],
-  lastFill: { slotIndex: number; leg: "open" | "close"; atMs: number } | null,
+  lastFill: OwnFill | null,
   runtime: GridRuntimeRecord | undefined,
 ): Decimal | null {
   const touch = runtime?.lastTouch;
-  const touchCounts =
-    touch !== undefined &&
-    (runtime?.startedAt === undefined || touch.atMs >= runtime.startedAt) &&
-    (lastFill === null || touch.atMs > lastFill.atMs);
-  if (touchCounts) {
+  // A touch counts while no own fill came after it (order, not clock).
+  const touchCounts = touch !== undefined && touch.afterFillId === lastFill?.fillId;
+  if (touch !== undefined && touchCounts) {
     const price = new Decimal(touch.price);
     // A start splits the ladder at its price, wherever that falls between lines.
     if (touch.direction === "start") return price;
@@ -545,6 +566,19 @@ export class GridRuntime {
   }
 
   /**
+   * BUG-0896 — the touch a run restarts from when it takes openings again
+   * after a pause or a trend-filter withdrawal: the current price, as at a
+   * start. Nothing when there is no price; the old line then stays.
+   */
+  private restartTouch(
+    symbol: string,
+    env: GridRuntimeEnvironment,
+  ): Pick<GridRuntimeRecord, "lastTouch"> {
+    const price = env.referencePrice(symbol);
+    return price === null ? {} : { lastTouch: { price: price.toString(), direction: "start" } };
+  }
+
+  /**
    * BUG-0875 — a price the paper book settled against. A grid holding back
    * levels is reconciled once the price has passed the nearest of them, so the
    * level is placed as a resting order rather than one that crosses the book.
@@ -558,13 +592,16 @@ export class GridRuntime {
       const upward = held.longThreshold !== null && price.gte(held.longThreshold);
       const downward = held.shortThreshold !== null && price.lte(held.shortThreshold);
       if (!held.unpriced && !upward && !downward) continue;
+      const state = readGridState(gridId);
+      if (state?.status !== "active") continue;
       if (upward || downward) {
         // The price reached a line: that line is now the empty one (BUG-0896).
+        const newest = newestOwnFill(gridId, this.env.fills(), state);
         patchGridState(gridId, {
           lastTouch: {
             price: price.toString(),
             direction: upward ? "up" : "down",
-            atMs: this.env.now ? this.env.now() : Date.now(),
+            ...(newest !== null ? { afterFillId: newest.fillId } : {}),
           },
         });
       }
@@ -1682,7 +1719,7 @@ export class GridRuntime {
         trailShifts: undefined,
         lastTrailAnchorMs: undefined,
         // BUG-0896: the start price is the first gap; nothing above it buys yet.
-        lastTouch: { price: livePrice.toString(), direction: "start", atMs: nowMs },
+        lastTouch: { price: livePrice.toString(), direction: "start" },
         // FEAT-0876: what the trader accepted holds for this run's strategy, so
         // a resume asks only for a risk it did not accept, or after an edit.
         liquidationRiskAcceptedHash: gate.risks.length > 0 ? strategyHash : undefined,
@@ -1861,6 +1898,9 @@ export class GridRuntime {
         .filter((o) => o.origin === "bot" && o.botId === gridId && !isClosingOrder(o)).length;
       patchGridState(gridId, {
         status: "active",
+        // BUG-0896: a pause leaves no record of where the price went; the
+        // price it resumes at is the new first gap.
+        ...this.restartTouch(canonical.symbol, env),
         liquidationRiskAcceptedHash: gate.risks.length > 0 ? strategyHash : undefined,
         liquidationRisksAccepted: gate.risks.length > 0 ? gate.risks : undefined,
       });
@@ -2202,12 +2242,12 @@ export class GridRuntime {
     );
     // One pass over the run's fills, oldest first, so each slot keeps its latest leg.
     const latestSlotFill = new Map<number, "open" | "close">();
-    let lastOwnFill: { slotIndex: number; leg: "open" | "close"; atMs: number } | null = null;
+    let lastOwnFill: OwnFill | null = null;
     for (const fill of runFills) {
       const parsed = parseGridOrderClientId(fill.clientOrderId);
       if (parsed !== null && parsed.gridId === grid.id) {
         latestSlotFill.set(parsed.slotIndex, parsed.leg);
-        lastOwnFill = { slotIndex: parsed.slotIndex, leg: parsed.leg, atMs: fill.createdAt };
+        lastOwnFill = { fillId: fill.fillId, slotIndex: parsed.slotIndex, leg: parsed.leg };
       }
     }
     const lastTouched = lastTouchedLine(allSlots, lastOwnFill, runtime);
@@ -2601,7 +2641,10 @@ export class GridRuntime {
 
           if (unavailableFeeds.length > 0) {
             if (freshState.lastTrendFilter === false) {
-              patchGridState(grid.id, { lastTrendFilter: true });
+              patchGridState(grid.id, {
+                lastTrendFilter: true,
+                ...this.restartTouch(grid.symbol, env),
+              });
               if (freshState.status === "active") {
                 await this.reconcileGridUnlocked(grid, env);
               }
@@ -2627,7 +2670,10 @@ export class GridRuntime {
               freshState.lastTrendFilter === null ||
               freshState.lastTrendFilter === undefined
             ) {
-              patchGridState(grid.id, { lastTrendFilter: true });
+              patchGridState(grid.id, {
+                lastTrendFilter: true,
+                ...this.restartTouch(grid.symbol, env),
+              });
             }
             if (freshState.status === "active" && wasBlocked) {
               await this.reconcileGridUnlocked(grid, env);

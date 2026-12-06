@@ -29,8 +29,8 @@ down, so long and short grids looked alike.
 
 **Demonstrated.** The trader's paper journal of 2026-12-06 (LINKUSDT, long,
 relative range ±1 %, 16 levels) shows a close at 7.543 followed by an opening
-at 7.543. Three tests in `gridRuntime.test.ts` and two in `gridBacktest.test.ts`
-reproduce it and fail without the fix.
+at 7.543. Tests in `gridRuntime.test.ts` and `gridBacktest.test.ts` reproduce it and
+fail without the fix.
 
 ## Cause
 
@@ -50,7 +50,11 @@ no order, only buys rest below it and only sells above it.
 
 - The runtime keeps the line a run touched last: the line of its latest own
   fill, or the line a watched price move reached, or the start price until
-  either happens (`GridRuntimeRecord.lastTouch`, persisted).
+  either happens (`GridRuntimeRecord.lastTouch`, persisted). Which is later is
+  decided by fill order, never by clock: a price touch records the id of the
+  newest own fill and counts only while that is still the newest one (a venue's
+  clock and this device's differ). A resume and a returning trend filter
+  restart from the current price.
 - An opening order rests only on a line strictly below that line (long) or
   strictly above it (short), in addition to resting as a maker.
 - A held-back level is released once the price reaches the line it would close
@@ -72,8 +76,6 @@ below the start price rests at once. `open_on_start` is unchanged.
 
 ## Out of scope
 
-- Grids already running when this ships carry no `lastTouch` and keep the old
-  release rule until their first own fill or watched price move.
 - Fee threshold semantics (review finding M4 of #4806).
 
 ## Links

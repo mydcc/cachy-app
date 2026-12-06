@@ -193,7 +193,20 @@ describe("replayGrid — held-back levels and open_on_start", () => {
       input([candle(0, 121, 131, 121, 130), candle(1, 130, 130, 119, 121), candle(2, 121, 121, 118, 119)], base),
     );
     // released by candle 0's close on 130, the slot's selling line; candle 1 trades through 120
+    // (a close on 125, between the opening and the closing line, would release nothing: next test)
     expect(released.fills.map((f) => [f.candleIndex, f.leg])).toEqual([[1, "open"]]);
+  });
+
+  it("does not release a held-back level on a close between its opening and closing line", () => {
+    const result = replayGrid(
+      input([candle(0, 121, 126, 121, 125), candle(1, 125, 125, 119, 121)], {
+        slots: [ladder[2]],
+        restingOpenings: [],
+        heldBack: [2],
+      }),
+    );
+
+    expect(result.fills).toHaveLength(0);
   });
 
   it("keeps the line last crossed empty: a close past it but short of the next line releases nothing", () => {
