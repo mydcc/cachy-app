@@ -2750,6 +2750,26 @@ export class GridRuntime {
       return "held";
     }
 
+    // BUG-0897: a shifted window passes the gate a start and a resume pass
+    // (ADR-0027 point 17). A window the venue's leverage tiers would liquidate
+    // before its stop, or one with a risk the trader never accepted, stays put.
+    const gate = this.liquidationGateOf(grid, next.slots, state.rangeAnchor, env, shifts + 1);
+    const accepted = state.liquidationRisksAccepted ?? [];
+    const refused =
+      "refusal" in gate
+        ? gate.refusal
+        : gate.risks.every((risk) => accepted.includes(risk))
+          ? null
+          : liquidationUnconfirmedReason(gate.risks);
+    if (refused !== null) {
+      logger.warn(
+        "alerts",
+        `[GridRuntime] Grid ${grid.id} holds at shift ${shifts}: the next window fails the liquidation gate (${refused})`,
+      );
+      patchGridState(grid.id, { lastTrailAnchorMs: anchorMs });
+      return "held";
+    }
+
     patchGridState(grid.id, { trailShifts: shifts + 1, lastTrailAnchorMs: anchorMs });
     logger.log("alerts", `[GridRuntime] Grid ${grid.id} trailed to shift ${shifts + 1}`);
     await this.runSelfMutation(() => {
