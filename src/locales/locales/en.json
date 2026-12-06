@@ -3365,6 +3365,10 @@
       "deleteGridRefused": "Grid “{name}” cannot be deleted now: it is running or still holds positions or orders. Stop or close it first.",
       "deleteGridUnjournalled": "Grid “{name}” cannot be deleted: one of its fills is not in the journal yet. Close other Cachy tabs, reload the app and try again; if its exchange account is still set up, keep it active.",
       "deleteGridFillsUnreadable": "Grid “{name}” cannot be deleted: its stored fills cannot be read, so a fill could be lost.",
+      "deleteGridJournalUnreadable": "Grid “{name}” cannot be deleted: the stored journal cannot be read, so it cannot be checked for missing fills.",
+      "deleteGridDiscardWarning": "Discarding removes the data below for good. Any execution it describes will never reach the journal; check it against your exchange history first.",
+      "deleteGridDiscard": "Discard unreadable fills and delete",
+      "deleteGridDiscardFailed": "Nothing was discarded for grid “{name}”: the stored fills changed or cannot be written. Check what is shown and try again.",
       "deleteGridChanged": "This grid changed or was deleted in another tab. Reload the list.",
       "derivedFrom": "Promoted from the strategy {hash}…",
       "lineage": {

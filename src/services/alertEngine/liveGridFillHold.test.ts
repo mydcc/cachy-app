@@ -20,7 +20,8 @@ import { Decimal } from "decimal.js";
 
 import { CONSTANTS } from "../../lib/constants";
 import { setGridJournalPort } from "./gridBookBus";
-import { gridJournalHold } from "./liveGridFillHold";
+import { discardUnreadableGridFills, fillMarksStore, gridJournalHold, unreadableGridFills } from "./liveGridFillHold";
+import { createLiveFillBook } from "./liveGridVenue";
 
 const fill = {
   gridId: "g-1",
@@ -91,6 +92,87 @@ describe("BUG-0887 — whether a grid still owes the journal a fill", () => {
     storeMarks([fill]);
     localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, "{not json");
 
+    expect(gridJournalHold("g-1")).toBe("journal-unreadable");
+    expect(unreadableGridFills("g-1")).toBe("");
+  });
+});
+
+describe("BUG-0889 — unreadable fills go only on the trader's word", () => {
+  beforeEach(() => localStorage.clear());
+
+  const key = CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY;
+  const garbled = { ...fill, orderId: "o-bad", qty: "garbage" };
+  /** The engine books the next fill and rewrites its store. */
+  const nextFill = () =>
+    createLiveFillBook(fillMarksStore(localStorage)).apply({
+      clientId: "grid:g-2:s0:open",
+      orderId: "o-2",
+      side: "BUY",
+      filledQty: "0.01",
+      avgPrice: "40000",
+      at: 2,
+    });
+
+  it.each([
+    ["an unparsable store", () => localStorage.setItem(key, "{not json"), "unreadable"],
+    ["an unreadable entry", () => storeMarks([garbled]), "waiting"],
+    ["an unreadable mark", () => localStorage.setItem(key, JSON.stringify({ "o-1": { cum: "x", queued: [fill] } })), "waiting"],
+    [
+      "a queue that is no list",
+      () => localStorage.setItem(key, JSON.stringify({ "o-1": { cum: "1", notional: "1", fee: "0", feeThrough: "0", queued: 7 } })),
+      "unreadable",
+    ],
+    // Damage that names no grid holds every grid, also the one that just filled.
+  ] as const)("keeps %s through the engine's next write", (_name, arrange, other) => {
+    arrange();
+
+    nextFill();
+
     expect(gridJournalHold("g-1")).toBe("unreadable");
+    expect(gridJournalHold("g-2")).toBe(other);
+  });
+
+  it("writes nothing over a damaged store it cannot set aside", () => {
+    localStorage.setItem(key, "{not json");
+    localStorage.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_DAMAGE_KEY, "{also broken");
+
+    nextFill();
+
+    expect(localStorage.getItem(key)).toBe("{not json");
+    expect(gridJournalHold("g-1")).toBe("unreadable");
+  });
+
+  it("discards what was shown, and no fill that can still be read", () => {
+    storeMarks([garbled, fill, { ...garbled, gridId: "g-3" }]);
+    const shown = unreadableGridFills("g-1");
+    expect(shown).toContain("o-bad");
+
+    expect(discardUnreadableGridFills("g-1", shown)).toBe(true);
+
+    expect(gridJournalHold("g-1")).toBe("waiting");
+    expect(gridJournalHold("g-3")).toBe("unreadable");
+  });
+
+  it("discards the copy kept of an unparsable store", () => {
+    localStorage.setItem(key, "{not json");
+    nextFill();
+    expect(gridJournalHold("g-2")).toBe("unreadable");
+    const shown = unreadableGridFills("g-1");
+    expect(shown).toContain("{not json");
+
+    expect(discardUnreadableGridFills("g-1", shown)).toBe(true);
+
+    expect(gridJournalHold("g-1")).toBeNull();
+    expect(gridJournalHold("g-2")).toBe("waiting");
+  });
+
+  it("discards nothing the trader was not shown", () => {
+    storeMarks([garbled]);
+    const shown = unreadableGridFills("g-1");
+    storeMarks([garbled, { ...garbled, orderId: "o-later" }]);
+
+    expect(discardUnreadableGridFills("g-1", shown)).toBe(false);
+
+    expect(unreadableGridFills("g-1")).toContain("o-later");
   });
 });

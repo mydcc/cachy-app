@@ -2,7 +2,8 @@
 id: BUG-0889
 title: An unreadable fill store blocks every grid deletion with no repair
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -35,11 +36,17 @@ BUG-0887 fails closed on purpose: an unread fill is not proof there is none.
 Let the trader see what is stored and discard it with an explicit confirmation
 that names the consequence. Never discard it on its own.
 
+Branch `fix/live-grid-unreadable-fill-store`. The engine rewrote its fill marks
+on the next fill and so dropped what it could not read; it now sets a damaged
+text aside first, and writes nothing while that fails. The refused delete shows
+the damaged data and offers to discard exactly that; readable fills stay. An
+unreadable journal is reported as such and offers no discard.
+
 ## Acceptance criteria
 
-- [ ] A test with an unreadable store reaches a deletable grid only through the
+- [x] A test with an unreadable store reaches a deletable grid only through the
       explicit confirmation
-- [ ] Nothing is discarded without it
+- [x] Nothing is discarded without it
 
 ## Out of scope
 

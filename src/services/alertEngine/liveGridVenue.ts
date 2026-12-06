@@ -297,32 +297,26 @@ export function liveFillId(fill: LiveSlotFill): string | null {
   return `live:${order}:${fill.cumulative.toString()}`;
 }
 
-/**
- * BUG-0887 — a grid's fills as the stored marks queue them. `unreadable` when
- * one of them, or one that names no grid, cannot be read back.
- */
-export function storedQueuedFills(
-  raw: Readonly<Record<string, unknown>>,
-  gridId: string,
-): { fills: LiveSlotFill[]; unreadable: boolean } {
-  const fills: LiveSlotFill[] = [];
-  let unreadable = false;
-  for (const value of Object.values(raw)) {
-    const queued = (value as { queued?: unknown } | null)?.queued;
-    if (queued === undefined) continue;
-    if (!Array.isArray(queued)) {
-      unreadable = true;
-      continue;
-    }
-    for (const item of queued) {
-      const owner = (item as { gridId?: unknown } | null)?.gridId;
-      if (typeof owner === "string" && owner !== gridId) continue;
-      const entry = queuedFill(item);
-      if (entry === null) unreadable = true;
-      else fills.push(entry.fill);
-    }
+/** One queued fill read back from the store, or `null` when it cannot be. */
+export function readStoredFill(raw: unknown): LiveSlotFill | null {
+  return queuedFill(raw)?.fill ?? null;
+}
+
+/** An order mark's amounts, or `null` when the engine drops the whole mark. */
+export function readMarkAmounts(value: unknown): Pick<OrderMark, "cum" | "notional" | "fee" | "feeThrough"> | null {
+  const v = value as Partial<Record<keyof OrderMark, unknown>> | null;
+  if (v === null || typeof v !== "object") return null;
+  try {
+    const amounts = {
+      cum: new Decimal(String(v.cum)),
+      notional: new Decimal(String(v.notional)),
+      fee: new Decimal(String(v.fee)),
+      feeThrough: new Decimal(String(v.feeThrough)),
+    };
+    return Object.values(amounts).every((d) => d.isFinite() && !d.isNegative()) ? amounts : null;
+  } catch {
+    return null;
   }
-  return { fills, unreadable };
 }
 
 /** As many orders as the marks remember; an older one's fills were long since booked. */
@@ -341,26 +335,17 @@ function readMarks(store: FillMarksStore | undefined): Map<string, OrderMark> {
     return out;
   }
   for (const [key, value] of Object.entries(raw)) {
-    const v = value as Partial<Record<keyof OrderMark, unknown>> | null;
+    const v = value as { queued?: unknown } | null;
     if (v === null || typeof v !== "object") continue;
-    try {
-      const amounts = {
-        cum: new Decimal(String(v.cum)),
-        notional: new Decimal(String(v.notional)),
-        fee: new Decimal(String(v.fee)),
-        feeThrough: new Decimal(String(v.feeThrough)),
-      };
-      if (!Object.values(amounts).every((d) => d.isFinite() && !d.isNegative())) {
-        unreadable(key);
-        continue;
-      }
-      const stored: unknown[] = Array.isArray(v.queued) ? v.queued : [];
-      const queued = stored.map(queuedFill).filter((entry) => entry !== null);
-      if (queued.length < stored.length) unreadable(key);
-      out.set(key, { ...amounts, queued });
-    } catch {
+    const amounts = readMarkAmounts(v);
+    if (amounts === null) {
       unreadable(key);
+      continue;
     }
+    const stored: unknown[] = Array.isArray(v.queued) ? v.queued : [];
+    const queued = stored.map(queuedFill).filter((entry) => entry !== null);
+    if (queued.length < stored.length) unreadable(key);
+    out.set(key, { ...amounts, queued });
   }
   return out;
 }
