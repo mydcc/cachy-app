@@ -888,6 +888,9 @@ export const gridEditorContext: GridEditorContext = {
                     : undefined,
         };
     },
+    symbols() {
+        return [...new Set([...settingsState.favoriteSymbols, ...Object.keys(marketState.data)])].sort();
+    },
     backtest(grid) {
         const venue = settingsState.apiProvider || "bitunix";
         const symbol = normalizeSymbol(grid.symbol, venue);

@@ -66,6 +66,8 @@ export interface GridEditorContext {
   book(): GridBook;
   candlesFor(symbol: string, timeframe: TimeframeString): readonly EvaluationCandle[];
   stepsFor(symbol: string): { priceStep?: Decimal; quantityStep?: Decimal };
+  /** Symbols the symbol field suggests: favourites and the markets already loaded. */
+  symbols?(): readonly string[];
   /**
    * FEAT-0880 — replay a grid on the candles cached for the venue (ADR-0033).
    * Absent where no cache is read.

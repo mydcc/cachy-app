@@ -931,7 +931,7 @@
         flex: 1 1 auto;
     }
     .grid-body {
-        padding: var(--space-2) var(--space-3);
+        padding: var(--space-2) 0;
     }
     .level--bot {
         border: 1px solid var(--warning-color);

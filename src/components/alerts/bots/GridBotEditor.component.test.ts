@@ -116,6 +116,56 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         leverage: "10",
     };
 
+    it("offers the known symbols in the symbol field as a searchable list", () => {
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                symbols: ["BTCUSDT", "ETHUSDT"],
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        const input = host.querySelector<HTMLInputElement>("#grid-create-symbol")!;
+        const list = host.querySelector(`#${input.getAttribute("list")}`);
+        expect(list, "the symbol field has no list").not.toBeNull();
+        expect([...list!.querySelectorAll("option")].map((o) => o.getAttribute("value"))).toEqual([
+            "BTCUSDT",
+            "ETHUSDT",
+        ]);
+    });
+
+    it("carries its help texts in tooltips, not as running copy", () => {
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                leverageFor: () => new Decimal("10"),
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        for (const key of ["leverageHint", "openOnStartHintLong", "trailingHintLong"]) {
+            const text = lookup(en as Record<string, unknown>, `settings.automation.grid.${key}`);
+            const tips = [...host.querySelectorAll(".info-tip")].filter((el) => el.getAttribute("aria-label") === text);
+            expect(tips, `${key} has no info tip`).toHaveLength(1);
+            const asCopy = [...host.querySelectorAll("p, span, label")].filter(
+                (el) => el.children.length === 0 && el.textContent?.trim() === text,
+            );
+            expect(asCopy, `${key} is still visible copy`).toHaveLength(0);
+        }
+    });
+
     it("saves an edited live grid as live, never as paper in place (ADR-0031 decision 2)", () => {
         const onsave = vi.fn((_doc: GridDocument) => null);
         component = mount(GridBotEditor, {

@@ -25,6 +25,7 @@
 
 <script lang="ts">
     import { Decimal } from "decimal.js";
+    import InfoTip from "../../shared/InfoTip.svelte";
     import type { SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
 
@@ -94,7 +95,7 @@
             {t(busy ? "settings.automation.grid.backtestRunning" : "settings.automation.grid.backtestRun")}
         </button>
     </div>
-    <p class="text-[var(--text-secondary)]">{t("settings.automation.grid.backtestHint")}</p>
+    <InfoTip text={t("settings.automation.grid.backtestHint")} />
 
     {#if refusal !== null}
         <p class="text-[var(--danger-color)]" role="alert" data-testid="grid-backtest-refusal">{refusal}</p>

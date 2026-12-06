@@ -29,6 +29,7 @@
     import { logger } from "../../../services/logger";
     import Button from "../../shared/Button.svelte";
     import GridBacktestPanel from "./GridBacktestPanel.svelte";
+    import InfoTip from "../../shared/InfoTip.svelte";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import {
         computeGridPreview,
@@ -83,6 +84,8 @@
         candlesFor?: (symbol: string, timeframe: TimeframeString) => readonly EvaluationCandle[];
         /** Lookup tick/quantity step for `symbol`. */
         stepsFor?: (symbol: string) => { priceStep?: Decimal; quantityStep?: Decimal };
+        /** Symbols offered in the symbol field (favourites, known markets); a suggestion, not a restriction. */
+        symbols?: readonly string[];
         /** FEAT-0867 — the leverage the paper account books this symbol's grid fills at. */
         /** FEAT-0876 — prefills the grid's own leverage; `null` leaves the field empty. */
         leverageFor?: (symbol: string) => Decimal | null;
@@ -118,6 +121,7 @@
         accountEquity,
         candlesFor,
         stepsFor,
+        symbols,
         leverageFor,
         tiersFor,
         t,
@@ -253,6 +257,7 @@
     let newGridId: string | null = null;
 
     let normalizedSym = $derived(symbol.trim().toUpperCase());
+    let symbolOptions = $derived(symbols ?? []);
     let parsedLevelCount = $derived.by(() => {
         const trimmed = levelCountRaw.trim();
         if (!WHOLE_NUMBER.test(trimmed)) return NaN;
@@ -777,7 +782,7 @@
 </script>
 
 <div
-    class="flex flex-col gap-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"
+    class="flex flex-col gap-3"
     data-testid="grid-bot-editor"
 >
     <h4 class="text-sm font-semibold text-[var(--text-primary)]">
@@ -792,7 +797,7 @@
                 id={`${idPrefix}-name`}
                 type="text"
                 bind:value={name}
-                class="w-40 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             />
         </label>
 
@@ -801,12 +806,20 @@
             <input
                 id={`${idPrefix}-symbol`}
                 type="text"
+                list={`${idPrefix}-symbol-options`}
+                autocomplete="off"
                 bind:value={symbol}
                 aria-invalid={refusalField === `${idPrefix}-symbol` ? "true" : "false"}
-                class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 uppercase text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 uppercase text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-symbol`}
             />
         </label>
+
+        <datalist id={`${idPrefix}-symbol-options`} data-testid="grid-symbol-options">
+            {#each symbolOptions as option (option)}
+                <option value={option}></option>
+            {/each}
+        </datalist>
 
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-side`}>
             <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.side")}</span>
@@ -816,7 +829,7 @@
                 onchange={(e) => {
                     side = e.currentTarget.value as GridSide;
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 <option value="long">{t("settings.automation.grid.sideLong")}</option>
                 <option value="short">{t("settings.automation.grid.sideShort")}</option>
@@ -832,7 +845,7 @@
                 onchange={(e) => {
                     timeframe = e.currentTarget.value as TimeframeString;
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 {#each timeframes as tf (tf)}
                     <option value={tf}>{tf}</option>
@@ -853,7 +866,7 @@
                 onchange={(e) => {
                     rangeMode = e.currentTarget.value as "absolute" | "relative";
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 <option value="absolute">{t("settings.automation.grid.rangeAbsolute")}</option>
                 <option value="relative">{t("settings.automation.grid.rangeRelative")}</option>
@@ -869,7 +882,7 @@
                 inputmode="decimal"
                 bind:value={lowerPrice}
                 aria-invalid={refusalField === `${idPrefix}-lower` ? "true" : "false"}
-                class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-lower`}
             />
         </label>
@@ -881,7 +894,7 @@
                 type="text"
                 inputmode="decimal"
                 bind:value={upperPrice}
-                class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             />
         </label>
         {:else}
@@ -899,7 +912,7 @@
                         inputmode="decimal"
                         bind:value={belowPct}
                         aria-invalid={refusalField === `${idPrefix}-below` ? "true" : "false"}
-                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-color)]={refusalField === `${idPrefix}-below`}
                     />
                 {:else if field.suffix === "above"}
@@ -909,7 +922,7 @@
                         inputmode="decimal"
                         bind:value={abovePct}
                         aria-invalid={refusalField === `${idPrefix}-above` ? "true" : "false"}
-                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-color)]={refusalField === `${idPrefix}-above`}
                     />
                 {:else}
@@ -919,7 +932,7 @@
                         inputmode="decimal"
                         bind:value={stopPct}
                         aria-invalid={refusalField === `${idPrefix}-stop` ? "true" : "false"}
-                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-color)]={refusalField === `${idPrefix}-stop`}
                     />
                 {/if}
@@ -935,7 +948,7 @@
                 inputmode="numeric"
                 bind:value={levelCountRaw}
                 aria-invalid={refusalField === `${idPrefix}-levels` ? "true" : "false"}
-                class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-levels`}
             />
         </label>
@@ -948,7 +961,7 @@
                 onchange={(e) => {
                     spacing = e.currentTarget.value as GridSpacing;
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 <option value="arithmetic">{t("settings.automation.grid.spacingArithmetic")}</option>
                 <option value="geometric">{t("settings.automation.grid.spacingGeometric")}</option>
@@ -963,7 +976,7 @@
                 inputmode="decimal"
                 bind:value={quoteBudget}
                 aria-invalid={refusalField === `${idPrefix}-budget` ? "true" : "false"}
-                class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-budget`}
             />
         </label>
@@ -977,18 +990,15 @@
                 value={leverageRaw}
                 oninput={(event) => (leverageTyped = event.currentTarget.value)}
                 aria-invalid={refusalField === `${idPrefix}-leverage` || !leverageValid ? "true" : "false"}
-                aria-describedby={`${idPrefix}-leverage-hint`}
-                class="w-24 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-leverage` || !leverageValid}
             />
-            <span id={`${idPrefix}-leverage-hint`} class="text-xs text-[var(--text-secondary)]">
-                {t("settings.automation.grid.leverageHint")}
-            </span>
+            <InfoTip text={t("settings.automation.grid.leverageHint")} />
         </label>
         </div>
         {#if rangeMode === "relative"}
-            <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.relativeHint")}</p>
             <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-relative-estimate">
+                <InfoTip text={t("settings.automation.grid.relativeHint")} />
                 {#if relativeEstimate !== null && lastPrice !== null}
                     {t("settings.automation.grid.relativeEstimate", {
                         price: lastPrice,
@@ -1125,8 +1135,10 @@
                         </label>
                     </div>
                 {/if}
-                <p class="text-xs text-[var(--text-secondary)]">{conditionSentence(triggerRow)}</p>
-                <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.startTriggerHint")}</p>
+                <p class="flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                    {conditionSentence(triggerRow)}
+                    <InfoTip text={t("settings.automation.grid.startTriggerHint")} />
+                </p>
             </div>
         {/if}
     </fieldset>
@@ -1144,10 +1156,8 @@
                 data-testid="grid-open-on-start"
             />
             {t("settings.automation.grid.openOnStart")}
+            <InfoTip text={t(side === "long" ? "settings.automation.grid.openOnStartHintLong" : "settings.automation.grid.openOnStartHintShort")} />
         </label>
-        <p class="text-xs text-[var(--text-secondary)]">
-            {t(side === "long" ? "settings.automation.grid.openOnStartHintLong" : "settings.automation.grid.openOnStartHintShort")}
-        </p>
     </fieldset>
     {/if}
 
@@ -1163,10 +1173,8 @@
                 data-testid="grid-trailing"
             />
             {t("settings.automation.grid.trailing")}
+            <InfoTip text={t(side === "long" ? "settings.automation.grid.trailingHintLong" : "settings.automation.grid.trailingHintShort")} />
         </label>
-        <p class="text-xs text-[var(--text-secondary)]">
-            {t(side === "long" ? "settings.automation.grid.trailingHintLong" : "settings.automation.grid.trailingHintShort")}
-        </p>
         {#if trailingOn}
             <div class="flex flex-wrap gap-3">
                 <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-trail-max`}>
@@ -1296,7 +1304,7 @@
     <fieldset class="editor-fieldset" id={`${idPrefix}-stopout`}>
         <legend>{t("settings.automation.grid.stopOutTitle")}</legend>
         {#if rangeMode === "relative"}
-            <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.stopOutOptionalRelative")}</p>
+            <InfoTip text={t("settings.automation.grid.stopOutOptionalRelative")} />
         {/if}
         <div class="flex items-center justify-between gap-2">
             <button
@@ -1655,7 +1663,7 @@
         min-inline-size: 0;
         flex-direction: column;
         gap: var(--space-3);
-        padding: var(--space-3);
+        padding: var(--space-2) var(--space-3);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
     }
