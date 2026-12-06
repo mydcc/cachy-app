@@ -36,7 +36,8 @@ export class JournalManager {
    * loading it as an empty journal would otherwise destroy what it still holds.
    */
   private unreadableText: string | null = null;
-  private unreadableNoted = false;
+  /** When the trader was last told; a blocked write is repeated no more than every half minute. */
+  private unreadableNotedAt = 0;
   private unloadHandler: (() => void) | null = null;
 
   constructor() {
@@ -185,8 +186,11 @@ export class JournalManager {
       return true;
     }
     this.unreadableText = stored;
-    if (!this.unreadableNoted) {
-      this.unreadableNoted = true;
+    // Entries made now live in memory only: closing the page loses them, so the
+    // trader hears it again, not once per page.
+    const now = Date.now();
+    if (now - this.unreadableNotedAt >= 30_000) {
+      this.unreadableNotedAt = now;
       uiState.showError("journal.unreadableKept");
     }
     return false;

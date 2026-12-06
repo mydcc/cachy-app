@@ -121,6 +121,20 @@ describe("JournalManager — an unreadable stored journal is not overwritten (BU
     journal.destroy();
   });
 
+  it("tells the trader again once half a minute passed, since new entries exist in memory only", async () => {
+    localStorageMock.setItem(KEY, "{not json");
+    const journal = new JournalManager();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    journal.addEntry(createTestEntry("t-1"));
+    await journal.flush();
+    now.mockReturnValue(1_000_000 + 31_000);
+    journal.addEntry(createTestEntry("t-2"));
+    await journal.flush();
+
+    expect(mockUiState.showError.mock.calls.filter(([key]) => key === "journal.unreadableKept")).toHaveLength(2);
+    journal.destroy();
+  });
+
   it("leaves the stored text on the synchronous unload write too", () => {
     localStorageMock.setItem(KEY, "{not json");
     const journal = new JournalManager();
