@@ -125,7 +125,7 @@ From `AGENTS.md`, and enforced by review:
 - **No hardcoded colours in components.** No `#ffffff`, no `rgb(...)`. Only CSS
   variables: `var(--bg-primary)`, `var(--text-secondary)`, `var(--accent-color)`.
 - For a background together with its text colour, use the **paired classes** from
-  `src/themes.css` (lines ~3425+): `.bg-accent-paired`, `.bg-success-paired`,
+  `src/themes.css`: `.bg-accent-paired`, `.bg-success-paired`,
   `.bg-danger-paired`, `.bg-warning-paired`, and the hover variants
   `.hover-bg-accent-paired`, `.hover-bg-success-paired`, `.hover-bg-danger-paired`.
   They set foreground and background together, so contrast holds in all 28 themes.

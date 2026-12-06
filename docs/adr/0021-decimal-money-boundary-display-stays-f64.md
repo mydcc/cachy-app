@@ -16,19 +16,16 @@ Per-file findings (`develop` at FEAT-0538):
   take Decimal.
 - `src/utils/confluenceAnalyzer.ts` — holds no financial values at all; it
   aggregates a 0–100 sentiment score from signal counts. Nothing to migrate.
-- `src/utils/statefulTechnicalsCalculator.ts` — explicitly a DISPLAY-ONLY
+- `src/utils/technicalsCalculator.ts` — explicitly a DISPLAY-ONLY
   f64 boundary (BUG-0426): indicator math runs on f64 for chart overlays,
-  scores and thresholds, with a single `toDisplayPrice()` conversion point
-  guarded by the precision guard test. Migrating it would break the guard
-  test and the architecture behind it.
-- `src/services/smc/types.ts` (+ `smcService.ts` math) — zone/candle math is
-  comparison-only (`low <= top`, sweep activation) and never feeds execution.
-  Decimal would rewrite ~430 lines of comparisons into method calls, with zero
-  precision benefit (comparisons do not accumulate rounding error).
+  scores and thresholds, with explicit conversion points (`toNumFast()`,
+  covered by `fastConversion.test.ts`) where the value becomes a pixel.
+  Migrating it would break the display boundary and the architecture behind
+  it.
 
 The Decimal.js Enforcement CI already codifies this split: it audits files
-that import `decimal.js` plus the legacy critical money files — none of the
-four FEAT-0345 files are flagged.
+that import `decimal.js` plus the legacy critical money files — none of
+these display-only files are flagged.
 
 ## Decision
 

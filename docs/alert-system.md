@@ -30,7 +30,7 @@ That is why alerts and bots are not two systems:
 |---|---|---|---|
 | **Alert panel** | `notify` | Bell in the left control panel, chart right-click, indicator settings | Shipped — FEAT-0389 (the panel), FEAT-0395 (chart and indicator entry points) |
 | **Alerts & Bots → Bots** | `simulate` | Control center, beside the alerts the bot was promoted from | Shipped — FEAT-0396 (moved there by FEAT-0749) |
-| **Alerts & Bots → Bots** | `send` | Control center, behind the order gate | Planned — [`FEAT-0035`](backlog/features/FEAT-0035-autonomous-execution-agent.md) |
+| **Alerts & Bots → Bots** | `send` | Control center, behind the order gate | Live grids only, through the grid start confirmation (FEAT-0879, ADR-0031); general signal-bot sending planned as [`FEAT-0035`](backlog/features/FEAT-0035-autonomous-execution-agent.md) |
 
 One condition language, one evaluator, one set of tests. A backtest and a live alarm
 cannot disagree about what "RSI(14) below 30 on the 4h close" means, because there is
@@ -62,11 +62,12 @@ line:
    rule's `frequency` — promotion copies it unchanged. A fresh draft
    defaults to `once` (fire, then disarm), but repeating values
    (`every_time`, `once_per_candle_close`) are shipped too, so a promoted
-   bot *can* act again on later candles today. What no bot has today is a
-   firing policy around that repetition: per-bot limits and visibility
-   are planned as
-   [FEAT-0822](backlog/features/FEAT-0822-bot-firing-policy-and-guards.md),
-   not shipped behavior.
+   bot *can* act again on later candles today. The firing policy around that
+   repetition shipped with
+   [FEAT-0822](backlog/features/FEAT-0822-bot-firing-policy-and-guards.md): the
+   rule document carries `firing_policy`, `max_positions`,
+   `max_entries_per_day`, `max_risk_per_position` and `budget_cap`, enforced
+   with `policy-once` / `limit-*` refusals and recorded in the guard ledger.
 2. An order fills at its trigger price the moment the market touches it; a
    bot **evaluates locally, by default on candle close**, and enters at
    that close — the deterministic baseline for a multi-condition rule. A
@@ -83,10 +84,12 @@ line:
    carry the bot's origin, rule id and strategy hash, so a trade stays
    attributed even after its rule is deleted. A derived lifecycle is
    [shipped](backlog/features/FEAT-0807-derive-bot-lifecycle-state.md); exits
-   evaluated against its own position and a version history remain planned
-   ([ADR-0026](adr/0026-a-bot-owns-the-position-it-opens.md), Accepted;
-   delivery tracked as
-   [FEAT-0810](backlog/features/FEAT-0810-execute-bot-exits-through-the-order-gate.md)).
+   evaluated against its own position are shipped too
+   ([FEAT-0809](backlog/features/FEAT-0809-rule-exit-conditions-in-the-strategy-document.md),
+   [FEAT-0810](backlog/features/FEAT-0810-execute-bot-exits-through-the-order-gate.md),
+   [FEAT-0811](backlog/features/FEAT-0811-superbot-editor-for-exit-conditions.md)),
+   and only a version history for bots remains planned
+   ([ADR-0026](adr/0026-a-bot-owns-the-position-it-opens.md), Accepted).
 
 So: *behaves like a resting conditional entry — is a strategy with a
 lifecycle.* Both halves are documented because a trader who conflates them
@@ -273,9 +276,12 @@ lists it, filterable, with the veto clause that refused. A bot additionally
 gets the guard line "not traded: veto". Intrabar rules record no suppressions —
 they re-read the same forming candle many times — and shadow mode records none.
 
-No UI can author a `send` document today: the bots surface writes `simulate`
-only, and `authorise(Send)` on a `simulate` document refuses. Should a `send`
-rule fire anyway, it is refused with `level-not-supported` through the normal
+The bot editor cannot author a `send` document: it writes `simulate` only,
+and `authorise(Send)` on a `simulate` document refuses. The one live path is
+the grid: its start confirmation derives a `send` copy of the grid rule
+(FEAT-0879, [ADR-0031](adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md)),
+gated by the grid's own limits and the order gate. Should a `send` rule fire
+outside that path, it is refused with `level-not-supported` through the normal
 refusal channel (BUG-0487) — never silently dropped, never submitted.
 
 ## Related

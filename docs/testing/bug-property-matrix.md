@@ -6,24 +6,24 @@
 
 | Category | Count | Share |
 | :--- | ---: | ---: |
-| Total `status: done` bugs | 395 | 100.0% |
-| Covered by Property / Formal / AST Suites (Waves 1–2c) | 194 | 49.1% |
-| Non-PBT (UI / Layout / Wiring / Docs / CI / Deps / i18n) | 201 | 50.9% |
+| Total `status: done` bugs | 416 | 100.0% |
+| Covered by Property / Formal / AST Suites (Waves 1–2c) | 211 | 50.7% |
+| Non-PBT (UI / Layout / Wiring / Docs / CI / Deps / i18n) | 205 | 49.3% |
 
 ## Coverage by Area
 
 | Area | Done Bugs | PBT/Formal Covered | Non-PBT | Primary Target Suite(s) |
 | :--- | ---: | ---: | ---: | :--- |
-| `ui` | 69 | 0 | 69 | Component / E2E / CI checks |
-| `execution` | 55 | 53 | 2 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
-| `security` | 52 | 49 | 3 | `src/services/security.prop.test.ts`, `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
+| `ui` | 70 | 0 | 70 | Component / E2E / CI checks |
+| `execution` | 64 | 62 | 2 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| `security` | 51 | 48 | 3 | `src/services/security.prop.test.ts`, `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
+| `alerts` | 35 | 33 | 2 | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
 | `trade-panel` | 30 | 0 | 30 | Component / E2E / CI checks |
 | `exchange` | 28 | 28 | 0 | `src/services/exchange/exchangeCodecs.prop.test.ts`, `src/services/omsService.model.test.ts` (Wave 2a) |
-| `alerts` | 27 | 25 | 2 | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
 | `repo` | 14 | 0 | 14 | Component / E2E / CI checks |
 | `ai` | 13 | 0 | 13 | Component / E2E / CI checks |
+| `persistence` | 12 | 11 | 1 | `src/services/security.prop.test.ts`, `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
 | `indicators` | 11 | 10 | 1 | `src/services/indicators.parity.prop.test.ts`, `technicals-wasm/src/prop_tests.rs` (Wave 2c) |
-| `persistence` | 11 | 10 | 1 | `src/services/security.prop.test.ts`, `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
 | `calculation` | 10 | 10 | 0 | `src/lib/calculators/calculator.prop.test.ts` (Waves 1) |
 | `docs` | 7 | 0 | 7 | Component / E2E / CI checks |
 | `ci` | 7 | 0 | 7 | Component / E2E / CI checks |
@@ -32,6 +32,7 @@
 | `api` | 5 | 0 | 5 | Component / E2E / CI checks |
 | `market` | 5 | 0 | 5 | Component / E2E / CI checks |
 | `chart` | 5 | 0 | 5 | Component / E2E / CI checks |
+| `journal` | 5 | 0 | 5 | Component / E2E / CI checks |
 | `core` | 4 | 0 | 4 | Component / E2E / CI checks |
 | `market-data` | 4 | 0 | 4 | Component / E2E / CI checks |
 | `chat` | 4 | 4 | 0 | `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
@@ -41,7 +42,6 @@
 | `calculator` | 3 | 3 | 0 | `src/lib/calculators/calculator.prop.test.ts` (Wave 1) |
 | `services` | 2 | 0 | 2 | Component / E2E / CI checks |
 | `settings` | 2 | 0 | 2 | Component / E2E / CI checks |
-| `journal` | 2 | 0 | 2 | Component / E2E / CI checks |
 | `build` | 1 | 0 | 1 | Component / E2E / CI checks |
 | `technicals` | 1 | 1 | 0 | `src/services/indicators.parity.prop.test.ts`, `technicals-wasm/src/prop_tests.rs` (Wave 2c) |
 | `cloud` | 1 | 1 | 0 | `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
@@ -146,7 +146,6 @@
 | BUG-0296 | `exchange` | Property + State Machine | `src/services/exchange/exchangeCodecs.prop.test.ts`, `src/services/omsService.model.test.ts` (Wave 2a) |
 | BUG-0297 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
 | BUG-0298 | `security` | Property + Static AST | `src/services/security.prop.test.ts`, `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
-| BUG-0302 | `security` | Property + Static AST | `src/services/security.prop.test.ts`, `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
 | BUG-0307 | `repo` | Non-PBT | Non-PBT (`repo`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |
 | BUG-0308 | `docs` | Non-PBT | Non-PBT (`docs`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |
 | BUG-0309 | `docs` | Non-PBT | Non-PBT (`docs`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |
@@ -444,4 +443,26 @@
 | BUG-0834 | `tooling` | Non-PBT | Non-PBT (`tooling`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |
 | BUG-0835 | `security` | Property + Static AST | `src/services/security.prop.test.ts`, `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
 | BUG-0836 | `pwa` | Non-PBT | Non-PBT (`pwa`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |
+| BUG-0838 | `alerts` | Property + WASM Core | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
 | BUG-0839 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0849 | `alerts` | Property + WASM Core | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
+| BUG-0852 | `persistence` | Boundary + Storage Invariants | `src/services/security.prop.test.ts`, `src/tests/architecture/local_first_edition_boundary.test.ts` (Wave 2b) |
+| BUG-0854 | `ui` | Non-PBT | Non-PBT (`ui`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |
+| BUG-0858 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0859 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0861 | `alerts` | Property + WASM Core | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
+| BUG-0862 | `alerts` | Property + WASM Core | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
+| BUG-0864 | `alerts` | Property + WASM Core | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
+| BUG-0865 | `alerts` | Property + WASM Core | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
+| BUG-0866 | `alerts` | Property + WASM Core | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
+| BUG-0875 | `alerts` | Property + WASM Core | `src/services/alertEngine/ruleEvaluation.prop.test.ts` (Wave 2c) |
+| BUG-0882 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0883 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0884 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0885 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0887 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0888 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0889 | `execution` | Property + State Machine + Z3 | `src/services/orderGate.prop.test.ts`, `src/services/omsService.model.test.ts`, `src/services/accountReadOrder.formal.test.ts` (Waves 1, 2a, 2b) |
+| BUG-0891 | `journal` | Non-PBT | Non-PBT (`journal`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |
+| BUG-0892 | `journal` | Non-PBT | Non-PBT (`journal`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |
+| BUG-0893 | `journal` | Non-PBT | Non-PBT (`journal`: UI / layout / docs / CI / wiring covered by component, E2E, or lint checks) |

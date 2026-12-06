@@ -12,19 +12,33 @@ Commit-Historie bleibt in Git erhalten.
 - Super-Alert: Alerts ziehen in ein Seitenpanel um, angetrieben von einer
   Regel-Engine, die bei jedem Kerzenschluss neu auswertet — der alte Dialog und
   die alte Engine entfallen.
-- Alert-Bedingungen lassen sich auf Indikatoren und Candlestick-Mustern bauen,
-  nicht nur auf ein einzelnes Kursziel, und direkt aus dem Chart heraus anlegen.
-- Regeln kombinieren mehr Operanden — Volumen, Bollinger-Bandbreite und einen
-  Fenster-Operanden —, sodass Squeeze- und Divergenz-Setups in eine Bedingung
-  passen.
-- Alerts erhalten Frequenz, Gültigkeitsdauer und Notiz pro Regel, dazu einen
-  Sound-Kanal und konfigurierbare externe Kanäle; Auslösungen werden von einem
-  echten Sink angekündigt, gezählt und ausgemustert.
-- Automatisierungs-Tab: einen scharfen Alert ohne Neuschreiben zum Bot
-  hochstufen; simulierte Bots handeln das Paper-Konto — dieselbe
-  Regelsprache, derselbe Evaluator, dasselbe Order-Gate.
+- Ein Alert-Builder mit 16 Bedingungstypen, verschachtelten Gruppen und
+  gemischten Blättern, sodass Indikator-, Candlestick-, Kurs-, Volumen- und
+  Fenster-Bedingungen in einer Regel zusammenkommen; Alerts lassen sich aus dem
+  Panel, dem Chart, den Indikator-Einstellungen oder einer persistenten
+  Zeichnung anlegen.
+- Veto-Bedingungen: Funding-Rate, Open Interest, Fear-and-Greed,
+  Volatilitätsregime und UTC-Session können eine Regel unterdrücken; jede
+  unterdrückte Auslösung wird protokolliert, statt zu verschwinden.
+- Alerts erhalten Frequenz, Gültigkeitsdauer und Notiz pro Regel, einen
+  Sound-Kanal und konfigurierbare externe Kanäle (E-Mail, Discord, Telegram),
+  eine Verwaltungsliste zum Pausieren, Fortsetzen, Duplizieren und Bearbeiten
+  scharfer Regeln sowie ein Auslöse-Log im Control Center.
+- Der AI-Assistent formuliert eine Regel aus Prosa — nicht scharf und
+  browser-direkt —, und eine Vorlagenbibliothek deckt die gängigen Setups ab.
+- Automation Desk: einen scharfen Alert ohne Neuschreiben zum Bot hochstufen
+  und den Bot direkt verfassen — Exit-Bedingungen, Auslöse-Policy,
+  Limits pro Bot und Guard-Historie; sein Lifecycle-Status erscheint in der
+  Liste, in der Positions-Sidebar und im eigenen Journal-Track-Record.
+- Simulierte Bots laufen auf dem Paper-Trading-Pfad mit derselben
+  Regelsprache, demselben Evaluator und demselben Order-Gate wie ein manueller
+  Klick; mehrere Positionen laufen parallel mit Flotten-Summen.
+- Grid-Bots: ein Paper-Grid und ein Live-Grid auf Bitunix mit eigenem Hebel,
+  Liquidations-Vorprüfung, neutralen und Trailing-Modi, einem Kurs-Stop
+  innerhalb der Kerze, einer PnL-Aufteilung in Grid-Gewinn und realisierten
+  Gesamtwert sowie Controls und Chart-Visualisierung im Inspector.
 - Benannte Exchange-Konten: mehrere Konten pro Börse, mit jederzeit sichtbarem
-  aktivem Konto.
+  aktivem Konto; jeder Bot bindet sich an ein Konto.
 - Offene Positionen verwalten, ohne das Trade-Panel zu verlassen: Position
   aufstocken mit Average-Entry-Vorschau, teilweise schließen und Hebel- oder
   Margin-Modus ändern.
@@ -41,17 +55,28 @@ Commit-Historie bleibt in Git erhalten.
   gegen die Trading-Pair-Metadaten validiert, bevor sie rausgehen.
 - Funding-Rate-Historie und 24-Stunden-Haltekosten für Bitunix-Positionen.
 - Benachrichtigungen bei Order-Fills, Rejections und Cancels.
-- Paper-Trading-Modus, konfigurierbare Risikolimits und ein Kill-Switch für den
-  Ausführungspfad.
+- Paper-Trading-Modus, konfigurierbare Risikolimits und ein erklärbarer,
+  konfigurierbarer Kill-Switch für den Ausführungspfad.
 - Journal-Überarbeitung: fixierte Spalten, Gebührenaufschlüsselung und
-  Analytics-Drawer.
+  Analytics-Drawer, dazu ein Deep Dive, der Paper-Läufe analysiert, ohne sie
+  unter echte Zahlen zu mischen.
 - Chart und Indikatoren: Indikator-Panes mit Labels, MFI-Subpane,
   Pivots-Overlay, Ichimoku-Spanne, Chart-Settings-Tab und einklappbare
   Subpanes.
+- Die Trading Academy wird zur Referenz: ein Indicators-&-Setups-Tab und ein
+  Marktstruktur-Cockpit, Live-Lektionscharts über dem gewählten Symbol mit 600
+  Kerzen, Timeframe- und Schriftgrößen-Regler sowie Lektionen, die den
+  Einstellungen des Traders folgen.
+- Ein Window-Manager, der den Namen verdient: magnetisches Andocken an
+  Bildschirm- und Fensterrändern, Kacheln in Hälften und Ecken, ein
+  Tastatur-Fensterwechsler, Fensterregeln (auch pro Instanz und pro Symbol),
+  Focus-follows-Mouse, Keep-above und eine größenveränderbare Sidebar.
+- Dichtemodi (kompakt, Standard, weit) und ein Settings-Durchgang, der
+  Hilfetexte in Tooltips verschiebt.
 - Automatische lokale Backups via OPFS mit Wiederherstellungsdialog, plus
   regelmäßige Snapshots auf der Festplatte.
-- Trading Academy auf Englisch sowie ein interaktiver Onboarding-Rundgang mit
-  3D-Enten-Begleiter.
+- Ein interaktiver Onboarding-Rundgang mit 3D-Enten-Begleiter, dessen
+  Verhalten sich in den Einstellungen konfigurieren lässt.
 - Eigene Base-URL für jeden AI-Provider.
 
 ### Geändert
@@ -91,6 +116,17 @@ Commit-Historie bleibt in Git erhalten.
 - Chart-Kerzen-Freezes und die Reload-Schleife der Market Overview sind behoben;
   die App erholt sich von einem veralteten Deployment, statt an fehlenden Chunks
   zu scheitern.
+- Preis-Alerts bleiben über Reconnects hinweg korrekt: nachgeladene Kerzen
+  tragen die tatsächlich ausgewertete Kerze, übersprungene Schlusskurse werden
+  nachgespielt, Fenster-Bedingungen auf dem Mark-Preis erhalten ihre
+  Mark-Serie, und ein Zeichnungs-Alert mit verlorenem Anker verweigert laut,
+  statt auf einem verwaisten Level zu feuern.
+- Die Alert-Engine parst den Regel-Store nicht mehr bei jedem Kurs-Tick neu,
+  sodass viele beobachtete Symbole den Chart nicht mehr ruckeln lassen.
+- Bitget-Symbole lösen wieder auf das Paar auf, das die Börse akzeptiert.
+  Chart-Zeichnungen, Favoriten und Preis-Alerts von vor dieser Änderung sind
+  wieder erreichbar — auf Bitget waren sie unsichtbar geworden, weil das
+  gespeicherte Symbol nicht mehr zum nachgeschlagenen passte.
 
 ## [1.5.0](https://github.com/mydcc/cachy-app/compare/v1.4.0...v1.5.0) (2026-08-12)
 

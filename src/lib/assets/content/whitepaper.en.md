@@ -1,6 +1,6 @@
 # Cachy Technical Whitepaper
 
-**Last Updated:** November 2026
+**Last Updated:** December 2026
 **Verified Against Code:** The architecture, mathematics and security chapters have been checked against the implementation, and the worked example in chapter 3 is covered by an executable test (`src/lib/whitepaper-claims.test.ts`). File, path and command references below are maintained best-effort; known deviations are recorded in `docs/REPO-AUDIT.md`, section 6.
 
 ---
@@ -59,7 +59,7 @@ Most terminals focus on _execution_ (buying/selling). Cachy focuses on _preserva
 In an era of data breaches, Cachy takes a radical stance: **We don't want your data.**
 
 - **No User Database**: There is no "Sign Up" form. No email collection. No password database to hack.
-- **Local Storage**: All settings, trade journals, and API keys are stored encrypted or raw (user choice) in the browser's `localStorage`.
+- **Local Storage**: All settings and trade journals stay in the browser's `localStorage`; exchange API keys and credentials are encrypted at rest with a device key kept in IndexedDB.
 - **Transparent Code**: The codebase is open for inspection. Standard usage analytics are enabled by default and can be switched off under Settings → System → Performance ("Usage Statistics").
 
 ### The Bot Era: Your Own Bots, Locally
@@ -68,13 +68,13 @@ The direction of the bot epic (`docs/backlog/features/FEAT-0805-bot-system-v2-fr
 
 - **The alert trader** arms an alert and wants it to announce, never act (shipped).
 - **The promoter** starts with the alert, then lets a derived copy act — as a simulated bot on the paper account — once the alert has proven itself (shipped).
-- **The strategist** writes the bot directly: entry conditions, size, stop, exits — no detour through an alert (planned: direct creation and exits are part of the epic's delivery, `FEAT-0811`, `FEAT-0809`/`FEAT-0810`).
+- **The strategist** writes the bot directly: entry conditions, size, stop, exits — no detour through an alert (shipped: direct creation and exits, `FEAT-0811`, `FEAT-0809`/`FEAT-0810`).
 
-What a bot is, in one sentence: a rule the trader wrote — data, validated on the way in, never executable code (`docs/adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md`) — armed by a person, evaluated locally on the device, on candle close by default. A bot today trades the paper account only, and its order passes through the same verification gate as a manual click (`docs/adr/0020-automation-envelope-promotion-and-simulate-bots.md`): a mandatory stop, the venue's precision limits, the account's hard risk limits, the kill switch. The protection parity between the manual trade form and bots is tracked in `docs/bot-parity.md`.
+What a bot is, in one sentence: a rule the trader wrote — data, validated on the way in, never executable code (`docs/adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md`) — armed by a person, evaluated locally on the device, on candle close by default. A bot trades the paper account by default; an opt-in live grid can trade a bound Bitunix account inside the trader's own limits (`docs/adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md`), and every bot order passes through the same verification gate as a manual click (`docs/adr/0020-automation-envelope-promotion-and-simulate-bots.md`): a mandatory stop, the venue's precision limits, the account's hard risk limits, the kill switch. The protection parity between the manual trade form and bots is tracked in `docs/bot-parity.md`.
 
 One vocabulary note, because it prevents a costly expectation: a waiting bot **behaves** like a resting conditional entry — but it is **not an order**. Where that metaphor ends is documented in exactly one place: `docs/alert-system.md`, section "Bot vs. order".
 
-Cachy makes no performance or profitability claim about any bot, template or strategy. Ownership (a bot owning the position it opens), recurrence (a firing policy with limits) and versioning (changing a running strategy without losing the track record) are in delivery as the bot epic — planned capabilities, not shipped behavior.
+Cachy makes no performance or profitability claim about any bot, template or strategy. Ownership (a bot owning the position it opens), recurrence (a firing policy with limits) and per-version track records are shipped; the bot epic's remaining stages are planned.
 
 ---
 
@@ -98,9 +98,9 @@ Cachy operates as a **Monolithic Frontend with a Thin Proxy Backend**.
 | **Math**      | **Decimal.js**          | IEEE 754 floating-point arithmetic (standard JS numbers) is unsafe for finance (e.g., `0.1 + 0.2 !== 0.3`). Decimal.js ensures arbitrary precision. |
 | **Charts**    | **Chart.js**            | Canvas-based rendering for high-performance visualizations (Equity Curves, Scatter Plots) capable of handling thousands of data points.             |
 | **UI/UX**     | **VisualBar component** | `src/components/shared/VisualBar.svelte` — graphical risk/reward visualisation in the calculator, positioned via CSS for real-time updates.          |
-| **Indicators**| **Rust / WebAssembly**  | `technicals-wasm/` compiles to WASM for indicator maths; `src/utils/indicators.ts` (~2000 lines) and `src/utils/technicalsCalculator.ts` hold the TS side. |
-| **Compute**   | **WebGPU**              | `src/services/webGpuCalculator.ts` with 17 WGSL compute shaders in `src/shaders/`, for work too heavy for the main thread.                          |
-| **Threading** | **Web Workers**         | Two workers in `src/workers/` (indicator computation and aggregation), keeping heavy work off the UI thread.                                        |
+| **Indicators**| **Rust / WebAssembly**  | `technicals-wasm/` compiles to WASM for indicator maths; `src/utils/indicators.ts` (~1,500 lines) and `src/utils/technicalsCalculator.ts` hold the TS side. |
+| **Compute**   | **WebGPU**              | `src/services/webGpuCalculator.ts` with 16 WGSL compute shaders plus a shared `common.wgsl` in `src/shaders/`, for work too heavy for the main thread.                          |
+| **Threading** | **Web Workers**         | `src/workers/technicals.worker.ts` for indicator computation, plus `galaxy.worker.ts` and `tradeFlow.worker.ts` under `src/components/shared/backgrounds/`, keeping heavy work off the UI thread. |
 | **Realtime DB**| **SpacetimeDB**        | `server/spacetimedb/` plus generated client bindings in `src/lib/spacetimedb/`. Backs the optional Global Chat only — see chapter 6.                |
 | **AI**        | **OpenAI · Gemini · Anthropic · OpenRouter · Ollama** | SDKs/proxies are present; the assistant and market analyst reach AI providers browser-direct by default — the server relay is an opt-in fallback for providers without CORS support (ADR-0019).                        |
 | **Charts**    | **lightweight-charts**  | Used alongside Chart.js for price charts; `three` powers the visual background effects.                                                             |
@@ -144,7 +144,7 @@ _Note: raw exchange secrets never leave the device. The server is stateless and 
 
 ## 3. Core Logic & Mathematics ("The Heart")
 
-The mathematical heart of Cachy is reached through `src/lib/calculator.ts`, which is a thin facade — the implementation lives in four modules under `src/lib/calculators/` (core metrics, statistics, charts, aggregation). Start at the facade, but expect to read the submodules. Together they ensure that every figure on screen is accurate to the penny, regardless of leverage or fee structure.
+The mathematical heart of Cachy is reached through `src/lib/calculator.ts`, which is a thin facade — the implementation lives across the modules under `src/lib/calculators/` (core metrics, statistics, charts, aggregation, and the grid/TP-SL math). Start at the facade, but expect to read the submodules. Together they ensure that every figure on screen is accurate to the penny, regardless of leverage or fee structure.
 
 The worked example below is covered by `src/lib/whitepaper-claims.test.ts`, which runs these exact inputs through the calculator. If the engine and this document ever disagree, that test fails.
 
@@ -217,7 +217,7 @@ This data is visualized in the **Technicals Panel**, a dedicated overlay for rap
 
 _Goal: A trading assistant that knows the market, not just the chart._
 
-Cachy integrates a **Context-Aware Chatbot** (the assistant and market analyst support OpenAI, Gemini — including 2.5-flash, current default 3.5-flash — Anthropic, OpenRouter and Ollama through the server proxy) that goes beyond simple text generation. It has read-access to real-time market data layers:
+Cachy integrates a **Context-Aware Chatbot** (the assistant and market analyst support OpenAI, Gemini — including 3.5-flash-lite, the current default — Anthropic, OpenRouter and Ollama; browser-direct by default, with the server relay as an opt-in fallback, ADR-0019) that goes beyond simple text generation. It has read-access to real-time market data layers:
 
 1. **News Context**: Via a privacy-preserving proxy, the AI fetches top headlines from CryptoPanic and NewsAPI to understand current sentiment (Bullish/Bearish).
 2. **Fundamental Context**: It accesses CoinMarketCap (CMC) data to understand market cap dominance, volume trends, and project rankings.
@@ -331,7 +331,7 @@ The Performance Dashboard provides real-time insights across 5 specialized views
 - Cumulative Fees Line Chart
 - Fee Breakdown Donut (Trading vs Funding Fees)
 
-**Technical Details**: Chart.js Canvas Rendering for performance with 1000+ data points, reactive Svelte Stores for real-time updates.
+**Technical Details**: Chart.js Canvas Rendering for performance with 1000+ data points, Svelte 5 rune state for real-time updates.
 
 ### Advanced Trading Metrics
 
@@ -476,7 +476,7 @@ To balance **Responsiveness** vs. **Rate Limits**, Cachy uses a hybrid approach:
    - Fetches recent Kline history (for RSI/ATR calculation).
 2. **Real-Time (WebSocket)**:
    - **Public Channels**: `ticker`, `trade`, `depth_book5` (plus `price`). Used for charting and price updates.
-   - **Private Channels**: `order`, `position`, `wallet` (plus `tp_sl`). Used to update the User Dashboard.
+   - **Private Channels** (Bitunix): `order`, `position`, `wallet` (plus `tp_sl`). Used to update the User Dashboard. Bitget's private socket is not used (ADR-0023).
    - _Heartbeat Logic_: A "Watchdog" timer in `BitunixWebSocketService` kills and restarts the connection if no "Pong" is received within 20 seconds, to keep the stream alive.
 
 ### The "Safe Swap" Synchronization Protocol
@@ -531,7 +531,7 @@ Cachy acts as a pass-through entity.
 
 The proxy routes that can act on exchange credentials or forward AI traffic are not open to anonymous callers. Access control is **self-service and fails closed**:
 
-- `checkClientToken` (`src/lib/server/clientToken.ts`) guards the sensitive routes (28 route files under `src/routes/api/`). Requests carry the token in the `x-app-access-token` header.
+- `checkClientToken` (`src/lib/server/clientToken.ts`) guards the sensitive routes under `src/routes/api/`. Requests carry the token in the `x-app-access-token` header.
 - A client obtains its token from `POST /api/auth/token`, which is **deliberately unguarded** — it is how a client gets its first token — and instead rate-limited per client network (IPv6 keys aggregated to the routed /64), 20 issuances per hour.
 - The server stores only the token's SHA-256 hash plus request counters, in memory per process. The raw token is never persisted; tokens expire 24 h after issuance and on server restart, after which clients simply re-mint.
 - Abuse protection is layered: 300 requests/minute per token, 600 requests/minute per client network (IPv6 /64) summed over all of that network's tokens. Exceeding either returns `429`.
@@ -543,7 +543,7 @@ Cachy is Local-First, but that does not mean "no server". The guarantee is defin
 
 **Class A — never leaves the device.** Journal entries, settings, API keys and secrets, presets, private notes and trade drafts live in `localStorage` only. There is no server-side storage for this data — no database exists that could hold it, and therefore no SQL injection or database-leak surface applies to it. API keys leave the browser only as the credential of a user-initiated exchange request passing through the proxy layer (described above).
 
-**Class B — may reside on a server, opt-in.** Currently only Global Chat message content, stored in a SpacetimeDB instance. This feature is **disabled by default**, requires an explicit authentication token (anonymous access is prohibited), covers exactly three user-data fields (sender, text, timestamp — plus an operational rate-limit counter table holding no message content), and is not required for operation: the calculator, journal and risk management work fully when the server is unreachable.
+**Class B — may reside on a server, opt-in.** Currently only Global Chat message content, stored in a SpacetimeDB instance. This feature is **disabled by default**, requires an explicit authentication token (anonymous access is prohibited), covers the message fields (sender, text, timestamp) plus an operational rate-limit table keyed by sender identity (`sender_activity`, holding no message content), and is not required for operation: the calculator, journal and risk management work fully when the server is unreachable.
 
 **Data protection position.** For Class A data, no processing by Cachy takes place. Class B chat messages, by contrast, are personal data processed on a server; they are retained for 90 days via a scheduled sweep and can be self-erased at any time. This distinction is stated deliberately rather than claiming blanket compliance.
 
@@ -561,16 +561,13 @@ While the current Local-First model is robust for individual traders, the roadma
 
 _Objective: the trader builds his own bot — locally, with a mandatory stop and one execution gate — and Cachy stays what it is: local-first, verifiable, silent about performance._
 
-The shipped state today: an armed alert can be promoted to a simulated bot that trades the paper account through the same order gate as a manual click. In delivery as the bot epic (`docs/backlog/features/FEAT-0805-bot-system-v2-from-conditional-orders-to-strategies.md`):
+The shipped state today: an armed alert can be promoted to a simulated bot that trades the paper account through the same order gate as a manual click, direct creation and exits are shipped, and a firing policy with per-bot limits guards repetition. Still in delivery as the bot epic (`docs/backlog/features/FEAT-0805-bot-system-v2-from-conditional-orders-to-strategies.md`):
 
-- **Direct creation** — a bot is written in an editor, not only promoted from an alert.
-- **Exits** — take-profit and exit conditions as part of the strategy, executed through the same gate, exposure-reducing only.
-- **A firing policy with per-bot limits**, and the complete overview, including bots that have not yet acted.
+- **The complete overview**, including bots that have not yet acted.
 - **Richer conditions** — nested groups, veto conditions with an audit trail, volatility and session context.
 - **Curated, cited strategy templates** and user templates with export and import.
-- **A grid mode on the paper account**, with the budget and stop-out rules a grid requires.
 
-Live sending is not part of this plan: a bot trades the simulated account, and any step toward live execution is a separate decision with its own safeguards (see `docs/MILESTONES.md`, M9). Backtesting is an open idea, not a promised feature.
+A grid bot runs on the paper account or live on Bitunix inside the trader's own limits (`docs/adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md`); general live sending is not part of this plan, and any step toward it is a separate decision with its own safeguards (see `docs/MILESTONES.md`, M9). A grid backtest on cached candles exists; a general strategy backtester remains an open idea.
 
 ### Phase 2: Background Alerting on Android
 
@@ -599,7 +596,7 @@ Local-First guarantee._
 _Objective: usable by desks and funds without compromising who controls their
 data — see `docs/VISION.md`, "Who it is for"._
 
-- **Multi-Account Management**: Switching between Sub-Accounts.
+- **Multi-Account Management**: several named accounts per venue, with the active one always visible (shipped).
 - **Read-Only Investor View**: Generating a public "View Only" link for a specific portfolio. This would move journal data from Class A to Class B as defined in `docs/adr/0001-local-first-boundary.md`, which is a breaking change and requires its own ADR before any work starts. It is not currently planned.
 - **The distinction that matters:** these are capabilities of a **self-hosted**
   deployment, not a Cachy-operated multi-tenant service. An institution reaches

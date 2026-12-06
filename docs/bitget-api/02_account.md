@@ -5,7 +5,7 @@ Crawled on: 2026-09-28
 
 The Account group of the Bitget **Classic** futures API (V2 `/api/v2/mix/account/*`). It covers balance and equity queries, per-symbol trading capacity estimates, and the account-level settings that must be configured before an order can be placed: leverage, margin mode, position mode, asset mode, isolated auto-margin, and position margin.
 
-Cachy wires none of these; see `INTEGRATION_STATUS.md`.
+Cachy reads account assets from UTA V3 (`/api/v3/account/assets`, `14_uta_v3.md`) and current positions from `/api/v3/position/current-position`; the Classic account-settings writes below are refused by the adapter's capability gate. See `INTEGRATION_STATUS.md`.
 
 > **Rate limits are not formatted consistently by Bitget.** Across this group the printed string takes four different shapes — `Frequency limit: N times/1s (uid)`, `Rate limit: N req/sec/UID`, `Rate limits: N time/1s (uid)` and, on the sibling Position group, a bare `5times/S （uid）` with full-width parentheses and no label. Every limit in this group is scoped **per UID**; none of the Account endpoints are IP-scoped. Limits below are transcribed verbatim, typos and all.
 

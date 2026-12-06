@@ -983,10 +983,10 @@ empty icon slots in the shortcut menu, traced to a `maskable`-only shortcut
 icon Android's shortcut renderer doesn't handle — was fixed by reverting
 those to a plain `purpose: "any"` icon.
 
-Still open, tracked in `BUG-0038`'s acceptance criteria, unrelated to this
-item: `www.cachy.app` still serves the wrong TLS certificate (a real,
-separate infra bug); `cachy.app` hasn't had the `http2 on;` fix applied yet
-(only `dev.cachy.app` was).
+Still open as deployment follow-ups, outside this item and no longer tracked
+by it (`BUG-0038` is closed): `www.cachy.app` still serves the wrong TLS
+certificate (a real, separate infra bug); `cachy.app` hasn't had the
+`http2 on;` fix applied yet (only `dev.cachy.app` was).
 
 ## 25. ✅ `IframeWindow`/`WindowManager.openIframe()` appear to be unreachable
 

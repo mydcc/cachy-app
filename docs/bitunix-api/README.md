@@ -75,7 +75,8 @@ transcribed. `get_position_mode` and `get_trading_settings` were added on
 
 Bitunix's Futures surface has no product line this set skips: there is no
 Spot/Margin/Copy-trading-of-trading split, no second account family, and no
-decommissioned generation to document separately. By contrast the Bitget mirror (FEAT-0525, a separate branch) covers 88
+decommissioned generation to document separately. By contrast the Bitget
+reference in [`docs/bitget-api/`](../bitget-api/README.md) covers 88
 endpoints of one product line out of a much larger site, and has to state what
 it left out.
 
@@ -109,8 +110,12 @@ rather than settled by inference:
   justification cites this documentation set. If the vendor is right, no balance
   and no TP/SL update ever arrives, silently (`08_websocket.md`,
   `12_doc_defects.md`).
-- The `fundingRate` unit on the history endpoint — no code reads it
-  (`04_market.md`, `QUICK_REFERENCE.md`).
+- The `fundingRate` unit on the history endpoint as the *vendor* means it:
+  Cachy reads it as an already-a-fraction and does not divide
+  (`fetchBitunixFundingRateHistory`), while the batch endpoint is divided by
+  100 (`fetchBitunixFundingRates`). The vendor states no scale, so a live check
+  is still the only proof of its true unit (`04_market.md`,
+  `QUICK_REFERENCE.md`).
 
 ## Quick overview of the API structure
 
@@ -122,10 +127,11 @@ rather than settled by inference:
 ### Private WS channels (wire names)
 
 Cachy subscribes `position`, `order`, `wallet` (balance), `tp_sl` — see
-`08_websocket.md`. `depth_books/book1/book15`, `tickers` batch, funding
-history, tiers, `trading_pairs`, batch/plan-order verbs are intentionally
-unwired — see `INTEGRATION_STATUS.md` and the adapter verb table in
-`unsupportedVerbs.test.ts`.
+`08_websocket.md`. `depth_books/book1/book15`, the `tickers` batch channel and
+the batch/plan-order verbs are intentionally unwired — see
+`INTEGRATION_STATUS.md` and the adapter verb table in
+`unsupportedVerbs.test.ts`. Funding-rate history and position tiers are wired
+(REST).
 
 ### Mandatory headers for all REST requests
 
@@ -192,7 +198,9 @@ sign   = SHA256(digest + secretKey)
 that Bitunix actually returns it already as a **percentage** (e.g. `"-0.005776"`
 corresponded to `-0.0057 %` at Bitunix, not `-0.5776 %`). Cachy normalises this
 on ingestion in `apiService.fetchBitunixFundingRates()` — see the comment
-there. In addition, the batch endpoint also contains coin-/USDC-margined
+there. The history endpoint is read differently: `fetchBitunixFundingRateHistory`
+treats its value as already a fraction and deliberately does not divide.
+In addition, the batch endpoint also contains coin-/USDC-margined
 variants (`BTCUSD`, `BTCUSDC`, …) that Cachy does not need; only `...USDT`
 pairs are processed.
 
@@ -238,8 +246,8 @@ pairs are processed.
 - Depth Channel (`depth_books`, `depth_book1`, `depth_book5`, `depth_book15`)
 - Kline Channel (`market_kline_*`, `mark_kline_*`)
 - MarketPrice Channel (`price`) — `fr` field is documented as "Funding Rate"
-  without a stated scale; live data suggests it's a percentage like the REST
-  `fundingRate` field above, not the fraction its own doc example implies.
+  without a stated scale. Cachy does not consume it: funding rates come from
+  the REST endpoints above, so no scale is assumed for `fr`.
 - Ticker Channel (`ticker`)
 - Tickers Channel (`tickers`)
 - Trade Channel (`trade`)
