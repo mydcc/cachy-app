@@ -127,6 +127,8 @@ import {
 export interface GridSymbolSteps {
   priceStep?: Decimal;
   quantityStep?: Decimal;
+  /** BUG-0899 — the venue's smallest order quantity, when it states one. */
+  minQuantity?: Decimal;
 }
 
 export interface GridRuntimeEnvironment {
@@ -263,6 +265,16 @@ export const GRID_LEVERAGE_REQUIRED = "leverage-required";
 
 /** A start whose every cycle would lose to its fees is refused. */
 export const GRID_SPACING_BELOW_FEE = "spacing-below-fee";
+
+/** BUG-0899 — a live grid with a level under the venue's minimum order quantity. */
+export const GRID_BELOW_MIN_QUANTITY = "grid-below-min-quantity";
+
+/** BUG-0898 — a live grid whose symbol's tick size or quantity step is not known. */
+export const SYMBOL_STEPS_UNKNOWN = "symbol-steps-unknown";
+
+function isPositiveStep(step: Decimal | undefined): boolean {
+  return step !== undefined && step.isFinite() && step.gt(0);
+}
 
 /** FEAT-0879 — a live grid with no venue runtime to run it (stage 3 builds one). */
 export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
@@ -1265,13 +1277,26 @@ export class GridRuntime {
     | { ok: false; reason: string } {
     const resolved = this.resolveRange(grid, run.rangeAnchor);
     if (!resolved.ok) return resolved;
-    return buildGridLadder(
-      grid,
-      resolved,
-      env.symbolSteps(grid.symbol),
-      run,
-      retiredWanted,
-    );
+    const steps = env.symbolSteps(grid.symbol);
+    // BUG-0898: unrounded lines make the venue reject an opening or move it to
+    // another line, which breaks the one-level gap. A live grid does not start
+    // on a guess; paper fills at any price and keeps its unrounded ladder.
+    if (isLiveGrid(grid) && !(isPositiveStep(steps.priceStep) && isPositiveStep(steps.quantityStep))) {
+      return { ok: false, reason: SYMBOL_STEPS_UNKNOWN };
+    }
+    const ladder = buildGridLadder(grid, resolved, steps, run, retiredWanted);
+    // BUG-0899: a level under the venue's minimum is rejected at placement and
+    // leaves a hole in the ladder, a missing opening or take-profit leg.
+    const min = steps.minQuantity;
+    if (
+      ladder.ok &&
+      isLiveGrid(grid) &&
+      min !== undefined &&
+      ladder.slots.some((slot) => slot.quantity.lt(min))
+    ) {
+      return { ok: false, reason: GRID_BELOW_MIN_QUANTITY };
+    }
+    return ladder;
   }
 
   /**
@@ -1320,6 +1345,17 @@ export class GridRuntime {
     });
     if (gate.verdict === "refused") return { refusal: gate.reason };
     return { risks: gate.verdict === "confirm" ? gate.risks : [] };
+  }
+
+  /** FEAT-0907 — where a ladder that depends on the start price would sit now. */
+  private armingPlacement(grid: GridDocument, env: GridRuntimeEnvironment): GridRunPlacement {
+    if (grid.relative_range === undefined && grid.side !== "neutral") return {};
+    const price = env.referencePrice(grid.symbol);
+    if (price === null) return {};
+    return {
+      rangeAnchor: grid.relative_range === undefined ? undefined : price.toString(),
+      startPrice: grid.side === "neutral" ? price.toString() : undefined,
+    };
   }
 
   /**
@@ -1613,13 +1649,12 @@ export class GridRuntime {
       // holds nothing while it waits; only the liquidation gate is asked now
       // (FEAT-0874), so a risk is accepted or refused before the trigger fires.
       if (arming) {
-        // An absolute one-directional ladder is known now; the rest are
-        // checked again when the trigger fires.
-        if (canonical.relative_range === undefined && canonical.side !== "neutral") {
-          const armedSlots = this.computeSlots(canonical, env);
-          if (armedSlots.ok && gridSlotsBelowFee(armedSlots.slots, env.feeRate())) {
-            return { ok: false, reason: GRID_SPACING_BELOW_FEE };
-          }
+        // FEAT-0907: the same fee check the start runs. An absolute
+        // one-directional ladder is known now; a relative or neutral one is
+        // read on the current price, and the trigger's start asks again.
+        const armedSlots = this.computeSlots(canonical, env, this.armingPlacement(canonical, env));
+        if (armedSlots.ok && gridSlotsBelowFee(armedSlots.slots, env.feeRate())) {
+          return { ok: false, reason: GRID_SPACING_BELOW_FEE };
         }
         const armingGate = this.armingGateOf(canonical, env);
         if ("refusal" in armingGate) return { ok: false, reason: armingGate.refusal };

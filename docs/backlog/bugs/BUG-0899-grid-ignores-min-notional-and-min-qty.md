@@ -2,7 +2,9 @@
 id: BUG-0899
 title: A grid places orders below the venue's minimum notional or quantity
 type: bug
-status: idea
+status: in-progress
+assignee: opencode
+branch: fix/grid-order-rounding
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -38,3 +40,7 @@ Everything not named in the proposal.
 ## Open questions
 
 None yet. Found in the reconciliation of the grid implementation against `docs/RAG/Technische Architektur von Futures-Grid-Bots.md`.
+
+## State
+
+Shipped for the minimum quantity (`minTradeVolume`): a live start is refused with `grid-below-min-quantity`. The symbol metadata carries no minimum notional, so that half is not checked; it needs the venue's contract data first.

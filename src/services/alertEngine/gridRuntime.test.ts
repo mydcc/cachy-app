@@ -3486,6 +3486,44 @@ describe("A start whose every cycle loses to its fees is refused", () => {
     expect(readGridState("grid-1")?.status ?? "armed").not.toBe("waiting");
   });
 
+  it("refuses the arming of a neutral or relative ladder on the price it would start from (FEAT-0907)", async () => {
+    const trigger: Condition = {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gt",
+      right: { kind: "constant", value: "46000" },
+      timeframe: "1h",
+    };
+    setLivePrice("40050");
+    const stop = (op: "lt" | "gt", value: string): Condition => ({
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op,
+      right: { kind: "constant", value },
+      timeframe: "1h",
+    });
+    saveGrid(
+      makeGrid({
+        ...tight,
+        side: "neutral",
+        stop_out: [stop("lt", "38000"), stop("gt", "46000")],
+        start_trigger: trigger,
+      }),
+    );
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "spacing-below-fee" });
+    expect(readGridState("grid-1")?.status ?? "armed").not.toBe("waiting");
+
+    const { lower_price: _l, upper_price: _u, ...open } = makeGrid();
+    saveGrid({
+      ...open,
+      relative_range: { below_pct: "0.1", above_pct: "0.1", stop_pct: "10" },
+      stop_out: [],
+      start_trigger: trigger,
+    } as GridDocument);
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "spacing-below-fee" });
+    expect(readGridState("grid-1")?.status ?? "armed").not.toBe("waiting");
+  });
+
   it("starts a ladder whose cycle earns more than its fees", async () => {
     saveGrid(makeGrid());
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });

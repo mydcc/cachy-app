@@ -1293,6 +1293,9 @@ export function gridRuntimeEnvironment(
                     meta?.basePrecision !== undefined
                         ? new Decimal(10).pow(-meta.basePrecision)
                         : undefined,
+                minQuantity: meta?.minTradeVolume
+                    ? new Decimal(meta.minTradeVolume)
+                    : undefined,
             };
         },
         positions: () => paperState.positions,
