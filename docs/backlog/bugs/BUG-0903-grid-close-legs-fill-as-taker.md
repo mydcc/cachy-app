@@ -2,7 +2,7 @@
 id: BUG-0903
 title: A grid's closing legs can fill as taker and eat the grid step
 type: bug
-status: idea
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -38,3 +38,7 @@ Everything not named in the proposal.
 ## Open questions
 
 None yet. Found in the reconciliation of the grid implementation against `docs/RAG/Technische Architektur von Futures-Grid-Bots.md`.
+
+## State
+
+Closed by the second proposal option, which was already in force: a live grid's start refusal (`gridSlotsBelowFee`) takes the venue's taker fee (`liveFeeFraction`, read through `liveFeeRate`) for both legs, so a cycle whose closing leg fills as taker is still counted. `liveGridEnvironment.test.ts` pins that the live environment answers with the live rate. Post-only closing legs stay out of scope.
