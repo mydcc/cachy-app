@@ -119,6 +119,7 @@ vi.mock("../../../locales/i18n", async () => {
 
 import BotsTabTestHost, { botsTabHost } from "./BotsTabTestHost.svelte";
 import { setGridJournalPort } from "../../../services/alertEngine/gridBookBus";
+import { journalState } from "../../../stores/journal.svelte";
 import { CONSTANTS } from "../../../lib/constants";
 import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
@@ -1081,6 +1082,34 @@ describe("FEAT-0841 — compact automation desk", () => {
 
         expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
       } finally {
+        click.mockRestore();
+      }
+    });
+
+    it("keeps an unreadable journal while this page holds entries it has not written — ADR-0032 review", () => {
+      const journal = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
+      saveGrid(grid("grid-a"));
+      storeWaitingFill();
+      localStorage.setItem(journal, "{broken");
+      Object.assign(URL, { createObjectURL: () => "blob:journal", revokeObjectURL: vi.fn() });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+      const before = journalState.entries;
+      journalState.entries = [{ id: "unwritten" } as never];
+      const press = (id: string) => {
+        host.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!.click();
+        flushSync();
+      };
+
+      try {
+        askToDelete();
+        press("grid-delete-journal-save-grid-a");
+        press("grid-delete-journal-ask-grid-a");
+        press("grid-delete-journal-reset-grid-a");
+
+        expect(localStorage.getItem(journal), "replaced under unwritten entries").toBe("{broken");
+        expect(host.querySelector('[data-testid^="grid-delete-held-grid-a-"]')).toBeNull();
+      } finally {
+        journalState.entries = before;
         click.mockRestore();
       }
     });
