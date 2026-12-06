@@ -27,6 +27,26 @@ the executing account (`src/services/alertEngine/liveGridEnvironment.ts`).
 Nothing ties an order id to the account it was sent on. Whether a venue message
 can still arrive that late has not been observed.
 
+**Reviewed 2026-12-06, still unobserved.** A rebinding needs a grid that is
+`armed` or closed (`GridRunningError` otherwise), and a running live grid acts
+only on its own bound account (`checkLiveRun`, `account_unavailable`). A stop
+cancels first and closes only once every order is gone, so the window is a venue
+fill that races the cancel and is reported after the grid is closed and bound
+elsewhere. No journal or log shows it; the owner has not met it. It stays
+`specced` and outside the "complete GridBot" goal until a trace exists, or until
+the owner decides to close the window defensively (hold a fill whose order is not
+known to the executing account, instead of booking it).
+
+**Reviewed 2026-12-06, still unobserved.** A rebinding needs a grid that is
+`armed` or closed (`GridRunningError` otherwise), and a running live grid acts
+only on its own bound account (`checkLiveRun`, `account_unavailable`). A stop
+cancels first and closes only once every order is gone, so the window is a venue
+fill that races the cancel and is reported after the grid is closed and bound
+elsewhere. No journal or log shows it; the owner has not met it. It stays
+`specced` and outside the "complete GridBot" goal until a trace exists, or until
+the owner decides to close the window defensively (hold a fill whose order is not
+known to the executing account, instead of booking it).
+
 ## Cause
 
 Orders are not remembered per account.
