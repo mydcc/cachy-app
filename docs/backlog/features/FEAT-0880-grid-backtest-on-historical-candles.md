@@ -4,7 +4,7 @@ title: Backtest a grid document on historical candles, honestly
 type: feature
 status: in-progress
 assignee: opencode
-branch: feature/grid-backtest-divergence
+branch: feature/kline-cache-venue
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -98,7 +98,7 @@ from `GridRuntime.ladderOf`, which now calls it), start split, stops and trailed
 window, and names what candles cannot read (`start_trigger`, `trend_filter`,
 indicator `stop_out`). Stage 5: `runGridBacktest` returns the replay, the live liquidation gate
 (`gridLiquidationGate`, same inputs as a live start), the candles that reached its worst-case
-liquidation price, and the unmodelled factors. Stage 6: a divergence test in `gridRuntime.test.ts` starts long, short and neutral grids in the real runtime and requires the opening orders it rests to equal the replay's resting openings (slot, price, quantity). Open: the venue-aware cache key and the UI. Branch: `feature/grid-backtest-divergence`.
+liquidation price, and the unmodelled factors. Stage 6: a divergence test in `gridRuntime.test.ts` starts long, short and neutral grids in the real runtime and requires the opening orders it rests to equal the replay's resting openings (slot, price, quantity). Venue-aware kline cache key: `venue:symbol:tf:chunk` (ADR-0033 point 8). Open: the UI. Branch: `feature/grid-backtest-divergence`.
 
 ## Out of scope
 
