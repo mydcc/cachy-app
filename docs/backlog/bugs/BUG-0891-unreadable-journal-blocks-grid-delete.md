@@ -2,7 +2,7 @@
 id: BUG-0891
 title: An unreadable journal keeps a grid with a stored fill undeletable
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -35,9 +35,17 @@ an explicit confirmation.
 
 ## Acceptance criteria
 
-- [ ] A test with an unreadable journal reaches a readable one only through an
+- [x] A test with an unreadable journal reaches a readable one only through an
       explicit confirmation
-- [ ] The unreadable text can be saved before anything replaces it
+- [x] The unreadable text can be saved before anything replaces it
+
+## Resolution
+
+Per [`ADR-0032`](../../adr/0032-an-unreadable-journal-is-saved-before-it-is-replaced.md):
+the delete dialog offers to save the journal text, then a second confirmation
+resets it to `[]` (a copy stays under `cachy_journal_unreadable:`). The reset is
+refused unless every grid is idle. Each fill still stored is withheld from the
+engine and the grid halted until the trader journals or discards it.
 
 ## Out of scope
 

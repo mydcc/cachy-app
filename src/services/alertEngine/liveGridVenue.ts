@@ -236,6 +236,8 @@ export interface FillMarksStore {
   write: (all: Record<string, StoredMark>) => void;
   /** BUG-0889 — whether something stored, or set aside, names the grid and cannot be read. */
   holdsUnreadable?(gridId: string): boolean;
+  /** ADR-0032 — whether the trader still has to answer for this fill; the engine hands out none. */
+  held?(fillId: string): boolean;
 }
 
 function storedFill({ fill, account }: QueuedFill): StoredFill {
@@ -414,6 +416,11 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
   /** Whether a queued fill is the account's to take; unnamed on either side, it is. */
   const ofAccount = (entry: QueuedFill, account: string | undefined) =>
     account === undefined || entry.account === undefined || entry.account === account;
+  /** ADR-0032 — a fill the trader has not answered for is neither handed out nor rebound. */
+  const withheld = (entry: QueuedFill): boolean => {
+    const id = liveFillId(entry.fill);
+    return id !== null && (store?.held?.(id) ?? false);
+  };
   const enqueue = (entry: QueuedFill) => {
     const queue = pending.get(entry.fill.gridId) ?? [];
     queue.push(entry);
@@ -547,7 +554,7 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
     },
     drain(gridId, account) {
       const queue = pending.get(gridId) ?? [];
-      const mine = (entry: QueuedFill) => ofAccount(entry, account);
+      const mine = (entry: QueuedFill) => ofAccount(entry, account) && !withheld(entry);
       pending.set(gridId, queue.filter((entry) => !mine(entry)));
       return queue.filter(mine).map((entry) => entry.fill);
     },
@@ -557,6 +564,7 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
         for (const entry of mark.queued) {
           const account = previous ?? entry.account;
           if (entry.fill.gridId !== gridId || account === undefined || account === bound) continue;
+          if (withheld(entry)) continue;
           taken.push({ fill: entry.fill, account });
         }
       }
@@ -580,7 +588,8 @@ export function createLiveFillBook(store?: FillMarksStore): LiveFillBook {
       [...marks.values()].flatMap((mark) =>
         mark.queued.map((entry) => entry.fill).filter((fill) => fill.gridId === gridId),
       ),
-    hasQueued: (gridId, account) => (pending.get(gridId) ?? []).some((entry) => ofAccount(entry, account)),
+    hasQueued: (gridId, account) =>
+      (pending.get(gridId) ?? []).some((entry) => ofAccount(entry, account) && !withheld(entry)),
   };
 }
 

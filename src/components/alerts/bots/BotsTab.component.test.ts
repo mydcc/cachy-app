@@ -119,6 +119,7 @@ vi.mock("../../../locales/i18n", async () => {
 
 import BotsTabTestHost, { botsTabHost } from "./BotsTabTestHost.svelte";
 import { setGridJournalPort } from "../../../services/alertEngine/gridBookBus";
+import { journalState } from "../../../stores/journal.svelte";
 import { CONSTANTS } from "../../../lib/constants";
 import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
@@ -1031,6 +1032,86 @@ describe("FEAT-0841 — compact automation desk", () => {
       confirmDelete("grid", "grid-a");
 
       expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
+    });
+
+    it("replaces an unreadable journal only after the text was saved and a second confirmation, then asks for each fill — ADR-0032", () => {
+      const journal = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
+      saveGrid(grid("grid-a"));
+      storeWaitingFill();
+      localStorage.setItem(journal, "{broken");
+      const created = vi.fn(() => "blob:journal");
+      Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+      const press = (id: string) => {
+        const button = host.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`);
+        expect(button, `${id} offered`).not.toBeNull();
+        button!.click();
+        flushSync();
+      };
+      const offered = (id: string) => host.querySelector(`[data-testid="${id}"]`) !== null;
+
+      try {
+        askToDelete();
+
+        expect(offered("grid-delete-journal-ask-grid-a"), "reset offered before the text was saved").toBe(false);
+        expect(offered("grid-delete-journal-reset-grid-a")).toBe(false);
+
+        press("grid-delete-journal-save-grid-a");
+
+        expect(created).toHaveBeenCalledOnce();
+        expect(click).toHaveBeenCalledOnce();
+        expect(offered("grid-delete-journal-reset-grid-a"), "reset offered on the first click").toBe(false);
+        expect(localStorage.getItem(journal)).toBe("{broken");
+
+        press("grid-delete-journal-ask-grid-a");
+
+        expect(localStorage.getItem(journal), "replaced before the second confirmation").toBe("{broken");
+
+        press("grid-delete-journal-reset-grid-a");
+
+        expect(localStorage.getItem(journal)).toBe("[]");
+        const held = host.querySelector<HTMLElement>('[data-testid^="grid-delete-held-grid-a-"]');
+        expect(held, "no fill asked for").not.toBeNull();
+        confirmDelete("grid", "grid-a");
+        expect(readGrids().some((entry) => entry.id === "grid-a"), "deleted with a fill unanswered").toBe(true);
+
+        const discard = host.querySelector<HTMLButtonElement>('[data-testid^="grid-delete-held-discard-"] button');
+        discard!.click();
+        flushSync();
+        confirmDelete("grid", "grid-a");
+
+        expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
+      } finally {
+        click.mockRestore();
+      }
+    });
+
+    it("keeps an unreadable journal while this page holds entries it has not written — ADR-0032 review", () => {
+      const journal = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
+      saveGrid(grid("grid-a"));
+      storeWaitingFill();
+      localStorage.setItem(journal, "{broken");
+      Object.assign(URL, { createObjectURL: () => "blob:journal", revokeObjectURL: vi.fn() });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+      const before = journalState.entries;
+      journalState.entries = [{ id: "unwritten" } as never];
+      const press = (id: string) => {
+        host.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!.click();
+        flushSync();
+      };
+
+      try {
+        askToDelete();
+        press("grid-delete-journal-save-grid-a");
+        press("grid-delete-journal-ask-grid-a");
+        press("grid-delete-journal-reset-grid-a");
+
+        expect(localStorage.getItem(journal), "replaced under unwritten entries").toBe("{broken");
+        expect(host.querySelector('[data-testid^="grid-delete-held-grid-a-"]')).toBeNull();
+      } finally {
+        journalState.entries = before;
+        click.mockRestore();
+      }
     });
 
     it("journals an orphaned grid's waiting fill first, then deletes it", () => {

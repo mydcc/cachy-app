@@ -561,6 +561,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   // its account is gone.
   setGridJournalPort({
     queued: (gridId) => venue.unsettledFills(gridId),
+    settle: (fill) => venue.settleFill(fill),
     // The journal is written whole and not synced between tabs: only the tab
     // that trades writes it. Without locks none ever would, and the fill could
     // never be booked.
