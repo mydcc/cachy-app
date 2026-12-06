@@ -146,13 +146,14 @@
     {feeRate}
     accountEquity={equity}
     candlesFor={context.candlesFor}
+    loadCandles={context.loadCandles}
     stepsFor={context.stepsFor}
     symbols={context.symbols?.()}
     leverageFor={(symbol) => context.leverageFor(symbol)}
     tiersFor={(symbol) => context.tiersFor(symbol)}
     t={translator()}
     onsave={save}
-    onbacktest={context.backtest ? (draft) => context.backtest!(draft) : undefined}
+    onbacktest={context.backtest ? (draft, options) => context.backtest!(draft, options) : undefined}
     onsaveandstart={startable && context.paperEnabled ? saveAndStart : undefined}
     {oncancel}
     {defaultSymbol}

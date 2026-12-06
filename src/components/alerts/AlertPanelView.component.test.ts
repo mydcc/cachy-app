@@ -237,7 +237,10 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
     flushSync();
 
-    await vi.waitFor(() => expect(el.querySelector('[data-testid="grid-editor-save"]')).not.toBeNull());
+    // The editor is a lazy chunk: allow for a cold transform under parallel load.
+    await vi.waitFor(() => expect(el.querySelector('[data-testid="grid-editor-save"]')).not.toBeNull(), {
+      timeout: 10_000,
+    });
     expect(el.querySelector('[data-testid="rule-level"]')?.getAttribute("data-level")).toBe("grid");
     // The rule's own parts are gone: no sections, no starters, no arm footer.
     expect(el.querySelectorAll("details[data-scope]")).toHaveLength(0);

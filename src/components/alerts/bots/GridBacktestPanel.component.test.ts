@@ -213,7 +213,8 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
     });
 
     it.each([
-        ["no-candles", "No cached candles"],
+        ["no-candles", "no candle history"],
+        ["candles-unavailable", "Run the backtest again"],
         ["timeframe-unsupported", "Calendar-month candles"],
         ["leverage-required", "State a leverage first"],
         ["internal-error", "could not run: internal-error"],

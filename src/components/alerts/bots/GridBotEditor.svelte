@@ -33,6 +33,10 @@
     import InfoTip from "../../shared/InfoTip.svelte";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import {
+        GRID_BACKTEST_DEFAULT_DAYS,
+        type GridLoadOptions,
+    } from "../../../services/alertEngine/gridCandleLoader";
+    import {
         computeGridPreview,
         DEFAULT_GRID_ATR_PERIOD,
         estimateRelativeRange,
@@ -83,6 +87,15 @@
         accountEquity: Decimal;
         /** Lookup closed candles for `(symbol, timeframe)` to power ATR suggestion. */
         candlesFor?: (symbol: string, timeframe: TimeframeString) => readonly EvaluationCandle[];
+        /**
+         * Loads candles for a market no chart has open (device cache, else the
+         * venue). Without it the editor sees only what a chart already loaded.
+         */
+        loadCandles?: (
+            symbol: string,
+            timeframe: TimeframeString,
+            options?: GridLoadOptions,
+        ) => Promise<{ candles: readonly EvaluationCandle[]; failed: boolean }>;
         /** Lookup tick/quantity step for `symbol`. */
         stepsFor?: (symbol: string) => { priceStep?: Decimal; quantityStep?: Decimal };
         /** Symbols offered in the symbol field (favourites, known markets); a suggestion, not a restriction. */
@@ -106,7 +119,7 @@
          * FEAT-0880 — replays `draft` on the candles the device cached. Absent:
          * the editor offers no backtest.
          */
-        onbacktest?: (draft: GridDocument) => Promise<GridBacktestCacheOutcome>;
+        onbacktest?: (draft: GridDocument, options?: GridLoadOptions) => Promise<GridBacktestCacheOutcome>;
         /** FEAT-0853 — the market a new grid starts on; a stored grid keeps its own. */
         defaultSymbol?: string;
         /**
@@ -121,6 +134,7 @@
         feeRate,
         accountEquity,
         candlesFor,
+        loadCandles,
         stepsFor,
         symbols,
         leverageFor,
@@ -275,9 +289,65 @@
         leverageValid && leverageRaw.trim() !== "" ? new Decimal(leverageRaw.trim()) : null,
     );
     let currentTiers = $derived(normalizedSym ? tiersFor?.(normalizedSym) : undefined);
-    let currentCandles = $derived(
+    // What a chart already loaded wins; otherwise what this editor loaded itself.
+    let chartCandles = $derived(
         normalizedSym ? (candlesFor?.(normalizedSym, timeframe) ?? []) : [],
     );
+    let candleKey = $derived(`${normalizedSym}|${timeframe}`);
+    let loadedCandles = $state<{
+        key: string;
+        candles: readonly EvaluationCandle[];
+        failed: boolean;
+    } | null>(null);
+    let candlesLoading = $state(false);
+    let candlesRetry = $state(0);
+    let currentCandles = $derived(
+        chartCandles.length > 0
+            ? chartCandles
+            : loadedCandles?.key === candleKey
+              ? loadedCandles.candles
+              : [],
+    );
+    let candlesFailed = $derived(
+        !candlesLoading &&
+            currentCandles.length === 0 &&
+            loadedCandles?.key === candleKey &&
+            loadedCandles.failed,
+    );
+
+    // The editor works for any market, not only those a chart has open. Typing
+    // a symbol must not fire a request per keystroke, hence the pause.
+    $effect(() => {
+        const load = loadCandles;
+        const symbol = normalizedSym;
+        const tf = timeframe;
+        const key = candleKey;
+        void candlesRetry;
+        if (!load || !symbol) return;
+        if (untrack(() => chartCandles.length > 0 || (loadedCandles?.key === key && !loadedCandles.failed))) {
+            return;
+        }
+        const ctl = new AbortController();
+        const timer = setTimeout(async () => {
+            candlesLoading = true;
+            try {
+                const result = await load(symbol, tf, { signal: ctl.signal });
+                if (!ctl.signal.aborted) {
+                    loadedCandles = { key, candles: result.candles, failed: result.failed };
+                }
+            } catch (e) {
+                logger.warn("alerts", "[Automation] Candles for the grid editor failed to load", e);
+                if (!ctl.signal.aborted) loadedCandles = { key, candles: [], failed: true };
+            } finally {
+                if (!ctl.signal.aborted) candlesLoading = false;
+            }
+        }, 400);
+        return () => {
+            clearTimeout(timer);
+            ctl.abort();
+            candlesLoading = false;
+        };
+    });
 
     let draftStopOut = $derived(stopOutRows.map((r) => toCondition(r, timeframe)));
 
@@ -698,6 +768,9 @@
         };
     }
 
+    /** The period a backtest replays, in days. */
+    let backtestDays = $state<number>(GRID_BACKTEST_DEFAULT_DAYS);
+
     /**
      * FEAT-0880 — what a backtest result was run for. Any change to the inputs
      * hides the result: a report beside a different grid would be read as that
@@ -707,8 +780,16 @@
         JSON.stringify([
             normalizedSym, side, timeframe, rangeMode, lowerPrice, upperPrice, belowPct, abovePct,
             stopPct, levelCountRaw, spacing, quoteBudget, openOnStart, trailingOn, trailMaxShiftsRaw,
-            trailLimitRaw, leverageRaw, trendRow, triggerRow, stopOutRows,
+            trailLimitRaw, leverageRaw, trendRow, triggerRow, stopOutRows, backtestDays,
         ]),
+    );
+    let backtestProgress = $state<number | null>(null);
+    let backtestAbort: AbortController | null = null;
+    // A backtest still loading candles when the form closes has nobody to report to.
+    $effect(() => () => backtestAbort?.abort());
+    /** A condition row the trader has not filled in yet: the draft cannot be run. */
+    let backtestBlocked = $derived(
+        [triggerRow, trendRow].some((row) => row !== null && row.original === undefined && !row.value.trim()),
     );
     let backtestResult = $state<{ key: string; outcome: GridBacktestCacheOutcome } | null>(null);
     let backtestBusy = $state(false);
@@ -716,18 +797,31 @@
 
     async function runBacktest(): Promise<void> {
         const backtest = onbacktest;
-        if (!backtest || backtestBusy) return;
+        if (!backtest || backtestBusy || backtestBlocked) return;
         const doc = assembleAndValidate();
         if (!doc) return;
         const key = draftKey;
+        const ctl = new AbortController();
+        backtestAbort = ctl;
         backtestBusy = true;
+        backtestProgress = null;
         try {
-            backtestResult = { key, outcome: await backtest(doc) };
+            backtestResult = {
+                key,
+                outcome: await backtest(doc, {
+                    windowMs: backtestDays * 86_400_000,
+                    signal: ctl.signal,
+                    onProgress: ({ loaded, wanted }) => {
+                        backtestProgress = wanted > 0 ? loaded / wanted : null;
+                    },
+                }),
+            };
         } catch (e) {
             logger.error("alerts", "[Automation] A grid backtest failed", e);
             backtestResult = { key, outcome: { ok: false, reason: "internal-error" } };
         } finally {
             backtestBusy = false;
+            backtestProgress = null;
         }
     }
 
@@ -879,6 +973,26 @@
             </select>
         </label>
         </div>
+        {#if candlesLoading}
+            <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="grid-candles-loading">
+                {t("settings.automation.grid.candlesLoading")}
+            </p>
+        {:else if candlesFailed}
+            <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="grid-candles-failed">
+                {t("settings.automation.grid.candlesFailed")}
+                <button
+                    type="button"
+                    class="underline"
+                    data-testid="grid-candles-retry"
+                    onclick={() => {
+                        loadedCandles = null;
+                        candlesRetry += 1;
+                    }}
+                >
+                    {t("settings.automation.grid.candlesRetry")}
+                </button>
+            </p>
+        {/if}
     </fieldset>
 
     <fieldset class="editor-fieldset">
@@ -1469,7 +1583,16 @@
     {/if}
 
     {#if onbacktest}
-        <GridBacktestPanel outcome={backtestOutcome} busy={backtestBusy} onrun={runBacktest} {t} />
+        <GridBacktestPanel
+            outcome={backtestOutcome}
+            busy={backtestBusy}
+            progress={backtestProgress}
+            days={backtestDays}
+            ondays={(days) => (backtestDays = days)}
+            blocked={backtestBlocked}
+            onrun={runBacktest}
+            {t}
+        />
     {/if}
 
     {#snippet liquidationWarning(liq: GridLiquidationPreview, stopPrice: Decimal | null)}

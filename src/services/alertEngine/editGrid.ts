@@ -37,6 +37,7 @@ import type { Decimal } from "decimal.js";
 import type { EvaluationCandle, GridDocument, TimeframeString } from "../../lib/rules/types";
 import type { GridActionResult, GridStartOptions } from "./gridRuntime";
 import type { GridBacktestCacheOutcome } from "./gridBacktestOnCache";
+import type { GridLoadOptions } from "./gridCandleLoader";
 import type { PositionTier } from "../../stores/market/types";
 import { readGrids, readGridState, saveGrid } from "./gridStore";
 import { deriveGridState, type GridBook } from "./gridState";
@@ -72,7 +73,17 @@ export interface GridEditorContext {
    * FEAT-0880 — replay a grid on the candles cached for the venue (ADR-0033).
    * Absent where no cache is read.
    */
-  backtest?(grid: GridDocument): Promise<GridBacktestCacheOutcome>;
+  backtest?(grid: GridDocument, options?: GridLoadOptions): Promise<GridBacktestCacheOutcome>;
+  /**
+   * Candles for a market nobody has open: read from the device cache, else
+   * fetched from the venue and cached. Closed candles only. `failed` says the
+   * venue could not be reached, so an empty result is not "no such market".
+   */
+  loadCandles?(
+    symbol: string,
+    timeframe: TimeframeString,
+    options?: GridLoadOptions,
+  ): Promise<{ candles: readonly EvaluationCandle[]; failed: boolean }>;
   /** Start a stored grid through the runtime. */
   start(gridId: string, options?: GridStartOptions): Promise<GridActionResult>;
   /** The grid store changed; lists re-read it. */

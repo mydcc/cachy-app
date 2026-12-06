@@ -34,6 +34,8 @@ import { runGridBacktest, type GridBacktestReport } from "./gridBacktestReport";
 
 export const GRID_BACKTEST_NO_CANDLES = "no-candles";
 export const GRID_BACKTEST_TIMEFRAME_UNSUPPORTED = "timeframe-unsupported";
+/** The venue could not be reached for the candles; trying again may work. */
+export const GRID_BACKTEST_CANDLES_UNAVAILABLE = "candles-unavailable";
 /** A hole in the cached candles: the replay cannot know what the market did there. */
 export const GRID_BACKTEST_CANDLE_GAP = "candle-gap";
 

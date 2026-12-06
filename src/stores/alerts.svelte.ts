@@ -21,7 +21,17 @@ import { browser } from "$app/env";
 import { _ } from "../locales/i18n";
 import { Decimal } from "decimal.js";
 import type { GridEditorContext } from "../services/alertEngine/editGrid";
-import { backtestGridOnCache } from "../services/alertEngine/gridBacktestOnCache";
+import {
+    backtestGridOnCache,
+    GRID_BACKTEST_CANDLES_UNAVAILABLE,
+    GRID_BACKTEST_NO_CANDLES,
+} from "../services/alertEngine/gridBacktestOnCache";
+import {
+    GRID_BACKTEST_DEFAULT_DAYS,
+    loadGridCandles,
+    type GridCandleSource,
+} from "../services/alertEngine/gridCandleLoader";
+import { timeframeDurationMs } from "../utils/chartDisplay";
 import { migrateAlertsToRuleDocuments } from "../services/alertEngine/migrateAlertsToRules";
 import {
     clearBotClosing,
@@ -834,6 +844,28 @@ export function stopAllBots(): number {
     return stopped;
 }
 
+const DAY_MS = 86_400_000;
+/** Candles the editor wants for an ATR suggestion and a range estimate. */
+const EDITOR_CANDLES = 300;
+
+/**
+ * Where grid candles come from: the device cache first, then the venue.
+ * Loaded on use: the storage service opens IndexedDB when it is constructed,
+ * and the exchange registry pulls in both venue clients.
+ */
+const gridCandleSource: GridCandleSource = {
+    async read(venue, symbol, timeframe) {
+        return (await import("../services/storageService")).storageService.getKlines(venue, symbol, timeframe);
+    },
+    async write(venue, symbol, timeframe, klines) {
+        await (await import("../services/storageService")).storageService.saveKlines(venue, symbol, timeframe, klines);
+    },
+    async fetch(venue, symbol, timeframe, limit, endMs) {
+        const { getExchangeAdapter } = await import("../services/exchange/registry");
+        return getExchangeAdapter(venue).marketData.fetchKlines(symbol, timeframe, limit, undefined, endMs, "normal", 30_000);
+    },
+};
+
 /**
  * FEAT-0850 — what the grid editor's host reads, wired here once so the host
  * itself imports no store. See `GridEditorContext`.
@@ -891,9 +923,11 @@ export const gridEditorContext: GridEditorContext = {
     symbols() {
         return [...new Set([...settingsState.favoriteSymbols, ...Object.keys(marketState.data)])].sort();
     },
-    backtest(grid) {
+    backtest(grid, options) {
         const venue = settingsState.apiProvider || "bitunix";
         const symbol = normalizeSymbol(grid.symbol, venue);
+        const windowMs = options?.windowMs ?? GRID_BACKTEST_DEFAULT_DAYS * DAY_MS;
+        let fetchFailed = false;
         return backtestGridOnCache(
             grid,
             {
@@ -905,9 +939,56 @@ export const gridEditorContext: GridEditorContext = {
                 tiers: marketState.positionTiers[symbol],
                 asOfMs: Date.now(),
             },
-            // Loaded on use: the service opens IndexedDB when it is constructed.
-            async (v, s, tf) => (await import("../services/storageService")).storageService.getKlines(v, s, tf),
+            async (v, s, tf) => {
+                const loaded = await loadGridCandles(
+                    {
+                        venue: v,
+                        symbol: s,
+                        timeframe: tf,
+                        windowMs,
+                        nowMs: Date.now(),
+                        signal: options?.signal,
+                        onProgress: options?.onProgress,
+                    },
+                    gridCandleSource,
+                );
+                fetchFailed = loaded.fetchFailed;
+                return loaded.klines;
+            },
+        ).then((outcome) =>
+            // Too few candles because the venue was unreachable is a retry, not "no such market".
+            !outcome.ok && outcome.reason === GRID_BACKTEST_NO_CANDLES && fetchFailed
+                ? { ok: false as const, reason: GRID_BACKTEST_CANDLES_UNAVAILABLE }
+                : outcome,
         );
+    },
+    async loadCandles(symbol, timeframe, options) {
+        const venue = settingsState.apiProvider || "bitunix";
+        const candleMs = timeframeDurationMs(timeframe);
+        if (candleMs === null) return { candles: [], failed: false };
+        const loaded = await loadGridCandles(
+            {
+                venue,
+                symbol: normalizeSymbol(symbol, venue),
+                timeframe,
+                windowMs: options?.windowMs ?? EDITOR_CANDLES * candleMs,
+                nowMs: Date.now(),
+                signal: options?.signal,
+                onProgress: options?.onProgress,
+            },
+            gridCandleSource,
+        );
+        return {
+            candles: loaded.klines.map((k) => ({
+                open_time_ms: k.time,
+                open: k.open.toString(),
+                high: k.high.toString(),
+                low: k.low.toString(),
+                close: k.close.toString(),
+                volume: k.volume.toString(),
+            })),
+            failed: loaded.fetchFailed,
+        };
     },
     start(gridId, options) {
         return startGridBot(gridId, options);
