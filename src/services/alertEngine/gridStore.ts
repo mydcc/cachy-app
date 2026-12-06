@@ -85,6 +85,12 @@ export interface GridRuntimeRecord {
   /** Durable slot indices known to hold un-closed opening fills (survives 500-fill eviction). */
   openSlots?: number[];
   /**
+   * BUG-0896 — the last price move that reached a line with no order on it,
+   * so the line last touched stays empty (the one-level gap). A fill of the
+   * grid's own also touches a line; whichever came later counts.
+   */
+  lastTouch?: { price: string; direction: "up" | "down" | "start"; atMs: number };
+  /**
    * FEAT-0851 — the close this run anchored a relative range on. Written at the
    * start and read on every reload, so the ladder is rebuilt from the same prices.
    */
@@ -266,6 +272,18 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   }
   if (typeof obj.rangeAnchor === "string" && isPositiveDecimal(obj.rangeAnchor)) {
     record.rangeAnchor = obj.rangeAnchor;
+  }
+  const touch = obj.lastTouch as Record<string, unknown> | null | undefined;
+  if (
+    touch !== null &&
+    typeof touch === "object" &&
+    typeof touch.price === "string" &&
+    isPositiveDecimal(touch.price) &&
+    (touch.direction === "up" || touch.direction === "down" || touch.direction === "start") &&
+    typeof touch.atMs === "number" &&
+    Number.isFinite(touch.atMs)
+  ) {
+    record.lastTouch = { price: touch.price, direction: touch.direction, atMs: touch.atMs };
   }
   if (typeof obj.startPrice === "string" && isPositiveDecimal(obj.startPrice)) {
     record.startPrice = obj.startPrice;
