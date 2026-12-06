@@ -63,6 +63,7 @@ import {
   missingVenueStops,
   type LiveSlotFill,
   liveFillId,
+  type ReboundFill,
 } from "./liveGridVenue";
 
 /** The venue's own book, as the runtime reads it. */
@@ -79,8 +80,8 @@ export interface LiveVenueBook {
   drainFills: (gridId: string, account?: string) => LiveSlotFill[];
   /** The grid's fills not yet settled, drained or not. */
   unsettledFills: (gridId: string) => LiveSlotFill[];
-  /** Drops the grid's queued fills of other accounts and names them. */
-  discardForeignFills: (gridId: string, account: string) => LiveSlotFill[];
+  /** The grid's unsettled fills a new binding must journal under another account. */
+  takeReboundFills: (gridId: string, previous: string | undefined, bound: string) => ReboundFill[];
   /** A drained fill is journalled on the device. */
   settleFill: (fill: LiveSlotFill) => void;
   /** The runtime has a drained fill the journal could not store. */
@@ -193,21 +194,50 @@ export interface StoredOpening {
   positionId?: string;
   /** N7 — the journal rows this opening wrote, closed with the slot. */
   journalIds?: string[];
+  /** BUG-0888 — the account whose fills opened the slot; unnamed on older entries. */
+  account?: string;
 }
 
 /** The stored openings that read back whole; anything else is left out. */
 type OpeningRecord = { price: Decimal; qty: Decimal; at: number; fee?: Decimal; journalIds?: string[] };
+
+/** Where an opening set aside for another account is stored: `<slot>@<account>`. */
+const PARKED_MARK = "@";
+
+/** One slot's opening state, as it is set aside while another account trades. */
+interface SlotState {
+  direction: "long" | "short";
+  fill: OpeningRecord;
+  closed: boolean;
+  rows?: string[];
+  positionId?: string;
+}
+
+function storedOpening(state: SlotState, account: string | undefined): StoredOpening {
+  const { direction, fill, closed, rows, positionId } = state;
+  return {
+    direction,
+    price: fill.price.toString(),
+    qty: fill.qty.toString(),
+    at: fill.at,
+    ...(fill.fee !== undefined ? { fee: fill.fee.toString() } : {}),
+    ...(closed ? { closed: true } : {}),
+    ...(rows !== undefined ? { journalIds: rows } : {}),
+    ...(positionId !== undefined ? { positionId } : {}),
+    ...(account !== undefined ? { account } : {}),
+  };
+}
 
 /** The grid a slot key (`<gridId>:<slotIndex>`) belongs to. */
 const gridOfSlot = (slot: string): string => slot.slice(0, slot.lastIndexOf(":"));
 
 function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
   string,
-  OpeningRecord & { direction: "long" | "short"; closed: boolean; positionId?: string }
+  OpeningRecord & { direction: "long" | "short"; closed: boolean; positionId?: string; account?: string }
 > {
   const out = new Map<
     string,
-    OpeningRecord & { direction: "long" | "short"; closed: boolean; positionId?: string }
+    OpeningRecord & { direction: "long" | "short"; closed: boolean; positionId?: string; account?: string }
   >();
   for (const [slot, value] of Object.entries(raw)) {
     if (typeof value !== "object" || value === null) continue;
@@ -231,6 +261,7 @@ function readOpenings(raw: Readonly<Record<string, unknown>>): Map<
         at: v.at,
         ...(fee !== undefined ? { fee } : {}),
         closed: v.closed === true,
+        ...(typeof v.account === "string" && v.account !== "" ? { account: v.account } : {}),
         ...(typeof v.positionId === "string" && v.positionId !== "" ? { positionId: v.positionId } : {}),
         ...(Array.isArray(v.journalIds)
           ? { journalIds: v.journalIds.filter((id): id is string => typeof id === "string") }
@@ -473,7 +504,29 @@ export function createLiveGridEnvironment(
   const openingFills = new Map<string, OpeningRecord>();
   /** Slots whose close has filled since their opening: the next opening replaces it. */
   const closedSlots = new Set<string>();
-  for (const [slot, opening] of stored) {
+  /** BUG-0888 — which account opened each slot, and what is set aside for others. */
+  const slotAccounts = new Map<string, string>();
+  const parked = new Map<string, Map<string, SlotState>>();
+  const park = (account: string, slot: string, state: SlotState): void => {
+    const slots = parked.get(account) ?? new Map<string, SlotState>();
+    slots.set(slot, state);
+    parked.set(account, slots);
+  };
+  for (const [key, opening] of stored) {
+    const mark = key.indexOf(PARKED_MARK);
+    if (mark !== -1) {
+      const { direction, closed, journalIds, positionId, price, qty, at, fee } = opening;
+      park(key.slice(mark + 1), key.slice(0, mark), {
+        direction,
+        fill: { price, qty, at, ...(fee !== undefined ? { fee } : {}) },
+        closed,
+        ...(journalIds !== undefined && journalIds.length > 0 ? { rows: journalIds } : {}),
+        ...(positionId !== undefined ? { positionId } : {}),
+      });
+      continue;
+    }
+    const slot = key;
+    if (opening.account !== undefined) slotAccounts.set(slot, opening.account);
     openDirections.set(slot, opening.direction);
     openingFills.set(slot, {
       price: opening.price,
@@ -499,21 +552,22 @@ export function createLiveGridEnvironment(
     for (const [key, fill] of openingFills) {
       const dir = openDirections.get(key);
       if (dir === undefined) continue;
-      all[key] = {
-        direction: dir,
-        price: fill.price.toString(),
-        qty: fill.qty.toString(),
-        at: fill.at,
-        ...(fill.fee !== undefined ? { fee: fill.fee.toString() } : {}),
-        ...(closedSlots.has(key) ? { closed: true } : {}),
-        ...(openingRows.has(key) ? { journalIds: openingRows.get(key) } : {}),
-      };
       const sideKey = `${gridOfSlot(key)}:${dir}`;
       const positionId = closedSlots.has(key)
         ? undefined
         : ([...pendingExits.values()].find((exit) => `${exit.gridId}:${exit.side}` === sideKey)?.positionId ??
           knownPositionIds.get(sideKey));
-      if (positionId !== undefined) all[key] = { ...all[key], positionId };
+      const state: SlotState = {
+        direction: dir,
+        fill,
+        closed: closedSlots.has(key),
+        rows: openingRows.get(key),
+        positionId,
+      };
+      all[key] = storedOpening(state, slotAccounts.get(key));
+    }
+    for (const [account, slots] of parked) {
+      for (const [slot, state] of slots) all[`${slot}${PARKED_MARK}${account}`] = storedOpening(state, account);
     }
     try {
       deps.openings.write(all);
@@ -583,6 +637,7 @@ export function createLiveGridEnvironment(
       directions: new Map(openDirections),
     };
     openDirections.set(slot, side);
+    slotAccounts.set(slot, deps.accountId());
     // Review #15: the slots this position grew from close with it — their own
     // closes never come — so their fees move onto the exit, and a restarted
     // grid's next opening on them stands alone.
@@ -1002,6 +1057,57 @@ export function createLiveGridEnvironment(
       (slot) => gridOfSlot(slot) === gridId && !closedSlots.has(slot) && openDirections.get(slot) === side,
     );
 
+  /**
+   * BUG-0888 — makes the grid's opening state that of `account`: another
+   * account's slots are set aside and this one's come back. Without this a
+   * close would be priced off an opening the other account holds.
+   */
+  const useOpeningsOf = (gridId: string, account: string): void => {
+    let moved = false;
+    for (const [slot, fill] of [...openingFills]) {
+      const owner = slotAccounts.get(slot);
+      const direction = openDirections.get(slot);
+      if (gridOfSlot(slot) !== gridId || owner === undefined || owner === account) continue;
+      if (direction === undefined) continue;
+      park(owner, slot, {
+        direction,
+        fill,
+        closed: closedSlots.has(slot),
+        rows: openingRows.get(slot),
+        positionId: closedSlots.has(slot) ? undefined : knownPositionIds.get(`${gridId}:${direction}`),
+      });
+      for (const map of [openingFills, openDirections, openingRows, slotAccounts]) map.delete(slot);
+      closedSlots.delete(slot);
+      moved = true;
+    }
+    if (moved) {
+      // The venue positions and awaited stops seen so far were the other account's.
+      for (const side of ["long", "short"] as const) knownPositionIds.delete(`${gridId}:${side}`);
+      for (const [key, exit] of [...pendingExits]) if (exit.gridId === gridId) pendingExits.delete(key);
+      closedByVenue.delete(gridId);
+      openedSides.delete(gridId);
+      unprotected.delete(gridId);
+    }
+    for (const [slot, state] of [...(parked.get(account) ?? [])]) {
+      if (gridOfSlot(slot) !== gridId) continue;
+      parked.get(account)?.delete(slot);
+      slotAccounts.set(slot, account);
+      openingFills.set(slot, state.fill);
+      openDirections.set(slot, state.direction);
+      if (state.rows !== undefined) openingRows.set(slot, state.rows);
+      if (state.closed) closedSlots.add(slot);
+      else if (state.positionId !== undefined) knownPositionIds.set(`${gridId}:${state.direction}`, state.positionId);
+      moved = true;
+    }
+    if (moved) persistOpenings();
+  };
+  /** Names the owner of the grid's slots stored before openings carried one. */
+  const claimOpenings = (gridId: string, account: string): void => {
+    for (const slot of openingFills.keys()) {
+      if (gridOfSlot(slot) === gridId && !slotAccounts.has(slot)) slotAccounts.set(slot, account);
+    }
+  };
+
   /** BUG-0885 — the queued copy goes only once the journal holds the fill. */
   const settleIfStored = (fill: LiveSlotFill): boolean => {
     const stored = deps.journal.persist();
@@ -1025,6 +1131,7 @@ export function createLiveGridEnvironment(
    * is on the device; `null` when the journal already held it.
    */
   const bookFill = (grid: GridDocument, fill: LiveSlotFill, account: { id: string; size: Decimal }) => {
+    useOpeningsOf(grid.id, account.id);
     const knownId = liveFillId(fill);
     // Booked before a reload: neither the journal nor the runtime may see it
     // twice — the runtime would lay its counter-order again.
@@ -1048,6 +1155,7 @@ export function createLiveGridEnvironment(
     // the size, in one write, so neither is stored without the other.
     if (fill.leg === "open" && !openingRows.get(slot)?.includes(String(id))) {
       openingRows.set(slot, [...(openingRows.get(slot) ?? []), String(id)]);
+      slotAccounts.set(slot, account.id);
       rememberOpening(slot, directionOfOpen(fill, grid), { price: fill.price, qty: fill.qty, at: fill.at, fee });
     }
     const direction = openDirections.get(slot) ?? (grid.side === "neutral" ? "long" : grid.side);
@@ -1153,13 +1261,15 @@ export function createLiveGridEnvironment(
       active() ? withdraw(botId) : base.cancelOrdersOwnedBy(botId),
     cancelOpeningOrdersOwnedBy: (botId) =>
       active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
-    dropForeignFills: (gridId, accountId) => {
-      for (const fill of deps.venue.discardForeignFills(gridId, accountId)) {
-        logger.warn(
-          "alerts",
-          `[LiveGrid] Grid ${gridId} was bound anew; a queued fill of its previous account is not journalled: order ${fill.orderId ?? "unnamed"}, ${fill.qty.toString()} at ${fill.price.toString()}`,
-        );
-      }
+    releaseReboundFills: (gridId, previous, bound) => {
+      const waiting = () => deps.venue.takeReboundFills(gridId, previous, bound);
+      const grid = liveGrids().find((candidate) => candidate.id === gridId);
+      if (grid === undefined) return waiting().length === 0;
+      if (previous !== undefined) claimOpenings(gridId, previous);
+      // BUG-0888: that account does not execute, so its balance is unknown.
+      for (const { fill, account } of waiting()) bookFill(grid, fill, { id: account, size: new Decimal(0) });
+      useOpeningsOf(gridId, bound);
+      return waiting().length === 0;
     },
     placeGridOrder: async (params) => {
       if (!active()) return base.placeGridOrder(params);

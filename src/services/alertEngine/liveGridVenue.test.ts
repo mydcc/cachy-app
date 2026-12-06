@@ -363,13 +363,21 @@ describe("FEAT-0879 review 2 — what an order has booked, across reloads and pr
         expect(createLiveFillBook(marks).drain("g-1").map((f) => f.at)).toEqual([9]);
     });
 
-    it("forgets a discarded fill of another account on the device too (BUG-0885)", () => {
+    it.each([
+        ["every fill, for a grid that was bound", "acc-0", ["acc-0", "acc-0", "acc-0"]],
+        ["only another account's, for a grid never bound", undefined, ["acc-0"]],
+        ["nothing, for a grid bound to the same account again", "acc-1", []],
+    ])("names what a rebinding has to journal elsewhere: %s (BUG-0888)", (_name, previous, owners) => {
         const marks = memoryMarks();
-        createLiveFillBook(marks).apply(event({ account: "acc-1" }));
+        const book = createLiveFillBook(marks);
+        book.apply(event({ orderId: "o-1", account: "acc-0", at: 1 }));
+        book.apply(event({ orderId: "o-2", account: "acc-1", at: 2 }));
+        book.apply(event({ orderId: "o-3", account: undefined, at: 3 }));
 
-        expect(createLiveFillBook(marks).discardForeign("g-1", "acc-2")).toHaveLength(1);
-
-        expect(createLiveFillBook(marks).drain("g-1")).toEqual([]);
+        expect(book.takeRebound("g-1", previous, "acc-1").map((entry) => entry.account)).toEqual(owners);
+        // Off the hand-out queue, but still on the device until it is settled.
+        expect(book.takeRebound("g-1", previous, "acc-1")).toHaveLength(owners.length);
+        expect(createLiveFillBook(marks).drain("g-1")).toHaveLength(3);
     });
 
     it("never evicts the mark of an order with a fill still queued (BUG-0885)", () => {

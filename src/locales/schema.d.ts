@@ -1099,6 +1099,7 @@ export type TranslationKey =
   | "botsList.grid.refusal.cancelFailed"
   | "botsList.grid.refusal.slotConflictManualPosition"
   | "botsList.grid.refusal.slotConflictManualOrder"
+  | "botsList.grid.refusal.fillsUnjournalled"
   | "botsList.grid.refusal.slotConflictUnreadable"
   | "botsList.grid.refusal.state"
   | "botsList.grid.refusal.internal"

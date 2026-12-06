@@ -1464,3 +1464,66 @@ describe("BUG-0887 — a grid with a fill the journal lacks", () => {
     expect(gridJournalHold("g-1")).toBe("waiting");
   });
 });
+
+describe("BUG-0888 — a grid bound to another account keeps its waiting fills", () => {
+  const storedMarks = {
+    read: () => JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY) ?? "{}"),
+    write: (all: unknown) =>
+      localStorage.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY, JSON.stringify(all)),
+  };
+  const entries: JournalEntry[] = [];
+  let full = false;
+  const journal = {
+    addEntry: (entry: JournalEntry) => {
+      entries.push(entry);
+      return true;
+    },
+    has: (id: string) => entries.some((entry) => String(entry.id) === id),
+    persist: () => {
+      if (!full) localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, JSON.stringify(entries));
+      return !full;
+    },
+  };
+  const rebound = () => {
+    const s = setup({
+      fillMarks: storedMarks,
+      journal,
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "acc-0" } }),
+    });
+    return () => s.wiring.env.releaseReboundFills?.("g-1", "acc-0", "acc-1");
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    entries.length = 0;
+    full = false;
+    createLiveFillBook(storedMarks).apply({
+      clientId: "grid:g-1:s0:open",
+      orderId: "o-1",
+      side: "BUY",
+      status: "FILLED",
+      filledQty: "0.01",
+      avgPrice: "40000",
+      at: 1,
+      account: "acc-0",
+    });
+  });
+
+  it("journals them under the account it leaves, never the new one", () => {
+    expect(rebound()()).toBe(true);
+
+    expect(entries.map((entry) => entry.accountId)).toEqual(["acc-0"]);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("says no while the journal does not reach the device, and yes on a later try", () => {
+    const release = rebound();
+    full = true;
+    expect(release()).toBe(false);
+    expect(gridJournalHold("g-1")).toBe("waiting");
+
+    full = false;
+    expect(release()).toBe(true);
+    expect(entries).toHaveLength(1);
+  });
+});
