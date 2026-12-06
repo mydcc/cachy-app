@@ -634,7 +634,6 @@ export interface Settings {
   chartWatermark: boolean;
   chartCrosshairMode: ChartCrosshairMode;
   chartCrosshairStyle: ChartCrosshairStyle;
-  chartSecondsVisible: boolean;
   chartFixEdges: boolean;
   chartCountdownEnabled: boolean;
 
@@ -929,7 +928,6 @@ export const defaultSettings: Settings = {
   chartWatermark: false,
   chartCrosshairMode: "normal",
   chartCrosshairStyle: "solid",
-  chartSecondsVisible: false,
   chartFixEdges: false,
   chartCountdownEnabled: false,
 

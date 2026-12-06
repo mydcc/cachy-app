@@ -153,17 +153,13 @@ function pad2(n: number): string {
 }
 
 /**
- * UTC wall-clock time label for intraday ticks/crosshair. UTC on purpose:
- * lightweight-charts renders its default axis in UTC too, so honoring the
- * seconds toggle must not silently switch the axis to browser-local time.
+ * Local wall-clock time label (HH:MM) for intraday ticks and the crosshair, in
+ * the same time zone the order list and the journal use. Candle times stay UTC
+ * epoch values; only the label is localised.
  */
-export function formatUtcIntradayTime(
-    ms: number,
-    withSeconds: boolean,
-): string {
+export function formatLocalIntradayTime(ms: number): string {
     const d = new Date(ms);
-    const hm = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
-    return withSeconds ? `${hm}:${pad2(d.getUTCSeconds())}` : hm;
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 /** TickMarkType values that carry a wall-clock time component. */
@@ -186,20 +182,15 @@ export interface AxisFormatters {
 }
 
 /**
- * Builds axis/crosshair formatters that honor the "Show Seconds" toggle.
+ * Builds axis/crosshair formatters that label time in the local time zone.
  *
- * Why this exists: lightweight-charts only applies its built-in
- * `secondsVisible` to ticks of weight Second/LessThanSecond — Cachy's
- * smallest timeframe is 1m, so adjacent marks are always >=60s apart and the
- * stock option is a no-op for every supported timeframe. Appending the
- * seconds via formatters makes the toggle behave as labelled at any density.
- * When seconds are off, `tickMarkFormatter` returns `null` everywhere so the
- * library's native formatting is used unchanged.
+ * lightweight-charts renders its default axis and crosshair in UTC, which
+ * disagrees with every other time in the app. Intraday ticks (Time and
+ * TimeWithSeconds) are replaced; `null` keeps the native Year/Month/Day labels.
  */
-export function buildAxisFormatters(seconds: boolean): AxisFormatters {
+export function buildAxisFormatters(): AxisFormatters {
     return {
         tickMarkFormatter: (time, tickMarkType) => {
-            if (!seconds) return null;
             if (typeof time !== "number") return null;
             if (
                 tickMarkType !== TICK_MARK_TYPE_TIME &&
@@ -207,11 +198,11 @@ export function buildAxisFormatters(seconds: boolean): AxisFormatters {
             ) {
                 return null;
             }
-            return formatUtcIntradayTime(time * 1000, true);
+            return formatLocalIntradayTime(time * 1000);
         },
         timeFormatter: (time) => {
             if (typeof time !== "number") return String(time);
-            return formatUtcIntradayTime(time * 1000, seconds);
+            return formatLocalIntradayTime(time * 1000);
         },
     };
 }

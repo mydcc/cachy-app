@@ -1544,7 +1544,7 @@ describe("BUG-0296 — history loading stays retryable", () => {
  * scale mode into lightweight-charts' PriceScaleMode without ever landing on
  * the rebasing modes (Percentage = 2 / IndexedTo100 = 3) — they made absolute
  * price lines unreadable and were removed from settings (#"% scale
- * confusion"). Also pins the secondsVisible toggle reaching the chart.
+ * confusion"). Also pins the local-time formatters reaching the chart.
  */
 describe("Chart settings — scale mode & time scale propagation", () => {
     function appliedChartOptions() {
@@ -1587,27 +1587,13 @@ describe("Chart settings — scale mode & time scale propagation", () => {
         settingsState.chartPriceScaleMode = "log";
     });
 
-    it("propagates the secondsVisible toggle to chart.applyOptions", async () => {
-        settingsState.chartSecondsVisible = false;
+    it("attaches the local-time axis formatters to the chart", async () => {
         component = mount(CandleChartView, {
             target: host,
             props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
         }) as never;
         await settle();
-        vi.mocked(chart.chart.applyOptions).mockClear();
 
-        settingsState.chartSecondsVisible = true;
-        await settle();
-
-        const tsCalls = appliedChartOptions()
-            .filter((o) => o.timeScale)
-            .map((o) => o.timeScale as { secondsVisible?: boolean });
-        expect(tsCalls.length).toBeGreaterThan(0);
-        expect(tsCalls.at(-1)?.secondsVisible).toBe(true);
-
-        // The stock secondsVisible is a no-op at >=1m timeframes (it only
-        // affects Second-weight ticks), so the fix wires formatters that
-        // append :SS - they must be attached together with the toggle.
         const withFormatters = appliedChartOptions().find(
             (o) => o.timeScale && (o.timeScale as Record<string, unknown>).tickMarkFormatter,
         );
@@ -1621,7 +1607,6 @@ describe("Chart settings — scale mode & time scale propagation", () => {
             .map((o) => o.localization as { timeFormatter?: unknown });
         expect(locCalls.length).toBeGreaterThan(0);
         expect(typeof locCalls.at(-1)?.timeFormatter).toBe("function");
-        settingsState.chartSecondsVisible = false;
     });
 });
 

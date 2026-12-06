@@ -2579,8 +2579,6 @@
       "styleDashed": "Gestrichelt",
       "styleDotted": "Gepunktet",
       "timeSection": "Zeitachse & Countdown",
-      "secondsVisible": "Sekunden anzeigen",
-      "secondsVisibleDesc": "Sekunden in den Zeitstempeln der Zeitachse",
       "fixEdges": "Ränder fixieren",
       "fixEdgesDesc": "Chart kann nicht über linken/rechten Rand hinaus gescrollt werden",
       "countdownEnabled": "Countdown zur Kerzenschließung",

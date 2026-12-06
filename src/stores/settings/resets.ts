@@ -62,7 +62,6 @@ export type ChartResetTarget = Pick<
     | "chartWatermark"
     | "chartCrosshairMode"
     | "chartCrosshairStyle"
-    | "chartSecondsVisible"
     | "chartFixEdges"
     | "chartCountdownEnabled"
 >;
@@ -110,7 +109,6 @@ export function resetChart(target: ChartResetTarget, defaults: ChartResetTarget)
     target.chartWatermark = defaults.chartWatermark;
     target.chartCrosshairMode = defaults.chartCrosshairMode;
     target.chartCrosshairStyle = defaults.chartCrosshairStyle;
-    target.chartSecondsVisible = defaults.chartSecondsVisible;
     target.chartFixEdges = defaults.chartFixEdges;
     target.chartCountdownEnabled = defaults.chartCountdownEnabled;
 }

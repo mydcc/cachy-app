@@ -1316,12 +1316,6 @@ export class SettingsManager {
   set chartCrosshairStyle(v: CoreSettingsStore["chartCrosshairStyle"]) {
     this.core.chartCrosshairStyle = v;
   }
-  get chartSecondsVisible(): CoreSettingsStore["chartSecondsVisible"] {
-    return this.core.chartSecondsVisible;
-  }
-  set chartSecondsVisible(v: CoreSettingsStore["chartSecondsVisible"]) {
-    this.core.chartSecondsVisible = v;
-  }
   get chartFixEdges(): CoreSettingsStore["chartFixEdges"] {
     return this.core.chartFixEdges;
   }
