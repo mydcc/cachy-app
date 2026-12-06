@@ -1033,6 +1033,58 @@ describe("FEAT-0841 — compact automation desk", () => {
       expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
     });
 
+    it("replaces an unreadable journal only after the text was saved and a second confirmation, then asks for each fill — ADR-0032", () => {
+      const journal = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
+      saveGrid(grid("grid-a"));
+      storeWaitingFill();
+      localStorage.setItem(journal, "{broken");
+      const created = vi.fn(() => "blob:journal");
+      Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+      const press = (id: string) => {
+        const button = host.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`);
+        expect(button, `${id} offered`).not.toBeNull();
+        button!.click();
+        flushSync();
+      };
+      const offered = (id: string) => host.querySelector(`[data-testid="${id}"]`) !== null;
+
+      try {
+        askToDelete();
+
+        expect(offered("grid-delete-journal-ask-grid-a"), "reset offered before the text was saved").toBe(false);
+        expect(offered("grid-delete-journal-reset-grid-a")).toBe(false);
+
+        press("grid-delete-journal-save-grid-a");
+
+        expect(created).toHaveBeenCalledOnce();
+        expect(click).toHaveBeenCalledOnce();
+        expect(offered("grid-delete-journal-reset-grid-a"), "reset offered on the first click").toBe(false);
+        expect(localStorage.getItem(journal)).toBe("{broken");
+
+        press("grid-delete-journal-ask-grid-a");
+
+        expect(localStorage.getItem(journal), "replaced before the second confirmation").toBe("{broken");
+
+        press("grid-delete-journal-reset-grid-a");
+
+        expect(localStorage.getItem(journal)).toBe("[]");
+        const held = host.querySelector<HTMLElement>('[data-testid^="grid-delete-held-grid-a-"]');
+        expect(held, "no fill asked for").not.toBeNull();
+        confirmDelete("grid", "grid-a");
+        expect(readGrids().some((entry) => entry.id === "grid-a"), "deleted with a fill unanswered").toBe(true);
+
+        const discard = host.querySelector<HTMLButtonElement>('[data-testid^="grid-delete-held-discard-"] button');
+        discard!.click();
+        flushSync();
+        confirmDelete("grid", "grid-a");
+
+        expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
+      } finally {
+        click.mockRestore();
+      }
+    });
+
     it("journals an orphaned grid's waiting fill first, then deletes it", () => {
       saveGrid({ ...grid("grid-a"), consequence_level: "send" });
       patchGridState("grid-a", { status: "closed", liveAccountId: "gone" });
