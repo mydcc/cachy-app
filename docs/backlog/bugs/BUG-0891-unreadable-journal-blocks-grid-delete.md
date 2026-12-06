@@ -8,6 +8,7 @@ milestone: none
 editions: [community, pro, private]
 area: journal
 data_class: A
+adr: none
 depends_on: [BUG-0889]
 ---
 
