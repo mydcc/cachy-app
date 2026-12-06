@@ -68,6 +68,8 @@ function liveGridRefusalKey(reason: string): TranslationKey | null {
       return "botsList.grid.refusal.liveOpenOnStartUnsupported";
     case "live-confirmation-per-order":
       return "botsList.grid.refusal.liveConfirmationPerOrder";
+    case "position-mismatch":
+      return "botsList.grid.refusal.positionMismatch";
     case "grid-below-min-quantity":
       return "botsList.grid.refusal.gridBelowMinQuantity";
     case "symbol-steps-unknown":

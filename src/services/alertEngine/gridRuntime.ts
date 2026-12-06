@@ -1850,6 +1850,34 @@ export class GridRuntime {
     });
   }
 
+  /**
+   * BUG-0900 — a live grid whose position the venue made smaller on its own.
+   * Its orders are withdrawn and it is paused; its position stays, since
+   * flattening it is a market order only the trader may ask for. A resume is
+   * refused until the grid is stopped.
+   */
+  public async haltGrid(gridId: string, reason: "position_mismatch"): Promise<GridActionResult> {
+    return this.withGridLock(gridId, async () => {
+      const env = this.env;
+      if (!env) return { ok: false, reason: "not-configured" };
+      const state = readGridState(gridId);
+      if (state === undefined || (state.status !== "active" && state.status !== "paused")) {
+        return { ok: false, reason: `invalid-state:${state?.status ?? "armed"}` };
+      }
+      patchGridState(gridId, { status: "paused", stopReason: reason });
+      try {
+        this.runOwnSync(() => {
+          env.cancelOrdersOwnedBy(gridId);
+          env.syncBook?.();
+        });
+      } catch (e) {
+        logger.error("alerts", `[GridRuntime] Failed to withdraw the orders of halted grid ${gridId}`, e);
+        return { ok: false, reason: "cancel-failed" };
+      }
+      return { ok: true };
+    });
+  }
+
   public async resumeGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
     return this.withLiveLock(gridId, async () => {
       const env = this.requireEnv();
@@ -1860,6 +1888,10 @@ export class GridRuntime {
       const state = readGridState(gridId);
       if (state?.status !== "paused") {
         return { ok: false, reason: `invalid-state:${state?.status ?? "armed"}` };
+      }
+      // BUG-0900: its position no longer matches what the run books.
+      if (state.stopReason === "position_mismatch") {
+        return { ok: false, reason: "position-mismatch" };
       }
       // BUG-0862: a book reset does not take this lock; it may close the grid
       // while the awaits below yield, and a resume must not undo it.

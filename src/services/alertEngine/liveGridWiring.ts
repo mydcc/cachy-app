@@ -111,6 +111,8 @@ export interface LiveGridWiringDeps {
   readTrades: (filter: { positionId?: string; orderId?: string; skip?: number }) => Promise<unknown>;
   /** Review #5 — the venue closed a grid's position on its own: stop the run. */
   onExternalExit: (gridId: string) => void;
+  /** BUG-0900 — the venue reduced a grid's position with no fill of its own. */
+  onPositionReduced: (gridId: string) => void;
   /** Review 2, N2 — each order's booked fill, kept on the device across reloads. */
   fillMarks: FillMarksStore;
   clientCycles?: ClientCycleStore;
@@ -553,6 +555,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
           positionSide: side,
         }),
       onExternalExit: (gridId) => deps.onExternalExit(gridId),
+      onPositionReduced: (gridId) => deps.onPositionReduced(gridId),
       readPositionStops: async (symbol, positionId) =>
         positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
     },

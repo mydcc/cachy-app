@@ -492,6 +492,18 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(readGridState("grid-1")).toMatchObject({ status: "paused", liveAccountId: "acc-2" });
   });
 
+  it("pauses a grid the venue reduced and refuses its resume (BUG-0900)", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+
+    expect(await gridRuntime.haltGrid("grid-1", "position_mismatch")).toEqual({ ok: true });
+    expect(readGridState("grid-1")).toMatchObject({ status: "paused", stopReason: "position_mismatch" });
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({ ok: false, reason: "position-mismatch" });
+    expect(readGridState("grid-1")).toMatchObject({ status: "paused", stopReason: "position_mismatch" });
+  });
+
   it("refuses a start on a slot the venue's book shows taken (C4, decision 7)", async () => {
     const asked: boolean[] = [];
     configure(

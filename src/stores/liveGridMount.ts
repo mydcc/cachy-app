@@ -38,6 +38,9 @@ import {
   buildTpslReadQueryParams,
 } from "../utils/exchange/venueQueries";
 import { logger } from "../services/logger";
+import { toastService } from "../services/toastService.svelte";
+import { get } from "svelte/store";
+import { _ } from "../locales/i18n";
 import { registerLiveGridAdmission, registerLiveGridHold } from "../services/orderGate";
 import type { OMSOrder, OMSPosition } from "../services/omsTypes";
 import { gridRuntime, type GridRuntimeEnvironment } from "../services/alertEngine/gridRuntime";
@@ -203,6 +206,15 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
         },
         (e: unknown) => logger.error("alerts", "[LiveGrid] Stop after the venue's exit failed", e),
       );
+    },
+    onPositionReduced: (gridId) => {
+      void gridRuntime.haltGrid(gridId, "position_mismatch").then(
+        (result) => {
+          if (!result.ok) logger.warn("alerts", `[LiveGrid] Halt after the venue's reduction refused: ${result.reason}`);
+        },
+        (e: unknown) => logger.error("alerts", "[LiveGrid] Halt after the venue's reduction failed", e),
+      );
+      toastService.error(get(_)("botsList.grid.refusal.positionMismatch"));
     },
     updateOmsPosition: deps.oms.updatePosition,
     removeOmsPosition: deps.oms.removePosition,
