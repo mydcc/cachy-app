@@ -39,6 +39,13 @@ export interface GridReplayInput {
   slots: readonly GridSlot[];
   /** Slots whose opening order rests when the replay starts. */
   restingOpenings: readonly number[];
+  /**
+   * Slots whose opening order sits on the wrong side of the price at the start
+   * (BUG-0875): not resting yet, released once a candle closes past the line.
+   */
+  heldBack?: readonly number[];
+  /** Slots opened at once at the start, at their own line and a taker fee (`open_on_start`). */
+  takerOpenings?: readonly number[];
   stops: readonly GridPriceStop[];
   candles: readonly EvaluationCandle[];
   candleMs: number;
@@ -70,6 +77,34 @@ export interface GridReplayResult {
   stopped: { candleIndex: number; price: Decimal } | null;
   /** What this replay cannot know; reported as such, never as zero. */
   notModelled: string[];
+}
+
+export interface GridStartPlan {
+  resting: number[];
+  heldBack: number[];
+  takerOpenings: number[];
+}
+
+/**
+ * Splits the openings at the start price the way the runtime does: a level
+ * whose line is on the resting side of the price rests, any other is held back
+ * (a long level must lie below the price, a short one above; a line on the
+ * price itself is held back), or taken at once with `open_on_start`.
+ */
+export function planGridStart(
+  slots: readonly GridSlot[],
+  startPrice: Decimal,
+  openOnStart: boolean,
+): GridStartPlan {
+  const plan: GridStartPlan = { resting: [], heldBack: [], takerOpenings: [] };
+  for (const slot of slots) {
+    const rests =
+      slot.side === "long" ? slot.openPrice.lt(startPrice) : slot.openPrice.gt(startPrice);
+    if (rests) plan.resting.push(slot.index);
+    else if (openOnStart) plan.takerOpenings.push(slot.index);
+    else plan.heldBack.push(slot.index);
+  }
+  return plan;
 }
 
 export const GRID_REPLAY_NOT_MODELLED = [
@@ -117,6 +152,7 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
     if (slot) orders.set(index, { leg: "open", price: slot.openPrice });
   }
 
+  const held = new Set(input.heldBack ?? []);
   const fills: GridReplayFill[] = [];
   const fees = { maker: new Decimal(0), taker: new Decimal(0) };
   let realised = new Decimal(0);
@@ -155,6 +191,21 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
     };
     lastClose = new Decimal(raw.close);
 
+    // An order a fill creates joins the book only after the candle: it is never
+    // eligible in the candle that created it (ADR-0033 rule 4).
+    const created: [number, RestingOrder][] = [];
+    if (i === 0) {
+      // Taken at the start, before the candle's stop can act (pessimistic): the
+      // order stands at the level's own line, so it fills there, never beyond.
+      for (const index of input.takerOpenings ?? []) {
+        const slot = slots.find((s) => s.index === index);
+        if (!slot) continue;
+        book(0, slot, "open", slot.openPrice, "taker");
+        const next = counterOrderOf(slot, "open");
+        created.push([index, { leg: next.leg, price: next.price }]);
+      }
+    }
+
     const stopPrice = reachedStop(stops, c);
     if (stopPrice !== null) {
       for (const slot of slots) {
@@ -165,9 +216,6 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
       break;
     }
 
-    // An order a fill creates joins the book only after the candle: it is never
-    // eligible in the candle that created it (ADR-0033 rule 4).
-    const created: [number, RestingOrder][] = [];
     for (const slot of slots) {
       const order = orders.get(slot.index);
       if (!order) continue;
@@ -181,6 +229,18 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
       created.push([slot.index, { leg: next.leg, price: next.price }]);
     }
     for (const [index, order] of created) orders.set(index, order);
+
+    // A held-back level rests from the next candle on once a candle has closed
+    // past its line; the runtime watches ticks, this reads closed candles only.
+    for (const index of [...held]) {
+      const slot = slots.find((s) => s.index === index);
+      if (!slot) continue;
+      const close = new Decimal(raw.close);
+      const passed = slot.side === "long" ? close.gt(slot.openPrice) : close.lt(slot.openPrice);
+      if (!passed) continue;
+      held.delete(index);
+      orders.set(index, { leg: "open", price: slot.openPrice });
+    }
   }
 
   let unrealised = new Decimal(0);

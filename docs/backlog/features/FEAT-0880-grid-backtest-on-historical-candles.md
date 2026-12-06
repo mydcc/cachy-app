@@ -4,7 +4,7 @@ title: Backtest a grid document on historical candles, honestly
 type: feature
 status: in-progress
 assignee: opencode
-branch: feature/grid-backtest-engine
+branch: feature/grid-backtest-document
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -85,10 +85,12 @@ decided by the owner on 2026-12-04. Rule bots stay in IDEA-0827.
 Stage 1 (engine): `src/lib/calculators/gridBacktest.ts` replays slots, stops
 and closed candles under the ADR-0033 fill model. The ladder, sizing and stops
 it takes are the runtime's own pure functions (`gridSlots`, `counterOrderOf`,
-`gridPriceStops`), so no extraction of the runtime was needed. Open: deriving
-the initial order set and trailing/neutral behaviour from a `GridDocument`, the
+`gridPriceStops`), so no extraction of the runtime was needed. Stage 2: `planGridStart` splits the openings at the start price as the runtime does
+(resting / held back until a closed candle passes the line / taken at once with
+`open_on_start`, at the level's own line as taker); the engine replays held-back
+and taker openings. Open: trailing and neutral behaviour from a `GridDocument`, the
 divergence test against the runtime, the report with the liquidation path
-check, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-engine`.
+check, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-document`.
 
 ## Out of scope
 
