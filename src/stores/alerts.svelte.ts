@@ -23,6 +23,7 @@ import { Decimal } from "decimal.js";
 import type { GridEditorContext } from "../services/alertEngine/editGrid";
 import {
     backtestGridOnCache,
+    type GridBacktestCacheOutcome,
     GRID_BACKTEST_CANDLES_UNAVAILABLE,
     GRID_BACKTEST_NO_CANDLES,
 } from "../services/alertEngine/gridBacktestOnCache";
@@ -928,6 +929,9 @@ export const gridEditorContext: GridEditorContext = {
         const symbol = normalizeSymbol(grid.symbol, venue);
         const windowMs = options?.windowMs ?? GRID_BACKTEST_DEFAULT_DAYS * DAY_MS;
         let fetchFailed = false;
+        let shorter = false;
+        let coveredFromMs: number | null = null;
+        const asOfMs = Date.now();
         return backtestGridOnCache(
             grid,
             {
@@ -953,14 +957,22 @@ export const gridEditorContext: GridEditorContext = {
                     gridCandleSource,
                 );
                 fetchFailed = loaded.fetchFailed;
+                shorter = loaded.shorterThanAsked;
+                coveredFromMs = loaded.coveredFromMs;
                 return loaded.klines;
             },
-        ).then((outcome) =>
+        ).then((outcome): GridBacktestCacheOutcome => {
             // Too few candles because the venue was unreachable is a retry, not "no such market".
-            !outcome.ok && outcome.reason === GRID_BACKTEST_NO_CANDLES && fetchFailed
-                ? { ok: false as const, reason: GRID_BACKTEST_CANDLES_UNAVAILABLE }
-                : outcome,
-        );
+            if (!outcome.ok) {
+                return outcome.reason === GRID_BACKTEST_NO_CANDLES && fetchFailed
+                    ? { ok: false, reason: GRID_BACKTEST_CANDLES_UNAVAILABLE }
+                    : outcome;
+            }
+            // A 90-day result built on 12 days must say so.
+            if (!shorter && !fetchFailed) return outcome;
+            const coveredDays = coveredFromMs === null ? 0 : Math.max(0, Math.floor((asOfMs - coveredFromMs) / DAY_MS));
+            return { ...outcome, partial: { coveredDays, askedDays: Math.round(windowMs / DAY_MS), failed: fetchFailed } };
+        });
     },
     async loadCandles(symbol, timeframe, options) {
         const venue = settingsState.apiProvider || "bitunix";

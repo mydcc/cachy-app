@@ -294,6 +294,12 @@ describe("a ladder whose cycle loses to its fees", () => {
     expect(gridSlotsBelowFee([slot("100.1", "100")], d("0.0006"))).toBe(true);
   });
 
+  it("answers below the fee for a slot without a usable lower price", () => {
+    expect(gridSlotsBelowFee([slot("0", "100")], d("0.0006"))).toBe(true);
+    expect(gridSlotsBelowFee([slot("-5", "100")], d("0.0006"))).toBe(true);
+    expect(gridSlotsBelowFee([slot("NaN", "100")], d("0.0006"))).toBe(true);
+  });
+
   it("answers below the fee for a rate that is not a fee", () => {
     expect(gridSlotsBelowFee([slot("100", "200")], d("1"))).toBe(true);
   });

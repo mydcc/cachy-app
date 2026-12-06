@@ -124,8 +124,12 @@ export async function loadGridCandles(
     } catch {
         cached = [];
     }
+    // Every cached candle must follow its predecessor: two disjoint ranges that
+    // happen to share both ends must not pass for one history.
+    const contiguous = cached.every((k, i) => i === 0 || k.time - cached[i - 1].time === candleMs);
     const covers =
         cached.length > 0 &&
+        contiguous &&
         cached[0].time <= fromMs + candleMs &&
         cached[cached.length - 1].time >= nowMs - STALE_CANDLES * candleMs;
     if (covers) {

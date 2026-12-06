@@ -3496,6 +3496,8 @@
         "backtestTitle": "Backtest",
         "backtestHint": "Replays this grid over the venue's candle history for the chosen period. Missing candles are loaded and cached on this device. A pessimistic simulation, not a forecast.",
         "backtestPeriod": "Period",
+        "backtestPartial": "Only {covered} of {asked} days of history were available. The result covers {covered} days.",
+        "backtestPartialFailed": "Loading broke off: the result covers only {covered} of {asked} days. Run it again to retry.",
         "backtestPeriodDays": "{days} days",
         "backtestLoading": "Loading candles… {percent} %",
         "backtestRefusedUnavailable": "The candles could not be loaded. Run the backtest again to retry.",

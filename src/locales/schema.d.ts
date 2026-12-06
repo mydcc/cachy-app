@@ -3048,6 +3048,8 @@ export type TranslationKey =
   | "settings.automation.grid.backtestTitle"
   | "settings.automation.grid.backtestHint"
   | "settings.automation.grid.backtestPeriod"
+  | "settings.automation.grid.backtestPartial"
+  | "settings.automation.grid.backtestPartialFailed"
   | "settings.automation.grid.backtestPeriodDays"
   | "settings.automation.grid.backtestLoading"
   | "settings.automation.grid.backtestRefusedUnavailable"

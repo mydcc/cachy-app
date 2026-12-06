@@ -145,6 +145,16 @@
         </p>
     {/if}
 
+    {#if outcome?.ok && outcome.partial}
+        <p class="text-[var(--text-secondary)]" role="status" data-testid="grid-backtest-partial">
+            {t(
+                outcome.partial.failed
+                    ? "settings.automation.grid.backtestPartialFailed"
+                    : "settings.automation.grid.backtestPartial",
+                { covered: outcome.partial.coveredDays, asked: outcome.partial.askedDays },
+            )}
+        </p>
+    {/if}
     {#if report !== null}
         <p class="text-[var(--text-primary)]" data-testid="grid-backtest-summary">
             {t("settings.automation.grid.backtestSummary", {

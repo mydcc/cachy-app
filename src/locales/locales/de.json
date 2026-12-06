@@ -3496,6 +3496,8 @@
         "backtestTitle": "Backtest",
         "backtestHint": "Spielt dieses Grid über die Kerzenhistorie der Börse im gewählten Zeitraum ab. Fehlende Kerzen werden geladen und auf diesem Gerät gespeichert. Eine pessimistische Simulation, keine Prognose.",
         "backtestPeriod": "Zeitraum",
+        "backtestPartial": "Nur {covered} von {asked} Tagen Historie waren verfügbar. Das Ergebnis deckt {covered} Tage ab.",
+        "backtestPartialFailed": "Das Laden ist abgebrochen: Das Ergebnis deckt nur {covered} von {asked} Tagen ab. Starte es erneut, um es noch einmal zu versuchen.",
         "backtestPeriodDays": "{days} Tage",
         "backtestLoading": "Lade Kerzen… {percent} %",
         "backtestRefusedUnavailable": "Die Kerzen konnten nicht geladen werden. Starte den Backtest erneut, um es noch einmal zu versuchen.",

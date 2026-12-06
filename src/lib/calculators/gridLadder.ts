@@ -483,6 +483,8 @@ export function gridSlotsBelowFee(slots: readonly GridSlot[], feeRate: Decimal):
   return slots.some((slot) => {
     const low = Decimal.min(slot.openPrice, slot.closePrice);
     const high = Decimal.max(slot.openPrice, slot.closePrice);
+    // A slot with no usable lower price shows nothing that pays: refuse.
+    if (!low.isFinite() || !low.gt(0) || !high.isFinite()) return true;
     return high.div(low).minus(1).lte(minViable);
   });
 }

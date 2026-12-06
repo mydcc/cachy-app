@@ -65,7 +65,13 @@ export interface GridBacktestSource {
 }
 
 export type GridBacktestCacheOutcome =
-  | { ok: true; report: GridBacktestReport; source: GridBacktestSource }
+  | {
+      ok: true;
+      report: GridBacktestReport;
+      source: GridBacktestSource;
+      /** Set when the replay ran on less history than asked, or loading broke off. */
+      partial?: { coveredDays: number; askedDays: number; failed: boolean };
+    }
   | { ok: false; reason: string };
 
 const HASH_LENGTH = 12;

@@ -68,6 +68,18 @@ describe("loadGridCandles", () => {
         expect(res.klines).toHaveLength(150);
     });
 
+    it("does not trust a cache with a hole in the middle, even when both ends fit", async () => {
+        const cached = Array.from({ length: 200 }, (_, i) => kline(NOW - (199 - i) * 60 * MIN)).filter(
+            (_, i) => i < 90 || i > 110,
+        );
+        const fetch = venue(60 * MIN, NOW - 400 * 60 * MIN);
+        const res = await loadGridCandles(req(200), source({ read: async () => cached, fetch }));
+
+        expect(fetch).toHaveBeenCalled();
+        const times = res.klines.map((k) => k.time);
+        expect(times.every((t, i) => i === 0 || t - times[i - 1] === 60 * MIN)).toBe(true);
+    });
+
     it("refetches when the cache is stale", async () => {
         const cached = Array.from({ length: 200 }, (_, i) => kline(NOW - (299 - i) * 60 * MIN));
         const src = source({ read: async () => cached });

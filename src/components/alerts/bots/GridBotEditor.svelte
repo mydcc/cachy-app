@@ -310,7 +310,7 @@
     );
     let candlesFailed = $derived(
         !candlesLoading &&
-            currentCandles.length === 0 &&
+            chartCandles.length === 0 &&
             loadedCandles?.key === candleKey &&
             loadedCandles.failed,
     );
