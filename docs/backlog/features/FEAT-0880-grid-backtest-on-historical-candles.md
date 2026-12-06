@@ -58,7 +58,7 @@ decided by the owner on 2026-12-04. Rule bots stay in IDEA-0827.
 
 ## Acceptance criteria
 
-- [ ] An ADR states the fill model above, the intra-candle order and what the
+- [x] An ADR states the fill model above, the intra-candle order and what the
       backtest cannot know (queue position, partial fills, slippage, funding,
       outages)
 - [ ] The replay evaluates only closed candles; a test with a future candle in
@@ -90,3 +90,4 @@ decided by the owner on 2026-12-04. Rule bots stay in IDEA-0827.
 - [ADR-0012](../../adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md)
 - [ADR-0022](../../adr/0022-cache-key-from-normalized-request.md)
 - [ADR-0027](../../adr/0027-a-grid-bot-owns-an-order-set-and-its-position.md)
+- [ADR-0033](../../adr/0033-a-grid-backtest-is-a-stated-pessimistic-simulation-of-the-same-document.md)
