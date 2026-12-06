@@ -183,6 +183,14 @@ Use for code analysis, action routing, and semantic understanding.
 - **Rule:** Prefer `route`/`order` over grep/Glob/find for code understanding. Never fall back to raw file search; when jCodeMunch cannot answer, that is an integration failure to report, same as Gortex.
 - **After editing files:** `order { "action": "register_edit", "args": { "paths": ["<edited-file>"] } }` so the index stays current (skip when PostToolUse hooks already reindex automatically).
 
+## Decision rule: protect the money first
+
+Whenever there is something to decide — an approach, a default, a failure mode, a trade-off between options — ask first: **which option protects the user's money best?** That option wins. Every other consideration (speed, convenience, simplicity, UX, smaller diff) is subordinate and only breaks a tie between options that protect the money equally well.
+
+- When a failure can be handled by trading on, or by refusing to act, refuse (fail closed). Never guess a fill, a cancel, a balance or a price; never place against a book that is not current.
+- Never book, drop or replace money-relevant data by default. Where the data cannot settle the question, the trader decides explicitly, and the data is kept until then.
+- State the money consequence of each option in the plan or ADR. An option whose cost is "possible double booking / lost fill / unprotected exposure" needs a human decision, not an agent default.
+
 ## Philosophy: Act, Don't Ask
 
 Default: act. Reversible and cheap? Do it, then report. Research, analysis, drafts, refactors inside the given scope, testing an API — execute first.
