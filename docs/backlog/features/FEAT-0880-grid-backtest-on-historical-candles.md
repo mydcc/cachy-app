@@ -2,9 +2,7 @@
 id: FEAT-0880
 title: Backtest a grid document on historical candles, honestly
 type: feature
-status: in-progress
-assignee: opencode
-branch: feature/grid-backtest-ui
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
