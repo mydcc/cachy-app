@@ -460,11 +460,15 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       boundThen.push(readGridState("grid-1")?.liveAccountId);
       return true;
     });
+    const bindOpenings = vi.fn((_id: string, _previous: string | undefined, _bound: string) => {
+      boundThen.push(readGridState("grid-1")?.liveAccountId);
+    });
     gridRuntime.configure(
       buildTestEnv({
         now: () => clockMs,
         live: livePorts(),
         releaseReboundFills,
+        bindOpenings,
         placeGridOrder: async () => ({ result: { orderId: "o-1" } }),
       }),
     );
@@ -475,7 +479,28 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
 
     expect(releaseReboundFills).toHaveBeenCalledWith("grid-1", "acc-0", "acc-1");
-    expect(boundThen).toEqual(["acc-0"]);
+    expect(bindOpenings).toHaveBeenCalledWith("grid-1", "acc-0", "acc-1");
+    expect(boundThen).toEqual(["acc-0", "acc-1"]);
+  });
+
+  it("switches no openings for a start refused after the release (BUG-0888)", async () => {
+    const bindOpenings = vi.fn();
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts(),
+        releaseReboundFills: () => true,
+        bindOpenings,
+        availableBalance: () => new Decimal(0),
+      }),
+    );
+    setLivePrice("42000");
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "closed", liveAccountId: "acc-0", openSlots: [] });
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "insufficient-balance" });
+
+    expect(bindOpenings).not.toHaveBeenCalled();
   });
 
   it.each([

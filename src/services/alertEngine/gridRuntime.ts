@@ -145,6 +145,8 @@ export interface GridRuntimeEnvironment {
    * it is about to be bound to; `false` while one is still unjournalled.
    */
   releaseReboundFills?: (gridId: string, previous: string | undefined, bound: string) => boolean;
+  /** BUG-0888 — the binding is written: the openings in use become that account's. */
+  bindOpenings?: (gridId: string, previous: string | undefined, bound: string) => void;
   /**
    * BUG-0875 — the price the paper book settles resting orders against, or
    * `null` without one. An opening order is placed only where it rests on
@@ -1583,6 +1585,7 @@ export class GridRuntime {
           lastTrendFilter: null,
           openSlots: [],
         });
+        if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
         env.syncSubscriptions?.();
         return { ok: true };
       }
@@ -1658,6 +1661,7 @@ export class GridRuntime {
         armedAt: undefined,
         startRefusedReason: undefined,
       });
+      if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
       // BUG-0887: from here on a refusal may leave a fill behind, also from an
       // order the venue never answered.
       let ordersSentOn: string | undefined;

@@ -2215,6 +2215,7 @@ describe("BUG-0888 — a slot's opening belongs to the account that filled it", 
                 },
                 rebind(next: string) {
                     const released = env.releaseReboundFills?.("g-1", account, next);
+                    env.bindOpenings?.("g-1", account, next);
                     account = next;
                     return released;
                 },
@@ -2300,6 +2301,51 @@ describe("BUG-0888 — a slot's opening belongs to the account that filled it", 
         s.rebind("acc-2");
         expect(s.env.holdsSide("g-1", "long")).toBe(false);
         s.rebind("acc-1");
+        expect(s.env.holdsSide("g-1", "long")).toBe(true);
+    });
+
+    const openWithPosition = {
+        "g-1:4": { direction: "long", price: "40000", qty: "0.01", at: 1, positionId: "pos-A", account: "acc-1" },
+    };
+
+    it("still awaits the exit of a position that closed while the grid was bound elsewhere", async () => {
+        const t = twoAccounts();
+        t.store(openWithPosition);
+        const s = t.boot();
+        const readPositionTrades = vi.fn(async () => []);
+        s.d.value.readPositionTrades = readPositionTrades;
+
+        s.rebind("acc-2");
+        s.env.fills();
+        s.rebind("acc-1");
+        s.env.fills();
+
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledWith("pos-A", "long"));
+    });
+
+    it("awaits no exit of a stale position when a grid is bound for the first time", async () => {
+        const t = twoAccounts();
+        const s = t.boot();
+        const readPositionTrades = vi.fn(async () => []);
+        s.d.value.readPositionTrades = readPositionTrades;
+        s.d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1" });
+        s.env.fills();
+
+        s.env.bindOpenings?.("g-1", undefined, "acc-2");
+        s.d.positions.splice(0);
+        s.env.fills();
+
+        await expect(s.env.placeGridOrder(anOpening)).resolves.toBeDefined();
+        expect(readPositionTrades).not.toHaveBeenCalled();
+    });
+
+    it("switches no openings before the binding is written", () => {
+        const t = twoAccounts();
+        t.store(openWithPosition);
+        const s = t.boot();
+
+        expect(s.env.releaseReboundFills?.("g-1", "acc-1", "acc-2")).toBe(true);
+
         expect(s.env.holdsSide("g-1", "long")).toBe(true);
     });
 });

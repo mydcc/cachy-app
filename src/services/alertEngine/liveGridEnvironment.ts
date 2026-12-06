@@ -546,17 +546,17 @@ export function createLiveGridEnvironment(
       knownPositionIds.set(`${gridOfSlot(slot)}:${opening.direction}`, opening.positionId);
     }
   }
+  /** The position a side's open slots grew into: one awaiting its exit first. */
+  const positionOfSide = (gridId: string, side: "long" | "short"): string | undefined =>
+    [...pendingExits.values()].find((exit) => exit.gridId === gridId && exit.side === side)?.positionId ??
+    knownPositionIds.get(`${gridId}:${side}`);
   const persistOpenings = (): void => {
     if (deps.openings === undefined) return;
     const all: Record<string, StoredOpening> = {};
     for (const [key, fill] of openingFills) {
       const dir = openDirections.get(key);
       if (dir === undefined) continue;
-      const sideKey = `${gridOfSlot(key)}:${dir}`;
-      const positionId = closedSlots.has(key)
-        ? undefined
-        : ([...pendingExits.values()].find((exit) => `${exit.gridId}:${exit.side}` === sideKey)?.positionId ??
-          knownPositionIds.get(sideKey));
+      const positionId = closedSlots.has(key) ? undefined : positionOfSide(gridOfSlot(key), dir);
       const state: SlotState = {
         direction: dir,
         fill,
@@ -1060,10 +1060,18 @@ export function createLiveGridEnvironment(
       (slot) => gridOfSlot(slot) === gridId && !closedSlots.has(slot) && openDirections.get(slot) === side,
     );
 
-  /** Drops what was seen of the grid's venue positions: ids, exits, stops. */
+  /**
+   * Drops what was seen of the grid's venue positions: ids, exits, stops. A
+   * side with an opening still in use keeps its position, so its exit is found.
+   */
   const forgetVenueState = (gridId: string): void => {
-    for (const side of ["long", "short"] as const) knownPositionIds.delete(`${gridId}:${side}`);
-    for (const [key, exit] of [...pendingExits]) if (exit.gridId === gridId) pendingExits.delete(key);
+    for (const side of ["long", "short"] as const) {
+      if (holdsSide(gridId, side)) continue;
+      knownPositionIds.delete(`${gridId}:${side}`);
+      for (const [key, exit] of [...pendingExits]) {
+        if (exit.gridId === gridId && exit.side === side) pendingExits.delete(key);
+      }
+    }
     closedByVenue.delete(gridId);
     openedSides.delete(gridId);
     unprotected.delete(gridId);
@@ -1071,9 +1079,10 @@ export function createLiveGridEnvironment(
   /**
    * BUG-0888 — makes the grid's opening state that of `account`: another
    * account's slots are set aside and this one's come back. Without this a
-   * close would be priced off an opening the other account holds.
+   * close would be priced off an opening the other account holds. `rebound`:
+   * the grid's binding changed, also with no opening to set aside.
    */
-  const useOpeningsOf = (gridId: string, account: string): void => {
+  const useOpeningsOf = (gridId: string, account: string, rebound = false): void => {
     let moved = false;
     for (const [slot, fill] of [...openingFills]) {
       const owner = slotAccounts.get(slot);
@@ -1085,12 +1094,14 @@ export function createLiveGridEnvironment(
         fill,
         closed: closedSlots.has(slot),
         rows: openingRows.get(slot),
-        positionId: closedSlots.has(slot) ? undefined : knownPositionIds.get(`${gridId}:${direction}`),
+        positionId: closedSlots.has(slot) ? undefined : positionOfSide(gridId, direction),
       });
       for (const map of [openingFills, openDirections, openingRows, slotAccounts]) map.delete(slot);
       closedSlots.delete(slot);
       moved = true;
     }
+    if (rebound) moved = true;
+    // Only now: the slots set aside took their position with them.
     if (moved) forgetVenueState(gridId);
     for (const [slot, state] of [...(parked.get(account) ?? [])]) {
       if (gridOfSlot(slot) !== gridId) continue;
@@ -1272,16 +1283,9 @@ export function createLiveGridEnvironment(
       if (previous !== undefined) claimOpenings(gridId, previous);
       // BUG-0888: that account does not execute, so its balance is unknown.
       for (const { fill, account } of waiting()) bookFill(grid, fill, { id: account, size: new Decimal(0) });
-      // A refused start leaves the binding, and so the openings in use.
-      if (waiting().length > 0) return false;
-      // Also with no opening to set aside: a position may be known without one.
-      if (previous !== undefined && previous !== bound) {
-        forgetVenueState(gridId);
-        persistOpenings();
-      }
-      useOpeningsOf(gridId, bound);
-      return true;
+      return waiting().length === 0;
     },
+    bindOpenings: (gridId, previous, bound) => useOpeningsOf(gridId, bound, previous !== bound),
     placeGridOrder: async (params) => {
       if (!active()) return base.placeGridOrder(params);
       // Either leg: a stale book may already hold this slot's order or its
