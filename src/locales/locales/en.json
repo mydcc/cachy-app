@@ -1302,7 +1302,8 @@
           "other": "A limit a live grid needs is not set. Check Settings → Risk & Kill Switch."
         },
         "liveBudgetAboveLimit": "This grid's budget is above your live-grid budget limit, alone or together with the other live grids.",
-        "liveLeverageAboveLimit": "This grid's leverage is above your maximum leverage in Settings → Risk & Kill Switch."
+        "liveLeverageAboveLimit": "This grid's leverage is above your maximum leverage in Settings → Risk & Kill Switch.",
+        "spacingBelowFee": "Every cycle of this grid would lose to its fees: its levels lie too close together. Use fewer levels or a wider range."
       },
       "arm": "Arm",
       "armNamed": "Arm {name}",
@@ -5666,8 +5667,8 @@
       "stopLoss": "SL",
       "buyLimit": "Buy Limit",
       "sellLimit": "Sell Limit",
-      "gridLevel": "Grid {price}",
-      "gridLevelFilled": "Grid {price} (filled)"
+      "gridLevel": "Grid",
+      "gridLevelFilled": "Grid (filled)"
     },
     "pane": {
       "collapse": "Collapse pane",

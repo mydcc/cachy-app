@@ -1302,7 +1302,8 @@
           "other": "Ein Limit, das ein Live-Grid braucht, ist nicht gesetzt. Prüfe Einstellungen → Risiko & Kill Switch."
         },
         "liveBudgetAboveLimit": "Das Budget dieses Grids liegt über deinem Live-Grid-Budgetlimit, allein oder zusammen mit den anderen Live-Grids.",
-        "liveLeverageAboveLimit": "Der Hebel dieses Grids liegt über deinem maximalen Hebel in Einstellungen → Risiko & Kill Switch."
+        "liveLeverageAboveLimit": "Der Hebel dieses Grids liegt über deinem maximalen Hebel in Einstellungen → Risiko & Kill Switch.",
+        "spacingBelowFee": "Jeder Zyklus dieses Grids würde an seinen Gebühren verlieren: Die Stufen liegen zu eng. Wähle weniger Stufen oder eine größere Spanne."
       },
       "arm": "Scharf schalten",
       "armNamed": "{name} scharf schalten",
@@ -5666,8 +5667,8 @@
       "stopLoss": "SL",
       "buyLimit": "Kauf",
       "sellLimit": "Verkauf",
-      "gridLevel": "Grid {price}",
-      "gridLevelFilled": "Grid {price} (gefüllt)"
+      "gridLevel": "Grid",
+      "gridLevelFilled": "Grid (gefüllt)"
     },
     "pane": {
       "collapse": "Pane einklappen",

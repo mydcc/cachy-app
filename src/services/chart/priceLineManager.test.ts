@@ -32,15 +32,20 @@ import {
  * scale so tests can pick coordinates without a real chart.
  */
 function makeFakeSeries() {
-    const lines = new Map<PriceLineHandle, { price: number; title: string }>();
+    const lines = new Map<PriceLineHandle, { price: number; title: string; lineWidth?: number }>();
 
     const series: PriceLineHostSeries = {
         createPriceLine(options) {
-            const state = { price: options.price, title: options.title };
+            const state: { price: number; title: string; lineWidth?: number } = {
+                price: options.price,
+                title: options.title,
+                lineWidth: options.lineWidth,
+            };
             const handle: PriceLineHandle = {
                 applyOptions(next) {
                     if (next.price !== undefined) state.price = next.price;
                     if (next.title !== undefined) state.title = next.title;
+                    if (next.lineWidth !== undefined) state.lineWidth = next.lineWidth;
                 },
                 options: () => ({ ...state }),
             };
@@ -587,6 +592,8 @@ describe("PriceLineManager — pending (unfilled) orders", () => {
         expect(lines.size).toBe(3);
         const titles = [...lines.values()].map((l) => l.title);
         expect(titles).toEqual(["Grid 90", "Grid 95 (filled)", "Grid 100"]);
+        // One pixel each, filled or resting.
+        expect([...lines.values()].map((l) => l.lineWidth)).toEqual([1, 1, 1]);
 
         // Grid levels are read-only — mousedown + mousemove + mouseup on price 95 does not drag/drop
         container.dispatchEvent(mouseEvent("mousedown", 95));

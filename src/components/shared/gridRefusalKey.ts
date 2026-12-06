@@ -46,6 +46,7 @@ export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "internal-error") return "botsList.grid.refusal.internal";
   if (reason === "range-anchor-unavailable") return "botsList.grid.refusal.rangeAnchor";
   if (reason === "price-unavailable") return "botsList.grid.refusal.priceUnavailable";
+  if (reason === "spacing-below-fee") return "botsList.grid.refusal.spacingBelowFee";
   if (reason === "liquidation-before-stop") return "botsList.grid.refusal.liquidationBeforeStop";
   if (reason === "leverage-above-limit") return "botsList.grid.refusal.leverageAboveLimit";
   if (reason === "leverage-required") return "botsList.grid.refusal.leverageRequired";
