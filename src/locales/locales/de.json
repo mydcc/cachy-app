@@ -1268,7 +1268,7 @@
         "cancelFailed": "Die Börse hat das Stornieren einiger Orders dieses Grids abgelehnt, deshalb wurde die Position nicht geschlossen. Das Grid bleibt im Stopp; versuche es erneut.",
         "slotConflictManualPosition": "Du hältst auf diesem Symbol und dieser Seite selbst eine Position. Ein Grid handelt nicht daneben.",
         "slotConflictManualOrder": "Du hast auf diesem Symbol und dieser Seite selbst eine offene Order. Ein Grid handelt nicht daneben.",
-        "fillsUnjournalled": "Eine Ausführung vom bisherigen Konto des Grids steht noch nicht im Journal. Lade die App neu und versuche es erneut.",
+        "fillsUnjournalled": "Eine Ausführung dieses Grids von einem anderen Konto steht noch nicht im Journal. Schaffe Platz im Browserspeicher oder lade die App neu und versuche es dann erneut.",
         "slotConflictUnreadable": "Offene Orders und Positionen der Börse konnten noch nicht gelesen werden, deshalb wurde nichts gestartet. Versuche es gleich noch einmal.",
         "state": "Das Grid befindet sich in einem Zustand, der diese Aktion nicht erlaubt.",
         "internal": "Unerwarteter Fehler. Die Details stehen im Log.",

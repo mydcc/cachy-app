@@ -40,6 +40,10 @@ the account the grid leaves (for a grid never bound, under the account each was
 seen under) before the binding is written. While one cannot be stored the start
 is refused (`fills-unjournalled`). This replaces BUG-0884's drop.
 
+A slot's remembered opening belongs to the account that filled it. Binding the
+grid elsewhere sets the left account's openings aside, stored as
+`<slot>@<account>`, and brings them back when the grid returns to it.
+
 ## Acceptance criteria
 
 - [x] A test rebinds a grid with a waiting fill and fails without the fix

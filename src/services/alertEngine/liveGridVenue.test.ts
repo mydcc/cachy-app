@@ -366,6 +366,7 @@ describe("FEAT-0879 review 2 — what an order has booked, across reloads and pr
     it.each([
         ["every fill, for a grid that was bound", "acc-0", ["acc-0", "acc-0", "acc-0"]],
         ["only another account's, for a grid never bound", undefined, ["acc-0"]],
+        ["nothing, for a grid bound to the same account again", "acc-1", []],
     ])("names what a rebinding has to journal elsewhere: %s (BUG-0888)", (_name, previous, owners) => {
         const marks = memoryMarks();
         const book = createLiveFillBook(marks);
