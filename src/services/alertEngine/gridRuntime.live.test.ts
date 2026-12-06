@@ -549,6 +549,24 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     });
   });
 
+  it("refuses a start while the symbol's tick size or quantity step is unknown (BUG-0898)", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+
+    for (const gone of ["quotePrecision", "basePrecision"] as const) {
+      marketState.symbolMeta["BTCUSDT"] = {
+        ...marketState.symbolMeta["BTCUSDT"],
+        [gone]: undefined,
+      };
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({
+        ok: false,
+        reason: "symbol-steps-unknown",
+      });
+      expect(readGridState("grid-1")).toBeUndefined();
+      expect(paperState.orders).toHaveLength(0);
+    }
+  });
+
   it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {
     configure(
       livePorts({

@@ -68,6 +68,8 @@ function liveGridRefusalKey(reason: string): TranslationKey | null {
       return "botsList.grid.refusal.liveOpenOnStartUnsupported";
     case "live-confirmation-per-order":
       return "botsList.grid.refusal.liveConfirmationPerOrder";
+    case "symbol-steps-unknown":
+      return "botsList.grid.refusal.symbolStepsUnknown";
     case "live-venue-settings-unknown":
       return "botsList.grid.refusal.liveVenueSettingsUnknown";
     case "live-margin-not-isolated":

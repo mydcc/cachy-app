@@ -1289,6 +1289,7 @@
         "liveOpenOnStartUnsupported": "A live grid cannot open positions at its start: its opening orders only rest. Turn off opening on creation to run it live.",
         "liveConfirmationPerOrder": "Your confirmation settings ask before each order, cancel or close. A live grid cannot wait for that; turn those confirmations off to run it.",
         "liveVenueSettingsUnknown": "The exchange's margin mode, leverage and position mode for this symbol could not be read, so nothing was started.",
+        "symbolStepsUnknown": "The tick size or quantity step of this symbol is unknown, so nothing was started.",
         "liveMarginNotIsolated": "This symbol is not in isolated margin on the account. Switch it to isolated on the exchange; Cachy does not change it for you.",
         "liveLeverageMismatch": "The account's leverage for this symbol differs from the grid's. Set them equal; Cachy does not change it for you.",
         "liveHedgeModeRequired": "A live grid needs the account in hedge mode. Cachy does not change it for you.",

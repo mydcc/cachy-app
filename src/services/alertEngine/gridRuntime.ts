@@ -264,6 +264,13 @@ export const GRID_LEVERAGE_REQUIRED = "leverage-required";
 /** A start whose every cycle would lose to its fees is refused. */
 export const GRID_SPACING_BELOW_FEE = "spacing-below-fee";
 
+/** BUG-0898 — a live grid whose symbol's tick size or quantity step is not known. */
+export const SYMBOL_STEPS_UNKNOWN = "symbol-steps-unknown";
+
+function isPositiveStep(step: Decimal | undefined): boolean {
+  return step !== undefined && step.isFinite() && step.gt(0);
+}
+
 /** FEAT-0879 — a live grid with no venue runtime to run it (stage 3 builds one). */
 export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
 
@@ -1265,10 +1272,17 @@ export class GridRuntime {
     | { ok: false; reason: string } {
     const resolved = this.resolveRange(grid, run.rangeAnchor);
     if (!resolved.ok) return resolved;
+    const steps = env.symbolSteps(grid.symbol);
+    // BUG-0898: unrounded lines make the venue reject an opening or move it to
+    // another line, which breaks the one-level gap. A live grid does not start
+    // on a guess; paper fills at any price and keeps its unrounded ladder.
+    if (isLiveGrid(grid) && !(isPositiveStep(steps.priceStep) && isPositiveStep(steps.quantityStep))) {
+      return { ok: false, reason: SYMBOL_STEPS_UNKNOWN };
+    }
     return buildGridLadder(
       grid,
       resolved,
-      env.symbolSteps(grid.symbol),
+      steps,
       run,
       retiredWanted,
     );

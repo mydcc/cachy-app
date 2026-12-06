@@ -2,7 +2,7 @@
 id: BUG-0898
 title: A grid places lines at unrounded prices when the symbol's tick size is unknown
 type: bug
-status: idea
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
