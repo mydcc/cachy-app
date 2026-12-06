@@ -2,7 +2,9 @@
 id: FEAT-0880
 title: Backtest a grid document on historical candles, honestly
 type: feature
-status: specced
+status: in-progress
+assignee: opencode
+branch: feature/grid-backtest-engine
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -61,14 +63,14 @@ decided by the owner on 2026-12-04. Rule bots stay in IDEA-0827.
 - [x] An ADR states the fill model above, the intra-candle order and what the
       backtest cannot know (queue position, partial fills, slippage, funding,
       outages)
-- [ ] The replay evaluates only closed candles; a test with a future candle in
+- [x] The replay evaluates only closed candles; a test with a future candle in
       the input proves it is never read
 - [ ] The runtime and the backtest share the ladder, sizing and stop-out code;
       a test fails if they diverge for the same document
-- [ ] A candle touching a level and the stop books the stop first
-- [ ] A candle that only touches a resting order's price does not fill it
-- [ ] A counter-order created by a fill does not fill in the same candle
-- [ ] A candle that gaps beyond a resting order or the stop fills at the open
+- [x] A candle touching a level and the stop books the stop first
+- [x] A candle that only touches a resting order's price does not fill it
+- [x] A counter-order created by a fill does not fill in the same candle
+- [x] A candle that gaps beyond a resting order or the stop fills at the open
 - [ ] Fees appear as their own line, split by maker and taker; the report
       states that funding and slippage are not modelled
 - [ ] The report shows realised PnL, mark-to-market equity and the
@@ -77,6 +79,16 @@ decided by the owner on 2026-12-04. Rule bots stay in IDEA-0827.
       identity, and the backtest runs offline on cached data
 - [ ] The report makes no return promise and labels itself a simulation
 - [ ] German and English strings
+
+## Progress
+
+Stage 1 (engine): `src/lib/calculators/gridBacktest.ts` replays slots, stops
+and closed candles under the ADR-0033 fill model. The ladder, sizing and stops
+it takes are the runtime's own pure functions (`gridSlots`, `counterOrderOf`,
+`gridPriceStops`), so no extraction of the runtime was needed. Open: deriving
+the initial order set and trailing/neutral behaviour from a `GridDocument`, the
+divergence test against the runtime, the report with the liquidation path
+check, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-engine`.
 
 ## Out of scope
 
