@@ -46,9 +46,10 @@
         "focus": [
           "calculator",
           "trade-exec",
-          "bitunix"
+          "bitunix",
+          "bitget"
         ],
-        "note": "Planned position sizes become signed orders on the exchange."
+        "note": "Planned position sizes become signed orders on Bitunix or Bitget through the same adapter boundary."
       }
     ],
     "output": "docs/architecture/cachy-architecture.dataflow.html"
@@ -525,6 +526,38 @@
         560,
         84
       ]
+    },
+    {
+      "id": "exec-bitget",
+      "from": "trade-exec",
+      "to": "bitget",
+      "label": "signed orders",
+      "classification": "money-moving",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left",
+      "via": [
+        [
+          1055,
+          385
+        ],
+        [
+          1055,
+          64
+        ],
+        [
+          20,
+          64
+        ],
+        [
+          20,
+          385
+        ]
+      ],
+      "labelAt": [
+        300,
+        40
+      ]
     }
   ],
   "cards": [
@@ -535,7 +568,7 @@
         "Live ticks stream over WebSocket from Bitunix and Bitget into the aggregator",
         "technicalsService computes indicators in a WASM worker, off the main thread",
         "Rule engine evaluates RuleDocuments on candle close; bots submit through the order gate, and an opted-in live grid trades one account within the trader's limits (ADR-0031)",
-        "cmcService adds CoinMarketCap metadata; SMC and chart patterns share this pipeline",
+        "cmcService adds CoinMarketCap metadata; chart patterns share this pipeline",
         "Public Class C data never carries user identity"
       ]
     },

@@ -36,7 +36,7 @@ This document summarizes the timeframe intervals supported by Bitunix (REST API 
 
 ## Bitget natives (for reference)
 
-Bitget natively serves `1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w` (wire `candle1m…candle1W`, no monthly) — see `brokerCapabilities.ts` and `bitgetWs.ts`. No `docs/bitget-api/` crawl exists; the refusal matrix in `unsupportedVerbs.test.ts` is normative for Bitget.
+Bitget natively serves `1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w` (wire `candle1m…candle1W`, no monthly) — see `brokerCapabilities.ts` and `bitgetWs.ts`. The vendor reference lives in [`docs/bitget-api/`](../bitget-api/README.md); the refusal matrix in `unsupportedVerbs.test.ts` is normative for Bitget.
 
 ---
 

@@ -4,6 +4,8 @@ Die Cachy Trading Academy ist dein interaktives Lernzentrum zur Beherrschung der
 
 ## 🎓 Funktionen
 
+Die Academy ist in vier Tabs gegliedert: **Chart-Muster**, **Candlestick-Muster**, **Indikatoren** und **Marktstruktur**.
+
 ### Muster-Bibliothek
 
 Eine umfassende Datenbank mit bullischen, bärischen und neutralen Candlestick-Mustern. Jeder Eintrag enthält:
@@ -13,12 +15,23 @@ Eine umfassende Datenbank mit bullischen, bärischen und neutralen Candlestick-M
 - **Handelsregeln:** Richtlinien für Einstieg, Stop-Loss und Take-Profit.
 - **Indikator-Konfluenz:** Welche Indikatoren (RSI, MACD, Volumen) das Muster bestätigen.
 
-### Interaktives Quiz
+### Indikator-Lektionen
 
-Teste dein Wissen mit dem integrierten Quiz-Modus.
+Jede Indikator-Lektion erklärt, was der Indikator misst, wie man ihn liest und
+wann seine Aussage wertlos ist. Die Lektionen folgen deinen eigenen
+Chart-Einstellungen und können einen Live-Chart über dem gewählten Symbol
+zeichnen.
 
-- **Muster erkennen:** Dir wird ein Muster gezeigt und du musst den richtigen Namen auswählen.
-- **Strategie-Checks:** Fragen zur richtigen Stop-Loss-Platzierung und zum Risikomanagement.
+### Marktstruktur
+
+Ein Cockpit für Marktstruktur, Trend und Regime: Swing-Struktur, aktueller
+Regime-Readout und der Session-Kontext darum herum.
+
+### Karteikarten-Quiz
+
+Das Quiz liegt auf der Rechner-Seite, nicht in der Academy: ein
+Frage-Antwort-Modus mit den Kategorien **Tech** und **Trading**, inklusive
+Candlestick-Fragen.
 
 ## 📚 Kategorien
 

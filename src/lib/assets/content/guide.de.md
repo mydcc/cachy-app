@@ -1,8 +1,8 @@
 # Cachy - Benutzerhandbuch
 
-Willkommen bei Cachy! Dieses Handbuch ist deine umfassende Anleitung, um die App effektiv für dein Trading zu nutzen. Es deckt alles ab, von der grundlegenden Positionsberechnung bis hin zur fortgeschrittenen Performance-Analyse.
+Willkommen bei Cachy! Dieses Handbuch ist deine umfassende Anleitung, um die App effektiv für dein Trading zu nutzen. Es deckt alles ab, von der grundlegenden Positionsberechnung bis hin zur fortgeschrittenen Performance-Analyse, Alerts und Bots, Grid-Bots und den Risikokontrollen.
 
-**Datenschutz-Hinweis:** Cachy speichert deine Daten (Einstellungen, Journal, API-Schlüssel) lokal in deinem Browser (`localStorage`). Zusätzlich sendet die App anonyme Nutzungsstatistiken (Fensterarten, Viewport, Zoom-Stufe, App-Version – niemals Journal, Einstellungen oder API-Schlüssel) an unsere selbst gehostete Matomo-Instanz unter `s.cachy.app`; jederzeit abwählbar unter Einstellungen → System → Performance („Nutzungsstatistiken"). API-Anfragen an deine konfigurierten Börsen gehen direkt an die Börse.
+**Datenschutz-Hinweis:** Cachy speichert deine Daten (Einstellungen, Journal, API-Schlüssel) lokal in deinem Browser (`localStorage`; API-Schlüssel verschlüsselt mit einem Device-Key in IndexedDB). Zusätzlich sendet die App anonyme Nutzungsstatistiken (Fensterarten, Viewport, Zoom-Stufe, App-Version – niemals Journal, Einstellungen oder API-Schlüssel) an unsere selbst gehostete Matomo-Instanz unter `s.cachy.app`; jederzeit abwählbar unter Einstellungen → System → Performance („Nutzungsstatistiken"). API-Anfragen an deine konfigurierten Börsen werden in deinem Browser signiert und über den Server-Proxy der App gesendet (CORS); dein API-Secret verlässt das Gerät nie.
 
 ---
 
@@ -150,7 +150,7 @@ Die Journal-Analysen sind für alle Nutzer freigeschaltet:
 
 #### Deep Dive Analysen
 
-Der "Deep Dive"-Bereich (Pro) bietet zehn spezialisierte Analyse-Tabs:
+Der "Deep Dive"-Bereich bietet zehn spezialisierte Analyse-Tabs:
 
 - **Performance:** Trends deiner Ergebnisse im Zeitverlauf.
 - **Exekution:** Qualität deiner Einstiege und Ausstiege.
@@ -188,15 +188,15 @@ nie den Token selbst.
 ### API Provider
 
 - **Bitunix (Empfohlen):** Unterstützt volle Websocket-Integration (Echtzeitdaten), Positionssynchronisation und Order-Management.
-- **Bitget:** Unterstützt Marktdaten und einfachen Kontostandsabruf.
+- **Bitget:** Öffentliche Marktdaten plus REST-Kontostand, Positionen und Orders (UTA); der private Bitget-WebSocket wird nicht genutzt.
 
 ### Datensicherung (Backup)
 
-Da Cachy nur lokal läuft, liegt die Verantwortung für deine Daten bei dir.
+Da Cachy local-first läuft, liegt die Verantwortung für deine Daten bei dir.
 
 - **Backup erstellen:** Gehe zu Einstellungen → System → **Backup erstellen**.
   - **Optional:** Wähle beim Erstellen die Verschlüsselung („Möchtest du dieses Backup mit einem Passwort verschlüsseln?") und vergib ein sicheres Passwort.
-  - Dies lädt eine JSON-Datei mit all deinen Einstellungen, Journaleinträgen und Presets herunter.
+  - Dies lädt eine JSON-Datei mit deinen Einstellungen, Journaleinträgen, Presets, dem Paper-Trading-Buch, Bots/Regeln und Grids sowie den Risikolimits herunter.
   - Bei aktivierter Verschlüsselung werden alle API-Schlüssel und sensiblen Daten mit AES-256-Verschlüsselung geschützt. Hinweis: Unverschlüsselte Backups enthalten keine API-Schlüssel und Zugangsdaten.
 
 - **Wiederherstellen (Restore):** Nutze **Backup laden**, um eine zuvor gespeicherte JSON-Datei zu laden.
@@ -226,8 +226,9 @@ blendet das Panel ein/aus.
 Paper Trading (Einstellungen → Handel & Markt) simuliert Orders ohne echtes
 Geld. Preis-Alarme melden Kursbedingungen — und ein bewaffneter Alarm lässt
 sich zu einem Bot promovieren, der über dasselbe Order-Gate wie ein manueller
-Klick das Paper-Konto handelt. Die Academy bietet Quizze zu
-Candlestick-Mustern. News unterstützen bis zu 5 eigene RSS-Feeds.
+Klick das Paper-Konto handelt; ein Grid-Bot läuft auf Paper oder live innerhalb
+deiner Limits. Das Karteikarten-Quiz (Kategorien Tech/Trading, gestartet auf der
+Rechner-Seite) enthält Candlestick-Fragen. News unterstützen bis zu 5 eigene RSS-Feeds.
 
 ---
 

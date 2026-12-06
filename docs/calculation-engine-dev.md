@@ -91,7 +91,7 @@ const myResult = await this.compute('myIndicator', myShader, [inputData], [perio
 
 | Method | Purpose |
 |--------|---------|
-| `calculateTechnicals(klinesInput, settings?)` | Main entry: enforces `historyLimit` (default 750), routes to the selected engine, caches, records perf |
+| `calculateTechnicals(klinesInput, settings?)` | Main entry: enforces `historyLimit` (750 when unset; the update presets use 500 or 750), routes to the selected engine, caches, records perf |
 | `calculateTechnicalsInline(klines, settings)` | Sync TS calculation (no worker) |
 
 ### Circuit Breaker (derived, not enforced)
@@ -136,7 +136,6 @@ npm run check
 | `src/services/wasmCalculator.ts` | WASM bridge |
 | `src/services/engineBenchmark.ts` | In-app benchmark (call from console) |
 | `src/services/capabilityDetection.ts` | Device/browser capability detection |
-| `src/services/incrementalCache.ts` | Incremental calculation cache (standalone, under test — the live path uses technicalsService's inline result cache, not this class) |
 | `src/utils/technicalsCalculator.ts` | Pure TypeScript indicator calculations |
 | `src/utils/indicators.ts` | Low-level math functions (SMA, EMA, RSI, etc.) |
 | `src/shaders/*.wgsl` | GPU compute shaders |

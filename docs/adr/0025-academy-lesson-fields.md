@@ -42,7 +42,8 @@ There is no hidden signal to recover either. `dimension` exists in this codebase
 for exactly one purpose: operand compatibility. `dimensionOf` and
 `compatibleIndicators` exist so the alert builder never offers a pairing the core
 would refuse with `operand_dimension_mismatch`
-(`src/components/alerts/tabs/IndicatorsTab.svelte`, lines 23–27). Nothing in the
+(`src/lib/alerts/indicatorCatalogue.ts` and
+`src/lib/alerts/indicatorConditionForm.ts`). Nothing in the
 repo reads `dimension` for drawing, and there is no overlay field anywhere in
 `src/`.
 

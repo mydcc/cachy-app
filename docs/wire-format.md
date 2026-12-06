@@ -10,7 +10,8 @@ GCX1 is the compact wire format returned by gortex tooling when a command or
 query is given `format: "gcx"` instead of the default JSON output. The claims
 about it that this repository relies on:
 
-- **Compact** — roughly **27% fewer tokens** than the equivalent JSON.
+- **Compact** — roughly **27% fewer tokens** than the equivalent JSON
+  (upstream claim; not measured in this repository).
 - **Round-trippable** — the output can be parsed back into the same structure,
   so it is safe to store and re-send.
 - **JSON is the fallback** — omitting `format` (or using `format: "json"`)
@@ -28,7 +29,9 @@ explore(operation:"context", task:"understand services +30 dirs", format:"gcx")
 - **JavaScript/TypeScript:** `@gortex/wire`
 - **Go:** `github.com/gortexhq/gcx-go`
 
-Agents using either package decode both the GCX1 form and plain JSON.
+Agents using either package decode both the GCX1 form and plain JSON. Both are
+upstream packages; neither is a dependency of this repository, so their
+behaviour is not verified here.
 
 ## Not documented here
 

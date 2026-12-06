@@ -18,9 +18,10 @@ A crawl of the official Bitget **Classic** Futures API documentation at:
 > Verified live on 2026-09-28 against `api.bitget.com` from an unauthenticated
 > client.
 >
-> **9 of the 10 REST call shapes Cachy makes are on V1 paths and therefore
-> cannot succeed against the live venue.** Only
-> `GET /api/v2/mix/market/contracts` is already on V2 — the BUG-0501 fix.
+> **Bitget's V1 API generation is decommissioned, and Cachy no longer calls it.**
+> Signed REST calls go to UTA V3 (`/api/v3/*`, BUG-0596/0597), public market
+> data to V2; the private WebSocket remains out of scope (BUG-0598). `09_v1_vs_v2.md`
+> keeps the V1→V2 delta and the hazards, because the vendor docs still describe both.
 >
 > Migrating is **not** a path swap. V2 splits the order `side` field in two:
 > `side` stops carrying open-versus-close and becomes position direction only,

@@ -163,13 +163,13 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/market/get_fun
 > | | Batch | History (this row) |
 > |---|---|---|
 > | Unit as treated here | **percentage** — divided by 100 on ingestion | **already a fraction** — the "do NOT divide" rule above |
-> | Code evidence | Yes. `fetchBitunixFundingRates` applies `entry.fundingRate.dividedBy(100)` | **None.** Nothing in the repository reads `get_funding_rate_history` |
+> | Code evidence | Yes. `fetchBitunixFundingRates` applies `entry.fundingRate.dividedBy(100)` | Yes. `fetchBitunixFundingRateHistory` deliberately does not divide |
 >
 > The batch side is settled by that line in
-> [src/services/api/marketData.ts:759](../../src/services/api/marketData.ts).
-> The history side is **not** verified: there is no call site, so the "already a
-> fraction" reading rests only on an earlier live-wire observation recorded
-> during the original crawl. This file and `QUICK_REFERENCE.md` previously
+> [src/services/api/marketData.ts](../../src/services/api/marketData.ts).
+> The history side is settled too: `fetchBitunixFundingRateHistory` reads the
+> value as an already-a-fraction (the example `-0.00001191`), with the reason
+> written next to the call. This file and `QUICK_REFERENCE.md` previously
 > asserted the opposite of each other here; both now carry the same
 > unresolved-and-unverified marking. **Check live wire data before relying on
 > this cell** — a 100× error in a funding rate is not visible in a single

@@ -12,7 +12,7 @@ know about each other.
 | System | Drag implementation | Stacking base | Used by |
 | --- | --- | --- | --- |
 | `WindowManager` + `WindowBase` + `WindowFrame` | Pointer Events, own code | `BASE_Z_INDEX = 11000`, dock `12000`, maximized `20000` | chart, news, guide, changelog, privacy, whitepaper, journal, assistant, settings, symbolpicker, dialog |
-| `ModalFrame.svelte` | none — fixed centre overlay | `10000` (`ModalFrame.svelte:154`) | `AcademyModal`, `MarketDashboardModal`, `TpSlEditModal` |
+| `ModalFrame.svelte` | none — fixed centre overlay | `10000` (`ModalFrame.svelte:154`) | `MarketDashboardModal`, `TpSlEditModal` |
 | `floatingWindowsStore` + `SidePanel.svelte` | **interactjs** (`SidePanel.svelte:100-190`) | `1000` (`floatingWindows.svelte.ts:23`) | SidePanel |
 | `FlashCard.svelte` | none — fixed overlay | `200` (`FlashCard.svelte:73`) | quiz |
 | `modalState` (`stores/modal.svelte.ts`) | renders through `DialogWindow` | inherits window manager | `modalState.show()` (alert / confirm / prompt) |
@@ -66,13 +66,11 @@ window-manager-based destination this ADR describes.
 The duplication costs more than stacking. Behaviour that exists once in
 `WindowFrame` — Escape handling, viewport clamping, glassmorphism, the mobile
 edge-to-edge rule, geometry persistence — has to be re-implemented, or is
-simply missing, in the other four. `AcademyModal` has no title bar, no drag, no
-minimise and no persistence for that reason alone. Its mobile fullscreen
-behaviour is opted into by passing the CSS utility class
-`modal-size-instructions` (`AcademyModal.svelte:46`); `MarketDashboardModal`
-does not pass it (`MarketDashboardModal.svelte:155-159`) and therefore behaves
-differently on the same phone. The rule lives in a class name a caller has to
-remember instead of in a window property.
+simply missing, in the remaining modal frame. `MarketDashboardModal` has no
+title bar, no drag, no minimise and no persistence for that reason alone, and
+its mobile fullscreen behaviour is still opted into through a CSS utility class
+rather than a window property. (The academy has since moved to
+`AcademyWindow` under the window manager.)
 
 Arguing against this decision: `ModalFrame` and `FlashCard` are small and work
 on desktop, `interactjs` is a maintained library, and routing everything

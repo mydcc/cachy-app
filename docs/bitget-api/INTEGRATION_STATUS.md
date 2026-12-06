@@ -9,11 +9,11 @@ whether **Cachy uses it** — and where the code that decides lives. This is not
 a plan document. Anything that is out of scope is marked out of scope, not
 queued.
 
-**Status of the reconciliation as a whole: Cachy speaks a dead API generation.**
-The public market rows are V2 as of BUG-0576; the account, position, trade and
-WebSocket rows still point at `/api/mix/v1/…` paths that answer `30032`. Read
-`09_v1_vs_v2.md` before trusting any row marked ☠️, and read the umbrella item
-BUG-0576 for the order the remaining rows are migrated in.
+**Status of the reconciliation as a whole: Cachy is on the V2/V3 surface.**
+Signed REST calls use UTA V3 (`/api/v3/*`, BUG-0596/0597), public market data
+uses V2, and the Bitget WebSocket uses the V2 endpoints. The remaining gap is
+the private WebSocket (BUG-0598), which `bitgetWs.ts` refuses rather than
+calling anything dead. Read `09_v1_vs_v2.md` for the V1→V2 delta.
 
 **Legend**
 
@@ -70,7 +70,7 @@ Three files touch the network for Bitget:
 |---|---|
 | `src/utils/server/venues/bitget.ts` | All signed REST plus candles and tickers |
 | `src/routes/api/bitget/contracts/+server.ts` | The public V2 contracts proxy — the only V2 call |
-| `src/services/bitgetWs.ts` | WebSocket, single socket for public and private |
+| `src/services/bitgetWs.ts` | WebSocket: a public socket and a separate private socket |
 
 Signing happens in the browser, not on the server
 (`src/utils/crypto/exchangeSigning.ts:242`); the proxy forwards an
@@ -176,9 +176,9 @@ TP/SL request fields are **refused**, not silently dropped:
 | `books5` | public | ✅ | V2 public socket; depth, 5 levels |
 | `books`, `books15` | public | ❌ | Handled in the dispatcher, not mapped to an adapter channel |
 | `trade` | public | ❌ | `streams.trades: false` at [[`src/services/exchange/bitgetAdapter.ts:246`](../../src/services/exchange/bitgetAdapter.ts) |
-| `orders` | private | ❌ | No private socket yet — `bitgetWs.ts` **refuses** to subscribe on the public V2 socket (BUG-0598). Nothing dead is called; pushes land nowhere until the private half exists. The field-name mismatch below still applies once it does |
-| `positions` | private | ❌ | Same — refusal, not a dead call |
-| `account` | private | 🟡 | Subscribed by `subscribePrivate()` but has **no** `handleMessage` branch |
+| `orders` | private | ✅ | Private socket; `PRIVATE_CHANNELS` includes `orders`, with a handler in `bitgetWs.ts` |
+| `positions` | private | ✅ | Private socket; `PRIVATE_CHANNELS` includes `positions`, with a handler in `bitgetWs.ts` |
+| `account` | private | ❌ | Deliberately not subscribed (see the comment in `bitgetWs.ts`) |
 | `equity`, `fill`, `positions-history`, `orders-algo`, `adl-noti` | private | ❌ | Not subscribed |
 | `op:"trade"` place-order / cancel-order | private | ❌ | Request channels, not used |
 

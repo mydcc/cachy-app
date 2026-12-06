@@ -75,7 +75,8 @@ transcribed. `get_position_mode` and `get_trading_settings` were added on
 
 Bitunix's Futures surface has no product line this set skips: there is no
 Spot/Margin/Copy-trading-of-trading split, no second account family, and no
-decommissioned generation to document separately. By contrast the Bitget mirror (FEAT-0525, a separate branch) covers 88
+decommissioned generation to document separately. By contrast the Bitget
+reference in [`docs/bitget-api/`](../bitget-api/README.md) covers 88
 endpoints of one product line out of a much larger site, and has to state what
 it left out.
 
@@ -123,7 +124,7 @@ rather than settled by inference:
 
 Cachy subscribes `position`, `order`, `wallet` (balance), `tp_sl` — see
 `08_websocket.md`. `depth_books/book1/book15`, `tickers` batch, funding
-history, tiers, `trading_pairs`, batch/plan-order verbs are intentionally
+history, tiers, batch/plan-order verbs are intentionally
 unwired — see `INTEGRATION_STATUS.md` and the adapter verb table in
 `unsupportedVerbs.test.ts`.
 

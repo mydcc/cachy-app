@@ -1,6 +1,6 @@
 # Cachy Technisches Whitepaper
 
-**Letzte Aktualisierung:** November 2026
+**Letzte Aktualisierung:** Dezember 2026
 **Abgleich mit dem Code:** Architektur-, Mathematik- und Sicherheitskapitel wurden gegen die Implementierung geprüft, das Rechenbeispiel in Kapitel 3 ist durch einen ausführbaren Test abgedeckt (`src/lib/whitepaper-claims.test.ts`). Datei-, Pfad- und Befehlsverweise unten werden best-effort gepflegt; bekannte Abweichungen sind in `docs/REPO-AUDIT.md`, Abschnitt 6, festgehalten.
 
 ---
@@ -59,7 +59,7 @@ Die meisten Terminals konzentrieren sich auf die _Ausführung_ (Kaufen/Verkaufen
 In einer Ära von Datenlecks bezieht Cachy eine radikale Position: **Wir wollen deine Daten nicht.**
 
 - **Keine Benutzerdatenbank**: Es gibt kein "Registrieren"-Formular. Keine E-Mail-Sammlung. Keine Passwortdatenbank, die gehackt werden kann.
-- **Lokaler Speicher**: Alle Einstellungen, Handelsjournale und API-Schlüssel werden verschlüsselt oder roh (nach Wahl des Benutzers) im \`localStorage\` des Browsers gespeichert.
+- **Lokaler Speicher**: Alle Einstellungen und Handelsjournale bleiben im `localStorage` des Browsers; Exchange-API-Schlüssel und Zugangsdaten werden mit einem Device-Key verschlüsselt abgelegt, der in IndexedDB liegt.
 - **Transparenter Code**: Die Codebasis ist zur Inspektion offen. Standard-Nutzungsanalysen sind per Default aktiviert und lassen sich unter Einstellungen → System → Performance („Nutzungsstatistiken") abschalten.
 
 ### Die Bot-Ära: Deine eigenen Bots, lokal
@@ -68,13 +68,13 @@ Die Richtung des Bot-Epics (`docs/backlog/features/FEAT-0805-bot-system-v2-from-
 
 - **Der Alarm-Trader** bewaffnet einen Alarm und will, dass er meldet — niemals handelt (ausgeliefert).
 - **Der Promoter** startet mit dem Alarm und lässt später eine abgeleitete Kopie handeln — als simulierter Bot auf dem Paper-Konto —, wenn der Alarm sich bewährt hat (ausgeliefert).
-- **Der Strategist** schreibt den Bot direkt: Einstiegsbedingungen, Größe, Stop, Exits — kein Umweg über einen Alarm (geplant: direkte Erstellung und Exits sind Teil der Lieferung des Epics, `FEAT-0811`, `FEAT-0809`/`FEAT-0810`).
+- **Der Strategist** schreibt den Bot direkt: Einstiegsbedingungen, Größe, Stop, Exits — kein Umweg über einen Alarm (ausgeliefert: direkte Erstellung und Exits, `FEAT-0811`, `FEAT-0809`/`FEAT-0810`).
 
-Was ein Bot ist, in einem Satz: eine Regel, die der Trader geschrieben hat — Daten, beim Einlesen validiert, niemals ausführbarer Code (`docs/adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md`) — von einer Person bewaffnet, lokal auf dem Gerät ausgewertet, standardmäßig auf Kerzenschluss. Ein Bot handelt heute ausschließlich das Paper-Konto, und seine Order durchläuft dasselbe Verifikations-Gate wie ein manueller Klick (`docs/adr/0020-automation-envelope-promotion-and-simulate-bots.md`): ein Pflicht-Stop, die Präzisionsgrenzen der Börse, die harten Risikolimits des Kontos, der Kill-Schalter. Die Schutz-Parität zwischen dem manuellen Trade-Formular und Bots wird in `docs/bot-parity.md` nachgehalten.
+Was ein Bot ist, in einem Satz: eine Regel, die der Trader geschrieben hat — Daten, beim Einlesen validiert, niemals ausführbarer Code (`docs/adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md`) — von einer Person bewaffnet, lokal auf dem Gerät ausgewertet, standardmäßig auf Kerzenschluss. Ein Bot handelt standardmäßig das Paper-Konto; ein opt-in Live-Grid kann ein gebundenes Bitunix-Konto innerhalb der eigenen Limits des Traders handeln (`docs/adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md`), und jede Bot-Order durchläuft dasselbe Verifikations-Gate wie ein manueller Klick (`docs/adr/0020-automation-envelope-promotion-and-simulate-bots.md`): ein Pflicht-Stop, die Präzisionsgrenzen der Börse, die harten Risikolimits des Kontos, der Kill-Schalter. Die Schutz-Parität zwischen dem manuellen Trade-Formular und Bots wird in `docs/bot-parity.md` nachgehalten.
 
 Eine Anmerkung zur Begrifflichkeit, weil sie eine kostspielige Erwartung verhindert: Ein wartender Bot **verhält** sich wie eine liegende bedingte Order — aber er **ist keine Order**. Wo diese Metapher endet, ist an genau einem Ort dokumentiert: `docs/alert-system.md`, Abschnitt „Bot vs. order".
 
-Cachy macht keinerlei Performance- oder Profitabilitätsaussage über Bots, Templates oder Strategien. Ownership (ein Bot besitzt die Position, die er eröffnet), Rekurrenz (wie oft ein Bot handeln darf — mit Limits) und Versionierung (eine laufende Strategie ändern, ohne den Track Record zu verlieren) sind als Bot-Epic in Lieferung — geplante Fähigkeiten, kein ausgeliefertes Verhalten.
+Cachy macht keinerlei Performance- oder Profitabilitätsaussage über Bots, Templates oder Strategien. Ownership (ein Bot besitzt die Position, die er eröffnet), Rekurrenz (wie oft ein Bot handeln darf — mit Limits) und Track Records pro Strategie-Version sind ausgeliefert; die restlichen Stufen des Bot-Epics sind geplant.
 
 ---
 
@@ -85,25 +85,25 @@ Cachy macht keinerlei Performance- oder Profitabilitätsaussage über Bots, Temp
 Cachy operiert als **Monolithisches Frontend mit einem dünnen Proxy-Backend**.
 
 - **Frontend**: Eine umfangreiche Single Page Application (SPA), angetrieben von SvelteKit. Sie handhabt 95% der Logik, einschließlich Datenverarbeitung, Chart-Rendering und Zustandsverwaltung.
-- **Backend (Serverless/Node)**: Eine leichtgewichtige API-Proxy-Schicht innerhalb von SvelteKit (\`src/routes/api/\`). Ihr Hauptzweck ist es, vorsignierte Anfragen an Börsen (Bitunix/Bitget) weiterzuleiten — der Browser signiert via WebCrypto, der Proxy verifiziert die Envelope und leitet sie weiter (ADR-0013) — und als Opt-in-Relay für KI-Diagnosen zu dienen (Standard ist browser-direkt, ADR-0019).
+- **Backend (Serverless/Node)**: Eine leichtgewichtige API-Proxy-Schicht innerhalb von SvelteKit (`src/routes/api/`). Ihr Hauptzweck ist es, vorsignierte Anfragen an Börsen (Bitunix/Bitget) weiterzuleiten — der Browser signiert via WebCrypto, der Proxy verifiziert die Envelope und leitet sie weiter (ADR-0013) — und als Opt-in-Relay für KI-Diagnosen zu dienen (Standard ist browser-direkt, ADR-0019).
 
 ### Technologie-Stack
 
 | Schicht       | Technologie             | Begründung                                                                                                                                                   |
 | ------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Framework** | **SvelteKit**           | Bietet SSR/CSR-Hybrid, dateibasiertes Routing und überlegene Leistung im Vergleich zu React/Next.js aufgrund des fehlenden Virtual DOM.                      |
-| **Sprache**   | **TypeScript**          | Strenge Typisierung ist für Finanzanwendungen nicht verhandelbar, um Gleitkommafehler und \`undefined\`-Zustände zu vermeiden.                               |
+| **Sprache**   | **TypeScript**          | Strenge Typisierung ist für Finanzanwendungen nicht verhandelbar, um Gleitkommafehler und `undefined`-Zustände zu vermeiden.                               |
 | **Styling**   | **TailwindCSS**         | Utility-First CSS ermöglicht schnelle UI-Iteration und konsistentes Theming (Dunkel/Hell/VIP-Modi).                                                          |
 | **Zustand**   | **Svelte 5 Runes**      | Universelle Reaktivität (`$state`, `$derived`) ermöglicht feingranulare Updates ohne Boilerplate.                                                            |
-| **Mathe**     | **Decimal.js**          | IEEE 754 Gleitkomma-Arithmetik (Standard-JS-Zahlen) ist für Finanzen unsicher (z. B. \`0.1 + 0.2 !== 0.3\`). Decimal.js gewährleistet beliebige Genauigkeit. |
+| **Mathe**     | **Decimal.js**          | IEEE 754 Gleitkomma-Arithmetik (Standard-JS-Zahlen) ist für Finanzen unsicher (z. B. `0.1 + 0.2 !== 0.3`). Decimal.js gewährleistet beliebige Genauigkeit. |
 | **Charts**    | **Chart.js**            | Canvas-basiertes Rendering für hochperformante Visualisierungen (Equity-Kurven, Streudiagramme), die Tausende von Datenpunkten verarbeiten können.           |
-| **UI/UX**     | **VisualBar Component** | \`src/components/shared/VisualBar.svelte\` — grafische Risk/Reward-Visualisierung im Calculator, per CSS positioniert, mit Echtzeit-Updates. |
-| **Indikatoren** | **Rust / WebAssembly** | \`technicals-wasm/\` kompiliert nach WASM für die Indikator-Mathematik; \`src/utils/indicators.ts\` (~2000 Zeilen) und \`src/utils/technicalsCalculator.ts\` bilden die TS-Seite. |
-| **Compute**   | **WebGPU**              | \`src/services/webGpuCalculator.ts\` mit 17 WGSL-Compute-Shadern in \`src/shaders/\`, für Arbeit, die für den Main Thread zu schwer ist.                       |
-| **Threading** | **Web Workers**         | Zwei Worker in \`src/workers/\` (Indikatorberechnung und Aggregation), die schwere Arbeit vom UI-Thread fernhalten.                                           |
-| **Realtime-DB** | **SpacetimeDB**       | \`server/spacetimedb/\` samt generierter Client-Bindings in \`src/lib/spacetimedb/\`. Trägt ausschließlich den optionalen Global Chat — siehe Kapitel 6.       |
+| **UI/UX**     | **VisualBar Component** | `src/components/shared/VisualBar.svelte` — grafische Risk/Reward-Visualisierung im Calculator, per CSS positioniert, mit Echtzeit-Updates. |
+| **Indikatoren** | **Rust / WebAssembly** | `technicals-wasm/` kompiliert nach WASM für die Indikator-Mathematik; `src/utils/indicators.ts` (~1.500 Zeilen) und `src/utils/technicalsCalculator.ts` bilden die TS-Seite. |
+| **Compute**   | **WebGPU**              | `src/services/webGpuCalculator.ts` mit 16 WGSL-Compute-Shadern plus gemeinsamem `common.wgsl` in `src/shaders/`, für Arbeit, die für den Main Thread zu schwer ist.                       |
+| **Threading** | **Web Workers**         | `src/workers/technicals.worker.ts` für die Indikatorberechnung, dazu `galaxy.worker.ts` und `tradeFlow.worker.ts` unter `src/components/shared/backgrounds/`, die schwere Arbeit vom UI-Thread fernhalten.                                           |
+| **Realtime-DB** | **SpacetimeDB**       | `server/spacetimedb/` samt generierter Client-Bindings in `src/lib/spacetimedb/`. Trägt ausschließlich den optionalen Global Chat — siehe Kapitel 6.       |
 | **KI**        | **OpenAI · Gemini · Anthropic · OpenRouter · Ollama** | SDKs/Proxys sind vorhanden; Assistent und Market Analyst sprechen die KI-Anbieter standardmäßig direkt vom Browser aus an — der Server-Relay ist nur ein Opt-in-Fallback für Anbieter ohne CORS-Freigabe (ADR-0019).                     |
-| **Charts**    | **lightweight-charts**  | Wird neben Chart.js für Preischarts verwendet; \`three\` treibt die visuellen Hintergrundeffekte.                                                             |
+| **Charts**    | **lightweight-charts**  | Wird neben Chart.js für Preischarts verwendet; `three` treibt die visuellen Hintergrundeffekte.                                                             |
 | **Validierung** | **Zod**               | Strenge Schema-Validierung eingehender Börsen-WebSocket-Payloads, damit fehlerhafte Marktdaten verworfen statt gecastet werden.                              |
 | **Testing**   | **Vitest · Playwright** | Vitest teilt die Konfiguration mit Vite; Playwright deckt End-to-End-Abläufe ab.                                                                             |
 
@@ -111,24 +111,24 @@ Cachy operiert als **Monolithisches Frontend mit einem dünnen Proxy-Backend**.
 
 Cachy nutzt **Svelte 5 Runes** für das Zustandsmanagement und ersetzt Legacy-Stores durch `.svelte.ts`-Module, die universelle Reaktivität bieten. Dies stellt sicher, dass die Zustandslogik portabel und typsicher ist.
 
-1. **\`account.svelte.ts\`**: Die "Single Source of Truth" für das Wallet des Benutzers.
+1. **`account.svelte.ts`**: Die "Single Source of Truth" für das Wallet des Benutzers.
    - _Verfolgt_: Offene Positionen, Aktive Orders, Wallet-Guthaben.
    - _Implementierung_: Nutzt `$state` für veränderliche Daten und `$derived` für Echtzeit-Margin-Berechnungen.
-2. **\`market.svelte.ts\`**: Hochfrequenz-Marktdaten.
+2. **`market.svelte.ts`**: Hochfrequenz-Marktdaten.
    - _Verfolgt_: Preise, Finanzierungsraten, Orderbuch-Tiefe.
-   - _Optimierung_: Verwendet eine Dictionary-Map \`Record<string, MarketData>\` für O(1) Zugriffskomplexität bei Preisaktualisierungen.
-3. **\`trade.svelte.ts\`**: Das "Reißbrett".
+   - _Optimierung_: Verwendet eine Dictionary-Map `Record<string, MarketData>` für O(1) Zugriffskomplexität bei Preisaktualisierungen.
+3. **`trade.svelte.ts`**: Das "Reißbrett".
    - _Verfolgt_: Benutzereingaben für einen _potenziellen_ Trade (Einstieg, SL, TP) vor der Ausführung.
-   - _Persistenz_: Synchronisiert automatisch mit \`localStorage\`, sodass Benutzer ihre Arbeit beim Neuladen nicht verlieren.
-4. **\`journal.svelte.ts\`**: Die Historische Aufzeichnung.
-   - _Verfolgt_: Array von \`JournalEntry\`-Objekten (geschlossene Trades).
-   - _Analytik_: Dient als Rohdatensatz für die \`calculator.ts\` Analyse-Engine.
+   - _Persistenz_: Synchronisiert automatisch mit `localStorage`, sodass Benutzer ihre Arbeit beim Neuladen nicht verlieren.
+4. **`journal.svelte.ts`**: Die Historische Aufzeichnung.
+   - _Verfolgt_: Array von `JournalEntry`-Objekten (geschlossene Trades).
+   - _Analytik_: Dient als Rohdatensatz für die `calculator.ts` Analyse-Engine.
 
 ### Backend-for-Frontend (BFF) & Proxy-Schicht
 
-Diese Schicht befindet sich in \`src/routes/api/\` und fungiert als Sicherheits-Gateway.
+Diese Schicht befindet sich in `src/routes/api/` und fungiert als Sicherheits-Gateway.
 
-**Das Problem**: Börsen-APIs (Bitunix) erfordern, dass Anfragen mit einem \`API_SECRET\` signiert werden. Wenn wir diese Anfragen vom Browser aus stellen, müssten wir das Geheimnis den DevTools des Benutzers preisgeben.
+**Das Problem**: Börsen-APIs (Bitunix) erfordern, dass Anfragen mit einem `API_SECRET` signiert werden. Wenn wir diese Anfragen vom Browser aus stellen, müssten wir das Geheimnis den DevTools des Benutzers preisgeben.
 
 **Die Lösung (ADR-0013, abgeschlossen)**:
 
@@ -144,21 +144,21 @@ _Hinweis: Rohe Börsen-Geheimnisse verlassen das Gerät nie. Der Server ist zust
 
 ## 3. Kernlogik & Mathematik ("Das Herzstück")
 
-Das mathematische Herz von Cachy erreicht man über \`src/lib/calculator.ts\` — das ist allerdings nur eine schmale Fassade. Die Implementierung liegt in vier Modulen unter \`src/lib/calculators/\` (Kernmetriken, Statistik, Charts, Aggregation). Beginne bei der Fassade, aber erwarte, die Untermodule lesen zu müssen. Gemeinsam stellen sie sicher, dass jeder angezeigte Betrag auf den Cent genau ist, unabhängig von Hebel oder Gebührenstruktur.
+Das mathematische Herz von Cachy erreicht man über `src/lib/calculator.ts` — das ist allerdings nur eine schmale Fassade. Die Implementierung verteilt sich auf die Module unter `src/lib/calculators/` (Kernmetriken, Statistik, Charts, Aggregation sowie die Grid- und TP/SL-Mathematik). Beginne bei der Fassade, aber erwarte, die Untermodule lesen zu müssen. Gemeinsam stellen sie sicher, dass jeder angezeigte Betrag auf den Cent genau ist, unabhängig von Hebel oder Gebührenstruktur.
 
-Das folgende Rechenbeispiel ist durch \`src/lib/whitepaper-claims.test.ts\` abgedeckt, das genau diese Eingaben durch den Rechner schickt. Sollten Engine und dieses Dokument je auseinandergehen, schlägt dieser Test fehl.
+Das folgende Rechenbeispiel ist durch `src/lib/whitepaper-claims.test.ts` abgedeckt, das genau diese Eingaben durch den Rechner schickt. Sollten Engine und dieses Dokument je auseinandergehen, schlägt dieser Test fehl.
 
 ### Präzisionsfinanzwesen (Decimal.js Integration)
 
-In traditionellem JavaScript ergibt \`0.1 + 0.2\` gleich \`0.30000000000000004\`. Dieser "Gleitkomma-Drift" ist im Finanzwesen inakzeptabel. Cachy verwendet die \`Decimal.js\`-Bibliothek, um Zahlen als Objekte mit beliebiger Genauigkeit zu behandeln.
+In traditionellem JavaScript ergibt `0.1 + 0.2` gleich `0.30000000000000004`. Dieser "Gleitkomma-Drift" ist im Finanzwesen inakzeptabel. Cachy verwendet die `Decimal.js`-Bibliothek, um Zahlen als Objekte mit beliebiger Genauigkeit zu behandeln.
 
 **Die Pipeline**:
-\`\`\`typescript
+```typescript
 // Jede Eingabe wird sofort konvertiert
 const risk = new Decimal(values.accountSize).times(values.riskPercentage).div(100);
 // Operationen sind verkettete Methoden
 const positionSize = risk.div(entry.minus(sl).abs());
-\`\`\`
+```
 
 ### Die Risiko-Engine: Ein Konkretes Beispiel
 
@@ -187,14 +187,14 @@ Cachy arbeitet rückwärts: _Ich möchte 100 \$ riskieren -> Wie viel BTC sollte
 
 ### Deep Dive Analytik: Trader-Psychologie
 
-Cachy analysiert den \`journalState\`, um Verhaltensmuster zu finden.
+Cachy analysiert den `journalState`, um Verhaltensmuster zu finden.
 
 #### 1. Multi-Timeframe ATR Scanning
 
 _Ziel: Was ist die wahre Marktvolatilität gerade jetzt?_
 Cachy berechnet nicht nur einen ATR. Es führt einen **Parallelen Scan** der favorisierten Zeitrahmen des Benutzers durch (z. B. 5m, 15m, 1h, 4h).
 
-- **Architektur**: Es verwendet \`Promise.all\`, um Kerzen (Klines) für alle Zeitrahmen gleichzeitig abzurufen und den ATR für jeden zu berechnen.
+- **Architektur**: Es verwendet `Promise.all`, um Kerzen (Klines) für alle Zeitrahmen gleichzeitig abzurufen und den ATR für jeden zu berechnen.
 - **Nutzen**: Der Benutzer sieht eine "Volatilitäts-Matrix" im Trade Setup, die es ihm ermöglicht, einen Stop Loss basierend auf kurzfristigem Rauschen (5m) oder Trendumkehr (4h) zu wählen.
 
 #### 2. Technische Analyse-Engine
@@ -214,7 +214,7 @@ Diese Daten werden im **Technicals Panel** visualisiert, einem dedizierten Overl
 
 _Ziel: Ein Trading-Assistent, der den Markt kennt, nicht nur den Chart._
 
-Cachy integriert einen **Kontext-Sensitiven Chatbot** (Assistent und Market Analyst unterstützen OpenAI, Gemini — inklusive 2.5-flash, aktueller Default 3.5-flash — Anthropic, OpenRouter und Ollama über den Server-Proxy), der über einfache Texterstellung hinausgeht. Er hat Lesezugriff auf Echtzeit-Marktdatenebenen:
+Cachy integriert einen **Kontext-Sensitiven Chatbot** (Assistent und Market Analyst unterstützen OpenAI, Gemini — inklusive 3.5-flash-lite, dem aktuellen Default — Anthropic, OpenRouter und Ollama; standardmäßig browser-direkt, der Server-Relay ist ein Opt-in-Fallback, ADR-0019), der über einfache Texterstellung hinausgeht. Er hat Lesezugriff auf Echtzeit-Marktdatenebenen:
 
 1. **News-Kontext**: Über einen datenschutzfreundlichen Proxy ruft die KI Top-Schlagzeilen von CryptoPanic und NewsAPI ab, um das aktuelle Sentiment (Bullish/Bearish) zu verstehen.
 2. **Fundamentaler Kontext**: Zugriff auf CoinMarketCap (CMC) Daten, um Marktkapitalisierungs-Dominanz, Volumentrends und Projektrankings zu verstehen.
@@ -228,9 +228,9 @@ _Ziel: Tradest du besser vor dem Mittagessen?_
 Das System iteriert durch jeden geschlossenen Trade und gruppiert die PnL nach Tageszeit (Stunde 0-23) und Wochentag (0-6).
 
 - **Implementierung**:
-  \`\`\`typescript
+  ```typescript
   hourlyNetPnl[hour] = hourlyNetPnl[hour].plus(pnl); // vereinfachte Darstellung
-  \`\`\`
+  ```
 - **Ergebnis**: Eine Heatmap, die "Gefahrenzonen" (z. B. Freitagnachmittage) zeigt, in denen der Trader historisch Geld verliert.
 
 ### Das Journal Deep Dive System (10 Spezialisierte Analyse-Tabs)
@@ -326,7 +326,7 @@ Das Performance Dashboard bietet Echtzeit-Einblicke über 5 spezialisierte Ansic
 - Cumulative Fees Line Chart
 - Fee Breakdown Donut (Trading vs Funding Fees)
 
-**Technische Details**: Chart.js Canvas Rendering für Performance bei 1000+ Datenpunkten, reactive Svelte Stores für Echtzeit-Updates.
+**Technische Details**: Chart.js Canvas Rendering für Performance bei 1000+ Datenpunkten, Svelte-5-Rune-State für Echtzeit-Updates.
 
 ### Advanced Trading Metrics
 
@@ -402,12 +402,12 @@ Um zu verstehen, wie Cachy funktioniert, verfolgen wir den Lebenszyklus eines ei
 
 ### Phase 1: Ideation (Die Eingabeschicht)
 
-_Komponente: \`TradeSetupInputs.svelte\`_
+_Komponente: `TradeSetupInputs.svelte`_
 
 1. **Benutzereingabe**: Benutzer tippt "BTC".
-2. **Unified Analysis Fetch**: Die Komponente ruft \`app.fetchAllAnalysisData()\` auf, was eine koordinierte Datenernte auslöst.
+2. **Unified Analysis Fetch**: Die Komponente ruft `app.fetchAllAnalysisData()` auf, was eine koordinierte Datenernte auslöst.
 3. **Parallele Ausführung**:
-   - **WebSocket**: Verbindet sich mit dem \`ticker\`-Kanal für Echtzeitpreise.
+   - **WebSocket**: Verbindet sich mit dem `ticker`-Kanal für Echtzeitpreise.
    - **REST API (Preis)**: Ruft den neuesten Preis-Snapshot ab.
     - **REST API (ATR)**: Ruft jüngste Kerzenhistorie für den _primären_ Zeitrahmen ab (Limit je Aufrufer konfiguriert) für RSI/ATR-Berechnung.
    - **Multi-ATR Scan**: Ruft gleichzeitig Kerzen für _sekundäre_ Zeitrahmen (1h, 4h) im Hintergrund ab.
@@ -415,36 +415,36 @@ _Komponente: \`TradeSetupInputs.svelte\`_
 
 ### Phase 2: Ausführung (Die Proxy-Schicht)
 
-_Komponente: \`TradeSetupInputs.svelte\` -> \`apiService.ts\`_
+_Komponente: `TradeSetupInputs.svelte` -> `apiService.ts`_
 
 1. **Benutzeraktion**: Klickt auf "Long".
 2. **Payload-Konstruktion**: Die App bündelt Einstieg, SL, TP und Größe in ein standardisiertes JSON.
-3. **Proxy-Aufruf**: \`POST /api/orders\`.
+3. **Proxy-Aufruf**: `POST /api/orders`.
 4. **Signierung**: Der Browser signiert die Anfrage mit dem API-Geheimnis des Benutzers via WebCrypto (ADR-0013); der Node.js-Proxy leitet die vorsignierte Envelope weiter, ohne das Geheimnis je zu sehen.
 5. **Börsenbestätigung**: Bitunix gibt eine Order-ID zurück.
 
 ### Phase 3: Überwachung (Die Store-Schicht)
 
-_Komponente: \`PositionsSidebar.svelte\`_
+_Komponente: `PositionsSidebar.svelte`_
 
 1. **Socket-Event**: Bitunix pusht ein Order-Update über den privaten WebSocket-Kanal.
-2. **Store-Update**: \`accountState\` (\`src/stores/account.svelte.ts\`) empfängt das Ereignis. Es sieht Status \`FILLED\`.
+2. **Store-Update**: `accountState` (`src/stores/account.svelte.ts`) empfängt das Ereignis. Es sieht Status `FILLED`.
 3. **Atomare Zustandsänderung**:
-   - Die "Pending Order" wird aus \`openOrders\` entfernt.
-   - Eine neue "Position" wird in \`positions\` erstellt.
+   - Die "Pending Order" wird aus `openOrders` entfernt.
+   - Eine neue "Position" wird in `positions` erstellt.
 4. **UI-Render**: Die Seitenleiste animiert die neue Position sofort in den Sichtbereich.
 
 ### Phase 4: Schließen & Journalisieren (Die Sync-Schicht)
 
-_Komponente: \`syncService.ts\` (Sync-Logik)_
+_Komponente: `syncService.ts` (Sync-Logik)_
 
 1. **Schließung**: Benutzer klickt auf "Schließen" oder SL wird getroffen.
-2. **Historien-Abruf**: Die App pollt \`get_history_positions\` (für geschlossene Trades) und \`get_pending_positions\` (für Status-Updates).
+2. **Historien-Abruf**: Die App pollt `get_history_positions` (für geschlossene Trades) und `get_pending_positions` (für Status-Updates).
 3. **Der "Safe Swap"**:
-   - Das System erkennt eine Positions-ID in der Historie, die mit einer aktiven ID im \`accountState\` übereinstimmt.
+   - Das System erkennt eine Positions-ID in der Historie, die mit einer aktiven ID im `accountState` übereinstimmt.
    - Es "hydratisiert" den Trade mit finalen Daten (Realisierte PnL, Gebühren, Finanzierung).
-   - Es verschiebt das Objekt vom \`accountState\` (Aktiv) in den \`journalState\` (Historie).
-   - Es speichert den neuen Journaleintrag im \`localStorage\`.
+   - Es verschiebt das Objekt vom `accountState` (Aktiv) in den `journalState` (Historie).
+   - Es speichert den neuen Journaleintrag im `localStorage`.
 
 ---
 
@@ -454,13 +454,13 @@ Cachy zielt darauf ab, börsenunabhängig zu sein, optimiert aber derzeit für *
 
 ### Börsen-Konnektivität
 
-Die Konnektivität wird über die Abstraktionsschicht \`src/services/apiService.ts\` gehandhabt. Dies ermöglicht der UI, \`fetchTicker24h('BTCUSDT')\` anzufordern, ohne zu wissen, _welche_ Börse die Daten liefert.
+Die Konnektivität wird über die Abstraktionsschicht `src/services/apiService.ts` gehandhabt. Dies ermöglicht der UI, `fetchTicker24h('BTCUSDT')` anzufordern, ohne zu wissen, _welche_ Börse die Daten liefert.
 
 **Normalisierungsstrategie**:
 
-- Börsen formatieren Daten unterschiedlich (z. B. Bitunix verwendet \`lastPrice`, Bitget verwendet \`price`).
-- Die Service-Schicht normalisiert alle Antworten in eine Standard-\`Ticker24h\`- oder \`Kline\`-Schnittstelle, bevor Daten an die UI übergeben werden.
-- _Spezielle Handhabung_: Bitunix-Futures-Symbole enden oft auf \`.P\` oder \`USDTP\`. Der Normalisierer entfernt diese Suffixe strikt, um saubere UI-Symbole zu erhalten (z. B. \`BTCUSDT\`).
+- Börsen formatieren Daten unterschiedlich (z. B. Bitunix verwendet `lastPrice`, Bitget verwendet `price`).
+- Die Service-Schicht normalisiert alle Antworten in eine Standard-`Ticker24h`- oder `Kline`-Schnittstelle, bevor Daten an die UI übergeben werden.
+- _Spezielle Handhabung_: Bitunix-Futures-Symbole enden oft auf `.P` oder `USDTP`. Der Normalisierer entfernt diese Suffixe strikt, um saubere UI-Symbole zu erhalten (z. B. `BTCUSDT`).
 
 ### Hybride Datenstrategie: REST-Polling vs. WebSocket-Streams
 
@@ -470,25 +470,25 @@ Um **Reaktionsfähigkeit** vs. **Ratenbegrenzungen** auszubalancieren, verwendet
     - Ruft die vollständige Orderhistorie ab (Paginierung unterstützt).
     - Ruft jüngste Kerzenhistorie ab (für RSI/ATR-Berechnung).
 2. **Echtzeit (WebSocket)**:
-    - **Öffentliche Kanäle**: \`ticker\`, \`trade\`, \`depth_book5\` (plus \`price\`). Verwendet für Charting und Preisaktualisierungen.
-    - **Private Kanäle**: \`order\`, \`position\`, \`wallet\` (plus \`tp_sl\`). Verwendet zur Aktualisierung des Benutzer-Dashboards.
-    - _Heartbeat-Logik_: Ein "Watchdog"-Timer im \`BitunixWebSocketService\` beendet und startet die Verbindung neu, wenn innerhalb von 20 Sekunden kein "Pong" empfangen wird, um den Stream am Leben zu halten.
+    - **Öffentliche Kanäle**: `ticker`, `trade`, `depth_book5` (plus `price`). Verwendet für Charting und Preisaktualisierungen.
+    - **Private Kanäle** (Bitunix): `order`, `position`, `wallet` (plus `tp_sl`). Verwendet zur Aktualisierung des Benutzer-Dashboards. Der private Bitget-Socket wird nicht genutzt (ADR-0023).
+    - _Heartbeat-Logik_: Ein "Watchdog"-Timer im `BitunixWebSocketService` beendet und startet die Verbindung neu, wenn innerhalb von 20 Sekunden kein "Pong" empfangen wird, um den Stream am Leben zu halten.
 
 ### Das "Safe Swap" Synchronisations-Protokoll
 
-> "Safe Swap" benennt ein Verhalten, keinen Bezeichner: Die Sync-Logik liegt in \`src/services/syncService.ts\` und den WebSocket-Providern.
+> "Safe Swap" benennt ein Verhalten, keinen Bezeichner: Die Sync-Logik liegt in `src/services/syncService.ts` und den WebSocket-Providern.
 
 Eine kritische Herausforderung bei der Synchronisierung des lokalen Zustands mit dem entfernten API-Zustand besteht darin, Updates ohne "Flackern" oder Datenverlust zu handhaben.
 
-**Die Logik (\`src/services/syncService.ts\`)**:
+**Die Logik (`src/services/syncService.ts`)**:
 
 1. **Neue Daten abrufen**: Die App ruft die vollständige Liste der offenen Positionen von der API ab.
-2. **Diffing**: Sie vergleicht die neue Liste mit dem \`accountState\`.
+2. **Diffing**: Sie vergleicht die neue Liste mit dem `accountState`.
 3. **Atomarer Tausch**:
    - Wenn eine Position im Store existiert, aber NICHT in der API -> Sie wurde geschlossen. Verschiebe ins Journal.
    - Wenn eine Position in der API existiert, aber NICHT im Store -> Sie wurde remote geöffnet. Füge zum Store hinzu.
    - Wenn in BEIDEN -> Aktualisiere PnL/Margin-Metriken.
-   - _Entscheidend_: Dies geschieht in einem \`try/catch\`-Block. Wenn der API-Abruf fehlschlägt, bleibt der lokale Zustand **erhalten** (nicht gelöscht), was den bei anderen Apps üblichen "Null-Guthaben-Schreck" verhindert.
+   - _Entscheidend_: Dies geschieht in einem `try/catch`-Block. Wenn der API-Abruf fehlschlägt, bleibt der lokale Zustand **erhalten** (nicht gelöscht), was den bei anderen Apps üblichen "Null-Guthaben-Schreck" verhindert.
 
 ---
 
@@ -498,7 +498,7 @@ Cachy operiert auf einer **"Trust No One"**-Architektur.
 
 ### Local-First Datenspeicherung
 
-- **Mechanismus**: Daten werden im \`localStorage\` gespeichert unter Verwendung der Schlüssel \`cachy_trade_store\` (Entwürfe), \`tradeJournal\` (Historie) und \`cryptoCalculatorSettings\` (Konfiguration).
+- **Mechanismus**: Daten werden im `localStorage` gespeichert unter Verwendung der Schlüssel `cachy_trade_store` (Entwürfe), `tradeJournal` (Historie) und `cryptoCalculatorSettings` (Konfiguration).
 - **Vorteil**: Selbst wenn der Cachy-Hosting-Server kompromittiert wird oder offline geht, bleiben die Daten des Benutzers sicher auf seinem Gerät.
 - **Portabilität**: Benutzer können ihre gesamte Datenbank als JSON-Datei über die "Backup"-Funktion in den Einstellungen exportieren (Journal-only CSV-Export gibt es zusätzlich).
 
@@ -507,7 +507,7 @@ Cachy operiert auf einer **"Trust No One"**-Architektur.
 Um das "Community First"-Prinzip zu unterstützen, stellt Cachy sicher, dass Benutzerdaten niemals eingeschlossen sind.
 
 - **Universeller Export**: Benutzer können ihr Journal jederzeit als CSV exportieren.
-- **Intelligenter Import**: Der \`importFromCSV\`-Service enthält eine zweisprachige Übersetzungsschicht. Er erkennt deutsche Header (z. B. \`Gewinn\`, \`Datum\`) oder englische Header (z. B. \`Profit\`, \`Date\`) und normalisiert sie in die interne Datenstruktur.
+- **Intelligenter Import**: Der `importFromCSV`-Service enthält eine zweisprachige Übersetzungsschicht. Er erkennt deutsche Header (z. B. `Gewinn`, `Datum`) oder englische Header (z. B. `Profit`, `Date`) und normalisiert sie in die interne Datenstruktur.
 - **Medienunterstützung**: Screenshot-URLs und Tags bleiben während des Import/Export-Zyklus erhalten, was sicherstellt, dass keine "weichen Daten" verloren gehen.
 
 ### API-Schlüssel-Handhabung & Proxy-Sicherheit
@@ -522,11 +522,11 @@ Cachy fungiert als Durchgangsinstanz.
 
 Die Proxy-Routen, die auf Börsen-Credentials wirken oder KI-Traffic weiterleiten, sind nicht anonym erreichbar. Die Zugriffskontrolle ist **Self-Service und fails closed**:
 
-- \`checkClientToken\` (\`src/lib/server/clientToken.ts\`) schützt jede sensible Route (28 Route-Dateien unter \`src/routes/api/\`). Der Token wird im Header \`x-app-access-token\` übertragen.
-- Den Token erhält ein Client von \`POST /api/auth/token\` — bewusst ungeschützt, denn dort zieht er sich seinen ersten Token — und stattdessen pro Client-Netz rate-limitiert (IPv6-Schlüssel auf das geroutete /64 aggregiert), 20 Ausstellungen pro Stunde.
+- `checkClientToken` (`src/lib/server/clientToken.ts`) schützt die sensiblen Routen unter `src/routes/api/`. Der Token wird im Header `x-app-access-token` übertragen.
+- Den Token erhält ein Client von `POST /api/auth/token` — bewusst ungeschützt, denn dort zieht er sich seinen ersten Token — und stattdessen pro Client-Netz rate-limitiert (IPv6-Schlüssel auf das geroutete /64 aggregiert), 20 Ausstellungen pro Stunde.
 - Der Server speichert nur den SHA-256-Hash des Tokens plus Request-Zähler, im Speicher des Prozesses. Der rohe Token wird nie persistiert; Tokens laufen 24 h nach Ausstellung ab sowie bei Server-Neustart, danach minten Clients einfach neu.
-- Missbrauchsschutz ist gestaffelt: 300 Anfragen/Minute pro Token, 600 Anfragen/Minute pro Client-Netz (IPv6 /64), Summe über alle Tokens dieses Netzes. Überschreitung antwortet mit \`429\`.
-- Ein unbekannter oder fehlender Token erhält immer dasselbe \`401\`, gleichgültig woran es liegt — ein Aufrufer erfährt nichts über das Deployment. Es gibt kein deployment-weites Geheimnis, das man konfigurieren, vergessen oder leaken könnte — dieses Modell hat das frühere gemeinsame \`APP_ACCESS_TOKEN\` abgelöst (siehe [ADR-0002](https://github.com/mydcc/cachy-app/blob/develop/docs/adr/0002-api-authentication-fails-closed.md) samt BUG-0052-Amendment).
+- Missbrauchsschutz ist gestaffelt: 300 Anfragen/Minute pro Token, 600 Anfragen/Minute pro Client-Netz (IPv6 /64), Summe über alle Tokens dieses Netzes. Überschreitung antwortet mit `429`.
+- Ein unbekannter oder fehlender Token erhält immer dasselbe `401`, gleichgültig woran es liegt — ein Aufrufer erfährt nichts über das Deployment. Es gibt kein deployment-weites Geheimnis, das man konfigurieren, vergessen oder leaken könnte — dieses Modell hat das frühere gemeinsame `APP_ACCESS_TOKEN` abgelöst (siehe [ADR-0002](https://github.com/mydcc/cachy-app/blob/develop/docs/adr/0002-api-authentication-fails-closed.md) samt BUG-0052-Amendment).
 
 ### Datenklassen-Grenze: Was lokal bleibt und was nicht
 
@@ -534,7 +534,7 @@ Cachy ist Local-First, aber das bedeutet nicht „kein Server". Die Garantie ist
 
 **Klasse A — verlässt das Gerät nie.** Journal, Einstellungen, API-Schlüssel und Secrets, Presets, private Notizen und Trade-Entwürfe liegen ausschließlich im `localStorage`. Für diese Daten existiert keine serverseitige Speicherung — es gibt keine Datenbank, in der sie stehen könnten, und damit für sie auch keine Angriffsfläche durch SQL-Injection oder Datenbank-Lecks. API-Schlüssel verlassen den Browser nur als Credential eines vom Nutzer ausgelösten Börsen-Requests durch die Proxy-Schicht (siehe oben).
 
-**Klasse B — darf serverseitig liegen, opt-in.** Derzeit ausschließlich der Inhalt von Global-Chat-Nachrichten, gespeichert in einer SpacetimeDB-Instanz. Diese Funktion ist standardmäßig **deaktiviert**, erfordert ein explizites Authentifizierungs-Token (anonymer Zugriff ist ausgeschlossen), umfasst genau drei Nutzerdatenfelder (Absender, Text, Zeitstempel — plus eine operative Rate-Limit-Zählertabelle ohne Nachrichteninhalt) und ist für den Betrieb nicht erforderlich: Rechner, Journal und Risikomanagement funktionieren vollständig, wenn der Server nicht erreichbar ist.
+**Klasse B — darf serverseitig liegen, opt-in.** Derzeit ausschließlich der Inhalt von Global-Chat-Nachrichten, gespeichert in einer SpacetimeDB-Instanz. Diese Funktion ist standardmäßig **deaktiviert**, erfordert ein explizites Authentifizierungs-Token (anonymer Zugriff ist ausgeschlossen), umfasst die Nachrichtenfelder (Absender, Text, Zeitstempel) plus eine operative Rate-Limit-Tabelle, die nach Absender-Identität geschlüsselt ist (`sender_activity`, ohne Nachrichteninhalt), und ist für den Betrieb nicht erforderlich: Rechner, Journal und Risikomanagement funktionieren vollständig, wenn der Server nicht erreichbar ist.
 
 **Datenschutzrechtliche Einordnung.** Für Klasse-A-Daten findet keine Verarbeitung durch Cachy statt. Chat-Nachrichten der Klasse B sind demgegenüber personenbezogene Daten, die auf einem Server verarbeitet werden; sie werden 90 Tage per geplantem Sweep aufbewahrt und sind jederzeit selbst löschbar. Diese Unterscheidung wird hier bewusst benannt, statt eine pauschale Konformität zu behaupten.
 
@@ -542,35 +542,9 @@ Cachy ist Local-First, aber das bedeutet nicht „kein Server". Die Garantie ist
 
 Die verbindliche Fassung dieser Grenze — einschließlich der Bedingungen, unter denen künftige Server-Funktionen zulässig sind — steht in `docs/adr/0001-local-first-boundary.md`.
 
-### AES-256 Backup-Verschlüsselung
+### Backup-Verschlüsselung
 
-Cachy bietet optionale Backup-Verschlüsselung über den \`CryptoService\`:
-
-**Implementierung:**
-
-- **Algorithmus:** AES-256-GCM über die native WebCrypto-API (\`SubtleCrypto\`)
-- **Schlüssel-Ableitung:** PBKDF2 mit SHA-512 und hoher Iterationszahl (600.000), ebenfalls via \`SubtleCrypto\`
-- **Legacy-Fallback:** Vom \`crypto-js\`-Bibliothekspfad (AES-CBC, 10.000 Iterationen) werden nur noch alte Backup-Blobs entschlüsselt; neu erstellte Backups nutzen ausschließlich WebCrypto
-- **Scope:** Verschlüsselt werden: Journal-Einträge, API-Schlüssel, Settings
-- **Client-Side:** Gesamte Ver- und Entschlüsselung erfolgt im Browser
-
-**Verwendung:**
-
-\`\`\`typescript
-import { cryptoService } from "./cryptoService";
-
-// Verschlüsselung — liefert ein EncryptedBlob-Objekt (ciphertext, iv, salt, ...)
-const blob = await cryptoService.encrypt(jsonData, userPassword);
-
-// Entschlüsselung
-const decrypted = await cryptoService.decrypt(blob, userPassword);
-\`\`\`
-
-**Sicherheitsgarantien:**
-
-- Passwort verlässt niemals den Client
-- Kein Server hat Zugriff auf unverschlüsselte Daten
-- Bei Passwort-Verlust: Daten unwiederbringlich verloren (by design)
+Backups lassen sich optional mit einem Passwort verschlüsseln (AES-256-GCM über `CryptoService`, WebCrypto `SubtleCrypto` mit PBKDF2-SHA-512 und 600.000 Iterationen; alte `crypto-js`-AES-CBC-Blobs mit 10.000 Iterationen werden nur noch entschlüsselt). Ver- und Entschlüsselung passieren vollständig im Browser; ein verlorenes Passwort ist by design nicht wiederherstellbar. Unverschlüsselte Backups enthalten keine API-Schlüssel oder Zugangsdaten.
 
 ---
 
@@ -582,16 +556,13 @@ Während das aktuelle Local-First-Modell für einzelne Trader robust ist, umfass
 
 _Ziel: Der Trader baut seinen eigenen Bot — lokal, mit Pflicht-Stop und genau einer Ausführungs-Gate — und Cachy bleibt, was es ist: local-first, verifizierbar, still über Performance._
 
-Der heute ausgelieferte Stand: Ein bewaffneter Alarm lässt sich zu einem simulierten Bot promovieren, der über dasselbe Order-Gate wie ein manueller Klick das Paper-Konto handelt. In Lieferung als Bot-Epic (`docs/backlog/features/FEAT-0805-bot-system-v2-from-conditional-orders-to-strategies.md`):
+Der heute ausgelieferte Stand: Ein bewaffneter Alarm lässt sich zu einem simulierten Bot promovieren, der über dasselbe Order-Gate wie ein manueller Klick das Paper-Konto handelt; direkte Erstellung und Exits sind ausgeliefert, und eine Auslöse-Policy mit Limits pro Bot schützt die Wiederholung. Noch in Lieferung als Bot-Epic (`docs/backlog/features/FEAT-0805-bot-system-v2-from-conditional-orders-to-strategies.md`):
 
-- **Direkte Erstellung** — ein Bot wird im Editor geschrieben, nicht nur von einem Alarm promoted.
-- **Exits** — Take-Profit und Exit-Bedingungen als Teil der Strategie, ausgeführt über dasselbe Gate, ausschließlich risikoreduzierend.
-- **Auslöse-Regeln mit Limits pro Bot** und die vollständige Übersicht, einschließlich der Bots, die noch nicht gehandelt haben.
+- **Die vollständige Übersicht**, einschließlich der Bots, die noch nicht gehandelt haben.
 - **Reichere Bedingungen** — verschachtelte Gruppen, Veto-Bedingungen mit Audit-Trail, Volatilitäts- und Session-Kontext.
 - **Kuratierte, zitierte Strategie-Templates** und User-Templates mit Export und Import.
-- **Ein Grid-Modus auf dem Paper-Konto**, mit den Budget- und Stop-Out-Regeln, die ein Grid braucht.
 
-Live-Versand ist nicht Teil dieses Plans: Ein Bot handelt das simulierte Konto, und jeder Schritt Richtung Live-Ausführung ist eine eigene Entscheidung mit eigenen Schutzmaßnahmen (siehe `docs/MILESTONES.md`, M9). Backtesting ist eine offene Idee, kein versprochenes Feature.
+Ein Grid-Bot läuft auf dem Paper-Konto oder live auf Bitunix innerhalb der eigenen Limits des Traders (`docs/adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md`); allgemeiner Live-Versand ist nicht Teil dieses Plans, und jeder Schritt dorthin ist eine eigene Entscheidung mit eigenen Schutzmaßnahmen (siehe `docs/MILESTONES.md`, M9). Ein Grid-Backtest auf gecachten Kerzen existiert; ein allgemeiner Strategie-Backtester bleibt eine offene Idee.
 
 ### Phase 2: Hintergrund-Alarme auf Android
 
@@ -603,30 +574,30 @@ aufzuweichen._
   Hintergrund halten. Die PWA-native Alternative, Web Push, braucht einen
   Server, der die Alarmdefinition hält und den Push auslöst — und welche
   Symbole und Level ein Trader beobachtet, ist seine Strategie, also
-  Klasse-A-Daten nach \`docs/adr/0001-local-first-boundary.md\`. Ein von Cachy
+  Klasse-A-Daten nach `docs/adr/0001-local-first-boundary.md`. Ein von Cachy
   betriebener Server, der das auswertet, ist genau das, was
-  \`docs/adr/0004-spacetimedb-data-scope.md\` untersagt — nicht nur aufschiebt.
+  `docs/adr/0004-spacetimedb-data-scope.md` untersagt — nicht nur aufschiebt.
 - **Plan**: eine schlanke native Android-Begleit-App, die ausschließlich die
   Alarm-Engine betreibt — ein Foreground Service hält die Börsenverbindung,
   wertet Alarme auf dem Gerät aus und löst eine lokale Benachrichtigung aus.
   Rechner, Journal und Trading-UI bleiben die PWA; sie nativ zu wrappen würde
   deren Grenzen erben und nichts gewinnen. Skizziert in
-  \`docs/backlog/ideas/IDEA-0037-android-alert-companion.md\`, noch nicht gebaut.
+  `docs/backlog/ideas/IDEA-0037-android-alert-companion.md`, noch nicht gebaut.
 - **iOS**: Hintergrund-WebSockets sind dort unabhängig vom Ansatz gesperrt,
   daher deckt dieser Plan aktuell keine Hintergrund-Alarme auf iOS ab.
 
 ### Phase 3: Institutionelle Funktionen
 
 _Ziel: nutzbar für Desks und Fonds, ohne zu kompromittieren, wer die Datenhoheit
-hat — siehe \`docs/VISION.md\`, "Who it is for"._
+hat — siehe `docs/VISION.md`, "Who it is for"._
 
-- **Multi-Account-Management**: Wechseln zwischen Unterkonten.
-- **Read-Only-Investorenansicht**: Generierung eines öffentlichen "Nur-Lese"-Links für ein bestimmtes Portfolio. Das würde Journaldaten von Klasse A nach Klasse B verschieben, wie in \`docs/adr/0001-local-first-boundary.md\` definiert — ein Breaking Change, der vor Arbeitsbeginn eine eigene ADR braucht. Derzeit nicht geplant.
+- **Multi-Account-Management**: mehrere benannte Konten pro Börse, mit jederzeit sichtbarem aktivem Konto (ausgeliefert).
+- **Read-Only-Investorenansicht**: Generierung eines öffentlichen "Nur-Lese"-Links für ein bestimmtes Portfolio. Das würde Journaldaten von Klasse A nach Klasse B verschieben, wie in `docs/adr/0001-local-first-boundary.md` definiert — ein Breaking Change, der vor Arbeitsbeginn eine eigene ADR braucht. Derzeit nicht geplant.
 - **Die entscheidende Unterscheidung:** Das sind Fähigkeiten eines **selbst
   gehosteten** Deployments, nicht eines von Cachy betriebenen
   Multi-Tenant-Dienstes. Eine Institution erreicht sie, indem sie die Private
   Edition auf eigener Infrastruktur betreibt und damit ihre eigene
-  Datenhoheit behält — siehe \`docs/adr/0004-spacetimedb-data-scope.md\`. Cachy
+  Datenhoheit behält — siehe `docs/adr/0004-spacetimedb-data-scope.md`. Cachy
   plant nicht, einen gehosteten Dienst zu betreiben, der Cachy zum
   Datenverantwortlichen für die Handelsaktivität eines Kunden machen würde.
 
@@ -636,7 +607,7 @@ hat — siehe \`docs/VISION.md\`, "Who it is for"._
 
 ### Einrichtung & Installation
 
-\`\`\`bash
+```bash
 
 # Repository klonen
 
@@ -649,13 +620,13 @@ npm install
 # Entwicklungsserver starten (Localhost:5173)
 
 npm run dev
-\`\`\`
+```
 
-\`npm run dev\` und \`npm run build\` rufen zuerst \`scripts/build_wasm.sh\` auf, um
-das Indikator-Modul \`technicals-wasm\` zu kompilieren. Eine Rust-Toolchain mit dem
-Target \`wasm32-unknown-unknown\` ist daher optional, aber empfohlen; ohne sie
+`npm run dev` und `npm run build` rufen zuerst `scripts/build_wasm.sh` auf, um
+das Indikator-Modul `technicals-wasm` zu kompilieren. Eine Rust-Toolchain mit dem
+Target `wasm32-unknown-unknown` ist daher optional, aber empfohlen; ohne sie
 überspringt das Skript den Build und verwendet das vorkompilierte Binary in
-\`static/wasm/\`. Ein reines \`npm install && npm run dev\` funktioniert also.
+`static/wasm/`. Ein reines `npm install && npm run dev` funktioniert also.
 
 ### Teststrategie
 
@@ -663,40 +634,40 @@ Cachy verwendet eine Testsuite mit **Vitest**, für End-to-End-Abläufe Playwrig
 
 | Befehl | Umfang |
 | --- | --- |
-| \`npm test\` | Die komplette Vitest-Suite — sowohl das \`unit\`-Projekt als auch das \`components\`-Projekt (mountet Svelte-Komponenten mit DOM) |
-| \`npx vitest run <pfad>\` | Eine einzelne Testdatei |
-| \`npm run check\` | \`svelte-check\` Typprüfung — muss bei null Fehlern bleiben |
-| \`npm run lint\` | ESLint — verpflichtender CI-Check, null Fehler |
-| \`npm run test:e2e\` | Playwright-E2E-Tests in \`tests/e2e\` |
-| \`npm run benchmark:technicals\` | Indikator-Benchmarks |
+| `npm test` | Die komplette Vitest-Suite — sowohl das `unit`-Projekt als auch das `components`-Projekt (mountet Svelte-Komponenten mit DOM) |
+| `npx vitest run <pfad>` | Eine einzelne Testdatei |
+| `npm run check` | `svelte-check` Typprüfung — muss bei null Fehlern bleiben |
+| `npm run lint` | ESLint — verpflichtender CI-Check, null Fehler |
+| `npm run test:e2e` | Playwright-E2E-Tests in `tests/e2e` |
+| `npm run benchmark:technicals` | Indikator-Benchmarks |
 
-Tests liegen direkt neben dem Code, den sie abdecken (\`*.test.ts\`); Tests, die
-eine Svelte-Komponente mounten, heißen \`*.component.test.ts\` und laufen im
-separaten \`components\`-Projekt. Das Rechenbeispiel aus Kapitel 3 ist selbst
-ausführbar: \`src/lib/whitepaper-claims.test.ts\` schickt genau diese Eingaben
+Tests liegen direkt neben dem Code, den sie abdecken (`*.test.ts`); Tests, die
+eine Svelte-Komponente mounten, heißen `*.component.test.ts` und laufen im
+separaten `components`-Projekt. Das Rechenbeispiel aus Kapitel 3 ist selbst
+ausführbar: `src/lib/whitepaper-claims.test.ts` schickt genau diese Eingaben
 durch den Rechner. Dieses Dokument kann sich also nicht unbemerkt von der
 beschriebenen Engine entfernen, ohne dass ein Test fehlschlägt.
 
-Zusätzlich gibt es Ad-hoc-Python-Skripte zur Verifikation unter \`scripts/\`
-(z. B. \`scripts/verify_translations.py\`). Sie sind nicht
+Zusätzlich gibt es Ad-hoc-Python-Skripte zur Verifikation unter `scripts/`
+(z. B. `scripts/verify_translations.py`). Sie sind nicht
 Teil der automatisierten Suite.
 
 ### Deployment-Pipeline
 
 Der Produktions-Build ist ein Node.js-Adapter-Output.
 
-1. **Build**: \`npm run build\` (kompiliert SvelteKit nach \`build/\`)
-2. **Run**: \`npm start\`, was \`node server.js\` ausführt — ein kleiner
+1. **Build**: `npm run build` (kompiliert SvelteKit nach `build/`)
+2. **Run**: `npm start`, was `node server.js` ausführt — ein kleiner
    Express-Wrapper im Repository-Root, der Compression und Security-Header
-   über den Adapter-Output (\`build/handler.js\`) legt. Der Build schreibt
-   außerdem \`build/index.js\` so um, dass es an diesen Wrapper delegiert —
-   beide Einstiegspunkte (\`node server.js\` oder \`node build\`) starten
+   über den Adapter-Output (`build/handler.js`) legt. Der Build schreibt
+   außerdem `build/index.js` so um, dass es an diesen Wrapper delegiert —
+   beide Einstiegspunkte (`node server.js` oder `node build`) starten
    denselben Server.
 3. **Reverse Proxy**: Nginx wird für die SSL-Terminierung empfohlen. Die Ports
-   folgen \`DEPLOYMENT.md\`/\`deploy.sh\`: **3001** für Stable (cachy.app) und **3002** für
-   Beta (dev.cachy.app); \`server.js\` defaultet \`PORT\` auf 3001.
+   folgen `DEPLOYMENT.md`/`deploy.sh`: **3001** für Stable (cachy.app) und **3002** für
+   Beta (dev.cachy.app); `server.js` defaultet `PORT` auf 3001.
 
-Die vollständige aaPanel-Anleitung steht in \`DEPLOYMENT.md\`.
+Die vollständige aaPanel-Anleitung steht in `DEPLOYMENT.md`.
 
 ---
 

@@ -1,9 +1,9 @@
 # Bitget Classic Futures API - Quick Reference
 
-> ⚠️ **Cachy currently calls the decommissioned V1 API.** 9 of its 10 REST call
-> shapes use `/api/mix/v1/…` paths and answer `30032`. This cheat sheet
-> documents the **live V2** surface, because that is what a new integration
-> should be written against. `09_v1_vs_v2.md` has the delta and the hazard.
+> ⚠️ **Bitget's V1 API generation is decommissioned.** Cachy's signed REST calls
+> use UTA V3 (`/api/v3/*`) and public market data V2; the private WebSocket is
+> out of scope (BUG-0598). This cheat sheet documents the **V2/V3** surface.
+> `09_v1_vs_v2.md` has the V1→V2 delta and the hazard.
 
 ---
 

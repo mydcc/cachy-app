@@ -68,6 +68,13 @@ fallback are each decided and enforced, with tests. (Status source: `backlog/IND
 
 ## Interlude — decimal correctness and structural refactoring
 
+**Delivered.** All four epics are done
+([BUG-0182](backlog/bugs/BUG-0182-epic-decimal-migration-rust.md),
+[BUG-0183](backlog/bugs/BUG-0183-epic-decimal-migration-core.md),
+[BUG-0184](backlog/bugs/BUG-0184-epic-decimal-migration-ui.md),
+[FEAT-0190](backlog/features/FEAT-0190-epic-split-god-functions.md)), and the
+record below is kept as the reason the order was what it was.
+
 **No milestone; scheduled between 1.0 and 1.1 by explicit decision (August
 2026):** the decimal migration runs before any new feature work, and the
 structural refactoring runs directly after it, because both rewrite the same
@@ -94,6 +101,9 @@ alternative — parallel work in `settings.svelte.ts`, `market.svelte.ts` and
 
 **Milestone [M1](MILESTONES.md#m1--safe-execution-foundation).** The floor
 everything else stands on, and the reason nothing below this line ships first.
+
+**Items delivered.** All four are done; the M1 exit criterion is still pending
+proof (see [MILESTONES.md](MILESTONES.md#m1--safe-execution-foundation)).
 
 | Item | Prio | What |
 | --- | --- | --- |
@@ -123,6 +133,9 @@ proven by a test that adds a bypassing call site and fails.
 
 **Milestone [M2](MILESTONES.md#m2--broker-abstraction).** After M1, because the
 verification gate defines what an adapter has to guarantee.
+
+**Items delivered.** All three are done; the M2 exit criterion (a third
+exchange) is still open.
 
 | Item | Prio | What |
 | --- | --- | --- |

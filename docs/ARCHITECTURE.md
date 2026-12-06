@@ -51,10 +51,10 @@ browser                                                 server (SvelteKit node a
 - **`calculators/`** — `core.ts`, `stats.ts`, `charts.ts`, `aggregator.ts`:
   the pieces `calculator.ts` composes.
 - **`windows/`** — the floating-window system. `WindowBase.svelte.ts` is the
-  abstract base for 13 window types, `WindowManager` and `WindowRegistry`
-  orchestrate them, and `implementations/` holds the concrete windows (academy,
-  alert panel, assistant, channel, chart, chat, dialog, iframe, markdown, modal,
-  modal frame, news frame, symbol picker).
+  abstract base, `WindowManager` and `WindowRegistry` orchestrate the windows,
+  and `implementations/` holds the concrete ones (academy, assistant, channel,
+  chart, control center, dialog, iframe, markdown, modal, symbol picker), with
+  the alert panel and the modal frame living beside their components.
 - **`spacetimedb/`** — generated client bindings. **Never hand-edited**; regenerate
   with `spacetime generate` instead.
 - **`server/`** — code imported only by server-side entry points
@@ -68,9 +68,9 @@ browser                                                 server (SvelteKit node a
   client code, not as a server boundary.
 - **`physics/`, `pets/`** — the 3D/visual layer.
 - `constants.ts`, `version.ts`, `chartSetup.ts`, plus the Svelte action
-  directories `lib/actions/` (click-outside, portal, tooltip) and `src/actions/`
-  (burn, markdown, tracking, viewport, input enhancements) — there is no flat
-  `actions.ts`.
+  directories `lib/actions/` (click-outside, portal) and `src/actions/`
+  (assistant markdown, burn, markdown, tracking, input enhancements) — there is
+  no flat `actions.ts`.
 
 ### `src/stores/` — Svelte 5 rune state
 
@@ -97,9 +97,10 @@ credentials encrypted with the device key (IndexedDB-backed, with a canary that
 detects a lost key instead of decrypting to garbage).
 
 `settings.svelte.ts` is a facade since FEAT-0342 /
-[ADR-0024](adr/0024-settings-store-split-behind-facade.md): the `display`
-(71 fields) and `core` (97 fields) schema groups live in the
-`DisplaySettingsStore` / `CoreSettingsStore` sub-stores, and autosave tracking
+[ADR-0024](adr/0024-settings-store-split-behind-facade.md): the `display` and
+`core` schema groups live in the `DisplaySettingsStore` /
+`CoreSettingsStore` sub-stores (field counts are in
+`persistenceSchema.ts`, not repeated here), and autosave tracking
 is a declared list in `tracking.ts` (generated from the schema, not a
 `toJSON()` side effect). The manager keeps every field name via delegating
 getters/setters, so consumers keep importing `settings.svelte.ts` unchanged (facade-compatible). The
@@ -109,13 +110,13 @@ orchestration.
 
 ### `src/services/` — logic and I/O
 
-After `components/`, the largest module directory — 154 non-test `.ts` modules
-with tests alongside. The groups that matter:
+After `components/`, the largest module directory, with tests alongside. The
+groups that matter:
 
 | Group | Modules | Note |
 | --- | --- | --- |
 | **Exchange boundary** | `src/services/exchange/` (`types.ts`, `bitunixAdapter.ts`, `bitgetAdapter.ts`, `registry.ts`, `errors.ts`) | The one interface every venue sits behind. Components, stores and calculations import `services/exchange` and nothing venue-specific — enforced by `src/tests/architecture/exchange_boundary.test.ts`. A verb the venue cannot perform is refused here before it travels: reads resolve empty, writes throw `ExchangeUnsupportedError` — [ADR-0008](adr/0008-refuse-unsupported-verbs-before-they-travel.md), enforced verb by verb in `src/services/exchange/unsupportedVerbs.test.ts`. [FEAT-0016](backlog/features/FEAT-0016-exchange-adapter-interface.md), [ADR-0007](adr/0007-exchange-adapter-boundary.md) |
-| **Exchange implementations** | `bitunixWs.ts`, `bitgetWs.ts`, `tradeService.ts` (+ `trade/` lanes), `syncService.ts`, `apiService.ts`, `connectionManager.ts` | What the adapters delegate to. `connectionManager` keeps the connection lifecycle; moving each socket behind its own adapter is [FEAT-0227](backlog/features/FEAT-0227-adapter-owns-its-socket.md). `tradeService.ts` is a facade since FEAT-0342: the order paths live in `src/services/trade/` lanes (`tradeErrors`, `tradeParams`, `payloadCodec`, `dispatchSession`, `pairMeta`, `tpSlService`, `accountSettings`, `positionLifecycle`, `flashClose`, `modifyOrder`, `placeOrder`, `addToPosition`, `closePosition`, `closeAllPositions`) and the manager keeps thin delegates (facade-compatible, no consumer needed changes). `signedRequest` stays on the manager deliberately — it is the FEAT-0011 enforcement point |
+| **Exchange implementations** | `bitunixWs.ts`, `bitgetWs.ts`, `tradeService.ts` (+ `trade/` lanes), `syncService.ts`, `apiService.ts`, `connectionManager.ts` | What the adapters delegate to. `connectionManager` keeps the connection lifecycle; moving each socket behind its own adapter is [FEAT-0227](backlog/features/FEAT-0227-adapter-owns-its-socket.md). `tradeService.ts` is a facade since FEAT-0342: the order paths live in `src/services/trade/` lanes (`tradeErrors`, `tradeParams`, `payloadCodec`, `dispatchSession`, `pairMeta`, `tpSlService`, `accountSettings`, `positionLifecycle`, `flashClose`, `modifyOrder`, `placeOrder`, `addToPosition`, `closePosition`, `closeAllPositions`, `gridOrder`) and the manager keeps thin delegates (facade-compatible, no consumer needed changes). `signedRequest` stays on the manager deliberately — it is the FEAT-0011 enforcement point |
 | **Order state** | `omsService.ts`, `rmsService.ts` | Order and risk management. `rmsService` holds the risk limits and the kill switch and reports them to the gate — [FEAT-0013](backlog/features/FEAT-0013-risk-limits-and-kill-switch.md) |
 | **Order audit** | `orderAuditService.ts` | Append-only local record of every submission attempt, refusals included. Class A, redacted before writing — [FEAT-0015](backlog/features/FEAT-0015-order-audit-trail.md) |
 | **Paper trading** | `paperExchange.ts`, `paperTradingService.ts` | A simulated exchange behind the transport. Live and paper differ at one call site in `tradeService.signedRequest` — [FEAT-0012](backlog/features/FEAT-0012-paper-trading-mode.md) |
@@ -124,7 +125,7 @@ with tests alongside. The groups that matter:
 | **Calculation** | `calculatorService.ts`, `calculationStrategy.ts`, `tradeCalculator.svelte.ts` | Orchestrates `lib/calculator.ts` |
 | **Technicals** | `technicalsService.ts`, `wasmCalculator.ts`, `webGpuCalculator.ts`, `activeTechnicalsManager.svelte.ts` | Three engines behind one service: WASM, WebGPU, JS |
 | **Rule engine** | `src/services/alertEngine/` (`armRule.ts`, `botStore.ts`, `botOrders.ts`), `src/lib/rules/` (schema, types) | `RuleDocument` evaluation on candle close, firing into the sink in `src/stores/alerts.svelte.ts`; plus the Automation envelope: alerts promote to `simulate` bots, bot orders submit through `orderPlacementService` into the same gate — [ADR-0012](adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md), [ADR-0020](adr/0020-automation-envelope-promotion-and-simulate-bots.md) |
-| **Analysis** | `marketWatcher.ts`, `marketAnalyst.ts`, `chartPatterns.ts`, `candlestickPatterns.ts`, `mdaService.ts`, `smc/` | |
+| **Analysis** | `marketWatcher.ts`, `marketAnalyst.ts`, `chartPatterns.ts`, `candlestickPatterns.ts`, `mdaService.ts` | |
 | **Data** | `storageService.ts`, `dbService.ts`, `backupService.ts`, `csvService.ts`, `serializationService.ts`, `dataRepairService.ts` | `localStorage` and IndexedDB |
 | **External** | `newsService.ts`, `cmcService.ts`, `rssParserService.ts`, `imgbbService.ts`, `discordService.ts` | |
 | **Cloud** | `cloudService.ts` | The **only** SpacetimeDB client. Optional, off by default |
@@ -132,13 +133,13 @@ with tests alongside. The groups that matter:
 
 ### `src/utils/` — helpers, and the server-side venue transport
 
-59 non-test modules. Two things here are load-bearing and easy to miss:
+Two things here are load-bearing and easy to miss:
 
 - **`server/`** — the outbound transport to the venues, imported only by
   server-side code (`src/routes/api/**`, `src/lib/server/`): `venues/` (`bitget`,
   `bitunix`, `types`, `upstreamRetry`, `index`), the per-venue builders
   `bitget.ts` and `bitunix.ts`, `presignedEnvelope.ts`, `fetchWithTimeout.ts`,
-  `requestUtils.ts`, `httpErrors.ts`, `marketDataError.ts`, `symbolParam.ts`,
+  `httpErrors.ts`, `marketDataError.ts`, `symbolParam.ts`,
   and `exchangeResponse.ts` (which owns `readExchangeJson`, the
   19-digit-ID-safe reader).
 - **`technicalsCalculator.ts` / `indicators.ts`** — the JS indicator path, next to `../shaders/*.wgsl` for
@@ -157,16 +158,19 @@ Connections, System, Trading, Visuals, plus indicator configuration),
 
 ### `src/routes/`
 
-- **`[[lang]]/`** — the app, with optional language prefix. German and English;
+- **`[[lang]]/`** — the SEO pages, with optional language prefix: `(seo)/`
+  holds academy, changelog, guide, privacy and whitepaper. The app shell itself
+  is `src/routes/+page.svelte` / `+layout.svelte`. German and English;
   new UI text goes in **both** `src/locales/locales/{de,en}.json`.
-  `(seo)/` holds academy, changelog, guide, privacy and whitepaper pages.
 - **`api/`** — server routes. Exchange proxies (`klines`, `tickers`, `orders`,
   `positions`, `position-tiers`, `trading-pairs`, `funding-rate`, `balance`,
   `account`, `account-settings`, `leverage-margin-mode`, `tpsl`, `bitget/contracts`,
   `sync/*`), AI proxies
   (`ai/{openai,gemini,anthropic,ollama,openrouter}` plus `openai-responses`,
-  each venue with its own `models` sub-route, and `sentiment`), external data
-  (`external/{cmc,news,article-content,check-frame-support}`, `rss-fetch`), auth
+  each chat venue except `openai-responses` with its own `models` sub-route,
+  and `sentiment`), external data
+  (`external/{cmc,news,article-content,check-frame-support}`, `rss-fetch`,
+  `fear-greed`, `open-interest`), auth
   (`auth/token`), plus `health` and `stream-logs`.
 
   `checkClientToken` guards every route that spends credentials or reads
@@ -174,8 +178,8 @@ Connections, System, Trading, Visuals, plus indicator configuration),
   that fail closed. Three groups are deliberately open instead: `auth/token`
   (rate-limited, issues the client token), `health`, and the public market-data
   routes (`klines`, `tickers`, `funding-rate`, `position-tiers`,
-  `trading-pairs`, `bitget/contracts`) — they carry no credentials and no user
-  data. `stream-logs` is guarded by `LOG_STREAM_KEY` rather than a client token.
+  `trading-pairs`, `bitget/contracts`, `fear-greed`, `open-interest`) — they
+  carry no credentials and no user data. `stream-logs` is guarded by `LOG_STREAM_KEY` rather than a client token.
   Exchange responses are read through
   `readExchangeJson` rather than `response.json()`, because `JSON.parse` rounds
   19-digit order IDs; `src/routes/api/sync/orders/security.test.ts` guards it.

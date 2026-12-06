@@ -23,7 +23,7 @@ firing policy with limits,
 versioning (changing a running strategy without losing the track record) are
 deliverables of the bot epic
 ([FEAT-0805](backlog/features/FEAT-0805-bot-system-v2-from-conditional-orders-to-strategies.md))
-— planned, and none of them shipped behavior today.
+— ownership and recurrence are shipped, versioning is still planned.
 
 ## The one-path rule
 
@@ -34,15 +34,20 @@ decision 5 of
 and per
 [ADR-0020](adr/0020-automation-envelope-promotion-and-simulate-bots.md);
 `src/services/alertEngine/botOrders.ts` re-implements none of the
-gate-level checks below — its one own refusal (`no-stop`) enforces the
-envelope's mandatory stop before anything is sent, which is why the Auto
-stop-loss row credits `submitBotOrder` rather than the gate. The
+gate-level checks below — it owns only the bot-lane refusals (a missing stop,
+an unsupported reduce-only, a missing or stale entry price, an unreadable
+book, a reserved slot, and the FEAT-0822 policy/limit refusals), which run
+before anything is sent. That is why the Auto stop-loss row credits
+`submitBotOrder` rather than the gate. The
 gate-level protections therefore apply to both columns by construction —
 the matrix records them anyway, because a reader should not have to read
 the code to know a bot cannot bypass them.
 
-A bot today trades the paper account (`simulate`). Live sending is not part
-of the epic — it stays behind
+Signal bots trade the paper account (`simulate`). The one live path is a
+live grid on Bitunix, inside the trader's own limits
+([FEAT-0879](backlog/features/FEAT-0879-live-grid-on-bitunix.md),
+[ADR-0031](adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md));
+general live sending stays behind
 [M9](MILESTONES.md#m9--autonomous-execution) and its own decision.
 
 ## The matrix

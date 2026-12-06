@@ -16,7 +16,7 @@ Purpose: basis for the trade panel UI rework and the planned trade execution
 
 All Bitunix REST calls go through the SvelteKit proxy routes
 (`src/routes/api/*`), signed with `generateBitunixSignature`
-([src/utils/server/venues/bitunix.ts](../../src/utils/server/venues/bitunix.ts)).
+([src/utils/server/bitunix.ts](../../src/utils/server/bitunix.ts)).
 On the client side, [tradeService](../../src/services/tradeService.ts)
 (trading actions), [apiService](../../src/services/apiService.ts) (market
 data) and [syncService](../../src/services/syncService.ts) (journal sync) wrap
@@ -55,9 +55,9 @@ exchange.
 | `GET …/market/kline` | ✅ | [routes/api/klines](../../src/routes/api/klines/+server.ts) |
 | `GET …/market/funding_rate/batch` | ✅ | [routes/api/funding-rate](../../src/routes/api/funding-rate/+server.ts); percent→fraction normalisation in `apiService.fetchBitunixFundingRates` |
 | `GET …/market/funding_rate` (single) | ❌ | Covered by the batch endpoint — deliberately not needed |
-| `GET …/market/get_funding_rate_history` | ❌ | — |
+| `GET …/market/get_funding_rate_history` | ✅ | [routes/api/funding-rate](../../src/routes/api/funding-rate/+server.ts); `marketData.fetchBitunixFundingRateHistory`, adapter `bitunixAdapter.fetchFundingRateHistory` |
 | `GET …/market/depth` (REST) | ❌ | WS `depth_book5` is used instead |
-| `GET …/market/trading_pairs` | 🟡 | `fetchTradingPairInfo` exists and is live-read by `tradeService.placeOrder` (`basePrecision`, `minTradeVolume`, …); adapter declares `tradingPairInfo: true` — verify caller coverage, then flip to ✅ |
+| `GET …/market/trading_pairs` | ✅ | `fetchTradingPairInfo` is live-read by `tradeService.placeOrder` and the order panel (`basePrecision`, `minTradeVolume`, …); adapter declares `tradingPairInfo: true` |
 
 ### Position (`05_position.md`)
 
@@ -65,7 +65,7 @@ exchange.
 |---|---|---|
 | `GET …/position/get_pending_positions` | ✅ | [routes/api/positions](../../src/routes/api/positions/+server.ts), [routes/api/sync/positions-pending](../../src/routes/api/sync/positions-pending/+server.ts) |
 | `GET …/position/get_history_positions` | ✅ | [routes/api/sync/positions-history](../../src/routes/api/sync/positions-history/+server.ts) |
-| `GET …/position/get_position_tiers` | ❌ | Maintenance margin tiers → enables a more precise liquidation price and risk calculation |
+| `GET …/position/get_position_tiers` | ✅ | [routes/api/position-tiers](../../src/routes/api/position-tiers/+server.ts); `tradeService.fetchPositionTiers`, used by the app and the grid runtime for maintenance-margin and liquidation estimates |
 
 ### Trade (`07_trade.md`)
 
@@ -149,7 +149,7 @@ exchange.
 | `trade` (public trades) | public | ✅ | |
 | `order` | private | ✅ | |
 | `position` | private | ✅ | |
-| `wallet` (balance) | private | ✅ | Fields `expMoney`, `isolationFrozen`, `crossFrozen` are received but not displayed |
+| `wallet` (balance) | private | ✅ | Fields `expMoney`, `isolationFrozen`, `crossFrozen` are received and shown in `AccountSummary`/`AccountTooltip` |
 | `tp_sl` (TP/SL channel) | private | ✅ | Each leg (TP/SL) arrives as its own push, not atomically together — `tpSlState.updateFromWs()` updates per leg |
 
 Important documentation note (from `07_trade.md`/`06_tp_sl.md`): a successful
@@ -168,13 +168,16 @@ Already fetched and displayed
 `positionMode`, `crossUnrealizedPNL`, `isolationUnrealizedPNL`,
 `totalPositionSize` (computed client-side).
 
-Fetched but not surfaced:
+All of these are surfaced today:
 
 - **Leverage + margin mode per symbol** (`get_leverage_margin_mode`) — read and
-  write (FEAT-0068)
-- Position tiers (maintenance margin tiers)
-- Trading pair limits (precision, min/max order sizes, max leverage)
-- `expMoney`, `isolationFrozen`, `crossFrozen` from the wallet channel
+  write (FEAT-0068), in `ExchangeAccountControls`
+- Position tiers (maintenance margin tiers) — `position-tiers` route and
+  `tradeService.fetchPositionTiers`
+- Trading pair limits (precision, min/max order sizes, max leverage) — order
+  panel and `tradeService.placeOrder`
+- `expMoney`, `isolationFrozen`, `crossFrozen` from the wallet channel —
+  `AccountSummary` and `AccountTooltip`
 
 ---
 
