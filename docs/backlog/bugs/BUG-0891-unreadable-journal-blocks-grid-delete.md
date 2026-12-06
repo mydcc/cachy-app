@@ -8,7 +8,7 @@ milestone: none
 editions: [community, pro, private]
 area: journal
 data_class: A
-adr: none
+adr: required
 depends_on: [BUG-0889]
 ---
 
@@ -45,4 +45,5 @@ an explicit confirmation.
 
 ## Links
 
+- [`ADR-0032`](../../adr/0032-an-unreadable-journal-is-saved-before-it-is-replaced.md)
 - [`BUG-0889`](BUG-0889-unreadable-fill-store-blocks-every-grid-delete.md)
