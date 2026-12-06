@@ -30,6 +30,13 @@ export class JournalManager {
   /** Counts synchronous writes, so an older snapshot still serializing is dropped. */
   private syncWrites = 0;
   private effectActive = false;
+  /**
+   * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
+   * Nothing is written over it until the trader has saved and replaced it:
+   * loading it as an empty journal would otherwise destroy what it still holds.
+   */
+  private unreadableText: string | null = null;
+  private unreadableNoted = false;
   private unloadHandler: (() => void) | null = null;
 
   constructor() {
@@ -105,6 +112,7 @@ export class JournalManager {
     try {
       const d =
         safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) || "[]";
+      this.unreadableText = this.readsAsJournal(d) ? null : d;
       const parsedData = safeJsonParse(d);
       if (Array.isArray(parsedData)) {
         // Enforce limit to prevent TBT/Crash on huge journals
@@ -156,12 +164,41 @@ export class JournalManager {
     }
   }
 
+  private readsAsJournal(text: string): boolean {
+    try {
+      return Array.isArray(JSON.parse(text));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * BUG-0892 — whether the stored journal may be written. While the text that
+   * could not be read is still what is stored, it may not; a text the trader
+   * replaced (ADR-0032) that reads again lifts the hold.
+   */
+  private mayWrite(): boolean {
+    if (this.unreadableText === null) return true;
+    const stored = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+    if (stored === null || this.readsAsJournal(stored)) {
+      this.unreadableText = null;
+      return true;
+    }
+    this.unreadableText = stored;
+    if (!this.unreadableNoted) {
+      this.unreadableNoted = true;
+      uiState.showError("journal.unreadableKept");
+    }
+    return false;
+  }
+
   /**
    * Synchronous save, for unload (pagehide / beforeunload) and for a caller
    * that must know the journal reached the device (BUG-0885).
    */
   persistNow(): boolean {
     if (!browser || !this.effectActive || typeof localStorage === "undefined") return false;
+    if (!this.mayWrite()) return false;
     // A save in flight holds an older snapshot: it must take a new one.
     this.syncWrites += 1;
     try {
@@ -183,6 +220,7 @@ export class JournalManager {
 
   private async save(): Promise<void> {
     if (!browser || !this.effectActive || typeof localStorage === "undefined") return;
+    if (!this.mayWrite()) return;
 
     if (this.inFlightSave) {
       this.pendingSaveRequested = true;
@@ -204,6 +242,7 @@ export class JournalManager {
             this.pendingSaveRequested = true;
             continue;
           }
+          if (!this.mayWrite()) return;
           const current = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
 
           // Dirty check: only save if data actually changed

@@ -1709,6 +1709,7 @@
     "accountUnknown": "Removed account",
     "saveFailed": "Failed to save journal. Storage might be full.",
     "saveError": "Error occurred while saving journal.",
+    "unreadableKept": "The stored journal cannot be read, so Cachy writes nothing over it. New entries stay in this session. Open Bots, choose Delete on a grid, save the journal text and reset the journal there.",
     "filterClosed": "Closed",
     "riskAmount": "Risk Amount",
     "maxProfit": "Max Profit",
