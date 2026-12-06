@@ -4,7 +4,7 @@ title: Backtest a grid document on historical candles, honestly
 type: feature
 status: in-progress
 assignee: opencode
-branch: feature/grid-backtest-derive
+branch: feature/grid-backtest-report
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -96,8 +96,9 @@ order of a level it left and moves the price stops with it. Stage 4:
 included) through the runtime's own range, ladder (`buildGridLadder`, extracted
 from `GridRuntime.ladderOf`, which now calls it), start split, stops and trailed
 window, and names what candles cannot read (`start_trigger`, `trend_filter`,
-indicator `stop_out`). Open: the divergence test against the runtime, the report with the liquidation path
-check, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-derive`.
+indicator `stop_out`). Stage 5: `runGridBacktest` returns the replay, the live liquidation gate
+(`gridLiquidationGate`, same inputs as a live start), the candles that reached its worst-case
+liquidation price, and the unmodelled factors. Open: the divergence test against the runtime, the venue-aware cache key and the UI. Branch: `feature/grid-backtest-report`.
 
 ## Out of scope
 
