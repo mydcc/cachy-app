@@ -83,6 +83,8 @@ them.
    fires. A triggered start uses the stored binding or refuses with
    `account_unavailable`. Any other venue is refused with a named reason until
    it has its own adapter and passes the conformance tests.
+   The binding is for the grid's life: a start or an arming on another account
+   is refused (`account_unavailable`), never a rebinding (BUG-0890).
 
 4. **Every order goes through the gate; the gate learns the live grid.**
    Provenance stays `origin: "bot"`. The gate and the trade service admit a
