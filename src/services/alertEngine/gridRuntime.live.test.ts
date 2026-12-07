@@ -756,6 +756,41 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
   });
 
+  it.each([
+    ["one that would stop it", "37000"],
+    ["an ordinary one", "45000"],
+  ])("leaves a close unread for a running grid on another account: %s (BUG-0910)", async (_name, price) => {
+    const closePosition = vi.fn(async () => ({}));
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts({ executingAccount: () => ({ id: "acc-2", venue: "bitunix" }) }),
+        closePosition,
+      }),
+    );
+    saveGrid(
+      liveGrid({
+        stop_out: [
+          {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "lt",
+            right: { kind: "constant", value: "38000" },
+            timeframe: "1h",
+          },
+        ],
+      }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+
+    testCandles = [makeCandle(0, price), makeCandle(1, price), makeCandle(2, price)];
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 1 * HOUR_MS);
+
+    expect(readGridState("grid-1")).toMatchObject({ status: "active" });
+    expect(readGridState("grid-1")?.lastEvaluatedAnchorMs).toBeUndefined();
+    expect(closePosition).not.toHaveBeenCalled();
+  });
+
   it("stops a live grid with paper off", async () => {
     saveGrid(liveGrid());
     patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });

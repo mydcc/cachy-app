@@ -41,7 +41,7 @@ import type { JournalEntry } from "../../stores/types";
 import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
 import type { PlaceGridOrderParams } from "../trade/gridOrder";
-import { OrderRefusedError } from "../orderGate";
+import { mismatch, OrderRefusedError } from "../orderGate";
 import type { VenueOrderMessage } from "./liveVenueBook";
 import type { GridRuntimeRecord } from "./gridStore";
 import {
@@ -1704,10 +1704,15 @@ export function createLiveGridEnvironment(
       // out, since the fill can arrive before the answer does.
       const restore = rememberExit(parsed.gridId, `${parsed.gridId}:${parsed.slotIndex}`, exitSide, params);
       const ownId = params.clientId as string;
+      const sentFor = deps.accountId();
       try {
-        const answer = await throttle.place(() =>
-          base.closePosition({ ...params, clientId: cycles.wire(ownId) }),
-        );
+        const answer = await throttle.place(async () => {
+          // Queued behind other orders: a switch forced meanwhile must not send
+          // this close to the other account's position.
+          const now = deps.accountId();
+          if (now !== sentFor) throw new OrderRefusedError(mismatch("account", sentFor, now));
+          return base.closePosition({ ...params, clientId: cycles.wire(ownId) });
+        });
         cycles.advance(ownId);
         for (const slot of closedSlots) {
           if (gridOfSlot(slot) === parsed.gridId && openDirections.get(slot) === exitSide) completeOpeningRows(slot);
