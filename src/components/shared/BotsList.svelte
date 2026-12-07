@@ -67,7 +67,7 @@
   import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
   import { gridRunFunding, type GridRunFunding } from "../../lib/calculators/gridRunFunding";
   import { botsState } from "../../stores/botsState.svelte";
-  import { settingsState } from "../../stores/settings.svelte";
+  import { activeAccount } from "../../stores/settings/activeAccount";
   import {
     PAPER_ACCOUNT,
     isBotAccountExecuting,
@@ -326,7 +326,7 @@
         readOnly &&
         !(
           isLiveGrid(grid) &&
-          runtimeRecords[grid.id]?.liveAccountId === settingsState.activeAccountId &&
+          runtimeRecords[grid.id]?.liveAccountId === activeAccount()?.id &&
           Object.keys(runtimeRecords[grid.id]?.funding ?? {}).length > 0
         )
       ) {

@@ -326,17 +326,17 @@ export function closedPositionFundingOf(
   const rows = (json as { data?: unknown } | null)?.data;
   if (!Array.isArray(rows)) throw new Error("positions-history-unreadable");
   const row = rows.find((r: Record<string, unknown> | null) => String(r?.positionId) === positionId) as
-    | { funding?: unknown; side?: unknown; ctime?: unknown }
+    | { funding?: unknown; side?: unknown; ctime?: unknown; mtime?: unknown }
     | undefined;
   if (row === undefined) return undefined;
   // An id alone does not say it is this run's position: a row of the other
-  // side, or one opened before the run, is another one.
+  // side, opened before the run or changed after it, is not taken, and neither
+  // is one that does not say.
   if (expected !== undefined) {
-    if (typeof row.side === "string" && row.side.toLowerCase() !== expected.side) return undefined;
-    const openedAt = Number(row.ctime);
-    if (expected.since !== undefined && openedAt > 0 && openedAt < expected.since - CLOCK_SKEW_MS) {
-      return undefined;
-    }
+    if (String(row.side).toLowerCase() !== expected.side) return undefined;
+    const { since, until } = expected;
+    if (since !== undefined && !(Number(row.ctime) >= since - CLOCK_SKEW_MS)) return undefined;
+    if (until !== undefined && !(Number(row.mtime) <= until + CLOCK_SKEW_MS)) return undefined;
   }
   return fundingFigure(row.funding)?.toFixed();
 }
@@ -346,7 +346,9 @@ export interface ClosedPositionExpectation {
   side: "long" | "short";
   /** The run's start, device clock. */
   since?: number;
+  /** An ended run's end, device clock. */
+  until?: number;
 }
 
-/** How far the venue's clock may trail the device's. */
+/** How far the venue's and the device's clocks may differ. */
 const CLOCK_SKEW_MS = 5 * 60_000;

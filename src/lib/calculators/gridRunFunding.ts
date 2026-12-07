@@ -109,17 +109,22 @@ export function sampleGridFunding(
   return next;
 }
 
-/** The map of an ended run after a current read of the venue's listed positions. */
+/**
+ * The map of an ended run after a current read of the venue's listed positions.
+ * `stayed` are those the read before listed too: one stale listing of a
+ * position just closed must not cost it its final figure.
+ */
 export function endGridFunding(
   previous: GridFundingMap,
   listed: ReadonlySet<string>,
+  stayed: ReadonlySet<string>,
 ): GridFundingMap {
   const next: GridFundingMap = {};
   for (const [id, entry] of Object.entries(previous)) {
     if (entry.final || entry.shared || entry.leftOpen) next[id] = entry;
     else if (listed.has(id)) {
       const { closed: _open, ...rest } = entry;
-      next[id] = { ...rest, leftOpen: true };
+      next[id] = stayed.has(id) ? { ...rest, leftOpen: true } : rest;
     } else next[id] = { ...entry, closed: true };
   }
   return next;

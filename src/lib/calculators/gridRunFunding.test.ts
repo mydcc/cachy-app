@@ -21,6 +21,7 @@ import {
   needsFundingCheck,
   readGridFunding,
   needsFinalFunding,
+  endGridFunding,
   sampleGridFunding,
 } from "./gridRunFunding";
 
@@ -99,6 +100,15 @@ describe("a closed position's final figure (FEAT-0904)", () => {
     expect(gridRunFunding(map, "running")?.incomplete).toBe(false);
     expect(gridRunFunding(map, "ended")?.incomplete).toBe(false);
     expect(gridRunFunding(map, "frozen")?.incomplete).toBe(true);
+  });
+
+  it("keeps a final or shared entry of an ended run as it is", () => {
+    const map = {
+      done: { ...closed, final: true },
+      mixed: { ...closed, shared: true },
+    };
+    const both = new Set(["done", "mixed"]);
+    expect(endGridFunding(map, both, both)).toEqual(map);
   });
 
   it("calls a final figure incomplete until its trades were checked", () => {

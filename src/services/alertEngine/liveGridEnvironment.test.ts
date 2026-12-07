@@ -2693,7 +2693,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         const { record, passAt, settleAt, close } = closing(readClosedFunding);
         await passAt(1000);
         close();
-        record.status = "closed";
+        Object.assign(record, { status: "closed", endedAt: 1500 });
         await settleAt(2000);
         await settleAt(100_000);
         await settleAt(101_000);
@@ -2713,7 +2713,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         await passAt(1000);
         close();
         await passAt(2000);
-        record.status = "closed";
+        Object.assign(record, { status: "closed", endedAt: 1500 });
         env.forgetDroppedFunding();
         await settleAt(100_000);
 
@@ -2724,8 +2724,9 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         const readClosedFunding = vi.fn(async () => "-0.7");
         const { record, passAt, settleAt, close } = closing(readClosedFunding);
         await passAt(1000);
-        record.status = "closed";
+        Object.assign(record, { status: "closed", endedAt: 1500 });
         await settleAt(2000);
+        await settleAt(3000);
         close();
         await settleAt(100_000);
         await settleAt(200_000);
@@ -2740,7 +2741,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         const { record, passAt, settleAt, close } = closing(readClosedFunding);
         await passAt(1000);
         close();
-        record.status = "closed";
+        Object.assign(record, { status: "closed", endedAt: 1500 });
         for (let i = 1; i <= 30; i++) await settleAt(i * 10_000_000);
 
         expect(readClosedFunding).toHaveBeenCalledTimes(12);
@@ -2753,17 +2754,53 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         record.startedAt = 500;
         await passAt(1000);
         close();
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        await settleAt(2000);
+
+        expect(readClosedFunding).toHaveBeenCalledWith("pos-1", { side: "long", since: 500, until: 1500 });
+    });
+
+    it("takes the final figure after one stale listing of a closed position", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        await settleAt(2000);
+        close();
+        await settleAt(100_000);
+        await settleAt(200_000);
+
+        expect(record.funding?.["pos-1"]?.final).toBe(true);
+    });
+
+    it("bounds an ended run's reads of a figure that keeps changing", async () => {
+        let n = 0;
+        const readClosedFunding = vi.fn(async () => `-0.${++n}`);
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        for (let i = 1; i <= 30; i++) await settleAt(i * 10_000_000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(12);
+    });
+
+    it("finalises nothing for an ended run whose end is not recorded", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
         record.status = "closed";
         await settleAt(2000);
 
-        expect(readClosedFunding).toHaveBeenCalledWith("pos-1", { side: "long", since: 500 });
+        expect(readClosedFunding).not.toHaveBeenCalled();
     });
 
     it("reads no history for a position still listed after the run ended", async () => {
         const readClosedFunding = vi.fn(async () => "-0.7");
         const { record, passAt, settleAt } = closing(readClosedFunding);
         await passAt(1000);
-        record.status = "closed";
+        Object.assign(record, { status: "closed", endedAt: 1500 });
         await settleAt(2000);
 
         expect(readClosedFunding).not.toHaveBeenCalled();
@@ -2775,7 +2812,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         const { record, passAt, settleAt, close } = closing(readClosedFunding);
         await passAt(1000);
         close();
-        record.status = "closed";
+        Object.assign(record, { status: "closed", endedAt: 1500 });
         record.liveAccountId = "acc-2";
         await settleAt(2000);
 

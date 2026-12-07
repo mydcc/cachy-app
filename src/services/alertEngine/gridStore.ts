@@ -143,6 +143,8 @@ export interface GridRuntimeRecord {
    * read. Present (even empty) when the run has been tracked since its start.
    */
   funding?: GridFundingMap;
+  /** FEAT-0904 — when that run ended; absent, no figure is finalised after it. */
+  endedAt?: number;
   /**
    * FEAT-0851 — when the grid began waiting. Only a candle that closes after
    * this may fire the trigger, so a backfilled close cannot start the run.
@@ -339,6 +341,9 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
       ),
     ];
   }
+  if (typeof obj.endedAt === "number" && Number.isFinite(obj.endedAt)) {
+    record.endedAt = obj.endedAt;
+  }
   if (typeof obj.armedAt === "number" && Number.isFinite(obj.armedAt)) {
     record.armedAt = obj.armedAt;
   }
@@ -413,9 +418,20 @@ export function readGridState(gridId: string): GridRuntimeRecord | undefined {
 
 export function writeGridState(gridId: string, record: GridRuntimeRecord): void {
   const states = readGridStates();
-  states[gridId] = record;
+  states[gridId] = stampEnd(states[gridId], record);
   writeStorageRaw(GRID_STATE_STORAGE_KEY, JSON.stringify(states));
   emitGridStoreChange();
+}
+
+/**
+ * FEAT-0904 — when a live run (one tracking funding) ended: a position history
+ * row changed after it is not the run's. Set on the change to `closed` only.
+ */
+function stampEnd(previous: GridRuntimeRecord | undefined, next: GridRuntimeRecord): GridRuntimeRecord {
+  const { endedAt, ...rest } = next;
+  if (next.status !== "closed") return rest;
+  if (previous?.status === "closed") return next;
+  return next.funding === undefined ? rest : { ...rest, endedAt: Date.now() };
 }
 
 export function patchGridState(

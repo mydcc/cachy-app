@@ -175,7 +175,7 @@ export interface LiveEnvironmentDeps {
   /** FEAT-0904 — a closed position's funding from the history; `undefined` when not listed. */
   readClosedFunding?: (
     positionId: string,
-    expected: { side: "long" | "short"; since?: number },
+    expected: { side: "long" | "short"; since?: number; until?: number },
   ) => Promise<string | undefined>;
   /**
    * ADR-0031 decision 8 — a placement the venue refused, rate-limited or left
@@ -884,8 +884,13 @@ export function createLiveGridEnvironment(
    * An ended run is read a bounded number of times per app start: the history
    * budget is shared with the exit reads. The figure then stays incomplete.
    */
-  const givenUp = (gridId: string, failures: number): boolean =>
-    failures >= FUNDING_ENDED_ATTEMPTS && deps.records()[gridId]?.status === "closed";
+  const givenUp = (gridId: string, attempts: number): boolean => {
+    const status = deps.records()[gridId]?.status;
+    // An unreadable record is not a running run.
+    return attempts >= FUNDING_ENDED_ATTEMPTS && (status === undefined || status === "closed");
+  };
+  /** Positions the last read of an ended run still listed. */
+  const listedAfterEnd = new Set<string>();
 
   /**
    * FEAT-0904 — the funding is the whole position's. A position that holds a
@@ -951,7 +956,7 @@ export function createLiveGridEnvironment(
   /** FEAT-0904 — per closed position: the figure awaiting a second read, and when. */
   const finalReads = new Map<
     string,
-    { gridId: string; positionId: string; candidate?: string; failures: number; nextAt: number }
+    { gridId: string; positionId: string; candidate?: string; failures: number; ended: number; nextAt: number }
   >();
   /** One history read at a time: they share the venue's per-account rate limit. */
   let readingFinal = false;
@@ -992,6 +997,12 @@ export function createLiveGridEnvironment(
     const last = finalReads.get(key);
     if (read === undefined || readingFinal || (last !== undefined && clock() < last.nextAt)) return;
     const failures = last?.failures ?? 0;
+    const record = deps.records()[grid.id];
+    const over = record?.status === "closed";
+    // Reads made after the end, whatever they answered: a figure that keeps
+    // changing must not be asked for forever either.
+    const ended = over ? (last?.ended ?? 0) + 1 : 0;
+    const later = (wait: number) => (givenUp(grid.id, ended) ? Number.POSITIVE_INFINITY : clock() + wait);
     readingFinal = true;
     const retry = (e?: unknown) => {
       const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
@@ -1000,15 +1011,16 @@ export function createLiveGridEnvironment(
         positionId,
         candidate: last?.candidate,
         failures: failures + 1,
-        nextAt: givenUp(grid.id, failures + 1) ? Number.POSITIVE_INFINITY : clock() + wait,
+        ended,
+        nextAt: later(wait),
       });
       if (e !== undefined && failures === 0) {
         logger.warn("alerts", `[LiveGrid] Final funding of position ${positionId} could not be read`, e);
       }
     };
     // The flag blocks every other position, so no read may keep it for good.
-    const since = deps.records()[grid.id]?.startedAt;
-    void answeredWithin(() => read(positionId, { side, since }), FUNDING_READ_TIMEOUT_MS)
+    const expected = { side, since: record?.startedAt, ...(over ? { until: record?.endedAt } : {}) };
+    void answeredWithin(() => read(positionId, expected), FUNDING_READ_TIMEOUT_MS)
       .then((amount) => {
         if (amount === undefined) return retry();
         const record = deps.records()[grid.id];
@@ -1024,7 +1036,8 @@ export function createLiveGridEnvironment(
             positionId,
             candidate: amount,
             failures: 0,
-            nextAt: clock() + FUNDING_CONFIRM_MS,
+            ended,
+            nextAt: later(FUNDING_CONFIRM_MS),
           });
           return;
         }
@@ -1084,9 +1097,14 @@ export function createLiveGridEnvironment(
         const record = records[grid.id];
         if (record?.status !== "closed" || record.funding === undefined) continue;
         // The history is per account: another one would not list the position.
-        if (record.liveAccountId !== account) continue;
+        // Without its end, no row could be told from a later one.
+        if (record.liveAccountId !== account || record.endedAt === undefined) continue;
         const listed = new Set(deps.venue.positions().flatMap((p) => p.positionId ?? []));
-        recordFunding(grid, record.funding, endGridFunding(record.funding, listed));
+        const open = Object.keys(record.funding).filter((id) => listed.has(id));
+        const stayed = new Set(open.filter((id) => listedAfterEnd.has(noteKey(grid.id, id))));
+        for (const id of Object.keys(record.funding)) listedAfterEnd.delete(noteKey(grid.id, id));
+        for (const id of open) listedAfterEnd.add(noteKey(grid.id, id));
+        recordFunding(grid, record.funding, endGridFunding(record.funding, listed, stayed));
       }
     } catch (e) {
       logger.error("alerts", "[LiveGrid] Funding of ended runs could not be read", e);
