@@ -28,6 +28,7 @@ import {
   readAllTrades,
   readAllPendingOrders,
   syncOmsPositions,
+  closedPositionFundingOf,
 } from "./liveGridVenueReads";
 
 function rest(over: Partial<NormalizedOrder> = {}): NormalizedOrder {
@@ -315,5 +316,21 @@ describe("FEAT-0879 review 2 N10 — a trade the venue lists without its side", 
 
   it("still takes a side the venue does name", () => {
     expect(venueTradesOf({ data: [bare({ side: "buy" })] }, { positionSide: "short" })[0].side).toBe("BUY");
+  });
+});
+
+describe("FEAT-0904 — the final funding of a closed position", () => {
+  const answer = (...rows: unknown[]) => ({ data: rows });
+
+  it("is the history row of that position", () => {
+    const json = answer({ positionId: "1", funding: "-9" }, { positionId: "2", funding: "-0.2" });
+    expect(closedPositionFundingOf(json, "2")).toBe("-0.2");
+  });
+
+  it("is unknown without the row or without a readable figure", () => {
+    expect(closedPositionFundingOf(answer({ positionId: "1", funding: "-9" }), "2")).toBeUndefined();
+    expect(closedPositionFundingOf(answer({ positionId: "2", funding: "" }), "2")).toBeUndefined();
+    expect(closedPositionFundingOf(answer({ positionId: "2" }), "2")).toBeUndefined();
+    expect(() => closedPositionFundingOf({}, "2")).toThrow("positions-history-unreadable");
   });
 });

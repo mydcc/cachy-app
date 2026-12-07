@@ -26,7 +26,12 @@
  * While the paper book executes, the paper environment is returned untouched.
  */
 
-import { needsFundingCheck, sampleGridFunding, type GridFundingMap } from "../../lib/calculators/gridRunFunding";
+import {
+  needsFinalFunding,
+  needsFundingCheck,
+  sampleGridFunding,
+  type GridFundingMap,
+} from "../../lib/calculators/gridRunFunding";
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 
@@ -166,6 +171,8 @@ export interface LiveEnvironmentDeps {
   onPositionReduced?: (gridId: string) => void;
   /** FEAT-0904 — stores the run's funding on its record; absent, none is tracked. */
   writeFunding?: (gridId: string, funding: GridFundingMap) => void;
+  /** FEAT-0904 — a closed position's funding from the history; `undefined` when not listed. */
+  readClosedFunding?: (positionId: string) => Promise<string | undefined>;
   /**
    * ADR-0031 decision 8 — a placement the venue refused, rate-limited or left
    * unanswered: the book is read before the next one.
@@ -350,6 +357,19 @@ const EXIT_RETRY_MS = 5_000;
  */
 const REDUCTION_CONFIRM_MS = 15_000;
 
+/** FEAT-0904 — the wait before a closed position's final figure is read again to confirm it. */
+export const FUNDING_CONFIRM_MS = 60_000;
+/**
+ * FEAT-0904 — a history read without an answer by then is given up. This ends
+ * the wait, not the request: signed reads carry no abort signal, so a hung
+ * request stays open until the browser drops it.
+ */
+export const FUNDING_READ_TIMEOUT_MS = 30_000;
+/**
+ * FEAT-0904 — a share check walks up to twenty trade pages, each given 8 s
+ * upstream, so the bound lies above what a slow but complete walk can take.
+ */
+export const FUNDING_CHECK_TIMEOUT_MS = 240_000;
 /** FEAT-0904 — the longest wait between two failing funding share checks. */
 const FUNDING_RETRY_MAX_MS = 15 * 60_000;
 
@@ -450,7 +470,21 @@ export type LiveGridEnvironment = GridRuntimeEnvironment & {
   holdsSide: (gridId: string, side: "long" | "short") => boolean;
   /** BUG-0887 — journals the waiting fills of a grid whose account is gone. */
   journalOrphanedFills: (gridId: string, accountId: string) => void;
+  /** FEAT-0904 — drops what was noted for funding reads of runs that ended. */
+  forgetEndedFunding: () => void;
 };
+
+/**
+ * `start`'s answer, or a rejection after `ms`. A read that throws at once
+ * rejects like any other; one that answers late is ignored.
+ */
+function answeredWithin<T>(start: () => Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("funding-read-timeout")), ms);
+    start().then(resolve, reject);
+  }).finally(() => clearTimeout(timer));
+}
 
 /**
  * The live environment: the paper one with the venue's book while an
@@ -832,7 +866,10 @@ export function createLiveGridEnvironment(
   };
 
   /** FEAT-0904 — one share check per position: running, or when it may run again. */
-  const fundingChecks = new Map<string, { amount: string; failures: number; nextAt: number | "reading" }>();
+  const fundingChecks = new Map<
+    string,
+    { gridId: string; amount: string; failures: number; nextAt: number | "reading" }
+  >();
 
   /**
    * FEAT-0904 — the funding is the whole position's. A position that holds a
@@ -848,11 +885,12 @@ export function createLiveGridEnvironment(
     const same = last?.amount === amount ? last : undefined;
     if (same !== undefined && clock() < (same.nextAt as number)) return;
     const failures = same?.failures ?? 0;
-    fundingChecks.set(positionId, { amount, failures, nextAt: "reading" });
+    fundingChecks.set(positionId, { gridId: grid.id, amount, failures, nextAt: "reading" });
     const retry = (e?: unknown) => {
       const unbounded = e instanceof Error && e.message === "trades-unbounded";
       const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
       fundingChecks.set(positionId, {
+        gridId: grid.id,
         amount,
         failures: failures + 1,
         nextAt: unbounded ? Number.POSITIVE_INFINITY : clock() + wait,
@@ -861,7 +899,7 @@ export function createLiveGridEnvironment(
         logger.warn("alerts", `[LiveGrid] Funding of position ${positionId} stays unknown`, e);
       }
     };
-    void read(positionId, side)
+    void answeredWithin(() => read(positionId, side), FUNDING_CHECK_TIMEOUT_MS)
       .then((trades) => {
         const openSide = side === "long" ? "BUY" : "SELL";
         const opens = trades.filter((t) => t.side === openSide);
@@ -880,6 +918,8 @@ export function createLiveGridEnvironment(
           new Decimal(0),
         );
         const held = deps.venue.positions().find((p) => p.positionId === positionId)?.qty ?? 0;
+        // The figure moved while the trades were read: the next pass asks again.
+        if (!foreign && entry.amount !== amount) return void fundingChecks.delete(positionId);
         if (!foreign && !net.eq(held)) return retry();
         deps.writeFunding?.(grid.id, {
           ...current,
@@ -888,6 +928,89 @@ export function createLiveGridEnvironment(
         fundingChecks.delete(positionId);
       })
       .catch(retry);
+  };
+
+  /** FEAT-0904 — per closed position: the figure awaiting a second read, and when. */
+  const finalReads = new Map<string, { gridId: string; candidate?: string; failures: number; nextAt: number }>();
+  /** One history read at a time: they share the venue's per-account rate limit. */
+  let readingFinal = false;
+
+  /**
+   * FEAT-0904 — nothing noted for a run outlives it: stopped, armed anew or
+   * deleted. A running share check keeps its guard until it settles or times out.
+   */
+  const forgetEndedFunding = (known?: ReturnType<typeof deps.records>): void => {
+    if (finalReads.size === 0 && fundingChecks.size === 0) return;
+    // A cleanup for a display figure: it must not stop the pass it runs in.
+    try {
+      const records = known ?? deps.records();
+      const ended = (gridId: string, positionId: string) => {
+        const record = records[gridId];
+        return !record || !LIVE_GRID_RUNNING.has(record.status) || record.funding?.[positionId] === undefined;
+      };
+      for (const [positionId, note] of finalReads) {
+        if (ended(note.gridId, positionId)) finalReads.delete(positionId);
+      }
+      for (const [positionId, note] of fundingChecks) {
+        if (note.nextAt !== "reading" && ended(note.gridId, positionId)) fundingChecks.delete(positionId);
+      }
+    } catch (e) {
+      logger.warn("alerts", "[LiveGrid] Funding notes of ended runs could not be dropped", e);
+    }
+  };
+
+  /**
+   * FEAT-0904 — a closed position's last sample can predate a settlement, so the
+   * history is asked. Whether its row is already complete when the position
+   * disappears is not documented: a figure counts once a later read repeats it.
+   * It is then checked against the trades of the position's whole life.
+   */
+  const readFinalFunding = (grid: GridDocument, positionId: string) => {
+    const read = deps.readClosedFunding;
+    const last = finalReads.get(positionId);
+    if (read === undefined || readingFinal || (last !== undefined && clock() < last.nextAt)) return;
+    const failures = last?.failures ?? 0;
+    readingFinal = true;
+    const retry = (e?: unknown) => {
+      const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
+      finalReads.set(positionId, {
+        gridId: grid.id,
+        candidate: last?.candidate,
+        failures: failures + 1,
+        nextAt: clock() + wait,
+      });
+      if (e !== undefined && failures === 0) {
+        logger.warn("alerts", `[LiveGrid] Final funding of position ${positionId} could not be read`, e);
+      }
+    };
+    // The flag blocks every other position, so no read may keep it for good.
+    void answeredWithin(() => read(positionId), FUNDING_READ_TIMEOUT_MS)
+      .then((amount) => {
+        if (amount === undefined) return retry();
+        const record = deps.records()[grid.id];
+        const entry = record?.funding?.[positionId];
+        // Stopped or armed anew meanwhile: not this run's any more.
+        if (record?.funding === undefined || entry === undefined || !LIVE_GRID_RUNNING.has(record.status)) {
+          return void finalReads.delete(positionId);
+        }
+        if (!needsFinalFunding(entry)) return void finalReads.delete(positionId);
+        if (last?.candidate !== amount) {
+          finalReads.set(positionId, {
+            gridId: grid.id,
+            candidate: amount,
+            failures: 0,
+            nextAt: clock() + FUNDING_CONFIRM_MS,
+          });
+          return;
+        }
+        const { verified: _stale, ...rest } = entry;
+        deps.writeFunding?.(grid.id, { ...record.funding, [positionId]: { ...rest, amount, final: true } });
+        finalReads.delete(positionId);
+      })
+      .catch(retry)
+      .finally(() => {
+        readingFinal = false;
+      });
   };
 
   /** FEAT-0904 — keeps the run's funding per position as the venue last stated it. */
@@ -906,6 +1029,10 @@ export function createLiveGridEnvironment(
       if (JSON.stringify(next) !== JSON.stringify(record.funding)) deps.writeFunding?.(grid.id, next);
       for (const [positionId, entry] of Object.entries(next)) {
         if (needsFundingCheck(entry)) checkFundingShare(grid, positionId, entry.side, entry.amount!);
+        // Still listed by the venue means not closed, whatever the grid holds.
+        if (needsFinalFunding(entry) && !deps.venue.positions().some((p) => p.positionId === positionId)) {
+          readFinalFunding(grid, positionId);
+        }
       }
     } catch (e) {
       logger.error("alerts", `[LiveGrid] Funding of grid ${grid.id} could not be recorded`, e);
@@ -1538,11 +1665,13 @@ export function createLiveGridEnvironment(
       withdrawingAll.delete(botId);
       return { failed: sent.failed + hidden.failed };
     },
+    forgetEndedFunding,
     fills: () => {
       if (!active()) return base.fills();
       if (deps.venue.needsReconcile()) void deps.reconcile?.();
       const account = deps.accountId();
       const records = deps.records();
+      forgetEndedFunding(records);
       for (const grid of liveGrids()) {
         // BUG-0884: another account's fill waits for that account — journalled
         // here it would carry this one's id and fee rate.

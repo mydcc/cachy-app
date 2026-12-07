@@ -25,6 +25,7 @@
  */
 
 import { Decimal } from "decimal.js";
+import { fundingFigure } from "../../lib/calculators/gridRunFunding";
 
 import type { NormalizedOrder, NormalizedPosition } from "../../types/exchange";
 import type { OMSPosition } from "../omsTypes";
@@ -311,4 +312,15 @@ export async function readAllTrades(
     if (trades.length < TRADES_PAGE) return [...seen.values()];
   }
   throw new Error("trades-unbounded");
+}
+
+/**
+ * FEAT-0904 — the funding the position history states for one closed position;
+ * `undefined` while it lists no such row or no readable figure.
+ */
+export function closedPositionFundingOf(json: unknown, positionId: string): string | undefined {
+  const rows = (json as { data?: unknown } | null)?.data;
+  if (!Array.isArray(rows)) throw new Error("positions-history-unreadable");
+  const row = rows.find((r: Record<string, unknown> | null) => String(r?.positionId) === positionId);
+  return fundingFigure((row as { funding?: unknown } | undefined)?.funding)?.toFixed();
 }

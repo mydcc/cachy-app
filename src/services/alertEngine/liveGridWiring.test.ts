@@ -98,6 +98,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     readPendingPage: async () => [],
     readPositions: async () => [],
     readPositionTpSl: async () => [],
+    readPositionHistory: async () => ({ data: [] }),
     readTrades: async () => ({ data: [] }),
     onExternalExit: () => undefined,
     fillMarks: { read: () => ({}), write: () => undefined },
@@ -624,6 +625,21 @@ describe("FEAT-0879 review 3 R1 — the venue drives the runtime", () => {
 
     await vi.waitFor(() => expect(onBookCurrent).toHaveBeenCalledTimes(1));
     expect(readPendingPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the funding notes of ended runs on every beat, with nothing running (FEAT-0904)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { wiring, records } = setup();
+      records["g-1"] = { status: "closed", liveAccountId: "acc-1" };
+      const forget = vi.fn();
+      wiring.env.forgetEndedFunding = forget;
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(forget).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("feeds the live price to the symbols a grid waits on, on every beat", async () => {

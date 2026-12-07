@@ -20,6 +20,7 @@ import {
   gridRunFunding,
   needsFundingCheck,
   readGridFunding,
+  needsFinalFunding,
   sampleGridFunding,
 } from "./gridRunFunding";
 
@@ -75,5 +76,34 @@ describe("gridRunFunding (FEAT-0904)", () => {
     expect(readGridFunding({ p1: { amount: "x" } })?.p1.amount).toBeNull();
     expect(readGridFunding({})).toEqual({});
     expect(readGridFunding(undefined)).toBeUndefined();
+  });
+});
+
+describe("a closed position's final figure (FEAT-0904)", () => {
+  const closed = { side: "long" as const, amount: "-1", verified: "-1", closed: true };
+
+  it("is wanted until it was read", () => {
+    expect(needsFinalFunding(closed)).toBe(true);
+    expect(needsFinalFunding({ ...closed, final: true })).toBe(false);
+    expect(needsFinalFunding({ side: "long", amount: "-1" })).toBe(false);
+    // A shared position's figure is not the grid's, however final.
+    expect(needsFinalFunding({ ...closed, shared: true })).toBe(false);
+  });
+
+  it("does not call a shared closed position incomplete", () => {
+    expect(gridRunFunding({ p1: { ...closed, shared: true } }, false)?.incomplete).toBe(false);
+  });
+
+  it("completes the total, unless the run has ended", () => {
+    const map = { p1: { ...closed, final: true } };
+    expect(gridRunFunding(map, false)?.incomplete).toBe(false);
+    expect(gridRunFunding(map, true)?.incomplete).toBe(true);
+  });
+
+  it("is kept over a reload and forgotten when the position shows up again", () => {
+    const map = { p1: { ...closed, final: true } };
+    expect(readGridFunding(JSON.parse(JSON.stringify(map)))).toEqual(map);
+    const again = sampleGridFunding(map, [{ positionId: "p1", side: "long", funding: "-1" }]);
+    expect(again.p1.final).toBeUndefined();
   });
 });

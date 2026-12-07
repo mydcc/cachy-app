@@ -34,6 +34,7 @@ import { generateId, unwrapApiEnvelope, type ApiEnvelope } from "../utils/utils"
 import {
   buildLeverageMarginModeQueryParams,
   buildPendingOrdersQueryParams,
+  buildPositionsHistoryQueryParams,
   buildSyncQueryParams,
   buildTpslReadQueryParams,
 } from "../utils/exchange/venueQueries";
@@ -197,6 +198,15 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
       // The venue's page size: a position's history is walked back page by page.
       const payload = { ...filter, limit: 100 };
       return tradeService.signedRequest<unknown>("/api/sync", payload, undefined, buildSyncQueryParams(payload));
+    },
+    readPositionHistory: (positionId) => {
+      const payload = { positionId, limit: 1 };
+      return tradeService.signedRequest<unknown>(
+        "/api/sync/positions-history",
+        payload,
+        undefined,
+        buildPositionsHistoryQueryParams(payload),
+      );
     },
     onExternalExit: (gridId) => {
       void gridRuntime.stopGrid(gridId, "stop_out").then(

@@ -33,8 +33,10 @@ export interface GridPositionFunding {
   verified?: string;
   /** The position holds quantity the grid did not open; stays set. */
   shared?: boolean;
-  /** The venue no longer lists it; what settled after the last read is unknown. */
+  /** The venue no longer lists it; without `final`, later settlements are unknown. */
   closed?: boolean;
+  /** `amount` is the closed position's figure from the position history. */
+  final?: boolean;
 }
 
 /** By venue position id. */
@@ -72,6 +74,7 @@ export function readGridFunding(raw: unknown): GridFundingMap | undefined {
       ...(decimalText(entry.verified) ? { verified: entry.verified } : {}),
       ...(entry.shared === true ? { shared: true } : {}),
       ...(entry.closed === true ? { closed: true } : {}),
+      ...(entry.final === true ? { final: true } : {}),
     };
   }
   return out;
@@ -95,6 +98,7 @@ export function sampleGridFunding(
       amount: decimalText(position.funding) ? position.funding : (known?.amount ?? null),
     };
     delete next[position.positionId].closed;
+    delete next[position.positionId].final;
   }
   return next;
 }
@@ -105,10 +109,15 @@ export function needsFundingCheck(entry: GridPositionFunding): boolean {
   return entry.verified !== entry.amount;
 }
 
+/** A closed position's figure is read once more, from the position history. */
+export function needsFinalFunding(entry: GridPositionFunding): boolean {
+  return entry.closed === true && entry.final !== true && entry.shared !== true;
+}
+
 export interface GridRunFunding {
   /** `null` when a position's share is unread, unchecked or shared. */
   total: Decimal | null;
-  /** A position closed or the run ended: later settlements are not in the total. */
+  /** The run ended or a closed position's final figure is unread. A shared one owes none. */
   incomplete: boolean;
 }
 
@@ -119,7 +128,7 @@ export function gridRunFunding(
 ): GridRunFunding | null {
   const entries = Object.values(funding ?? {});
   if (entries.length === 0) return null;
-  const incomplete = ended || entries.some((entry) => entry.closed === true);
+  const incomplete = ended || entries.some(needsFinalFunding);
   let total = new Decimal(0);
   for (const entry of entries) {
     if (entry.shared || entry.amount === null || needsFundingCheck(entry)) {
