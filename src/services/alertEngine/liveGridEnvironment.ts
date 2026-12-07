@@ -359,6 +359,8 @@ const REDUCTION_CONFIRM_MS = 15_000;
 
 /** FEAT-0904 — the wait before a closed position's final figure is read again to confirm it. */
 export const FUNDING_CONFIRM_MS = 60_000;
+/** FEAT-0904 — a history read without an answer by then is given up. */
+export const FUNDING_READ_TIMEOUT_MS = 30_000;
 /** FEAT-0904 — the longest wait between two failing funding share checks. */
 const FUNDING_RETRY_MAX_MS = 15 * 60_000;
 
@@ -925,13 +927,22 @@ export function createLiveGridEnvironment(
         logger.warn("alerts", `[LiveGrid] Final funding of position ${positionId} could not be read`, e);
       }
     };
-    void read(positionId)
+    // The flag blocks every other position, so no read may keep it for good.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const answered = new Promise<string | undefined>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("final-funding-timeout")), FUNDING_READ_TIMEOUT_MS);
+      // Inside the executor, a read that throws at once rejects like any other.
+      read(positionId).then(resolve, reject);
+    });
+    void answered
       .then((amount) => {
         if (amount === undefined) return retry();
         const record = deps.records()[grid.id];
         const entry = record?.funding?.[positionId];
         // Stopped or armed anew meanwhile: not this run's any more.
-        if (record?.funding === undefined || entry === undefined || !LIVE_GRID_RUNNING.has(record.status)) return;
+        if (record?.funding === undefined || entry === undefined || !LIVE_GRID_RUNNING.has(record.status)) {
+          return void finalReads.delete(positionId);
+        }
         if (!needsFinalFunding(entry)) return void finalReads.delete(positionId);
         if (last?.candidate !== amount) {
           finalReads.set(positionId, { candidate: amount, failures: 0, nextAt: clock() + FUNDING_CONFIRM_MS });
@@ -943,6 +954,7 @@ export function createLiveGridEnvironment(
       })
       .catch(retry)
       .finally(() => {
+        clearTimeout(timer);
         readingFinal = false;
       });
   };
@@ -952,7 +964,14 @@ export function createLiveGridEnvironment(
     // A display figure: whatever fails here must not stop the money pass.
     try {
       const record = deps.records()[grid.id];
-      if (record?.funding === undefined || !LIVE_GRID_RUNNING.has(record.status)) return;
+      if (record?.funding === undefined || !LIVE_GRID_RUNNING.has(record.status)) {
+        // Nothing of an ended run is carried into a later one.
+        for (const positionId of Object.keys(record?.funding ?? {})) {
+          finalReads.delete(positionId);
+          if (fundingChecks.get(positionId)?.nextAt !== "reading") fundingChecks.delete(positionId);
+        }
+        return;
+      }
       if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
       const held = [...ownPositions(grid)].map(([side, positionId]) => ({
         positionId,

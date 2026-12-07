@@ -37,6 +37,7 @@ import type { GridRuntimeEnvironment } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
 import {
     createLiveGridEnvironment,
+    FUNDING_READ_TIMEOUT_MS,
     VENUE_EXIT_UNEXPLAINED,
     VENUE_POSITION_REDUCED,
     VENUE_STOP_MISSING,
@@ -2632,6 +2633,65 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         record.status = "closed";
         late.resolve("-0.7");
         await passAt(101_000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(2);
+        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+    });
+
+    it("gives up on a history read that never settles and reads again", async () => {
+        vi.useFakeTimers();
+        try {
+            const readClosedFunding = vi.fn(() => new Promise<string>(() => {}));
+            const record: GridRuntimeRecord = {
+                status: "active",
+                liveAccountId: "acc-1",
+                funding: { "old-1": { side: "long", amount: "0", closed: true } },
+            };
+            let now = 1000;
+            const d = deps({
+                records: () => ({ "g-1": record }),
+                writeFunding: (_id, funding) => void (record.funding = funding),
+                readClosedFunding,
+            });
+            const env = createLiveGridEnvironment({ ...baseEnv(), now: () => now }, d.value);
+            const passAt = async (ms: number) => {
+                now = ms;
+                env.fills();
+                await vi.advanceTimersByTimeAsync(0);
+            };
+            await passAt(1000);
+            await vi.advanceTimersByTimeAsync(FUNDING_READ_TIMEOUT_MS);
+            await passAt(10_000_000);
+
+            expect(readClosedFunding).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("goes on reading after a history read that throws at once", async () => {
+        const readClosedFunding = vi.fn((): Promise<string> => {
+            throw new Error("sync");
+        });
+        const { passAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        await passAt(10_000_000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(2);
+    });
+
+    it("forgets a candidate figure once the run has stopped", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        record.status = "closed";
+        await passAt(3000);
+        record.status = "active";
+        await passAt(100_000);
 
         expect(readClosedFunding).toHaveBeenCalledTimes(2);
         expect(record.funding?.["pos-1"]?.final).toBeUndefined();

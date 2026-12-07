@@ -58,4 +58,4 @@ Branch `feat/grid-position-funding` (#4837):
 
 Branch `feat/grid-closed-position-funding`: a position that closes while the run is going gets its final figure from the position history (by `positionId`). It counts once a second read a minute later repeats it and the trades add up again; one read runs at a time.
 
-Still open: positions the run's own stop closes get a final figure only if both reads land while the run is still stopping, and showing or journalling the figure after the run ends.
+Still open: positions closed by anything that also ends the run (its own stop, a venue stop, a liquidation, a close by hand) get a final figure only if both reads land before the run is closed, and showing or journalling the figure after the run ends.

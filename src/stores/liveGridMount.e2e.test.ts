@@ -375,18 +375,22 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             expect(journalState.entries.find((e) => e.status === "Closed")?.resultInCloseRow).toBe(true);
             expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
             expect(readGridState("grid-live")?.status).toBe("active");
-            // The closed position is asked for by id; it counts once a later read agrees.
-            await vi.waitFor(
-                () =>
-                    expect(vi.mocked(exchangeSignedFetch).mock.calls.map(([r]) => r)).toContainEqual(
-                        expect.objectContaining({
-                            cachyPath: "/api/sync/positions-history",
-                            payload: expect.objectContaining({ positionId: "pos-1", limit: 1 }),
-                            queryParams: { limit: "1", positionId: "pos-1" },
-                        }),
-                    ),
-                { timeout: 8_000 },
-            );
+            // The closed position is asked for by id; it counts once a read a minute later agrees.
+            const historyReads = () =>
+                vi.mocked(exchangeSignedFetch).mock.calls.filter(([r]) => r.cachyPath === "/api/sync/positions-history");
+            await vi.waitFor(() => expect(historyReads().length).toBeGreaterThan(0), { timeout: 8_000 });
+            expect(historyReads()[0][0]).toMatchObject({ queryParams: { limit: "1", positionId: "pos-1" } });
+            const realNow = Date.now.bind(Date);
+            const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 61_000);
+            try {
+                await vi.waitFor(
+                    () =>
+                        expect(readGridState("grid-live")?.funding?.["pos-1"]).toMatchObject({ amount: "-0.01", final: true }),
+                    { timeout: 8_000 },
+                );
+            } finally {
+                clock.mockRestore();
+            }
             expect(venue.unknown).toEqual([]);
         },
         30_000,
