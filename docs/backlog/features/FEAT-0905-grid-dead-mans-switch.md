@@ -37,4 +37,6 @@ Everything not named in the proposal.
 
 ## Open questions
 
-None yet. Found in the reconciliation of the grid implementation against `docs/RAG/Technische Architektur von Futures-Grid-Bots.md`.
+Found in the reconciliation of the grid implementation against `docs/RAG/Technische Architektur von Futures-Grid-Bots.md`.
+
+- **Is there a venue-side dead-man's switch?** Bitunix documents `cancel_all_orders` only; its trade API has no countdown / cancel-all-after endpoint (`docs/bitunix-api/07_trade.md`). A client-side watchdog cannot act while the device sleeps or the connection is gone, which is exactly the case this item is about. Decide: drop it for Bitunix, or build a best-effort watchdog that covers only "app still running".
