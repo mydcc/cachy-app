@@ -1699,10 +1699,7 @@ export function createLiveGridEnvironment(
       const parsed = params.clientId === undefined ? null : gridClientIdOf(params.clientId);
       const exitSide = parsed === null ? null : gridExitSide(parsed.slotIndex);
       if (parsed === null || exitSide === null) return base.closePosition(params);
-      // The close's fill comes back without an entry: keep the position's
-      // own, so the stop-out books its real result (C5). Set before it goes
-      // out, since the fill can arrive before the answer does.
-      const restore = rememberExit(parsed.gridId, `${parsed.gridId}:${parsed.slotIndex}`, exitSide, params);
+      let restore = () => {};
       const ownId = params.clientId as string;
       const sentFor = deps.accountId();
       try {
@@ -1711,6 +1708,10 @@ export function createLiveGridEnvironment(
           // this close to the other account's position.
           const now = deps.accountId();
           if (now !== sentFor) throw new OrderRefusedError(mismatch("account", sentFor, now));
+          // The close's fill comes back without an entry: keep the position's
+          // own, so the stop-out books its real result (C5). Set before it goes
+          // out, since the fill can arrive before the answer does.
+          restore = rememberExit(parsed.gridId, `${parsed.gridId}:${parsed.slotIndex}`, exitSide, params);
           return base.closePosition({ ...params, clientId: cycles.wire(ownId) });
         });
         cycles.advance(ownId);

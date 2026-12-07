@@ -2698,7 +2698,14 @@ export class GridRuntime {
           // BUG-0910: a live run on another account is not evaluated. Its stop
           // would be refused and its window would move with no orders behind
           // it. The close stays unread.
-          if (this.checkLiveRun(grid, env, freshState) !== null) return;
+          if (this.checkLiveRun(grid, env, freshState) !== null) {
+            // Unread, a trend filter may have turned: no opening is laid on its
+            // old answer until a close on the grid's account reads it again.
+            if (grid.trend_filter !== undefined && freshState.lastTrendFilter !== false) {
+              patchGridState(grid.id, { lastTrendFilter: false });
+            }
+            return;
+          }
 
           // ADR-0029 fail-open: drop unavailable trend_filter feeds and signal once per outage.
           const namedFeeds = grid.trend_filter ? feedsNamedBy(grid.trend_filter) : [];
@@ -2828,11 +2835,7 @@ export class GridRuntime {
       if (moved.ok && moved.stop !== undefined) {
         const reached = grid.side === "long" ? close.lte(moved.stop) : close.gte(moved.stop);
         if (reached) {
-          const stopped = await this.stopGridInternal(grid.id, "stop_out");
-          // As the core stop-out: a refused account leaves the close unread.
-          if (!stopped.ok && stopped.reason === "account_unavailable") {
-            patchGridState(grid.id, { lastEvaluatedAnchorMs: state.lastEvaluatedAnchorMs });
-          }
+          await this.stopGridInternal(grid.id, "stop_out");
           return "stopped";
         }
       }
@@ -2887,9 +2890,6 @@ export class GridRuntime {
       return "held";
     }
 
-    // The account may have switched while the close was evaluated: a shift it
-    // cannot place would only use up `max_shifts` and move the stop.
-    if (this.checkLiveRun(grid, env, state) !== null) return "held";
     patchGridState(grid.id, { trailShifts: shifts + 1, lastTrailAnchorMs: anchorMs });
     logger.log("alerts", `[GridRuntime] Grid ${grid.id} trailed to shift ${shifts + 1}`);
     await this.runSelfMutation(() => {

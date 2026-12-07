@@ -791,6 +791,32 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     expect(closePosition).not.toHaveBeenCalled();
   });
 
+  it("lays no opening on a trend answer it could not renew on another account (BUG-0910)", async () => {
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts({ executingAccount: () => ({ id: "acc-2", venue: "bitunix" }) }),
+      }),
+    );
+    saveGrid(
+      liveGrid({
+        trend_filter: {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "1" },
+          timeframe: "1h",
+        },
+      }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [], lastTrendFilter: true });
+
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 1 * HOUR_MS);
+
+    expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
+    expect(readGridState("grid-1")?.lastEvaluatedAnchorMs).toBeUndefined();
+  });
+
   it("stops a live grid with paper off", async () => {
     saveGrid(liveGrid());
     patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
