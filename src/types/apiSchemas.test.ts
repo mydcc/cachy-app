@@ -42,6 +42,12 @@ describe('PositionRawSchema', () => {
     expect(result.positionId).toBe('662491704776252252');
     expect(result.positionMode).toBe('HEDGE');
   });
+
+  // FEAT-0904: stripped here, the REST refresh would never update the figure.
+  it('preserves funding and never rejects a row over it', () => {
+    expect(PositionRawSchema.parse({ symbol: 'XRPUSDT', qty: '1', funding: '-0.2' }).funding).toBe('-0.2');
+    expect(PositionRawSchema.safeParse({ symbol: 'XRPUSDT', qty: '1', funding: null }).success).toBe(true);
+  });
 });
 
 // Response shapes documented in docs/bitunix-api/{02_account,04_market,05_position}.md

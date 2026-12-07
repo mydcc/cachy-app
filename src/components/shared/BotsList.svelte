@@ -366,7 +366,11 @@
         positions: ownedPositions.map((position) => ({ position, pnl: null })),
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
-        funding: gridRunFunding(runtimeRecords[grid.id]?.funding, life.status === "closed"),
+        // A frozen row is not sampled either: its figure stands still.
+        funding: gridRunFunding(
+          runtimeRecords[grid.id]?.funding,
+          life.status === "closed" || life.status === "account_unavailable",
+        ),
       });
     }
 

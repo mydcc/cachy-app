@@ -238,7 +238,10 @@ export const PositionRawSchema = z.object({
     // HEDGE-mode account from a ONE_WAY one, or which position to target —
     // see BUG-0062.
     positionId: MoneyLike.optional(),
-    positionMode: z.string().optional()
+    positionMode: z.string().optional(),
+    // FEAT-0904: display only, read by `fundingFigure`; it must never reject
+    // a position row.
+    funding: z.unknown().optional()
 }).refine(data => {
     // Hardening: A position must have at least one quantity field to be valid.
     // Otherwise it's likely a malformed response or an empty object from a weird API state.

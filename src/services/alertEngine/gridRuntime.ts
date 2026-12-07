@@ -1666,6 +1666,8 @@ export class GridRuntime {
           status: "waiting",
           liveAccountId,
           armedAt: env.now ? env.now() : Date.now(),
+          // FEAT-0904: a waiting grid has no run; the ended one's figure goes.
+          funding: undefined,
           stopReason: undefined,
           startRefusedReason: undefined,
           rangeAnchor: undefined,

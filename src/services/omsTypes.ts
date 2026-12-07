@@ -68,7 +68,8 @@ export interface OMSPosition {
     // elsewhere.
     realizedPnl?: Decimal;
     // Cumulative funding the venue booked against this position (Bitunix
-    // REST snapshot). `realizedPnl` excludes it, so the two are shown apart.
+    // REST and WS position channel). `realizedPnl` excludes it, so the two are
+    // shown apart.
     funding?: Decimal;
     // Needed to close a position correctly (BUG-0062/BUG-0063): Bitunix's
     // place_order requires both tradeSide="CLOSE" and positionId

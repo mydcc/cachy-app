@@ -2534,6 +2534,98 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.5", closed: true });
     });
 
+    function failing(error: Error) {
+        let now = 1000;
+        const readPositionTrades = vi.fn(async (): Promise<VenueTrade[]> => {
+            throw error;
+        });
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        const d = deps({
+            records: () => ({ "g-1": record }),
+            writeFunding: (_id, funding) => void (record.funding = funding),
+            readPositionTrades,
+        });
+        const env = createLiveGridEnvironment({ ...baseEnv(), now: () => now }, d.value);
+        d.positions.push(pos("-0.5"));
+        const passAt = async (ms: number) => {
+            now = ms;
+            env.fills();
+            await new Promise((r) => setTimeout(r, 0));
+        };
+        return { d, readPositionTrades, passAt };
+    }
+
+    it("backs off a share check that keeps failing", async () => {
+        const { readPositionTrades, passAt } = failing(new Error("offline"));
+        await passAt(1000);
+        await passAt(6000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+        // The second failure doubles the wait.
+        await passAt(11_000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+        await passAt(16_000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(3);
+    });
+
+    it("leaves an unbounded trade list alone until the venue's figure moves", async () => {
+        const { d, readPositionTrades, passAt } = failing(new Error("trades-unbounded"));
+        await passAt(1000);
+        await passAt(10_000_000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(1);
+
+        d.positions.splice(0, 1, pos("-0.6"));
+        await passAt(10_001_000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps booking fills when the funding cannot be stored", () => {
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        const d = deps({
+            records: () => ({ "g-1": record }),
+            writeFunding: () => {
+                throw new Error("QuotaExceededError");
+            },
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.positions.push(pos("-0.5"));
+        d.fills.push({
+            gridId: "g-1",
+            slotIndex: 0,
+            leg: "open",
+            side: "BUY",
+            orderId: "o-1",
+            qty: new Decimal("0.01"),
+            price: new Decimal("41000"),
+            at: 5000,
+        } as LiveSlotFill);
+
+        expect(() => env.fills()).not.toThrow();
+        expect(d.journalEntries).toHaveLength(1);
+    });
+
+    it("checks again when the verdict cannot be stored, without an unhandled rejection", async () => {
+        let now = 1000;
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        const readPositionTrades = vi.fn(async () => [opening("grid:g-1:s0:open")]);
+        const d = deps({
+            records: () => ({ "g-1": record }),
+            writeFunding: (_id, funding) => {
+                if (funding["pos-1"]?.verified !== undefined) throw new Error("QuotaExceededError");
+                record.funding = funding;
+            },
+            readPositionTrades,
+        });
+        const env = createLiveGridEnvironment({ ...baseEnv(), now: () => now }, d.value);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+        await new Promise((r) => setTimeout(r, 0));
+        now = 6000;
+        env.fills();
+
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+        expect(record.funding?.["pos-1"]?.verified).toBeUndefined();
+    });
+
     it("writes nothing for a run not tracked since its start", () => {
         const { d, env, writeFunding } = setup([], false);
         d.positions.push(pos("-0.5"));

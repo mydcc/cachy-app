@@ -1120,6 +1120,29 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         expect(row.querySelector('[data-testid="grid-run-total"]')).toBeNull();
     });
 
+    it("marks a frozen run's funding incomplete (FEAT-0904)", () => {
+        seedGrid("grid-frozen");
+        localStorage.setItem(
+            "cachy_grid_state_v1",
+            JSON.stringify({
+                "grid-frozen": {
+                    status: "active",
+                    openSlots: [0],
+                    funding: { "pos-1": { side: "long", amount: "-8", verified: "-8" } },
+                },
+            }),
+        );
+        alertState.gridsVersion += 1;
+        paperState.setEnabled(false);
+        render();
+
+        const line = host.querySelector<HTMLElement>(
+            '[data-testid="grid-row-grid-frozen"] [data-testid="grid-run-funding"]',
+        );
+        expect(line?.textContent).toContain("-8");
+        expect(line?.textContent).toContain(lookup(en, "botsList.grid.fundingIncomplete"));
+    });
+
     it("reads account_unavailable when paper trading is off and states both ladder and stop-out are frozen", () => {
         seedGrid("grid-frozen");
         setGridState("grid-frozen", "active", [0]);
