@@ -63,6 +63,12 @@ export interface LiveBookPosition {
   positionId?: string;
   entryPrice?: string;
   leverage?: string;
+  /**
+   * FEAT-0904 — the venue's cumulative funding booked against this position.
+   * Kept as the venue states it; the grid's run delta is current minus the
+   * baseline it recorded when it first saw the position.
+   */
+  funding?: string;
 }
 
 /** A live grid that holds, or held, a slot on the venue. */

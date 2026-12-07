@@ -1317,6 +1317,18 @@ export function createLiveGridEnvironment(
         })
         .filter((position): position is PaperPosition => position !== null);
     },
+    // FEAT-0904: the funding baseline of a run is the venue's cumulative
+    // figure at first sight; an unread figure is null, never zero.
+    fundingOf: (positionId) => {
+      if (!active()) return null;
+      const position = deps.venue.positions().find((p) => p.positionId === positionId);
+      if (position?.funding === undefined) return null;
+      try {
+        return new Decimal(position.funding);
+      } catch {
+        return null;
+      }
+    },
     orders: () => {
       if (!active()) return base.orders();
       return deps.venue.orders().flatMap((order) => {

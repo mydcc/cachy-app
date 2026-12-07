@@ -132,6 +132,9 @@ export function omsPositionOf(position: NormalizedPosition, now: number): OMSPos
     margin: optionalDecimal(position.margin),
     markPrice: optionalDecimal(position.markPrice),
     positionId: position.positionId,
+    // FEAT-0904: the venue's cumulative funding for this position, kept
+    // apart from the unrealised PnL it is not part of.
+    funding: optionalDecimal(position.funding),
     lastUpdated: now,
   };
 }

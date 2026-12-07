@@ -64,7 +64,7 @@
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
-  import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
+  import { gridRunFunding, gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
   import { botsState } from "../../stores/botsState.svelte";
   import {
     PAPER_ACCOUNT,
@@ -172,6 +172,8 @@
     pnl: Decimal | null;
     /** FEAT-0868 — completed cycles and realised result of the current run. */
     runPnl: GridRunPnl | null;
+    /** FEAT-0904 — funding of the run's held positions, less its baseline. */
+    funding: Decimal | null;
   }
 
   type Row = BotRow | GridRow | LingeringRow;
@@ -363,6 +365,7 @@
         positions: ownedPositions.map((position) => ({ position, pnl: null })),
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
+        funding: gridRunFunding(runtimeRecords[grid.id], pricedPositions ?? []),
       });
     }
 
@@ -1030,6 +1033,19 @@
                     {total.gt(0) ? "+" : ""}{formatDynamicDecimal(total)}
                   </span>
                 {/if}
+              </p>
+            {/if}
+
+            {#if row.funding !== null && !row.funding.isZero()}
+              <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-run-funding">
+                {$_("botsList.grid.funding")}
+                <span
+                  class="font-mono"
+                  class:text-[var(--success-color)]={row.funding.gt(0)}
+                  class:text-[var(--danger-color)]={row.funding.isNegative()}
+                >
+                  {row.funding.gt(0) ? "+" : ""}{formatDynamicDecimal(row.funding)}
+                </span>
               </p>
             {/if}
 

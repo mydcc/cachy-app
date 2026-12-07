@@ -1246,6 +1246,7 @@
       "progressLabel": "Filled",
       "pnl": "Unrealized",
       "gridProfit": "Grid profit ({cycles, plural, one {# cycle} other {# cycles}})",
+      "funding": "Funding",
       "realized": "Realized",
       "total": "Total",
       "start": "Start",
