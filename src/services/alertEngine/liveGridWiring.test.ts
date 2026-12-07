@@ -633,10 +633,25 @@ describe("FEAT-0879 review 3 R1 — the venue drives the runtime", () => {
       const { wiring, records } = setup();
       records["g-1"] = { status: "closed", liveAccountId: "acc-1" };
       const forget = vi.fn();
-      wiring.env.forgetEndedFunding = forget;
+      wiring.env.forgetDroppedFunding = forget;
       await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
 
       expect(forget).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles the funding of ended runs on a beat with nothing running (FEAT-0904)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { wiring, records } = setup();
+      records["g-1"] = { status: "closed", liveAccountId: "acc-1" };
+      const settle = vi.fn();
+      wiring.env.settleEndedFunding = settle;
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(settle).toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

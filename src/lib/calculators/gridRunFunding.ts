@@ -37,6 +37,11 @@ export interface GridPositionFunding {
   closed?: boolean;
   /** `amount` is the closed position's figure from the position history. */
   final?: boolean;
+  /**
+   * Still listed after its run ended: what it accrues from then on is not the
+   * run's, so the history's whole-life figure is never taken. Stays set.
+   */
+  leftOpen?: boolean;
 }
 
 /** By venue position id. */
@@ -75,6 +80,7 @@ export function readGridFunding(raw: unknown): GridFundingMap | undefined {
       ...(entry.shared === true ? { shared: true } : {}),
       ...(entry.closed === true ? { closed: true } : {}),
       ...(entry.final === true ? { final: true } : {}),
+      ...(entry.leftOpen === true ? { leftOpen: true } : {}),
     };
   }
   return out;
@@ -103,6 +109,27 @@ export function sampleGridFunding(
   return next;
 }
 
+/**
+ * The map of an ended run after a current read of the venue's listed positions.
+ * `stayed` are those the read before listed too: one stale listing of a
+ * position just closed must not cost it its final figure.
+ */
+export function endGridFunding(
+  previous: GridFundingMap,
+  listed: ReadonlySet<string>,
+  stayed: ReadonlySet<string>,
+): GridFundingMap {
+  const next: GridFundingMap = {};
+  for (const [id, entry] of Object.entries(previous)) {
+    if (entry.final || entry.shared || entry.leftOpen) next[id] = entry;
+    else if (listed.has(id)) {
+      const { closed: _open, ...rest } = entry;
+      next[id] = stayed.has(id) ? { ...rest, leftOpen: true } : rest;
+    } else next[id] = { ...entry, closed: true };
+  }
+  return next;
+}
+
 /** A figure other than zero counts once the position's trades have been seen at it. */
 export function needsFundingCheck(entry: GridPositionFunding): boolean {
   if (entry.shared || entry.amount === null || new Decimal(entry.amount).isZero()) return false;
@@ -111,24 +138,34 @@ export function needsFundingCheck(entry: GridPositionFunding): boolean {
 
 /** A closed position's figure is read once more, from the position history. */
 export function needsFinalFunding(entry: GridPositionFunding): boolean {
-  return entry.closed === true && entry.final !== true && entry.shared !== true;
+  return entry.closed === true && entry.final !== true && entry.shared !== true && entry.leftOpen !== true;
 }
 
 export interface GridRunFunding {
   /** `null` when a position's share is unread, unchecked or shared. */
   total: Decimal | null;
-  /** The run ended or a closed position's final figure is unread. A shared one owes none. */
+  /**
+   * A final figure is still unread or unchecked, or the row is frozen. A shared
+   * position owes none.
+   */
   incomplete: boolean;
 }
 
-/** `null` when there is nothing to show: no tracked position. */
+/**
+ * `null` when there is nothing to show: no tracked position. An `ended` run is
+ * complete once every position it held has its final figure.
+ */
 export function gridRunFunding(
   funding: GridFundingMap | undefined,
-  ended: boolean,
+  run: "running" | "ended" | "frozen",
 ): GridRunFunding | null {
   const entries = Object.values(funding ?? {});
   if (entries.length === 0) return null;
-  const incomplete = ended || entries.some(needsFinalFunding);
+  const incomplete =
+    run === "frozen" ||
+    entries.some(needsFinalFunding) ||
+    entries.some((entry) => entry.final === true && needsFundingCheck(entry)) ||
+    (run === "ended" && entries.some((entry) => !entry.final && !entry.shared));
   let total = new Decimal(0);
   for (const entry of entries) {
     if (entry.shared || entry.amount === null || needsFundingCheck(entry)) {

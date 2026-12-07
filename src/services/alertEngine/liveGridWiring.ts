@@ -560,8 +560,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       onExternalExit: (gridId) => deps.onExternalExit(gridId),
       onPositionReduced: (gridId) => deps.onPositionReduced(gridId),
       writeFunding: (gridId, funding) => void patchGridState(gridId, { funding }),
-      readClosedFunding: async (positionId) =>
-        closedPositionFundingOf(await deps.readPositionHistory(positionId), positionId),
+      readClosedFunding: async (positionId, expected) =>
+        closedPositionFundingOf(await deps.readPositionHistory(positionId), positionId, expected),
       readPositionStops: async (symbol, positionId) =>
         positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
     },
@@ -599,10 +599,11 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     publishUnsettled();
     if (bookAccount() === null) return;
     try {
-      env.forgetEndedFunding();
+      env.forgetDroppedFunding();
       // The tab lock is granted after the mount's read, and live grids can be
       // switched on later: an owed book is read before anyone asks to start.
       if (venue.needsReconcile()) void reconcile();
+      env.settleEndedFunding();
       const running = runningLiveGrid();
       // BUG-0885: a fill waiting on the device counts toward the day's loss
       // even when no grid runs any more.

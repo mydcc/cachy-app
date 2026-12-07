@@ -332,5 +332,16 @@ describe("FEAT-0904 — the final funding of a closed position", () => {
     expect(closedPositionFundingOf(answer({ positionId: "2", funding: "" }), "2")).toBeUndefined();
     expect(closedPositionFundingOf(answer({ positionId: "2" }), "2")).toBeUndefined();
     expect(() => closedPositionFundingOf({}, "2")).toThrow("positions-history-unreadable");
+    const row = answer({ positionId: "2", funding: "-1", side: "LONG", ctime: 1_000_000 });
+    expect(closedPositionFundingOf(row, "2", { side: "long", since: 1_000_000 })).toBe("-1");
+    expect(closedPositionFundingOf(row, "2", { side: "short" })).toBeUndefined();
+    expect(closedPositionFundingOf(row, "2", { side: "long", since: 2_000_000 })).toBeUndefined();
+    // Changed after the run ended, or not saying: not the run's.
+    const later = answer({ positionId: "2", funding: "-1", side: "LONG", ctime: 1_000_000, mtime: 9_000_000 });
+    expect(closedPositionFundingOf(later, "2", { side: "long", until: 9_000_000 })).toBe("-1");
+    expect(closedPositionFundingOf(later, "2", { side: "long", until: 1_000_000 })).toBeUndefined();
+    expect(closedPositionFundingOf(row, "2", { side: "long", until: 9_000_000 })).toBeUndefined();
+    const bare = answer({ positionId: "2", funding: "-1" });
+    expect(closedPositionFundingOf(bare, "2", { side: "long" })).toBeUndefined();
   });
 });

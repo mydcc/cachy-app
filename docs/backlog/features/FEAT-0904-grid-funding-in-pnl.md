@@ -50,7 +50,6 @@ Branch `feat/grid-position-funding` (#4837):
 - A live run records it per position from its start (a start refuses a position already on the grid's side, so each is counted from its opening) and shows it on the grid row, apart from the PnL.
 - The row shows "—" for a position that is unread, holds an opening the grid did not make, or whose trades do not add up to its size yet (opens less closes).
 - "(incomplete)" marks a frozen row, or a closed position whose final figure is not read yet.
-- The figure is visible only while the row is. With a live account executing, a stopped grid's row is gone, and its final figure with it.
 - A position opened and closed while the app was not running is not in the figure.
 - Which sign means "paid" is not documented by the venue; the figure is shown uncoloured.
 
@@ -58,4 +57,14 @@ Branch `feat/grid-position-funding` (#4837):
 
 Branch `feat/grid-closed-position-funding`: a position that closes while the run is going gets its final figure from the position history (by `positionId`). It counts once a second read a minute later repeats it and the trades add up again; one read runs at a time.
 
-Still open: positions closed by anything that also ends the run (its own stop, a venue stop, a liquidation, a close by hand) get a final figure only if both reads land before the run is closed, and showing or journalling the figure after the run ends.
+Branch `feat/grid-ended-run-funding`: an ended run of the executing account is still read on every beat, so a position closed by what also ended the run (its stop, a venue stop, a liquidation, a close by hand) gets its final figure. With paper trading off, the sidebar keeps an ended live run of the active account with funding as a row without controls. A history row is taken only if it states the position's side, an opening not before the run and, for an ended run, a last change not after its end (clock difference allowed: 5 minutes before the start, 1 minute after the end).
+
+Still open:
+
+- The figure is not written to the journal. Its sign is unverified, and the journal's cost figures would read it as paid.
+- A new run or an arming replaces the figure.
+- An ended run is read only while its account is executing and the app is open.
+- A position still listed after the run ended keeps its last sampled figure for good; the row stays incomplete.
+- An ended run's history reads stop after 12 per app start, its trade checks after 12 failures.
+- A run that ended before its end was recorded is not finalised.
+- The sidebar shows a running live grid as account unavailable (BUG-0910).

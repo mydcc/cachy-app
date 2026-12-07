@@ -2561,7 +2561,12 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
             open = false;
             d.positions.splice(0);
         };
-        return { d, env, record, passAt, close };
+        const settleAt = async (ms: number) => {
+            now = ms;
+            env.settleEndedFunding();
+            await new Promise((r) => setTimeout(r, 0));
+        };
+        return { d, env, record, passAt, settleAt, close };
     }
 
     function deferred<T>() {
@@ -2588,7 +2593,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
             final: true,
         });
         expect(readClosedFunding).toHaveBeenCalledTimes(2);
-        expect(readClosedFunding).toHaveBeenCalledWith("pos-1");
+        expect(readClosedFunding).toHaveBeenCalledWith("pos-1", { side: "long", since: undefined });
     });
 
     it("counts a final figure only once a later read repeats it", async () => {
@@ -2622,7 +2627,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         expect(readClosedFunding).toHaveBeenCalledTimes(1);
     });
 
-    it("writes no final figure for a run that stopped while it was read", async () => {
+    it("writes no final figure once a new run replaced the map while it was read", async () => {
         const reads = [Promise.resolve("-0.7")];
         const late = deferred<string>();
         const readClosedFunding = vi.fn(() => reads.shift() ?? late.promise);
@@ -2631,12 +2636,12 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         close();
         await passAt(2000);
         await passAt(100_000);
-        record.status = "closed";
+        record.funding = {};
         late.resolve("-0.7");
         await passAt(101_000);
 
         expect(readClosedFunding).toHaveBeenCalledTimes(2);
-        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+        expect(record.funding).toEqual({});
     });
 
     it("gives up on a history read that never settles and reads again", async () => {
@@ -2683,25 +2688,139 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         expect(readClosedFunding).toHaveBeenCalledTimes(2);
     });
 
-    it("forgets a candidate figure once the run has stopped", async () => {
+    it("finalises the figure of a position whose close also ended the run", async () => {
         const readClosedFunding = vi.fn(async () => "-0.7");
-        const { record, passAt, close } = closing(readClosedFunding);
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        await settleAt(2000);
+        await settleAt(100_000);
+        await settleAt(101_000);
+
+        expect(record.funding?.["pos-1"]).toEqual({
+            side: "long",
+            amount: "-0.7",
+            verified: "-0.7",
+            closed: true,
+            final: true,
+        });
+    });
+
+    it("keeps a candidate figure across the end of the run", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { env, record, passAt, settleAt, close } = closing(readClosedFunding);
         await passAt(1000);
         close();
         await passAt(2000);
-        record.status = "closed";
-        await passAt(3000);
-        record.status = "active";
-        await passAt(100_000);
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        env.forgetDroppedFunding();
+        await settleAt(100_000);
 
-        expect(readClosedFunding).toHaveBeenCalledTimes(2);
+        expect(record.funding?.["pos-1"]?.final).toBe(true);
+    });
+
+    it("never finalises a position that stayed open after the run ended", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        await settleAt(2000);
+        await settleAt(3000);
+        close();
+        await settleAt(100_000);
+        await settleAt(200_000);
+
+        expect(readClosedFunding).not.toHaveBeenCalled();
+        expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.5", leftOpen: true });
         expect(record.funding?.["pos-1"]?.final).toBeUndefined();
     });
 
-    it.each([
-        ["the run stopped", (r: GridRuntimeRecord) => void (r.status = "closed")],
-        ["a new run replaced the map", (r: GridRuntimeRecord) => void (r.funding = {})],
-    ])("forgets a candidate without a pass once %s", async (_name, end) => {
+    it("gives up on an ended run's history read after a bounded number of attempts", async () => {
+        const readClosedFunding = vi.fn(async () => undefined);
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        for (let i = 1; i <= 30; i++) await settleAt(i * 10_000_000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(12);
+        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+    });
+
+    it("asks the history only for a row of the position's side since the run started", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        record.startedAt = 500;
+        await passAt(1000);
+        close();
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        await settleAt(2000);
+
+        expect(readClosedFunding).toHaveBeenCalledWith("pos-1", { side: "long", since: 500, until: 1500 });
+    });
+
+    it("takes the final figure after one stale listing of a closed position", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        await settleAt(2000);
+        close();
+        await settleAt(100_000);
+        await settleAt(200_000);
+
+        expect(record.funding?.["pos-1"]?.final).toBe(true);
+    });
+
+    it("bounds an ended run's reads of a figure that keeps changing", async () => {
+        let n = 0;
+        const readClosedFunding = vi.fn(async () => `-0.${++n}`);
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        for (let i = 1; i <= 30; i++) await settleAt(i * 10_000_000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(12);
+    });
+
+    it("finalises nothing for an ended run whose end is not recorded", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        record.status = "closed";
+        await settleAt(2000);
+
+        expect(readClosedFunding).not.toHaveBeenCalled();
+    });
+
+    it("reads no history for a position still listed after the run ended", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt } = closing(readClosedFunding);
+        await passAt(1000);
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        await settleAt(2000);
+
+        expect(readClosedFunding).not.toHaveBeenCalled();
+        expect(record.funding?.["pos-1"]?.closed).toBeUndefined();
+    });
+
+    it("leaves an ended run of another account untouched", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        Object.assign(record, { status: "closed", endedAt: 1500 });
+        record.liveAccountId = "acc-2";
+        await settleAt(2000);
+
+        expect(readClosedFunding).not.toHaveBeenCalled();
+        expect(record.funding?.["pos-1"]?.closed).toBeUndefined();
+    });
+
+    it("forgets a candidate without a pass once a new run replaced the map", async () => {
         const readClosedFunding = vi.fn(async () => "-0.7");
         const { env, record, passAt, close } = closing(readClosedFunding);
         await passAt(1000);
@@ -2709,9 +2828,8 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         await passAt(2000);
         const funding = record.funding;
 
-        end(record);
-        env.forgetEndedFunding();
-        record.status = "active";
+        record.funding = {};
+        env.forgetDroppedFunding();
         record.funding = funding;
         await passAt(100_000);
 
@@ -2728,12 +2846,12 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
             throw new Error("unreadable");
         };
 
-        expect(() => env.forgetEndedFunding()).not.toThrow();
+        expect(() => env.forgetDroppedFunding()).not.toThrow();
     });
 
     it("reads no store for a prune with nothing noted", () => {
         const records = vi.fn(() => ({}));
-        createLiveGridEnvironment(baseEnv(), deps({ records }).value).forgetEndedFunding();
+        createLiveGridEnvironment(baseEnv(), deps({ records }).value).forgetDroppedFunding();
 
         expect(records).not.toHaveBeenCalled();
     });

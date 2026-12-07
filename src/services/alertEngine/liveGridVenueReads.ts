@@ -318,9 +318,39 @@ export async function readAllTrades(
  * FEAT-0904 — the funding the position history states for one closed position;
  * `undefined` while it lists no such row or no readable figure.
  */
-export function closedPositionFundingOf(json: unknown, positionId: string): string | undefined {
+export function closedPositionFundingOf(
+  json: unknown,
+  positionId: string,
+  expected?: ClosedPositionExpectation,
+): string | undefined {
   const rows = (json as { data?: unknown } | null)?.data;
   if (!Array.isArray(rows)) throw new Error("positions-history-unreadable");
-  const row = rows.find((r: Record<string, unknown> | null) => String(r?.positionId) === positionId);
-  return fundingFigure((row as { funding?: unknown } | undefined)?.funding)?.toFixed();
+  const row = rows.find((r: Record<string, unknown> | null) => String(r?.positionId) === positionId) as
+    | { funding?: unknown; side?: unknown; ctime?: unknown; mtime?: unknown }
+    | undefined;
+  if (row === undefined) return undefined;
+  // An id alone does not say it is this run's position: a row of the other
+  // side, opened before the run or changed after it, is not taken, and neither
+  // is one that does not say.
+  if (expected !== undefined) {
+    if (String(row.side).toLowerCase() !== expected.side) return undefined;
+    const { since, until } = expected;
+    if (since !== undefined && !(Number(row.ctime) >= since - CLOCK_SKEW_MS)) return undefined; // audit: safe — epoch-ms timestamp
+    if (until !== undefined && !(Number(row.mtime) <= until + END_SKEW_MS)) return undefined; // audit: safe — epoch-ms timestamp
+  }
+  return fundingFigure(row.funding)?.toFixed();
 }
+
+/** FEAT-0904 — what the history row of a run's position must agree with. */
+export interface ClosedPositionExpectation {
+  side: "long" | "short";
+  /** The run's start, device clock. */
+  since?: number;
+  /** An ended run's end, device clock. */
+  until?: number;
+}
+
+/** How far the venue's and the device's clocks may differ. */
+const CLOCK_SKEW_MS = 5 * 60_000;
+/** Tighter after a run's end: what the venue changes later is not the run's. */
+const END_SKEW_MS = 60_000;

@@ -67,9 +67,11 @@
   import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
   import { gridRunFunding, type GridRunFunding } from "../../lib/calculators/gridRunFunding";
   import { botsState } from "../../stores/botsState.svelte";
+  import { activeAccount } from "../../stores/settings/activeAccount";
   import {
     PAPER_ACCOUNT,
     isBotAccountExecuting,
+    isLiveGrid,
   } from "../../services/alertEngine/botAccount";
   import { paperState, type PaperPosition } from "../../stores/paperTrading.svelte";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
@@ -175,6 +177,8 @@
     runPnl: GridRunPnl | null;
     /** FEAT-0904 — a live run's funding, apart from its PnL. */
     funding: GridRunFunding | null;
+    /** No controls: listed only so its funding can be read. */
+    readOnly: boolean;
   }
 
   type Row = BotRow | GridRow | LingeringRow;
@@ -315,7 +319,19 @@
       if (!life) continue;
       // When paper trading is off, closed grids stay out of the unavailable view;
       // non-closed grids render their `account_unavailable` row per FEAT-0819 AC 17.
-      if (executing !== PAPER_ACCOUNT && life.status === "closed") continue;
+      // FEAT-0904: an ended live run of the active account with funding stays,
+      // to read its figure.
+      const readOnly = executing !== PAPER_ACCOUNT && life.status === "closed";
+      if (
+        readOnly &&
+        !(
+          isLiveGrid(grid) &&
+          runtimeRecords[grid.id]?.liveAccountId === activeAccount()?.id &&
+          Object.keys(runtimeRecords[grid.id]?.funding ?? {}).length > 0
+        )
+      ) {
+        continue;
+      }
       // FEAT-0871: a neutral grid can hold a long and a short position at once.
       const ownedPositions = positions.filter(
         (p) => p.origin === "bot" && p.botId === grid.id && parseDecimal(p.amount).gt(0),
@@ -369,8 +385,9 @@
         // A frozen row is not sampled either: its figure stands still.
         funding: gridRunFunding(
           runtimeRecords[grid.id]?.funding,
-          life.status === "closed" || life.status === "account_unavailable",
+          life.status === "closed" ? "ended" : life.status === "account_unavailable" ? "frozen" : "running",
         ),
+        readOnly,
       });
     }
 
@@ -815,7 +832,7 @@
                 </span>
               </div>
 
-              {#if row.life.status !== "account_unavailable"}
+              {#if row.life.status !== "account_unavailable" && !row.readOnly}
                 <div class="flex items-center gap-1">
                   {#if row.life.status === "armed" || row.life.status === "closed"}
                     <button
@@ -873,7 +890,7 @@
               {/if}
             </div>
 
-            {#if stopConfirmGridId === row.id}
+            {#if stopConfirmGridId === row.id && !row.readOnly}
               <p
                 class="text-xs text-[var(--warning-color)] flex items-center gap-2 flex-wrap"
                 data-testid="grid-stop-confirm"
@@ -980,7 +997,7 @@
               </p>
               {@const offer = gridRiskOfferById[row.id]}
               <!-- FEAT-0876: an offer stands only in the state it was refused in. -->
-              {#if offer && offer.status === row.life.status}
+              {#if offer && offer.status === row.life.status && !row.readOnly}
                 <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
                   {#each offer.keys as key (key)}
                     <li>{$_(key)}</li>
