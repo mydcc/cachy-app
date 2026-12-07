@@ -814,6 +814,49 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     ]);
   });
 
+  it("sends no second close of a neutral grid once the account switched (BUG-0910)", async () => {
+    const stop = (op: "lt" | "gt", value: string): Condition => ({
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op,
+      right: { kind: "constant", value },
+      timeframe: "1h",
+    });
+    saveGrid(liveGrid({ side: "neutral", stop_out: [stop("lt", "38000"), stop("gt", "46000")] }));
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+    const held = (["long", "short"] as const).map((side) => ({
+      positionId: `pos-${side}`,
+      symbol: "BTCUSDT",
+      side,
+      amount: "0.01",
+      entryPrice: "45000",
+      leverage: "10",
+      marginMode: "cross" as const,
+      realizedPnl: "0",
+      openedAt: 0,
+      origin: "bot" as const,
+      botId: "grid-1",
+      gridOwnedAmount: "0.01",
+    }));
+    let executing = "acc-1";
+    const closePosition = vi.fn(async () => {
+      executing = "acc-2";
+      return {};
+    });
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }),
+        positions: () => held,
+        closePosition,
+      }),
+    );
+
+    expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: false, reason: "account_unavailable" });
+    expect(closePosition).toHaveBeenCalledTimes(1);
+    expect(readGridState("grid-1")?.status).toBe("stopping");
+  });
+
   it("refuses a live start while the paper book executes", async () => {
     paperTradingService.setEnabled(true);
     gridRuntime.configure(buildTestEnv({ live: livePorts() }));
@@ -1079,6 +1122,19 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     expect(h.cancelled.length).toBeGreaterThan(0);
     expect(h.placed).toEqual([]);
     expect(readGridState("grid-1")).toMatchObject({ status: "closed", stopReason: "manual" });
+  });
+
+  it("names an ended run's leftover orders when their cancel fails (BUG-0910)", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    patchGridState("grid-1", { status: "closed", stopReason: "manual" });
+    h.hooks.onCancel = () => {
+      throw new Error("venue refused");
+    };
+
+    expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: false, reason: "leftover-cancel-failed" });
+    expect(readGridState("grid-1")?.status).toBe("closed");
   });
 
   it("closes the slot at a profit, journals it, and lays its opening again", async () => {

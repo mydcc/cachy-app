@@ -1270,6 +1270,7 @@
         "balance": "Not enough free balance for this grid’s budget.",
         "paperOff": "Paper trading is switched off, so this grid is frozen.",
         "slotConflict": "Another bot already holds this symbol and side.",
+        "leftoverCancelFailed": "The exchange refused to cancel some orders left by this ended grid. They may still rest there: check the exchange and try again.",
         "cancelFailed": "The exchange refused to cancel some of this grid's orders, so the position was not closed. The grid stays stopping; try again.",
         "slotConflictManualPosition": "You already hold a position on this symbol and side yourself. A grid does not trade next to it.",
         "slotConflictManualOrder": "You have an open order on this symbol and side yourself. A grid does not trade next to it.",

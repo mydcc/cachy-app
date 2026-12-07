@@ -2077,6 +2077,8 @@ export class GridRuntime {
     // whatever sits on that symbol and side now.
     const ordersOnly = existingState?.status === "closed" && isLiveGrid(grid);
 
+    const cancelFailure = ordersOnly ? "leftover-cancel-failed" : "cancel-failed";
+
     return this.runSelfMutation(async () => {
       // Step 1: Durable pre-stop marker so a crash between cancel and close recovers.
       if (!ordersOnly) patchGridState(gridId, { status: "stopping", stopReason: reason });
@@ -2089,7 +2091,7 @@ export class GridRuntime {
         });
       } catch (e) {
         logger.error("alerts", `[GridRuntime] Failed to cancel orders for grid ${gridId}`, e);
-        return { ok: false, reason: "cancel-failed" };
+        return { ok: false, reason: cancelFailure };
       }
       // A venue cancels asynchronously: close only once every order is gone,
       // or a resting leg could fill against the position being closed.
@@ -2099,14 +2101,10 @@ export class GridRuntime {
           "alerts",
           `[GridRuntime] ${settled.failed} order(s) of grid ${gridId} were not withdrawn; nothing closed`,
         );
-        return { ok: false, reason: "cancel-failed" };
+        return { ok: false, reason: cancelFailure };
       }
 
       if (ordersOnly) return { ok: true };
-      // The cancel awaits the venue: an account switched meanwhile ends the
-      // stop here, still `stopping`.
-      const switched = elsewhere();
-      if (switched !== null) return switched;
 
       // Step 3: Close owned positions SECOND via OrderGate — both of a neutral
       // grid (ADR-0027 point 14), each only for the grid's share.
@@ -2114,6 +2112,10 @@ export class GridRuntime {
         .positions()
         .filter((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0));
       for (const position of owned) {
+        // The cancel and each close await the venue: an account switched
+        // meanwhile ends the stop here, still `stopping`.
+        const switched = elsewhere();
+        if (switched !== null) return switched;
         try {
           await this.callOwnOrderOp(env, position.positionId, () =>
             env.closePosition({
@@ -2718,14 +2720,15 @@ export class GridRuntime {
             verdict.trend_filter?.status === "indeterminate" ||
             verdict.range_stop?.status === "indeterminate" ||
             verdict.stop_out_verdicts.some((c) => c.status === "indeterminate");
-          if (verdict.stop_out_triggered || !hasIndeterminate) {
-            patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
-          }
-
           if (verdict.stop_out_triggered) {
-            await this.stopGridInternal(grid.id, "stop_out");
+            const stopped = await this.stopGridInternal(grid.id, "stop_out");
+            // Refused for the account, nothing was done: the close is read again.
+            if (stopped.ok || stopped.reason !== "account_unavailable") {
+              patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
+            }
             return;
           }
+          if (!hasIndeterminate) patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
 
           // FEAT-0872 (ADR-0027 point 15): a trailing grid reads its moved stop
           // and its next step on the close the core has just evaluated.

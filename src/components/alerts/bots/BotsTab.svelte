@@ -1094,7 +1094,7 @@
                 : await startGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
                 const next = gridRiskOffer(res.reason, "start", view.status);
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1124,7 +1124,7 @@
             const res = await disarmGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, gridViews.some((v) => v.grid.id === gridId && isLiveGrid(v.grid))));
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1147,7 +1147,7 @@
                   : await resumeGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
                 const next = resuming ? gridRiskOffer(res.reason, "resume", view.status) : null;
                 if (next !== null) gridRiskOffers[gridId] = next;
             }

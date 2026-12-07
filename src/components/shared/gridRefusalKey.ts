@@ -45,6 +45,7 @@ export function gridRefusalKey(reason: string, live = false): TranslationKey {
   if (reason === "paper-trading-off") return "botsList.grid.refusal.paperOff";
   if (reason === "fills-unjournalled") return "botsList.grid.refusal.fillsUnjournalled";
   if (reason === "cancel-failed") return "botsList.grid.refusal.cancelFailed";
+  if (reason === "leftover-cancel-failed") return "botsList.grid.refusal.leftoverCancelFailed";
   if (reason === "fills-unreadable") return "botsList.grid.refusal.fillsUnreadable";
   if (reason === "slot-conflict:manual-position") return "botsList.grid.refusal.slotConflictManualPosition";
   if (reason === "slot-conflict:manual-order") return "botsList.grid.refusal.slotConflictManualOrder";

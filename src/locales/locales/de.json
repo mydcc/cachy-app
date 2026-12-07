@@ -1270,6 +1270,7 @@
         "balance": "Das freie Guthaben reicht nicht für das Budget dieses Grids.",
         "paperOff": "Der Paper-Handel ist ausgeschaltet, daher ist dieses Grid eingefroren.",
         "slotConflict": "Ein anderer Bot hält bereits dieses Symbol und diese Seite.",
+        "leftoverCancelFailed": "Die Börse hat das Stornieren einiger Orders abgelehnt, die von diesem beendeten Grid übrig sind. Sie liegen möglicherweise noch dort: Prüfe die Börse und versuche es erneut.",
         "cancelFailed": "Die Börse hat das Stornieren einiger Orders dieses Grids abgelehnt, deshalb wurde die Position nicht geschlossen. Das Grid bleibt im Stopp; versuche es erneut.",
         "slotConflictManualPosition": "Du hältst auf diesem Symbol und dieser Seite selbst eine Position. Ein Grid handelt nicht daneben.",
         "slotConflictManualOrder": "Du hast auf diesem Symbol und dieser Seite selbst eine offene Order. Ein Grid handelt nicht daneben.",

@@ -1101,6 +1101,7 @@ export type TranslationKey =
   | "botsList.grid.refusal.balance"
   | "botsList.grid.refusal.paperOff"
   | "botsList.grid.refusal.slotConflict"
+  | "botsList.grid.refusal.leftoverCancelFailed"
   | "botsList.grid.refusal.cancelFailed"
   | "botsList.grid.refusal.slotConflictManualPosition"
   | "botsList.grid.refusal.slotConflictManualOrder"
