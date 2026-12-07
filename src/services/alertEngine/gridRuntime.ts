@@ -2056,6 +2056,11 @@ export class GridRuntime {
       return { ok: true };
     }
     if (!this.runtimeExecuting(env)) return { ok: false, reason: "paper-trading-off" };
+    // BUG-0910: on any other account the book shows nothing of this run, and
+    // the stop would mark it closed while its position stays on the venue.
+    const elsewhere = () => this.checkLiveRun(grid, env, existingState);
+    const wrongAccount = elsewhere();
+    if (wrongAccount !== null) return wrongAccount;
     if (env.bookUnreadable()) return { ok: false, reason: "book-unreadable" };
 
     const hasOwnedExposure =
@@ -2067,9 +2072,14 @@ export class GridRuntime {
       return { ok: true };
     }
 
+    // BUG-0910: an ended live run owns no position any more. Only its leftover
+    // orders are withdrawn: marking it stopping would claim, and market-close,
+    // whatever sits on that symbol and side now.
+    const ordersOnly = existingState?.status === "closed" && isLiveGrid(grid);
+
     return this.runSelfMutation(async () => {
       // Step 1: Durable pre-stop marker so a crash between cancel and close recovers.
-      patchGridState(gridId, { status: "stopping", stopReason: reason });
+      if (!ordersOnly) patchGridState(gridId, { status: "stopping", stopReason: reason });
 
       // Step 2: Cancel resting orders FIRST so no intervening tick fills a new entry.
       try {
@@ -2091,6 +2101,12 @@ export class GridRuntime {
         );
         return { ok: false, reason: "cancel-failed" };
       }
+
+      if (ordersOnly) return { ok: true };
+      // The cancel awaits the venue: an account switched meanwhile ends the
+      // stop here, still `stopping`.
+      const switched = elsewhere();
+      if (switched !== null) return switched;
 
       // Step 3: Close owned positions SECOND via OrderGate — both of a neutral
       // grid (ADR-0027 point 14), each only for the grid's share.
@@ -2145,6 +2161,9 @@ export class GridRuntime {
           return { ok: false, reason: "position-remaining" };
         }
       }
+
+      const switchedClosing = elsewhere();
+      if (switchedClosing !== null) return switchedClosing;
 
       // Step 4: Only mark closed once both orders and position are clear.
       patchGridState(gridId, { status: "closed", stopReason: reason, openSlots: [] });

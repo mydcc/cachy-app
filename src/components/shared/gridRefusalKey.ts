@@ -25,7 +25,15 @@
  */
 import type { TranslationKey } from "../../locales/schema";
 import type { GridLiquidationRisk } from "../../lib/calculators/gridLiquidationGate";
-export function gridRefusalKey(reason: string): TranslationKey {
+export function gridRefusalKey(reason: string, live = false): TranslationKey {
+  // BUG-0910: a live grid's failure is never about the paper book.
+  if (live) {
+    if (reason === "paper-trading-off") return "botsList.grid.refusal.liveNotExecuting";
+    if (reason === "book-unreadable") return "botsList.grid.refusal.liveBookUnreadable";
+    if (reason === "close-refused" || reason === "position-remaining") {
+      return "botsList.grid.refusal.liveCloseIncomplete";
+    }
+  }
   if (reason === "grid-not-found") return "botsList.grid.refusal.notFound";
   if (reason === "grid-changed") return "botsList.grid.refusal.changed";
   // A store that cannot be read says nothing about the grid; "the details are

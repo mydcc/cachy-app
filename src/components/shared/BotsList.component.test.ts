@@ -1256,8 +1256,38 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(has("grid-start")).toBe(false);
         });
 
-        it("keeps a stop on a closed live grid the venue still shows exposure for", () => {
-            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+        const click = (id: string) => {
+            host.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click();
+            flushSync();
+        };
+
+        it("says the whole venue position closes, and drops the confirmation with the book", () => {
+            vi.useFakeTimers();
+            const book = vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            render();
+            click("grid-stop");
+            expect(row()?.querySelector('[data-testid="grid-stop-confirm"]')?.textContent).toContain(
+                "whole LONG position",
+            );
+
+            book.mockReturnValue(null);
+            vi.advanceTimersByTime(2_000);
+            flushSync();
+            expect(has("grid-stop-confirm")).toBe(false);
+
+            book.mockReturnValue(venueBook());
+            vi.advanceTimersByTime(2_000);
+            flushSync();
+            expect(has("grid-stop-confirm")).toBe(false);
+        });
+
+        it("keeps a stop on a closed live grid with an order left on the venue", () => {
+            const order = { origin: "bot", botId: "grid-live", symbol: "BTCUSDT" };
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue({
+                ...venueBook([]),
+                orders: [order],
+            } as unknown as GridBook);
             seedLive("closed");
             render();
 
@@ -1271,7 +1301,7 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             render();
 
             const notice = row()?.querySelector('[data-testid="grid-account-unavailable"]');
-            expect(notice?.textContent?.trim()).toBe(lookup(en, "botsList.grid.refusal.accountUnavailable"));
+            expect(notice?.textContent?.trim()).toBe(lookup(en, "botsList.grid.liveUnavailable"));
         });
 
         it("follows the venue book as it changes", () => {

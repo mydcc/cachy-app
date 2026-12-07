@@ -1055,6 +1055,32 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     expect(await gridRuntime.resumeGrid("grid-1")).toMatchObject({ ok: true });
   });
 
+  it("refuses a stop on another account than the grid's and keeps it running (BUG-0910)", async () => {
+    let executing = "acc-1";
+    const h = harness({ executingAccount: () => ({ id: executing, venue: "bitunix" }) });
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+
+    executing = "acc-2";
+    expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: false, reason: "account_unavailable" });
+    expect(readGridState("grid-1")?.status).toBe("active");
+    expect(h.cancelled).toEqual([]);
+  });
+
+  it("withdraws an ended run's orders without claiming the position there now (BUG-0910)", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    patchGridState("grid-1", { status: "closed", stopReason: "manual" });
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.5", positionId: "own", entryPrice: "41000" }]);
+    h.placed.length = 0;
+
+    expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: true });
+    expect(h.cancelled.length).toBeGreaterThan(0);
+    expect(h.placed).toEqual([]);
+    expect(readGridState("grid-1")).toMatchObject({ status: "closed", stopReason: "manual" });
+  });
+
   it("closes the slot at a profit, journals it, and lays its opening again", async () => {
     const h = harness();
     saveGrid(liveGrid());

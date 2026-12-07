@@ -123,7 +123,17 @@
   const LIVE_ROW_TICK_MS = 2_000;
   let liveTick = $state(0);
 
+  let hasLiveGrid = $derived.by(() => {
+    void alertState.gridsVersion;
+    try {
+      return readGrids().some(isLiveGrid);
+    } catch {
+      return false;
+    }
+  });
+
   $effect(() => {
+    if (!hasLiveGrid) return;
     const handle = setInterval(() => (liveTick += 1), LIVE_ROW_TICK_MS);
     return () => clearInterval(handle);
   });
@@ -315,6 +325,49 @@
     // The lingering rows: positions the book stamps as bot-owned whose bot
     // the states map has no entry for. The states map above was keyed off
     // the same rule read, so "no entry" is settled, not racy.
+    let storedGrids: GridDocument[] = [];
+    if (!botsState.gridDegraded.grids) {
+      try {
+        storedGrids = readGrids();
+      } catch {
+        storedGrids = [];
+      }
+    }
+
+    const ownedIds = new Set([
+      ...botRows.map((row) => row.id),
+      ...storedGrids.map((g) => g.id),
+    ]);
+    const lingering: LingeringRow[] = [];
+    // The lingering rows live on the paper book, so they follow the paper
+    // account: listed only while it executes.
+    const paperExecuting = executing === PAPER_ACCOUNT;
+    for (const position of paperExecuting ? positions : []) {
+      if (position.origin !== "bot" || position.botId === undefined) continue;
+      if (ownedIds.has(position.botId)) continue;
+      lingering.push({ kind: "lingering", botId: position.botId, position });
+    }
+
+    botRows.sort((a, b) => {
+      const rank = STATE_RANK[a.life.state] - STATE_RANK[b.life.state];
+      if (rank !== 0) return rank;
+      const symbol = a.symbol.localeCompare(b.symbol);
+      if (symbol !== 0) return symbol;
+      return a.name.localeCompare(b.name);
+    });
+    lingering.sort((a, b) => a.position.symbol.localeCompare(b.position.symbol));
+
+    return [...botRows, ...lingering];
+  });
+
+  /**
+   * The grid rows, apart from the rest: only they are read again on the live
+   * beat.
+   */
+  let gridRowList = $derived.by<GridRow[]>(() => {
+    const positions = paperState.positions;
+    if (botsState.degraded.rules) return [];
+    const executing = botsState.executingAccount;
     const gridStates = botsState.gridStates;
     let storedGrids: GridDocument[] = [];
     let runtimeRecords: ReturnType<typeof readGridStates> = {};
@@ -328,7 +381,6 @@
     }
 
     // BUG-0910: a live grid is the venue's, never the paper book's.
-    const hasLiveGrid = storedGrids.some(isLiveGrid);
     if (hasLiveGrid) void liveTick;
     const venueBook = hasLiveGrid ? gridRuntime.liveBook() : null;
     const noVenueBook: GridBook = { executingAccount: null, positions: [], orders: [], bookUnreadable: false };
@@ -419,27 +471,6 @@
       });
     }
 
-    const ownedIds = new Set([
-      ...botRows.map((row) => row.id),
-      ...storedGrids.map((g) => g.id),
-    ]);
-    const lingering: LingeringRow[] = [];
-    // The lingering rows live on the paper book, so they follow the paper
-    // account: listed only while it executes.
-    const paperExecuting = executing === PAPER_ACCOUNT;
-    for (const position of paperExecuting ? positions : []) {
-      if (position.origin !== "bot" || position.botId === undefined) continue;
-      if (ownedIds.has(position.botId)) continue;
-      lingering.push({ kind: "lingering", botId: position.botId, position });
-    }
-
-    botRows.sort((a, b) => {
-      const rank = STATE_RANK[a.life.state] - STATE_RANK[b.life.state];
-      if (rank !== 0) return rank;
-      const symbol = a.symbol.localeCompare(b.symbol);
-      if (symbol !== 0) return symbol;
-      return a.name.localeCompare(b.name);
-    });
     gridRows.sort((a, b) => {
       const rank = GRID_STATE_RANK[a.life.status] - GRID_STATE_RANK[b.life.status];
       if (rank !== 0) return rank;
@@ -447,9 +478,7 @@
       if (symbol !== 0) return symbol;
       return a.name.localeCompare(b.name);
     });
-    lingering.sort((a, b) => a.position.symbol.localeCompare(b.position.symbol));
-
-    return [...gridRows, ...botRows, ...lingering];
+    return gridRows;
   });
 
   /**
@@ -473,7 +502,8 @@
   }
 
   let rows = $derived.by<Row[]>(() => {
-    if (botsState.executingAccount !== PAPER_ACCOUNT) return baseRows;
+    const allRows: Row[] = [...gridRowList, ...baseRows];
+    if (botsState.executingAccount !== PAPER_ACCOUNT) return allRows;
     const pricedById = new Map(
       (pricedPositions ?? []).map((position) => [position.positionId, position]),
     );
@@ -482,7 +512,7 @@
         (position) => [position.positionId, position],
       ),
     );
-    return baseRows.map((row) => {
+    return allRows.map((row) => {
       if (row.kind !== "grid" || row.positions.length === 0) return row;
       const priced = row.positions.map(({ position }) => {
         const omsMatch = pricedById.get(position.positionId);
@@ -720,8 +750,9 @@
         : offer
           ? await resumeGridBot(row.id, { confirmLiquidationRisk: true, acceptedRisks: offer.risks })
           : await resumeGridBot(row.id);
+      alertState.gridsVersion += 1;
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        gridErrorById[row.id] = $_(gridRefusalKey(res.reason, row.live));
         const next = resuming ? gridRiskOffer(res.reason, "resume", row.life.status) : null;
         if (next !== null) gridRiskOfferById[row.id] = next;
       }
@@ -729,6 +760,12 @@
       pendingGridIds.delete(row.id);
     }
   }
+
+  // A confirmation asked on a readable row is not offered again later.
+  $effect(() => {
+    const asked = gridRowList.find((row) => row.id === stopConfirmGridId);
+    if (asked?.life.status === "account_unavailable") stopConfirmGridId = null;
+  });
 
   function requestStopGrid(row: GridRow): void {
     delete gridErrorById[row.id];
@@ -741,8 +778,9 @@
     stopConfirmGridId = null;
     try {
       const res = await stopGridBot(row.id);
+      alertState.gridsVersion += 1;
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        gridErrorById[row.id] = $_(gridRefusalKey(res.reason, row.live));
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -919,14 +957,14 @@
               {/if}
             </div>
 
-            {#if stopConfirmGridId === row.id && !row.readOnly}
+            {#if stopConfirmGridId === row.id && !row.readOnly && row.life.status !== "account_unavailable"}
               <p
                 class="text-xs text-[var(--warning-color)] flex items-center gap-2 flex-wrap"
                 data-testid="grid-stop-confirm"
                 role="alert"
               >
                 {#if row.positions.length > 0}
-                  {$_("botsList.grid.stopConfirmWithPosition", {
+                  {$_(row.live ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
                     values: {
                       orders: row.restingOrderCount,
                       side: row.positions.map(({ position }) => position.side.toUpperCase()).join(" + "),
@@ -1010,7 +1048,7 @@
                 role="status"
                 data-testid="grid-account-unavailable"
               >
-                {$_(row.live ? "botsList.grid.refusal.accountUnavailable" : "botsList.grid.accountUnavailable")}
+                {$_(row.live ? "botsList.grid.liveUnavailable" : "botsList.grid.accountUnavailable")}
               </p>
             {/if}
 

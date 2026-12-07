@@ -1162,10 +1162,11 @@
         gridStopConfirmId = null;
         delete gridActionError[gridId];
         try {
+            const live = gridViews.some((view) => view.grid.id === gridId && isLiveGrid(view.grid));
             const res = await stopGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, live));
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1718,7 +1719,7 @@
                 >
                     <span>
                         {#if stoppingGrid.positions.length > 0}
-                            {$_("botsList.grid.stopConfirmWithPosition", {
+                            {$_(isLiveGrid(g) ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
                                 values: {
                                     orders: stoppingGrid.restingOrderCount,
                                     side: stoppingGrid.positions.map((p) => p.side.toUpperCase()).join(" + "),
