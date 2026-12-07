@@ -2,7 +2,8 @@
 id: BUG-0911
 title: A grid lays entries on a trend filter answer of any age
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -32,13 +33,22 @@ Store the candle the answer was read from and allow openings only while it is th
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect and fails without the fix
-- [ ] The test passes with the fix
-- [ ] A grid without a trend filter is unaffected
+- [x] A test reproduces the defect and fails without the fix
+- [x] The test passes with the fix
+- [x] A grid without a trend filter is unaffected
 
 ## Out of scope
 
 Exits, counter-orders and stop-out.
+
+Branch: `fix/grid-trend-answer-age`.
+
+## As built
+
+- The stored answer names its candle (`trendAnchorMs`). Openings need the answer of the last closed candle; an older one is read again at once.
+- Unreadable (no candle yet, indicator not warm, feed missing): nothing opens, retried on the next price.
+- A feed outage still drops the filter (ADR-0029), at the next candle close rather than at the immediate read.
+- An `open_on_start` run whose filter is unreadable at the start opens through the price on its first readable pass.
 
 ## Links
 

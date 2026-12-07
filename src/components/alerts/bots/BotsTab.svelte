@@ -1024,7 +1024,7 @@
                         : null,
                 trendBlocked:
                     grid.trend_filter !== undefined &&
-                    rec?.lastTrendFilter === false &&
+                    (rec?.lastTrendFilter === false || rec?.lastTrendFilter === null) &&
                     (life.status === "active" || life.status === "paused"),
             };
         });

@@ -763,7 +763,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     const closePosition = vi.fn(async () => ({}));
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts({ executingAccount: () => ({ id: "acc-2", venue: "bitunix" }) }),
         closePosition,
       }),
@@ -795,7 +795,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     let executing = "acc-2";
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }),
       }),
     );
@@ -869,7 +869,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     });
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts(),
         positions: () => book,
         closePosition,
@@ -914,7 +914,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     });
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }),
         positions: () => held,
         closePosition,

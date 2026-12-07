@@ -457,7 +457,7 @@
             : null,
         trendBlocked:
           grid.trend_filter !== undefined &&
-          runtimeRecords[grid.id]?.lastTrendFilter === false &&
+          (runtimeRecords[grid.id]?.lastTrendFilter === false || runtimeRecords[grid.id]?.lastTrendFilter === null) &&
           (life.status === "active" || life.status === "paused"),
         spacing: grid.spacing,
         levelCount: grid.level_count,
