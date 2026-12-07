@@ -1625,8 +1625,11 @@ export class GridRuntime {
       // reconciled grid keeps its legs. A refused triggered start is not
       // deferred (see RETRYABLE_START_REFUSALS): the run closes with
       // start_refused so the reason is seen, as with unknown symbol steps.
-      if (isLiveGrid(canonical) && !isPositiveStep(env.symbolSteps(canonical.symbol).minQuantity)) {
-        return { ok: false, reason: MIN_QUANTITY_UNKNOWN };
+      const steps = env.symbolSteps(canonical.symbol);
+      if (isLiveGrid(canonical) && !isPositiveStep(steps.minQuantity)) {
+        // With no steps either, the metadata is missing as a whole: say that.
+        const stepsKnown = isPositiveStep(steps.priceStep) && isPositiveStep(steps.quantityStep);
+        return { ok: false, reason: stepsKnown ? MIN_QUANTITY_UNKNOWN : SYMBOL_STEPS_UNKNOWN };
       }
       await this.loadPositionTiers(canonical, env);
       // Point 12: a relative range anchors on the close the trigger fired on,

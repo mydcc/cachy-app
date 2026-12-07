@@ -651,6 +651,37 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(readGridState("grid-1")).toBeUndefined();
   });
 
+  const dropMinimum = () => {
+    marketState.symbolMeta["BTCUSDT"] = { ...marketState.symbolMeta["BTCUSDT"], minTradeVolume: undefined };
+  };
+
+  it("names the symbol steps when the metadata is missing as a whole", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+    dropMinimum();
+    marketState.symbolMeta["BTCUSDT"] = { ...marketState.symbolMeta["BTCUSDT"], quotePrecision: undefined };
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "symbol-steps-unknown" });
+  });
+
+  it("closes an armed grid whose minimum is unknown when its trigger fires", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    dropMinimum();
+    testCandles.push(makeCandle(2, "46500"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    expect(readGridState("grid-1")).toMatchObject({
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: "min-quantity-unknown",
+    });
+    expect(paperState.orders).toHaveLength(0);
+  });
+
   it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {
     configure(
       livePorts({
@@ -1006,6 +1037,22 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     expect(h.placed).toContain(`${slot}:close`);
     expect(h.placed).not.toContain(first);
     expect(h.journal.map((entry) => entry.status)).toEqual(["Open"]);
+  });
+
+  it("keeps a running grid's legs, pause and resume while the minimum is unknown", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    const opening = h.placed[0];
+    h.fill(opening);
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+    marketState.symbolMeta["BTCUSDT"] = { ...marketState.symbolMeta["BTCUSDT"], minTradeVolume: undefined };
+    h.placed.length = 0;
+
+    expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: true });
+    expect(h.placed).toContain(`${opening.replace(/:open$/, "")}:close`);
+    expect(await gridRuntime.pauseGrid("grid-1")).toMatchObject({ ok: true });
+    expect(await gridRuntime.resumeGrid("grid-1")).toMatchObject({ ok: true });
   });
 
   it("closes the slot at a profit, journals it, and lays its opening again", async () => {
