@@ -92,6 +92,24 @@ describe('POST /api/sync/positions-history - Security', () => {
     expect((await response.json()).data).toEqual([]);
   });
 
+  it('forwards a positionId filter to the venue, signed (FEAT-0904)', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      text: async () => JSON.stringify({ code: 0, data: { positionList: [] } }),
+    });
+    const body = { limit: 1, positionId: '12345678' };
+    const { request } = await signedEnvelopeRequest(
+      '/api/sync/positions-history',
+      body,
+      buildPositionsHistoryQueryParams(body),
+    );
+
+    const response = await handler(request);
+
+    expect(response.status).toBe(200);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('positionId=12345678');
+  });
+
   it('should reject a request that carries no envelope', async () => {
     const request = new Request('http://localhost/api/sync/positions-history', {
       method: 'POST',

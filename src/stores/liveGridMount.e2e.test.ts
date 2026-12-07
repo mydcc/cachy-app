@@ -101,6 +101,10 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
                 return answer({ orderId: "s-1" });
             }
             if (path === "/api/sync") return answer({ data: venue.trades });
+            // FEAT-0904: a closed position's final funding.
+            if (path === "/api/sync/positions-history") {
+                return answer({ data: [{ positionId: payload.positionId, funding: "-0.01" }] });
+            }
             venue.unknown.push(`${path} ${action}`);
             return answer({ data: {} });
         }),
@@ -371,6 +375,10 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             expect(journalState.entries.find((e) => e.status === "Closed")?.resultInCloseRow).toBe(true);
             expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
             expect(readGridState("grid-live")?.status).toBe("active");
+            await vi.waitFor(
+                () => expect(readGridState("grid-live")?.funding?.["pos-1"]).toMatchObject({ amount: "-0.01", final: true }),
+                { timeout: 8_000 },
+            );
             expect(venue.unknown).toEqual([]);
         },
         30_000,

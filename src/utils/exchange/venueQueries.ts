@@ -66,12 +66,14 @@ export function buildLeverageMarginModeQueryParams(input: {
  */
 export function buildPositionsHistoryQueryParams(input: {
   limit?: number;
+  /** FEAT-0904 — only this position (a grid's closed one). */
+  positionId?: string;
 }): Record<string, string> {
   const requested = Number(input.limit ?? HISTORY_LIMIT_DEFAULT);
   const limit = Number.isNaN(requested)
     ? HISTORY_LIMIT_DEFAULT
     : Math.min(Math.max(requested, 1), POSITIONS_HISTORY_LIMIT_MAX);
-  return { limit: String(limit) };
+  return { limit: String(limit), ...(input.positionId ? { positionId: input.positionId } : {}) };
 }
 
 /**

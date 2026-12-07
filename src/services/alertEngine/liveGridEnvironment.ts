@@ -26,7 +26,12 @@
  * While the paper book executes, the paper environment is returned untouched.
  */
 
-import { needsFundingCheck, sampleGridFunding, type GridFundingMap } from "../../lib/calculators/gridRunFunding";
+import {
+  needsFinalFunding,
+  needsFundingCheck,
+  sampleGridFunding,
+  type GridFundingMap,
+} from "../../lib/calculators/gridRunFunding";
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 
@@ -166,6 +171,8 @@ export interface LiveEnvironmentDeps {
   onPositionReduced?: (gridId: string) => void;
   /** FEAT-0904 — stores the run's funding on its record; absent, none is tracked. */
   writeFunding?: (gridId: string, funding: GridFundingMap) => void;
+  /** FEAT-0904 — a closed position's funding from the history; `undefined` when not listed. */
+  readClosedFunding?: (positionId: string) => Promise<string | undefined>;
   /**
    * ADR-0031 decision 8 — a placement the venue refused, rate-limited or left
    * unanswered: the book is read before the next one.
@@ -890,6 +897,42 @@ export function createLiveGridEnvironment(
       .catch(retry);
   };
 
+  /** FEAT-0904 — one history read per closed position: running, or when it may run again. */
+  const finalReads = new Map<string, { failures: number; nextAt: number | "reading" }>();
+
+  /**
+   * FEAT-0904 — a closed position's last sample can predate a settlement. The
+   * history states the whole figure; it is verified against the trades again,
+   * which then cover the position's whole life.
+   */
+  const readFinalFunding = (grid: GridDocument, positionId: string) => {
+    const read = deps.readClosedFunding;
+    const last = finalReads.get(positionId);
+    if (read === undefined || last?.nextAt === "reading") return;
+    if (last !== undefined && clock() < (last.nextAt as number)) return;
+    const failures = last?.failures ?? 0;
+    finalReads.set(positionId, { failures, nextAt: "reading" });
+    const retry = (e?: unknown) => {
+      const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
+      finalReads.set(positionId, { failures: failures + 1, nextAt: clock() + wait });
+      if (e !== undefined && failures === 0) {
+        logger.warn("alerts", `[LiveGrid] Final funding of position ${positionId} could not be read`, e);
+      }
+    };
+    void read(positionId)
+      .then((amount) => {
+        const current = deps.records()[grid.id]?.funding;
+        const entry = current?.[positionId];
+        if (amount === undefined || current === undefined || entry === undefined) return retry();
+        if (!needsFinalFunding(entry)) return void finalReads.delete(positionId);
+        const { verified: _stale, ...rest } = entry;
+        fundingChecks.delete(positionId);
+        deps.writeFunding?.(grid.id, { ...current, [positionId]: { ...rest, amount, final: true } });
+        finalReads.delete(positionId);
+      })
+      .catch(retry);
+  };
+
   /** FEAT-0904 — keeps the run's funding per position as the venue last stated it. */
   const noteFunding = (grid: GridDocument): void => {
     // A display figure: whatever fails here must not stop the money pass.
@@ -906,6 +949,10 @@ export function createLiveGridEnvironment(
       if (JSON.stringify(next) !== JSON.stringify(record.funding)) deps.writeFunding?.(grid.id, next);
       for (const [positionId, entry] of Object.entries(next)) {
         if (needsFundingCheck(entry)) checkFundingShare(grid, positionId, entry.side, entry.amount!);
+        // Still listed by the venue means not closed, whatever the grid holds.
+        if (needsFinalFunding(entry) && !deps.venue.positions().some((p) => p.positionId === positionId)) {
+          readFinalFunding(grid, positionId);
+        }
       }
     } catch (e) {
       logger.error("alerts", `[LiveGrid] Funding of grid ${grid.id} could not be recorded`, e);

@@ -49,11 +49,13 @@ Branch `feat/grid-position-funding` (#4837):
 - The venue's cumulative `funding` is read from REST and the WebSocket onto the position, as its own line; absent stays unknown.
 - A live run records it per position from its start (a start refuses a position already on the grid's side, so each is counted from its opening) and shows it on the grid row, apart from the PnL.
 - The row shows "—" for a position that is unread, holds an opening the grid did not make, or whose trades do not add up to its size yet (opens less closes).
-- "(incomplete)" marks a closed position or a frozen row: later settlements are not read from the history positions.
+- "(incomplete)" marks a frozen row, or a closed position whose final figure is not read yet.
 - The figure is visible only while the row is. With a live account executing, a stopped grid's row is gone, and its final figure with it.
 - A position opened and closed while the app was not running is not in the figure.
 - Which sign means "paid" is not documented by the venue; the figure is shown uncoloured.
 
-Branch `feat/grid-backtest-funding`: the backtest states an estimate from the venue's funding history on its own line, not in the result (ADR-0033 amendment). Bitunix only.
+#4838: the backtest states an estimate from the venue's funding history on its own line, not in the result (ADR-0033 amendment). Bitunix only.
 
-Still open: the final figure of a closed position (history positions), and showing or journalling it after the run ends.
+Branch `feat/grid-closed-position-funding`: a position that closes while the run is going gets its final figure from the position history (by `positionId`) and is checked against its trades again.
+
+Still open: positions the run's own stop closes (the run no longer samples then), and showing or journalling the figure after the run ends.

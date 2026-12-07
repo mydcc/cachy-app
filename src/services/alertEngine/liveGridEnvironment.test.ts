@@ -2534,6 +2534,69 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.5", closed: true });
     });
 
+    function closing(readClosedFunding: (id: string) => Promise<string | undefined>) {
+        let now = 1000;
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        const trades = [
+            opening("grid:g-1:s0:open"),
+            { ...opening("grid:g-1:s0:close", "t-2"), side: "SELL" as const },
+        ];
+        let open = true;
+        const d = deps({
+            records: () => ({ "g-1": record }),
+            writeFunding: (_id, funding) => void (record.funding = funding),
+            readPositionTrades: async () => (open ? [trades[0]] : trades),
+            readClosedFunding,
+        });
+        const env = createLiveGridEnvironment({ ...baseEnv(), now: () => now }, d.value);
+        d.positions.push(pos("-0.5"));
+        const passAt = async (ms: number) => {
+            now = ms;
+            env.fills();
+            await new Promise((r) => setTimeout(r, 0));
+        };
+        const close = () => {
+            open = false;
+            d.positions.splice(0);
+        };
+        return { record, passAt, close };
+    }
+
+    it("takes a closed position's final figure from the history and verifies it", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        await passAt(3000);
+        await passAt(4000);
+
+        expect(record.funding?.["pos-1"]).toEqual({
+            side: "long",
+            amount: "-0.7",
+            verified: "-0.7",
+            closed: true,
+            final: true,
+        });
+        expect(readClosedFunding).toHaveBeenCalledTimes(1);
+        expect(readClosedFunding).toHaveBeenCalledWith("pos-1");
+    });
+
+    it("keeps a closed position incomplete while the history has no row, and backs off", async () => {
+        const readClosedFunding = vi.fn(async () => undefined);
+        const { record, passAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        await passAt(2001);
+
+        expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.5", closed: true });
+        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+        expect(readClosedFunding).toHaveBeenCalledTimes(1);
+        await passAt(10_000_000);
+        expect(readClosedFunding).toHaveBeenCalledTimes(2);
+    });
+
     function failing(error: Error) {
         let now = 1000;
         const readPositionTrades = vi.fn(async (): Promise<VenueTrade[]> => {

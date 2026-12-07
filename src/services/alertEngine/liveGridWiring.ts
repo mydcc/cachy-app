@@ -60,6 +60,7 @@ import type { ClientCycleStore } from "./liveGridClientIds";
 import { gridClientIdOf, type FillMarksStore } from "./liveGridVenue";
 import {
   readAllTrades,
+  closedPositionFundingOf,
   liveBookOrderOf,
   omsPositionOf,
   positionStopPricesOf,
@@ -109,6 +110,8 @@ export interface LiveGridWiringDeps {
    * order, newest first, older than `endTime` when given (`/api/sync`).
    */
   readTrades: (filter: { positionId?: string; orderId?: string; skip?: number }) => Promise<unknown>;
+  /** FEAT-0904 — the position history's rows for one position. */
+  readPositionHistory: (positionId: string) => Promise<unknown>;
   /** Review #5 — the venue closed a grid's position on its own: stop the run. */
   onExternalExit: (gridId: string) => void;
   /** BUG-0900 — the venue reduced a grid's position with no fill of its own. */
@@ -557,6 +560,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       onExternalExit: (gridId) => deps.onExternalExit(gridId),
       onPositionReduced: (gridId) => deps.onPositionReduced(gridId),
       writeFunding: (gridId, funding) => void patchGridState(gridId, { funding }),
+      readClosedFunding: async (positionId) =>
+        closedPositionFundingOf(await deps.readPositionHistory(positionId), positionId),
       readPositionStops: async (symbol, positionId) =>
         positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
     },
