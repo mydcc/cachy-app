@@ -359,7 +359,11 @@ const REDUCTION_CONFIRM_MS = 15_000;
 
 /** FEAT-0904 — the wait before a closed position's final figure is read again to confirm it. */
 export const FUNDING_CONFIRM_MS = 60_000;
-/** FEAT-0904 — a history read without an answer by then is given up. */
+/**
+ * FEAT-0904 — a history read without an answer by then is given up. This ends
+ * the wait, not the request: signed reads carry no abort signal, so a hung
+ * request stays open until the browser drops it.
+ */
 export const FUNDING_READ_TIMEOUT_MS = 30_000;
 /** FEAT-0904 — the longest wait between two failing funding share checks. */
 const FUNDING_RETRY_MAX_MS = 15 * 60_000;
@@ -461,6 +465,8 @@ export type LiveGridEnvironment = GridRuntimeEnvironment & {
   holdsSide: (gridId: string, side: "long" | "short") => boolean;
   /** BUG-0887 — journals the waiting fills of a grid whose account is gone. */
   journalOrphanedFills: (gridId: string, accountId: string) => void;
+  /** FEAT-0904 — drops what was noted for funding reads of runs that ended. */
+  forgetEndedFunding: () => void;
 };
 
 /**
@@ -843,7 +849,10 @@ export function createLiveGridEnvironment(
   };
 
   /** FEAT-0904 — one share check per position: running, or when it may run again. */
-  const fundingChecks = new Map<string, { amount: string; failures: number; nextAt: number | "reading" }>();
+  const fundingChecks = new Map<
+    string,
+    { gridId: string; amount: string; failures: number; nextAt: number | "reading" }
+  >();
 
   /**
    * FEAT-0904 — the funding is the whole position's. A position that holds a
@@ -859,11 +868,12 @@ export function createLiveGridEnvironment(
     const same = last?.amount === amount ? last : undefined;
     if (same !== undefined && clock() < (same.nextAt as number)) return;
     const failures = same?.failures ?? 0;
-    fundingChecks.set(positionId, { amount, failures, nextAt: "reading" });
+    fundingChecks.set(positionId, { gridId: grid.id, amount, failures, nextAt: "reading" });
     const retry = (e?: unknown) => {
       const unbounded = e instanceof Error && e.message === "trades-unbounded";
       const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
       fundingChecks.set(positionId, {
+        gridId: grid.id,
         amount,
         failures: failures + 1,
         nextAt: unbounded ? Number.POSITIVE_INFINITY : clock() + wait,
@@ -904,9 +914,27 @@ export function createLiveGridEnvironment(
   };
 
   /** FEAT-0904 — per closed position: the figure awaiting a second read, and when. */
-  const finalReads = new Map<string, { candidate?: string; failures: number; nextAt: number }>();
+  const finalReads = new Map<string, { gridId: string; candidate?: string; failures: number; nextAt: number }>();
   /** One history read at a time: they share the venue's per-account rate limit. */
   let readingFinal = false;
+
+  /**
+   * FEAT-0904 — nothing noted for a run outlives it: stopped, armed anew or
+   * deleted. A running share check keeps its guard until it settles.
+   */
+  const forgetEndedFunding = (): void => {
+    const records = deps.records();
+    const ended = (gridId: string, positionId: string) => {
+      const record = records[gridId];
+      return !record || !LIVE_GRID_RUNNING.has(record.status) || record.funding?.[positionId] === undefined;
+    };
+    for (const [positionId, note] of finalReads) {
+      if (ended(note.gridId, positionId)) finalReads.delete(positionId);
+    }
+    for (const [positionId, note] of fundingChecks) {
+      if (note.nextAt !== "reading" && ended(note.gridId, positionId)) fundingChecks.delete(positionId);
+    }
+  };
 
   /**
    * FEAT-0904 — a closed position's last sample can predate a settlement, so the
@@ -922,7 +950,12 @@ export function createLiveGridEnvironment(
     readingFinal = true;
     const retry = (e?: unknown) => {
       const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
-      finalReads.set(positionId, { candidate: last?.candidate, failures: failures + 1, nextAt: clock() + wait });
+      finalReads.set(positionId, {
+        gridId: grid.id,
+        candidate: last?.candidate,
+        failures: failures + 1,
+        nextAt: clock() + wait,
+      });
       if (e !== undefined && failures === 0) {
         logger.warn("alerts", `[LiveGrid] Final funding of position ${positionId} could not be read`, e);
       }
@@ -945,7 +978,12 @@ export function createLiveGridEnvironment(
         }
         if (!needsFinalFunding(entry)) return void finalReads.delete(positionId);
         if (last?.candidate !== amount) {
-          finalReads.set(positionId, { candidate: amount, failures: 0, nextAt: clock() + FUNDING_CONFIRM_MS });
+          finalReads.set(positionId, {
+            gridId: grid.id,
+            candidate: amount,
+            failures: 0,
+            nextAt: clock() + FUNDING_CONFIRM_MS,
+          });
           return;
         }
         const { verified: _stale, ...rest } = entry;
@@ -964,14 +1002,7 @@ export function createLiveGridEnvironment(
     // A display figure: whatever fails here must not stop the money pass.
     try {
       const record = deps.records()[grid.id];
-      if (record?.funding === undefined || !LIVE_GRID_RUNNING.has(record.status)) {
-        // Nothing of an ended run is carried into a later one.
-        for (const positionId of Object.keys(record?.funding ?? {})) {
-          finalReads.delete(positionId);
-          if (fundingChecks.get(positionId)?.nextAt !== "reading") fundingChecks.delete(positionId);
-        }
-        return;
-      }
+      if (record?.funding === undefined || !LIVE_GRID_RUNNING.has(record.status)) return;
       if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
       const held = [...ownPositions(grid)].map(([side, positionId]) => ({
         positionId,
@@ -1618,7 +1649,9 @@ export function createLiveGridEnvironment(
       withdrawingAll.delete(botId);
       return { failed: sent.failed + hidden.failed };
     },
+    forgetEndedFunding,
     fills: () => {
+      forgetEndedFunding();
       if (!active()) return base.fills();
       if (deps.venue.needsReconcile()) void deps.reconcile?.();
       const account = deps.accountId();

@@ -599,6 +599,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     publishUnsettled();
     if (bookAccount() === null) return;
     try {
+      env.forgetEndedFunding();
       // The tab lock is granted after the mount's read, and live grids can be
       // switched on later: an owed book is read before anyone asks to start.
       if (venue.needsReconcile()) void reconcile();

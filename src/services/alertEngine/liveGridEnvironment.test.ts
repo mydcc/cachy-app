@@ -2560,7 +2560,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
             open = false;
             d.positions.splice(0);
         };
-        return { record, passAt, close };
+        return { env, record, passAt, close };
     }
 
     function deferred<T>() {
@@ -2691,6 +2691,27 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         record.status = "closed";
         await passAt(3000);
         record.status = "active";
+        await passAt(100_000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(2);
+        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+    });
+
+    it.each([
+        ["the run stopped", (r: GridRuntimeRecord) => void (r.status = "closed")],
+        ["a new run replaced the map", (r: GridRuntimeRecord) => void (r.funding = {})],
+    ])("forgets a candidate without a pass once %s", async (_name, end) => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { env, record, passAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        const funding = record.funding;
+
+        end(record);
+        env.forgetEndedFunding();
+        record.status = "active";
+        record.funding = funding;
         await passAt(100_000);
 
         expect(readClosedFunding).toHaveBeenCalledTimes(2);
