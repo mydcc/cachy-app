@@ -1666,6 +1666,8 @@ export class GridRuntime {
           status: "waiting",
           liveAccountId,
           armedAt: env.now ? env.now() : Date.now(),
+          // FEAT-0904: a waiting grid has no run; the ended one's figure goes.
+          funding: undefined,
           stopReason: undefined,
           startRefusedReason: undefined,
           rangeAnchor: undefined,
@@ -1753,6 +1755,9 @@ export class GridRuntime {
         startPrice,
         trailShifts: undefined,
         lastTrailAnchorMs: undefined,
+        // FEAT-0904: a live start refuses a position already on the grid's side,
+        // so every position of this run is counted from its own opening.
+        funding: isLiveGrid(canonical) ? {} : undefined,
         // BUG-0896: the start price is the first gap; nothing above it buys yet.
         lastTouch: { price: livePrice.toString(), direction: "start" },
         // FEAT-0876: what the trader accepted holds for this run's strategy, so

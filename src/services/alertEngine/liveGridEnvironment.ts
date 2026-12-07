@@ -26,6 +26,7 @@
  * While the paper book executes, the paper environment is returned untouched.
  */
 
+import { needsFundingCheck, sampleGridFunding, type GridFundingMap } from "../../lib/calculators/gridRunFunding";
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 
@@ -163,6 +164,8 @@ export interface LiveEnvironmentDeps {
    * behind it (ADL, a tiered liquidation reduction): halt the run, flatten nothing.
    */
   onPositionReduced?: (gridId: string) => void;
+  /** FEAT-0904 — stores the run's funding on its record; absent, none is tracked. */
+  writeFunding?: (gridId: string, funding: GridFundingMap) => void;
   /**
    * ADR-0031 decision 8 — a placement the venue refused, rate-limited or left
    * unanswered: the book is read before the next one.
@@ -346,6 +349,9 @@ const EXIT_RETRY_MS = 5_000;
  * and one can show a close before the other has booked it.
  */
 const REDUCTION_CONFIRM_MS = 15_000;
+
+/** FEAT-0904 — the longest wait between two failing funding share checks. */
+const FUNDING_RETRY_MAX_MS = 15 * 60_000;
 
 export const VENUE_POSITION_REDUCED = "venue-position-reduced";
 
@@ -823,6 +829,87 @@ export function createLiveGridEnvironment(
       }
     }
     if (changed) persistOpenings();
+  };
+
+  /** FEAT-0904 — one share check per position: running, or when it may run again. */
+  const fundingChecks = new Map<string, { amount: string; failures: number; nextAt: number | "reading" }>();
+
+  /**
+   * FEAT-0904 — the funding is the whole position's. A position that holds a
+   * trade the grid did not make is shared, and its figure is not the grid's.
+   * Asked again whenever the venue's figure moves. A failing check backs off;
+   * a trade list too long to read waits for the next figure, so it does not
+   * spend the trade-history rate limit the exit reads need.
+   */
+  const checkFundingShare = (grid: GridDocument, positionId: string, side: "long" | "short", amount: string) => {
+    const read = deps.readPositionTrades;
+    const last = fundingChecks.get(positionId);
+    if (read === undefined || last?.nextAt === "reading") return;
+    const same = last?.amount === amount ? last : undefined;
+    if (same !== undefined && clock() < (same.nextAt as number)) return;
+    const failures = same?.failures ?? 0;
+    fundingChecks.set(positionId, { amount, failures, nextAt: "reading" });
+    const retry = (e?: unknown) => {
+      const unbounded = e instanceof Error && e.message === "trades-unbounded";
+      const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
+      fundingChecks.set(positionId, {
+        amount,
+        failures: failures + 1,
+        nextAt: unbounded ? Number.POSITIVE_INFINITY : clock() + wait,
+      });
+      if (e !== undefined && failures === 0) {
+        logger.warn("alerts", `[LiveGrid] Funding of position ${positionId} stays unknown`, e);
+      }
+    };
+    void read(positionId, side)
+      .then((trades) => {
+        const openSide = side === "long" ? "BUY" : "SELL";
+        const opens = trades.filter((t) => t.side === openSide);
+        const current = deps.records()[grid.id]?.funding;
+        const entry = current?.[positionId];
+        // A list without the opening trade lags behind the position.
+        if (opens.length === 0 || current === undefined || entry === undefined) return retry();
+        const foreign = opens.some(
+          (t) => t.clientId === undefined || gridClientIdOf(t.clientId)?.gridId !== grid.id,
+        );
+        // A list can lag a just-filled add and still hold older openings. Only
+        // opens less closes equal to the position (none when it is gone) show
+        // that nothing is missing; a foreign opening needs no such proof.
+        const net = trades.reduce(
+          (sum, t) => (t.side === openSide ? sum.plus(t.qty) : sum.minus(t.qty)),
+          new Decimal(0),
+        );
+        const held = deps.venue.positions().find((p) => p.positionId === positionId)?.qty ?? 0;
+        if (!foreign && !net.eq(held)) return retry();
+        deps.writeFunding?.(grid.id, {
+          ...current,
+          [positionId]: { ...entry, verified: amount, ...(foreign ? { shared: true } : {}) },
+        });
+        fundingChecks.delete(positionId);
+      })
+      .catch(retry);
+  };
+
+  /** FEAT-0904 — keeps the run's funding per position as the venue last stated it. */
+  const noteFunding = (grid: GridDocument): void => {
+    // A display figure: whatever fails here must not stop the money pass.
+    try {
+      const record = deps.records()[grid.id];
+      if (record?.funding === undefined || !LIVE_GRID_RUNNING.has(record.status)) return;
+      if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
+      const held = [...ownPositions(grid)].map(([side, positionId]) => ({
+        positionId,
+        side,
+        funding: deps.venue.positions().find((p) => p.positionId === positionId)?.funding,
+      }));
+      const next = sampleGridFunding(record.funding, held);
+      if (JSON.stringify(next) !== JSON.stringify(record.funding)) deps.writeFunding?.(grid.id, next);
+      for (const [positionId, entry] of Object.entries(next)) {
+        if (needsFundingCheck(entry)) checkFundingShare(grid, positionId, entry.side, entry.amount!);
+      }
+    } catch (e) {
+      logger.error("alerts", `[LiveGrid] Funding of grid ${grid.id} could not be recorded`, e);
+    }
   };
 
   /**
@@ -1484,6 +1571,8 @@ export function createLiveGridEnvironment(
         // Every read: a new position, one found after a reload, and a stop
         // refused before all get theirs here.
         protect(grid);
+        // Last: display only, after the booking and the protection.
+        noteFunding(grid);
       }
       return [...history];
     },

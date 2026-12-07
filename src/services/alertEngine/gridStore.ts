@@ -26,6 +26,7 @@
  * Class A (ADR-0001): strategy and execution ledger, `localStorage` only.
  */
 
+import { readGridFunding, type GridFundingMap } from "../../lib/calculators/gridRunFunding";
 import { Decimal } from "decimal.js";
 import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
@@ -137,6 +138,11 @@ export interface GridRuntimeRecord {
    * when a trigger fires. Beside the document, so the hash does not move.
    */
   liveAccountId?: string;
+  /**
+   * FEAT-0904 — the venue's funding per position of this live run, as last
+   * read. Present (even empty) when the run has been tracked since its start.
+   */
+  funding?: GridFundingMap;
   /**
    * FEAT-0851 — when the grid began waiting. Only a candle that closes after
    * this may fire the trigger, so a backfilled close cannot start the run.
@@ -353,6 +359,9 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     ].sort((a, b) => a - b);
     record.openSlots = clean;
   }
+  // FEAT-0904: survives a reload; dropped, the run would read as untracked.
+  const funding = readGridFunding(obj.funding);
+  if (funding !== undefined) record.funding = funding;
   return record;
 }
 

@@ -661,6 +661,25 @@
                 </div>
               {/if}
 
+              <!-- Funding the venue booked against this position: its own
+                   line, never folded into the realized PnL above. Hidden
+                   while the venue's figure has not been read. -->
+              {#if pos.funding !== undefined}
+                <div
+                  class="flex justify-between items-center text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30"
+                >
+                  <span class="text-[var(--text-secondary)]"
+                    >{$_("positionsList.funding")}:</span
+                  >
+                  <span
+                    class="font-mono text-[var(--text-secondary)]"
+                    title={$_("positionsList.fundingHint")}
+                  >
+                    {formatDynamicDecimal(pos.funding)}
+                  </span>
+                </div>
+              {/if}
+
               <!-- Active TP/SL, from the shared plan cache. Absent when the
                    position has none, and equally absent before the first
                    fetch resolves: there is nothing to show in either case,

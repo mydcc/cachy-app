@@ -299,6 +299,36 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(readGridState("grid-1")?.status).toBe("paused");
   });
 
+  it("tracks a live run's funding from its start (FEAT-0904)", async () => {
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts(),
+        placeGridOrder: async () => ({ clientId: "c", result: { orderId: "o" } }) as never,
+      }),
+    );
+    saveGrid(liveGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(readGridState("grid-1")?.funding).toEqual({});
+  });
+
+  it("drops the ended run's funding when the grid is armed again (FEAT-0904)", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    patchGridState("grid-1", {
+      status: "closed",
+      liveAccountId: "acc-1",
+      funding: { "pos-1": { side: "long", amount: "-8", verified: "-8" } },
+    });
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(readGridState("grid-1")?.status).toBe("waiting");
+    expect(readGridState("grid-1")?.funding).toBeUndefined();
+  });
+
   it("binds the executing account when the trader arms a live trigger", async () => {
     configure(livePorts());
     saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));

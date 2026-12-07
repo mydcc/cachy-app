@@ -144,6 +144,11 @@ describe("FEAT-0879 review #7 — the account's positions, read from the venue",
     expect(position.lastUpdated).toBe(7);
   });
 
+  it("carries the venue's funding, and none when it states none (FEAT-0904)", () => {
+    expect(omsPositionOf(venuePosition({ funding: "-0.2" }), 7).funding?.toString()).toBe("-0.2");
+    expect(omsPositionOf(venuePosition(), 7).funding).toBeUndefined();
+  });
+
   it("refuses a position whose size it cannot read, rather than reading it as flat", () => {
     expect(() => omsPositionOf(venuePosition({ size: "n/a" }), 0)).toThrow();
     expect(() => omsPositionOf(venuePosition({ size: undefined }), 0)).toThrow();

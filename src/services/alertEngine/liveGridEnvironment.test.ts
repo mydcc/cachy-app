@@ -34,6 +34,7 @@ import { BitunixApiError } from "../trade/tradeErrors";
 import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
+import type { GridRuntimeRecord } from "./gridStore";
 import {
     createLiveGridEnvironment,
     VENUE_EXIT_UNEXPLAINED,
@@ -2468,5 +2469,193 @@ describe("BUG-0889 — a grid with an order that cannot be booked", () => {
         await expect(env.placeGridOrder({ ...anOpening, leg: "close" })).rejects.toThrow("fills-unreadable");
 
         expect(place).not.toHaveBeenCalled();
+    });
+});
+
+describe("FEAT-0904 — a live run's funding on its record", () => {
+    const pos = (funding?: string): LiveBookPosition => ({
+        symbol: "BTCUSDT",
+        side: "long",
+        qty: "0.01",
+        positionId: "pos-1",
+        entryPrice: "41000",
+        funding,
+    });
+    const opening = (clientId?: string, tradeId = "t-1"): VenueTrade => ({
+        tradeId,
+        orderId: "o-1",
+        side: "BUY",
+        qty: new Decimal("0.01"),
+        price: new Decimal("41000"),
+        fee: new Decimal("0.2"),
+        at: 5000,
+        clientId,
+    });
+
+    function setup(trades: VenueTrade[], tracked = true) {
+        const record: GridRuntimeRecord = {
+            status: "active",
+            liveAccountId: "acc-1",
+            ...(tracked ? { funding: {} } : {}),
+        };
+        const writeFunding = vi.fn((_id: string, funding: GridRuntimeRecord["funding"]) => {
+            record.funding = funding;
+        });
+        const d = deps({ records: () => ({ "g-1": record }), writeFunding, readPositionTrades: async () => trades });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        return { d, env, record, writeFunding };
+    }
+
+    it("records the venue's figure and verifies it against the grid's own trades", async () => {
+        const { d, env, record } = setup([opening("grid:g-1:s0:open")]);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(record.funding?.["pos-1"]).toEqual({ side: "long", amount: "-0.5", verified: "-0.5" }),
+        );
+    });
+
+    it("marks a position shared when it holds an opening the grid did not make", async () => {
+        const { d, env, record } = setup([opening("grid:g-1:s0:open"), opening(undefined, "t-2")]);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+
+        await vi.waitFor(() => expect(record.funding?.["pos-1"]?.shared).toBe(true));
+    });
+
+    it("keeps the last figure of a position the venue no longer lists", () => {
+        const { d, env, record } = setup([opening("grid:g-1:s0:open")]);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+        d.positions.splice(0);
+        env.fills();
+
+        expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.5", closed: true });
+    });
+
+    function failing(error: Error) {
+        let now = 1000;
+        const readPositionTrades = vi.fn(async (): Promise<VenueTrade[]> => {
+            throw error;
+        });
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        const d = deps({
+            records: () => ({ "g-1": record }),
+            writeFunding: (_id, funding) => void (record.funding = funding),
+            readPositionTrades,
+        });
+        const env = createLiveGridEnvironment({ ...baseEnv(), now: () => now }, d.value);
+        d.positions.push(pos("-0.5"));
+        const passAt = async (ms: number) => {
+            now = ms;
+            env.fills();
+            await new Promise((r) => setTimeout(r, 0));
+        };
+        return { d, readPositionTrades, passAt };
+    }
+
+    it("backs off a share check that keeps failing", async () => {
+        const { readPositionTrades, passAt } = failing(new Error("offline"));
+        await passAt(1000);
+        await passAt(6000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+        // The second failure doubles the wait.
+        await passAt(11_000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+        await passAt(16_000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(3);
+    });
+
+    it("leaves an unbounded trade list alone until the venue's figure moves", async () => {
+        const { d, readPositionTrades, passAt } = failing(new Error("trades-unbounded"));
+        await passAt(1000);
+        await passAt(10_000_000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(1);
+
+        d.positions.splice(0, 1, pos("-0.6"));
+        await passAt(10_001_000);
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps booking fills when the funding cannot be stored", () => {
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        const d = deps({
+            records: () => ({ "g-1": record }),
+            writeFunding: () => {
+                throw new Error("QuotaExceededError");
+            },
+        });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.positions.push(pos("-0.5"));
+        d.fills.push({
+            gridId: "g-1",
+            slotIndex: 0,
+            leg: "open",
+            side: "BUY",
+            orderId: "o-1",
+            qty: new Decimal("0.01"),
+            price: new Decimal("41000"),
+            at: 5000,
+        } as LiveSlotFill);
+
+        expect(() => env.fills()).not.toThrow();
+        expect(d.journalEntries).toHaveLength(1);
+    });
+
+    it("checks again when the verdict cannot be stored, without an unhandled rejection", async () => {
+        let now = 1000;
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        const readPositionTrades = vi.fn(async () => [opening("grid:g-1:s0:open")]);
+        const d = deps({
+            records: () => ({ "g-1": record }),
+            writeFunding: (_id, funding) => {
+                if (funding["pos-1"]?.verified !== undefined) throw new Error("QuotaExceededError");
+                record.funding = funding;
+            },
+            readPositionTrades,
+        });
+        const env = createLiveGridEnvironment({ ...baseEnv(), now: () => now }, d.value);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+        await new Promise((r) => setTimeout(r, 0));
+        now = 6000;
+        env.fills();
+
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+        expect(record.funding?.["pos-1"]?.verified).toBeUndefined();
+    });
+
+    // A grid cycle already closed, then 0.01 open again. A manual add of 0.01
+    // that the list does not show yet must not be covered by the closed cycle.
+    const cycle = (): VenueTrade[] => [
+        opening("grid:g-1:s0:open", "t-1"),
+        { ...opening("grid:g-1:s0:close", "t-2"), side: "SELL" },
+        opening("grid:g-1:s0:open:c1", "t-3"),
+    ];
+
+    it("does not verify a list whose net is short of the position", async () => {
+        const { d, env, record } = setup(cycle());
+        d.positions.push({ ...pos("-0.5"), qty: "0.02" });
+        env.fills();
+        await new Promise((r) => setTimeout(r, 0));
+
+        expect(record.funding?.["pos-1"]).toEqual({ side: "long", amount: "-0.5" });
+    });
+
+    it("verifies once opens less closes are exactly the position", async () => {
+        const { d, env, record } = setup(cycle());
+        d.positions.push(pos("-0.5"));
+        env.fills();
+
+        await vi.waitFor(() => expect(record.funding?.["pos-1"]?.verified).toBe("-0.5"));
+    });
+
+    it("writes nothing for a run not tracked since its start", () => {
+        const { d, env, writeFunding } = setup([], false);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+
+        expect(writeFunding).not.toHaveBeenCalled();
     });
 });
