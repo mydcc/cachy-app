@@ -2481,8 +2481,8 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         entryPrice: "41000",
         funding,
     });
-    const opening = (clientId?: string): VenueTrade => ({
-        tradeId: "t-1",
+    const opening = (clientId?: string, tradeId = "t-1"): VenueTrade => ({
+        tradeId,
         orderId: "o-1",
         side: "BUY",
         qty: new Decimal("0.01"),
@@ -2517,7 +2517,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
     });
 
     it("marks a position shared when it holds an opening the grid did not make", async () => {
-        const { d, env, record } = setup([opening("grid:g-1:s0:open"), opening(undefined)]);
+        const { d, env, record } = setup([opening("grid:g-1:s0:open"), opening(undefined, "t-2")]);
         d.positions.push(pos("-0.5"));
         env.fills();
 
@@ -2624,6 +2624,31 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
 
         expect(readPositionTrades).toHaveBeenCalledTimes(2);
         expect(record.funding?.["pos-1"]?.verified).toBeUndefined();
+    });
+
+    // A grid cycle already closed, then 0.01 open again. A manual add of 0.01
+    // that the list does not show yet must not be covered by the closed cycle.
+    const cycle = (): VenueTrade[] => [
+        opening("grid:g-1:s0:open", "t-1"),
+        { ...opening("grid:g-1:s0:close", "t-2"), side: "SELL" },
+        opening("grid:g-1:s0:open:c1", "t-3"),
+    ];
+
+    it("does not verify a list whose net is short of the position", async () => {
+        const { d, env, record } = setup(cycle());
+        d.positions.push({ ...pos("-0.5"), qty: "0.02" });
+        env.fills();
+        await new Promise((r) => setTimeout(r, 0));
+
+        expect(record.funding?.["pos-1"]).toEqual({ side: "long", amount: "-0.5" });
+    });
+
+    it("verifies once opens less closes are exactly the position", async () => {
+        const { d, env, record } = setup(cycle());
+        d.positions.push(pos("-0.5"));
+        env.fills();
+
+        await vi.waitFor(() => expect(record.funding?.["pos-1"]?.verified).toBe("-0.5"));
     });
 
     it("writes nothing for a run not tracked since its start", () => {

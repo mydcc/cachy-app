@@ -872,6 +872,15 @@ export function createLiveGridEnvironment(
         const foreign = opens.some(
           (t) => t.clientId === undefined || gridClientIdOf(t.clientId)?.gridId !== grid.id,
         );
+        // A list can lag a just-filled add and still hold older openings. Only
+        // opens less closes equal to the position (none when it is gone) show
+        // that nothing is missing; a foreign opening needs no such proof.
+        const net = trades.reduce(
+          (sum, t) => (t.side === openSide ? sum.plus(t.qty) : sum.minus(t.qty)),
+          new Decimal(0),
+        );
+        const held = deps.venue.positions().find((p) => p.positionId === positionId)?.qty ?? 0;
+        if (!foreign && !net.eq(held)) return retry();
         deps.writeFunding?.(grid.id, {
           ...current,
           [positionId]: { ...entry, verified: amount, ...(foreign ? { shared: true } : {}) },

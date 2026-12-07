@@ -48,8 +48,10 @@ Branch `feat/grid-position-funding` (#4837):
 
 - The venue's cumulative `funding` is read from REST and the WebSocket onto the position, as its own line; absent stays unknown.
 - A live run records it per position from its start (a start refuses a position already on the grid's side, so each is counted from its opening) and shows it on the grid row, apart from the PnL.
-- The row shows "—" for a position that is unread, unchecked against its trades, or holds an opening the grid did not make; "incomplete" once a position closed or the run ended, because later settlements are not read from the history positions.
+- The row shows "—" for a position that is unread, holds an opening the grid did not make, or whose trades do not add up to its size yet (opens less closes).
+- "(incomplete)" marks a closed position or a frozen row: later settlements are not read from the history positions.
+- The figure is visible only while the row is. With a live account executing, a stopped grid's row is gone, and its final figure with it.
 - A position opened and closed while the app was not running is not in the figure.
 - Which sign means "paid" is not documented by the venue; the figure is shown uncoloured.
 
-Still open: the final figure of a closed position (history positions) and the backtest estimate.
+Still open: the final figure of a closed position (history positions), showing or journalling it after the run ends, and the backtest estimate.
