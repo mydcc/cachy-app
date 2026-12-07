@@ -365,8 +365,11 @@ export const FUNDING_CONFIRM_MS = 60_000;
  * request stays open until the browser drops it.
  */
 export const FUNDING_READ_TIMEOUT_MS = 30_000;
-/** FEAT-0904 — a share check walks up to twenty trade pages, so it may take longer. */
-export const FUNDING_CHECK_TIMEOUT_MS = 120_000;
+/**
+ * FEAT-0904 — a share check walks up to twenty trade pages, each given 8 s
+ * upstream, so the bound lies above what a slow but complete walk can take.
+ */
+export const FUNDING_CHECK_TIMEOUT_MS = 240_000;
 /** FEAT-0904 — the longest wait between two failing funding share checks. */
 const FUNDING_RETRY_MAX_MS = 15 * 60_000;
 
