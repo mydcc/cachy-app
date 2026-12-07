@@ -67,6 +67,7 @@
   import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
   import { gridRunFunding, type GridRunFunding } from "../../lib/calculators/gridRunFunding";
   import { botsState } from "../../stores/botsState.svelte";
+  import { settingsState } from "../../stores/settings.svelte";
   import {
     PAPER_ACCOUNT,
     isBotAccountExecuting,
@@ -318,11 +319,16 @@
       if (!life) continue;
       // When paper trading is off, closed grids stay out of the unavailable view;
       // non-closed grids render their `account_unavailable` row per FEAT-0819 AC 17.
-      // FEAT-0904: an ended live run with funding stays, to read its figure.
+      // FEAT-0904: an ended live run of the active account with funding stays,
+      // to read its figure.
       const readOnly = executing !== PAPER_ACCOUNT && life.status === "closed";
       if (
         readOnly &&
-        !(isLiveGrid(grid) && Object.keys(runtimeRecords[grid.id]?.funding ?? {}).length > 0)
+        !(
+          isLiveGrid(grid) &&
+          runtimeRecords[grid.id]?.liveAccountId === settingsState.activeAccountId &&
+          Object.keys(runtimeRecords[grid.id]?.funding ?? {}).length > 0
+        )
       ) {
         continue;
       }
@@ -884,7 +890,7 @@
               {/if}
             </div>
 
-            {#if stopConfirmGridId === row.id}
+            {#if stopConfirmGridId === row.id && !row.readOnly}
               <p
                 class="text-xs text-[var(--warning-color)] flex items-center gap-2 flex-wrap"
                 data-testid="grid-stop-confirm"
@@ -991,7 +997,7 @@
               </p>
               {@const offer = gridRiskOfferById[row.id]}
               <!-- FEAT-0876: an offer stands only in the state it was refused in. -->
-              {#if offer && offer.status === row.life.status}
+              {#if offer && offer.status === row.life.status && !row.readOnly}
                 <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
                   {#each offer.keys as key (key)}
                     <li>{$_(key)}</li>

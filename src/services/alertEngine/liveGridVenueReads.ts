@@ -318,9 +318,35 @@ export async function readAllTrades(
  * FEAT-0904 — the funding the position history states for one closed position;
  * `undefined` while it lists no such row or no readable figure.
  */
-export function closedPositionFundingOf(json: unknown, positionId: string): string | undefined {
+export function closedPositionFundingOf(
+  json: unknown,
+  positionId: string,
+  expected?: ClosedPositionExpectation,
+): string | undefined {
   const rows = (json as { data?: unknown } | null)?.data;
   if (!Array.isArray(rows)) throw new Error("positions-history-unreadable");
-  const row = rows.find((r: Record<string, unknown> | null) => String(r?.positionId) === positionId);
-  return fundingFigure((row as { funding?: unknown } | undefined)?.funding)?.toFixed();
+  const row = rows.find((r: Record<string, unknown> | null) => String(r?.positionId) === positionId) as
+    | { funding?: unknown; side?: unknown; ctime?: unknown }
+    | undefined;
+  if (row === undefined) return undefined;
+  // An id alone does not say it is this run's position: a row of the other
+  // side, or one opened before the run, is another one.
+  if (expected !== undefined) {
+    if (typeof row.side === "string" && row.side.toLowerCase() !== expected.side) return undefined;
+    const openedAt = Number(row.ctime);
+    if (expected.since !== undefined && openedAt > 0 && openedAt < expected.since - CLOCK_SKEW_MS) {
+      return undefined;
+    }
+  }
+  return fundingFigure(row.funding)?.toFixed();
 }
+
+/** FEAT-0904 — what the history row of a run's position must agree with. */
+export interface ClosedPositionExpectation {
+  side: "long" | "short";
+  /** The run's start, device clock. */
+  since?: number;
+}
+
+/** How far the venue's clock may trail the device's. */
+const CLOCK_SKEW_MS = 5 * 60_000;

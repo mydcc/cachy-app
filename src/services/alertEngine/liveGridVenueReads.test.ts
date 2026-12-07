@@ -332,5 +332,9 @@ describe("FEAT-0904 — the final funding of a closed position", () => {
     expect(closedPositionFundingOf(answer({ positionId: "2", funding: "" }), "2")).toBeUndefined();
     expect(closedPositionFundingOf(answer({ positionId: "2" }), "2")).toBeUndefined();
     expect(() => closedPositionFundingOf({}, "2")).toThrow("positions-history-unreadable");
+    const row = answer({ positionId: "2", funding: "-1", side: "LONG", ctime: 1_000_000 });
+    expect(closedPositionFundingOf(row, "2", { side: "long", since: 1_000_000 })).toBe("-1");
+    expect(closedPositionFundingOf(row, "2", { side: "short" })).toBeUndefined();
+    expect(closedPositionFundingOf(row, "2", { side: "long", since: 2_000_000 })).toBeUndefined();
   });
 });

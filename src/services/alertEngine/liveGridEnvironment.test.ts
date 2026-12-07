@@ -2593,7 +2593,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
             final: true,
         });
         expect(readClosedFunding).toHaveBeenCalledTimes(2);
-        expect(readClosedFunding).toHaveBeenCalledWith("pos-1");
+        expect(readClosedFunding).toHaveBeenCalledWith("pos-1", { side: "long", since: undefined });
     });
 
     it("counts a final figure only once a later read repeats it", async () => {
@@ -2714,10 +2714,49 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         close();
         await passAt(2000);
         record.status = "closed";
-        env.forgetEndedFunding();
+        env.forgetDroppedFunding();
         await settleAt(100_000);
 
         expect(record.funding?.["pos-1"]?.final).toBe(true);
+    });
+
+    it("never finalises a position that stayed open after the run ended", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        record.status = "closed";
+        await settleAt(2000);
+        close();
+        await settleAt(100_000);
+        await settleAt(200_000);
+
+        expect(readClosedFunding).not.toHaveBeenCalled();
+        expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.5", leftOpen: true });
+        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+    });
+
+    it("gives up on an ended run's history read after a bounded number of attempts", async () => {
+        const readClosedFunding = vi.fn(async () => undefined);
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        record.status = "closed";
+        for (let i = 1; i <= 30; i++) await settleAt(i * 10_000_000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(12);
+        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+    });
+
+    it("asks the history only for a row of the position's side since the run started", async () => {
+        const readClosedFunding = vi.fn(async () => "-0.7");
+        const { record, passAt, settleAt, close } = closing(readClosedFunding);
+        record.startedAt = 500;
+        await passAt(1000);
+        close();
+        record.status = "closed";
+        await settleAt(2000);
+
+        expect(readClosedFunding).toHaveBeenCalledWith("pos-1", { side: "long", since: 500 });
     });
 
     it("reads no history for a position still listed after the run ended", async () => {
@@ -2753,7 +2792,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         const funding = record.funding;
 
         record.funding = {};
-        env.forgetEndedFunding();
+        env.forgetDroppedFunding();
         record.funding = funding;
         await passAt(100_000);
 
@@ -2770,12 +2809,12 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
             throw new Error("unreadable");
         };
 
-        expect(() => env.forgetEndedFunding()).not.toThrow();
+        expect(() => env.forgetDroppedFunding()).not.toThrow();
     });
 
     it("reads no store for a prune with nothing noted", () => {
         const records = vi.fn(() => ({}));
-        createLiveGridEnvironment(baseEnv(), deps({ records }).value).forgetEndedFunding();
+        createLiveGridEnvironment(baseEnv(), deps({ records }).value).forgetDroppedFunding();
 
         expect(records).not.toHaveBeenCalled();
     });

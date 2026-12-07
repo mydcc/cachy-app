@@ -124,6 +124,7 @@ import BotsList from "./BotsList.svelte";
 import { alertState } from "../../stores/alerts.svelte";
 import { botsState } from "../../stores/botsState.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
+import { settingsState } from "../../stores/settings.svelte";
 
 const HASH = "ab".repeat(32);
 
@@ -1162,7 +1163,11 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         );
         alertState.gridsVersion += 1;
         paperState.setEnabled(false);
+        settingsState.activeAccountId = "acc-2";
         render();
+        expect(host.querySelector('[data-testid="grid-row-grid-ended"]')).toBeNull();
+        settingsState.activeAccountId = "acc-1";
+        flushSync();
 
         const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-ended"]');
         const line = row?.querySelector<HTMLElement>('[data-testid="grid-run-funding"]');

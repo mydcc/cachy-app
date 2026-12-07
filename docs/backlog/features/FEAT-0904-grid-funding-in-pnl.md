@@ -57,12 +57,13 @@ Branch `feat/grid-position-funding` (#4837):
 
 Branch `feat/grid-closed-position-funding`: a position that closes while the run is going gets its final figure from the position history (by `positionId`). It counts once a second read a minute later repeats it and the trades add up again; one read runs at a time.
 
-Branch `feat/grid-ended-run-funding`: an ended run of the executing account is still read on every beat, so a position closed by what also ended the run (its stop, a venue stop, a liquidation, a close by hand) gets its final figure. The sidebar keeps an ended live run with funding as a row without controls.
+Branch `feat/grid-ended-run-funding`: an ended run of the executing account is still read on every beat, so a position closed by what also ended the run (its stop, a venue stop, a liquidation, a close by hand) gets its final figure. With paper trading off, the sidebar keeps an ended live run of the active account with funding as a row without controls. A history row of the other side, or opened before the run, is not taken.
 
 Still open:
 
 - The figure is not written to the journal. Its sign is unverified, and the journal's cost figures would read it as paid.
 - A new run or an arming replaces the figure.
 - An ended run is read only while its account is executing and the app is open.
-- A position still listed after the run ended keeps its last sampled figure.
+- A position still listed after the run ended keeps its last sampled figure for good; the row stays incomplete.
+- An ended run's reads stop after 12 failures per app start.
 - The sidebar shows a running live grid as account unavailable (BUG-0910).

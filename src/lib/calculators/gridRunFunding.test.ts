@@ -101,6 +101,12 @@ describe("a closed position's final figure (FEAT-0904)", () => {
     expect(gridRunFunding(map, "frozen")?.incomplete).toBe(true);
   });
 
+  it("calls a final figure incomplete until its trades were checked", () => {
+    const map = { p1: { side: "long" as const, amount: "-1", closed: true, final: true } };
+    expect(gridRunFunding(map, "ended")).toEqual({ total: null, incomplete: true });
+    expect(gridRunFunding(map, "running")?.incomplete).toBe(true);
+  });
+
   it("calls an ended run incomplete while a position it held has no final figure", () => {
     const map = { p1: { side: "long" as const, amount: "-1", verified: "-1" } };
     expect(gridRunFunding(map, "running")?.incomplete).toBe(false);
