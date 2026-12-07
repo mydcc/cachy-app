@@ -2,7 +2,8 @@
 id: BUG-0910
 title: The sidebar's bot list reads a running live grid as account unavailable
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -32,12 +33,14 @@ Read a live grid's state, positions and orders in the sidebar from the venue boo
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect and fails without the fix
-- [ ] The test passes with the fix
+- [x] A test reproduces the defect and fails without the fix
+- [x] The test passes with the fix
 
 ## Out of scope
 
 Starting a live grid from the sidebar.
+
+Branch: `fix/sidebar-live-grid-state`. The sidebar offers no start for a live grid.
 
 ## Links
 
