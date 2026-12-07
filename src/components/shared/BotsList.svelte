@@ -188,6 +188,8 @@
     /** FEAT-0876 — a grid stored before every grid had to state its leverage. */
     leverageMissing: boolean;
     startRefusedReason: string | null;
+    /** The trend filter holds back new entries; nothing else on the row says so. */
+    trendBlocked: boolean;
     spacing: "arithmetic" | "geometric";
     levelCount: number;
     filledCount: number;
@@ -453,6 +455,10 @@
           life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
             ? (runtimeRecords[grid.id]?.startRefusedReason ?? "")
             : null,
+        trendBlocked:
+          grid.trend_filter !== undefined &&
+          runtimeRecords[grid.id]?.lastTrendFilter === false &&
+          (life.status === "active" || life.status === "paused"),
         spacing: grid.spacing,
         levelCount: grid.level_count,
         filledCount,
@@ -1049,6 +1055,12 @@
                 data-testid="grid-account-unavailable"
               >
                 {$_(row.live ? "botsList.grid.liveUnavailable" : "botsList.grid.accountUnavailable")}
+              </p>
+            {/if}
+
+            {#if row.trendBlocked}
+              <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-trend-blocked">
+                {$_("botsList.grid.trendBlocked")}
               </p>
             {/if}
 

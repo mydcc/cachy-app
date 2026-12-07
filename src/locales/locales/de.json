@@ -1261,6 +1261,7 @@
       "stopConfirmWithPosition": "{orders} ruhende Order(s) stornieren und den {side}-Anteil des Grids ({amount} {symbol}) schließen? Manuelle Zukäufe bleiben offen.",
       "stopConfirmWithPositionLive": "{orders} ruhende Order(s) stornieren und die gesamte {side}-Position auf der Börse ({amount} {symbol}) schließen, auch manuell Zugekauftes?",
       "liveUnavailable": "Dieses Live-Grid kann nicht gelesen werden: Sein Börsenkonto ist nicht das aktive, Orders und Positionen sind noch nicht gelesen, oder ein anderer Tab führt die Grids aus. Prüfe die Börse, bevor du dich auf dieses Grid verlässt.",
+      "trendBlocked": "Trendfilter: keine neuen Einstiege, bis eine geschlossene Kerze ihn erfüllt.",
       "stopConfirmOrdersOnly": "{orders} ruhende Order(s) auf {symbol} stornieren? Keine offene Position zu schließen.",
       "stopConfirmExecute": "Grid stoppen",
       "stopConfirmCancel": "Weiterlaufen lassen",

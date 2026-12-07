@@ -792,10 +792,11 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
   });
 
   it("lays no opening on a trend answer it could not renew on another account (BUG-0910)", async () => {
+    let executing = "acc-2";
     gridRuntime.configure(
       buildTestEnv({
         now: () => clockMs,
-        live: livePorts({ executingAccount: () => ({ id: "acc-2", venue: "bitunix" }) }),
+        live: livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }),
       }),
     );
     saveGrid(
@@ -815,6 +816,13 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
 
     expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
     expect(readGridState("grid-1")?.lastEvaluatedAnchorMs).toBeUndefined();
+
+    // Back on its own account, the next close reads the filter and lifts it.
+    executing = "acc-1";
+    testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    expect(readGridState("grid-1")?.lastTrendFilter).toBe(true);
   });
 
   it("stops a live grid with paper off", async () => {

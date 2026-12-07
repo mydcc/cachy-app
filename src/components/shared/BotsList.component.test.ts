@@ -1246,6 +1246,31 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(row()?.querySelector('[data-testid="grid-position-facts"]')?.textContent).toContain("0.02");
         });
 
+        it.each([
+            [false, true],
+            [true, false],
+        ])("says when the trend filter holds back entries (filter %s)", (answer, shown) => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+            grids[0].trend_filter = {
+                kind: "compare",
+                left: { kind: "price", field: "close" },
+                op: "gt",
+                right: { kind: "constant", value: "1" },
+                timeframe: "1h",
+            };
+            localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+            const states = JSON.parse(localStorage.getItem("cachy_grid_state_v1")!);
+            states["grid-live"].lastTrendFilter = answer;
+            localStorage.setItem("cachy_grid_state_v1", JSON.stringify(states));
+            alertState.gridsVersion += 1;
+            render();
+
+            expect(row()).not.toBeNull();
+            expect(has("grid-trend-blocked")).toBe(shown);
+        });
+
         it("offers no start for a live grid, which needs its own confirmation", () => {
             vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook([]));
             seedLive("armed");

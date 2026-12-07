@@ -800,6 +800,26 @@ describe("BotsTab order intent", () => {
     expect(host.querySelector('[data-testid="control-grid-leverage-missing-grid-b"]')).toBeNull();
   });
 
+  it("says when the trend filter holds back entries, and only then", () => {
+    const trend_filter = {
+      kind: "compare" as const,
+      left: { kind: "price" as const, field: "close" as const },
+      op: "gt" as const,
+      right: { kind: "constant" as const, value: "1" },
+      timeframe: "1h",
+    };
+    saveGrid({ ...grid("grid-a"), trend_filter });
+    saveGrid({ ...grid("grid-b"), trend_filter });
+    writeGridState("grid-a", { status: "active", lastTrendFilter: false });
+    writeGridState("grid-b", { status: "active", lastTrendFilter: true });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    expect(host.querySelector('[data-testid="control-grid-trend-blocked-grid-a"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="control-grid-trend-blocked-grid-b"]')).toBeNull();
+  });
+
   it("says why a triggered start was refused — FEAT-0851", () => {
     saveGrid(grid("grid-a"));
     writeGridState("grid-a", {

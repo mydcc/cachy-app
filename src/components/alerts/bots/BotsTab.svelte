@@ -926,6 +926,8 @@
         trail: { shifts: number; max: number } | null;
         /** FEAT-0851 — why a triggered start was refused, while the grid is closed on it. */
         startRefusedReason: string | null;
+        /** The trend filter holds back new entries. */
+        trendBlocked: boolean;
     }
 
     /** FEAT-0879 — a live grid bound to an account that no longer exists. */
@@ -1020,6 +1022,10 @@
                     life.status === "closed" && rec?.stopReason === "start_refused"
                         ? (rec.startRefusedReason ?? "")
                         : null,
+                trendBlocked:
+                    grid.trend_filter !== undefined &&
+                    rec?.lastTrendFilter === false &&
+                    (life.status === "active" || life.status === "paused"),
             };
         });
     });
@@ -2000,6 +2006,15 @@
                                     <td colspan="10">
                                         <p class="text-xs text-[var(--warning-color)]" role="status">
                                             {$_("botsList.grid.leverageMissing")}
+                                        </p>
+                                    </td>
+                                </tr>
+                            {/if}
+                            {#if view.trendBlocked}
+                                <tr class="error-row" data-testid={`control-grid-trend-blocked-${g.id}`}>
+                                    <td colspan="10">
+                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                            {$_("botsList.grid.trendBlocked")}
                                         </p>
                                     </td>
                                 </tr>
