@@ -34,6 +34,10 @@ export interface Position {
   // Unlike marginRate, the WS position channel *does* send realizedPNL on
   // every push (docs/bitunix-api/08_websocket.md:287) — kept live there.
   realizedPnl: Decimal;
+  // Cumulative funding the venue booked against this position; REST-only
+  // ("Get Pending Positions"), preserved across WS updates like marginRate.
+  // `realizedPnl` excludes it.
+  funding: Decimal;
 }
 
 export interface OpenOrder {
@@ -384,11 +388,13 @@ class AccountManager {
             : existing.marginMode,
           realizedPnl: safeDecimal(data.realizedPNL, existing.realizedPnl),
           // Preserve existing rarely updated fields — the WS position
-          // channel never sends liqPrice/markPrice/marginRate, only REST does.
+          // channel never sends liqPrice/markPrice/marginRate/funding, only
+          // REST does.
           liquidationPrice: existing.liquidationPrice,
           markPrice: existing.markPrice,
           breakEvenPrice: existing.breakEvenPrice,
           marginRate: existing.marginRate,
+          funding: existing.funding,
         };
         this.positions[index] = newPos;
       } else {
@@ -411,6 +417,9 @@ class AccountManager {
             side,
           ),
           marginRate: new Decimal(0),
+          // A WS-only position has not been hydrated from REST yet; 0 means
+          // "not read", the same convention marginRate uses above.
+          funding: new Decimal(0),
         };
         this.positions.push(newPos);
         this.notifyListeners();
@@ -604,6 +613,7 @@ class AccountManager {
         ),
         marginRate: parseDecimal(p.marginRate),
         realizedPnl: parseDecimal(p.realizedPnl),
+        funding: parseDecimal(p.funding),
       };
     });
     // BUG-0596: the positions lane is where Bitget's mode arrives — UTA puts

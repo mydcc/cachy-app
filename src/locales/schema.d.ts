@@ -3280,6 +3280,8 @@ export type TranslationKey =
   | "positionsList.margin"
   | "positionsList.marginRate"
   | "positionsList.realizedPnl"
+  | "positionsList.funding"
+  | "positionsList.fundingHint"
   | "positionsList.unrealizedPnl"
   | "positionsList.pnlToggleHint"
   | "positionsList.stalePriceBadge"

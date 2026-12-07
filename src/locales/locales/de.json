@@ -5411,6 +5411,8 @@
     "margin": "Margin",
     "marginRate": "Margin-Rate",
     "realizedPnl": "Realisiert",
+    "funding": "Funding",
+    "fundingHint": "Kumuliertes Funding, das die Börse für diese Position abgerechnet hat. Es ist nicht Teil des realisierten PnL oben.",
     "unrealizedPnl": "Unrealisierter PnL",
     "pnlToggleHint": "Unrealisierter PnL dieser Position. Klicken zum Wechseln zwischen Betrag, Prozent (ROI) und Balkenansicht.",
     "stalePriceBadge": "Alt",
