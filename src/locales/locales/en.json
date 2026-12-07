@@ -1247,6 +1247,8 @@
       "pnl": "Unrealized",
       "gridProfit": "Grid profit ({cycles, plural, one {# cycle} other {# cycles}})",
       "funding": "Funding",
+      "fundingHint": "Funding the exchange booked on this run's positions, as last read; not part of the PnL. — means unknown: not read or checked yet, or the position also holds quantity the grid did not open.",
+      "fundingIncomplete": "(incomplete)",
       "realized": "Realized",
       "total": "Total",
       "start": "Start",

@@ -26,6 +26,7 @@
  * While the paper book executes, the paper environment is returned untouched.
  */
 
+import { needsFundingCheck, sampleGridFunding, type GridFundingMap } from "../../lib/calculators/gridRunFunding";
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 
@@ -163,6 +164,8 @@ export interface LiveEnvironmentDeps {
    * behind it (ADL, a tiered liquidation reduction): halt the run, flatten nothing.
    */
   onPositionReduced?: (gridId: string) => void;
+  /** FEAT-0904 — stores the run's funding on its record; absent, none is tracked. */
+  writeFunding?: (gridId: string, funding: GridFundingMap) => void;
   /**
    * ADR-0031 decision 8 — a placement the venue refused, rate-limited or left
    * unanswered: the book is read before the next one.
@@ -825,6 +828,61 @@ export function createLiveGridEnvironment(
     if (changed) persistOpenings();
   };
 
+  /** FEAT-0904 — positions whose funding check is running, or when it may be retried. */
+  const fundingChecks = new Map<string, number | "reading">();
+
+  /**
+   * FEAT-0904 — the funding is the whole position's. A position that holds a
+   * trade the grid did not make is shared, and its figure is not the grid's.
+   * Asked again whenever the venue's figure moves.
+   */
+  const checkFundingShare = (grid: GridDocument, positionId: string, side: "long" | "short", amount: string) => {
+    const read = deps.readPositionTrades;
+    const wait = fundingChecks.get(positionId);
+    if (read === undefined || wait === "reading" || (wait !== undefined && clock() < wait)) return;
+    fundingChecks.set(positionId, "reading");
+    const retry = () => fundingChecks.set(positionId, clock() + EXIT_RETRY_MS);
+    void read(positionId, side).then(
+      (trades) => {
+        const openSide = side === "long" ? "BUY" : "SELL";
+        const opens = trades.filter((t) => t.side === openSide);
+        const current = deps.records()[grid.id]?.funding;
+        const entry = current?.[positionId];
+        // A list without the opening trade lags behind the position.
+        if (opens.length === 0 || current === undefined || entry === undefined) return void retry();
+        fundingChecks.delete(positionId);
+        const foreign = opens.some(
+          (t) => t.clientId === undefined || gridClientIdOf(t.clientId)?.gridId !== grid.id,
+        );
+        deps.writeFunding?.(grid.id, {
+          ...current,
+          [positionId]: { ...entry, verified: amount, ...(foreign ? { shared: true } : {}) },
+        });
+      },
+      (e) => {
+        retry();
+        logger.warn("alerts", `[LiveGrid] Trades of position ${positionId} unread; its funding stays unknown`, e);
+      },
+    );
+  };
+
+  /** FEAT-0904 — keeps the run's funding per position as the venue last stated it. */
+  const noteFunding = (grid: GridDocument): void => {
+    const record = deps.records()[grid.id];
+    if (record?.funding === undefined || !LIVE_GRID_RUNNING.has(record.status)) return;
+    if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
+    const held = [...ownPositions(grid)].map(([side, positionId]) => ({
+      positionId,
+      side,
+      funding: deps.venue.positions().find((p) => p.positionId === positionId)?.funding,
+    }));
+    const next = sampleGridFunding(record.funding, held);
+    if (JSON.stringify(next) !== JSON.stringify(record.funding)) deps.writeFunding?.(grid.id, next);
+    for (const [positionId, entry] of Object.entries(next)) {
+      if (needsFundingCheck(entry)) checkFundingShare(grid, positionId, entry.side, entry.amount!);
+    }
+  };
+
   /**
    * Review #5 — books an exit the grid did not make (the venue's stop, a
    * liquidation, a close by hand). Only once the venue's trades cover the
@@ -1317,18 +1375,6 @@ export function createLiveGridEnvironment(
         })
         .filter((position): position is PaperPosition => position !== null);
     },
-    // FEAT-0904: the funding baseline of a run is the venue's cumulative
-    // figure at first sight; an unread figure is null, never zero.
-    fundingOf: (positionId) => {
-      if (!active()) return null;
-      const position = deps.venue.positions().find((p) => p.positionId === positionId);
-      if (position?.funding === undefined) return null;
-      try {
-        return new Decimal(position.funding);
-      } catch {
-        return null;
-      }
-    },
     orders: () => {
       if (!active()) return base.orders();
       return deps.venue.orders().flatMap((order) => {
@@ -1474,6 +1520,7 @@ export function createLiveGridEnvironment(
         const bound = records[grid.id]?.liveAccountId;
         if (bound !== undefined && bound !== account) continue;
         notePositions(grid);
+        noteFunding(grid);
         for (const fill of deps.venue.drainFills(grid.id, bound === undefined ? account : undefined)) {
           const booked = bookFill(grid, fill, { id: deps.accountId(), size: deps.accountSize() });
           if (booked === null) continue;

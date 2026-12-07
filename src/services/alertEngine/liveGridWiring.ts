@@ -34,7 +34,7 @@ import type { JournalEntry } from "../../stores/types";
 import type { OMSOrder, OMSPosition } from "../omsTypes";
 import { normalizeMarginMode } from "../../utils/marginMode";
 import type { GridRuntimeEnvironment, LiveGridPorts } from "./gridRuntime";
-import type { GridRuntimeRecord } from "./gridStore";
+import { patchGridState, type GridRuntimeRecord } from "./gridStore";
 import {
   createLiveGridAdmission,
   createLiveGridHold,
@@ -556,6 +556,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         }),
       onExternalExit: (gridId) => deps.onExternalExit(gridId),
       onPositionReduced: (gridId) => deps.onPositionReduced(gridId),
+      writeFunding: (gridId, funding) => void patchGridState(gridId, { funding }),
       readPositionStops: async (symbol, positionId) =>
         positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
     },

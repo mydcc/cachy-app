@@ -16,9 +16,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import Decimal from "decimal.js";
 import type { PaperFill } from "../../stores/paperTrading.svelte";
-import { gridRunFunding, gridRunPnl } from "./gridRunPnl";
+import { gridRunPnl } from "./gridRunPnl";
 
 let seq = 0;
 function fill(
@@ -206,32 +205,5 @@ describe("FEAT-0871 — the run PnL of a neutral grid", () => {
 
     expect(pnl.gridProfit.toString()).toBe("50");
     expect(pnl.cycles).toBe(2);
-  });
-});
-
-describe("gridRunFunding (FEAT-0904)", () => {
-  const D = (v: string) => new Decimal(v);
-
-  it("is the position's funding less the baseline the run recorded", () => {
-    const got = gridRunFunding(
-      { positionIds: { long: "p1" }, fundingBaseline: { p1: "-1.5" } },
-      [{ positionId: "p1", funding: D("-2.25") }],
-    );
-    expect(got?.toString()).toBe("-0.75");
-  });
-
-  it("treats a position opened after the start as new (no baseline = zero)", () => {
-    const got = gridRunFunding({ positionIds: { short: "p2" } }, [
-      { positionId: "p2", funding: D("0.4") },
-    ]);
-    expect(got?.toString()).toBe("0.4");
-  });
-
-  it("is null, not zero, when the run's position funding was not read", () => {
-    expect(
-      gridRunFunding({ positionIds: { long: "p1" } }, [{ positionId: "p1" }]),
-    ).toBeNull();
-    expect(gridRunFunding({ positionIds: { long: "p1" } }, [])).toBeNull();
-    expect(gridRunFunding(undefined, [])).toBeNull();
   });
 });

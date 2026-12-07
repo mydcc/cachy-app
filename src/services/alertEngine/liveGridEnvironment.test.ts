@@ -34,6 +34,7 @@ import { BitunixApiError } from "../trade/tradeErrors";
 import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
+import type { GridRuntimeRecord } from "./gridStore";
 import {
     createLiveGridEnvironment,
     VENUE_EXIT_UNEXPLAINED,
@@ -2468,5 +2469,76 @@ describe("BUG-0889 — a grid with an order that cannot be booked", () => {
         await expect(env.placeGridOrder({ ...anOpening, leg: "close" })).rejects.toThrow("fills-unreadable");
 
         expect(place).not.toHaveBeenCalled();
+    });
+});
+
+describe("FEAT-0904 — a live run's funding on its record", () => {
+    const pos = (funding?: string): LiveBookPosition => ({
+        symbol: "BTCUSDT",
+        side: "long",
+        qty: "0.01",
+        positionId: "pos-1",
+        entryPrice: "41000",
+        funding,
+    });
+    const opening = (clientId?: string): VenueTrade => ({
+        tradeId: "t-1",
+        orderId: "o-1",
+        side: "BUY",
+        qty: new Decimal("0.01"),
+        price: new Decimal("41000"),
+        fee: new Decimal("0.2"),
+        at: 5000,
+        clientId,
+    });
+
+    function setup(trades: VenueTrade[], tracked = true) {
+        const record: GridRuntimeRecord = {
+            status: "active",
+            liveAccountId: "acc-1",
+            ...(tracked ? { funding: {} } : {}),
+        };
+        const writeFunding = vi.fn((_id: string, funding: GridRuntimeRecord["funding"]) => {
+            record.funding = funding;
+        });
+        const d = deps({ records: () => ({ "g-1": record }), writeFunding, readPositionTrades: async () => trades });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        return { d, env, record, writeFunding };
+    }
+
+    it("records the venue's figure and verifies it against the grid's own trades", async () => {
+        const { d, env, record } = setup([opening("grid:g-1:s0:open")]);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+
+        await vi.waitFor(() =>
+            expect(record.funding?.["pos-1"]).toEqual({ side: "long", amount: "-0.5", verified: "-0.5" }),
+        );
+    });
+
+    it("marks a position shared when it holds an opening the grid did not make", async () => {
+        const { d, env, record } = setup([opening("grid:g-1:s0:open"), opening(undefined)]);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+
+        await vi.waitFor(() => expect(record.funding?.["pos-1"]?.shared).toBe(true));
+    });
+
+    it("keeps the last figure of a position the venue no longer lists", () => {
+        const { d, env, record } = setup([opening("grid:g-1:s0:open")]);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+        d.positions.splice(0);
+        env.fills();
+
+        expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.5", closed: true });
+    });
+
+    it("writes nothing for a run not tracked since its start", () => {
+        const { d, env, writeFunding } = setup([], false);
+        d.positions.push(pos("-0.5"));
+        env.fills();
+
+        expect(writeFunding).not.toHaveBeenCalled();
     });
 });

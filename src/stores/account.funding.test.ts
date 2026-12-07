@@ -46,13 +46,24 @@ describe("accountState.hydratePositions funding", () => {
     it("carries the venue's cumulative funding into the position", () => {
         accountState.hydratePositions([venuePosition({ funding: "-0.25" })], "live");
 
-        expect(accountState.positions[0]?.funding.toString()).toBe("-0.25");
+        expect(accountState.positions[0]?.funding?.toString()).toBe("-0.25");
     });
 
-    it("reads a missing funding as zero, never as a dropped position", () => {
+    it("leaves a missing funding unknown, never zero", () => {
         accountState.hydratePositions([venuePosition()], "live");
 
         expect(accountState.positions).toHaveLength(1);
-        expect(accountState.positions[0]?.funding.toString()).toBe("0");
+        expect(accountState.positions[0]?.funding).toBeUndefined();
+    });
+
+    it("takes funding from a position push and keeps it over a push without", () => {
+        accountState.hydratePositions([venuePosition({ funding: "-0.25" })], "live");
+        const push = { positionId: "p-1", symbol: "BTCUSDT", side: "LONG", qty: "0.5", event: "UPDATE" };
+
+        accountState.updatePositionFromWs({ ...push, funding: "-0.5" });
+        expect(accountState.positions[0]?.funding?.toString()).toBe("-0.5");
+
+        accountState.updatePositionFromWs(push);
+        expect(accountState.positions[0]?.funding?.toString()).toBe("-0.5");
     });
 });

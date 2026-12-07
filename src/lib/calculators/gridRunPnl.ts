@@ -25,9 +25,8 @@
  * fees) and the realised total (every close, less every opening fee). The
  * unrealised part is the caller's, because it moves with the price.
  *
- * The paper account books no funding, so the fill PnL has no funding term. A
- * live run's funding is the venue's position figure, kept apart in
- * `gridRunFunding` below.
+ * The paper account books no funding, so there is no funding term here. A live
+ * run's funding is kept apart, in `gridRunFunding.ts`.
  */
 
 import { Decimal } from "decimal.js";
@@ -65,37 +64,6 @@ export interface GridRunPnl {
   cycles: number;
   /** Every close of the run (net of its fee) less every opening fee. */
   realized: Decimal;
-}
-
-/** FEAT-0904 — the record fields the funding line reads. */
-export interface GridFundingBoundary {
-  positionIds?: Record<string, string>;
-  fundingBaseline?: Record<string, string>;
-}
-
-/**
- * FEAT-0904 — funding the run has paid on the positions it holds now: the
- * venue's cumulative figure per position less the baseline recorded when the
- * run first saw it. `null` when the run knows no positions, or one position's
- * funding was not read: a missing term must not read as a zero cost.
- */
-export function gridRunFunding(
-  run: GridFundingBoundary | undefined,
-  positions: readonly { positionId?: string; funding?: Decimal }[],
-): Decimal | null {
-  const ids = run?.positionIds;
-  if (ids === undefined) return null;
-  const byId = new Map<string, { positionId?: string; funding?: Decimal }>();
-  for (const position of positions) {
-    if (position.positionId !== undefined) byId.set(position.positionId, position);
-  }
-  let total = new Decimal(0);
-  for (const id of Object.values(ids)) {
-    const funding = byId.get(id)?.funding;
-    if (funding === undefined) return null;
-    total = total.plus(funding.minus(run?.fundingBaseline?.[id] ?? 0));
-  }
-  return total;
 }
 
 interface OpenLot {

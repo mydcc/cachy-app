@@ -662,10 +662,9 @@
               {/if}
 
               <!-- Funding the venue booked against this position: its own
-                   line, never folded into the realized PnL above. Zero is
-                   also what a WS-only row carries before its REST snapshot,
-                   so it is hidden rather than shown as a real zero. -->
-              {#if pos.funding !== undefined && !pos.funding.isZero()}
+                   line, never folded into the realized PnL above. Hidden
+                   while the venue's figure has not been read. -->
+              {#if pos.funding !== undefined}
                 <div
                   class="flex justify-between items-center text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30"
                 >

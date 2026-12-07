@@ -1247,6 +1247,8 @@
       "pnl": "Unrealisiert",
       "gridProfit": "Grid-Gewinn ({cycles, plural, one {# Zyklus} other {# Zyklen}})",
       "funding": "Funding",
+      "fundingHint": "Funding, das die Börse auf die Positionen dieses Laufs gebucht hat, Stand der letzten Lesung; nicht im PnL enthalten. — heißt unbekannt: noch nicht gelesen oder geprüft, oder die Position enthält auch Menge, die das Grid nicht eröffnet hat.",
+      "fundingIncomplete": "(unvollständig)",
       "realized": "Realisiert",
       "total": "Gesamt",
       "start": "Starten",

@@ -138,12 +138,6 @@ export interface GridRuntimeEnvironment {
   feeRate: () => Decimal;
   symbolSteps: (symbol: string) => GridSymbolSteps;
   positions: () => readonly PaperPosition[];
-  /**
-   * FEAT-0904 — the venue's cumulative funding of one position, by id, or
-   * `null` when it was not read. A live grid records it as the baseline of
-   * its run; paper has no funding and leaves it out.
-   */
-  fundingOf?: (positionId: string) => Decimal | null;
   orders: () => readonly PaperOrder[];
   fills: () => readonly PaperFill[];
   /**
@@ -1746,23 +1740,6 @@ export class GridRuntime {
       const startedAfterFillId =
         allFills.length > 0 ? allFills[allFills.length - 1].fillId : undefined;
 
-      // FEAT-0904: what the run already holds is priced from this baseline;
-      // a position opened later is new and starts from its first read.
-      const positionIdsAtStart: Record<string, string> = {};
-      const fundingBaselineAtStart: Record<string, string> = {};
-      if (isLiveGrid(canonical)) {
-        for (const position of env.positions()) {
-          if (position.botId !== canonical.id) continue;
-          const id = position.positionId;
-          if (typeof id !== "string" || id.length === 0) continue;
-          positionIdsAtStart[position.side] = id;
-          const funding = env.fundingOf?.(id);
-          if (funding !== null && funding !== undefined) {
-            fundingBaselineAtStart[id] = funding.toString();
-          }
-        }
-      }
-
       const startEpoch = this.bookEpoch;
       const startedState = patchGridState(canonical.id, {
         status: "active",
@@ -1776,8 +1753,9 @@ export class GridRuntime {
         startPrice,
         trailShifts: undefined,
         lastTrailAnchorMs: undefined,
-        positionIds: positionIdsAtStart,
-        fundingBaseline: fundingBaselineAtStart,
+        // FEAT-0904: a live start refuses a position already on the grid's side,
+        // so every position of this run is counted from its own opening.
+        funding: isLiveGrid(canonical) ? {} : undefined,
         // BUG-0896: the start price is the first gap; nothing above it buys yet.
         lastTouch: { price: livePrice.toString(), direction: "start" },
         // FEAT-0876: what the trader accepted holds for this run's strategy, so
@@ -2176,51 +2154,6 @@ export class GridRuntime {
     });
   }
 
-  /**
-   * FEAT-0904 — keeps the run's venue positions and their funding baselines on
-   * its record, so its row can show the funding delta. Written only when
-   * something changed: positions appear and disappear, funding moves at
-   * settlement.
-   */
-  private noteRunPositions(
-    grid: GridDocument,
-    env: GridRuntimeEnvironment,
-    runtime: GridRuntimeRecord | undefined,
-  ): void {
-    if (!isLiveGrid(grid) || runtime === undefined) return;
-    if (
-      runtime.status !== "active" &&
-      runtime.status !== "paused" &&
-      runtime.status !== "stopping"
-    ) {
-      return;
-    }
-    const positionIds: Record<string, string> = {};
-    const fundingBaseline: Record<string, string> = { ...(runtime.fundingBaseline ?? {}) };
-    for (const position of env.positions()) {
-      if (position.botId !== grid.id) continue;
-      const id = position.positionId;
-      if (typeof id !== "string" || id.length === 0) continue;
-      positionIds[position.side] = id;
-      if (fundingBaseline[id] !== undefined) continue;
-      const funding = env.fundingOf?.(id);
-      if (funding !== null && funding !== undefined) fundingBaseline[id] = funding.toString();
-    }
-    const key = (rows: Record<string, string>): string =>
-      JSON.stringify(Object.entries(rows).sort(([a], [b]) => a.localeCompare(b)));
-    if (
-      key(positionIds) === key(runtime.positionIds ?? {}) &&
-      key(fundingBaseline) === key(runtime.fundingBaseline ?? {})
-    ) {
-      return;
-    }
-    patchGridState(grid.id, {
-      positionIds: Object.keys(positionIds).length > 0 ? positionIds : undefined,
-      fundingBaseline:
-        Object.keys(fundingBaseline).length > 0 ? fundingBaseline : undefined,
-    });
-  }
-
   private async reconcileGridUnlocked(
     grid: GridDocument,
     env: GridRuntimeEnvironment,
@@ -2244,7 +2177,6 @@ export class GridRuntime {
     }
     const liveErr = this.checkLiveRun(canonical, env, runtime);
     if (liveErr) return liveErr;
-    this.noteRunPositions(canonical, env, runtime);
     if (runtime?.status === "stopping") {
       return this.stopGridInternal(grid.id, runtime.stopReason ?? "manual");
     }

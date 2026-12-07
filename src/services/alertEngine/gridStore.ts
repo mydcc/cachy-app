@@ -26,6 +26,7 @@
  * Class A (ADR-0001): strategy and execution ledger, `localStorage` only.
  */
 
+import { readGridFunding, type GridFundingMap } from "../../lib/calculators/gridRunFunding";
 import { Decimal } from "decimal.js";
 import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
@@ -138,13 +139,10 @@ export interface GridRuntimeRecord {
    */
   liveAccountId?: string;
   /**
-   * FEAT-0904 — the venue positions of this run by side, so its row can price
-   * them, and each position's cumulative funding when the run first saw it.
-   * The row shows current funding minus the baseline; a position opened later
-   * is new and has no baseline (zero).
+   * FEAT-0904 — the venue's funding per position of this live run, as last
+   * read. Present (even empty) when the run has been tracked since its start.
    */
-  positionIds?: Record<string, string>;
-  fundingBaseline?: Record<string, string>;
+  funding?: GridFundingMap;
   /**
    * FEAT-0851 — when the grid began waiting. Only a candle that closes after
    * this may fire the trigger, so a backfilled close cannot start the run.
@@ -260,16 +258,6 @@ function isPositiveDecimal(text: string): boolean {
   }
 }
 
-/** A persisted id → value map, or `undefined` when nothing usable is in it. */
-function stringRecordOf(raw: unknown): Record<string, string> | undefined {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof value === "string" && value.length > 0) out[key] = value;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
 function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
@@ -371,12 +359,9 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     ].sort((a, b) => a - b);
     record.openSlots = clean;
   }
-  // FEAT-0904: the run's positions and funding baselines survive a reload;
-  // dropping them here would silently reset the delta to the whole figure.
-  const positionIds = stringRecordOf(obj.positionIds);
-  if (positionIds !== undefined) record.positionIds = positionIds;
-  const fundingBaseline = stringRecordOf(obj.fundingBaseline);
-  if (fundingBaseline !== undefined) record.fundingBaseline = fundingBaseline;
+  // FEAT-0904: survives a reload; dropped, the run would read as untracked.
+  const funding = readGridFunding(obj.funding);
+  if (funding !== undefined) record.funding = funding;
   return record;
 }
 

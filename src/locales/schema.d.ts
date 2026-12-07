@@ -1079,6 +1079,8 @@ export type TranslationKey =
   | "botsList.grid.pnl"
   | "botsList.grid.gridProfit"
   | "botsList.grid.funding"
+  | "botsList.grid.fundingHint"
+  | "botsList.grid.fundingIncomplete"
   | "botsList.grid.realized"
   | "botsList.grid.total"
   | "botsList.grid.start"

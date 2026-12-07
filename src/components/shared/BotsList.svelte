@@ -64,7 +64,8 @@
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
-  import { gridRunFunding, gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
+  import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
+  import { gridRunFunding, type GridRunFunding } from "../../lib/calculators/gridRunFunding";
   import { botsState } from "../../stores/botsState.svelte";
   import {
     PAPER_ACCOUNT,
@@ -172,8 +173,8 @@
     pnl: Decimal | null;
     /** FEAT-0868 — completed cycles and realised result of the current run. */
     runPnl: GridRunPnl | null;
-    /** FEAT-0904 — funding of the run's held positions, less its baseline. */
-    funding: Decimal | null;
+    /** FEAT-0904 — a live run's funding, apart from its PnL. */
+    funding: GridRunFunding | null;
   }
 
   type Row = BotRow | GridRow | LingeringRow;
@@ -365,7 +366,7 @@
         positions: ownedPositions.map((position) => ({ position, pnl: null })),
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
-        funding: gridRunFunding(runtimeRecords[grid.id], pricedPositions ?? []),
+        funding: gridRunFunding(runtimeRecords[grid.id]?.funding, life.status === "closed"),
       });
     }
 
@@ -1036,16 +1037,20 @@
               </p>
             {/if}
 
-            {#if row.funding !== null && !row.funding.isZero()}
-              <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-run-funding">
+            {#if row.funding}
+              <p
+                class="text-xs text-[var(--text-secondary)]"
+                title={$_("botsList.grid.fundingHint")}
+                data-testid="grid-run-funding"
+              >
                 {$_("botsList.grid.funding")}
-                <span
-                  class="font-mono"
-                  class:text-[var(--success-color)]={row.funding.gt(0)}
-                  class:text-[var(--danger-color)]={row.funding.isNegative()}
-                >
-                  {row.funding.gt(0) ? "+" : ""}{formatDynamicDecimal(row.funding)}
+                <!-- Uncoloured: the venue does not document which sign is paid. -->
+                <span class="font-mono text-[var(--text-primary)]">
+                  {row.funding.total === null ? "—" : formatDynamicDecimal(row.funding.total)}
                 </span>
+                {#if row.funding.incomplete}
+                  {$_("botsList.grid.fundingIncomplete")}
+                {/if}
               </p>
             {/if}
 
