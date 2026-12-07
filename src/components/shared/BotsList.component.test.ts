@@ -1143,6 +1143,34 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         expect(line?.textContent).toContain(lookup(en, "botsList.grid.fundingIncomplete"));
     });
 
+    it("keeps an ended live run's funding on a read-only row (FEAT-0904)", () => {
+        seedGrid("grid-ended");
+        const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+        grids[0].consequence_level = "send";
+        localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+        localStorage.setItem(
+            "cachy_grid_state_v1",
+            JSON.stringify({
+                "grid-ended": {
+                    status: "closed",
+                    liveAccountId: "acc-1",
+                    funding: {
+                        "pos-1": { side: "long", amount: "-8", verified: "-8", closed: true, final: true },
+                    },
+                },
+            }),
+        );
+        alertState.gridsVersion += 1;
+        paperState.setEnabled(false);
+        render();
+
+        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-ended"]');
+        const line = row?.querySelector<HTMLElement>('[data-testid="grid-run-funding"]');
+        expect(line?.textContent).toContain("-8");
+        expect(line?.textContent).not.toContain(lookup(en, "botsList.grid.fundingIncomplete"));
+        expect(row?.querySelector('[data-testid="grid-start"]')).toBeNull();
+    });
+
     it("reads account_unavailable when paper trading is off and states both ladder and stop-out are frozen", () => {
         seedGrid("grid-frozen");
         setGridState("grid-frozen", "active", [0]);

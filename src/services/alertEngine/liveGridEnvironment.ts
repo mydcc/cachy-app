@@ -470,8 +470,10 @@ export type LiveGridEnvironment = GridRuntimeEnvironment & {
   holdsSide: (gridId: string, side: "long" | "short") => boolean;
   /** BUG-0887 — journals the waiting fills of a grid whose account is gone. */
   journalOrphanedFills: (gridId: string, accountId: string) => void;
-  /** FEAT-0904 — drops what was noted for funding reads of runs that ended. */
+  /** FEAT-0904 — drops what was noted for funding figures no record holds any more. */
   forgetEndedFunding: () => void;
+  /** FEAT-0904 — reads what ended runs of the executing account still owe. */
+  settleEndedFunding: () => void;
 };
 
 /**
@@ -936,18 +938,18 @@ export function createLiveGridEnvironment(
   let readingFinal = false;
 
   /**
-   * FEAT-0904 — nothing noted for a run outlives it: stopped, armed anew or
-   * deleted. A running share check keeps its guard until it settles or times out.
+   * FEAT-0904 — nothing noted outlives its figure on the record: gone with a
+   * new run, an arming or a deletion. A stopped run keeps its figures and is
+   * still read. A running share check keeps its guard until it settles or
+   * times out.
    */
   const forgetEndedFunding = (known?: ReturnType<typeof deps.records>): void => {
     if (finalReads.size === 0 && fundingChecks.size === 0) return;
     // A cleanup for a display figure: it must not stop the pass it runs in.
     try {
       const records = known ?? deps.records();
-      const ended = (gridId: string, positionId: string) => {
-        const record = records[gridId];
-        return !record || !LIVE_GRID_RUNNING.has(record.status) || record.funding?.[positionId] === undefined;
-      };
+      const ended = (gridId: string, positionId: string) =>
+        records[gridId]?.funding?.[positionId] === undefined;
       for (const [positionId, note] of finalReads) {
         if (ended(note.gridId, positionId)) finalReads.delete(positionId);
       }
@@ -989,8 +991,8 @@ export function createLiveGridEnvironment(
         if (amount === undefined) return retry();
         const record = deps.records()[grid.id];
         const entry = record?.funding?.[positionId];
-        // Stopped or armed anew meanwhile: not this run's any more.
-        if (record?.funding === undefined || entry === undefined || !LIVE_GRID_RUNNING.has(record.status)) {
+        // Armed or started anew meanwhile: not this run's any more.
+        if (record?.funding === undefined || entry === undefined) {
           return void finalReads.delete(positionId);
         }
         if (!needsFinalFunding(entry)) return void finalReads.delete(positionId);
@@ -1025,17 +1027,50 @@ export function createLiveGridEnvironment(
         side,
         funding: deps.venue.positions().find((p) => p.positionId === positionId)?.funding,
       }));
-      const next = sampleGridFunding(record.funding, held);
-      if (JSON.stringify(next) !== JSON.stringify(record.funding)) deps.writeFunding?.(grid.id, next);
-      for (const [positionId, entry] of Object.entries(next)) {
-        if (needsFundingCheck(entry)) checkFundingShare(grid, positionId, entry.side, entry.amount!);
-        // Still listed by the venue means not closed, whatever the grid holds.
-        if (needsFinalFunding(entry) && !deps.venue.positions().some((p) => p.positionId === positionId)) {
-          readFinalFunding(grid, positionId);
-        }
-      }
+      recordFunding(grid, record.funding, sampleGridFunding(record.funding, held));
     } catch (e) {
       logger.error("alerts", `[LiveGrid] Funding of grid ${grid.id} could not be recorded`, e);
+    }
+  };
+
+  /** FEAT-0904 — stores a sample and asks for what its figures still lack. */
+  const recordFunding = (grid: GridDocument, previous: GridFundingMap, next: GridFundingMap): void => {
+    if (JSON.stringify(next) !== JSON.stringify(previous)) deps.writeFunding?.(grid.id, next);
+    for (const [positionId, entry] of Object.entries(next)) {
+      if (needsFundingCheck(entry)) checkFundingShare(grid, positionId, entry.side, entry.amount!);
+      // Still listed by the venue means not closed, whatever the grid holds.
+      if (needsFinalFunding(entry) && !deps.venue.positions().some((p) => p.positionId === positionId)) {
+        readFinalFunding(grid, positionId);
+      }
+    }
+  };
+
+  /**
+   * FEAT-0904 — a close that also ends the run (its stop, a venue stop, a
+   * liquidation, a close by hand) leaves the final figure unread. A position
+   * the venue still lists keeps its last figure: what it accrues after the run
+   * is not sampled.
+   */
+  const settleEndedFunding = (): void => {
+    if (!active()) return;
+    // A display figure: whatever fails here must not stop the beat.
+    try {
+      if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
+      const account = deps.accountId();
+      const records = deps.records();
+      for (const grid of liveGrids()) {
+        const record = records[grid.id];
+        if (record?.status !== "closed" || record.funding === undefined) continue;
+        // The history is per account: another one would not list the position.
+        if (record.liveAccountId !== account) continue;
+        const listed = new Set(deps.venue.positions().map((p) => p.positionId));
+        const held = Object.entries(record.funding)
+          .filter(([positionId]) => listed.has(positionId))
+          .map(([positionId, entry]) => ({ positionId, side: entry.side }));
+        recordFunding(grid, record.funding, sampleGridFunding(record.funding, held));
+      }
+    } catch (e) {
+      logger.error("alerts", "[LiveGrid] Funding of ended runs could not be read", e);
     }
   };
 
@@ -1666,6 +1701,7 @@ export function createLiveGridEnvironment(
       return { failed: sent.failed + hidden.failed };
     },
     forgetEndedFunding,
+    settleEndedFunding,
     fills: () => {
       if (!active()) return base.fills();
       if (deps.venue.needsReconcile()) void deps.reconcile?.();

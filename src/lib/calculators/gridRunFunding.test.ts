@@ -33,13 +33,13 @@ describe("gridRunFunding (FEAT-0904)", () => {
     const flat = sampleGridFunding(first, []);
     const reopened = sampleGridFunding(flat, [long("p2", "0")]);
 
-    const got = gridRunFunding(reopened, false);
+    const got = gridRunFunding(reopened, "running");
     expect(got?.total?.toString()).toBe("-8");
     expect(got?.incomplete).toBe(true);
   });
 
   it("never reads an unread figure as zero", () => {
-    expect(gridRunFunding(sampleGridFunding({}, [long("p1")]), false)?.total).toBeNull();
+    expect(gridRunFunding(sampleGridFunding({}, [long("p1")]), "running")?.total).toBeNull();
   });
 
   it("keeps the last figure when a read comes without one", () => {
@@ -50,24 +50,24 @@ describe("gridRunFunding (FEAT-0904)", () => {
   it("shows no total until the trades were checked at the current figure", () => {
     const first = sampleGridFunding({}, [long("p1", "-1")]);
     expect(needsFundingCheck(first.p1)).toBe(true);
-    expect(gridRunFunding(first, false)?.total).toBeNull();
+    expect(gridRunFunding(first, "running")?.total).toBeNull();
 
     first.p1.verified = "-1";
-    expect(gridRunFunding(first, false)).toMatchObject({ incomplete: false });
-    expect(gridRunFunding(first, false)?.total?.toString()).toBe("-1");
-    expect(gridRunFunding(sampleGridFunding(first, [long("p1", "-2")]), false)?.total).toBeNull();
+    expect(gridRunFunding(first, "running")).toMatchObject({ incomplete: false });
+    expect(gridRunFunding(first, "running")?.total?.toString()).toBe("-1");
+    expect(gridRunFunding(sampleGridFunding(first, [long("p1", "-2")]), "running")?.total).toBeNull();
   });
 
   it("shows no total for a shared position", () => {
     const map = { p1: { side: "long" as const, amount: "-1", verified: "-1", shared: true } };
-    expect(gridRunFunding(map, false)?.total).toBeNull();
+    expect(gridRunFunding(map, "running")?.total).toBeNull();
   });
 
   it("marks an ended run's total incomplete and shows nothing without positions", () => {
     const map = { p1: { side: "long" as const, amount: "0" } };
-    expect(gridRunFunding(map, true)?.incomplete).toBe(true);
-    expect(gridRunFunding({}, false)).toBeNull();
-    expect(gridRunFunding(undefined, false)).toBeNull();
+    expect(gridRunFunding(map, "ended")?.incomplete).toBe(true);
+    expect(gridRunFunding({}, "running")).toBeNull();
+    expect(gridRunFunding(undefined, "running")).toBeNull();
   });
 
   it("survives a reload; a damaged amount is unread", () => {
@@ -91,13 +91,20 @@ describe("a closed position's final figure (FEAT-0904)", () => {
   });
 
   it("does not call a shared closed position incomplete", () => {
-    expect(gridRunFunding({ p1: { ...closed, shared: true } }, false)?.incomplete).toBe(false);
+    expect(gridRunFunding({ p1: { ...closed, shared: true } }, "running")?.incomplete).toBe(false);
   });
 
-  it("completes the total, unless the run has ended", () => {
+  it("completes the total, unless the row is frozen", () => {
     const map = { p1: { ...closed, final: true } };
-    expect(gridRunFunding(map, false)?.incomplete).toBe(false);
-    expect(gridRunFunding(map, true)?.incomplete).toBe(true);
+    expect(gridRunFunding(map, "running")?.incomplete).toBe(false);
+    expect(gridRunFunding(map, "ended")?.incomplete).toBe(false);
+    expect(gridRunFunding(map, "frozen")?.incomplete).toBe(true);
+  });
+
+  it("calls an ended run incomplete while a position it held has no final figure", () => {
+    const map = { p1: { side: "long" as const, amount: "-1", verified: "-1" } };
+    expect(gridRunFunding(map, "running")?.incomplete).toBe(false);
+    expect(gridRunFunding(map, "ended")?.incomplete).toBe(true);
   });
 
   it("is kept over a reload and forgotten when the position shows up again", () => {

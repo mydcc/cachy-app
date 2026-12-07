@@ -603,6 +603,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       // The tab lock is granted after the mount's read, and live grids can be
       // switched on later: an owed book is read before anyone asks to start.
       if (venue.needsReconcile()) void reconcile();
+      env.settleEndedFunding();
       const running = runningLiveGrid();
       // BUG-0885: a fill waiting on the device counts toward the day's loss
       // even when no grid runs any more.

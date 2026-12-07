@@ -117,18 +117,27 @@ export function needsFinalFunding(entry: GridPositionFunding): boolean {
 export interface GridRunFunding {
   /** `null` when a position's share is unread, unchecked or shared. */
   total: Decimal | null;
-  /** The run ended or a closed position's final figure is unread. A shared one owes none. */
+  /**
+   * A final figure is still unread, or the row is frozen. A shared position
+   * owes none.
+   */
   incomplete: boolean;
 }
 
-/** `null` when there is nothing to show: no tracked position. */
+/**
+ * `null` when there is nothing to show: no tracked position. An `ended` run is
+ * complete once every position it held has its final figure.
+ */
 export function gridRunFunding(
   funding: GridFundingMap | undefined,
-  ended: boolean,
+  run: "running" | "ended" | "frozen",
 ): GridRunFunding | null {
   const entries = Object.values(funding ?? {});
   if (entries.length === 0) return null;
-  const incomplete = ended || entries.some(needsFinalFunding);
+  const incomplete =
+    run === "frozen" ||
+    entries.some(needsFinalFunding) ||
+    (run === "ended" && entries.some((entry) => !entry.final && !entry.shared));
   let total = new Decimal(0);
   for (const entry of entries) {
     if (entry.shared || entry.amount === null || needsFundingCheck(entry)) {
