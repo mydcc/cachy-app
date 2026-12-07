@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-06
 - **Deciders:** opencode (proposal), owner to confirm
+- **Amended:** 2026-12-07 — funding may be estimated on its own line (FEAT-0904)
 
 ## Context
 
@@ -73,7 +74,8 @@ and the stop-out's close. The report shows fees split by maker and taker.
 **6. What is not modelled is stated, not zeroed.** Funding, slippage beyond
 rule 1, partial fills, queue position and venue outages are not modelled. The
 report names each as "not modelled". It does not print a zero line for funding
-or slippage, because a zero reads as a measurement.
+or slippage, because a zero reads as a measurement. For funding, see the
+amendment below.
 
 **7. Two truths, plus the liquidation path.** The report shows realised PnL of
 closed levels and mark-to-market equity, and the liquidation path check of
@@ -124,8 +126,8 @@ It states that it is a simulation and makes no return claim: no annualised or
 - Reading a candle that has not closed, or one after the evaluation point.
 - Filling a resting order on a touch, filling in the candle that created the
   order, or letting a level fill before a stop touched in the same candle.
-- Printing a zero or an estimate for funding or slippage instead of "not
-  modelled".
+- Printing a zero or an estimate for slippage, or a zero for unknown funding,
+  instead of "not modelled". A funding estimate is bound to the amendment below.
 - Using candles from a cache entry that does not name its venue for a backtest.
 - Sending the document, the hash or the report off the device.
 - Any return, yield or "expected profit" figure in the report.
@@ -135,10 +137,34 @@ It states that it is a simulation and makes no return claim: no annualised or
 - **Optimistic touch-fill model.** Fills when price touches a level. Rejected:
   it books fills the queue would not have given and flatters every grid.
 - **Estimating funding and slippage.** Rejected: an invented number looks like
-  a measurement. A stated gap is honest.
+  a measurement. A stated gap is honest. The amendment below reopens funding.
 - **A separate backtest implementation of the grid rules.** Rejected: it drifts
   from the runtime (point 2).
 - **Leaving the cache key as `symbol:tf`.** Rejected: it reports on another
   venue's prices under a venue's name.
 - **Parameter sweeps in the same stage.** Rejected: they invite over-fitting;
   out of scope for FEAT-0880.
+
+## Amendment (funding estimate)
+
+**Amendment status:** Accepted
+**Amendment deciders:** owner, 2026-12-07. The rest of this ADR stays Proposed.
+
+The owner decided for FEAT-0904 that the backtest states funding. This narrows
+point 6, point 9 and the ban on estimating funding; slippage is unaffected.
+
+- The estimate is net position times the settlement's mark price times its
+  rate, read from the venue's funding history. A positive rate means longs pay
+  (Bitunix Help Center, "Introduction of Funding Rates").
+- It is its own line, labelled as an estimate. Realised PnL, equity and fees do
+  not include it.
+- The report shows paid and received. The trader can switch to costs only, where
+  a received or zero sum reads as "no funding costs estimated".
+- A settlement inside a candle takes the costliest position that candle's fills
+  could have left: all its buys first, or all its sells first.
+- A history that does not cover the whole replay evenly spaced (a hole, or a
+  changed interval), or a held settlement without a mark price, gives no figure: the report says so and keeps
+  funding listed as not modelled. No zero is printed for it.
+- Beyond candles, public funding-history requests for the symbol leave the
+  device, carrying no user identity.
+

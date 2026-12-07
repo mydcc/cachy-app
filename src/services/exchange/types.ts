@@ -184,6 +184,8 @@ export interface AccountPort {
         symbol: string,
         limit?: number,
         priority?: RequestPriority,
+        /** Newest settlement wanted, to page backwards. */
+        endTime?: number,
     ): Promise<FundingRateHistoryItem[]>;
 
     /**

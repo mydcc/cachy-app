@@ -89,6 +89,8 @@
               : t("settings.automation.grid.backtestRunning"),
     );
     let report = $derived(outcome?.ok ? outcome.report : null);
+    /** FEAT-0904 — show the funding estimate only when it is a cost. Not kept. */
+    let fundingCostsOnly = $state(false);
     let source = $derived(outcome?.ok ? outcome.source : null);
 
     function utc(ms: number): string {
@@ -171,6 +173,29 @@
                 taker: money(report.replay.fees.taker),
             })}
         </p>
+        {#if report.funding !== undefined}
+            <p class="text-[var(--text-secondary)]" data-testid="grid-backtest-funding">
+                {#if report.funding === null}
+                    {t("settings.automation.grid.backtestFundingUnknown")}
+                {:else if fundingCostsOnly && !report.funding.paid.gt(0)}
+                    {t("settings.automation.grid.backtestFundingNoCost", { count: report.funding.settlements })}
+                {:else}
+                    {t(
+                        report.funding.paid.isNegative()
+                            ? "settings.automation.grid.backtestFundingReceived"
+                            : "settings.automation.grid.backtestFundingPaid",
+                        // Four places: small amounts must not read as zero.
+                        { amount: report.funding.paid.abs().toFixed(4), count: report.funding.settlements },
+                    )}
+                {/if}
+            </p>
+            {#if report.funding !== null}
+                <label class="flex items-center gap-2 text-[var(--text-secondary)]">
+                    <input type="checkbox" bind:checked={fundingCostsOnly} data-testid="grid-backtest-funding-costs-only" />
+                    {t("settings.automation.grid.backtestFundingCostsOnly")}
+                </label>
+            {/if}
+        {/if}
         {#if source !== null}
             <p class="text-[var(--text-secondary)]" data-testid="grid-backtest-source">
                 {t("settings.automation.grid.backtestSource", {

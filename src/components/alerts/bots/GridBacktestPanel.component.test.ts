@@ -368,3 +368,90 @@ describe("GridBotEditor — FEAT-0880 backtest entry", () => {
         expect(onbacktest).not.toHaveBeenCalled();
     });
 });
+
+describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
+  let host: HTMLElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = null;
+    host.remove();
+  });
+
+  function line(funding: GridBacktestReport["funding"]): string | undefined {
+    component = mount(GridBacktestPanel, {
+      target: host,
+      props: { outcome: { ok: true, report: report({ funding }), source }, busy: false, onrun: vi.fn(), t: tr },
+    });
+    flushSync();
+    return host.querySelector('[data-testid="grid-backtest-funding"]')?.textContent?.trim();
+  }
+
+  it("names what the grid would have paid", () => {
+    expect(line({ paid: D("1.234"), settlements: 3 })).toContain("paid 1.2340");
+  });
+
+  it("names what it would have received, without a sign to misread", () => {
+    expect(line({ paid: D("-1.234"), settlements: 3 })).toContain("received 1.2340");
+  });
+
+  it("does not print a small amount as zero", () => {
+    expect(line({ paid: D("0.0012"), settlements: 3 })).toContain("paid 0.0012");
+  });
+
+  it("counts one settlement in the singular, in both languages", () => {
+    for (const [bundle, plural] of [
+      [en, "{count, plural, one {# settlement} other {# settlements}}"],
+      [de, "{count, plural, one {# Abrechnung} other {# Abrechnungen}}"],
+    ] as const) {
+      const g = bundle.settings.automation.grid;
+      for (const key of ["backtestFundingPaid", "backtestFundingReceived", "backtestFundingNoCost"] as const) {
+        expect(g[key]).toContain(plural);
+      }
+    }
+  });
+
+  it("does not claim on the fees line that funding is not charged", () => {
+    for (const bundle of [en, de]) {
+      expect(bundle.settings.automation.grid.backtestFees).not.toMatch(/funding/i);
+    }
+  });
+
+  function costsOnly(): void {
+    host.querySelector<HTMLInputElement>('[data-testid="grid-backtest-funding-costs-only"]')!.click();
+    flushSync();
+  }
+  const shown = () => host.querySelector('[data-testid="grid-backtest-funding"]')?.textContent?.trim();
+
+  it("hides what would have been received once only costs are wanted", () => {
+    expect(line({ paid: D("-1.234"), settlements: 3 })).toContain("received 1.23");
+    costsOnly();
+    expect(shown()).toContain("No funding costs estimated");
+    expect(shown()).not.toContain("1.23");
+  });
+
+  it("keeps naming a cost when only costs are wanted", () => {
+    line({ paid: D("1.234"), settlements: 3 });
+    costsOnly();
+    expect(shown()).toContain("paid 1.23");
+  });
+
+  it("offers no switch without a figure", () => {
+    line(null);
+    expect(host.querySelector('[data-testid="grid-backtest-funding-costs-only"]')).toBeNull();
+  });
+
+  it("says that no estimate was possible", () => {
+    expect(line(null)).toBe(en.settings.automation.grid.backtestFundingUnknown);
+  });
+
+  it("shows no line when none was asked for", () => {
+    expect(line(undefined)).toBeUndefined();
+  });
+});

@@ -107,8 +107,9 @@ const account: AccountPort = {
         symbol,
         limit = 30,
         priority: RequestPriority = "normal",
+        endTime?: number,
     ): Promise<FundingRateHistoryItem[]> =>
-        apiService.fetchBitunixFundingRateHistory(symbol, limit, priority),
+        apiService.fetchBitunixFundingRateHistory(symbol, limit, priority, 10_000, endTime),
 
     fetchLeverageMarginMode: (symbol) => tradeService.fetchLeverageMarginMode(symbol),
     fetchTradingPairInfo: (symbol) => tradeService.fetchTradingPairInfo(symbol),

@@ -27,6 +27,7 @@ import {
     GRID_BACKTEST_CANDLES_UNAVAILABLE,
     GRID_BACKTEST_NO_CANDLES,
 } from "../services/alertEngine/gridBacktestOnCache";
+import { loadFundingSettlements } from "../lib/calculators/gridFundingEstimate";
 import {
     GRID_BACKTEST_DEFAULT_DAYS,
     loadGridCandles,
@@ -942,6 +943,20 @@ export const gridEditorContext: GridEditorContext = {
                 takerFeeRate: paperState.numeric("takerFeeBps").div(10_000),
                 tiers: marketState.positionTiers[symbol],
                 asOfMs: Date.now(),
+                // FEAT-0904: only Bitunix serves a rate history here.
+                funding:
+                    venue === "bitunix"
+                        ? async (fromMs, toMs) => {
+                              const { getExchangeAdapter } = await import("../services/exchange/registry");
+                              const { account } = getExchangeAdapter(venue);
+                              return loadFundingSettlements(
+                                  fromMs,
+                                  toMs,
+                                  (endTime) => account.fetchFundingRateHistory(symbol, 200, "normal", endTime),
+                                  options?.signal,
+                              );
+                          }
+                        : undefined,
             },
             async (v, s, tf) => {
                 const loaded = await loadGridCandles(
