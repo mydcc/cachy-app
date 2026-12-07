@@ -39,5 +39,5 @@ Everything not named in the proposal.
 
 Found in the reconciliation of the grid implementation against `docs/RAG/Technische Architektur von Futures-Grid-Bots.md`.
 
-- **Where does per-run funding come from?** Bitunix states `funding` (total funding fee during the position) on both pending and history positions, and its `realizedPNL` excludes funding and trading fees (`docs/bitunix-api/05_position.md`). That is a cumulative position figure, not a per-run one: attributing it to one grid run needs a decision (read at start and end? what about partial reductions? the 00/08/16 UTC settlements?).
+- **Where does per-run funding come from?** Bitunix states `funding` (total funding fee during the position) on pending and history positions and on the WebSocket `position` channel (`docs/bitunix-api/08_websocket.md`), and its `realizedPNL` excludes funding and trading fees (`docs/bitunix-api/05_position.md`). That is a cumulative position figure, not a per-run one: attributing it to one grid run needs a decision (read at start and end? what about partial reductions? settlements, whose interval is per contract: `fundingInterval` in `docs/bitunix-api/04_market.md`?).
 - **Can the backtest model it?** The venue publishes funding *rates*; the amount actually settled per position is a different figure.
