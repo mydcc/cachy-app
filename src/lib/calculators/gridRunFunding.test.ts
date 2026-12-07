@@ -90,6 +90,10 @@ describe("a closed position's final figure (FEAT-0904)", () => {
     expect(needsFinalFunding({ ...closed, shared: true })).toBe(false);
   });
 
+  it("does not call a shared closed position incomplete", () => {
+    expect(gridRunFunding({ p1: { ...closed, shared: true } }, false)?.incomplete).toBe(false);
+  });
+
   it("completes the total, unless the run has ended", () => {
     const map = { p1: { ...closed, final: true } };
     expect(gridRunFunding(map, false)?.incomplete).toBe(false);

@@ -98,6 +98,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     readPendingPage: async () => [],
     readPositions: async () => [],
     readPositionTpSl: async () => [],
+    readPositionHistory: async () => ({ data: [] }),
     readTrades: async () => ({ data: [] }),
     onExternalExit: () => undefined,
     fillMarks: { read: () => ({}), write: () => undefined },

@@ -56,6 +56,6 @@ Branch `feat/grid-position-funding` (#4837):
 
 #4838: the backtest states an estimate from the venue's funding history on its own line, not in the result (ADR-0033 amendment). Bitunix only.
 
-Branch `feat/grid-closed-position-funding`: a position that closes while the run is going gets its final figure from the position history (by `positionId`) and is checked against its trades again.
+Branch `feat/grid-closed-position-funding`: a position that closes while the run is going gets its final figure from the position history (by `positionId`). It counts once a second read a minute later repeats it and the trades add up again; one read runs at a time.
 
-Still open: positions the run's own stop closes (the run no longer samples then), and showing or journalling the figure after the run ends.
+Still open: positions the run's own stop closes get a final figure only if both reads land while the run is still stopping, and showing or journalling the figure after the run ends.

@@ -357,6 +357,8 @@ const EXIT_RETRY_MS = 5_000;
  */
 const REDUCTION_CONFIRM_MS = 15_000;
 
+/** FEAT-0904 — the wait before a closed position's final figure is read again to confirm it. */
+export const FUNDING_CONFIRM_MS = 60_000;
 /** FEAT-0904 — the longest wait between two failing funding share checks. */
 const FUNDING_RETRY_MAX_MS = 15 * 60_000;
 
@@ -887,6 +889,8 @@ export function createLiveGridEnvironment(
           new Decimal(0),
         );
         const held = deps.venue.positions().find((p) => p.positionId === positionId)?.qty ?? 0;
+        // The figure moved while the trades were read: the next pass asks again.
+        if (!foreign && entry.amount !== amount) return void fundingChecks.delete(positionId);
         if (!foreign && !net.eq(held)) return retry();
         deps.writeFunding?.(grid.id, {
           ...current,
@@ -897,40 +901,50 @@ export function createLiveGridEnvironment(
       .catch(retry);
   };
 
-  /** FEAT-0904 — one history read per closed position: running, or when it may run again. */
-  const finalReads = new Map<string, { failures: number; nextAt: number | "reading" }>();
+  /** FEAT-0904 — per closed position: the figure awaiting a second read, and when. */
+  const finalReads = new Map<string, { candidate?: string; failures: number; nextAt: number }>();
+  /** One history read at a time: they share the venue's per-account rate limit. */
+  let readingFinal = false;
 
   /**
-   * FEAT-0904 — a closed position's last sample can predate a settlement. The
-   * history states the whole figure; it is verified against the trades again,
-   * which then cover the position's whole life.
+   * FEAT-0904 — a closed position's last sample can predate a settlement, so the
+   * history is asked. Whether its row is already complete when the position
+   * disappears is not documented: a figure counts once a later read repeats it.
+   * It is then checked against the trades of the position's whole life.
    */
   const readFinalFunding = (grid: GridDocument, positionId: string) => {
     const read = deps.readClosedFunding;
     const last = finalReads.get(positionId);
-    if (read === undefined || last?.nextAt === "reading") return;
-    if (last !== undefined && clock() < (last.nextAt as number)) return;
+    if (read === undefined || readingFinal || (last !== undefined && clock() < last.nextAt)) return;
     const failures = last?.failures ?? 0;
-    finalReads.set(positionId, { failures, nextAt: "reading" });
+    readingFinal = true;
     const retry = (e?: unknown) => {
       const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
-      finalReads.set(positionId, { failures: failures + 1, nextAt: clock() + wait });
+      finalReads.set(positionId, { candidate: last?.candidate, failures: failures + 1, nextAt: clock() + wait });
       if (e !== undefined && failures === 0) {
         logger.warn("alerts", `[LiveGrid] Final funding of position ${positionId} could not be read`, e);
       }
     };
     void read(positionId)
       .then((amount) => {
-        const current = deps.records()[grid.id]?.funding;
-        const entry = current?.[positionId];
-        if (amount === undefined || current === undefined || entry === undefined) return retry();
+        if (amount === undefined) return retry();
+        const record = deps.records()[grid.id];
+        const entry = record?.funding?.[positionId];
+        // Stopped or armed anew meanwhile: not this run's any more.
+        if (record?.funding === undefined || entry === undefined || !LIVE_GRID_RUNNING.has(record.status)) return;
         if (!needsFinalFunding(entry)) return void finalReads.delete(positionId);
+        if (last?.candidate !== amount) {
+          finalReads.set(positionId, { candidate: amount, failures: 0, nextAt: clock() + FUNDING_CONFIRM_MS });
+          return;
+        }
         const { verified: _stale, ...rest } = entry;
-        fundingChecks.delete(positionId);
-        deps.writeFunding?.(grid.id, { ...current, [positionId]: { ...rest, amount, final: true } });
+        deps.writeFunding?.(grid.id, { ...record.funding, [positionId]: { ...rest, amount, final: true } });
         finalReads.delete(positionId);
       })
-      .catch(retry);
+      .catch(retry)
+      .finally(() => {
+        readingFinal = false;
+      });
   };
 
   /** FEAT-0904 — keeps the run's funding per position as the venue last stated it. */

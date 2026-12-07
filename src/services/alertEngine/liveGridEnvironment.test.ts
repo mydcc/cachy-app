@@ -2562,14 +2562,21 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         return { record, passAt, close };
     }
 
+    function deferred<T>() {
+        let resolve!: (value: T) => void;
+        const promise = new Promise<T>((r) => (resolve = r));
+        return { promise, resolve };
+    }
+
     it("takes a closed position's final figure from the history and verifies it", async () => {
         const readClosedFunding = vi.fn(async () => "-0.7");
         const { record, passAt, close } = closing(readClosedFunding);
         await passAt(1000);
         close();
         await passAt(2000);
-        await passAt(3000);
-        await passAt(4000);
+        await passAt(100_000);
+        await passAt(101_000);
+        await passAt(102_000);
 
         expect(record.funding?.["pos-1"]).toEqual({
             side: "long",
@@ -2578,8 +2585,112 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
             closed: true,
             final: true,
         });
-        expect(readClosedFunding).toHaveBeenCalledTimes(1);
+        expect(readClosedFunding).toHaveBeenCalledTimes(2);
         expect(readClosedFunding).toHaveBeenCalledWith("pos-1");
+    });
+
+    it("counts a final figure only once a later read repeats it", async () => {
+        const figures = ["-0.6", "-0.7", "-0.7"];
+        const readClosedFunding = vi.fn(async () => figures.shift());
+        const { record, passAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        await passAt(2001);
+        expect(readClosedFunding).toHaveBeenCalledTimes(1);
+        await passAt(100_000);
+
+        // The second read disagrees: still open.
+        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+        await passAt(200_000);
+        expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.7", final: true });
+    });
+
+    it("asks the history for one closed position at a time", async () => {
+        const read = deferred<string | undefined>();
+        const readClosedFunding = vi.fn(() => read.promise);
+        const { record, passAt } = closing(readClosedFunding);
+        record.funding = {
+            "old-1": { side: "long", amount: "0", closed: true },
+            "old-2": { side: "long", amount: "0", closed: true },
+        };
+        await passAt(1000);
+        await passAt(2000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(1);
+    });
+
+    it("writes no final figure for a run that stopped while it was read", async () => {
+        const reads = [Promise.resolve("-0.7")];
+        const late = deferred<string>();
+        const readClosedFunding = vi.fn(() => reads.shift() ?? late.promise);
+        const { record, passAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        await passAt(100_000);
+        record.status = "closed";
+        late.resolve("-0.7");
+        await passAt(101_000);
+
+        expect(readClosedFunding).toHaveBeenCalledTimes(2);
+        expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+    });
+
+    it("writes no final figure into the record of a new run", async () => {
+        const reads = [Promise.resolve("-0.7")];
+        const late = deferred<string>();
+        const readClosedFunding = vi.fn(() => reads.shift() ?? late.promise);
+        const { record, passAt, close } = closing(readClosedFunding);
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        await passAt(100_000);
+        record.funding = {};
+        late.resolve("-0.7");
+        await passAt(101_000);
+
+        expect(record.funding).toEqual({});
+    });
+
+    it("keeps one trade read in flight when the final figure overtakes it, and drops its stale result", async () => {
+        const slow = deferred<VenueTrade[]>();
+        const closed = [
+            opening("grid:g-1:s0:open"),
+            { ...opening("grid:g-1:s0:close", "t-2"), side: "SELL" as const },
+        ];
+        const reads = [slow.promise];
+        const readPositionTrades = vi.fn(() => reads.shift() ?? Promise.resolve(closed));
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        let now = 1000;
+        const d = deps({
+            records: () => ({ "g-1": record }),
+            writeFunding: (_id, funding) => void (record.funding = funding),
+            readPositionTrades,
+            readClosedFunding: async () => "-0.7",
+        });
+        const env = createLiveGridEnvironment({ ...baseEnv(), now: () => now }, d.value);
+        const passAt = async (ms: number) => {
+            now = ms;
+            env.fills();
+            await new Promise((r) => setTimeout(r, 0));
+        };
+        d.positions.push(pos("-0.5"));
+        await passAt(1000);
+        d.positions.splice(0);
+        await passAt(2000);
+        await passAt(100_000);
+        await passAt(101_000);
+        expect(record.funding?.["pos-1"]).toMatchObject({ amount: "-0.7", final: true });
+        // The share check still running, and the stop watch's one read of the exit.
+        expect(readPositionTrades).toHaveBeenCalledTimes(2);
+
+        slow.resolve(closed);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(record.funding?.["pos-1"]?.verified).toBeUndefined();
+        await passAt(102_000);
+        expect(record.funding?.["pos-1"]?.verified).toBe("-0.7");
+        expect(readPositionTrades).toHaveBeenCalledTimes(3);
     });
 
     it("keeps a closed position incomplete while the history has no row, and backs off", async () => {
