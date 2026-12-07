@@ -2,7 +2,7 @@
 id: BUG-0902
 title: The liquidation gate models the path more favourably than the venue
 type: bug
-status: idea
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -38,3 +38,7 @@ Everything not named in the proposal.
 ## Open questions
 
 None yet. Found in the reconciliation of the grid implementation against `docs/RAG/Technische Architektur von Futures-Grid-Bots.md`.
+
+## State
+
+Checked against Bitunix's "Forced Liquidation in Futures Trading and Its Calculation Rules": its formula (`entry × [1 − (margin − notional × MMR) / notional]`) is the one the model uses, and the example excludes fees and funding. Changed: the liquidating close's fee now counts (`P = (cost − M) / (Q·(1 − MMR − f))`, short mirrored), so a start that only the close fee pushes before its stop is refused. Stated on every gate verdict (`unmodelled`): `funding` (accrues over the run), `tier-per-fill` (one maintenance rate for the ladder's total notional), `partial-reduction` (the venue's tiered reductions before a full liquidation). Not built: showing that list in the editor.
