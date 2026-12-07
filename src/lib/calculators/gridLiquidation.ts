@@ -36,11 +36,25 @@ import type { GridDirection } from "../rules/types";
 import type { GridSlot } from "./gridLadder";
 import type { PositionTier } from "../../stores/market/types";
 
+/**
+ * BUG-0902 — what a venue charges or does that the path model leaves out, so
+ * a gate's verdict names its blind spots instead of passing for complete.
+ */
+export const GRID_LIQUIDATION_UNMODELLED = [
+  /** Funding accrues over the run and is not known at the start. */
+  "funding",
+  /** One maintenance rate is used for the whole ladder, from the tier of its total notional. */
+  "tier-per-fill",
+  /** The venue's tiered partial reductions before a full liquidation. */
+  "partial-reduction",
+] as const;
+export type GridLiquidationUnmodelled = (typeof GRID_LIQUIDATION_UNMODELLED)[number];
+
 export interface GridPathLiquidationInput {
   leverage: Decimal;
   /** As a fraction: 0.5 % is `0.005`. `0` when the venue's tier is unknown. */
   maintenanceMarginRate: Decimal;
-  /** Opening fee as a fraction, taken out of the posted margin. */
+  /** Fee as a fraction: taken out of the posted margin on each opening, and paid again by the liquidating close (BUG-0902). */
   feeRate: Decimal;
   /** The grid's stop-out price, when the editor can derive one. */
   stopOutPrice: Decimal | null;
@@ -74,8 +88,13 @@ export type GridPathLiquidationResult =
  * the liquidation price is recomputed from the position so far; the next
  * level fills only if the price reaches it before that liquidation.
  *
- * Long:  equity M + Q·(P − EP) = Q·P·MMR  →  P = (cost − M) / (Q·(1 − MMR))
- * Short: equity M + Q·(EP − P) = Q·P·MMR  →  P = (cost + M) / (Q·(1 + MMR))
+ * Long:  equity M + Q·(P − EP) − f·Q·P = Q·P·MMR  →  P = (cost − M) / (Q·(1 − MMR − f))
+ * Short: equity M + Q·(EP − P) − f·Q·P = Q·P·MMR  →  P = (cost + M) / (Q·(1 + MMR + f))
+ *
+ * `f` is the fee of the liquidating close (BUG-0902). The venue's own worked
+ * example leaves fees and funding out, so a start the model calls clear could
+ * still be liquidated once the close is paid; the close fee is counted here
+ * and the terms that stay out are listed in `GRID_LIQUIDATION_UNMODELLED`.
  */
 export function gridPathLiquidation(
   side: GridDirection,
@@ -91,7 +110,8 @@ export function gridPathLiquidation(
     mmr.lt(0) ||
     mmr.gte(1) ||
     !feeRate.isFinite() ||
-    feeRate.lt(0)
+    feeRate.lt(0) ||
+    mmr.plus(feeRate).gte(1)
   ) {
     return { ok: false, reason: "invalid-input" };
   }
@@ -121,8 +141,8 @@ export function gridPathLiquidation(
     filledLevels += 1;
     if (quantity.lte(0)) continue;
     const raw = isLong
-      ? cost.minus(margin).div(quantity.times(new Decimal(1).minus(mmr)))
-      : cost.plus(margin).div(quantity.times(new Decimal(1).plus(mmr)));
+      ? cost.minus(margin).div(quantity.times(new Decimal(1).minus(mmr).minus(feeRate)))
+      : cost.plus(margin).div(quantity.times(new Decimal(1).plus(mmr).plus(feeRate)));
     liquidation = raw.isFinite() && raw.gt(0) ? raw : null;
   }
 

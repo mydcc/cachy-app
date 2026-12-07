@@ -33,7 +33,13 @@
 import { Decimal } from "decimal.js";
 
 import type { GridSlot } from "./gridLadder";
-import { gridPathLiquidation, tierForNotional, type GridTier } from "./gridLiquidation";
+import {
+  GRID_LIQUIDATION_UNMODELLED,
+  gridPathLiquidation,
+  tierForNotional,
+  type GridLiquidationUnmodelled,
+  type GridTier,
+} from "./gridLiquidation";
 import type { PositionTier } from "../../stores/market/types";
 import type { GridDirection } from "../rules/types";
 
@@ -60,13 +66,19 @@ export interface GridLiquidationCheck {
 }
 
 export type GridLiquidationGate =
-  | { verdict: "clear"; checks: GridLiquidationCheck[] }
-  | { verdict: "confirm"; risks: GridLiquidationRisk[]; checks: GridLiquidationCheck[] }
+  | { verdict: "clear"; checks: GridLiquidationCheck[]; unmodelled: readonly GridLiquidationUnmodelled[] }
+  | {
+      verdict: "confirm";
+      risks: GridLiquidationRisk[];
+      checks: GridLiquidationCheck[];
+      unmodelled: readonly GridLiquidationUnmodelled[];
+    }
   | {
       verdict: "refused";
       reason: GridLiquidationRefusal;
       maxSafeLeverage: Decimal | null;
       checks: GridLiquidationCheck[];
+      unmodelled: readonly GridLiquidationUnmodelled[];
     };
 
 export interface GridLiquidationGateInput {
@@ -143,12 +155,20 @@ export function gridLiquidationGate(input: GridLiquidationGateInput): GridLiquid
       ? "liquidation-before-stop"
       : null;
   if (refusal !== null) {
-    return { verdict: "refused", reason: refusal, maxSafeLeverage: maxSafeGridLeverage(input), checks };
+    return {
+      verdict: "refused",
+      reason: refusal,
+      maxSafeLeverage: maxSafeGridLeverage(input),
+      checks,
+      unmodelled: GRID_LIQUIDATION_UNMODELLED,
+    };
   }
   const risks: GridLiquidationRisk[] = [];
   if (checks.some((c) => c.stopPrice === null)) risks.push("no-price-stop");
   if (checks.some((c) => c.tier === null || !c.computed)) risks.push("tiers-unknown");
-  return risks.length > 0 ? { verdict: "confirm", risks, checks } : { verdict: "clear", checks };
+  return risks.length > 0
+    ? { verdict: "confirm", risks, checks, unmodelled: GRID_LIQUIDATION_UNMODELLED }
+    : { verdict: "clear", checks, unmodelled: GRID_LIQUIDATION_UNMODELLED };
 }
 
 /** The runtime's refusal reason for an unaccepted risk: `liquidation-unconfirmed:<risks>`. */

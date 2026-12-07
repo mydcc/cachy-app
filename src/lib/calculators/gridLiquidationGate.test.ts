@@ -53,6 +53,18 @@ describe("FEAT-0874 — the liquidation gate of a grid start", () => {
     expect(res.checks[0].liquidationPrice?.toString()).toBe("80");
   });
 
+  it("refuses a start that only the liquidating close's fee pushes before its stop (BUG-0902)", () => {
+    // 10x, fee 0.1 %: the opening-fee-only model liquidates at 90.1, below a stop at 90.15;
+    // paying the close as well moves it to 90.19, above the stop.
+    const res = gate({ leverage: d(10), feeRate: d("0.001"), stops: { long: d("90.15"), short: null } });
+    expect(res.verdict).toBe("refused");
+  });
+
+  it("names the terms it leaves out on every verdict (BUG-0902)", () => {
+    expect(gate({}).unmodelled).toEqual(["funding", "tier-per-fill", "partial-reduction"]);
+    expect(gate({ leverage: d(20) }).unmodelled).toContain("funding");
+  });
+
   it("refuses a start that liquidates before its stop and names the highest safe leverage", () => {
     // 20x: liquidation at 95, above the stop at 90. Safe while 100 / L > 10, so up to 9x:
     // at 10x the liquidation sits on the stop itself.
