@@ -269,6 +269,9 @@ export const GRID_SPACING_BELOW_FEE = "spacing-below-fee";
 /** BUG-0899 — a live grid with a level under the venue's minimum order quantity. */
 export const GRID_BELOW_MIN_QUANTITY = "grid-below-min-quantity";
 
+/** BUG-0899 — a live start whose symbol's minimum order quantity is not known. */
+export const MIN_QUANTITY_UNKNOWN = "min-quantity-unknown";
+
 /** BUG-0898 — a live grid whose symbol's tick size or quantity step is not known. */
 export const SYMBOL_STEPS_UNKNOWN = "symbol-steps-unknown";
 
@@ -1617,6 +1620,11 @@ export class GridRuntime {
       // Everything the start waits for is loaded here, before the document is
       // checked again below: each await lets an edit or a delete land.
       await env.ensureSymbolMeta?.(canonical.symbol);
+      // BUG-0899: without the venue's minimum no level can be checked against
+      // it. Asked of a start and an arming only; a running grid is not stopped.
+      if (isLiveGrid(canonical) && !isPositiveStep(env.symbolSteps(canonical.symbol).minQuantity)) {
+        return { ok: false, reason: MIN_QUANTITY_UNKNOWN };
+      }
       await this.loadPositionTiers(canonical, env);
       // Point 12: a relative range anchors on the close the trigger fired on,
       // or on the last closed candle for a manual start; never on a live price.

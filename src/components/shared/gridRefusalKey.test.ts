@@ -41,6 +41,7 @@ const LIVE_REASONS: Record<string, string> = {
   "live-confirmation-per-order": "botsList.grid.refusal.liveConfirmationPerOrder",
   "position-mismatch": "botsList.grid.refusal.positionMismatch",
   "grid-below-min-quantity": "botsList.grid.refusal.gridBelowMinQuantity",
+  "min-quantity-unknown": "botsList.grid.refusal.minQuantityUnknown",
   "symbol-steps-unknown": "botsList.grid.refusal.symbolStepsUnknown",
   "live-venue-settings-unknown": "botsList.grid.refusal.liveVenueSettingsUnknown",
   "live-margin-not-isolated": "botsList.grid.refusal.liveMarginNotIsolated",

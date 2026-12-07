@@ -48,4 +48,4 @@ Minimum notional: no venue data to check. Bitunix's `market/trading_pairs` row c
 Not built from the proposal:
 
 - The refusal does not show the minimum figure at the field.
-- The check is skipped when the symbol's metadata carries no `minTradeVolume`; the start is then not refused for it.
+- A live start or arming is refused with `min-quantity-unknown` when the symbol's metadata states no positive `minTradeVolume`. A grid already running is not stopped for it; its levels are checked only while a minimum is known.
