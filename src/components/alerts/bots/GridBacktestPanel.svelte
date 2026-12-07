@@ -180,7 +180,8 @@
                         report.funding.paid.isNegative()
                             ? "settings.automation.grid.backtestFundingReceived"
                             : "settings.automation.grid.backtestFundingPaid",
-                        { amount: money(report.funding.paid.abs()), count: report.funding.settlements },
+                        // Four places: small amounts must not read as zero.
+                        { amount: report.funding.paid.abs().toFixed(4), count: report.funding.settlements },
                     )}
                 {/if}
             </p>

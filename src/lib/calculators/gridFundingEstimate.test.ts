@@ -68,26 +68,84 @@ describe("estimateGridFunding (FEAT-0904)", () => {
     expect(estimate([fill(0, "buy"), fill(1, "sell")], [at(6 * H)], days, 4 * H)?.paid.toString()).toBe("0.1");
   });
 
+  it("charges what was reachable inside a candle whose fills cancel out", () => {
+    const days = [0, 4 * H];
+    const got = estimate([fill(1, "buy"), fill(1, "sell")], [at(6 * H)], days, 4 * H);
+    expect(got?.paid.toString()).toBe("0.1");
+    expect(got?.settlements).toBe(1);
+  });
+
+  it("takes every buy of the candle before any sell when longs pay", () => {
+    const days = [0, 4 * H];
+    const fills = [fill(0, "buy"), fill(1, "buy", "2"), fill(1, "sell", "3")];
+    expect(estimate(fills, [at(6 * H)], days, 4 * H)?.paid.toString()).toBe("0.3");
+    // Longs receive: the lowest reachable position, all sells first.
+    expect(estimate(fills, [at(6 * H, "-0.001")], days, 4 * H)?.paid.toString()).toBe("0.2");
+  });
+
   it("gives no estimate when a held settlement states no mark price", () => {
     expect(estimate([fill(0, "buy")], [at(2 * H, "0.001", null)])).toBeNull();
   });
 });
 
 describe("loadFundingSettlements (FEAT-0904)", () => {
-  const venue = [1, 2, 3, 4, 5].map((n) => at(n * H));
-  const page = vi.fn(async (endTime: number) => venue.filter((s) => s.fundingTime <= endTime).slice(-2));
+  const rows = (...times: number[]) => times.map((n) => at(n * H));
+  const paged = (venue: FundingSettlement[], size = 2) =>
+    vi.fn(async (endTime: number) => venue.filter((s) => s.fundingTime <= endTime).slice(-size));
+  const load = async (from: number, to: number, venue: FundingSettlement[], size?: number) =>
+    (await loadFundingSettlements(from * H, to * H, paged(venue, size)))?.map((s) => s.fundingTime / H) ?? null;
 
   it("pages back until the window is covered", async () => {
-    const got = await loadFundingSettlements(2 * H, 5 * H, page);
-    expect(got?.map((s) => s.fundingTime / H)).toEqual([2, 3, 4, 5]);
+    expect(await load(2, 5, rows(1, 2, 3, 4, 5))).toEqual([2, 3, 4, 5]);
   });
 
-  it("gives nothing when the history ends inside the window or a read fails", async () => {
-    expect(await loadFundingSettlements(0, 5 * H, page)).toBeNull();
-    expect(
-      await loadFundingSettlements(H, 5 * H, async () => {
+  it("gives nothing when the history ends inside the window", async () => {
+    expect(await load(0, 5, rows(1, 2, 3, 4, 5))).toBeNull();
+  });
+
+  it("gives nothing for a hole inside the window", async () => {
+    expect(await load(1, 6, rows(1, 2, 3, 5, 6), 10)).toBeNull();
+  });
+
+  it("gives nothing when the newest due settlement is missing", async () => {
+    expect(await load(1, 6, rows(1, 2, 3, 4), 10)).toBeNull();
+    expect(await load(1, 5, rows(1, 2, 3, 4), 10)).toBeNull();
+  });
+
+  it("gives nothing when the only spacing is wider than the venue's longest", async () => {
+    expect(await load(1, 20, rows(1, 17), 10)).toBeNull();
+  });
+
+  it("ignores uneven spacing before the window", async () => {
+    expect(await load(10, 12, rows(1, 9, 10, 11, 12), 10)).toEqual([10, 11, 12]);
+  });
+
+  it("gives nothing for a row without a readable time", async () => {
+    const venue = [...rows(1, 2, 3), { ...at(0), fundingTime: 0 }];
+    expect(await loadFundingSettlements(H, 3 * H, async () => venue)).toBeNull();
+  });
+
+  it("stops at the page cap", async () => {
+    const page = vi.fn(async (endTime: number) => [at(Math.floor(endTime / H) * H)]);
+    expect(await loadFundingSettlements(H, 1000 * H, page)).toBeNull();
+    expect(page).toHaveBeenCalledTimes(25);
+  });
+
+  it("asks for no further page once aborted", async () => {
+    const ctl = new AbortController();
+    const page = vi.fn(async (endTime: number) => {
+      ctl.abort();
+      return rows(1, 2, 3, 4, 5).filter((s) => s.fundingTime <= endTime).slice(-2);
+    });
+    expect(await loadFundingSettlements(H, 5 * H, page, ctl.signal)).toBeNull();
+    expect(page).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a failed read to the caller", async () => {
+    await expect(
+      loadFundingSettlements(H, 5 * H, async () => {
         throw new Error("offline");
       }),
-    ).toBeNull();
+    ).rejects.toThrow("offline");
   });
 });

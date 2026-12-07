@@ -25,6 +25,7 @@ import {
   GRID_BACKTEST_TIMEFRAME_UNSUPPORTED,
   type GridBacktestSetup,
 } from "./gridBacktestOnCache";
+import { logger } from "../logger";
 
 const D = (v: string | number) => new Decimal(v);
 const HOUR = 3_600_000;
@@ -219,6 +220,19 @@ describe("backtestGridOnCache — funding estimate (FEAT-0904)", () => {
     expect(outcome.report.funding?.paid.gt(0)).toBe(true);
     expect(outcome.report.replay.equity.toString()).toBe(plain.report.replay.equity.toString());
     expect(outcome.report.unmodelled).not.toContain("funding");
+  });
+
+  it("logs a failed history read and reports the backtest without a figure", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const funding = async () => {
+      throw new Error("offline");
+    };
+
+    const outcome = await backtestGridOnCache(makeGrid(), { ...setup, funding }, load);
+
+    expect(outcome.ok && outcome.report.funding === null).toBe(true);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("keeps funding named as unmodelled when the history is not complete", async () => {

@@ -27,7 +27,6 @@ import {
     GRID_BACKTEST_CANDLES_UNAVAILABLE,
     GRID_BACKTEST_NO_CANDLES,
 } from "../services/alertEngine/gridBacktestOnCache";
-import { apiService } from "../services/apiService";
 import { loadFundingSettlements } from "../lib/calculators/gridFundingEstimate";
 import {
     GRID_BACKTEST_DEFAULT_DAYS,
@@ -947,10 +946,16 @@ export const gridEditorContext: GridEditorContext = {
                 // FEAT-0904: only Bitunix serves a rate history here.
                 funding:
                     venue === "bitunix"
-                        ? (fromMs, toMs) =>
-                              loadFundingSettlements(fromMs, toMs, (endTime) =>
-                                  apiService.fetchBitunixFundingRateHistory(symbol, 200, "normal", 10_000, endTime),
-                              )
+                        ? async (fromMs, toMs) => {
+                              const { getExchangeAdapter } = await import("../services/exchange/registry");
+                              const { account } = getExchangeAdapter(venue);
+                              return loadFundingSettlements(
+                                  fromMs,
+                                  toMs,
+                                  (endTime) => account.fetchFundingRateHistory(symbol, 200, "normal", endTime),
+                                  options?.signal,
+                              );
+                          }
                         : undefined,
             },
             async (v, s, tf) => {

@@ -22,6 +22,7 @@ import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBacktestPanel from "./GridBacktestPanel.svelte";
+import { IntlMessageFormat } from "intl-messageformat";
 import GridBotEditor from "./GridBotEditor.svelte";
 import type { GridDocument } from "../../../lib/rules/types";
 import type { GridBacktestReport } from "../../../services/alertEngine/gridBacktestReport";
@@ -399,6 +400,28 @@ describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
 
   it("names what it would have received, without a sign to misread", () => {
     expect(line({ paid: D("-1.234"), settlements: 3 })).toContain("received 1.23");
+  });
+
+  it("does not print a small amount as zero", () => {
+    expect(line({ paid: D("0.0012"), settlements: 3 })).toContain("paid 0.0012");
+  });
+
+  it("counts one settlement in the singular, in both languages", () => {
+    for (const [bundle, locale, one] of [
+      [en, "en", "1 settlement."],
+      [de, "de", "1 Abrechnung."],
+    ] as const) {
+      const g = bundle.settings.automation.grid;
+      for (const key of ["backtestFundingPaid", "backtestFundingReceived"] as const) {
+        expect(new IntlMessageFormat(g[key], locale).format({ amount: "1", count: 1 })).toContain(one);
+      }
+    }
+  });
+
+  it("does not claim on the fees line that funding is not charged", () => {
+    for (const bundle of [en, de]) {
+      expect(bundle.settings.automation.grid.backtestFees).not.toMatch(/funding/i);
+    }
   });
 
   it("says that no estimate was possible", () => {
