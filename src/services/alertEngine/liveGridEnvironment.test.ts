@@ -37,6 +37,7 @@ import type { GridRuntimeEnvironment } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
 import {
     createLiveGridEnvironment,
+    FUNDING_CHECK_TIMEOUT_MS,
     FUNDING_READ_TIMEOUT_MS,
     VENUE_EXIT_UNEXPLAINED,
     VENUE_POSITION_REDUCED,
@@ -2560,7 +2561,7 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
             open = false;
             d.positions.splice(0);
         };
-        return { env, record, passAt, close };
+        return { d, env, record, passAt, close };
     }
 
     function deferred<T>() {
@@ -2716,6 +2717,53 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
 
         expect(readClosedFunding).toHaveBeenCalledTimes(2);
         expect(record.funding?.["pos-1"]?.final).toBeUndefined();
+    });
+
+    it("never throws out of the prune into the caller's money pass", async () => {
+        const { d, env, passAt, close } = closing(async () => "-0.7");
+        await passAt(1000);
+        close();
+        await passAt(2000);
+        d.value.records = () => {
+            throw new Error("unreadable");
+        };
+
+        expect(() => env.forgetEndedFunding()).not.toThrow();
+    });
+
+    it("reads no store for a prune with nothing noted", () => {
+        const records = vi.fn(() => ({}));
+        createLiveGridEnvironment(baseEnv(), deps({ records }).value).forgetEndedFunding();
+
+        expect(records).not.toHaveBeenCalled();
+    });
+
+    it("gives up on a share check whose trade read never settles and checks again", async () => {
+        vi.useFakeTimers();
+        try {
+            const readPositionTrades = vi.fn(() => new Promise<VenueTrade[]>(() => {}));
+            const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+            let now = 1000;
+            const d = deps({
+                records: () => ({ "g-1": record }),
+                writeFunding: (_id, funding) => void (record.funding = funding),
+                readPositionTrades,
+            });
+            const env = createLiveGridEnvironment({ ...baseEnv(), now: () => now }, d.value);
+            d.positions.push(pos("-0.5"));
+            const passAt = async (ms: number) => {
+                now = ms;
+                env.fills();
+                await vi.advanceTimersByTimeAsync(0);
+            };
+            await passAt(1000);
+            await vi.advanceTimersByTimeAsync(FUNDING_CHECK_TIMEOUT_MS);
+            await passAt(10_000_000);
+
+            expect(readPositionTrades).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("writes no final figure into the record of a new run", async () => {
