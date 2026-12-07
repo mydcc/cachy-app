@@ -2,8 +2,7 @@
 id: FEAT-0904
 title: Grid PnL includes funding payments
 type: feature
-status: in-progress
-assignee: claude
+status: idea
 priority: P2
 milestone: none
 editions: [community, pro, private]
