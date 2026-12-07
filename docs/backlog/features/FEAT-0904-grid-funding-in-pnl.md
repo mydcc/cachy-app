@@ -2,7 +2,8 @@
 id: FEAT-0904
 title: Grid PnL includes funding payments
 type: feature
-status: idea
+status: in-progress
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -41,3 +42,15 @@ Found in the reconciliation of the grid implementation against `docs/RAG/Technis
 
 - **Where does per-run funding come from?** Bitunix states `funding` (total funding fee during the position) on pending and history positions and on the WebSocket `position` channel (`docs/bitunix-api/08_websocket.md`), and its `realizedPNL` excludes funding and trading fees (`docs/bitunix-api/05_position.md`). That is a cumulative position figure, not a per-run one: attributing it to one grid run needs a decision (read at start and end? what about partial reductions? settlements, whose interval is per contract: `fundingInterval` in `docs/bitunix-api/04_market.md`?).
 - **Can the backtest model it?** The venue publishes funding *rates*; the amount actually settled per position is a different figure.
+
+## State
+
+Branch `feat/grid-position-funding` (#4837):
+
+- The venue's cumulative `funding` is read from REST and the WebSocket onto the position, as its own line; absent stays unknown.
+- A live run records it per position from its start (a start refuses a position already on the grid's side, so each is counted from its opening) and shows it on the grid row, apart from the PnL.
+- The row shows "—" for a position that is unread, unchecked against its trades, or holds an opening the grid did not make; "incomplete" once a position closed or the run ended, because later settlements are not read from the history positions.
+- A position opened and closed while the app was not running is not in the figure.
+- Which sign means "paid" is not documented by the venue; the figure is shown uncoloured.
+
+Still open: the final figure of a closed position (history positions) and the backtest estimate.
