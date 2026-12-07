@@ -25,6 +25,7 @@ import { describe, expect, it } from "vitest";
 import de from "../../locales/locales/de.json";
 import en from "../../locales/locales/en.json";
 import { gridRefusalKey } from "./gridRefusalKey";
+import source from "./gridRefusalKey.ts?raw";
 
 function lookup(bundle: unknown, key: string): unknown {
   return key.split(".").reduce<unknown>(
@@ -74,6 +75,12 @@ const LIVE_REASONS: Record<string, string> = {
 describe("gridRefusalKey — live grid refusals (FEAT-0879)", () => {
   it.each(["state-unreadable", "start-failed"])("sends %s to the log sentence, not the generic one", (reason) => {
     expect(gridRefusalKey(reason)).toBe("botsList.grid.refusal.internal");
+  });
+
+  it("lists every live reason the mapping switches on", () => {
+    const cases = [...source.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
+    expect(cases.length).toBeGreaterThan(0);
+    expect(cases.filter((reason) => !(reason in LIVE_REASONS))).toEqual([]);
   });
 
   it.each(Object.entries(LIVE_REASONS))("names %s in both languages", (reason, key) => {

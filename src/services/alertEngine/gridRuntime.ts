@@ -1621,7 +1621,10 @@ export class GridRuntime {
       // checked again below: each await lets an edit or a delete land.
       await env.ensureSymbolMeta?.(canonical.symbol);
       // BUG-0899: without the venue's minimum no level can be checked against
-      // it. Asked of a start and an arming only; a running grid is not stopped.
+      // it. Asked of a start and an arming only; a running, resumed or
+      // reconciled grid keeps its legs. A refused triggered start is not
+      // deferred (see RETRYABLE_START_REFUSALS): the run closes with
+      // start_refused so the reason is seen, as with unknown symbol steps.
       if (isLiveGrid(canonical) && !isPositiveStep(env.symbolSteps(canonical.symbol).minQuantity)) {
         return { ok: false, reason: MIN_QUANTITY_UNKNOWN };
       }

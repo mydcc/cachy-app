@@ -760,6 +760,16 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     expect(botsState.gridStates.get("grid-1")?.openOrderCount).toBe(4);
   });
 
+  it("starts a paper grid whose symbol states no minimum quantity (BUG-0899)", async () => {
+    marketState.symbolMeta["BTCUSDT"] = {
+      ...marketState.symbolMeta["BTCUSDT"],
+      minTradeVolume: undefined,
+    };
+    saveGrid(makeGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+  });
+
   it("supports geometric spacing within range bounds", async () => {
     const grid = makeGrid({
       id: "grid-geo",

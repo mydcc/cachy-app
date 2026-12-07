@@ -640,8 +640,15 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
         reason: "min-quantity-unknown",
       });
       expect(readGridState("grid-1")).toBeUndefined();
-      expect(paperState.orders).toHaveLength(0);
     }
+
+    // Arming is refused too: the grid does not even reach `waiting`.
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "min-quantity-unknown",
+    });
+    expect(readGridState("grid-1")).toBeUndefined();
   });
 
   it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {

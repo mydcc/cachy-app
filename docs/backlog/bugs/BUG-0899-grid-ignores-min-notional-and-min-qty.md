@@ -43,9 +43,12 @@ None yet. Found in the reconciliation of the grid implementation against `docs/R
 
 Minimum quantity: done, shipped in v1.6.0-beta.627 (#4830). A live start is refused with `grid-below-min-quantity` when any level is under the venue's `minTradeVolume`, the minimum Bitunix publishes (in base coin). Test: `gridRuntime.live.test.ts`.
 
+Unknown minimum: a live start or arming is refused with `min-quantity-unknown` when the symbol's metadata states no positive `minTradeVolume`. A triggered start refused for it closes the run with `start_refused`.
+
 Minimum notional: no venue data to check. Bitunix's `market/trading_pairs` row carries no minimum order value (`docs/bitunix-api/04_market.md`, `BitunixTradingPairSchema` in `src/types/apiSchemas.ts`), and a search of the Bitunix docs finds none. Bitget's V2 contracts do carry `minTradeUSDT` (`docs/bitget-api/03_market.md`), but live grids run on Bitunix only, so it cannot reach the grid's start check. If Bitunix ever publishes one, it belongs in `GridSymbolSteps` next to `minQuantity`.
 
 Not built from the proposal:
 
 - The refusal does not show the minimum figure at the field.
-- A live start or arming is refused with `min-quantity-unknown` when the symbol's metadata states no positive `minTradeVolume`. A grid already running is not stopped for it; its levels are checked only while a minimum is known.
+- A running, resumed or reconciled grid is not stopped for an unknown minimum; its levels are checked only while one is known.
+- A cached symbol row without a minimum is not fetched again until the app is reloaded.
