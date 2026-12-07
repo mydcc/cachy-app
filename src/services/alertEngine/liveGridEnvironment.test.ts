@@ -399,6 +399,8 @@ describe("ADR-0031 decisions 9 and 12 — cancels name the grid's own orders", (
         const env = createLiveGridEnvironment(baseEnv(), d.value);
 
         expect(env.cancelOpeningOrdersOwnedBy("g-1")).toBe(1);
+        // BUG-0901: the call queues behind the throttle, so it is sent a tick later.
+        await env.settleCancels?.("g-1");
         expect(d.cancelOrders).toHaveBeenCalledWith([
             { orderId: "o-1", clientId: "grid:g-1:s0:open", symbol: "BTCUSDT", botId: "g-1" },
         ]);
@@ -1063,6 +1065,39 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
 
         expect(place).toHaveBeenCalledTimes(1);
         expect(base.placeGridOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends a grid's cancels and closes through the same throttle as its placements (BUG-0901)", async () => {
+        const place = vi.fn(<T,>(run: () => Promise<T>) => run());
+        const d = deps({ throttle: { place } });
+        d.orders.push({
+            orderId: "o-1",
+            clientId: "grid:g-1:s0:open",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            tradeSide: "OPEN",
+            qty: "0.01",
+            status: "NEW",
+        });
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" });
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        env.cancelOrdersOwnedBy("g-1");
+        await env.settleCancels?.("g-1");
+        expect(place).toHaveBeenCalledTimes(1);
+        expect(d.cancelOrders).toHaveBeenCalledTimes(1);
+
+        await env.closePosition({
+            symbol: "BTCUSDT",
+            positionSide: "long",
+            amount: new Decimal("0.01"),
+            origin: "bot",
+            attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+            clientId: "grid:g-1:s-1:close",
+        });
+        expect(place).toHaveBeenCalledTimes(2);
+        expect(base.closePosition).toHaveBeenCalledTimes(1);
     });
 
     it("halts the grid's openings while the venue refuses its stop, and retries it (H6)", async () => {

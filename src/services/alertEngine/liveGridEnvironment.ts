@@ -713,6 +713,9 @@ export function createLiveGridEnvironment(
   const cycles = createClientIdCycles(deps.clientCycles);
   /** Grids with a withdrawal of more than their openings waiting to settle. */
   const withdrawingAll = new Set<string>();
+  // BUG-0901: the venue's limit counts every request of the uid, so a ladder
+  // withdrawn at once (a stop, a trailing shift) queues like its placements.
+  const throttledCancel: LiveCancelFn = (targets) => throttle.place(() => deps.cancelOrders(targets));
   const withdraw = (botId: string, leg?: "open" | "close", unsentOnly = false): number => {
     if (leg !== "open") withdrawingAll.add(botId);
     const asked = cancelSent.get(botId) ?? new Set<string>();
@@ -721,7 +724,7 @@ export function createLiveGridEnvironment(
       (order) => !unsentOnly || !asked.has(order.orderId),
     );
     for (const order of targets) asked.add(order.orderId);
-    const sent = withdrawOwnedOrders(botId, targets, deps.cancelOrders, leg).then(
+    const sent = withdrawOwnedOrders(botId, targets, throttledCancel, leg).then(
       (result) => ({ failed: result.failed.length }),
       // A call that threw settled nothing: every target counts as failed.
       () => ({ failed: targets.length }),
@@ -1403,7 +1406,9 @@ export function createLiveGridEnvironment(
       const restore = rememberExit(parsed.gridId, `${parsed.gridId}:${parsed.slotIndex}`, exitSide, params);
       const ownId = params.clientId as string;
       try {
-        const answer = await base.closePosition({ ...params, clientId: cycles.wire(ownId) });
+        const answer = await throttle.place(() =>
+          base.closePosition({ ...params, clientId: cycles.wire(ownId) }),
+        );
         cycles.advance(ownId);
         for (const slot of closedSlots) {
           if (gridOfSlot(slot) === parsed.gridId && openDirections.get(slot) === exitSide) completeOpeningRows(slot);
