@@ -63,6 +63,27 @@ describe('GET /api/funding-rate', () => {
     expect(json).toEqual(mockResponse);
   });
 
+  it('forwards a numeric endTime to the history endpoint, cached apart (FEAT-0904)', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => JSON.stringify({ code: 0, data: [] }),
+    } as unknown as Response);
+    const get = (query: string) =>
+      GET({
+        url: new URL(`http://localhost/api/funding-rate?symbol=BTCUSDT&limit=200${query}`),
+        fetch: mockFetch,
+      } as unknown as Parameters<typeof GET>[0]);
+
+    await get('');
+    await get('&endTime=1793190153000');
+    await get('&endTime=1%26x%3D2');
+
+    expect(mockFetch.mock.calls.map(([url]) => String(url).split('?')[1])).toEqual([
+      'symbol=BTCUSDT&limit=200',
+      'symbol=BTCUSDT&limit=200&endTime=1793190153000',
+    ]);
+  });
+
   it('rejects unsupported providers without calling upstream', async () => {
     const mockFetch = vi.fn();
     const url = new URL('http://localhost/api/funding-rate?provider=bitget');

@@ -30,6 +30,7 @@ import type { PositionTier } from "../../stores/market/types";
 import type { Kline } from "../technicalsTypes";
 import type { GridLadderSteps } from "./gridDocumentLadder";
 import { GRID_REPLAY_MODEL_VERSION } from "../../lib/calculators/gridBacktest";
+import { estimateGridFunding, type FundingSettlement } from "../../lib/calculators/gridFundingEstimate";
 import { runGridBacktest, type GridBacktestReport } from "./gridBacktestReport";
 
 export const GRID_BACKTEST_NO_CANDLES = "no-candles";
@@ -49,6 +50,8 @@ export interface GridBacktestSetup {
   takerFeeRate: Decimal;
   tiers?: readonly PositionTier[];
   asOfMs: number;
+  /** FEAT-0904 — the venue's settlements of a window, `null` when incomplete. */
+  funding?: (fromMs: number, toMs: number) => Promise<readonly FundingSettlement[] | null>;
 }
 
 /** What a report names about its input (ADR-0033 point 10); stays on the device. */
@@ -138,9 +141,28 @@ export async function backtestGridOnCache(
   if (!outcome.ok) return outcome;
 
   const gap = klines.some((k, i) => i > 0 && k.time - klines[i - 1].time !== candleMs);
-  const report: GridBacktestReport = gap
+  let report: GridBacktestReport = gap
     ? { ...outcome.report, unmodelled: [...outcome.report.unmodelled, GRID_BACKTEST_CANDLE_GAP] }
     : outcome.report;
+  if (setup.funding) {
+    const candleOpenTimes = rest
+      .filter((k) => k.time + candleMs <= setup.asOfMs)
+      .slice(0, report.replay.candlesRead)
+      .map((k) => k.time);
+    const settlements =
+      candleOpenTimes.length === 0
+        ? null
+        : await setup.funding(candleOpenTimes[0], candleOpenTimes[candleOpenTimes.length - 1] + candleMs);
+    const funding =
+      settlements === null
+        ? null
+        : estimateGridFunding({ fills: report.replay.fills, candleOpenTimes, candleMs, settlements });
+    report = {
+      ...report,
+      funding,
+      unmodelled: funding === null ? report.unmodelled : report.unmodelled.filter((r) => r !== "funding"),
+    };
+  }
   const lastRead = rest[Math.max(report.replay.candlesRead, 1) - 1] ?? rest[0];
   return {
     ok: true,

@@ -40,6 +40,14 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
   const parsedLimit = parseInt(rawLimit ?? "", 10);
   const limit = isNaN(parsedLimit) ? 30 : Math.min(Math.max(parsedLimit, 1), 200);
 
+  // FEAT-0904: pages the history backwards; digits only, it reaches the
+  // upstream URL and the cache key.
+  const rawEndTime = url.searchParams.get("endTime");
+  const endTime = rawEndTime !== null && /^\d{1,15}$/.test(rawEndTime) ? rawEndTime : null;
+  if (rawEndTime !== null && endTime === null) {
+    return json({ message: "Invalid 'endTime' parameter" }, { status: 400 });
+  }
+
   if (provider !== "bitunix") {
     return json({ message: "Unsupported provider" }, { status: 400 });
   }
@@ -49,7 +57,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
   }
 
   const cacheKey = symbol
-    ? `funding-rate-history:${provider}:${symbol}:${limit}`
+    ? `funding-rate-history:${provider}:${symbol}:${limit}:${endTime ?? ""}`
     : `funding-rate:${provider}`;
 
   try {
@@ -58,7 +66,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
       async () => {
         let apiUrl = "https://fapi.bitunix.com/api/v1/futures/market/funding_rate/batch";
         if (symbol) {
-          apiUrl = `https://fapi.bitunix.com/api/v1/futures/market/get_funding_rate_history?symbol=${encodeURIComponent(symbol)}&limit=${limit}`;
+          apiUrl = `https://fapi.bitunix.com/api/v1/futures/market/get_funding_rate_history?symbol=${encodeURIComponent(symbol)}&limit=${limit}${endTime === null ? "" : `&endTime=${endTime}`}`;
         }
         const response = await fetchWithTimeout(apiUrl, {}, DEFAULT_UPSTREAM_TIMEOUT_MS, fetch);
 

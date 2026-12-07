@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-06
 - **Deciders:** opencode (proposal), owner to confirm
+- **Amended:** 2026-12-07 — funding may be estimated on its own line (FEAT-0904)
 
 ## Context
 
@@ -142,3 +143,23 @@ It states that it is a simulation and makes no return claim: no annualised or
   venue's prices under a venue's name.
 - **Parameter sweeps in the same stage.** Rejected: they invite over-fitting;
   out of scope for FEAT-0880.
+
+## Amendment (funding estimate)
+
+**Amendment status:** Proposed
+
+The owner decided for FEAT-0904 that the backtest states funding. This narrows
+point 6, point 9 and the ban on estimating funding; slippage is unaffected.
+
+- The estimate is net position times the settlement's mark price times its
+  rate, read from the venue's funding history.
+- It is its own line, labelled as an estimate. Realised PnL, equity and fees do
+  not include it.
+- A settlement inside a candle takes the position before or after that candle's
+  fills, whichever pays more.
+- A history that does not reach back over the whole replay, or a held
+  settlement without a mark price, gives no figure: the report says so and keeps
+  funding listed as not modelled. No zero is printed for it.
+- Beyond candles, public funding-history requests for the symbol leave the
+  device, carrying no user identity.
+

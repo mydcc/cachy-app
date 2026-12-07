@@ -368,3 +368,44 @@ describe("GridBotEditor — FEAT-0880 backtest entry", () => {
         expect(onbacktest).not.toHaveBeenCalled();
     });
 });
+
+describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
+  let host: HTMLElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = null;
+    host.remove();
+  });
+
+  function line(funding: GridBacktestReport["funding"]): string | undefined {
+    component = mount(GridBacktestPanel, {
+      target: host,
+      props: { outcome: { ok: true, report: report({ funding }), source }, busy: false, onrun: vi.fn(), t: tr },
+    });
+    flushSync();
+    return host.querySelector('[data-testid="grid-backtest-funding"]')?.textContent?.trim();
+  }
+
+  it("names what the grid would have paid", () => {
+    expect(line({ paid: D("1.234"), settlements: 3 })).toContain("paid 1.23");
+  });
+
+  it("names what it would have received, without a sign to misread", () => {
+    expect(line({ paid: D("-1.234"), settlements: 3 })).toContain("received 1.23");
+  });
+
+  it("says that no estimate was possible", () => {
+    expect(line(null)).toBe(en.settings.automation.grid.backtestFundingUnknown);
+  });
+
+  it("shows no line when none was asked for", () => {
+    expect(line(undefined)).toBeUndefined();
+  });
+});

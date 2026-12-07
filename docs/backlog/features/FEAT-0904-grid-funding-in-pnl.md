@@ -54,4 +54,6 @@ Branch `feat/grid-position-funding` (#4837):
 - A position opened and closed while the app was not running is not in the figure.
 - Which sign means "paid" is not documented by the venue; the figure is shown uncoloured.
 
-Still open: the final figure of a closed position (history positions), showing or journalling it after the run ends, and the backtest estimate.
+Branch `feat/grid-backtest-funding`: the backtest states an estimate from the venue's funding history on its own line, not in the result (ADR-0033 amendment). Bitunix only.
+
+Still open: the final figure of a closed position (history positions), and showing or journalling it after the run ends.

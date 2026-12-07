@@ -171,6 +171,20 @@
                 taker: money(report.replay.fees.taker),
             })}
         </p>
+        {#if report.funding !== undefined}
+            <p class="text-[var(--text-secondary)]" data-testid="grid-backtest-funding">
+                {#if report.funding === null}
+                    {t("settings.automation.grid.backtestFundingUnknown")}
+                {:else}
+                    {t(
+                        report.funding.paid.isNegative()
+                            ? "settings.automation.grid.backtestFundingReceived"
+                            : "settings.automation.grid.backtestFundingPaid",
+                        { amount: money(report.funding.paid.abs()), count: report.funding.settlements },
+                    )}
+                {/if}
+            </p>
+        {/if}
         {#if source !== null}
             <p class="text-[var(--text-secondary)]" data-testid="grid-backtest-source">
                 {t("settings.automation.grid.backtestSource", {

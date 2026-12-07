@@ -198,3 +198,35 @@ describe("backtestGridOnCache — candles come from the venue-keyed cache", () =
     await expect(backtestGridOnCache(makeGrid(), setup, load)).rejects.toThrow("idb down");
   });
 });
+
+describe("backtestGridOnCache — funding estimate (FEAT-0904)", () => {
+  const candles = [
+    kline(0, 42500, 42600, 42400, 42500),
+    kline(1, 42500, 42600, 40900, 41000),
+    kline(2, 41000, 41100, 40950, 41000),
+  ];
+  const load = async () => candles;
+
+  it("states the funding of the held positions apart from the result", async () => {
+    const funding = vi.fn(async () => [{ fundingTime: 2 * HOUR, fundingRate: D("0.001"), markPrice: D(41000) }]);
+
+    const plain = await backtestGridOnCache(makeGrid(), setup, load);
+    const outcome = await backtestGridOnCache(makeGrid(), { ...setup, funding }, load);
+
+    expect(outcome.ok && plain.ok).toBe(true);
+    if (!outcome.ok || !plain.ok) return;
+    expect(funding).toHaveBeenCalledWith(HOUR, 3 * HOUR);
+    expect(outcome.report.funding?.paid.gt(0)).toBe(true);
+    expect(outcome.report.replay.equity.toString()).toBe(plain.report.replay.equity.toString());
+    expect(outcome.report.unmodelled).not.toContain("funding");
+  });
+
+  it("keeps funding named as unmodelled when the history is not complete", async () => {
+    const outcome = await backtestGridOnCache(makeGrid(), { ...setup, funding: async () => null }, load);
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.report.funding).toBeNull();
+    expect(outcome.report.unmodelled).toContain("funding");
+  });
+});

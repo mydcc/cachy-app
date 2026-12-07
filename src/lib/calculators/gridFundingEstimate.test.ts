@@ -1,0 +1,93 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { describe, it, expect, vi } from "vitest";
+import { Decimal } from "decimal.js";
+import type { GridReplayFill } from "./gridBacktest";
+import { estimateGridFunding, loadFundingSettlements, type FundingSettlement } from "./gridFundingEstimate";
+
+const H = 3_600_000;
+const D = (v: string | number) => new Decimal(v);
+
+const fill = (candleIndex: number, side: "buy" | "sell", quantity = "1"): GridReplayFill => ({
+  candleIndex,
+  slotIndex: 0,
+  leg: side === "buy" ? "open" : "close",
+  side,
+  price: D(100),
+  quantity: D(quantity),
+  liquidity: "maker",
+  fee: D(0),
+});
+const at = (fundingTime: number, rate = "0.001", mark: string | null = "100"): FundingSettlement => ({
+  fundingTime,
+  fundingRate: D(rate),
+  markPrice: mark === null ? null : D(mark),
+});
+const hours = [0, H, 2 * H, 3 * H];
+const estimate = (fills: GridReplayFill[], settlements: FundingSettlement[], candleOpenTimes = hours, candleMs = H) =>
+  estimateGridFunding({ fills, candleOpenTimes, candleMs, settlements });
+
+describe("estimateGridFunding (FEAT-0904)", () => {
+  it("charges a long the position it holds at the settlement, at the mark price", () => {
+    const got = estimate([fill(0, "buy", "2")], [at(2 * H)]);
+    expect(got?.paid.toString()).toBe("0.2");
+    expect(got?.settlements).toBe(1);
+  });
+
+  it("pays a short at a positive rate and charges it at a negative one", () => {
+    expect(estimate([fill(0, "sell")], [at(2 * H)])?.paid.toString()).toBe("-0.1");
+    expect(estimate([fill(0, "sell")], [at(2 * H, "-0.001")])?.paid.toString()).toBe("0.1");
+  });
+
+  it("counts nothing before the opening, after the close or outside the replay", () => {
+    const got = estimate([fill(1, "buy"), fill(2, "sell")], [at(H), at(3 * H), at(9 * H)]);
+    expect(got?.paid.toString()).toBe("0");
+    expect(got?.settlements).toBe(0);
+  });
+
+  it("takes the worse side of a candle the settlement falls inside", () => {
+    const days = [0, 4 * H];
+    // Opened somewhere in the first candle: the grid may have held it at 2 h.
+    expect(estimate([fill(0, "buy")], [at(2 * H)], days, 4 * H)?.paid.toString()).toBe("0.1");
+    // Closed somewhere in the second: it may still have held it at 6 h.
+    expect(estimate([fill(0, "buy"), fill(1, "sell")], [at(6 * H)], days, 4 * H)?.paid.toString()).toBe("0.1");
+  });
+
+  it("gives no estimate when a held settlement states no mark price", () => {
+    expect(estimate([fill(0, "buy")], [at(2 * H, "0.001", null)])).toBeNull();
+  });
+});
+
+describe("loadFundingSettlements (FEAT-0904)", () => {
+  const venue = [1, 2, 3, 4, 5].map((n) => at(n * H));
+  const page = vi.fn(async (endTime: number) => venue.filter((s) => s.fundingTime <= endTime).slice(-2));
+
+  it("pages back until the window is covered", async () => {
+    const got = await loadFundingSettlements(2 * H, 5 * H, page);
+    expect(got?.map((s) => s.fundingTime / H)).toEqual([2, 3, 4, 5]);
+  });
+
+  it("gives nothing when the history ends inside the window or a read fails", async () => {
+    expect(await loadFundingSettlements(0, 5 * H, page)).toBeNull();
+    expect(
+      await loadFundingSettlements(H, 5 * H, async () => {
+        throw new Error("offline");
+      }),
+    ).toBeNull();
+  });
+});

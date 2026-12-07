@@ -2651,6 +2651,36 @@ describe("FEAT-0904 — a live run's funding on its record", () => {
         await vi.waitFor(() => expect(record.funding?.["pos-1"]?.verified).toBe("-0.5"));
     });
 
+    function short(qty: string) {
+        const record: GridRuntimeRecord = { status: "active", liveAccountId: "acc-1", funding: {} };
+        const d = deps({
+            grids: () => [live({ side: "short" })],
+            records: () => ({ "g-1": record }),
+            writeFunding: (_id, funding) => void (record.funding = funding),
+            // A short opens by selling and closes by buying.
+            readPositionTrades: async () =>
+                cycle().map((t): VenueTrade => ({ ...t, side: t.side === "BUY" ? "SELL" : "BUY" })),
+        });
+        d.positions.push({ ...pos("0.4"), side: "short", qty });
+        createLiveGridEnvironment(baseEnv(), d.value).fills();
+        return record;
+    }
+
+    it("verifies a short whose sells less buys are exactly the position", async () => {
+        const record = short("0.01");
+
+        await vi.waitFor(() =>
+            expect(record.funding?.["pos-1"]).toEqual({ side: "short", amount: "0.4", verified: "0.4" }),
+        );
+    });
+
+    it("does not verify a short whose list is short of the position", async () => {
+        const record = short("0.02");
+        await new Promise((r) => setTimeout(r, 0));
+
+        expect(record.funding?.["pos-1"]).toEqual({ side: "short", amount: "0.4" });
+    });
+
     it("writes nothing for a run not tracked since its start", () => {
         const { d, env, writeFunding } = setup([], false);
         d.positions.push(pos("-0.5"));

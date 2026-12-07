@@ -25,6 +25,7 @@
 
 import { Decimal } from "decimal.js";
 import { replayGrid, type GridReplayResult } from "../../lib/calculators/gridBacktest";
+import type { GridFundingEstimate } from "../../lib/calculators/gridFundingEstimate";
 import {
   gridLiquidationGate,
   type GridLiquidationGate,
@@ -56,6 +57,11 @@ export interface GridBacktestReport {
   };
   /** What the replay could not read: the engine's own list plus the document's. */
   unmodelled: string[];
+  /**
+   * FEAT-0904 — estimated funding, apart from the replay's figures. `null` when
+   * the rate history does not cover the replay; absent when none was asked for.
+   */
+  funding?: GridFundingEstimate | null;
 }
 
 export type GridBacktestOutcome =
