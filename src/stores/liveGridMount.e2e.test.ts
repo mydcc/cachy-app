@@ -103,7 +103,7 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
             if (path === "/api/sync") return answer({ data: venue.trades });
             // FEAT-0904: a closed position's final funding.
             if (path === "/api/sync/positions-history") {
-                const row = { positionId: payload.positionId, funding: "-0.01", side: "LONG", ctime: Date.now() };
+                const row = { positionId: payload.positionId, funding: "-0.01", side: "LONG", ctime: Date.now(), mtime: Date.now() };
                 return answer({ data: [row] });
             }
             venue.unknown.push(`${path} ${action}`);

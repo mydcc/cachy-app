@@ -57,7 +57,7 @@ Branch `feat/grid-position-funding` (#4837):
 
 Branch `feat/grid-closed-position-funding`: a position that closes while the run is going gets its final figure from the position history (by `positionId`). It counts once a second read a minute later repeats it and the trades add up again; one read runs at a time.
 
-Branch `feat/grid-ended-run-funding`: an ended run of the executing account is still read on every beat, so a position closed by what also ended the run (its stop, a venue stop, a liquidation, a close by hand) gets its final figure. With paper trading off, the sidebar keeps an ended live run of the active account with funding as a row without controls. A history row is taken only if it states the position's side, an opening not before the run and, for an ended run, a last change not after its end (5 minutes of clock difference allowed).
+Branch `feat/grid-ended-run-funding`: an ended run of the executing account is still read on every beat, so a position closed by what also ended the run (its stop, a venue stop, a liquidation, a close by hand) gets its final figure. With paper trading off, the sidebar keeps an ended live run of the active account with funding as a row without controls. A history row is taken only if it states the position's side, an opening not before the run and, for an ended run, a last change not after its end (clock difference allowed: 5 minutes before the start, 1 minute after the end).
 
 Still open:
 

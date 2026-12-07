@@ -884,13 +884,12 @@ export function createLiveGridEnvironment(
    * An ended run is read a bounded number of times per app start: the history
    * budget is shared with the exit reads. The figure then stays incomplete.
    */
-  const givenUp = (gridId: string, attempts: number): boolean => {
-    const status = deps.records()[gridId]?.status;
-    // An unreadable record is not a running run.
-    return attempts >= FUNDING_ENDED_ATTEMPTS && (status === undefined || status === "closed");
-  };
-  /** Positions the last read of an ended run still listed. */
-  const listedAfterEnd = new Set<string>();
+  // `over` is read when the request starts: a record unreadable when it
+  // settles neither caps a running run nor uncaps an ended one.
+  const givenUp = (over: boolean, attempts: number): boolean => over && attempts >= FUNDING_ENDED_ATTEMPTS;
+  const runOver = (gridId: string) => deps.records()[gridId]?.status === "closed";
+  /** Positions of ended runs that the read before this one still listed. */
+  let listedAfterEnd = new Set<string>();
 
   /**
    * FEAT-0904 — the funding is the whole position's. A position that holds a
@@ -907,6 +906,7 @@ export function createLiveGridEnvironment(
     const same = last?.amount === amount ? last : undefined;
     if (same !== undefined && clock() < (same.nextAt as number)) return;
     const failures = same?.failures ?? 0;
+    const over = runOver(grid.id);
     fundingChecks.set(key, { gridId: grid.id, positionId, amount, failures, nextAt: "reading" });
     const retry = (e?: unknown) => {
       const unbounded = e instanceof Error && e.message === "trades-unbounded";
@@ -916,7 +916,7 @@ export function createLiveGridEnvironment(
         positionId,
         amount,
         failures: failures + 1,
-        nextAt: unbounded || givenUp(grid.id, failures + 1) ? Number.POSITIVE_INFINITY : clock() + wait,
+        nextAt: unbounded || givenUp(over, failures + 1) ? Number.POSITIVE_INFINITY : clock() + wait,
       });
       if (e !== undefined && failures === 0) {
         logger.warn("alerts", `[LiveGrid] Funding of position ${positionId} stays unknown`, e);
@@ -1002,7 +1002,7 @@ export function createLiveGridEnvironment(
     // Reads made after the end, whatever they answered: a figure that keeps
     // changing must not be asked for forever either.
     const ended = over ? (last?.ended ?? 0) + 1 : 0;
-    const later = (wait: number) => (givenUp(grid.id, ended) ? Number.POSITIVE_INFINITY : clock() + wait);
+    const later = (wait: number) => (givenUp(over, ended) ? Number.POSITIVE_INFINITY : clock() + wait);
     readingFinal = true;
     const retry = (e?: unknown) => {
       const wait = Math.min(EXIT_RETRY_MS * 2 ** failures, FUNDING_RETRY_MAX_MS);
@@ -1029,7 +1029,17 @@ export function createLiveGridEnvironment(
         if (record?.funding === undefined || entry === undefined) {
           return void finalReads.delete(key);
         }
-        if (!needsFinalFunding(entry)) return void finalReads.delete(key);
+        if (!needsFinalFunding(entry)) {
+          if (entry.final || entry.shared || entry.leftOpen) return void finalReads.delete(key);
+          // Listed again for now: the reads already made still count.
+          return void finalReads.set(key, {
+            gridId: grid.id,
+            positionId,
+            failures: 0,
+            ended,
+            nextAt: later(FUNDING_CONFIRM_MS),
+          });
+        }
         if (last?.candidate !== amount) {
           finalReads.set(key, {
             gridId: grid.id,
@@ -1090,6 +1100,10 @@ export function createLiveGridEnvironment(
     if (!active()) return;
     // A display figure: whatever fails here must not stop the beat.
     try {
+      // Rebuilt by every pass, so nothing from a skipped one, another account
+      // or an earlier run counts as "listed the read before".
+      const before = listedAfterEnd;
+      listedAfterEnd = new Set();
       if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
       const account = deps.accountId();
       const records = deps.records();
@@ -1101,8 +1115,7 @@ export function createLiveGridEnvironment(
         if (record.liveAccountId !== account || record.endedAt === undefined) continue;
         const listed = new Set(deps.venue.positions().flatMap((p) => p.positionId ?? []));
         const open = Object.keys(record.funding).filter((id) => listed.has(id));
-        const stayed = new Set(open.filter((id) => listedAfterEnd.has(noteKey(grid.id, id))));
-        for (const id of Object.keys(record.funding)) listedAfterEnd.delete(noteKey(grid.id, id));
+        const stayed = new Set(open.filter((id) => before.has(noteKey(grid.id, id))));
         for (const id of open) listedAfterEnd.add(noteKey(grid.id, id));
         recordFunding(grid, record.funding, endGridFunding(record.funding, listed, stayed));
       }

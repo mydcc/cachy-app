@@ -1165,30 +1165,33 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         paperState.setEnabled(false);
         const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
         const account = (id: string) => ({ ...before.accounts[0], id, exchange: settingsState.apiProvider });
-        settingsState.accounts = [account("acc-1"), account("acc-2")];
-        settingsState.activeAccountId = "acc-2";
-        render();
-        expect(host.querySelector('[data-testid="grid-row-grid-ended"]')).toBeNull();
-        settingsState.activeAccountId = "acc-1";
-        flushSync();
+        try {
+            settingsState.accounts = [account("acc-1"), account("acc-2")];
+            settingsState.activeAccountId = "acc-2";
+            render();
+            expect(host.querySelector('[data-testid="grid-row-grid-ended"]')).toBeNull();
+            settingsState.activeAccountId = "acc-1";
+            flushSync();
 
-        const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-ended"]');
-        const line = row?.querySelector<HTMLElement>('[data-testid="grid-run-funding"]');
-        expect(line?.textContent).toContain("-8");
-        expect(line?.textContent).not.toContain(lookup(en, "botsList.grid.fundingIncomplete"));
-        expect(row?.querySelector('[data-testid="grid-start"]')).toBeNull();
+            const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-ended"]');
+            const line = row?.querySelector<HTMLElement>('[data-testid="grid-run-funding"]');
+            expect(line?.textContent).toContain("-8");
+            expect(line?.textContent).not.toContain(lookup(en, "botsList.grid.fundingIncomplete"));
+            expect(row?.querySelector('[data-testid="grid-start"]')).toBeNull();
 
-        // A final figure whose trades are not checked yet: no number, and said so.
-        const states = JSON.parse(localStorage.getItem("cachy_grid_state_v1")!);
-        delete states["grid-ended"].funding["pos-1"].verified;
-        localStorage.setItem("cachy_grid_state_v1", JSON.stringify(states));
-        alertState.gridsVersion += 1;
-        flushSync();
-        const unchecked = host.querySelector('[data-testid="grid-row-grid-ended"] [data-testid="grid-run-funding"]');
-        expect(unchecked?.textContent).toContain("—");
-        expect(unchecked?.textContent).toContain(lookup(en, "botsList.grid.fundingIncomplete"));
-        settingsState.accounts = before.accounts;
-        settingsState.activeAccountId = before.id;
+            // A final figure whose trades are not checked yet: no number, and said so.
+            const states = JSON.parse(localStorage.getItem("cachy_grid_state_v1")!);
+            delete states["grid-ended"].funding["pos-1"].verified;
+            localStorage.setItem("cachy_grid_state_v1", JSON.stringify(states));
+            alertState.gridsVersion += 1;
+            flushSync();
+            const unchecked = host.querySelector('[data-testid="grid-row-grid-ended"] [data-testid="grid-run-funding"]');
+            expect(unchecked?.textContent).toContain("—");
+            expect(unchecked?.textContent).toContain(lookup(en, "botsList.grid.fundingIncomplete"));
+        } finally {
+            settingsState.accounts = before.accounts;
+            settingsState.activeAccountId = before.id;
+        }
     });
 
     it("reads account_unavailable when paper trading is off and states both ladder and stop-out are frozen", () => {

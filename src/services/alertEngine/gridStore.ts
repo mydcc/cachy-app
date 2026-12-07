@@ -425,13 +425,19 @@ export function writeGridState(gridId: string, record: GridRuntimeRecord): void 
 
 /**
  * FEAT-0904 — when a live run (one tracking funding) ended: a position history
- * row changed after it is not the run's. Set on the change to `closed` only.
+ * row changed after it is not the run's. Set on the change to `closed`, kept
+ * while the run is stopping or closed, dropped once it runs or is armed again.
  */
 function stampEnd(previous: GridRuntimeRecord | undefined, next: GridRuntimeRecord): GridRuntimeRecord {
-  const { endedAt: _stale, ...rest } = next;
-  if (next.status !== "closed") return rest;
-  if (previous?.status === "closed") return next;
-  return next.funding === undefined ? rest : { ...rest, endedAt: Date.now() };
+  if (next.status !== "closed" && next.status !== "stopping") {
+    const { endedAt: _stale, ...rest } = next;
+    return rest;
+  }
+  const endedAt = next.endedAt ?? previous?.endedAt;
+  if (endedAt !== undefined) return { ...next, endedAt };
+  // An end not recorded when it happened is never made up later.
+  if (next.status === "stopping" || previous?.status === "closed" || next.funding === undefined) return next;
+  return { ...next, endedAt: Date.now() };
 }
 
 export function patchGridState(

@@ -336,7 +336,7 @@ export function closedPositionFundingOf(
     if (String(row.side).toLowerCase() !== expected.side) return undefined;
     const { since, until } = expected;
     if (since !== undefined && !(Number(row.ctime) >= since - CLOCK_SKEW_MS)) return undefined; // audit: safe — epoch-ms timestamp
-    if (until !== undefined && !(Number(row.mtime) <= until + CLOCK_SKEW_MS)) return undefined; // audit: safe — epoch-ms timestamp
+    if (until !== undefined && !(Number(row.mtime) <= until + END_SKEW_MS)) return undefined; // audit: safe — epoch-ms timestamp
   }
   return fundingFigure(row.funding)?.toFixed();
 }
@@ -352,3 +352,5 @@ export interface ClosedPositionExpectation {
 
 /** How far the venue's and the device's clocks may differ. */
 const CLOCK_SKEW_MS = 5 * 60_000;
+/** Tighter after a run's end: what the venue changes later is not the run's. */
+const END_SKEW_MS = 60_000;
