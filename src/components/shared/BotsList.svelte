@@ -73,6 +73,8 @@
     isBotAccountExecuting,
     isLiveGrid,
   } from "../../services/alertEngine/botAccount";
+  import { gridRuntime } from "../../services/alertEngine/gridRuntime";
+  import { deriveGridState, type GridBook } from "../../services/alertEngine/gridState";
   import { paperState, type PaperPosition } from "../../stores/paperTrading.svelte";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import type { OMSPosition } from "../../services/omsTypes";
@@ -111,6 +113,18 @@
     const handle = setInterval(() => {
       botsState.now = Date.now();
     }, BOT_CLOCK_TICK_MS);
+    return () => clearInterval(handle);
+  });
+
+  /**
+   * BUG-0910 — the venue book is not reactive, so live grid rows are read
+   * again on a clock, as the bot tab does. Only rows with a live grid listen.
+   */
+  const LIVE_ROW_TICK_MS = 2_000;
+  let liveTick = $state(0);
+
+  $effect(() => {
+    const handle = setInterval(() => (liveTick += 1), LIVE_ROW_TICK_MS);
     return () => clearInterval(handle);
   });
 
@@ -179,6 +193,7 @@
     funding: GridRunFunding | null;
     /** No controls: listed only so its funding can be read. */
     readOnly: boolean;
+    live: boolean;
   }
 
   type Row = BotRow | GridRow | LingeringRow;
@@ -312,33 +327,45 @@
       }
     }
 
+    // BUG-0910: a live grid is the venue's, never the paper book's.
+    const hasLiveGrid = storedGrids.some(isLiveGrid);
+    if (hasLiveGrid) void liveTick;
+    const venueBook = hasLiveGrid ? gridRuntime.liveBook() : null;
+    const noVenueBook: GridBook = { executingAccount: null, positions: [], orders: [], bookUnreadable: false };
+
     const gridRows: GridRow[] = [];
     for (const grid of storedGrids) {
       if (typeof grid.id !== "string") continue;
-      const life = gridStates.get(grid.id);
+      const live = isLiveGrid(grid);
+      const venue = live ? (venueBook ?? noVenueBook) : null;
+      const life = venue ? deriveGridState(grid, runtimeRecords[grid.id], venue) : gridStates.get(grid.id);
       if (!life) continue;
+      // FEAT-0871: a neutral grid can hold a long and a short position at once.
+      const ownedPositions = (venue?.positions ?? positions).filter(
+        (p) => p.origin === "bot" && p.botId === grid.id && parseDecimal(p.amount).gt(0),
+      );
+      const restingOrderCount = (venue?.orders ?? paperState.orders).filter(
+        (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
+      ).length;
       // When paper trading is off, closed grids stay out of the unavailable view;
       // non-closed grids render their `account_unavailable` row per FEAT-0819 AC 17.
       // FEAT-0904: an ended live run of the active account with funding stays,
       // to read its figure.
-      const readOnly = executing !== PAPER_ACCOUNT && life.status === "closed";
+      // A live one the venue still shows exposure for keeps its stop.
+      const readOnly =
+        executing !== PAPER_ACCOUNT &&
+        life.status === "closed" &&
+        !(live && (ownedPositions.length > 0 || restingOrderCount > 0));
       if (
         readOnly &&
         !(
-          isLiveGrid(grid) &&
+          live &&
           runtimeRecords[grid.id]?.liveAccountId === activeAccount()?.id &&
           Object.keys(runtimeRecords[grid.id]?.funding ?? {}).length > 0
         )
       ) {
         continue;
       }
-      // FEAT-0871: a neutral grid can hold a long and a short position at once.
-      const ownedPositions = positions.filter(
-        (p) => p.origin === "bot" && p.botId === grid.id && parseDecimal(p.amount).gt(0),
-      );
-      const restingOrderCount = paperState.orders.filter(
-        (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
-      ).length;
       const openSlotsCount = runtimeRecords[grid.id]?.openSlots?.length ?? 0;
       const trailShifts = runtimeRecords[grid.id]?.trailShifts ?? 0;
       // FEAT-0872: once trailed, the closes of levels left behind are not the
@@ -388,6 +415,7 @@
           life.status === "closed" ? "ended" : life.status === "account_unavailable" ? "frozen" : "running",
         ),
         readOnly,
+        live,
       });
     }
 
@@ -834,7 +862,8 @@
 
               {#if row.life.status !== "account_unavailable" && !row.readOnly}
                 <div class="flex items-center gap-1">
-                  {#if row.life.status === "armed" || row.life.status === "closed"}
+                  {#if !row.live && (row.life.status === "armed" || row.life.status === "closed")}
+                    <!-- A live start needs the control centre's confirmation. -->
                     <button
                       type="button"
                       class="py-1 px-2 text-[10px] bg-accent-paired hover-bg-accent-paired rounded transition-colors"
@@ -981,7 +1010,7 @@
                 role="status"
                 data-testid="grid-account-unavailable"
               >
-                {$_("botsList.grid.accountUnavailable")}
+                {$_(row.live ? "botsList.grid.refusal.accountUnavailable" : "botsList.grid.accountUnavailable")}
               </p>
             {/if}
 
