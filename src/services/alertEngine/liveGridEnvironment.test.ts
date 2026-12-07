@@ -1723,6 +1723,33 @@ describe("FEAT-0879 review 3 R1/R10 — what a placement's answer does to the bo
         expect(onPlacementFailed).toHaveBeenCalledTimes(1);
     });
 
+    it("sends no queued close once the account switched (BUG-0910)", async () => {
+        let account = "acc-1";
+        const d = deps({
+            accountId: () => account,
+            throttle: {
+                place: async (run) => {
+                    account = "acc-2";
+                    return run();
+                },
+            },
+        });
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await expect(
+            env.closePosition({
+                symbol: "BTCUSDT",
+                positionSide: "long",
+                amount: new Decimal("0.01"),
+                origin: "bot",
+                attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+                clientId: "grid:g-1:s-1:close",
+            }),
+        ).rejects.toBeInstanceOf(OrderRefusedError);
+        expect(base.closePosition).not.toHaveBeenCalled();
+    });
+
     it("owes nothing after the gate's own refusal: it never reached the venue", async () => {
         const onPlacementFailed = vi.fn();
         const d = deps({ onPlacementFailed });

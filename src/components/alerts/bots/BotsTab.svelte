@@ -926,6 +926,8 @@
         trail: { shifts: number; max: number } | null;
         /** FEAT-0851 — why a triggered start was refused, while the grid is closed on it. */
         startRefusedReason: string | null;
+        /** The trend filter holds back new entries. */
+        trendBlocked: boolean;
     }
 
     /** FEAT-0879 — a live grid bound to an account that no longer exists. */
@@ -1020,6 +1022,10 @@
                     life.status === "closed" && rec?.stopReason === "start_refused"
                         ? (rec.startRefusedReason ?? "")
                         : null,
+                trendBlocked:
+                    grid.trend_filter !== undefined &&
+                    rec?.lastTrendFilter === false &&
+                    (life.status === "active" || life.status === "paused"),
             };
         });
     });
@@ -1094,7 +1100,7 @@
                 : await startGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
                 const next = gridRiskOffer(res.reason, "start", view.status);
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1124,7 +1130,7 @@
             const res = await disarmGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, gridViews.some((v) => v.grid.id === gridId && isLiveGrid(v.grid))));
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1147,7 +1153,7 @@
                   : await resumeGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
                 const next = resuming ? gridRiskOffer(res.reason, "resume", view.status) : null;
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1162,10 +1168,11 @@
         gridStopConfirmId = null;
         delete gridActionError[gridId];
         try {
+            const live = gridViews.some((view) => view.grid.id === gridId && isLiveGrid(view.grid));
             const res = await stopGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, live));
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1718,7 +1725,7 @@
                 >
                     <span>
                         {#if stoppingGrid.positions.length > 0}
-                            {$_("botsList.grid.stopConfirmWithPosition", {
+                            {$_(isLiveGrid(g) ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
                                 values: {
                                     orders: stoppingGrid.restingOrderCount,
                                     side: stoppingGrid.positions.map((p) => p.side.toUpperCase()).join(" + "),
@@ -1999,6 +2006,15 @@
                                     <td colspan="10">
                                         <p class="text-xs text-[var(--warning-color)]" role="status">
                                             {$_("botsList.grid.leverageMissing")}
+                                        </p>
+                                    </td>
+                                </tr>
+                            {/if}
+                            {#if view.trendBlocked}
+                                <tr class="error-row" data-testid={`control-grid-trend-blocked-${g.id}`}>
+                                    <td colspan="10">
+                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                            {$_("botsList.grid.trendBlocked")}
                                         </p>
                                     </td>
                                 </tr>

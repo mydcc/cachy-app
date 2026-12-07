@@ -125,6 +125,9 @@ import { alertState } from "../../stores/alerts.svelte";
 import { botsState } from "../../stores/botsState.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
 import { settingsState } from "../../stores/settings.svelte";
+import { gridRuntime } from "../../services/alertEngine/gridRuntime";
+import { liveBotAccount } from "../../services/alertEngine/botAccount";
+import type { GridBook } from "../../services/alertEngine/gridState";
 
 const HASH = "ab".repeat(32);
 
@@ -1192,6 +1195,153 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             settingsState.accounts = before.accounts;
             settingsState.activeAccountId = before.id;
         }
+    });
+
+    describe("a live grid is read from the venue book (BUG-0910)", () => {
+        const position = {
+            positionId: "pos-1",
+            symbol: "BTCUSDT",
+            side: "long" as const,
+            amount: "0.02",
+            gridOwnedAmount: "0.02",
+            entryPrice: "95000",
+            origin: "bot" as const,
+            botId: "grid-live",
+        };
+        const venueBook = (positions: object[] = [position]) =>
+            ({
+                executingAccount: liveBotAccount("acc-1"),
+                positions,
+                orders: [],
+                bookUnreadable: false,
+            }) as unknown as GridBook;
+        function seedLive(status: string) {
+            seedGrid("grid-live");
+            const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+            grids[0].consequence_level = "send";
+            localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+            localStorage.setItem(
+                "cachy_grid_state_v1",
+                JSON.stringify({ "grid-live": { status, liveAccountId: "acc-1", openSlots: [0] } }),
+            );
+            alertState.gridsVersion += 1;
+            paperState.setEnabled(false);
+        }
+        const row = () => host.querySelector<HTMLElement>('[data-testid="grid-row-grid-live"]');
+        const has = (id: string) => row()?.querySelector(`[data-testid="${id}"]`) != null;
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+            vi.useRealTimers();
+        });
+
+        it("offers pause and stop for a running live grid", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            render();
+
+            expect(has("grid-account-unavailable")).toBe(false);
+            expect(has("grid-pause-toggle")).toBe(true);
+            expect(has("grid-stop")).toBe(true);
+            expect(row()?.querySelector('[data-testid="grid-position-facts"]')?.textContent).toContain("0.02");
+        });
+
+        it.each([
+            [false, true],
+            [true, false],
+        ])("says when the trend filter holds back entries (filter %s)", (answer, shown) => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+            grids[0].trend_filter = {
+                kind: "compare",
+                left: { kind: "price", field: "close" },
+                op: "gt",
+                right: { kind: "constant", value: "1" },
+                timeframe: "1h",
+            };
+            localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+            const states = JSON.parse(localStorage.getItem("cachy_grid_state_v1")!);
+            states["grid-live"].lastTrendFilter = answer;
+            localStorage.setItem("cachy_grid_state_v1", JSON.stringify(states));
+            alertState.gridsVersion += 1;
+            render();
+
+            expect(row()).not.toBeNull();
+            expect(has("grid-trend-blocked")).toBe(shown);
+        });
+
+        it("offers no start for a live grid, which needs its own confirmation", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook([]));
+            seedLive("armed");
+            render();
+
+            expect(row()).not.toBeNull();
+            expect(has("grid-account-unavailable")).toBe(false);
+            expect(has("grid-start")).toBe(false);
+        });
+
+        const click = (id: string) => {
+            host.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click();
+            flushSync();
+        };
+
+        it("says the whole venue position closes, and drops the confirmation with the book", () => {
+            vi.useFakeTimers();
+            const book = vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            render();
+            click("grid-stop");
+            expect(row()?.querySelector('[data-testid="grid-stop-confirm"]')?.textContent).toContain(
+                "whole LONG position",
+            );
+
+            book.mockReturnValue(null);
+            vi.advanceTimersByTime(2_000);
+            flushSync();
+            expect(has("grid-stop-confirm")).toBe(false);
+
+            book.mockReturnValue(venueBook());
+            vi.advanceTimersByTime(2_000);
+            flushSync();
+            expect(has("grid-stop-confirm")).toBe(false);
+        });
+
+        it("keeps a stop on a closed live grid with an order left on the venue", () => {
+            const order = { origin: "bot", botId: "grid-live", symbol: "BTCUSDT" };
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue({
+                ...venueBook([]),
+                orders: [order],
+            } as unknown as GridBook);
+            seedLive("closed");
+            render();
+
+            expect(has("grid-stop")).toBe(true);
+            expect(has("grid-start")).toBe(false);
+        });
+
+        it("says the exchange account is not active, not that paper is off, without a venue book", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(null);
+            seedLive("active");
+            render();
+
+            const notice = row()?.querySelector('[data-testid="grid-account-unavailable"]');
+            expect(notice?.textContent?.trim()).toBe(lookup(en, "botsList.grid.liveUnavailable"));
+        });
+
+        it("follows the venue book as it changes", () => {
+            vi.useFakeTimers();
+            const book = vi.spyOn(gridRuntime, "liveBook").mockReturnValue(null);
+            seedLive("active");
+            render();
+            expect(has("grid-pause-toggle")).toBe(false);
+
+            book.mockReturnValue(venueBook());
+            vi.advanceTimersByTime(2_000);
+            flushSync();
+
+            expect(has("grid-pause-toggle")).toBe(true);
+        });
     });
 
     it("reads account_unavailable when paper trading is off and states both ladder and stop-out are frozen", () => {

@@ -95,3 +95,14 @@ describe("BUG-0889 — a grid with an unreadable fill", () => {
     expect(gridRefusalKey("fills-unreadable")).toBe("botsList.grid.refusal.fillsUnreadable");
   });
 });
+
+describe("BUG-0910 — a live grid's failure never reads as the paper book", () => {
+  it.each([
+    ["paper-trading-off", "botsList.grid.refusal.liveNotExecuting"],
+    ["book-unreadable", "botsList.grid.refusal.liveBookUnreadable"],
+    ["close-refused", "botsList.grid.refusal.liveCloseIncomplete"],
+    ["position-remaining", "botsList.grid.refusal.liveCloseIncomplete"],
+  ])("%s", (reason, key) => {
+    expect(gridRefusalKey(reason, true)).toBe(key);
+  });
+});
