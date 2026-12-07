@@ -428,7 +428,7 @@ export function writeGridState(gridId: string, record: GridRuntimeRecord): void 
  * row changed after it is not the run's. Set on the change to `closed` only.
  */
 function stampEnd(previous: GridRuntimeRecord | undefined, next: GridRuntimeRecord): GridRuntimeRecord {
-  const { endedAt, ...rest } = next;
+  const { endedAt: _stale, ...rest } = next;
   if (next.status !== "closed") return rest;
   if (previous?.status === "closed") return next;
   return next.funding === undefined ? rest : { ...rest, endedAt: Date.now() };

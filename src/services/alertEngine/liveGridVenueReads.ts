@@ -335,8 +335,8 @@ export function closedPositionFundingOf(
   if (expected !== undefined) {
     if (String(row.side).toLowerCase() !== expected.side) return undefined;
     const { since, until } = expected;
-    if (since !== undefined && !(Number(row.ctime) >= since - CLOCK_SKEW_MS)) return undefined;
-    if (until !== undefined && !(Number(row.mtime) <= until + CLOCK_SKEW_MS)) return undefined;
+    if (since !== undefined && !(Number(row.ctime) >= since - CLOCK_SKEW_MS)) return undefined; // audit: safe — epoch-ms timestamp
+    if (until !== undefined && !(Number(row.mtime) <= until + CLOCK_SKEW_MS)) return undefined; // audit: safe — epoch-ms timestamp
   }
   return fundingFigure(row.funding)?.toFixed();
 }
