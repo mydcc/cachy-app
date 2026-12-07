@@ -41,14 +41,15 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
   const limit = isNaN(parsedLimit) ? 30 : Math.min(Math.max(parsedLimit, 1), 200);
 
   // FEAT-0904: pages the history backwards; digits only, it reaches the
-  // upstream URL and the cache key. Rounded up to the full hour so that nearby
-  // reads share an entry; the caller drops rows newer than it asked for.
+  // upstream URL and the cache key. Moved to the next full hour: the venue
+  // leaves out the settlement at `endTime` itself, and nearby reads share an
+  // entry. The caller drops rows newer than it asked for.
   const rawEndTime = url.searchParams.get("endTime");
   const validEndTime = rawEndTime !== null && /^\d{1,15}$/.test(rawEndTime);
   if (rawEndTime !== null && !validEndTime) {
     return json({ message: "Invalid 'endTime' parameter" }, { status: 400 });
   }
-  const endTime = validEndTime ? Math.ceil(Number(rawEndTime) / 3_600_000) * 3_600_000 : null;
+  const endTime = validEndTime ? (Math.floor(Number(rawEndTime) / 3_600_000) + 1) * 3_600_000 : null;
 
   if (provider !== "bitunix") {
     return json({ message: "Unsupported provider" }, { status: 400 });

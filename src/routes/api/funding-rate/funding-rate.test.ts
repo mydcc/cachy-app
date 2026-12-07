@@ -80,7 +80,8 @@ describe('GET /api/funding-rate', () => {
 
     expect(mockFetch.mock.calls.map(([url]) => String(url).split('?')[1])).toEqual([
       'symbol=BTCUSDT&limit=200',
-      'symbol=BTCUSDT&limit=200&endTime=1793188800000',
+      // The venue leaves out the row at `endTime`: a full hour asks for the next.
+      'symbol=BTCUSDT&limit=200&endTime=1793192400000',
     ]);
   });
 

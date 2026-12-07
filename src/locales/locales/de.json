@@ -3531,6 +3531,8 @@
         "backtestFundingPaid": "Geschätztes Funding: {amount} gezahlt über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
         "backtestFundingReceived": "Geschätztes Funding: {amount} erhalten über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
         "backtestFundingUnknown": "Funding ließ sich nicht schätzen: Die Raten-Historie war nicht lesbar oder deckt den Zeitraum nicht lückenlos ab.",
+        "backtestFundingCostsOnly": "Nur Funding-Kosten anzeigen",
+        "backtestFundingNoCost": "Keine Funding-Kosten geschätzt über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
         "backtestUnmodelledFunding": "Funding-Zahlungen",
         "backtestUnmodelledSlippage": "Slippage",
         "backtestUnmodelledPartialFills": "Teilausführungen",

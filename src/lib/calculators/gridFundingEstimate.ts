@@ -90,6 +90,7 @@ export async function loadFundingSettlements(
     if (oldest <= fromMs) {
       const all = [...byTime.values()].sort((a, b) => a.fundingTime - b.fundingTime);
       const anchor = all.findLastIndex((s) => s.fundingTime <= fromMs);
+      if (anchor < 0) return null;
       const covering = all.slice(anchor);
       if (!evenlySpaced(covering.map((s) => s.fundingTime), toMs)) return null;
       return covering.filter((s) => s.fundingTime >= fromMs);

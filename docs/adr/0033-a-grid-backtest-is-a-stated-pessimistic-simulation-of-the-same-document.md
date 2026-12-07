@@ -147,7 +147,8 @@ It states that it is a simulation and makes no return claim: no annualised or
 
 ## Amendment (funding estimate)
 
-**Amendment status:** Proposed
+**Amendment status:** Accepted
+**Amendment deciders:** owner, 2026-12-07. The rest of this ADR stays Proposed.
 
 The owner decided for FEAT-0904 that the backtest states funding. This narrows
 point 6, point 9 and the ban on estimating funding; slippage is unaffected.
@@ -157,6 +158,8 @@ point 6, point 9 and the ban on estimating funding; slippage is unaffected.
   (Bitunix Help Center, "Introduction of Funding Rates").
 - It is its own line, labelled as an estimate. Realised PnL, equity and fees do
   not include it.
+- The report shows paid and received. The trader can switch to costs only, where
+  a received or zero sum reads as "no funding costs estimated".
 - A settlement inside a candle takes the costliest position that candle's fills
   could have left: all its buys first, or all its sells first.
 - A history that does not cover the whole replay evenly spaced (a hole, or a

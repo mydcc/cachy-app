@@ -90,8 +90,12 @@ describe("estimateGridFunding (FEAT-0904)", () => {
 
 describe("loadFundingSettlements (FEAT-0904)", () => {
   const rows = (...times: number[]) => times.map((n) => at(n * H));
+  // As served: the venue leaves out the row at its `endTime`, and the proxy
+  // asks for the full hour after the one requested.
   const paged = (venue: FundingSettlement[], size = 2) =>
-    vi.fn(async (endTime: number) => venue.filter((s) => s.fundingTime <= endTime).slice(-size));
+    vi.fn(async (endTime: number) =>
+      venue.filter((s) => s.fundingTime < (Math.floor(endTime / H) + 1) * H).slice(-size),
+    );
   const load = async (from: number, to: number, venue: FundingSettlement[], size?: number) =>
     (await loadFundingSettlements(from * H, to * H, paged(venue, size)))?.map((s) => s.fundingTime / H) ?? null;
 

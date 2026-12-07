@@ -3531,6 +3531,8 @@
         "backtestFundingPaid": "Estimated funding: paid {amount} over {count, plural, one {# settlement} other {# settlements}}. Not included in the result.",
         "backtestFundingReceived": "Estimated funding: received {amount} over {count, plural, one {# settlement} other {# settlements}}. Not included in the result.",
         "backtestFundingUnknown": "Funding could not be estimated: the rate history could not be read or does not cover the period without gaps.",
+        "backtestFundingCostsOnly": "Show funding costs only",
+        "backtestFundingNoCost": "No funding costs estimated over {count, plural, one {# settlement} other {# settlements}}. Not included in the result.",
         "backtestUnmodelledFunding": "funding payments",
         "backtestUnmodelledSlippage": "slippage",
         "backtestUnmodelledPartialFills": "partial fills",

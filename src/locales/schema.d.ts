@@ -3083,6 +3083,8 @@ export type TranslationKey =
   | "settings.automation.grid.backtestFundingPaid"
   | "settings.automation.grid.backtestFundingReceived"
   | "settings.automation.grid.backtestFundingUnknown"
+  | "settings.automation.grid.backtestFundingCostsOnly"
+  | "settings.automation.grid.backtestFundingNoCost"
   | "settings.automation.grid.backtestUnmodelledFunding"
   | "settings.automation.grid.backtestUnmodelledSlippage"
   | "settings.automation.grid.backtestUnmodelledPartialFills"
