@@ -269,6 +269,9 @@ export const GRID_SPACING_BELOW_FEE = "spacing-below-fee";
 /** BUG-0899 — a live grid with a level under the venue's minimum order quantity. */
 export const GRID_BELOW_MIN_QUANTITY = "grid-below-min-quantity";
 
+/** BUG-0899 — a live start whose symbol's minimum order quantity is not known. */
+export const MIN_QUANTITY_UNKNOWN = "min-quantity-unknown";
+
 /** BUG-0898 — a live grid whose symbol's tick size or quantity step is not known. */
 export const SYMBOL_STEPS_UNKNOWN = "symbol-steps-unknown";
 
@@ -1617,6 +1620,17 @@ export class GridRuntime {
       // Everything the start waits for is loaded here, before the document is
       // checked again below: each await lets an edit or a delete land.
       await env.ensureSymbolMeta?.(canonical.symbol);
+      // BUG-0899: without the venue's minimum no level can be checked against
+      // it. Asked of a start and an arming only; a running, resumed or
+      // reconciled grid keeps its legs. A refused triggered start is not
+      // deferred (see RETRYABLE_START_REFUSALS): the run closes with
+      // start_refused so the reason is seen, as with unknown symbol steps.
+      const steps = env.symbolSteps(canonical.symbol);
+      if (isLiveGrid(canonical) && !isPositiveStep(steps.minQuantity)) {
+        // With no steps either, the metadata is missing as a whole: say that.
+        const stepsKnown = isPositiveStep(steps.priceStep) && isPositiveStep(steps.quantityStep);
+        return { ok: false, reason: stepsKnown ? MIN_QUANTITY_UNKNOWN : SYMBOL_STEPS_UNKNOWN };
+      }
       await this.loadPositionTiers(canonical, env);
       // Point 12: a relative range anchors on the close the trigger fired on,
       // or on the last closed candle for a manual start; never on a live price.

@@ -72,6 +72,8 @@ function liveGridRefusalKey(reason: string): TranslationKey | null {
       return "botsList.grid.refusal.positionMismatch";
     case "grid-below-min-quantity":
       return "botsList.grid.refusal.gridBelowMinQuantity";
+    case "min-quantity-unknown":
+      return "botsList.grid.refusal.minQuantityUnknown";
     case "symbol-steps-unknown":
       return "botsList.grid.refusal.symbolStepsUnknown";
     case "live-venue-settings-unknown":
