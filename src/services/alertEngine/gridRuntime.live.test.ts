@@ -1337,6 +1337,28 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
       }
     });
 
+    it("asks once on a close whose cancel is never answered", async () => {
+      const clock = { ms: 3 * HOUR_MS };
+      const h = harness({}, { now: () => clock.ms });
+      testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+      saveGrid(filtered());
+      await gridRuntime.startGrid("grid-1");
+      h.hooks.hangCancel = true;
+      testCandles = [...testCandles, makeCandle(3, "40000")];
+      clock.ms = 4 * HOUR_MS;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        let done = false;
+        void gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS).then(() => (done = true));
+        await vi.advanceTimersByTimeAsync(0);
+        clock.ms += 20_000;
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(done).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("does not count another withdrawal's refusal against a stop", async () => {
       const h = harness();
       saveGrid(liveGrid());

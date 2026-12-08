@@ -2676,6 +2676,8 @@ export class GridRuntime {
       timer = setTimeout(() => resolve(null), TREND_SETTLE_MS);
     });
     const answer = await Promise.race([settled, unanswered]).finally(() => clearTimeout(timer));
+    // The back-off counts from here, or a timed-out wait would be asked again at once.
+    this.trendWithdrawals.set(gridId, { at: env.now ? env.now() : Date.now(), attempts });
     if (answer === null || answer.failed > 0) {
       logger.warn("alerts", `[GridRuntime] Openings of ${gridId} not confirmed withdrawn; retried`);
     }
