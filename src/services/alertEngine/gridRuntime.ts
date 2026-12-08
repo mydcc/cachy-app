@@ -412,12 +412,15 @@ interface HeldBackLevels {
   longThreshold: Decimal | null;
   shortThreshold: Decimal | null;
   unpriced: boolean;
-  /** BUG-0911 — the trend filter could not be read; retried from `notBefore`. */
-  unread?: boolean;
+  /**
+   * An unread trend filter (BUG-0911) or openings a blocking one has not got
+   * withdrawn (BUG-0912): the pass runs again from `notBefore`.
+   */
+  retry?: boolean;
   notBefore?: number;
 }
 
-/** BUG-0911 — an unread trend filter is read again at most this often. */
+/** An unread filter is read, and a pending withdrawal repeated, at most this often. */
 const TREND_RETRY_MS = 10_000;
 
 /**
@@ -538,6 +541,8 @@ export class GridRuntime {
   private readonly droppedTrendFilters = new Map<string, string>();
   private readonly pendingMarkAnchors = new Map<string, number>();
   private readonly heldBack = new Map<string, HeldBackLevels>();
+  /** BUG-0912 — when each grid's openings were last withdrawn for its trend filter. */
+  private readonly trendWithdrawnAt = new Map<string, number>();
   /** FEAT-0873 — pure price stops of every running grid, by grid id. */
   private readonly priceStops = new Map<
     string,
@@ -553,6 +558,7 @@ export class GridRuntime {
     this.droppedTrendFilters.clear();
     this.pendingMarkAnchors.clear();
     this.heldBack.clear();
+    this.trendWithdrawnAt.clear();
     this.priceStops.clear();
     this.firingPriceStops.clear();
     if (env === null) {
@@ -613,7 +619,7 @@ export class GridRuntime {
       const upward = held.longThreshold !== null && price.gte(held.longThreshold);
       const downward = held.shortThreshold !== null && price.lte(held.shortThreshold);
       const nowMs = this.env.now ? this.env.now() : Date.now();
-      const due = held.unread === true && nowMs >= (held.notBefore ?? 0);
+      const due = held.retry === true && nowMs >= (held.notBefore ?? 0);
       if (!held.unpriced && !upward && !downward && !due) continue;
       const state = readGridState(gridId);
       if (state?.status !== "active") continue;
@@ -628,8 +634,8 @@ export class GridRuntime {
           },
         });
       }
-      if (held.unread === true) {
-        // The crossed line is recorded; neither it nor the filter is retried
+      if (held.retry === true) {
+        // The crossed line is recorded; neither it nor the pass is retried
         // on every tick.
         if (upward) held.longThreshold = null;
         if (downward) held.shortThreshold = null;
@@ -2335,6 +2341,30 @@ export class GridRuntime {
         runtime = patchGridState(grid.id, { trendUnread: trendUnread || undefined });
       }
     }
+    // BUG-0912: while the filter blocks, an opening still resting was not
+    // withdrawn. A refused cancel must not stop the closes this pass lays.
+    const stillResting = () =>
+      grid.trend_filter !== undefined &&
+      runtime?.status === "active" &&
+      runtime.lastTrendFilter === false &&
+      env
+        .orders()
+        .some(
+          (o) =>
+            o.origin === "bot" &&
+            o.botId === grid.id &&
+            parseGridOrderClientId(o.clientOrderId)?.leg === "open",
+        );
+    if (stillResting()) {
+      const nowMs = env.now ? env.now() : Date.now();
+      if (nowMs - (this.trendWithdrawnAt.get(grid.id) ?? -Infinity) >= TREND_RETRY_MS) {
+        try {
+          await this.withdrawBlockedOpenings(grid.id, env);
+        } catch (e) {
+          logger.error("alerts", `[GridRuntime] Openings of ${grid.id} could not be withdrawn`, e);
+        }
+      }
+    }
     // FEAT-0872: slots a trailing window moved past never open again, but one
     // still holding a position keeps (or regains) its closing order.
     const retired = options.retired ?? [];
@@ -2607,7 +2637,7 @@ export class GridRuntime {
       this.heldBack.delete(grid.id);
       return { placed, failed, firstError, aborted: true };
     }
-    if (trendUnread && openLeverage !== null) {
+    if ((trendUnread && openLeverage !== null) || stillResting()) {
       // The lines watched before stay watched, so a crossing is still recorded.
       const before = this.heldBack.get(grid.id);
       this.heldBack.set(grid.id, {
@@ -2615,7 +2645,7 @@ export class GridRuntime {
         longThreshold: before?.longThreshold ?? null,
         shortThreshold: before?.shortThreshold ?? null,
         unpriced: false,
-        unread: true,
+        retry: true,
         notBefore: (env.now ? env.now() : Date.now()) + TREND_RETRY_MS,
       });
     } else if (heldBackAny && canPlaceOpen) {
@@ -2630,6 +2660,28 @@ export class GridRuntime {
     }
 
     return { placed, failed, firstError };
+  }
+
+  /**
+   * Withdraws the openings a blocking trend filter forbids and waits for the
+   * venue, so a refusal is not left to count against the next stop (BUG-0912).
+   */
+  private async withdrawBlockedOpenings(
+    gridId: string,
+    env: GridRuntimeEnvironment,
+  ): Promise<number> {
+    this.trendWithdrawnAt.set(gridId, env.now ? env.now() : Date.now());
+    await this.runSelfMutation(() => {
+      this.runOwnSync(() => {
+        env.cancelOpeningOrdersOwnedBy(gridId);
+        env.syncBook?.();
+      });
+    });
+    const failed = (await env.settleCancels?.(gridId))?.failed ?? 0;
+    if (failed > 0) {
+      logger.warn("alerts", `[GridRuntime] ${failed} opening(s) of ${gridId} not withdrawn; retried`);
+    }
+    return failed;
   }
 
   /**
@@ -2661,15 +2713,8 @@ export class GridRuntime {
       const passes = status === "true";
 
       // Cancelled before the answer is recorded: a withdrawal that throws is
-      // retried. The live one reports no failure here (BUG-0912).
-      if (!passes) {
-        await this.runSelfMutation(() => {
-          this.runOwnSync(() => {
-            env.cancelOpeningOrdersOwnedBy(grid.id);
-            env.syncBook?.();
-          });
-        });
-      }
+      // retried by the next read, a refused one by the pass (BUG-0912).
+      if (!passes) await this.withdrawBlockedOpenings(grid.id, env);
       patchGridState(grid.id, {
         lastTrendFilter: passes,
         trendAnchorMs: anchorMs,
@@ -2899,15 +2944,11 @@ export class GridRuntime {
 
           if (verdict.trend_filter?.status === "false") {
             patchGridState(grid.id, { lastTrendFilter: false, trendAnchorMs: undefined });
-            await this.runSelfMutation(() => {
-              this.runOwnSync(() => {
-                env.cancelOpeningOrdersOwnedBy(grid.id);
-                env.syncBook?.();
-              });
-            });
+            const failed = await this.withdrawBlockedOpenings(grid.id, env);
             patchGridState(grid.id, answered);
-            // As with a "true": a lagging answer is read again at once.
-            if (freshState.status === "active" && !current) {
+            // As with a "true": a lagging answer is read again at once. A
+            // refused withdrawal needs the pass to arm its retry.
+            if (freshState.status === "active" && (!current || failed > 0)) {
               await this.reconcileGridUnlocked(grid, env);
             }
             return;

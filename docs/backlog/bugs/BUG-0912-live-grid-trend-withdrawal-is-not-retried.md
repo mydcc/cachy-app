@@ -2,7 +2,8 @@
 id: BUG-0912
 title: A live grid's refused trend withdrawal is not retried until the next close
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -32,8 +33,12 @@ Let the runtime learn of a failed withdrawal and repeat it while the filter stay
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect and fails without the fix
-- [ ] The test passes with the fix
+- [x] A test reproduces the defect and fails without the fix
+- [x] The test passes with the fix
+
+## As built
+
+Branch `fix/grid-trend-withdrawal-retry`. While the filter blocks and an opening of the grid still rests, the pass withdraws it again, at most every 10 s (price tick or book change). Every trend withdrawal waits for the venue's answer, which also fixes a second defect: a refused trend cancel made the next stop fail once with `cancel-failed`.
 
 ## Out of scope
 

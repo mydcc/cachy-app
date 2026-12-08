@@ -993,12 +993,17 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
  * the runtime and a second read of the fills came back empty.
  */
 describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
-  function harness(live: Partial<LiveGridPorts> = {}) {
+  function harness(live: Partial<LiveGridPorts> = {}, overrides: Partial<GridRuntimeEnvironment> = {}) {
     const book = createLiveVenueBook(() => Date.now());
     book.applySnapshot({ orders: [], positions: [] });
     const placed: string[] = [];
     const cancelled: string[] = [];
-    const hooks: { onCancel?: () => void; hangCancel?: boolean; refusePlacement?: boolean } = {};
+    const hooks: {
+      onCancel?: () => void;
+      hangCancel?: boolean;
+      refuseCancel?: boolean;
+      refusePlacement?: boolean;
+    } = {};
     let seq = 0;
     let positions: LiveBookPosition[] = [];
     const journal: JournalEntry[] = [];
@@ -1024,6 +1029,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
         // The venue's answer names the order, as the trade service returns it.
         return { result: { orderId } };
       },
+      ...overrides,
     });
     const env = createLiveGridEnvironment(
       { ...base, live: livePorts(live) },
@@ -1048,6 +1054,10 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
         records: () => readGridStates(),
         cancelOrders: async (targets) => {
           if (hooks.hangCancel) await new Promise(() => {});
+          if (hooks.refuseCancel) {
+            cancelled.push(...targets.map((target) => target.clientId ?? ""));
+            return { failed: [...targets] };
+          }
           cancelled.push(...targets.map((target) => target.clientId ?? ""));
           // The venue answers the cancel on the order channel.
           for (const target of targets) {
@@ -1190,6 +1200,74 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     expect(h.placed).toContain(`${opening.replace(/:open$/, "")}:close`);
     expect(await gridRuntime.pauseGrid("grid-1")).toMatchObject({ ok: true });
     expect(await gridRuntime.resumeGrid("grid-1")).toMatchObject({ ok: true });
+  });
+
+  describe("a refused trend withdrawal (BUG-0912)", () => {
+    const filtered = () =>
+      liveGrid({
+        trend_filter: {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "41500" },
+          timeframe: "1h",
+        },
+      });
+
+    /** A running ladder whose filter has just turned false, the venue refusing the cancel. */
+    async function blocked() {
+      const clock = { ms: 3 * HOUR_MS };
+      const h = harness({}, { now: () => clock.ms });
+      testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+      saveGrid(filtered());
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+      const ladder = [...h.placed];
+      expect(ladder.length).toBeGreaterThan(0);
+
+      h.hooks.refuseCancel = true;
+      testCandles = [...testCandles, makeCandle(3, "40000")];
+      clock.ms = 4 * HOUR_MS;
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS);
+      expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
+      expect(h.cancelled.sort()).toEqual([...ladder].sort());
+      h.cancelled.length = 0;
+      return { h, clock, ladder };
+    }
+
+    it("is repeated while the filter blocks, at most every 10 s", async () => {
+      const { h, clock, ladder } = await blocked();
+
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled).toEqual([]);
+
+      h.hooks.refuseCancel = false;
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled.sort()).toEqual([...ladder].sort());
+
+      // Gone now: nothing left to withdraw.
+      h.cancelled.length = 0;
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled).toEqual([]);
+    });
+
+    it("is repeated on a price tick", async () => {
+      const { h, clock, ladder } = await blocked();
+      h.hooks.refuseCancel = false;
+      clock.ms += 10_000;
+
+      gridRuntime.notifyPrice("BTCUSDT", new Decimal("42000"));
+
+      await vi.waitFor(() => expect(h.cancelled.sort()).toEqual([...ladder].sort()));
+    });
+
+    it("does not fail the next stop", async () => {
+      const { h } = await blocked();
+      h.hooks.refuseCancel = false;
+
+      expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: true });
+    });
   });
 
   it("refuses a stop on another account than the grid's and keeps it running (BUG-0910)", async () => {
