@@ -30,6 +30,7 @@ vi.mock("../services/alertEngine/gridBacktestOnCache", async (original) => ({
 import type { GridDocument } from "../lib/rules/types";
 import { gridEditorContext } from "./alerts.svelte";
 import { paperState } from "./paperTrading.svelte";
+import { settingsState } from "./settings.svelte";
 import { tradeState } from "./trade.svelte";
 
 const grid = (consequence_level: "simulate" | "send") =>
@@ -49,6 +50,17 @@ describe("BUG-0916 — the grid editor's fee rates", () => {
 
         expect(gridEditorContext.feeRate(true).toString()).toBe("0.0009");
         expect(gridEditorContext.feeRate(false).toString()).toBe(paper("taker"));
+    });
+
+    it("falls back to the trader's Bitunix setting of the same role", () => {
+        const before = settingsState.feeRates;
+        settingsState.feeRates = { ...before, bitunix: { ...before.bitunix, maker: "0.011", taker: "0.044" } };
+        try {
+            expect(gridEditorContext.makerFeeRate(true).toString()).toBe("0.00011");
+            expect(gridEditorContext.feeRate(true).toString()).toBe("0.00044");
+        } finally {
+            settingsState.feeRates = before;
+        }
     });
 
     it.each(["send", "simulate"] as const)("backtests a %s grid with its own account's fees", async (level) => {

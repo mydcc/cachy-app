@@ -877,6 +877,9 @@ export const gridEditorContext: GridEditorContext = {
     feeRate(live) {
         return live ? liveFeeRate("taker") : paperState.numeric("takerFeeBps").div(10_000);
     },
+    makerFeeRate(live) {
+        return live ? liveFeeRate("maker") : paperState.numeric("makerFeeBps").div(10_000);
+    },
     get equity() {
         return paperState.balance;
     },
@@ -940,10 +943,7 @@ export const gridEditorContext: GridEditorContext = {
                 venue,
                 symbol,
                 steps: gridEditorContext.stepsFor(symbol),
-                makerFeeRate:
-                    grid.consequence_level === "send"
-                        ? liveFeeRate("maker")
-                        : paperState.numeric("makerFeeBps").div(10_000),
+                makerFeeRate: gridEditorContext.makerFeeRate(grid.consequence_level === "send"),
                 takerFeeRate: gridEditorContext.feeRate(grid.consequence_level === "send"),
                 tiers: marketState.positionTiers[symbol],
                 asOfMs: Date.now(),

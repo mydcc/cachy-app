@@ -59,7 +59,7 @@
     }: {
         /** The grid as it was opened, or `null` for a new one. */
         grid: GridDocument | null;
-        /** The paper account, the market and the runtime, read live. */
+        /** The account, the market and the runtime, read live. */
         context: GridEditorContext;
         /**
          * Offer Save & start (still only while paper trading is on). A stored
@@ -83,7 +83,9 @@
     let baseline = $state<GridDocument | null>(untrack(() => grid));
 
     // The editor keeps the level on save, so the opened grid names the account.
-    let feeRate = $derived(context.feeRate(grid?.consequence_level === "send"));
+    let live = $derived(grid?.consequence_level === "send");
+    let feeRate = $derived(context.feeRate(live));
+    let makerFeeRate = $derived(context.makerFeeRate(live));
     let equity = $derived(context.equity);
 
     function translator(): SentenceTranslator {
@@ -145,6 +147,7 @@
 <GridBotEditor
     {grid}
     {feeRate}
+    {makerFeeRate}
     accountEquity={equity}
     candlesFor={context.candlesFor}
     loadCandles={context.loadCandles}

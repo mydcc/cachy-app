@@ -109,6 +109,7 @@ function storedGrid(overrides: Partial<GridDocument> = {}): GridDocument {
 function context(overrides: Partial<GridEditorContext> = {}): GridEditorContext {
     return {
         feeRate: () => new Decimal("0.0006"),
+        makerFeeRate: () => new Decimal("0.0002"),
         equity: new Decimal("10000"),
         paperEnabled: true,
         book: () => ({ executingAccount: PAPER_ACCOUNT, positions: [], orders: [] }),

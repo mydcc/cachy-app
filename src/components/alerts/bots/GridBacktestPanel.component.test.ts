@@ -22,6 +22,7 @@ import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBacktestPanel from "./GridBacktestPanel.svelte";
+import { makeReactiveProps } from "../../shared/windows/reactiveProps.helper.svelte";
 import GridBotEditor from "./GridBotEditor.svelte";
 import type { GridDocument } from "../../../lib/rules/types";
 import type { GridBacktestReport } from "../../../services/alertEngine/gridBacktestReport";
@@ -329,6 +330,31 @@ describe("GridBotEditor — FEAT-0880 backtest entry", () => {
         expect(draft.lower_price).toBe("40000");
         expect(draft.leverage).toBe("2");
     });
+
+    it.each(["feeRate", "makerFeeRate"] as const)(
+        "hides a report once the %s it was run with changes — BUG-0916",
+        async (changed) => {
+            const props = makeReactiveProps({
+                grid,
+                feeRate: D("0.0006"),
+                makerFeeRate: D("0.0002"),
+                accountEquity: D("10000"),
+                t: tr,
+                onsave: vi.fn(() => null),
+                oncancel: vi.fn(),
+                onbacktest: vi.fn().mockResolvedValue({ ok: true, report: report(), source }),
+            });
+            component = mount(GridBotEditor, { target: host, props });
+            flushSync();
+            run()!.click();
+            await vi.waitFor(() => expect(host.querySelector('[data-testid="grid-backtest-summary"]')).not.toBeNull());
+
+            props[changed] = D("0.0009");
+            flushSync();
+
+            expect(host.querySelector('[data-testid="grid-backtest-summary"]')).toBeNull();
+        },
+    );
 
     it("hides a report once the grid it was run for is edited", async () => {
         mountEditor(vi.fn().mockResolvedValue({ ok: true, report: report(), source }));
