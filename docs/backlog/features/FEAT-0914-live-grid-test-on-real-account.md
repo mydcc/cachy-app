@@ -1,0 +1,44 @@
+---
+id: FEAT-0914
+title: Test the live grid's sidebar stop and trend withdrawal on a real account
+type: feature
+status: specced
+priority: P1
+milestone: none
+editions: [community, pro, private]
+area: execution
+data_class: none
+adr: ADR-0027
+depends_on: []
+---
+
+# FEAT-0914 — Test the live grid's sidebar stop and trend withdrawal on a real account
+
+Manual check by the owner, on a real account with the smallest size. No agent can do it.
+
+## Problem
+
+The sidebar control of a live grid (#4843) and the trend withdrawal (#4846, #4848) are covered by tests against a stand-in venue only.
+
+## Proposal
+
+1. Start a live grid with a trend filter and compare its resting orders with the venue.
+2. Switch to another account: the sidebar must not control the grid there (BUG-0910).
+3. Switch back and stop the grid from the sidebar. Check on the venue what is left.
+4. Run a grid until its trend filter turns false at a candle close: the openings must be gone on the venue, the closes of held steps must stay.
+5. Stop that grid: it must not fail with `cancel-failed`.
+
+A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
+
+## Money consequence
+
+An opening that stays on the venue can fill into a position the trader believes withdrawn.
+
+## Acceptance criteria
+
+- [ ] Steps 1 to 5 recorded here with their result
+- [ ] Every deviation is filed as its own bug
+
+## Out of scope
+
+Fixes for what the test finds.

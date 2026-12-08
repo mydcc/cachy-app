@@ -9,7 +9,7 @@ editions: [community, pro, private]
 area: execution
 data_class: none
 adr: ADR-0027
-depends_on: []
+depends_on: [FEAT-0913]
 ---
 
 # FEAT-0904 — Grid PnL includes funding payments
@@ -61,10 +61,9 @@ Branch `feat/grid-ended-run-funding`: an ended run of the executing account is s
 
 Still open:
 
-- The figure is not written to the journal. Its sign is unverified, and the journal's cost figures would read it as paid.
+- The figure is not written to the journal. Its sign is unverified (FEAT-0913), and the journal's cost figures would read it as paid.
 - A new run or an arming replaces the figure.
 - An ended run is read only while its account is executing and the app is open.
 - A position still listed after the run ended keeps its last sampled figure for good; the row stays incomplete.
 - An ended run's history reads stop after 12 per app start, its trade checks after 12 failures.
 - A run that ended before its end was recorded is not finalised.
-- The sidebar shows a running live grid as account unavailable (BUG-0910).
