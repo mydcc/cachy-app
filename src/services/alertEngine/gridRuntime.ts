@@ -2993,9 +2993,12 @@ export class GridRuntime {
             await this.withdrawBlockedOpenings(grid.id, env);
             patchGridState(grid.id, answered);
             // As with a "true": a lagging answer is read again at once.
-            if (freshState.status === "active" && !current) {
-              await this.reconcileGridUnlocked(grid, env);
-            } else {
+            try {
+              if (freshState.status === "active" && !current) {
+                await this.reconcileGridUnlocked(grid, env);
+              }
+            } finally {
+              // Armed even when that pass returned early or threw.
               await this.retryBlockedWithdrawal(grid, env);
             }
             return;

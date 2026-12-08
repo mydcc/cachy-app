@@ -1003,6 +1003,9 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
       hangCancel?: boolean;
       refuseCancel?: boolean;
       refusePlacement?: boolean;
+      /** One per cancel batch, in order: the batch waits for it. */
+      gates?: Promise<void>[];
+      reconcile?: () => Promise<boolean>;
     } = {};
     let seq = 0;
     let positions: LiveBookPosition[] = [];
@@ -1054,6 +1057,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
         records: () => readGridStates(),
         cancelOrders: async (targets) => {
           if (hooks.hangCancel) await new Promise(() => {});
+          await hooks.gates?.shift();
           if (hooks.refuseCancel) {
             cancelled.push(...targets.map((target) => target.clientId ?? ""));
             // As the wiring does: a refusal leaves the book owing a read.
@@ -1082,6 +1086,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           return { failed: [] };
         },
         placePositionStop: async () => undefined,
+        reconcile: async () => (hooks.reconcile ? hooks.reconcile() : false),
         journal: {
           addEntry: (entry) => {
             journal.push(entry);
@@ -1125,6 +1130,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
       journal,
       fill,
       env,
+      book,
       reread: () =>
         book.applySnapshot({ orders: book.orders().filter((o) => o.status === "NEW"), positions: [] }),
       setPositions: (next: LiveBookPosition[]) => {
@@ -1343,6 +1349,90 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
       h.reread();
 
       expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: true });
+    });
+  });
+
+  describe("a settle given up on, resumed beside a stop's (BUG-0912)", () => {
+    const gate = () => {
+      let open: () => void = () => undefined;
+      const wait = new Promise<void>((resolve) => (open = resolve));
+      return { wait, open };
+    };
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    /** A gapped book whose read turns up one order of the grid nobody listed. */
+    async function gapped(leg: "open" | "close", read: Promise<void>) {
+      const h = harness();
+      saveGrid(liveGrid());
+      await gridRuntime.startGrid("grid-1");
+      h.book.markGap();
+      let landed: Promise<boolean> | undefined;
+      h.hooks.reconcile = () =>
+        (landed ??= read.then(() => {
+          h.book.beginRead();
+          h.book.applySnapshot({
+            orders: [
+              ...h.book.orders().filter((o) => o.status === "NEW"),
+              {
+                clientId: `grid:grid-1:s0:${leg}`,
+                orderId: "hidden-1",
+                status: "NEW",
+                filledQty: "0",
+                symbol: "BTCUSDT",
+                side: leg === "open" ? "BUY" : "SELL",
+                tradeSide: leg === "open" ? "OPEN" : "CLOSE",
+                qty: "0.01",
+                price: "41000",
+              },
+            ],
+            positions: [],
+          });
+          return true;
+        }));
+      h.cancelled.length = 0;
+      return h;
+    }
+
+    it("still withdraws a close the gap hid", async () => {
+      const read = gate();
+      const h = await gapped("close", read.wait);
+      read.open();
+      // Current while the old call finishes; the gap opens after it.
+      h.book.beginRead();
+      h.reread();
+      const first = gate();
+      const second = gate();
+      h.hooks.gates = [first.wait, second.wait];
+      h.env.cancelOpeningOrdersOwnedBy("grid-1");
+      const abandoned = h.env.settleCancels?.("grid-1");
+      await flush();
+      h.env.cancelOrdersOwnedBy("grid-1");
+      const stop = h.env.settleCancels?.("grid-1");
+
+      first.open();
+      await abandoned;
+      h.book.markGap();
+      second.open();
+      await stop;
+
+      expect(h.cancelled).toContain("grid:grid-1:s0:close");
+    });
+
+    it("counts a refused hidden opening against the stop", async () => {
+      const read = gate();
+      const h = await gapped("open", read.wait);
+      h.env.cancelOpeningOrdersOwnedBy("grid-1");
+      const abandoned = h.env.settleCancels?.("grid-1");
+      await flush();
+      h.env.cancelOrdersOwnedBy("grid-1");
+      const stop = h.env.settleCancels?.("grid-1");
+      await flush();
+
+      h.hooks.refuseCancel = true;
+      read.open();
+      await abandoned;
+
+      expect((await stop)?.failed).toBeGreaterThan(0);
     });
   });
 
