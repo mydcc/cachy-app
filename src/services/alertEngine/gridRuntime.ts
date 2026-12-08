@@ -2660,7 +2660,8 @@ export class GridRuntime {
       if (status !== "true" && status !== "false") return false;
       const passes = status === "true";
 
-      // Cancelled before the answer is recorded: a failed withdrawal is retried.
+      // Cancelled before the answer is recorded: a withdrawal that throws is
+      // retried. The live one reports no failure here (BUG-0912).
       if (!passes) {
         await this.runSelfMutation(() => {
           this.runOwnSync(() => {
@@ -2875,14 +2876,17 @@ export class GridRuntime {
           const answeredAt = readGridState(grid.id)?.trendAnchorMs;
           if (answeredAt !== undefined && anchorMs < answeredAt) return;
           // Recorded as this candle's answer only when no series lags behind it.
-          const answered = this.seriesCurrent(grid, ctx, anchorMs)
+          const current = this.seriesCurrent(grid, ctx, anchorMs);
+          const answered = current
             ? { trendAnchorMs: anchorMs, trendUnread: undefined }
             : { trendAnchorMs: undefined };
 
           if (unavailableFeeds.length > 0) {
             patchGridState(grid.id, {
               lastTrendFilter: true,
-              ...answered,
+              // A dropped filter reads no series, so a lagging one does not matter.
+              trendAnchorMs: anchorMs,
+              trendUnread: undefined,
               ...(freshState.lastTrendFilter !== true ? this.restartTouch(grid.symbol, env) : {}),
             });
             // Every dropped close, not only the first: an immediate read waits
@@ -2918,7 +2922,7 @@ export class GridRuntime {
                 ...this.restartTouch(grid.symbol, env),
               });
             }
-            if (freshState.status === "active" && wasBlocked) {
+            if (freshState.status === "active" && (wasBlocked || !current)) {
               await this.reconcileGridUnlocked(grid, env);
             }
           }

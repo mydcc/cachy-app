@@ -1178,6 +1178,67 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
       expect(paperState.orders).toHaveLength(0);
     });
 
+    it("does not record a false answer whose withdrawal throws", async () => {
+      saveGrid(filtered());
+      timed({
+        cancelOpeningOrdersOwnedBy: () => {
+          throw new Error("cancel");
+        },
+      });
+      testCandles = [makeCandle(10, "45000"), makeCandle(11, "40000")];
+      stored();
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(readGridState("grid-1")).toMatchObject({ trendAnchorMs: HOUR_MS, trendUnread: true });
+      expect(paperState.orders).toHaveLength(0);
+    });
+
+    it("records a line crossed while unread", async () => {
+      saveGrid(filtered());
+      const clock = timed();
+      testCandles = fresh();
+      stored();
+      // At 41500 the levels above the price are held back, so their lines are watched.
+      setLivePrice("41500");
+      await gridRuntime.reconcileGrid("grid-1");
+      const before = readGridState("grid-1")?.lastTouch;
+
+      clock.ms = 14 * HOUR_MS;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(readGridState("grid-1")?.trendUnread).toBe(true);
+      setLivePrice("44500");
+
+      await vi.waitFor(() => expect(readGridState("grid-1")?.lastTouch).not.toEqual(before));
+      expect(readGridState("grid-1")?.lastTouch).toMatchObject({ price: "44500", direction: "up" });
+      // Cleared once recorded: a further move does not write it again.
+      setLivePrice("44600");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(readGridState("grid-1")?.lastTouch?.price).toBe("44500");
+    });
+
+    it("keeps a lagging series' true answer unrecorded and says unread", async () => {
+      saveGrid(
+        filtered({
+          trend_filter: {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gt",
+            right: { kind: "constant", value: "41500" },
+            timeframe: "4h",
+          },
+        }),
+      );
+      timed({ readCandles: (_s, tf) => (tf === "1h" ? fresh() : [makeCandle(0, "45000")]) });
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: true });
+
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 11 * HOUR_MS);
+
+      expect(readGridState("grid-1")?.trendAnchorMs).toBeUndefined();
+      expect(readGridState("grid-1")?.trendUnread).toBe(true);
+      expect(paperState.orders).toHaveLength(0);
+    });
+
     it("finishes the pass when the read throws", async () => {
       saveGrid(filtered());
       timed({
