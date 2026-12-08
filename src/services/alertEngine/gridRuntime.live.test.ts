@@ -1056,6 +1056,8 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           if (hooks.hangCancel) await new Promise(() => {});
           if (hooks.refuseCancel) {
             cancelled.push(...targets.map((target) => target.clientId ?? ""));
+            // As the wiring does: a refusal leaves the book owing a read.
+            book.markRefused();
             return { failed: [...targets] };
           }
           cancelled.push(...targets.map((target) => target.clientId ?? ""));
@@ -1122,6 +1124,9 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
       hooks,
       journal,
       fill,
+      env,
+      reread: () =>
+        book.applySnapshot({ orders: book.orders().filter((o) => o.status === "NEW"), positions: [] }),
       setPositions: (next: LiveBookPosition[]) => {
         positions = next;
       },
@@ -1265,6 +1270,77 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     it("does not fail the next stop", async () => {
       const { h } = await blocked();
       h.hooks.refuseCancel = false;
+      h.reread();
+
+      expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: true });
+    });
+
+    it("lays a filled opening's close before it asks for the cancel again", async () => {
+      const { h, clock, ladder } = await blocked();
+      h.fill(ladder[0]);
+      h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+      h.reread();
+      clock.ms += 10_000;
+      h.placed.length = 0;
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(h.placed).toContain(`${ladder[0].replace(/:open$/, "")}:close`);
+      expect(h.cancelled.length).toBeGreaterThan(0);
+    });
+
+    it("backs off while the venue keeps refusing", async () => {
+      const { h, clock } = await blocked();
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled.length).toBeGreaterThan(0);
+      h.cancelled.length = 0;
+
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled).toEqual([]);
+
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled.length).toBeGreaterThan(0);
+    });
+
+    it("is repeated for a paused grid", async () => {
+      const { h, clock, ladder } = await blocked();
+      expect(await gridRuntime.pauseGrid("grid-1")).toMatchObject({ ok: true });
+      h.hooks.refuseCancel = false;
+      clock.ms += 10_000;
+
+      gridRuntime.notifyPrice("BTCUSDT", new Decimal("42000"));
+
+      await vi.waitFor(() => expect(h.cancelled.sort()).toEqual([...ladder].sort()));
+    });
+
+    it("does not hold the grid on a cancel the venue never answers", async () => {
+      const { h, clock } = await blocked();
+      h.hooks.hangCancel = true;
+      clock.ms += 10_000;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        let done = false;
+        void gridRuntime.reconcileGrid("grid-1").then(() => (done = true));
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(done).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not count another withdrawal's refusal against a stop", async () => {
+      const h = harness();
+      saveGrid(liveGrid());
+      await gridRuntime.startGrid("grid-1");
+      h.hooks.refuseCancel = true;
+      // A withdrawal nobody settles, as a refused venue stop sends it.
+      h.env.cancelOpeningOrdersOwnedBy("grid-1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      h.hooks.refuseCancel = false;
+      h.reread();
 
       expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: true });
     });

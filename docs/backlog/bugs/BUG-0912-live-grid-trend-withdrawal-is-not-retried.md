@@ -38,7 +38,7 @@ Let the runtime learn of a failed withdrawal and repeat it while the filter stay
 
 ## As built
 
-Branch `fix/grid-trend-withdrawal-retry`. While the filter blocks and an opening of the grid still rests, the pass withdraws it again, at most every 10 s (price tick or book change). Every trend withdrawal waits for the venue's answer, which also fixes a second defect: a refused trend cancel made the next stop fail once with `cancel-failed`.
+Branch `fix/grid-trend-withdrawal-retry`. While the filter blocks and an opening of the grid still rests, the pass withdraws it again, after the closes, backing off from 10 s to 5 min (price tick or book change, paused grids too). A trend withdrawal waits at most 20 s for the venue. A stop no longer counts an earlier withdrawal's refusal against itself, which had made it fail once with `cancel-failed`.
 
 ## Out of scope
 

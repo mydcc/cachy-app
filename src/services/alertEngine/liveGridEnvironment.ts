@@ -766,7 +766,10 @@ export function createLiveGridEnvironment(
   const throttledCancel: LiveCancelFn = (targets) => throttle.place(() => deps.cancelOrders(targets));
   const withdraw = (botId: string, leg?: "open" | "close", unsentOnly = false): number => {
     if (leg !== "open") withdrawingAll.add(botId);
-    const asked = cancelSent.get(botId) ?? new Set<string>();
+    // A withdrawal of everything asks for all that rests again, so what an
+    // earlier one was refused no longer counts against it (BUG-0912).
+    const everything = leg === undefined && !unsentOnly;
+    const asked = everything ? new Set<string>() : (cancelSent.get(botId) ?? new Set<string>());
     cancelSent.set(botId, asked);
     const targets = ownedRestingOrders(botId, deps.venue.orders(), leg).filter(
       (order) => !unsentOnly || !asked.has(order.orderId),
@@ -777,7 +780,8 @@ export function createLiveGridEnvironment(
       // A call that threw settled nothing: every target counts as failed.
       () => ({ failed: targets.length }),
     );
-    const before = pendingCancels.get(botId) ?? Promise.resolve({ failed: 0 });
+    const earlier = pendingCancels.get(botId) ?? Promise.resolve({ failed: 0 });
+    const before = everything ? earlier.then(() => ({ failed: 0 })) : earlier;
     pendingCancels.set(
       botId,
       Promise.all([before, sent]).then(([a, b]) => ({ failed: a.failed + b.failed })),
