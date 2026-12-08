@@ -3156,6 +3156,8 @@ export type TranslationKey =
   | "settings.automation.grid.savedAndStarted"
   | "settings.automation.grid.changedElsewhere"
   | "settings.automation.grid.editWhileRunning"
+  | "settings.automation.grid.editVenueUnread"
+  | "settings.automation.grid.editFillWaiting"
   | "settings.automation.grid.editInInspector"
   | "settings.automation.grid.editInInspectorHint"
   | "settings.automation.grid.stopOutRequired"

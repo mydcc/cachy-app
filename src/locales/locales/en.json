@@ -3604,6 +3604,8 @@
         "savedAndStarted": "Grid “{name}” saved and started.",
         "changedElsewhere": "This grid changed or was deleted in another tab. Open it again.",
         "editWhileRunning": "This grid is running or still holds a position or an order. Stop it before editing.",
+        "editVenueUnread": "The venue book of this live grid cannot be read right now. Turn paper trading off, select its account and save again.",
+        "editFillWaiting": "A fill of this grid is not in the journal yet. Save again once it is booked.",
         "editInInspector": "Edit in inspector",
         "editInInspectorHint": "Opens the grid in the inspector beside the automation list.",
         "stopOutRequired": "At least one stop-out condition is required.",

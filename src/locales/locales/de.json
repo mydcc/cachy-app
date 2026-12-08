@@ -3604,6 +3604,8 @@
         "savedAndStarted": "Grid „{name}“ gespeichert und gestartet.",
         "changedElsewhere": "Dieses Grid wurde in einem anderen Tab geändert oder gelöscht. Öffne es erneut.",
         "editWhileRunning": "Dieses Grid läuft oder hält noch eine Position oder Order. Stoppe es vor dem Bearbeiten.",
+        "editVenueUnread": "Das Börsen-Buch dieses Live-Grids ist gerade nicht lesbar. Schalte Paper Trading aus, wähle sein Konto und speichere erneut.",
+        "editFillWaiting": "Ein Fill dieses Grids steht noch nicht im Journal. Speichere erneut, sobald er gebucht ist.",
         "editInInspector": "Im Inspektor bearbeiten",
         "editInInspectorHint": "Öffnet das Grid im Inspektor neben der Automatisierungsliste.",
         "stopOutRequired": "Mindestens eine Stop-out-Bedingung ist erforderlich.",

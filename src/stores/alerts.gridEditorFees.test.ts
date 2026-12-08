@@ -63,6 +63,10 @@ describe("BUG-0916 — the grid editor's fee rates", () => {
         }
     });
 
+    it("never judges a live grid against the paper book — BUG-0918", () => {
+        expect(gridEditorContext.book(true)).toMatchObject({ executingAccount: null, bookUnreadable: true });
+    });
+
     it.each(["send", "simulate"] as const)("backtests a %s grid with its own account's fees", async (level) => {
         tradeState.remoteMakerFee = new Decimal("0.03");
         tradeState.remoteTakerFee = new Decimal("0.09");

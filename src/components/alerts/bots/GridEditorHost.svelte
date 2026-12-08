@@ -39,7 +39,9 @@
     import type { GridDocument } from "../../../lib/rules/types";
     import {
         GridConflictError,
+        GridFillWaitingError,
         GridRunningError,
+        GridVenueUnreadError,
         saveGridEdit,
         type GridEditorContext,
     } from "../../../services/alertEngine/editGrid";
@@ -108,7 +110,7 @@
     /** Write `draft`: the refusal message, or the grid as written. */
     function write(draft: GridDocument): { error: string } | { written: GridDocument } {
         try {
-            const written = saveGridEdit({ snapshot: baseline, edited: draft }, context.book());
+            const written = saveGridEdit({ snapshot: baseline, edited: draft }, context.book(live));
             baseline = written;
             context.changed();
             return { written };
@@ -117,6 +119,8 @@
             const refused =
                 e instanceof GridConflictError ||
                 e instanceof GridRunningError ||
+                e instanceof GridVenueUnreadError ||
+                e instanceof GridFillWaitingError ||
                 isRuleRefusedError(e);
             if (!refused) logger.error("alerts", "grid edit could not be written", e);
             return { error: messageOf(e) };
