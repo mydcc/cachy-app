@@ -1027,12 +1027,12 @@
         });
     });
 
-    /** Price ticks overlay PnL without re-deriving every grid's lifecycle. */
     /** BUG-0915 — only paper grids freeze with the paper book. */
-    let frozenPaperGridCount = $derived.by(
-        () => gridBaseViews.filter((v) => v.status === "account_unavailable" && !isLiveGrid(v.grid)).length,
+    let frozenPaperGridCount = $derived(
+        gridBaseViews.filter((v) => v.status === "account_unavailable" && !isLiveGrid(v.grid)).length,
     );
 
+    /** Price ticks overlay PnL without re-deriving every grid's lifecycle. */
     let gridViews = $derived.by<ControlGridView[]>(() =>
         gridBaseViews.map((view) => {
             if (view.positions.length === 0) return view;
