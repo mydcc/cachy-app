@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "decimal.js";
-import { closedOpeningRow, journalHasEntry, leverageMarginOf, liveFeeFraction, storedOpeningsOf } from "./liveGridMount";
+import { closedOpeningRow, journalHasEntry, leverageMarginOf, storedOpeningsOf } from "./liveGridMount";
+import { VENUE_DEFAULT_FEE_RATES } from "../lib/constants";
+import { liveFeeFraction } from "./liveFeeRates";
 
 describe("FEAT-0879 — what the live grid reads from the stores", () => {
     describe("the fee rate", () => {
@@ -10,6 +12,12 @@ describe("FEAT-0879 — what the live grid reads from the stores", () => {
 
         it("falls back to the trader's settings rate when the venue has not told one", () => {
             expect(liveFeeFraction(undefined, "0.06").toString()).toBe("0.0006");
+        });
+
+        it("falls back to the documented maker rate for a maker fill", () => {
+            const documented = new Decimal(VENUE_DEFAULT_FEE_RATES.bitunix.maker).div(100).toString();
+
+            expect(liveFeeFraction(undefined, undefined, "maker").toString()).toBe(documented);
         });
 
         it("falls back to the venue's documented taker rate when neither is readable", () => {

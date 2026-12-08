@@ -104,6 +104,7 @@ import { legacyHashAliases } from "../lib/alerts/ruleLineage";
 import { toastService } from "../services/toastService.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { marketState } from "./market.svelte";
+import { liveFeeRate } from "./liveFeeRates";
 import { paperFedLeverage } from "../services/paperExchange";
 import { settingsState } from "./settings.svelte";
 import type { TranslationKey } from "../locales/schema";
@@ -873,8 +874,11 @@ const gridCandleSource: GridCandleSource = {
  * itself imports no store. See `GridEditorContext`.
  */
 export const gridEditorContext: GridEditorContext = {
-    get feeRate() {
-        return paperState.numeric("takerFeeBps").div(10_000);
+    feeRate(live) {
+        return live ? liveFeeRate("taker") : paperState.numeric("takerFeeBps").div(10_000);
+    },
+    makerFeeRate(live) {
+        return live ? liveFeeRate("maker") : paperState.numeric("makerFeeBps").div(10_000);
     },
     get equity() {
         return paperState.balance;
@@ -939,8 +943,8 @@ export const gridEditorContext: GridEditorContext = {
                 venue,
                 symbol,
                 steps: gridEditorContext.stepsFor(symbol),
-                makerFeeRate: paperState.numeric("makerFeeBps").div(10_000),
-                takerFeeRate: paperState.numeric("takerFeeBps").div(10_000),
+                makerFeeRate: gridEditorContext.makerFeeRate(grid.consequence_level === "send"),
+                takerFeeRate: gridEditorContext.feeRate(grid.consequence_level === "send"),
                 tiers: marketState.positionTiers[symbol],
                 asOfMs: Date.now(),
                 // FEAT-0904: only Bitunix serves a rate history here.
