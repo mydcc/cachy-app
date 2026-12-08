@@ -155,6 +155,9 @@ hiding it.
 
 ## Amendment (2026-12-08): a grid's immediate read waits for the feed (BUG-0911)
 
+- **Amendment status:** Accepted (2026-12-08) — confirmed by @mydcc on
+  2026-12-08, after the merge of BUG-0911 (#4846)
+
 A grid also reads its trend filter between candle closes, to renew an answer
 older than the last closed candle. That read does not drop the veto: a feed
 missing there may only not have been polled yet. No entry opens until the feed
