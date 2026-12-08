@@ -247,6 +247,7 @@ function livePorts(overrides: Partial<LiveGridPorts> = {}): LiveGridPorts {
     executingAccount: () => ({ id: "acc-1", venue: "bitunix" }),
     confirmations: () => ({ "place-order": false, "cancel-order": false }),
     slotConflict: () => null,
+    bookOwed: () => false,
     venueSettings: async () => ({
       marginMode: "ISOLATION",
       leverage: new Decimal(10),
@@ -266,6 +267,22 @@ const closeAbove = (value: string): Condition => ({
 
 const liveGrid = (overrides: Partial<GridDocument> = {}) =>
   makeGrid({ consequence_level: "send", ...overrides });
+
+describe("BUG-0918 — the book a live grid edit is judged against", () => {
+  it.each([true, false])("is unreadable exactly when the venue's book is owed (%s)", (owed) => {
+    gridRuntime.configure(
+      buildTestEnv({ paperEnabled: () => false, live: livePorts({ bookOwed: () => owed }) }),
+    );
+
+    expect(gridRuntime.liveEditBook()?.bookUnreadable).toBe(owed);
+  });
+
+  it("is absent without a venue runtime", () => {
+    gridRuntime.configure(buildTestEnv({ paperEnabled: () => false }));
+
+    expect(gridRuntime.liveEditBook()).toBeNull();
+  });
+});
 
 describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
   let clockMs = 0;

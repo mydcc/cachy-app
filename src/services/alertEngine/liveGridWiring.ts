@@ -425,6 +425,10 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         return null;
       }
     },
+    bookOwed() {
+      if (venue.needsReconcile()) void reconcile();
+      return venue.bookUnreadable() || venue.needsReconcile();
+    },
     slotConflict(grid, { includePositions }) {
       if (venue.needsReconcile()) void reconcile();
       // An owed book may miss an order placed since: unseen is not free.

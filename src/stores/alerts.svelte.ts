@@ -892,7 +892,10 @@ export const gridEditorContext: GridEditorContext = {
     get paperEnabled() {
         return paperState.enabled;
     },
-    book() {
+    book(live) {
+        if (live) {
+            return gridRuntime.liveEditBook() ?? { executingAccount: null, positions: [], orders: [], bookUnreadable: true };
+        }
         return {
             executingAccount: executingBotAccount(paperState.enabled),
             positions: paperState.positions,
