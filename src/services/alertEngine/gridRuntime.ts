@@ -244,6 +244,8 @@ export interface LiveGridPorts {
     grid: GridDocument,
     options: { includePositions: boolean },
   ) => LiveSlotConflict | null;
+  /** BUG-0918 — the book is unread, or may miss what happened since a gap. */
+  bookOwed: () => boolean;
 }
 
 export type GridActionResult =
@@ -1150,6 +1152,13 @@ export class GridRuntime {
     const env = this.env;
     if (!env?.live || env.paperEnabled()) return null;
     return this.buildBook(env);
+  }
+
+  /** BUG-0918 — `liveBook` for a rewrite of a grid: an owed book may miss a fill. */
+  public liveEditBook(): GridBook | null {
+    const book = this.liveBook();
+    if (book === null || !this.env?.live?.bookOwed()) return book;
+    return { ...book, bookUnreadable: true };
   }
 
   private buildBook(env: GridRuntimeEnvironment): GridBook {

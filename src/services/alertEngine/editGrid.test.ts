@@ -244,13 +244,18 @@ describe("BUG-0918 — a stopped live grid is edited against the venue, never th
     expect(raw()).toBe(before);
   });
 
-  it("refuses it while a fill is not journalled", () => {
+  it.each([
+    { hold: "waiting", key: "editFillWaiting" },
+    { hold: "unreadable", key: "editFillsUnreadable" },
+    { hold: "journal-unreadable", key: "editJournalUnreadable" },
+    { hold: "decision", key: "editFillDecision" },
+  ])("refuses it while the journal holds it back ($hold) and says why", ({ hold, key }) => {
     const snapshot = closedLive();
-    journalHold.mockReturnValue("waiting");
+    journalHold.mockReturnValue(hold);
     const before = raw();
 
     expect(() => edit(snapshot, venue)).toThrow(expect.objectContaining({
-      translationKey: "settings.automation.grid.editFillWaiting",
+      translationKey: `settings.automation.grid.${key}`,
     }));
     expect(raw()).toBe(before);
   });

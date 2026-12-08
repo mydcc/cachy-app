@@ -45,7 +45,7 @@ import type { PositionTier } from "../../stores/market/types";
 import { readGrids, readGridState, saveGrid } from "./gridStore";
 import { deriveGridState, type GridBook } from "./gridState";
 import { isGridAccountExecuting, isLiveGrid } from "./botAccount";
-import { gridJournalHold } from "./liveGridFillHold";
+import { gridJournalHold, type GridJournalHold } from "./liveGridFillHold";
 
 /**
  * What the grid editor's host reads from the app: the paper account, the
@@ -130,13 +130,21 @@ export class GridVenueUnreadError extends Error {
   }
 }
 
-/** A live grid with a fill the journal does not hold yet: only this document can book it. */
-export class GridFillWaitingError extends Error {
-  public readonly translationKey = "settings.automation.grid.editFillWaiting";
+const FILL_HOLD_KEYS: Record<GridJournalHold, string> = {
+  waiting: "settings.automation.grid.editFillWaiting",
+  unreadable: "settings.automation.grid.editFillsUnreadable",
+  "journal-unreadable": "settings.automation.grid.editJournalUnreadable",
+  decision: "settings.automation.grid.editFillDecision",
+};
 
-  constructor(gridId: string) {
-    super(`grid ${gridId} has a fill that is not journalled`);
+/** A live grid the journal holds back: only this document can book its fills. */
+export class GridFillWaitingError extends Error {
+  public readonly translationKey: string;
+
+  constructor(gridId: string, hold: GridJournalHold) {
+    super(`grid ${gridId} is held by its journal: ${hold}`);
     this.name = "GridFillWaitingError";
+    this.translationKey = FILL_HOLD_KEYS[hold];
   }
 }
 
@@ -146,7 +154,8 @@ function assertLiveEditable(grid: GridDocument, book: GridBook): void {
   if (book.bookUnreadable || !isGridAccountExecuting(grid, book.executingAccount, boundAccountId)) {
     throw new GridVenueUnreadError(grid.id);
   }
-  if (gridJournalHold(grid.id) !== null) throw new GridFillWaitingError(grid.id);
+  const hold = gridJournalHold(grid.id);
+  if (hold !== null) throw new GridFillWaitingError(grid.id, hold);
 }
 
 export interface GridEdit {

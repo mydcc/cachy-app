@@ -32,7 +32,7 @@ Rewriting a grid that still owes a fill or holds something at the venue changes 
 
 ## Fix
 
-A live grid is judged against the venue book. It is refused unless that book is readable, belongs to the grid's bound account and no fill waits for the journal.
+A live grid is judged against the venue book. It is refused unless that book is readable and not owed a read, belongs to the grid's bound account and the journal holds nothing back. Each refusal names what to do.
 
 ## Acceptance criteria
 
@@ -41,5 +41,7 @@ A live grid is judged against the venue book. It is refused unless that book is 
 - [x] A paper grid's edit behaves as before
 
 ## Out of scope
+
+A live grid with no bound account, or one whose account was removed, stays uneditable; the refusal says so. With live grids switched off the venue book is not read, so the edit is refused until they are on.
 
 A position left at the venue by a stopped grid is not attributed to it by the venue book, so this check cannot see it. The start's own slot check still applies.

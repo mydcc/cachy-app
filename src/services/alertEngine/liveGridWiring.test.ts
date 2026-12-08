@@ -201,6 +201,17 @@ describe("FEAT-0879 stage 3c — the venue's settings for the grid's own symbol"
   });
 });
 
+describe("BUG-0918 — whether the venue's book is owed", () => {
+  it("is owed before the first read, current after it", async () => {
+    const s = setup();
+    expect(s.wiring.env.live?.bookOwed()).toBe(true);
+
+    await s.wiring.reconcile();
+
+    expect(s.wiring.env.live?.bookOwed()).toBe(false);
+  });
+});
+
 describe("FEAT-0879 stage 3b — the slot check reads the venue", () => {
   it("refuses to answer while the venue's book has not been read: unseen is not free", () => {
     const s = setup();

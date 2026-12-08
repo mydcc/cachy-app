@@ -894,7 +894,7 @@ export const gridEditorContext: GridEditorContext = {
     },
     book(live) {
         if (live) {
-            return gridRuntime.liveBook() ?? { executingAccount: null, positions: [], orders: [], bookUnreadable: true };
+            return gridRuntime.liveEditBook() ?? { executingAccount: null, positions: [], orders: [], bookUnreadable: true };
         }
         return {
             executingAccount: executingBotAccount(paperState.enabled),
