@@ -70,6 +70,7 @@
     import type { GridEditorContext } from "../../services/alertEngine/editGrid";
     import { uiState } from "../../stores/ui.svelte";
     import { logger } from "../../services/logger";
+    import { isLiveGrid } from "../../services/alertEngine/botAccount";
     import RuleLifecycleFields from "./RuleLifecycleFields.svelte";
     import VetoSection from "./veto/VetoSection.svelte";
     import InspectorSection from "./inspector/InspectorSection.svelte";
@@ -214,6 +215,10 @@
     let building = $derived(alertPanelState.mode === "build");
     /** FEAT-0850 — the composer shows the grid editor instead of a rule. */
     let gridMode = $derived(alertPanelState.gridMode);
+    /** BUG-0915 — a stored live grid sends real orders; a new one is paper. */
+    let liveGrid = $derived(
+        alertPanelState.gridSnapshot !== null && isLiveGrid(alertPanelState.gridSnapshot),
+    );
 
     /*
      * The grid editor is loaded on first use, as the starters are: a trader
@@ -547,9 +552,17 @@
                     class="level level--bot"
                     data-testid="rule-level"
                     data-level="grid"
-                    title={$_("dashboard.alerts.inspector.level.gridHint")}
+                    title={$_(
+                        liveGrid
+                            ? "dashboard.alerts.inspector.level.gridLiveHint"
+                            : "dashboard.alerts.inspector.level.gridHint",
+                    )}
                 >
-                    {$_("dashboard.alerts.inspector.level.grid")}
+                    {$_(
+                        liveGrid
+                            ? "dashboard.alerts.inspector.level.gridLive"
+                            : "dashboard.alerts.inspector.level.grid",
+                    )}
                 </span>
             {:else if alertPanelState.editingBot}
                 <span

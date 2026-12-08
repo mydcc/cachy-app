@@ -1452,6 +1452,26 @@ describe("a grid saved in the composer stays open there — FEAT-0850", () => {
     expect(field("grid-create-name")?.value).toBe("");
   });
 
+  it("does not call a live grid a paper grid — BUG-0915", async () => {
+    localStorage.setItem("cachy_grids_v1", JSON.stringify([{ ...STORED_GRID, consequence_level: "send" }]));
+    expect(alertPanelState.loadGridForEdit("grid-9")).toBe("loaded");
+    await mountOnGridEditor();
+
+    const level = target.querySelector<HTMLElement>("[data-testid='rule-level']")!;
+    expect(level.textContent?.trim()).toBe("Grid · Live");
+    expect(level.title).not.toContain("never places a live order");
+  });
+
+  it("calls a stored paper grid a paper grid — BUG-0915", async () => {
+    localStorage.setItem("cachy_grids_v1", JSON.stringify([STORED_GRID]));
+    expect(alertPanelState.loadGridForEdit("grid-9")).toBe("loaded");
+    await mountOnGridEditor();
+
+    const level = target.querySelector<HTMLElement>("[data-testid='rule-level']")!;
+    expect(level.textContent?.trim()).toBe(en.dashboard.alerts.inspector.level.grid);
+    expect(level.title).toBe(en.dashboard.alerts.inspector.level.gridHint);
+  });
+
   it("does not offer Save & start for a stored grid it edits — FEAT-0853", async () => {
     localStorage.setItem("cachy_grids_v1", JSON.stringify([STORED_GRID]));
     // Save & start needs a paper account; without one the button is absent anyway.
