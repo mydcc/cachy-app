@@ -51,6 +51,7 @@
     import { controlCenterUnread } from "../../../stores/controlCenterUnread.svelte";
     import { tradeState } from "../../../stores/trade.svelte";
     import { uiState } from "../../../stores/ui.svelte";
+    import { paperState } from "../../../stores/paperTrading.svelte";
     import type { TranslationKey } from "../../../locales/schema";
 
     let { window: win }: { window?: WindowBase } = $props();
@@ -243,7 +244,10 @@
         <div class="cc-title-block">
             <div class="cc-title-row">
                 <h1>{$_("dashboard.controlCenter.automationTitle")}</h1>
-                <span class="cc-paper-badge">{$_("dashboard.controlCenter.paperBadge")}</span>
+                <!-- BUG-0915: with paper trading off, a live grid may run here. -->
+                {#if paperState.enabled}
+                    <span class="cc-paper-badge">{$_("dashboard.controlCenter.paperBadge")}</span>
+                {/if}
             </div>
             <!--
               The filters carry the stored counts. The header answers the other

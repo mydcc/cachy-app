@@ -286,18 +286,31 @@ describe("FEAT-0749: ControlCenterView", () => {
   });
 
   it("keeps one persistent paper badge in the header across every tab", () => {
+        paperState.setEnabled(true);
+        try {
+            render();
+
+            const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
+            for (const tabButton of tabs) {
+                tabButton.click();
+                flushSync();
+                const badges = target.querySelectorAll(".cc-paper-badge");
+                expect(badges).toHaveLength(1);
+                expect(badges[0].textContent).toContain("Paper");
+                expect(badges[0].closest("[hidden]")).toBeNull();
+            }
+            expect(target.querySelector('[data-testid="bots-simulate-only"]')).toBeNull();
+        } finally {
+            paperState.setEnabled(false);
+        }
+    });
+
+    it("does not call the desk paper while paper trading is off — BUG-0915", () => {
+        paperState.setEnabled(false);
         render();
 
-        const tabs = target.querySelectorAll<HTMLButtonElement>(".cc-tabs [role='tab']");
-        for (const tabButton of tabs) {
-            tabButton.click();
-            flushSync();
-            const badges = target.querySelectorAll(".cc-paper-badge");
-            expect(badges).toHaveLength(1);
-            expect(badges[0].textContent).toContain("Paper");
-            expect(badges[0].closest("[hidden]")).toBeNull();
-        }
-        expect(target.querySelector('[data-testid="bots-simulate-only"]')).toBeNull();
+        expect(target.querySelector(".cc-title-row h1")).not.toBeNull();
+        expect(target.querySelector(".cc-paper-badge")).toBeNull();
     });
 
     it("focuses the All filter when it opens", () => {

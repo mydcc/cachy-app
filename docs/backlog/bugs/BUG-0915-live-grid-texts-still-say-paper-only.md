@@ -16,11 +16,11 @@ depends_on: []
 
 ## Symptom
 
-The rule inspector labels a stored live grid "Grid · Paper" and says a grid never places a live order. The risk settings say running a grid on an exchange account comes in a later update.
+The rule inspector labels a stored live grid "Grid · Paper" and says a grid never places a live order. The risk settings say running a grid on an exchange account comes in a later update. The automation window's header shows a "Paper" badge while paper trading is off.
 
 ## Evidence
 
-**Demonstrated** for the inspector: a test with a stored live grid read "Grid · Paper". The settings sentence was rendered unconditionally.
+**Demonstrated** for the inspector: a test with a stored live grid read "Grid · Paper". A test with paper trading off found the header badge. The settings sentence was rendered unconditionally.
 
 ## Cause
 
@@ -32,7 +32,7 @@ A trader can take a live grid for a paper one.
 
 ## Fix
 
-The inspector's badge and hint follow the grid's consequence level. The settings sentence states how a grid goes live.
+The inspector's badge and hint follow the grid's consequence level. The settings sentence states how a grid goes live. The header badge shows only while paper trading is on.
 
 ## Acceptance criteria
 
@@ -41,4 +41,4 @@ The inspector's badge and hint follow the grid's consequence level. The settings
 
 ## Out of scope
 
-The "Paper" badge in the header of the automation window.
+Everything not named above.
