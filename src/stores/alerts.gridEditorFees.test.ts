@@ -68,8 +68,11 @@ describe("BUG-0916 — the grid editor's fee rates", () => {
         const owed = { executingAccount: null, positions: [], orders: [], bookUnreadable: true };
         const read = vi.spyOn(gridRuntime, "liveEditBook").mockReturnValue(owed);
 
-        expect(gridEditorContext.book(true)).toBe(owed);
-        read.mockRestore();
+        try {
+            expect(gridEditorContext.book(true)).toBe(owed);
+        } finally {
+            read.mockRestore();
+        }
     });
 
     it("never judges a live grid against the paper book — BUG-0918", () => {
