@@ -117,7 +117,7 @@
     import Toggle from "../../shared/Toggle.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
-    import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
+    import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import LiveGridConfirm from "./LiveGridConfirm.svelte";
     import LiveGridUnsettled from "./LiveGridUnsettled.svelte";
@@ -927,7 +927,7 @@
         /** FEAT-0851 — why a triggered start was refused, while the grid is closed on it. */
         startRefusedReason: string | null;
         /** The trend filter holds back new entries. */
-        trendBlocked: boolean;
+        trendHint: TranslationKey | null;
     }
 
     /** FEAT-0879 — a live grid bound to an account that no longer exists. */
@@ -1022,10 +1022,7 @@
                     life.status === "closed" && rec?.stopReason === "start_refused"
                         ? (rec.startRefusedReason ?? "")
                         : null,
-                trendBlocked:
-                    grid.trend_filter !== undefined &&
-                    (rec?.lastTrendFilter === false || rec?.lastTrendFilter === null) &&
-                    (life.status === "active" || life.status === "paused"),
+                trendHint: gridTrendHintKey(grid.trend_filter !== undefined, rec, life.status),
             };
         });
     });
@@ -2010,11 +2007,11 @@
                                     </td>
                                 </tr>
                             {/if}
-                            {#if view.trendBlocked}
+                            {#if view.trendHint}
                                 <tr class="error-row" data-testid={`control-grid-trend-blocked-${g.id}`}>
                                     <td colspan="10">
                                         <p class="text-xs text-[var(--warning-color)]" role="status">
-                                            {$_("botsList.grid.trendBlocked")}
+                                            {$_(view.trendHint)}
                                         </p>
                                     </td>
                                 </tr>

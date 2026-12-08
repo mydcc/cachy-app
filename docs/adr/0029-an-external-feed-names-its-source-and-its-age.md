@@ -152,3 +152,11 @@ apply" is explainable while "part of your veto applied" is not.
 honest. Rejected as out of scope here and partly outside our reach: we would be
 versioning someone else's revisions. Decision 8 states the limitation instead of
 hiding it.
+
+## Amendment (2026-12-08): a grid's immediate read waits for the feed (BUG-0911)
+
+A grid also reads its trend filter between candle closes, to renew an answer
+older than the last closed candle. That read does not drop the veto: a feed
+missing there may only not have been polled yet. No entry opens until the feed
+arrives, or until the next candle close applies decision 3 as before.
+

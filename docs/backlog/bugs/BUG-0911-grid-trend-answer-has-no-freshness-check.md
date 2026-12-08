@@ -46,9 +46,10 @@ Branch: `fix/grid-trend-answer-age`.
 ## As built
 
 - The stored answer names its candle (`trendAnchorMs`). Openings need the answer of the last closed candle; an older one is read again at once.
-- Unreadable (no candle yet, indicator not warm, feed missing): nothing opens, retried on the next price.
+- Unreadable (no candle yet, indicator not warm, feed missing): nothing opens, retried on a price tick, at most every 10 s.
 - A feed outage still drops the filter (ADR-0029), at the next candle close rather than at the immediate read.
-- An `open_on_start` run whose filter is unreadable at the start opens through the price on its first readable pass.
+- An `open_on_start` run whose filter is unreadable at the start does not open through the price later (ADR-0027: only the start does).
+- Every candle series must reach its last closed candle, or the filter counts as unread.
 
 ## Links
 

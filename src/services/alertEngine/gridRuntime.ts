@@ -412,7 +412,13 @@ interface HeldBackLevels {
   longThreshold: Decimal | null;
   shortThreshold: Decimal | null;
   unpriced: boolean;
+  /** BUG-0911 — the trend filter could not be read; retried from `notBefore`. */
+  unread?: boolean;
+  notBefore?: number;
 }
+
+/** BUG-0911 — an unread trend filter is read again at most this often. */
+const TREND_RETRY_MS = 10_000;
 
 /**
  * BUG-0896 — the one-level gap. The line a grid last touched carries no
@@ -606,7 +612,9 @@ export class GridRuntime {
       if (held.symbol !== normSym || stopped.has(gridId) || this.locks.has(gridId)) continue;
       const upward = held.longThreshold !== null && price.gte(held.longThreshold);
       const downward = held.shortThreshold !== null && price.lte(held.shortThreshold);
-      if (!held.unpriced && !upward && !downward) continue;
+      const nowMs = this.env.now ? this.env.now() : Date.now();
+      const due = held.unread === true && nowMs >= (held.notBefore ?? 0);
+      if (!held.unpriced && !upward && !downward && !due) continue;
       const state = readGridState(gridId);
       if (state?.status !== "active") continue;
       if (upward || downward) {
@@ -619,6 +627,14 @@ export class GridRuntime {
             ...(newest !== null ? { afterFillId: newest.fillId } : {}),
           },
         });
+      }
+      if (held.unread === true) {
+        // The crossed line is recorded; neither it nor the filter is retried
+        // on every tick.
+        if (upward) held.longThreshold = null;
+        if (downward) held.shortThreshold = null;
+        if (!due) continue;
+        held.notBefore = nowMs + TREND_RETRY_MS;
       }
       void this.reconcileGrid(gridId).then((res) => {
         if (!res.ok) {
@@ -1698,7 +1714,7 @@ export class GridRuntime {
           lastEvaluatedAnchorMs: undefined,
           lastTrendFilter: null,
           trendAnchorMs: undefined,
-          openThroughPending: undefined,
+          trendUnread: undefined,
           openSlots: [],
         });
         if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
@@ -1769,7 +1785,7 @@ export class GridRuntime {
         startedAfterFillId,
         lastTrendFilter: null,
         trendAnchorMs: undefined,
-        openThroughPending: undefined,
+        trendUnread: undefined,
         stopReason: undefined,
         openSlots: [],
         rangeAnchor,
@@ -1991,7 +2007,9 @@ export class GridRuntime {
         .filter((o) => o.origin === "bot" && o.botId === gridId && !isClosingOrder(o)).length;
       patchGridState(gridId, {
         status: "active",
-        openThroughPending: undefined,
+        // BUG-0911: the filter may have been edited while paused.
+        trendAnchorMs: undefined,
+        trendUnread: undefined,
         // BUG-0896: a pause leaves no record of where the price went; the
         // price it resumes at is the new first gap.
         ...this.restartTouch(canonical.symbol, env),
@@ -2304,21 +2322,19 @@ export class GridRuntime {
     env: GridRuntimeEnvironment,
     options: { openThroughPrice?: boolean; retired?: readonly GridSlot[] } = {},
   ): Promise<{ placed: number; failed: number; firstError?: string; aborted?: boolean }> {
+    // Taken before any await, so a reset meanwhile still ends this pass.
+    const placementGen = this.generation;
+    const placementEpoch = this.bookEpoch;
     // BUG-0911: openings need the filter's answer on the last closed candle.
     // Read first: a "false" withdraws orders the plan below must not count.
     let trendUnread = false;
     if (grid.trend_filter !== undefined && runtime?.status === "active") {
-      const answered = await this.renewTrendAnswer(grid, runtime, env);
-      trendUnread = !answered;
+      trendUnread = !(await this.renewTrendAnswer(grid, runtime, env));
       runtime = readGridState(grid.id) ?? runtime;
-      if (trendUnread && options.openThroughPrice === true) {
-        runtime = patchGridState(grid.id, { openThroughPending: true });
+      if ((runtime.trendUnread === true) !== trendUnread && readGridState(grid.id) !== undefined) {
+        runtime = patchGridState(grid.id, { trendUnread: trendUnread || undefined });
       }
     }
-    // The start's own pass, caught up once the filter can be read.
-    const openThrough = options.openThroughPrice === true || runtime?.openThroughPending === true;
-    const placementGen = this.generation;
-    const placementEpoch = this.bookEpoch;
     // FEAT-0872: slots a trailing window moved past never open again, but one
     // still holding a position keeps (or regains) its closing order.
     const retired = options.retired ?? [];
@@ -2528,7 +2544,7 @@ export class GridRuntime {
         // A grid started with `open_on_start` takes those levels at once instead:
         // its opening order is placed at the level's own line, so it fills at the
         // price or better and never beyond the level it stands for.
-        const opensThroughPrice = openThrough && referencePrice !== null;
+        const opensThroughPrice = options.openThroughPrice === true && referencePrice !== null;
         if (
           !opensThroughPrice &&
           (referencePrice === null ||
@@ -2591,16 +2607,23 @@ export class GridRuntime {
       this.heldBack.delete(grid.id);
       return { placed, failed, firstError, aborted: true };
     }
-    if (!trendUnread && runtime?.openThroughPending === true) {
-      patchGridState(grid.id, { openThroughPending: undefined });
-    }
-    // An unread filter is retried on the next price, like a missing price.
-    if (trendUnread || (heldBackAny && canPlaceOpen)) {
+    if (trendUnread && openLeverage !== null) {
+      // The lines watched before stay watched, so a crossing is still recorded.
+      const before = this.heldBack.get(grid.id);
+      this.heldBack.set(grid.id, {
+        symbol: grid.symbol.trim().toUpperCase(),
+        longThreshold: before?.longThreshold ?? null,
+        shortThreshold: before?.shortThreshold ?? null,
+        unpriced: false,
+        unread: true,
+        notBefore: (env.now ? env.now() : Date.now()) + TREND_RETRY_MS,
+      });
+    } else if (heldBackAny && canPlaceOpen) {
       this.heldBack.set(grid.id, {
         symbol: grid.symbol.trim().toUpperCase(),
         longThreshold: heldBackLong,
         shortThreshold: heldBackShort,
-        unpriced: trendUnread || referencePrice === null,
+        unpriced: referencePrice === null,
       });
     } else {
       this.heldBack.delete(grid.id);
@@ -2619,40 +2642,55 @@ export class GridRuntime {
     runtime: GridRuntimeRecord,
     env: GridRuntimeEnvironment,
   ): Promise<boolean> {
-    const candle = this.lastClosedCandle(grid, env);
-    if (candle === undefined) return false;
-    const anchorMs = candle.open_time_ms;
-    if (runtime.trendAnchorMs === anchorMs) return true;
-
-    const ctx = this.buildEvaluationContext(grid, anchorMs, env);
-    if (!ctx) return false;
-    // A feed missing here may just not be polled yet (a fresh load). Dropping
-    // the filter for an outage (ADR-0029) stays with the candle close.
-    if (feedsNamedBy(grid.trend_filter).some((f) => !(ctx.feeds && f in ctx.feeds))) return false;
-    let status: string | undefined;
+    // A throw must not stop the pass: counter-orders and price stops follow it.
     try {
-      status = ruleSchema.evaluateGrid(grid, ctx, runtime.rangeAnchor).trend_filter?.status;
+      const candle = this.lastClosedCandle(grid, env);
+      if (candle === undefined) return false;
+      const anchorMs = candle.open_time_ms;
+      if (runtime.trendAnchorMs === anchorMs) return true;
+
+      // No deferred anchor: a mark update must not replay a stop on a candle
+      // this read only asked about the filter.
+      const ctx = this.buildEvaluationContext(grid, anchorMs, env, false);
+      if (!ctx || !this.seriesCurrent(grid, ctx, anchorMs)) return false;
+      // A feed missing here may just not be polled yet (a fresh load). Dropping
+      // the filter for an outage (ADR-0029) stays with the candle close.
+      if (feedsNamedBy(grid.trend_filter).some((f) => !(ctx.feeds && f in ctx.feeds))) return false;
+      const status = ruleSchema.evaluateGrid(grid, ctx, runtime.rangeAnchor).trend_filter?.status;
+      if (status !== "true" && status !== "false") return false;
+      const passes = status === "true";
+
+      // Cancelled before the answer is recorded: a failed withdrawal is retried.
+      if (!passes) {
+        await this.runSelfMutation(() => {
+          this.runOwnSync(() => {
+            env.cancelOpeningOrdersOwnedBy(grid.id);
+            env.syncBook?.();
+          });
+        });
+      }
+      patchGridState(grid.id, {
+        lastTrendFilter: passes,
+        trendAnchorMs: anchorMs,
+        ...(passes && runtime.lastTrendFilter === false ? this.restartTouch(grid.symbol, env) : {}),
+      });
+      return true;
     } catch (e) {
       logger.error("alerts", `[GridRuntime] Trend filter of ${grid.id} could not be read`, e);
       return false;
     }
-    if (status !== "true" && status !== "false") return false;
-    const passes = status === "true";
+  }
 
-    patchGridState(grid.id, {
-      lastTrendFilter: passes,
-      trendAnchorMs: anchorMs,
-      ...(passes && runtime.lastTrendFilter === false ? this.restartTouch(grid.symbol, env) : {}),
+  /**
+   * BUG-0911 — whether every series of `ctx` reaches the candle that had closed
+   * last when the anchor closed. A lagging one answers from the past.
+   */
+  private seriesCurrent(grid: GridDocument, ctx: EvaluationContext, anchorMs: number): boolean {
+    const closeMs = anchorMs + safeTfToMs(grid.evaluation_timeframe);
+    return Object.entries(ctx.candles).every(([tf, series]) => {
+      const last = series.at(-1);
+      return last !== undefined && last.open_time_ms + 2 * safeTfToMs(tf) > closeMs;
     });
-    if (!passes) {
-      await this.runSelfMutation(() => {
-        this.runOwnSync(() => {
-          env.cancelOpeningOrdersOwnedBy(grid.id);
-          env.syncBook?.();
-        });
-      });
-    }
-    return true;
   }
 
   private reportDroppedTrendFilter(
@@ -2833,10 +2871,18 @@ export class GridRuntime {
             return;
           }
 
+          // BUG-0911: a replayed older close does not overrule a newer answer.
+          const answeredAt = readGridState(grid.id)?.trendAnchorMs;
+          if (answeredAt !== undefined && anchorMs < answeredAt) return;
+          // Recorded as this candle's answer only when no series lags behind it.
+          const answered = this.seriesCurrent(grid, ctx, anchorMs)
+            ? { trendAnchorMs: anchorMs, trendUnread: undefined }
+            : { trendAnchorMs: undefined };
+
           if (unavailableFeeds.length > 0) {
             patchGridState(grid.id, {
               lastTrendFilter: true,
-              trendAnchorMs: anchorMs,
+              ...answered,
               ...(freshState.lastTrendFilter !== true ? this.restartTouch(grid.symbol, env) : {}),
             });
             // Every dropped close, not only the first: an immediate read waits
@@ -2848,18 +2894,19 @@ export class GridRuntime {
           }
 
           if (verdict.trend_filter?.status === "false") {
-            patchGridState(grid.id, { lastTrendFilter: false, trendAnchorMs: anchorMs });
+            patchGridState(grid.id, { lastTrendFilter: false, trendAnchorMs: undefined });
             await this.runSelfMutation(() => {
               this.runOwnSync(() => {
                 env.cancelOpeningOrdersOwnedBy(grid.id);
                 env.syncBook?.();
               });
             });
+            patchGridState(grid.id, answered);
             return;
           }
 
           if (verdict.trend_filter?.status === "true") {
-            patchGridState(grid.id, { trendAnchorMs: anchorMs });
+            patchGridState(grid.id, answered);
             const wasBlocked = freshState.lastTrendFilter === false;
             if (
               wasBlocked ||
@@ -3057,6 +3104,7 @@ export class GridRuntime {
     grid: GridDocument,
     anchorMs: number,
     env: GridRuntimeEnvironment,
+    deferMarkAnchor = true,
   ): EvaluationContext | undefined {
     const evalStepMs = safeTfToMs(grid.evaluation_timeframe);
     const anchorCloseMs = anchorMs + evalStepMs;
@@ -3094,7 +3142,7 @@ export class GridRuntime {
           // and retries once MarkCandleCache hydrates the closing bucket.
           markCandles[tf] = [];
           const prevPending = this.pendingMarkAnchors.get(grid.id);
-          if (prevPending === undefined || anchorMs > prevPending) {
+          if (deferMarkAnchor && (prevPending === undefined || anchorMs > prevPending)) {
             this.pendingMarkAnchors.set(grid.id, anchorMs);
           }
           void env.ensureMarkCandles?.(grid.symbol, tf, expectedOpenMs);

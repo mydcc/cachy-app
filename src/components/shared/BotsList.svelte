@@ -60,7 +60,7 @@
     stopGridBot,
   } from "../../stores/alerts.svelte";
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
-  import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
+  import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
@@ -189,7 +189,7 @@
     leverageMissing: boolean;
     startRefusedReason: string | null;
     /** The trend filter holds back new entries; nothing else on the row says so. */
-    trendBlocked: boolean;
+    trendHint: TranslationKey | null;
     spacing: "arithmetic" | "geometric";
     levelCount: number;
     filledCount: number;
@@ -455,10 +455,7 @@
           life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
             ? (runtimeRecords[grid.id]?.startRefusedReason ?? "")
             : null,
-        trendBlocked:
-          grid.trend_filter !== undefined &&
-          (runtimeRecords[grid.id]?.lastTrendFilter === false || runtimeRecords[grid.id]?.lastTrendFilter === null) &&
-          (life.status === "active" || life.status === "paused"),
+        trendHint: gridTrendHintKey(grid.trend_filter !== undefined, runtimeRecords[grid.id], life.status),
         spacing: grid.spacing,
         levelCount: grid.level_count,
         filledCount,
@@ -1058,9 +1055,9 @@
               </p>
             {/if}
 
-            {#if row.trendBlocked}
+            {#if row.trendHint}
               <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-trend-blocked">
-                {$_("botsList.grid.trendBlocked")}
+                {$_(row.trendHint)}
               </p>
             {/if}
 

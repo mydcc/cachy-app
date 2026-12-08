@@ -168,3 +168,14 @@ export function gridRiskOffer<Status extends string>(
   if (risks === null || keys === null) return null;
   return { keys, risks, action, status };
 }
+
+/** BUG-0911 — why a grid's trend filter holds back new entries, if it does. */
+export function gridTrendHintKey(
+  hasFilter: boolean,
+  record: { lastTrendFilter?: boolean | null; trendUnread?: boolean } | undefined,
+  status: string,
+): TranslationKey | null {
+  if (!hasFilter || (status !== "active" && status !== "paused")) return null;
+  if (status === "active" && record?.trendUnread === true) return "botsList.grid.trendUnread";
+  return record?.lastTrendFilter === false ? "botsList.grid.trendBlocked" : null;
+}

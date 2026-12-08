@@ -1262,6 +1262,7 @@
       "stopConfirmWithPositionLive": "Cancel {orders} resting order(s) and close the whole {side} position on the exchange ({amount} {symbol}), including anything you added by hand?",
       "liveUnavailable": "This live grid cannot be read: its exchange account is not the active one, its orders and positions are not read yet, or another tab is running the grids. Check the exchange before relying on this grid.",
       "trendBlocked": "Trend filter: no new entries until a closed candle passes it.",
+      "trendUnread": "Trend filter not read yet (data missing): no new entries.",
       "stopConfirmOrdersOnly": "Cancel {orders} resting order(s) on {symbol}? No open position to close.",
       "stopConfirmExecute": "Stop grid",
       "stopConfirmCancel": "Keep running",
