@@ -18,7 +18,7 @@
 <!--
   FEAT-0850 — the one host for the grid editor.
 
-  `GridBotEditor` stays store-free; this host gives it the paper account and
+  `GridBotEditor` stays store-free; this host gives it the account and
   market data (fee rate, equity, candles, steps, leverage, tiers), the market
   a new grid starts on, and the save paths.
   It imports no store either: the app hands it `context`
@@ -82,7 +82,8 @@
      */
     let baseline = $state<GridDocument | null>(untrack(() => grid));
 
-    let feeRate = $derived(context.feeRate);
+    // The editor keeps the level on save, so the opened grid names the account.
+    let feeRate = $derived(context.feeRate(grid?.consequence_level === "send"));
     let equity = $derived(context.equity);
 
     function translator(): SentenceTranslator {
