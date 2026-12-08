@@ -955,7 +955,9 @@
           "bot": "Bot · Paper",
           "botHint": "Notifies and trades on paper. A bot is an alert's signal with an order added; it never places a live order.",
           "grid": "Grid · Paper",
-          "gridHint": "Trades a price ladder on paper. A grid never places a live order."
+          "gridHint": "Trades a price ladder on paper. Real orders only after “Run live” in Automation.",
+          "gridLive": "Grid · Live",
+          "gridLiveHint": "Trades a price ladder with real orders on your exchange account."
         },
         "menu": {
           "title": "Add a condition",
@@ -3141,7 +3143,7 @@
           "maxLiveGridsTotalBudgetUsdt": "Max budget of all live grids"
         },
         "ready": "Every limit a live grid needs is set.",
-        "notYet": "Running a grid on an exchange account comes in a later update. Until then grids trade on the paper account only."
+        "howToStart": "Live grids run on Bitunix only. A grid trades real money only once you confirm it with “Run live” in Automation."
       }
     },
     "paper": {

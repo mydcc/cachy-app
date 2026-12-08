@@ -955,7 +955,9 @@
           "bot": "Bot · Papier",
           "botHint": "Meldet und handelt auf Papier. Ein Bot ist das Signal eines Alarms mit einer Order; er platziert nie eine echte Order.",
           "grid": "Grid · Paper",
-          "gridHint": "Handelt eine Preisleiter auf Papier. Ein Grid platziert nie eine echte Order."
+          "gridHint": "Handelt eine Preisleiter auf Papier. Echte Orders erst nach „Live schalten“ in der Automatisierung.",
+          "gridLive": "Grid · Live",
+          "gridLiveHint": "Handelt eine Preisleiter mit echten Orders auf deinem Börsenkonto."
         },
         "menu": {
           "title": "Bedingung hinzufügen",
@@ -3141,7 +3143,7 @@
           "maxLiveGridsTotalBudgetUsdt": "Max. Budget aller Live-Grids"
         },
         "ready": "Alle Limits, die ein Live-Grid braucht, sind gesetzt.",
-        "notYet": "Ein Grid auf einem Börsenkonto laufen zu lassen kommt in einem späteren Update. Bis dahin handeln Grids nur auf dem Paper-Konto."
+        "howToStart": "Live-Grids laufen nur auf Bitunix. Ein Grid handelt erst mit echtem Geld, wenn du es in der Automatisierung mit „Live schalten“ bestätigst."
       }
     },
     "paper": {
