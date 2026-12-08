@@ -2906,6 +2906,10 @@ export class GridRuntime {
               });
             });
             patchGridState(grid.id, answered);
+            // As with a "true": a lagging answer is read again at once.
+            if (freshState.status === "active" && !current) {
+              await this.reconcileGridUnlocked(grid, env);
+            }
             return;
           }
 

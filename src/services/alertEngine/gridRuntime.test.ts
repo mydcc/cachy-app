@@ -1239,6 +1239,50 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
       expect(paperState.orders).toHaveLength(0);
     });
 
+    it("reads a lagging series' false answer again at once", async () => {
+      saveGrid(
+        filtered({
+          trend_filter: {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gt",
+            right: { kind: "constant", value: "41500" },
+            timeframe: "4h",
+          },
+        }),
+      );
+      timed({ readCandles: (_s, tf) => (tf === "1h" ? fresh() : [makeCandle(0, "40000")]) });
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: true });
+
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 11 * HOUR_MS);
+
+      expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: false, trendUnread: true });
+    });
+
+    it("records a dropped feed filter although another series lags", async () => {
+      saveGrid(
+        filtered({
+          trend_filter: { kind: "external_feed", feed: "funding_rate", op: "lt", value: "0.01" },
+          stop_out: [
+            {
+              kind: "compare",
+              left: { kind: "price", field: "close" },
+              op: "lt",
+              right: { kind: "constant", value: "38000" },
+              timeframe: "4h",
+            },
+          ],
+        }),
+      );
+      timed({ readCandles: (_s, tf) => (tf === "1h" ? fresh() : [makeCandle(0, "45000")]) });
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: false });
+
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 11 * HOUR_MS);
+
+      expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: true, trendAnchorMs: 11 * HOUR_MS });
+      expect(paperState.orders.length).toBeGreaterThan(0);
+    });
+
     it("finishes the pass when the read throws", async () => {
       saveGrid(filtered());
       timed({
