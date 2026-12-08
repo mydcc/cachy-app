@@ -28,6 +28,7 @@ vi.mock("../services/alertEngine/gridBacktestOnCache", async (original) => ({
 }));
 
 import type { GridDocument } from "../lib/rules/types";
+import { gridRuntime } from "../services/alertEngine/gridRuntime";
 import { gridEditorContext } from "./alerts.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { settingsState } from "./settings.svelte";
@@ -61,6 +62,14 @@ describe("BUG-0916 — the grid editor's fee rates", () => {
         } finally {
             settingsState.feeRates = before;
         }
+    });
+
+    it("judges a live grid against the book that counts an owed read — BUG-0918", () => {
+        const owed = { executingAccount: null, positions: [], orders: [], bookUnreadable: true };
+        const read = vi.spyOn(gridRuntime, "liveEditBook").mockReturnValue(owed);
+
+        expect(gridEditorContext.book(true)).toBe(owed);
+        read.mockRestore();
     });
 
     it("never judges a live grid against the paper book — BUG-0918", () => {
