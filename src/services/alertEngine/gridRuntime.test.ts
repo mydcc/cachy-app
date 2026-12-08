@@ -162,6 +162,9 @@ function buildTestEnv(
   };
 }
 
+/** BUG-0911: the clock stands where the newest test candle has just closed. */
+const atLastCandle = () => (testCandles.at(-1)?.open_time_ms ?? 0) + HOUR_MS;
+
 function setLivePrice(price: string): void {
   const p = new Decimal(price);
   const now = Date.now();
@@ -1001,6 +1004,7 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
   });
 
   it("cancels only unfilled opening orders when trend_filter reads false and rebuilds when it reads true", async () => {
+    gridRuntime.configure(buildTestEnv({ now: atLastCandle }));
     const filter: Condition = {
       kind: "compare",
       left: { kind: "price", field: "close" },
@@ -1045,6 +1049,322 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
       gridSlotOpenClientId("grid-1", 0),
       gridSlotCloseClientId("grid-1", 1),
     ]);
+  });
+
+  describe("a trend answer has an age (BUG-0911)", () => {
+    const filtered = (overrides: Partial<GridDocument> = {}) =>
+      makeGrid({
+        trend_filter: {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "41500" },
+          timeframe: "1h",
+        },
+        ...overrides,
+      });
+    // Candles 0 and 1 closed ten hours ago.
+    const later = () => gridRuntime.configure(buildTestEnv({ now: () => 12 * HOUR_MS }));
+    const stored = () =>
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: true, trendAnchorMs: HOUR_MS });
+
+    it("lays no opening on an answer older than the last closed candle", async () => {
+      saveGrid(filtered());
+      later();
+      stored();
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(paperState.orders).toHaveLength(0);
+    });
+
+    it("reads the filter at once from the last closed candle, and lays what it allows", async () => {
+      saveGrid(filtered());
+      later();
+      stored();
+      testCandles = [makeCandle(10, "45000"), makeCandle(11, "45000")];
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(paperState.orders.length).toBeGreaterThan(0);
+      expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: true, trendAnchorMs: 11 * HOUR_MS });
+    });
+
+    it("blocks on a false answer read at once", async () => {
+      saveGrid(filtered());
+      later();
+      stored();
+      testCandles = [makeCandle(10, "45000"), makeCandle(11, "40000")];
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(paperState.orders).toHaveLength(0);
+      expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: false, trendAnchorMs: 11 * HOUR_MS });
+    });
+
+    it("waits for a feed instead of dropping the filter, until a candle close does", async () => {
+      saveGrid(
+        makeGrid({ trend_filter: { kind: "external_feed", feed: "funding_rate", op: "lt", value: "0.01" } }),
+      );
+      later();
+      testCandles = [makeCandle(10, "45000"), makeCandle(11, "45000")];
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: false });
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(paperState.orders).toHaveLength(0);
+      expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
+
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 11 * HOUR_MS);
+
+      expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: true, trendAnchorMs: 11 * HOUR_MS });
+      expect(paperState.orders.length).toBeGreaterThan(0);
+    });
+
+    const timed = (overrides: Partial<GridRuntimeEnvironment> = {}) => {
+      const clock = { ms: 12 * HOUR_MS };
+      gridRuntime.configure(buildTestEnv({ now: () => clock.ms, ...overrides }));
+      return clock;
+    };
+    const fresh = () => [makeCandle(10, "45000"), makeCandle(11, "45000")];
+
+    it("starts without openings while unreadable, and never opens through later", async () => {
+      saveGrid(filtered({ open_on_start: true, upper_price: "42000", level_count: 2 }));
+      const clock = timed();
+      testCandles = [];
+      setLivePrice("40900");
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+      expect(paperState.orders).toHaveLength(0);
+      expect(readGridState("grid-1")?.trendUnread).toBe(true);
+
+      testCandles = fresh();
+      clock.ms += 20_000;
+      setLivePrice("40890");
+
+      await vi.waitFor(() => expect(paperState.orders.length).toBeGreaterThan(0));
+      expect(paperState.orders.map((o) => o.clientOrderId)).toEqual([gridSlotOpenClientId("grid-1", 0)]);
+      expect(readGridState("grid-1")?.trendUnread).toBeUndefined();
+    });
+
+    it("reads an unreadable filter again only after the retry delay", async () => {
+      saveGrid(filtered());
+      const readCandles = vi.fn(() => [] as EvaluationCandle[]);
+      const clock = timed({ readCandles });
+      stored();
+      await gridRuntime.reconcileGrid("grid-1");
+      readCandles.mockClear();
+
+      setLivePrice("44990");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(readCandles).not.toHaveBeenCalled();
+
+      clock.ms += 20_000;
+      setLivePrice("44980");
+      await vi.waitFor(() => expect(readCandles).toHaveBeenCalled());
+    });
+
+    it("withdraws resting openings on a false answer read at once", async () => {
+      saveGrid(filtered());
+      const clock = timed();
+      testCandles = fresh();
+      stored();
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(paperState.orders.length).toBeGreaterThan(0);
+
+      clock.ms = 13 * HOUR_MS;
+      testCandles = [...fresh(), makeCandle(12, "40000")];
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(paperState.orders).toHaveLength(0);
+    });
+
+    it("does not record a false answer whose withdrawal throws", async () => {
+      saveGrid(filtered());
+      timed({
+        cancelOpeningOrdersOwnedBy: () => {
+          throw new Error("cancel");
+        },
+      });
+      testCandles = [makeCandle(10, "45000"), makeCandle(11, "40000")];
+      stored();
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(readGridState("grid-1")).toMatchObject({ trendAnchorMs: HOUR_MS, trendUnread: true });
+      expect(paperState.orders).toHaveLength(0);
+    });
+
+    it("records a line crossed while unread", async () => {
+      saveGrid(filtered());
+      const clock = timed();
+      testCandles = fresh();
+      stored();
+      // At 41500 the levels above the price are held back, so their lines are watched.
+      setLivePrice("41500");
+      await gridRuntime.reconcileGrid("grid-1");
+      const before = readGridState("grid-1")?.lastTouch;
+
+      clock.ms = 14 * HOUR_MS;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(readGridState("grid-1")?.trendUnread).toBe(true);
+      setLivePrice("44500");
+
+      await vi.waitFor(() => expect(readGridState("grid-1")?.lastTouch).not.toEqual(before));
+      expect(readGridState("grid-1")?.lastTouch).toMatchObject({ price: "44500", direction: "up" });
+      // Cleared once recorded: a further move does not write it again.
+      setLivePrice("44600");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(readGridState("grid-1")?.lastTouch?.price).toBe("44500");
+    });
+
+    it("keeps a lagging series' true answer unrecorded and says unread", async () => {
+      saveGrid(
+        filtered({
+          trend_filter: {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gt",
+            right: { kind: "constant", value: "41500" },
+            timeframe: "4h",
+          },
+        }),
+      );
+      timed({ readCandles: (_s, tf) => (tf === "1h" ? fresh() : [makeCandle(0, "45000")]) });
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: true });
+
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 11 * HOUR_MS);
+
+      expect(readGridState("grid-1")?.trendAnchorMs).toBeUndefined();
+      expect(readGridState("grid-1")?.trendUnread).toBe(true);
+      expect(paperState.orders).toHaveLength(0);
+    });
+
+    it("reads a lagging series' false answer again at once", async () => {
+      saveGrid(
+        filtered({
+          trend_filter: {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gt",
+            right: { kind: "constant", value: "41500" },
+            timeframe: "4h",
+          },
+        }),
+      );
+      timed({ readCandles: (_s, tf) => (tf === "1h" ? fresh() : [makeCandle(0, "40000")]) });
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: true });
+
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 11 * HOUR_MS);
+
+      expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: false, trendUnread: true });
+    });
+
+    it("records a dropped feed filter although another series lags", async () => {
+      saveGrid(
+        filtered({
+          trend_filter: { kind: "external_feed", feed: "funding_rate", op: "lt", value: "0.01" },
+          stop_out: [
+            {
+              kind: "compare",
+              left: { kind: "price", field: "close" },
+              op: "lt",
+              right: { kind: "constant", value: "38000" },
+              timeframe: "4h",
+            },
+          ],
+        }),
+      );
+      timed({ readCandles: (_s, tf) => (tf === "1h" ? fresh() : [makeCandle(0, "45000")]) });
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: false });
+
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 11 * HOUR_MS);
+
+      expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: true, trendAnchorMs: 11 * HOUR_MS });
+      expect(paperState.orders.length).toBeGreaterThan(0);
+    });
+
+    it("finishes the pass when the read throws", async () => {
+      saveGrid(filtered());
+      timed({
+        accountSnapshot: () => {
+          throw new Error("snapshot");
+        },
+      });
+      testCandles = fresh();
+      stored();
+
+      await expect(gridRuntime.reconcileGrid("grid-1")).resolves.toEqual({ ok: true });
+      expect(paperState.orders).toHaveLength(0);
+      expect(readGridState("grid-1")?.trendUnread).toBe(true);
+    });
+
+    it("counts a lagging higher timeframe as unread", async () => {
+      saveGrid(
+        filtered({
+          trend_filter: {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "gt",
+            right: { kind: "constant", value: "41500" },
+            timeframe: "4h",
+          },
+        }),
+      );
+      timed({ readCandles: (_s, tf) => (tf === "1h" ? fresh() : [makeCandle(0, "45000")]) });
+      stored();
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(paperState.orders).toHaveLength(0);
+      expect(readGridState("grid-1")?.trendUnread).toBe(true);
+    });
+
+    it("reads the filter again on a resume", async () => {
+      saveGrid(filtered());
+      timed();
+      testCandles = [makeCandle(10, "45000"), makeCandle(11, "40000")];
+      patchGridState("grid-1", { status: "paused", openSlots: [], lastTrendFilter: true, trendAnchorMs: 11 * HOUR_MS });
+
+      await gridRuntime.resumeGrid("grid-1");
+
+      expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
+      expect(paperState.orders).toHaveLength(0);
+    });
+
+    it("keeps a newer answer when an older close is replayed", async () => {
+      saveGrid(filtered());
+      timed();
+      testCandles = [makeCandle(9, "40000"), makeCandle(10, "40000"), makeCandle(11, "45000")];
+      patchGridState("grid-1", { status: "active", openSlots: [], lastTrendFilter: true, trendAnchorMs: 11 * HOUR_MS });
+
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 10 * HOUR_MS);
+
+      expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: true, trendAnchorMs: 11 * HOUR_MS });
+    });
+
+    it("defers no candle close when the read lacks mark candles", async () => {
+      saveGrid(
+        filtered({
+          trend_filter: {
+            kind: "compare",
+            left: { kind: "price", field: "close", source: "mark" },
+            op: "gt",
+            right: { kind: "constant", value: "41500" },
+            timeframe: "1h",
+          },
+        }),
+      );
+      timed();
+      testCandles = fresh();
+      testMarkCandles = [];
+      stored();
+      await gridRuntime.reconcileGrid("grid-1");
+
+      testMarkCandles = fresh();
+      await gridRuntime.notifyMarkCandlesUpdated("BTCUSDT", "1h");
+
+      expect(readGridState("grid-1")?.lastEvaluatedAnchorMs).toBeUndefined();
+    });
   });
 
   it("enforces strict cancel-before-close ordering on stop and stop_out (even when paused)", async () => {
@@ -1345,6 +1665,7 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
   });
 
   it("respects warmup_candles, retains anchor on indeterminate mark candles, reads feeds, and replays backfill batches via onEachClose", async () => {
+    gridRuntime.configure(buildTestEnv({ now: atLastCandle }));
     const crossFilter: Condition = {
       kind: "cross",
       left: { kind: "price", field: "close" },
@@ -1696,6 +2017,7 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
     const droppedNotices: Array<{ ruleId: string; feeds: string[] }> = [];
     gridRuntime.configure(
       buildTestEnv({
+        now: atLastCandle,
         onDroppedTrendFilter: (info) => droppedNotices.push({ ruleId: info.ruleId, feeds: info.feeds }),
       }),
     );
@@ -1718,7 +2040,7 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
 
     // 1. Live feed healthy -> negative check withdraws entries cleanly.
     testFeeds = [
-      { feed: "funding_rate", symbol: "BTCUSDT", source: "bitunix", value: "0.05", asOfMs: Date.now() },
+      { feed: "funding_rate", symbol: "BTCUSDT", source: "bitunix", value: "0.05", asOfMs: 2 * HOUR_MS },
     ];
     testCandles = [makeCandle(0, "42000"), makeCandle(1, "42000")];
     await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 1 * HOUR_MS);

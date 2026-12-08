@@ -24,7 +24,7 @@ import { describe, expect, it } from "vitest";
 
 import de from "../../locales/locales/de.json";
 import en from "../../locales/locales/en.json";
-import { gridRefusalKey } from "./gridRefusalKey";
+import { gridRefusalKey, gridTrendHintKey } from "./gridRefusalKey";
 import source from "./gridRefusalKey.ts?raw";
 
 function lookup(bundle: unknown, key: string): unknown {
@@ -106,3 +106,16 @@ describe("BUG-0910 — a live grid's failure never reads as the paper book", () 
     expect(gridRefusalKey(reason, true)).toBe(key);
   });
 });
+
+describe("gridTrendHintKey (BUG-0911)", () => {
+  it.each([
+    ["no filter", false, { lastTrendFilter: false }, "active", null],
+    ["blocked", true, { lastTrendFilter: false }, "paused", "botsList.grid.trendBlocked"],
+    ["unread", true, { lastTrendFilter: true, trendUnread: true }, "active", "botsList.grid.trendUnread"],
+    ["passing", true, { lastTrendFilter: true }, "active", null],
+    ["closed", true, { lastTrendFilter: false }, "closed", null],
+  ])("%s", (_name, hasFilter, record, status, key) => {
+    expect(gridTrendHintKey(hasFilter, record, status)).toBe(key);
+  });
+});
+

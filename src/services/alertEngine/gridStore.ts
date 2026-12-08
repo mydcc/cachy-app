@@ -92,6 +92,10 @@ export interface GridRuntimeRecord {
   startedAfterFillId?: string;
   lastEvaluatedAnchorMs?: number;
   lastTrendFilter?: boolean | null;
+  /** BUG-0911 — open time of the candle `lastTrendFilter` was read from. */
+  trendAnchorMs?: number;
+  /** BUG-0911 — the last pass could not read the filter, so nothing opened. */
+  trendUnread?: boolean;
   stopReason?: GridStopReason;
   /** Durable slot indices known to hold un-closed opening fills (survives 500-fill eviction). */
   openSlots?: number[];
@@ -283,6 +287,10 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   if (typeof obj.lastTrendFilter === "boolean" || obj.lastTrendFilter === null) {
     record.lastTrendFilter = obj.lastTrendFilter;
   }
+  if (typeof obj.trendAnchorMs === "number" && Number.isFinite(obj.trendAnchorMs)) {
+    record.trendAnchorMs = obj.trendAnchorMs;
+  }
+  if (obj.trendUnread === true) record.trendUnread = true;
   if (
     obj.stopReason === "manual" ||
     obj.stopReason === "stop_out" ||

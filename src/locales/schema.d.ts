@@ -1094,6 +1094,7 @@ export type TranslationKey =
   | "botsList.grid.stopConfirmWithPositionLive"
   | "botsList.grid.liveUnavailable"
   | "botsList.grid.trendBlocked"
+  | "botsList.grid.trendUnread"
   | "botsList.grid.stopConfirmOrdersOnly"
   | "botsList.grid.stopConfirmExecute"
   | "botsList.grid.stopConfirmCancel"

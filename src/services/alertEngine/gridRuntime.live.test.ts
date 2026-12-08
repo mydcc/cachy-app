@@ -763,7 +763,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     const closePosition = vi.fn(async () => ({}));
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts({ executingAccount: () => ({ id: "acc-2", venue: "bitunix" }) }),
         closePosition,
       }),
@@ -795,7 +795,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     let executing = "acc-2";
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }),
       }),
     );
@@ -823,6 +823,31 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
 
     expect(readGridState("grid-1")?.lastTrendFilter).toBe(true);
+  });
+
+  it("withdraws a live grid's openings on a false answer read at once (BUG-0911)", async () => {
+    const cancelOpeningOrdersOwnedBy = vi.fn();
+    gridRuntime.configure(
+      buildTestEnv({ now: () => 3 * HOUR_MS, live: livePorts(), cancelOpeningOrdersOwnedBy }),
+    );
+    saveGrid(
+      liveGrid({
+        trend_filter: {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "99999" },
+          timeframe: "1h",
+        },
+      }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+    testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(cancelOpeningOrdersOwnedBy).toHaveBeenCalledWith("grid-1");
+    expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: false, trendAnchorMs: 2 * HOUR_MS });
   });
 
   it("stops a live grid with paper off", async () => {
@@ -869,7 +894,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     });
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts(),
         positions: () => book,
         closePosition,
@@ -914,7 +939,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     });
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }),
         positions: () => held,
         closePosition,
