@@ -755,6 +755,12 @@ export function createLiveGridEnvironment(
   const pendingCancels = new Map<string, Promise<{ failed: number }>>();
   /** Orders a cancel went out for, so a stop-out does not ask twice. */
   const cancelSent = new Map<string, Set<string>>();
+  /**
+   * The runtime's withdrawals per grid. A settle it gave up on (BUG-0912) can
+   * resume beside a later one's and must leave the shared state to that one.
+   */
+  const withdrawals = new Map<string, number>();
+  const noteWithdrawal = (botId: string) => withdrawals.set(botId, (withdrawals.get(botId) ?? 0) + 1);
   /** Grids whose venue stop was refused: they open nothing until it holds. */
   const unprotected = new Set<string>();
   const protecting = new Set<string>();
@@ -766,7 +772,10 @@ export function createLiveGridEnvironment(
   const throttledCancel: LiveCancelFn = (targets) => throttle.place(() => deps.cancelOrders(targets));
   const withdraw = (botId: string, leg?: "open" | "close", unsentOnly = false): number => {
     if (leg !== "open") withdrawingAll.add(botId);
-    const asked = cancelSent.get(botId) ?? new Set<string>();
+    // A withdrawal of everything asks for all that rests again, so what an
+    // earlier one was refused no longer counts against it (BUG-0912).
+    const everything = leg === undefined && !unsentOnly;
+    const asked = everything ? new Set<string>() : (cancelSent.get(botId) ?? new Set<string>());
     cancelSent.set(botId, asked);
     const targets = ownedRestingOrders(botId, deps.venue.orders(), leg).filter(
       (order) => !unsentOnly || !asked.has(order.orderId),
@@ -777,7 +786,8 @@ export function createLiveGridEnvironment(
       // A call that threw settled nothing: every target counts as failed.
       () => ({ failed: targets.length }),
     );
-    const before = pendingCancels.get(botId) ?? Promise.resolve({ failed: 0 });
+    const earlier = pendingCancels.get(botId) ?? Promise.resolve({ failed: 0 });
+    const before = everything ? earlier.then(() => ({ failed: 0 })) : earlier;
     pendingCancels.set(
       botId,
       Promise.all([before, sent]).then(([a, b]) => ({ failed: a.failed + b.failed })),
@@ -1626,10 +1636,16 @@ export function createLiveGridEnvironment(
         return owner === null ? [] : [asPaperOrder(order, owner)];
       });
     },
-    cancelOrdersOwnedBy: (botId) =>
-      active() ? withdraw(botId) : base.cancelOrdersOwnedBy(botId),
-    cancelOpeningOrdersOwnedBy: (botId) =>
-      active() ? withdraw(botId, "open") : base.cancelOpeningOrdersOwnedBy(botId),
+    cancelOrdersOwnedBy: (botId) => {
+      if (!active()) return base.cancelOrdersOwnedBy(botId);
+      noteWithdrawal(botId);
+      return withdraw(botId);
+    },
+    cancelOpeningOrdersOwnedBy: (botId) => {
+      if (!active()) return base.cancelOpeningOrdersOwnedBy(botId);
+      noteWithdrawal(botId);
+      return withdraw(botId, "open");
+    },
     releaseReboundFills: (gridId, previous, bound) => {
       const waiting = () => deps.venue.takeReboundFills(gridId, previous, bound);
       const grid = liveGrids().find((candidate) => candidate.id === gridId);
@@ -1731,6 +1747,9 @@ export function createLiveGridEnvironment(
       }
     },
     settleCancels: async (botId) => {
+      const generation = withdrawals.get(botId);
+      // Superseded: it proves nothing and cleans up nothing.
+      const superseded = () => withdrawals.get(botId) !== generation;
       const settle = async () => {
         const pending = pendingCancels.get(botId);
         if (pending === undefined) return { failed: 0 };
@@ -1738,6 +1757,7 @@ export function createLiveGridEnvironment(
         return pending;
       };
       const sent = await settle();
+      if (superseded()) return { failed: sent.failed + 1 };
       // A refused cancel closes nothing anyway, and its read waits its turn.
       // Withdrawing openings only (decision 12) must not take a hidden close.
       const leg = withdrawingAll.has(botId) ? undefined : "open";
@@ -1749,9 +1769,11 @@ export function createLiveGridEnvironment(
       // Review 3 R9: the cancels went out of a book that may miss an order;
       // what a gap hid would fill beside the position being closed.
       const read = (await deps.reconcile?.(true)) ?? false;
+      if (superseded()) return { failed: sent.failed + 1 };
       if (!read || deps.venue.needsReconcile()) return { failed: sent.failed + 1 };
       withdraw(botId, leg, true);
       const hidden = await settle();
+      if (superseded()) return { failed: sent.failed + hidden.failed + 1 };
       cancelSent.delete(botId);
       withdrawingAll.delete(botId);
       return { failed: sent.failed + hidden.failed };
