@@ -1028,6 +1028,11 @@
     });
 
     /** Price ticks overlay PnL without re-deriving every grid's lifecycle. */
+    /** BUG-0915 — only paper grids freeze with the paper book. */
+    let frozenPaperGridCount = $derived.by(
+        () => gridBaseViews.filter((v) => v.status === "account_unavailable" && !isLiveGrid(v.grid)).length,
+    );
+
     let gridViews = $derived.by<ControlGridView[]>(() =>
         gridBaseViews.map((view) => {
             if (view.positions.length === 0) return view;
@@ -1687,16 +1692,14 @@
                 </p>
             {/if}
 
-            {#if !paperState.enabled && gridViews.some((v) => v.status === "account_unavailable")}
+            {#if !paperState.enabled && frozenPaperGridCount > 0}
                 <p
                     class="status-banner warning"
                     role="status"
                     data-testid="grids-account-unavailable"
                 >
                     {$_("settings.automation.grid.accountUnavailableBanner", {
-                        values: {
-                            count: gridViews.filter((v) => v.status === "account_unavailable").length,
-                        },
+                        values: { count: frozenPaperGridCount },
                     })}
                 </p>
             {/if}
@@ -2003,6 +2006,15 @@
                                     <td colspan="10">
                                         <p class="text-xs text-[var(--warning-color)]" role="status">
                                             {$_("botsList.grid.leverageMissing")}
+                                        </p>
+                                    </td>
+                                </tr>
+                            {/if}
+                            {#if view.status === "account_unavailable" && isLiveGrid(g)}
+                                <tr class="error-row" data-testid={`control-grid-live-unavailable-${g.id}`}>
+                                    <td colspan="10">
+                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                            {$_("botsList.grid.liveUnavailable")}
                                         </p>
                                     </td>
                                 </tr>

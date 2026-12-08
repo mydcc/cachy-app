@@ -40,10 +40,14 @@
         openOnStart: boolean;
         /** A relative range is estimated at the current price. */
         relative: boolean;
+        /** BUG-0915 — a live grid is never measured against the paper account. */
+        live: boolean;
         t: SentenceTranslator;
     }
 
-    let { preview, side, price, openOnStart, relative, t }: Props = $props();
+    let { preview, side, price, openOnStart, relative, live, t }: Props = $props();
+
+    let sharePct = $derived(live ? null : preview.worstCaseSharePct);
 
     function money(value: Decimal): string {
         return value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
@@ -141,7 +145,7 @@
 
     function liquidationTip(liq: GridLiquidationPreview): string {
         const base = liq.price
-            ? t("settings.automation.grid.liquidationEstimate", {
+            ? t(live ? "settings.automation.grid.liquidationEstimateLive" : "settings.automation.grid.liquidationEstimate", {
                   leverage: liq.leverage.toFixed(),
                   price: priceText(liq.price),
                   filled: liq.filledLevels,
@@ -170,11 +174,11 @@
         let text: string;
         if (preview.worstCase && preview.stopOutPrice) {
             text =
-                preview.worstCaseSharePct !== null
+                sharePct !== null
                     ? t("settings.automation.grid.worstCaseWithShare", {
                           stopPrice: preview.stopOutPrice.toFixed(),
                           loss: money(preview.worstCase.loss),
-                          share: money(preview.worstCaseSharePct),
+                          share: money(sharePct),
                       })
                     : t("settings.automation.grid.worstCaseNoShare", {
                           stopPrice: preview.stopOutPrice.toFixed(),
@@ -259,8 +263,8 @@
             {:else}
                 <span class="tile-value">{preview.worstCase ? money(preview.worstCase.loss) : "—"}</span>
                 <span class="tile-unit">
-                    {#if preview.worstCaseSharePct !== null}
-                        {t("settings.automation.grid.tileAccountShare", { share: money(preview.worstCaseSharePct) })}
+                    {#if sharePct !== null}
+                        {t("settings.automation.grid.tileAccountShare", { share: money(sharePct) })}
                     {:else}
                         USDT
                     {/if}

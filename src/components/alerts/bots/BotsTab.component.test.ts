@@ -465,6 +465,16 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
 
+  it("never calls an unreadable live grid a frozen paper grid — BUG-0915", () => {
+    listLiveGrid({ paper: false });
+
+    expect(row()).not.toBeNull();
+    expect(host.querySelector('[data-testid="grids-account-unavailable"]')).toBeNull();
+    expect(
+      host.querySelector('[data-testid="control-grid-live-unavailable-grid-live"]')?.textContent?.trim(),
+    ).toBe(translation(en as Record<string, unknown>, "botsList.grid.liveUnavailable"));
+  });
+
   it("is not listed while paper trading is on, and the list says one is elsewhere", () => {
     listLiveGrid({ paper: true });
 

@@ -223,6 +223,31 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
     });
 
     it.each([
+        { level: "simulate", paperFigures: true },
+        { level: "send", paperFigures: false },
+    ] as const)(
+        "measures only a paper grid against the paper account ($level) — BUG-0915",
+        ({ level, paperFigures }) => {
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: { ...editableGrid, consequence_level: level, leverage: "10" },
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave: vi.fn(() => null),
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+
+            const text = host.querySelector('[data-testid="grid-bot-editor"]')!.innerHTML;
+            expect(text.includes("% of paper account")).toBe(paperFigures);
+            expect(text.includes("The paper account itself never liquidates")).toBe(paperFigures);
+        },
+    );
+
+    it.each([
         { mode: "create", grid: null },
         { mode: "edit", grid: editableGrid },
     ])(

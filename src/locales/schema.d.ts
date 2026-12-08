@@ -3202,6 +3202,7 @@ export type TranslationKey =
   | "settings.automation.grid.immediateEntryNone"
   | "settings.automation.grid.immediateEntryUnpriced"
   | "settings.automation.grid.liquidationEstimate"
+  | "settings.automation.grid.liquidationEstimateLive"
   | "settings.automation.grid.leverage"
   | "settings.automation.grid.leverageHint"
   | "settings.automation.grid.leverageInvalid"

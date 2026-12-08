@@ -1558,6 +1558,7 @@
                 price={lastPrice === null ? null : new Decimal(lastPrice)}
                 openOnStart={openOnStart && !liveGridDoc}
                 relative={rangeMode === "relative"}
+                live={liveGridDoc}
                 {t}
             />
             {#each liquidationWarnings as warning (warning.direction)}
