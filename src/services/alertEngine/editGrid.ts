@@ -50,8 +50,10 @@ import { deriveGridState, type GridBook } from "./gridState";
  * Read through getters: every read is live.
  */
 export interface GridEditorContext {
-  /** Paper taker fee as a fraction (6 bps → `0.0006`). */
-  readonly feeRate: Decimal;
+  /** Taker fee as a fraction (6 bps → `0.0006`) of the account the grid trades on (BUG-0916). */
+  feeRate(live: boolean): Decimal;
+  /** The maker fee of the same account. */
+  makerFeeRate(live: boolean): Decimal;
   /** Paper account equity in quote currency. */
   readonly equity: Decimal;
   /**

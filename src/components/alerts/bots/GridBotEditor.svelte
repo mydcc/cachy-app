@@ -82,8 +82,10 @@
     interface Props {
         /** Existing grid document in edit mode, or `null` in create mode. */
         grid: GridDocument | null;
-        /** Active paper taker fee rate as a fraction (e.g. `0.0006` for 6 bps). */
+        /** Taker fee of the account the grid trades on, as a fraction (6 bps → `0.0006`). */
         feeRate: Decimal;
+        /** That account's maker fee; a backtest replays it, so a change retires the result. */
+        makerFeeRate?: Decimal;
         /** Current paper account equity in quote currency. */
         accountEquity: Decimal;
         /** Lookup closed candles for `(symbol, timeframe)` to power ATR suggestion. */
@@ -133,6 +135,7 @@
     let {
         grid,
         feeRate,
+        makerFeeRate,
         accountEquity,
         candlesFor,
         loadCandles,
@@ -782,6 +785,7 @@
             normalizedSym, side, timeframe, rangeMode, lowerPrice, upperPrice, belowPct, abovePct,
             stopPct, levelCountRaw, spacing, quoteBudget, openOnStart, trailingOn, trailMaxShiftsRaw,
             trailLimitRaw, leverageRaw, trendRow, triggerRow, stopOutRows, backtestDays,
+            feeRate.toString(), makerFeeRate?.toString(),
         ]),
     );
     let backtestProgress = $state<number | null>(null);

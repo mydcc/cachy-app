@@ -2,7 +2,7 @@
 id: BUG-0916
 title: The editor of a live grid calculates with the paper account's fees
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -20,7 +20,7 @@ The editor of a live grid takes its fees from the paper settings. Fee amounts, t
 
 ## Evidence
 
-**Derived** from the code, not observed.
+**Demonstrated** by tests: a live grid's backtest received the paper maker rate, and the editor had one fee source for both levels. Not observed in the app.
 
 - `gridEditorContext.feeRate` in `src/stores/alerts.svelte.ts` returns the paper `takerFeeBps`, for every grid.
 - `gridEditorContext.backtest` in the same file passes the paper `makerFeeBps` and `takerFeeBps`.
@@ -40,10 +40,10 @@ For a grid with consequence level `send`, the editor reads the rate the runtime 
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect and fails without the fix
-- [ ] The test passes with the fix
-- [ ] Editor and start check of a live grid use the same taker rate
-- [ ] A paper grid's figures are unchanged
+- [x] A test reproduces the defect and fails without the fix
+- [x] The test passes with the fix
+- [x] Editor and start check of a live grid use the same taker rate
+- [x] A paper grid's figures are unchanged
 
 ## Out of scope
 
