@@ -52,15 +52,3 @@ export const DATA_REQUIREMENTS = {
   /** Dashboard - needs ticker for multiple symbols */
   DASHBOARD: ['ticker'] as const,
 } as const;
-
-/**
- * Valid data requirement types.
- * Use this for type-safe component declarations.
- */
-export type DataRequirement = 
-  | 'ticker' 
-  | 'price'
-  | 'depth' 
-  | 'positions'
-  | 'orders'
-  | `kline_${string}`;

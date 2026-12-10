@@ -41,12 +41,6 @@ import type { NotificationCategory } from "./notificationPolicy";
 /** A built-in tone. */
 export type NotificationToneId = "chime" | "alarm" | "error";
 
-export const NOTIFICATION_TONE_IDS: readonly NotificationToneId[] = [
-    "chime",
-    "alarm",
-    "error",
-] as const;
-
 /** One oscillator burst inside a tone. */
 export interface TonePartial {
     readonly freqHz: number;

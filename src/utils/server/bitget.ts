@@ -25,44 +25,6 @@ export interface BitgetSignatureResult {
 }
 
 /**
- * Validates Bitget API credentials.
- * Returns null if valid, or an error message string if invalid.
- */
-export function validateBitgetKeys(
-  apiKey: unknown,
-  apiSecret: unknown,
-  passphrase: unknown,
-): string | null {
-  if (typeof apiKey !== "string" || apiKey.length < 5) {
-    return "Invalid API Key (must be string > 5 chars)";
-  }
-  if (typeof apiSecret !== "string" || apiSecret.length < 5) {
-    return "Invalid API Secret (must be string > 5 chars)";
-  }
-  if (typeof passphrase !== "string" || passphrase.length < 1) {
-    return "Invalid Passphrase (required)";
-  }
-
-  // Structural validation of signature generation
-  try {
-    const testResult = generateBitgetSignature(
-      apiSecret,
-      "GET",
-      "/api/v5/account/balance",
-      {},
-      null
-    );
-
-    if (!testResult.signature || testResult.signature.length < 10) {
-      return "Signature generation failed (check credentials)";
-    }
-    return null;
-  } catch (e) {
-    return `Credential validation error: ${e instanceof Error ? e.message : "unknown"}`;
-  }
-}
-
-/**
  * Generates the headers and signature required for Bitget API calls (Mix V1).
  * Algorithm: Base64(HMAC-SHA256(timestamp + method + requestPath + body, secret))
  *

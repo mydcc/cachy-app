@@ -44,12 +44,6 @@ function venueRejection(e: unknown): VenueRejection | undefined {
   };
 }
 
-export interface ApiErrorDetail {
-  code: string;
-  message: string;
-  details?: unknown;
-}
-
 /**
  * Standard Success Response
  * { success: true, data: ... }

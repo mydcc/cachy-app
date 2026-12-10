@@ -92,9 +92,6 @@ export const AiRequestSchema = z.object({
   // LiteLLM, local gateways, self-hosted instances, or custom vendor endpoints).
   baseUrl: z.string().max(AI_LIMITS.baseUrlChars).optional(),
 });
-
-export type AiRole = z.infer<typeof AiRoleSchema>;
-export type AiMessage = z.infer<typeof AiMessageSchema>;
 export type AiRequest = z.infer<typeof AiRequestSchema>;
 
 export type AiAnalysisMode = 'risk' | 'coach' | 'scalper' | 'analyst';

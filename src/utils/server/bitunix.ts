@@ -26,23 +26,6 @@ export interface BitunixSignatureResult {
 }
 
 /**
- * Validates Bitunix API credentials.
- * Returns null if valid, or an error message string if invalid.
- */
-export function validateBitunixKeys(
-  apiKey: unknown,
-  apiSecret: unknown,
-): string | null {
-  if (typeof apiKey !== "string" || apiKey.length < 5) {
-    return "Invalid API Key (must be string > 5 chars)";
-  }
-  if (typeof apiSecret !== "string" || apiSecret.length < 5) {
-    return "Invalid API Secret (must be string > 5 chars)";
-  }
-  return null;
-}
-
-/**
  * Generates the headers and signature required for Bitunix API calls.
  * Implements the standard Bitunix signing algorithm:
  * 1. Digest = SHA256(nonce + timestamp + apiKey + queryParamsStr + bodyStr)

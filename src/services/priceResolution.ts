@@ -58,9 +58,6 @@ export const MAX_MARK_PRICE_AGE_MS = 10_000;
  */
 export type QuoteSource = "ws" | "rest";
 
-/** Display-level source: the stored source, or an analysis snapshot. */
-export type MarketQuoteSource = QuoteSource | "snapshot";
-
 export interface PriceInputs {
   /** Store mark price (WS primary, REST bridge). */
   markPrice: Decimal | null | undefined;
