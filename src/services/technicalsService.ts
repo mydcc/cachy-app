@@ -289,12 +289,16 @@ export const technicalsService = {
       }
 
       if (finalResult) {
-          // WASM and WebGPU return each indicator's latest value only, so the
-          // fields derived from whole series (divergences) or from all rows
-          // (summary, confluence) stayed empty and every analyst and AI read
-          // saw "no divergence, score 0" (BUG-0929). A failure here falls
-          // through to the catch below, i.e. to the complete TS path.
-          finalResult = completeEngineResult(finalResult, klines, finalSettings);
+          if (engine === 'wasm') {
+              // WASM returns each indicator's latest value only, so the fields
+              // derived from whole series (divergences) or from all rows
+              // (summary, confluence) stayed empty and every analyst and AI
+              // read saw "no divergence, score 0" (BUG-0929). A failure here
+              // falls through to the catch below, i.e. to the complete TS path.
+              // WebGPU is left alone: it runs the TS reference itself, so its
+              // result already carries these fields (see BUG-0930).
+              finalResult = completeEngineResult(finalResult, klines, finalSettings);
+          }
       } else {
           // The selected engine could not serve this call (unavailable or
           // unsupported): the TS fallback is counted apart as ts-fallback so

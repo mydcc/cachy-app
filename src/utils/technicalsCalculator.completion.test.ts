@@ -129,7 +129,23 @@ describe("completeEngineResult (BUG-0929)", () => {
     expect([...reported].sort()).toEqual([...scanners].sort());
   });
 
-  it("scores a different confluence than the empty engine result would", () => {
+  it.each([
+    ["strong and plain votes count alike", ["Strong Buy", "Buy", "Strong Sell", "Neutral"], { buy: 2, sell: 1, neutral: 1, action: "Buy" }],
+    ["a sell majority", ["Strong Sell", "Sell", "Buy"], { buy: 1, sell: 2, neutral: 0, action: "Sell" }],
+    ["buy leads sell but not neutral", ["Buy", "Buy", "Sell", "Neutral", "Neutral", "Neutral"], { buy: 2, sell: 1, neutral: 3, action: "Neutral" }],
+    ["sell leads buy but not neutral", ["Sell", "Sell", "Buy", "Neutral", "Neutral", "Neutral"], { buy: 1, sell: 2, neutral: 3, action: "Neutral" }],
+  ] as const)("votes the summary over the engine's rows: %s", (_name, actions, expected) => {
+    // Pins the vote itself: the parity cases compare against the reference,
+    // which shares the same helper and would agree with any change to it.
+    const engine = getEmptyData();
+    const rows = actions.map((action, i) => ({ name: `row${i}`, value: 1, signal: 0, action }));
+    engine.oscillators = rows.slice(0, 2);
+    engine.movingAverages = rows.slice(2);
+
+    expect(completeEngineResult(engine, data, undefined).summary).toEqual(expected);
+  });
+
+  it("gives a confluence score and a summary over every row", () => {
     // The visible symptom: the analyst read `confluence?.score || 0`.
     const ref = calculateAllIndicators(data, DEFAULT_INDICATOR_SETTINGS);
     const completed = completeEngineResult(asEngineResult(ref), data, DEFAULT_INDICATOR_SETTINGS);
