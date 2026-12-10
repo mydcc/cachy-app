@@ -276,6 +276,8 @@ This is unconditional, not just for "true parallel work": a single agent working
 
 Guideline: at most ~5 session worktrees at a time; run `git worktree prune` after every removal.
 
+**Worktree routine (mandatory, ~5 s):** `bash scripts/agent-workspace.sh status` lists every worktree of the tracked repositories, the processes working in each, and the checkouts Gortex still has on record. Run it before `git worktree add` and at session end. `... check` exits non-zero when a registered worktree is missing on disk; `... clean` runs `git worktree prune`. The script is read-only apart from `clean`, reports orphan catalog entries of other sessions without removing them, and degrades to the git part when the Gortex daemon is busy or down.
+
 ## Agent Lifecycle: Check, Claim, Clean Up
 
 Every task follows the same three phases. The point is proactive conflict avoidance: with several agents working this repo in parallel, collisions are prevented *before* code is written, not discovered at merge time.
