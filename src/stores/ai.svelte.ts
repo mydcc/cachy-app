@@ -90,7 +90,7 @@ export interface AiContext {
   openPositions?: Array<Record<string, unknown>>;
   recentHistory?: Array<Record<string, unknown>>;
   tradeSetup?: Record<string, unknown>;
-  marketIntelligence?: { global: Record<string, unknown> | string; symbolMetadata: Record<string, unknown> | string } | null;
+  marketIntelligence?: CmcSection | null;
   latestNews?: Array<Record<string, unknown>> | null;
   error?: string;
 }
@@ -835,7 +835,7 @@ class AiManager {
    */
   private async fetchTechnicalsContext(
     symbol: string,
-    marketData: MarketData | null,
+    marketData: MarketData | null | undefined,
   ): Promise<Record<string, unknown> | null> {
     let technicalsContext: Record<string, unknown> | null = null;
     try {
@@ -845,7 +845,7 @@ class AiManager {
       );
       if (data) {
         technicalsContext = technicalsSection(
-          data, timeframe, indicatorState.precision ?? 4, indicatorState.pivots.type,
+          data, timeframe, indicatorState.precision ?? 4, indicatorState.pivots?.type,
         );
       }
 
@@ -870,7 +870,7 @@ class AiManager {
   private async technicalsFor(
     symbol: string,
     timeframe: string,
-    marketData: MarketData | null,
+    marketData: MarketData | null | undefined,
     limit: number,
   ): Promise<TechnicalsData | undefined> {
     const cached = marketData?.technicals?.[timeframe];

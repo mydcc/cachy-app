@@ -218,3 +218,28 @@ describe("technicalsSection", () => {
     expect(higherTimeframeSection({ ...data, movingAverages: [] }, "4h").ema200Action).toBe("Unknown");
   });
 });
+
+describe("section fallbacks", () => {
+  it("marks missing CMC global metrics as unavailable when only coin metadata answered", () => {
+    expect(
+      cmcSection(null, { name: "Bitcoin", slug: "bitcoin", tags: ["pow"], date_added: "2013-04-28" } as never),
+    ).toEqual({
+      global: "Unavailable",
+      symbolMetadata: { name: "Bitcoin", slug: "bitcoin", tags: ["pow"], dateAdded: "2013-04-28" },
+    });
+  });
+
+  it("formats a missing higher-timeframe RSI instead of throwing", () => {
+    const trend = {
+      oscillators: [],
+      movingAverages: [{ name: "EMA 200", value: 1, action: "Buy" }],
+      summary: { buy: 1, sell: 0, neutral: 0, action: "Buy" },
+    } as unknown as TechnicalsData;
+    expect(higherTimeframeSection(trend, "4h")).toEqual({
+      timeframe: "4h",
+      summary: trend.summary,
+      ema200Action: "Buy",
+      rsi: "-",
+    });
+  });
+});

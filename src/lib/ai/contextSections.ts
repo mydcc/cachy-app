@@ -43,11 +43,14 @@ const IMBALANCE_DEPTH = 5;
 /** Book levels quoted verbatim. */
 const QUOTED_LEVELS = 3;
 
-/** Market data for `symbol`, trying it as given, then upper- and lowercase. */
+/**
+ * Market data for `symbol`, trying it as given, then upper- and lowercase.
+ * Null without a symbol; undefined when no key matches.
+ */
 export function lookupMarketData(
   market: Record<string, MarketData>,
   symbol: string | null | undefined,
-): MarketData | null {
+): MarketData | null | undefined {
   return symbol
     ? market[symbol] || market[symbol.toUpperCase()] || market[symbol.toLowerCase()]
     : null;
@@ -128,7 +131,7 @@ export function technicalsSection(
   data: TechnicalsData,
   timeframe: string,
   precision: number,
-  pivotType: string,
+  pivotType: string | undefined,
 ): Record<string, unknown> {
   return {
     timeframe,
