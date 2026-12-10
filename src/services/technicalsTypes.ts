@@ -168,12 +168,6 @@ export interface TechnicalsData {
   lastUpdated?: number;
 }
 
-// Deprecated: Serialized types are no longer needed as we transfer numbers directly
-// Keeping type alias for compatibility if needed, but pointing to main type
-export type SerializedTechnicalsData = TechnicalsData;
-export type SerializedIndicatorResult = IndicatorResult;
-export type SerializedDivergenceItem = DivergenceItem;
-
 /**
  * Single source of truth for turning a raw Choppiness Index value into the
  * shape `TechnicalsData.advanced.choppiness` declares. Shared between the
@@ -211,28 +205,6 @@ export function getEmptyData(): TechnicalsData {
     },
     summary: { buy: 0, sell: 0, neutral: 0, action: "Neutral" },
   };
-}
-
-export interface WorkerCalculatePayload {
-  klines: {
-    time: number;
-    open: string;
-    high: string;
-    low: string;
-    close: string;
-    volume: string;
-  }[];
-  settings: IndicatorSettings;
-}
-
-export interface WorkerCalculatePayloadSoA {
-  times: Float64Array;
-  opens: Float64Array;
-  highs: Float64Array;
-  lows: Float64Array;
-  closes: Float64Array;
-  volumes: Float64Array;
-  settings: IndicatorSettings;
 }
 
 export type WorkerMessageType = "CALCULATE" | "RESULT" | "ERROR" | "INITIALIZE" | "UPDATE" | "SHIFT" | "CLEANUP";

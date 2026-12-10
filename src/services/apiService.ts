@@ -31,7 +31,7 @@ export type {
   FundingRateHistoryItem,
 } from "./api/marketTypes";
 export { RateLimiter } from "./api/rateLimiter";
-export { requestManager, clearApiCache } from "./api/requestManager";
+export { requestManager } from "./api/requestManager";
 import { setNetworkLogProvider, setRequestTelemetrySink } from "./api/telemetry";
 // This module predates the services-must-not-import-stores boundary (see the
 // grandfather entry in eslint.architecture.boundaries.js), so the store-to-

@@ -23,20 +23,6 @@ import { journalRepairPort } from "./journalRepairPort";
 import { settingsState } from "../stores/settings.svelte";
 import pLimit from "p-limit";
 
-export interface RepairError {
-  tradeId: string | number;
-  symbol: string;
-  error: string;
-  timestamp: number;
-}
-
-export interface RepairResult {
-  total: number;
-  successful: number;
-  failed: number;
-  errors: RepairError[];
-}
-
 // Helper to try multiple providers
 async function fetchSmartKlines(
   symbol: string,

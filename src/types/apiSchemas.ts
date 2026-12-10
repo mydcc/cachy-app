@@ -417,10 +417,6 @@ export const TpSlRequestSchema = z.discriminatedUnion("action", [
     PlaceRequest
 ]);
 
-// Type inference
-export type PositionRaw = z.infer<typeof PositionRawSchema>;
-export type TpSlRequest = z.infer<typeof TpSlRequestSchema>;
-
 /**
  * Validate response size to prevent memory issues
  * @param data Response data as string

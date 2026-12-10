@@ -26,8 +26,6 @@ import { browser } from "$app/env";
 import { toastService } from "./toastService.svelte";
 import { readLoggerConfig } from "./loggerConfig";
 
-export type { LoggerConfig } from "./loggerConfig";
-
 export type LogCategory =
     | "technicals"
     | "network"

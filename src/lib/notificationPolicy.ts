@@ -174,11 +174,6 @@ export const DEFAULT_NOTIFICATION_POLICY: NotificationPolicy = {
     "alert-fired": { ...LOCAL_OFF, "in-app": true },
 };
 
-/** Narrows an arbitrary string to a catalogue member. */
-export function isNotificationCategory(value: string): value is NotificationCategory {
-    return (NOTIFICATION_CATEGORIES as readonly string[]).includes(value);
-}
-
 /**
  * Fills in missing or malformed entries from the defaults.
  *

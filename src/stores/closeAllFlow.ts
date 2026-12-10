@@ -58,11 +58,6 @@ function t(key: string, values?: Record<string, string>): string {
 
 let running = false;
 
-/** True while a close-all triggered from any button is still working. */
-export function isCloseAllRunning(): boolean {
-    return running;
-}
-
 export interface CloseAllOutcome {
     /** Positions counted in the confirmation the trader agreed to. */
     confirmed: number;

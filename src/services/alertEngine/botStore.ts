@@ -46,7 +46,7 @@ import { isBot } from "./botAccount";
  * rule store (and its import cycle) in behind them. Re-exported here so every
  * existing reader keeps its import.
  */
-export { BOT_CONSEQUENCE_LEVEL, isBot } from "./botAccount";
+export { isBot } from "./botAccount";
 
 /**
  * Every bot in the store, disabled ones included.

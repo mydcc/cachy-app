@@ -102,4 +102,3 @@ export const AccountSettingsRequestSchema = z.discriminatedUnion("type", [
 ]);
 
 export type AccountSettingsPayload = z.infer<typeof AccountSettingsRequestSchema>;
-export type AccountSettingsAction = AccountSettingsPayload["type"];

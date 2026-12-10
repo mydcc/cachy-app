@@ -116,18 +116,3 @@ export const ALLOWED_BITGET_CHANNELS = [
   "positions", // Private: Position updates
   "account",   // Private: Wallet/Account updates
 ] as const;
-
-export type AllowedBitgetChannel = (typeof ALLOWED_BITGET_CHANNELS)[number];
-
-export function isAllowedBitgetChannel(ch: string): ch is AllowedBitgetChannel {
-  return ALLOWED_BITGET_CHANNELS.includes(ch as AllowedBitgetChannel);
-}
-
-/**
- * Validate symbol format for Bitget
- * Expected: e.g. BTCUSDT_UMCBL
- */
-export function validateBitgetSymbol(symbol: unknown): symbol is string {
-  if (typeof symbol !== "string") return false;
-  return /^[A-Z0-9_]+$/.test(symbol);
-}

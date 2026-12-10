@@ -20,10 +20,7 @@ import { bitgetVenue } from "./bitget";
 import type { VenueId, VenueModule } from "./types";
 
 export type {
-  ExchangeAccountData,
-  KlineQuery,
   VenueId,
-  VenueKline,
   VenueModule,
 } from "./types";
 export { ORDER_ERRORS, type ExchangeError } from "../../exchange/orderErrors";
