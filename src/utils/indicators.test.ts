@@ -159,6 +159,21 @@ describe("JSIndicators", () => {
       // 3: (10*100 + 10*100 + 20*100) / 300 = 4000/300 = 13.333
       expect(res[2]).toBeCloseTo(13.333, 2);
     });
+
+    it("reads a fractional time as the millisecond Date truncates it to", () => {
+      // -86_400_001 is 1969-12-30T23:59:59.999Z. Date truncates -86_400_000.5
+      // toward zero, to 1969-12-31T00:00:00.000Z — a new day, so VWAP resets.
+      const res = JSIndicators.vwap([10, 20], [10, 20], [10, 20], [100, 100], [-86_400_001, -86_400_000.5], { mode: "session" });
+
+      expect(res[1]).toBe(20);
+    });
+
+    it("resets on a time outside Date's range, as Date's invalid day does", () => {
+      // 8.64e15 is the last valid Date; one ms later getUTCDate() is NaN.
+      const res = JSIndicators.vwap([10, 20], [10, 20], [10, 20], [100, 100], [8.64e15, 8.64e15 + 1], { mode: "session" });
+
+      expect(res[1]).toBe(20);
+    });
   });
 
   describe("wma", () => {
