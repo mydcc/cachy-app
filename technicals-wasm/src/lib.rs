@@ -567,18 +567,21 @@ fn compute_pivot_levels(
 /// buckets differ (UTC has no DST), so this matches the reference's session
 /// reset logic.
 fn utc_day_bucket(t_ms: Decimal) -> Decimal {
-    (t_ms / Decimal::from(86_400_000u64)).floor()
+    (t_ms / Decimal::from(DAY_MS)).floor()
 }
+
+/// Milliseconds per UTC day.
+const DAY_MS: i64 = 86_400_000;
 
 fn dec_from_f64(x: f64) -> Decimal {
     Decimal::from_str(&x.to_string()).unwrap_or(Decimal::ZERO)
 }
 
-/// Milliseconds per UTC day, as an `f64` for the bucket cache below.
-const DAY_MS_F64: f64 = 86_400_000.0;
+/// `DAY_MS` as an `f64`, for the bucket cache below.
+const DAY_MS_F64: f64 = DAY_MS as f64;
 /// Largest bucket the cache holds: `(bucket + 1) * DAY_MS` must stay below
 /// 2^53 so both bounds are exact `f64` integers.
-const MAX_CACHED_DAY_BUCKET: i64 = (1_i64 << 53) / 86_400_000 - 1;
+const MAX_CACHED_DAY_BUCKET: i64 = (1_i64 << 53) / DAY_MS - 1;
 
 /// `utc_day_bucket(dec_from_f64(t))`, without the string round trip for every
 /// candle of a day already seen.
@@ -586,9 +589,10 @@ const MAX_CACHED_DAY_BUCKET: i64 = (1_i64 << 53) / 86_400_000 - 1;
 /// The cache holds the bucket `b` of the last uncached time together with its
 /// bounds `[b·DAY, (b+1)·DAY)`, and only for `1 <= b <= MAX_CACHED_DAY_BUCKET`.
 /// A time inside those bounds maps to `b` on the uncached path too: its
-/// shortest decimal string lies inside the same bounds (a string at or past a
-/// bound would read back as that bound, which is itself an `f64`), has at most
-/// nine decimals there, and dividing it by `DAY` leaves at least 1e-17 to the
+/// shortest decimal string lies inside the same bounds — parsing is monotone,
+/// and both bounds are exact integer `f64`s whose shortest form is the bound
+/// itself, so a string below `lo` reads back below `lo` and one at or past
+/// `hi` reads back at or past `hi` — has at most nine decimals there, and dividing it by `DAY` leaves at least 1e-17 to the
 /// next integer — far above the rounding of a 28-digit `Decimal` quotient whose
 /// integer part has nine digits. Anything else — zero, negative, fractional
 /// sub-day, out of range, NaN — takes the uncached path unchanged.
@@ -599,16 +603,12 @@ fn utc_day_bucket_of_f64(cache: &mut Option<(f64, f64, Decimal)>, t: f64) -> Dec
         }
     }
     let bucket = utc_day_bucket(dec_from_f64(t));
-    *cache = None;
-    if let Ok(b) = i64::try_from(bucket) {
-        if (1..=MAX_CACHED_DAY_BUCKET).contains(&b) {
-            let lo = b as f64 * DAY_MS_F64;
-            let hi = lo + DAY_MS_F64;
-            if t >= lo && t < hi {
-                *cache = Some((lo, hi, bucket));
-            }
-        }
-    }
+    *cache = i64::try_from(bucket)
+        .ok()
+        .filter(|b| (1..=MAX_CACHED_DAY_BUCKET).contains(b))
+        .map(|b| (b as f64 * DAY_MS_F64, (b + 1) as f64 * DAY_MS_F64))
+        .filter(|&(lo, hi)| t >= lo && t < hi)
+        .map(|(lo, hi)| (lo, hi, bucket));
     bucket
 }
 
@@ -3502,6 +3502,18 @@ mod tests {
             f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX, f64::MIN, f64::MIN_POSITIVE,
             1e21, 7.9e28, 8e28,
         ];
+        // The tightest cases: one and two ulps either side of a bucket's lower
+        // and upper bound, at both ends of the cached range and at real dates.
+        for b in [1_i64, 2, 19_000, 19_723, 20_454, MAX_CACHED_DAY_BUCKET - 1, MAX_CACHED_DAY_BUCKET] {
+            for bound in [b as f64 * day, (b + 1) as f64 * day] {
+                let bits = bound.to_bits();
+                for k in 1..=2 {
+                    fixed.push(f64::from_bits(bits - k));
+                    fixed.push(f64::from_bits(bits + k));
+                }
+                fixed.push(bound);
+            }
+        }
         let mut rng = 0x00C0_FFEE_u64;
         for _ in 0..20_000 {
             let r = splitmix(&mut rng);
@@ -3574,7 +3586,9 @@ mod tests {
     /// identical down to each value's scale. Prices come from a narrow range
     /// written as "101", "101.0" or "101.00", so ties between equal values of
     /// different scale are common; that is where a different tie rule would
-    /// change the emitted text.
+    /// change the emitted text. The state keeps only the last few bars, so
+    /// every prefix of each series is initialised and compared: an extremum
+    /// picked wrongly at any bar is the last bar of some prefix.
     #[test]
     fn test_stoch_init_matches_window_rescan() {
         let mut rng = 0x5EED_u64;
@@ -3591,42 +3605,47 @@ mod tests {
                     _ => format!("{v}.00"),
                 }
             };
-            let highs: Vec<String> = (0..len).map(|_| text(6)).collect();
-            let lows: Vec<String> = (0..len).map(|_| text(6)).collect();
-            let closes: Vec<String> = (0..len).map(|_| text(6)).collect();
-            let volumes = vec!["1".to_string(); len];
-            let times = vec![0.0; len];
+            let all_highs: Vec<String> = (0..len).map(|_| text(6)).collect();
+            let all_lows: Vec<String> = (0..len).map(|_| text(6)).collect();
+            let all_closes: Vec<String> = (0..len).map(|_| text(6)).collect();
+            for len in 1..=len {
+                let highs = &all_highs[..len];
+                let lows = &all_lows[..len];
+                let closes = &all_closes[..len];
+                let volumes = vec!["1".to_string(); len];
+                let times = vec![0.0; len];
 
-            let mut calc = TechnicalsCalculator::new();
-            let settings =
-                format!(r#"{{"stoch":[{{"k":{k_len},"d":{d_len},"smooth":{smooth}}}]}}"#);
-            calc.initialize(
-                closes.clone(),
-                highs.clone(),
-                lows.clone(),
-                volumes,
-                &times,
-                &settings,
-            );
+                let mut calc = TechnicalsCalculator::new();
+                let settings =
+                    format!(r#"{{"stoch":[{{"k":{k_len},"d":{d_len},"smooth":{smooth}}}]}}"#);
+                calc.initialize(
+                    closes.to_vec(),
+                    highs.to_vec(),
+                    lows.to_vec(),
+                    volumes,
+                    &times,
+                    &settings,
+                );
 
-            let key = format!("{k_len}-{d_len}-{smooth}");
-            let state = calc.stoch_states.get(&key).expect("stoch state");
-            if !state.initialized {
-                assert!(len < k_len + smooth, "case {case}: not initialised at len {len}");
-                continue;
+                let key = format!("{k_len}-{d_len}-{smooth}");
+                let state = calc.stoch_states.get(&key).expect("stoch state");
+                if !state.initialized {
+                    assert!(len < k_len + smooth, "case {case}: not initialised at len {len}");
+                    continue;
+                }
+                let (raw, smoothed, d) = stoch_rescan_reference(
+                    &parse_decimals(highs),
+                    &parse_decimals(lows),
+                    &parse_decimals(closes),
+                    k_len,
+                    d_len,
+                    smooth,
+                );
+                let text_of = |q: &VecDeque<Decimal>| q.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+                assert_eq!(text_of(&state.k_buffer), text_of(&raw), "case {case}: raw K");
+                assert_eq!(text_of(&state.smoothed_buf), text_of(&smoothed), "case {case}: smoothed K");
+                assert_eq!(state.d_val.to_string(), d.to_string(), "case {case}: D");
             }
-            let (raw, smoothed, d) = stoch_rescan_reference(
-                &parse_decimals(&highs),
-                &parse_decimals(&lows),
-                &parse_decimals(&closes),
-                k_len,
-                d_len,
-                smooth,
-            );
-            let text_of = |q: &VecDeque<Decimal>| q.iter().map(|v| v.to_string()).collect::<Vec<_>>();
-            assert_eq!(text_of(&state.k_buffer), text_of(&raw), "case {case}: raw K");
-            assert_eq!(text_of(&state.smoothed_buf), text_of(&smoothed), "case {case}: smoothed K");
-            assert_eq!(state.d_val.to_string(), d.to_string(), "case {case}: D");
         }
     }
 }
