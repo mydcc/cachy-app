@@ -1,5 +1,5 @@
 ---
-id: FEAT-0864
+id: FEAT-0919
 title: Resolve the two remaining dependency cycles
 type: feature
 status: done
@@ -13,7 +13,7 @@ adr: none
 depends_on: []
 ---
 
-# FEAT-0864 — Resolve the two remaining dependency cycles
+# FEAT-0919 — Resolve the two remaining dependency cycles
 
 ## Problem
 
