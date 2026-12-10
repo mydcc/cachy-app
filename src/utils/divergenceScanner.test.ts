@@ -72,7 +72,8 @@ describe("DivergenceScanner", () => {
   it("reports a divergence whose pivots sit at the edges of the scanned window", () => {
     // Length 100: only divergences ending at index >= 85 are reported, and their
     // first pivot may lie up to 60 bars back — so index 25 is the oldest pivot
-    // the scan still has to find.
+    // the scan still has to find. The flat bars are pivots too (plateau), but
+    // against them indicator and price both fall, which is neither divergence.
     const length = 100;
     const indicator = new Array(length).fill(50);
     const lows = new Array(length).fill(100);
@@ -112,5 +113,38 @@ describe("DivergenceScanner", () => {
       ),
       { numRuns: 500 },
     );
+  });
+
+  it("reports nothing for a divergence ending one bar before the reported window", () => {
+    const length = 100;
+    const indicator = new Array(length).fill(50);
+    const lows = new Array(length).fill(100);
+    const highs = lows.map((v) => v + 1);
+    indicator[24] = 10;
+    lows[24] = 90;
+    indicator[84] = 20;
+    lows[84] = 80;
+
+    expect(DivergenceScanner.scan(highs, lows, indicator, "RSI")).toEqual([]);
+  });
+
+  it("reports divergences newest end first", () => {
+    const length = 100;
+    const indicator = new Array(length).fill(50);
+    const lows = new Array(length).fill(100);
+    const highs = lows.map((v) => v + 1);
+    indicator[25] = 10;
+    lows[25] = 90;
+    indicator[85] = 20;
+    lows[85] = 80;
+    indicator[92] = 25; // higher than at 85 ...
+    lows[92] = 75; // ... at a lower price; 25 is 67 bars back, too far to pair
+
+    const results = DivergenceScanner.scan(highs, lows, indicator, "RSI");
+
+    expect(results.map((r) => [r.type, r.side, r.startIdx, r.endIdx])).toEqual([
+      ["Regular", "Bullish", 85, 92],
+      ["Regular", "Bullish", 25, 85],
+    ]);
   });
 });

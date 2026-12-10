@@ -51,7 +51,8 @@ export class DivergenceScanner {
   // Simple pivot: High > N bars left & High > N bars right.
 
   /**
-   * `from` skips the indices before it. A pivot at `i` depends only on
+   * `from` skips the indices before it (clamped to `range`, so a `from` at or
+   * below `range` searches everything). A pivot at `i` depends only on
    * `values[i - range .. i + range]`, so the pivots at or after `from` are the
    * same whether or not the earlier ones were searched.
    */
@@ -101,12 +102,12 @@ export class DivergenceScanner {
     const PIVOT_RANGE = 2; // Strictness of pivot
     const MAX_LOOKBACK = 60; // Max bars between points
     const MIN_LOOKBACK = 5; // Min bars between points
-    // Only a divergence ending in the last RECENT_BARS bars is reported (the
-    // filter below). Both loops walk pivots newest first and stop at the first
-    // `p2` older than that, and pivots are searched only as far back as the
-    // oldest `p1` such a `p2` can pair with. Same result as scanning the whole
-    // history and filtering afterwards — without the work the filter discards,
-    // which was about half of every indicator update.
+    // Only a divergence ending in the last RECENT_BARS bars is reported. Both
+    // loops walk pivots newest first and stop at the first `p2` older than
+    // that, and pivots are searched only as far back as the oldest `p1` such a
+    // `p2` can pair with. Same result as scanning the whole history and
+    // filtering afterwards — without the discarded work, which was nearly all
+    // of the scan and about a third of every indicator update.
     const RECENT_BARS = 15;
     const recentFrom = indicatorValues.length - RECENT_BARS;
 
@@ -236,6 +237,7 @@ export class DivergenceScanner {
     // Or return all found in history? The caller determines relevance.
     // Usually we only care if the END index is "recent" (e.g. within last 10 bars).
 
+    // Defensive: the loops above already stop before `recentFrom`.
     const filtered = results.filter((r) => r.endIdx >= recentFrom);
 
     // Deduplicate: Multiple pivots can find the same divergence
