@@ -42,10 +42,10 @@ import {
   type ValidatedAiAction,
 } from "../lib/ai/actionValidation";
 import {
-  checkActionPrices,
   type ActionPriceCheck,
   type UnverifiedPrice,
 } from "../lib/ai/actionContextCheck";
+import { droppedActionNames, triageAiActions } from "../lib/ai/actionTriage";
 import { tradeState } from "./trade.svelte";
 import { marketState } from "./market.svelte";
 import { accountState } from "./account.svelte";
@@ -395,7 +395,6 @@ class AiManager {
       this.errorStatus = null;
 
       const streamUsage = result.usage;
-      const fullContent = result.content;
 
       // Attach the usage the provider reported. Cost is added only when a
       // price for the model is cached (OpenRouter and similar); otherwise the
@@ -418,202 +417,7 @@ class AiManager {
         }
       }
 
-      // --- Action Handling ---
-      try {
-        const safeContent = typeof fullContent === "string" ? fullContent : "";
-        let actions = this.parseActions(safeContent) || [];
-
-        // Check if we captured a structured tool call instead
-        if (this._toolCallBuffer) {
-           try {
-             const parsedTool = JSON.parse(this._toolCallBuffer);
-             if (parsedTool.actions && Array.isArray(parsedTool.actions)) {
-                 actions = parsedTool.actions;
-             }
-           } catch {
-             // Fallback to regex if tool call parsing fails
-           }
-           this._toolCallBuffer = "";
-        }
-
-        if (Array.isArray(actions) && actions.length > 0) {
-          // 0. Shield against malformed model output before anything reads a
-          // property off it (the regex path casts JSON, so shape is not given).
-          const candidateActions = actions.filter(
-            (action): action is AiAction =>
-              !!action &&
-              typeof action === "object" &&
-              typeof action.action === "string",
-          );
-
-          // Dropped shape: the regex path casts JSON, so non-objects carry no
-          // action name to show — warn loudly instead of swallowing them.
-          const malformedCount = actions.length - candidateActions.length;
-          if (malformedCount > 0) {
-            logger.warn("ai", "AI actions dropped as malformed", {
-              count: malformedCount,
-            });
-          }
-
-          // 1a. Schema validation (BUG-0474): drop actions whose values do
-          // not match the declared tool schema before the lenient parsers
-          // (`parseAiValue` maps garbage to Decimal(0)) can see them. The
-          // regex path and the tool-buffer path converge here, so one step
-          // covers both.
-          const validActions: ValidatedAiAction[] = [];
-          const invalidActions: AiAction[] = [];
-          for (const candidate of candidateActions) {
-            const valid = validateAiAction(candidate);
-            if (valid) validActions.push(valid);
-            else invalidActions.push(candidate);
-          }
-          if (invalidActions.length > 0) {
-            logger.warn("ai", "AI actions dropped as invalid", {
-              invalid: invalidActions.map((action) => action.action),
-            });
-          }
-
-          // 1b. Permission policy (BUG-0472): drop actions the catalog never
-          // offered, and actions the user switched off, before they can reach
-          // `executeAction`.
-          const { permitted, blocked } = filterPermittedActions(
-            validActions,
-            settings.aiAllowedActions ?? AI_ALLOWED_ACTIONS_DEFAULT,
-          );
-
-          if (blocked.length > 0) {
-            logger.warn("ai", "AI actions blocked by permission policy", {
-              blocked: blocked.map((action) => action.action),
-            });
-          }
-
-          // 1c. Context check (BUG-0704): a price the model wrote must be a
-          // level it could have read from the context it was handed. The
-          // verdict is shown in the confirmation block; it never rewrites a
-          // value, because the user decides what reaches the form. The local
-          // `context` is passed rather than `this.lastContext`: a second send
-          // can overwrite the shared field before this stream's actions run.
-          const priceCheck = checkActionPrices(permitted, context);
-          if (priceCheck.unverified.length > 0) {
-            logger.warn("ai", "AI action prices not found in context", {
-              actions: priceCheck.unverified.map((entry) => entry.action),
-            });
-          }
-
-          // 2. Code-level R:R guard: block execution if the suggested setup is mathematically poor
-          const entryAction = permitted.find((a) => a.action === "setEntryPrice");
-          const slAction = permitted.find((a) => a.action === "setStopLoss");
-          const tp1Action = permitted.find((a) => (a.action === "setTakeProfit" && (a.index ?? -1) === 0) || a.action === "addTakeProfit");
-
-          let forceConfirm = false;
-
-          if (entryAction?.value != null && slAction?.value != null && tp1Action?.value != null) {
-            try {
-              const entryD = new Decimal(entryAction.value as string | number);
-              const slD = new Decimal(slAction.value as string | number);
-              const tp1D = new Decimal(tp1Action.value as string | number);
-              const risk = entryD.minus(slD).abs();
-              const reward = tp1D.minus(entryD).abs();
-              if (!risk.isZero() && reward.div(risk).lt(1.5)) {
-                // Low R:R detected — log warning for audit and FORCE user confirmation
-                logger.warn("ai", "Low R:R setup generated - forcing confirmation", {
-                  rr: reward.div(risk).toFixed(2),
-                });
-                forceConfirm = true;
-              }
-            } catch {
-              // Parsing failed — allow through (conservative approach)
-            }
-          }
-
-          // 3. Hide ALL JSON code blocks that contain trading actions
-          const cleanedContent = safeContent
-            .replace(/```json\s*[\s\S]*?"action"[\s\S]*?```/g, "")
-            .trim();
-
-          const idx = this.messages.findIndex((m) => m.id === aiMsgId);
-          if (idx !== -1) {
-            this.messages[idx].content = cleanedContent;
-          }
-
-          // 4. Execute or queue the permitted actions. Every trade-changing
-          // action always asks for confirmation; only the benign note/tag
-          // pair follows the `aiConfirmActions` toggle.
-          const confirmActions =
-            (settings.aiConfirmActions ?? false) ||
-            forceConfirm ||
-            shouldForceConfirm(permitted);
-
-          if (permitted.length > 0) {
-            if (confirmActions) {
-              // Create a batch pending action
-              const actionId = this.addPendingAction(permitted, priceCheck);
-
-              // Add ONE system message for the whole batch
-              const sysMsg: AiMessage = {
-                id: generateId(),
-                role: "system",
-                content: `[PENDING:${actionId}]`,
-                timestamp: Date.now(),
-              };
-              this.messages = [...this.messages, sysMsg];
-            } else {
-              // Benign-only batch and the toggle is off: apply immediately.
-              permitted.forEach((action) => {
-                try {
-                  this.executeAction(action, false);
-                } catch (err) {
-                  if (import.meta.env.DEV) {
-                    console.error("Single action failed", err);
-                  }
-                }
-              });
-            }
-          }
-
-          // 5. One system notice when the model asked for something it may not
-          // do (or sent an unreadable or invalid shape), so a dropped action
-          // never looks like a no-op bug.
-          if (
-            blocked.length > 0 ||
-            malformedCount > 0 ||
-            invalidActions.length > 0
-          ) {
-            const t = get(_);
-            const blockedNames = blocked.map((action) => action.action);
-            const droppedCount = malformedCount + invalidActions.length;
-            if (invalidActions.length > 0) {
-              blockedNames.push(
-                ...invalidActions.map((action) => action.action),
-              );
-            }
-            if (droppedCount > 0) {
-              blockedNames.push(
-                t("settings.ai.permissions.malformedCount", {
-                  values: { count: droppedCount },
-                }),
-              );
-            }
-            this.messages = [
-              ...this.messages,
-              {
-                id: generateId(),
-                role: "system",
-                content: `⛔ ${t("settings.ai.permissions.blockedNotice", {
-                  values: {
-                    actions: blockedNames.join(", "),
-                  },
-                })}`,
-                timestamp: Date.now(),
-              },
-            ];
-          }
-        }
-      } catch (actionErr) {
-        if (import.meta.env.DEV) {
-          console.error("Action parsing error:", actionErr);
-        }
-      }
+      this.applyModelActions(result.content, aiMsgId, context);
 
       this.isStreaming = false;
       this.save();
@@ -624,6 +428,148 @@ class AiManager {
       // always shown that status next to the message.
       if (e instanceof ProviderRequestError) {
         this.errorStatus = e.status;
+      }
+    }
+  }
+
+  /**
+   * Turns the model's answer into trade-form changes: parses the actions
+   * (tool call over fenced JSON), runs them through `triageAiActions`, hides
+   * the action JSON from the transcript, then queues the permitted batch for
+   * confirmation or applies a benign-only batch directly, and posts one
+   * notice for everything dropped. Never throws: a broken answer must not
+   * fail the chat turn.
+   */
+  private applyModelActions(fullContent: unknown, aiMsgId: string, context: AiContext) {
+    try {
+      const safeContent = typeof fullContent === "string" ? fullContent : "";
+      let actions: unknown[] = this.parseActions(safeContent) || [];
+
+      // Check if we captured a structured tool call instead
+      if (this._toolCallBuffer) {
+         try {
+           const parsedTool = JSON.parse(this._toolCallBuffer);
+           if (parsedTool.actions && Array.isArray(parsedTool.actions)) {
+               actions = parsedTool.actions;
+           }
+         } catch {
+           // Fallback to regex if tool call parsing fails
+         }
+         this._toolCallBuffer = "";
+      }
+
+      if (!Array.isArray(actions) || actions.length === 0) return;
+
+      // The local `context` is passed rather than `this.lastContext`: a
+      // second send can overwrite the shared field before this stream's
+      // actions run.
+      const triage = triageAiActions(
+        actions,
+        settingsState.aiAllowedActions ?? AI_ALLOWED_ACTIONS_DEFAULT,
+        context,
+      );
+      const { permitted, blocked, invalid, malformedCount, priceCheck } = triage;
+
+      // Dropped shape: the regex path casts JSON, so non-objects carry no
+      // action name to show — warn loudly instead of swallowing them.
+      if (malformedCount > 0) {
+        logger.warn("ai", "AI actions dropped as malformed", {
+          count: malformedCount,
+        });
+      }
+      if (invalid.length > 0) {
+        logger.warn("ai", "AI actions dropped as invalid", {
+          invalid: invalid.map((action) => action.action),
+        });
+      }
+      if (blocked.length > 0) {
+        logger.warn("ai", "AI actions blocked by permission policy", {
+          blocked: blocked.map((action) => action.action),
+        });
+      }
+      if (priceCheck.unverified.length > 0) {
+        logger.warn("ai", "AI action prices not found in context", {
+          actions: priceCheck.unverified.map((entry) => entry.action),
+        });
+      }
+      // Code-level R:R guard: a mathematically poor setup always asks.
+      const forceConfirm = triage.lowRiskReward !== null;
+      if (forceConfirm) {
+        logger.warn("ai", "Low R:R setup generated - forcing confirmation", {
+          rr: triage.lowRiskReward,
+        });
+      }
+
+      // Hide ALL JSON code blocks that contain trading actions
+      const cleanedContent = safeContent
+        .replace(/```json\s*[\s\S]*?"action"[\s\S]*?```/g, "")
+        .trim();
+
+      const idx = this.messages.findIndex((m) => m.id === aiMsgId);
+      if (idx !== -1) {
+        this.messages[idx].content = cleanedContent;
+      }
+
+      // Execute or queue the permitted actions. Every trade-changing action
+      // always asks for confirmation; only the benign note/tag pair follows
+      // the `aiConfirmActions` toggle.
+      const confirmActions =
+        (settingsState.aiConfirmActions ?? false) ||
+        forceConfirm ||
+        shouldForceConfirm(permitted);
+
+      if (permitted.length > 0) {
+        if (confirmActions) {
+          // Create a batch pending action
+          const actionId = this.addPendingAction(permitted, priceCheck);
+
+          // Add ONE system message for the whole batch
+          const sysMsg: AiMessage = {
+            id: generateId(),
+            role: "system",
+            content: `[PENDING:${actionId}]`,
+            timestamp: Date.now(),
+          };
+          this.messages = [...this.messages, sysMsg];
+        } else {
+          // Benign-only batch and the toggle is off: apply immediately.
+          permitted.forEach((action) => {
+            try {
+              this.executeAction(action, false);
+            } catch (err) {
+              if (import.meta.env.DEV) {
+                console.error("Single action failed", err);
+              }
+            }
+          });
+        }
+      }
+
+      // One system notice when the model asked for something it may not do
+      // (or sent an unreadable or invalid shape), so a dropped action never
+      // looks like a no-op bug.
+      const t = get(_);
+      const droppedNames = droppedActionNames(triage, (count) =>
+        t("settings.ai.permissions.malformedCount", { values: { count } }),
+      );
+      if (droppedNames) {
+        this.messages = [
+          ...this.messages,
+          {
+            id: generateId(),
+            role: "system",
+            content: `⛔ ${t("settings.ai.permissions.blockedNotice", {
+              values: {
+                actions: droppedNames.join(", "),
+              },
+            })}`,
+            timestamp: Date.now(),
+          },
+        ];
+      }
+    } catch (actionErr) {
+      if (import.meta.env.DEV) {
+        console.error("Action parsing error:", actionErr);
       }
     }
   }
