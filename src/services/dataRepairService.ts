@@ -15,11 +15,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { journalState } from "../stores/journal.svelte";
 import { apiService, ApiStatusError, type Kline } from "./apiService";
 import { calculator } from "../lib/calculator";
 import { normalizeSymbol } from "../utils/symbolUtils";
 import { logger } from "./logger";
+import { journalRepairPort } from "./journalRepairPort";
 import { settingsState } from "../stores/settings.svelte";
 import pLimit from "p-limit";
 
@@ -202,7 +202,7 @@ export const dataRepairService = {
    * @returns The number of trades needing repair.
    */
   scanForMissingAtr(): number {
-    const trades = journalState.entries;
+    const trades = journalRepairPort().entries;
     let count = 0;
     for (const t of trades) {
       if ((t.status === "Won" || t.status === "Lost") && !t.atrValue) {
@@ -223,7 +223,7 @@ export const dataRepairService = {
     onProgress: (current: number, total: number, message: string) => void,
     force: boolean = false,
   ) {
-    const allTrades = journalState.entries;
+    const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
       (t) =>
         (t.status === "Won" || t.status === "Lost") && (force || !t.atrValue),
@@ -346,7 +346,7 @@ export const dataRepairService = {
                 const atr = calculator.calculateATR(recentKlines, 14);
 
                 if (atr && !atr.isNaN()) {
-                  journalState.updateEntry({
+                  journalRepairPort().updateEntry({
                     ...trade,
                     atrValue: atr,
                     provider: result.provider,
@@ -413,7 +413,7 @@ export const dataRepairService = {
    * Scans for trades that are closed (Won/Lost) but missing MFE or MAE.
    */
   scanForMissingMfeMae(): number {
-    const trades = journalState.entries;
+    const trades = journalRepairPort().entries;
     let count = 0;
     for (const t of trades) {
       if (
@@ -432,7 +432,7 @@ export const dataRepairService = {
   async repairMfeMae(
     onProgress: (current: number, total: number, message: string) => void,
   ) {
-    const allTrades = journalState.entries;
+    const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
       (t) =>
         (t.status === "Won" || t.status === "Lost") &&
@@ -568,7 +568,7 @@ export const dataRepairService = {
                   mae = highest.minus(entryPrice);
                 }
 
-                journalState.updateEntry({
+                journalRepairPort().updateEntry({
                   ...trade,
                   mfe: mfe,
                   mae: mae,
@@ -624,7 +624,7 @@ export const dataRepairService = {
    * Scans for symbols that do not match the clean format (e.g. uppercase, no separators).
    */
   scanForInvalidSymbols(): number {
-    const trades = journalState.entries;
+    const trades = journalRepairPort().entries;
     let count = 0;
     for (const t of trades) {
       const clean = normalizeSymbol(t.symbol, "default");
@@ -641,7 +641,7 @@ export const dataRepairService = {
   async repairSymbols(
     onProgress: (current: number, total: number, message: string) => void,
   ) {
-    const allTrades = journalState.entries;
+    const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
       (t) => t.symbol !== normalizeSymbol(t.symbol, "default"),
     );
@@ -656,7 +656,7 @@ export const dataRepairService = {
       const clean = normalizeSymbol(trade.symbol, "default");
 
       if (clean !== trade.symbol) {
-        journalState.updateEntry({
+        journalRepairPort().updateEntry({
           ...trade,
           symbol: clean,
         });

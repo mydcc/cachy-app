@@ -21,7 +21,7 @@
 */
 
 import { WindowBase, type HeaderControl, type WindowSerializedState } from "../WindowBase.svelte";
-import { windowManager } from "../WindowManager.svelte";
+import { windowSessionPort } from "../windowSessionPort";
 import { windowStorePort } from "../storePort";
 
 import { safeTfToMs } from "../../../utils/timeUtils";
@@ -55,7 +55,7 @@ export class ChartWindow extends WindowBase {
         // serialize() includes the timeframe; without this the session keeps
         // the value from the last open/close until another window action
         // happens (BUG-0711).
-        windowManager.requestSessionSave();
+        windowSessionPort().requestSessionSave();
     }
     showTimeframeDropdown = $state(false);
 
@@ -186,7 +186,7 @@ export class ChartWindow extends WindowBase {
                 icon: "✕",
                 danger: true,
                 action: () => {
-                    windowManager.close(this.id);
+                    windowSessionPort().close(this.id);
                 }
             }
         ];

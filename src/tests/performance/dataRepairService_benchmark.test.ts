@@ -18,19 +18,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { apiService } from '../../services/apiService';
 import { dataRepairService } from '../../services/dataRepairService';
-import { journalState } from '../../stores/journal.svelte';
+import { registerJournalRepairPort } from '../../services/journalRepairPort';
+import type { JournalEntry } from '../../stores/types';
 
 vi.mock('../../services/apiService', () => ({
   apiService: {
     fetchBitunixKlines: vi.fn(),
     fetchBitgetKlines: vi.fn(),
-  }
-}));
-
-vi.mock('../../stores/journal.svelte', () => ({
-  journalState: {
-    entries: [],
-    updateEntry: vi.fn(),
   }
 }));
 
@@ -69,7 +63,7 @@ describe('DataRepairService fetchSmartKlines Concurrency Benchmark', () => {
   });
 
   it('should fetch candidates concurrently', async () => {
-    journalState.entries = [
+    const entries = [
       {
         id: '1',
         symbol: 'BTCUSDT',
@@ -77,7 +71,8 @@ describe('DataRepairService fetchSmartKlines Concurrency Benchmark', () => {
         date: '2023-01-01T00:00:00Z',
         provider: 'custom',
       }
-    ];
+    ] as unknown as JournalEntry[];
+    registerJournalRepairPort({ entries, updateEntry: vi.fn() });
 
     let getStart: number;
 
