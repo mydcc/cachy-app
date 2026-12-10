@@ -21,6 +21,7 @@ import { aiState } from "./ai.svelte";
 import { settingsState } from "./settings.svelte";
 import { tradeState } from "./trade.svelte";
 import { AI_ALLOWED_ACTIONS_DEFAULT } from "../lib/ai/actionPolicy";
+import { logger } from "../services/logger";
 
 function streamResponse(content: string): Response {
   const encoder = new TextEncoder();
@@ -195,6 +196,35 @@ describe("AI action confirmation (BUG-0472)", () => {
             message.content.includes("ungültig")),
       ),
     ).toBe(true);
+  });
+
+  it("queues a setup below 1.5 reward-to-risk and logs the ratio for audit", async () => {
+    const warn = vi.spyOn(logger, "warn");
+    const entryBefore = tradeState.entryPrice;
+    const setup = (tp: number) =>
+      actionBatch([
+        { action: "setEntryPrice", value: 100 },
+        { action: "setStopLoss", value: 90 },
+        { action: "setTakeProfit", index: 0, value: tp },
+      ]);
+    const lowRrWarns = () =>
+      warn.mock.calls.filter(([, message]) => message === "Low R:R setup generated - forcing confirmation");
+
+    vi.mocked(appFetch).mockResolvedValue(streamResponse(setup(114)));
+    await aiState.sendMessage("tight target");
+
+    expect(lowRrWarns()).toEqual([
+      ["ai", "Low R:R setup generated - forcing confirmation", { rr: "1.40" }],
+    ]);
+    expect(aiState.pendingActions.size).toBe(1);
+    expect(tradeState.entryPrice).toBe(entryBefore);
+
+    warn.mockClear();
+    vi.mocked(appFetch).mockResolvedValue(streamResponse(setup(115)));
+    await aiState.sendMessage("fair target");
+
+    expect(lowRrWarns()).toEqual([]);
+    warn.mockRestore();
   });
 
 describe("setRisk follows the lock mode", () => {
