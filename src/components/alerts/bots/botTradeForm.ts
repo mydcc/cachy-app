@@ -20,9 +20,9 @@
  * order, exits, target, firing policy and limits, checked and turned into
  * document fields.
  *
- * Two hosts fill it in — the desk's bot editor and the composer's section ③ —
- * and both must refuse the same things the same way. Fields are named here
- * without any host's DOM prefix; each host maps `TradeField` to its own ids.
+ * The composer's section ③ fills it in; the desk's bot editor that once
+ * shared it was retired in #4682. Fields are named here without any host's
+ * DOM prefix; the host maps `TradeField` to its own ids.
  *
  * Money stays text: sizes, distances and caps are handed to the core as the
  * decimal strings the trader typed (ADR-0021). The only numbers produced here

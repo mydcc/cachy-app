@@ -57,7 +57,8 @@ throwing call.
 Declare `botSnapshot` as `$state.raw`. It is the conflict snapshot "exactly as
 it was read": code only ever replaces it and never edits it in place, so the
 field needs no deep reactivity. Readers now get the plain object, and
-`isBot`, which only checks for presence, still updates on reassignment.
+the `editingBot` getter, which only checks for presence, still updates on
+reassignment.
 
 ## Acceptance criteria
 
@@ -72,6 +73,9 @@ field needs no deep reactivity. Readers now get the plain object, and
 ## Out of scope
 
 - Other `structuredClone` calls on store state. None reads `botSnapshot`.
+- `gridSnapshot` (`alertPanel.svelte.ts`) is still deep `$state`. Nothing
+  passes it to `structuredClone` today, so it is not a defect, but a future
+  `structuredClone(gridSnapshot)` would repeat this bug.
 
 ## Links
 
