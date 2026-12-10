@@ -104,14 +104,7 @@ export function calculateIndicatorsFromArrays(
   const divergences: DivergenceItem[] = [];
   const advancedInfo: NonNullable<TechnicalsData["advanced"]> = {};
 
-  const shouldCalculate = (key: keyof IndicatorSettings): boolean => {
-    if (!settings) return true;
-    const config = settings[key];
-    if (config && typeof config === 'object' && 'enabled' in config) {
-        return config.enabled;
-    }
-    return true;
-  };
+  const shouldCalculate = (key: keyof IndicatorSettings): boolean => isEnabled(settings, key);
 
   // --- Oscillators ---
   try {
@@ -548,19 +541,7 @@ export function calculateIndicatorsFromArrays(
     pivotData = { pivots: undefined, basis: undefined };
   }
 
-  let buy = 0;
-  let sell = 0;
-  let neutral = 0;
-
-  [...oscillators, ...movingAverages].forEach((ind) => {
-    if (ind.action.includes("Buy")) buy++;
-    else if (ind.action.includes("Sell")) sell++;
-    else neutral++;
-  });
-
-  let summaryAction: "Buy" | "Sell" | "Neutral" = "Neutral";
-  if (buy > sell && buy > neutral) summaryAction = "Buy";
-  else if (sell > buy && sell > neutral) summaryAction = "Sell";
+  const summary = summarize(oscillators, movingAverages);
 
   const partialData: Partial<TechnicalsData> = {
     oscillators,
@@ -577,11 +558,158 @@ export function calculateIndicatorsFromArrays(
     movingAverages,
     pivots: pivotData.pivots,
     pivotBasis: pivotData.basis,
-    summary: { buy, sell, neutral, action: summaryAction },
+    summary,
     volatility,
     divergences,
     confluence,
     advanced: advancedInfo,
+  };
+}
+
+/** Whether `key` is switched on; an indicator without an `enabled` flag always is. */
+function isEnabled(settings: IndicatorSettings | undefined, key: keyof IndicatorSettings): boolean {
+  if (!settings) return true;
+  const config = settings[key];
+  if (config && typeof config === 'object' && 'enabled' in config) {
+      return config.enabled;
+  }
+  return true;
+}
+
+/** Buy/sell/neutral vote over every oscillator and moving-average row. */
+function summarize(oscillators: IndicatorResult[], movingAverages: IndicatorResult[]): TechnicalsData["summary"] {
+  let buy = 0;
+  let sell = 0;
+  let neutral = 0;
+
+  [...oscillators, ...movingAverages].forEach((ind) => {
+    if (ind.action.includes("Buy")) buy++;
+    else if (ind.action.includes("Sell")) sell++;
+    else neutral++;
+  });
+
+  let action: "Buy" | "Sell" | "Neutral" = "Neutral";
+  if (buy > sell && buy > neutral) action = "Buy";
+  else if (sell > buy && sell > neutral) action = "Sell";
+  return { buy, sell, neutral, action };
+}
+
+/**
+ * The divergences `calculateIndicatorsFromArrays` reports for the same
+ * candles and settings: the same oscillator series, scanned in the same order.
+ * It exists for engines that return only each indicator's latest value and
+ * so have no series to scan. `technicalsCalculator.completion.test.ts` holds
+ * it equal to the reference, so a change to one side goes red there.
+ */
+function scanDivergences(
+    highs: Float64Array,
+    lows: Float64Array,
+    opens: Float64Array,
+    closes: Float64Array,
+    settings?: IndicatorSettings
+): DivergenceItem[] {
+  const divergences: DivergenceItem[] = [];
+
+  if (isEnabled(settings, 'rsi')) {
+      const src = getSourceArray(settings?.rsi?.source || "close", opens, highs, lows, closes);
+      divergences.push(...DivergenceScanner.scan(highs, lows, JSIndicators.rsi(src, settings?.rsi?.length || 14), "RSI"));
+  }
+
+  if (isEnabled(settings, 'stochRsi')) {
+      const res = JSIndicators.stochRsi(
+          closes,
+          settings?.stochRsi?.rsiLength || 14,
+          settings?.stochRsi?.length || 14,
+          settings?.stochRsi?.dPeriod || 3,
+          settings?.stochRsi?.kPeriod || 3
+      ) as unknown as { k: Float64Array };
+      divergences.push(...DivergenceScanner.scan(highs, lows, res.k, "StochRSI"));
+  }
+
+  if (isEnabled(settings, 'stochastic')) {
+      const smooth = settings?.stochastic?.kSmoothing || 3;
+      const kRaw = JSIndicators.stoch(highs, lows, closes, settings?.stochastic?.kPeriod || 14) as unknown as Float64Array;
+      const kLine = smooth > 1 ? JSIndicators.sma(kRaw, smooth) : kRaw;
+      divergences.push(...DivergenceScanner.scan(highs, lows, kLine, "Stoch"));
+  }
+
+  if (isEnabled(settings, 'cci')) {
+      const len = settings?.cci?.length || 20;
+      const source = settings?.cci?.source || "hlc3";
+      const series = source === "hlc3"
+          ? calculateCCISeries(highs, lows, closes, len)
+          : JSIndicators.cci(getSourceArray(source, opens, highs, lows, closes), len);
+      divergences.push(...DivergenceScanner.scan(highs, lows, series, "CCI"));
+  }
+
+  if (isEnabled(settings, 'ao')) {
+      const series = calculateAwesomeOscillator(highs, lows, settings?.ao?.fastLength || 5, settings?.ao?.slowLength || 34);
+      divergences.push(...DivergenceScanner.scan(highs, lows, series, "AO"));
+  }
+
+  if (isEnabled(settings, 'macd')) {
+      const src = getSourceArray(settings?.macd?.source || "close", opens, highs, lows, closes);
+      const res = JSIndicators.macd(
+          src,
+          settings?.macd?.fastLength || 12,
+          settings?.macd?.slowLength || 26,
+          settings?.macd?.signalLength || 9
+      ) as unknown as { macd: Float64Array };
+      divergences.push(...DivergenceScanner.scan(highs, lows, res.macd, "MACD"));
+  }
+
+  return divergences;
+}
+
+/**
+ * Fills what an engine returning only latest values leaves empty: the
+ * divergences, the pivot basis, the summary vote and the confluence built from
+ * them (BUG-0929). The engine's own rows are kept as they are; everything
+ * derived is computed the way `calculateIndicatorsFromArrays` computes it.
+ * Returns a new object and leaves `data` untouched.
+ */
+export function completeEngineResult(
+    data: TechnicalsData,
+    klines: Kline[],
+    settings?: IndicatorSettings
+): TechnicalsData {
+  if (!klines || klines.length < 2) return data;
+
+  const len = klines.length;
+  const highs = new Float64Array(len);
+  const lows = new Float64Array(len);
+  const opens = new Float64Array(len);
+  const closes = new Float64Array(len);
+  for (let i = 0; i < len; i++) {
+      const k = klines[i];
+      highs[i] = typeof k.high === 'number' ? k.high : k.high.toNumber();
+      lows[i] = typeof k.low === 'number' ? k.low : k.low.toNumber();
+      opens[i] = typeof k.open === 'number' ? k.open : k.open.toNumber();
+      closes[i] = typeof k.close === 'number' ? k.close : k.close.toNumber();
+  }
+
+  const divergences = scanDivergences(highs, lows, opens, closes, settings);
+  const prevIdx = len - 2;
+  const pivotBasis = isEnabled(settings, 'pivots')
+      ? calculatePivotsFromValues(
+          highs[prevIdx], lows[prevIdx], closes[prevIdx], opens[prevIdx],
+          settings?.pivots?.type || "classic"
+        ).basis
+      : undefined;
+  const confluence = ConfluenceAnalyzer.analyze({
+      oscillators: data.oscillators,
+      movingAverages: data.movingAverages,
+      divergences,
+      advanced: data.advanced,
+      pivotBasis,
+  });
+
+  return {
+      ...data,
+      pivotBasis,
+      summary: summarize(data.oscillators, data.movingAverages),
+      divergences,
+      confluence,
   };
 }
 

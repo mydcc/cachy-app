@@ -24,7 +24,7 @@ import type { Kline, TechnicalsData, IndicatorResult, KlineBuffers } from "./tec
 import { getEmptyData } from "./technicalsTypes";
 import { toNumFast } from "../utils/fastConversion";
 import { calculationStrategy, type CalculationEngine } from "./calculationStrategy";
-import { calculateAllIndicators } from "../utils/technicalsCalculator";
+import { calculateAllIndicators, completeEngineResult } from "../utils/technicalsCalculator";
 import { getCapabilities } from "./capabilityDetection";
 import { toastService } from "./toastService.svelte";
 import { generateId } from "../utils/utils";
@@ -288,7 +288,18 @@ export const technicalsService = {
         }
       }
 
-      if (!finalResult) {
+      if (finalResult) {
+          if (engine === 'wasm') {
+              // WASM returns each indicator's latest value only, so the fields
+              // derived from whole series (divergences) or from all rows
+              // (summary, confluence) stayed empty and every analyst and AI
+              // read saw "no divergence, score 0" (BUG-0929). A failure here
+              // falls through to the catch below, i.e. to the complete TS path.
+              // WebGPU is left alone: it runs the TS reference itself, so its
+              // result already carries these fields (see BUG-0930).
+              finalResult = completeEngineResult(finalResult, klines, finalSettings);
+          }
+      } else {
           // The selected engine could not serve this call (unavailable or
           // unsupported): the TS fallback is counted apart as ts-fallback so
           // the per-engine medians keep reflecting real compute cost.
