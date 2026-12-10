@@ -28,6 +28,7 @@ export const servicesToStoresAllowlist = [
   "src/services/calculatorService.ts",
   "src/services/cloudService.ts",
   "src/services/connectionManager.ts",
+  "src/services/dataRepairService.ts",
   "src/services/engineBenchmark.ts",
   "src/services/exchange/registry.ts",
   "src/services/externalDelivery.ts",

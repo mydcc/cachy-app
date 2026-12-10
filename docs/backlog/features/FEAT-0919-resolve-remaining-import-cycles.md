@@ -56,7 +56,7 @@ an unregistered port throws instead of silently doing nothing.
 
 - [x] `npm run check:cycles` reports no dependency cycle at all (static and combined)
 - [x] `scripts/arch-cycles.baseline.json` carries `combined.sccs: []` and the lowered `services->stores` count
-- [x] `eslint.architecture.boundaries.js` no longer lists `src/services/dataRepairService.ts`
+- [x] `eslint.architecture.boundaries.js` keeps `src/services/dataRepairService.ts`: the journal edge is gone, but it still reads `settingsState.repairTimeframe`
 - [x] `cycle_ratchet.test.ts` and `boundary_allowlist.test.ts` pass, including their "has not drifted" halves
 - [x] The window and journal suites that cover the two paths still pass
 
