@@ -574,6 +574,44 @@ fn dec_from_f64(x: f64) -> Decimal {
     Decimal::from_str(&x.to_string()).unwrap_or(Decimal::ZERO)
 }
 
+/// Milliseconds per UTC day, as an `f64` for the bucket cache below.
+const DAY_MS_F64: f64 = 86_400_000.0;
+/// Largest bucket the cache holds: `(bucket + 1) * DAY_MS` must stay below
+/// 2^53 so both bounds are exact `f64` integers.
+const MAX_CACHED_DAY_BUCKET: i64 = (1_i64 << 53) / 86_400_000 - 1;
+
+/// `utc_day_bucket(dec_from_f64(t))`, without the string round trip for every
+/// candle of a day already seen.
+///
+/// The cache holds the bucket `b` of the last uncached time together with its
+/// bounds `[b·DAY, (b+1)·DAY)`, and only for `1 <= b <= MAX_CACHED_DAY_BUCKET`.
+/// A time inside those bounds maps to `b` on the uncached path too: its
+/// shortest decimal string lies inside the same bounds (a string at or past a
+/// bound would read back as that bound, which is itself an `f64`), has at most
+/// nine decimals there, and dividing it by `DAY` leaves at least 1e-17 to the
+/// next integer — far above the rounding of a 28-digit `Decimal` quotient whose
+/// integer part has nine digits. Anything else — zero, negative, fractional
+/// sub-day, out of range, NaN — takes the uncached path unchanged.
+fn utc_day_bucket_of_f64(cache: &mut Option<(f64, f64, Decimal)>, t: f64) -> Decimal {
+    if let Some((lo, hi, bucket)) = *cache {
+        if t >= lo && t < hi {
+            return bucket;
+        }
+    }
+    let bucket = utc_day_bucket(dec_from_f64(t));
+    *cache = None;
+    if let Ok(b) = i64::try_from(bucket) {
+        if (1..=MAX_CACHED_DAY_BUCKET).contains(&b) {
+            let lo = b as f64 * DAY_MS_F64;
+            let hi = lo + DAY_MS_F64;
+            if t >= lo && t < hi {
+                *cache = Some((lo, hi, bucket));
+            }
+        }
+    }
+    bucket
+}
+
 /// Linearly weighted average of a window (oldest weight 1, newest weight n).
 /// Accepts anything that yields `&Decimal` in order — slices and `VecDeque`s.
 fn wma_of<'a>(window: impl IntoIterator<Item = &'a Decimal>) -> Decimal {    let mut n: usize = 0;
@@ -1042,16 +1080,34 @@ impl TechnicalsCalculator {
             let mut init = false;
             let mut d_val = Decimal::ZERO;
             if len >= s.k + smooth {
+                // MaxH and MinL over the last K periods from monotonic deques
+                // of indices, instead of rescanning K candles per bar. Ties pick
+                // the same candle the rescan did — `cmp::max` keeps the later of
+                // two equal values, `cmp::min` the earlier — so equal values with
+                // different scales (60000.1 vs 60000.10) still yield the same
+                // Decimal: the max deque drops an equal older entry, the min
+                // deque keeps it.
+                let mut max_q: VecDeque<usize> = VecDeque::new();
+                let mut min_q: VecDeque<usize> = VecDeque::new();
                 for i in 0..len {
+                    while max_q.back().is_some_and(|&b| highs[b] <= highs[i]) {
+                        max_q.pop_back();
+                    }
+                    max_q.push_back(i);
+                    while min_q.back().is_some_and(|&b| lows[b] > lows[i]) {
+                        min_q.pop_back();
+                    }
+                    min_q.push_back(i);
                     if i >= s.k - 1 {
-                        // Find MaxH and MinL over last K periods
                         let start = i + 1 - s.k;
-                        let mut max_h = Decimal::MIN;
-                        let mut min_l = Decimal::MAX;
-                        for j in start..=i {
-                            max_h = std::cmp::max(max_h, highs[j]);
-                            min_l = std::cmp::min(min_l, lows[j]);
+                        while max_q.front().is_some_and(|&f| f < start) {
+                            max_q.pop_front();
                         }
+                        while min_q.front().is_some_and(|&f| f < start) {
+                            min_q.pop_front();
+                        }
+                        let max_h = highs[max_q[0]];
+                        let min_l = lows[min_q[0]];
 
                         let k = kernels::stochastic_k(max_h, min_l, closes[i]);
 
@@ -1441,10 +1497,11 @@ impl TechnicalsCalculator {
             let mut cum_pv = Decimal::ZERO;
             let mut cum_vol = Decimal::ZERO;
             let mut last_day: Option<Decimal> = None;
+            let mut day_cache = None;
 
             for i in 0..len {
                 let t = times.get(i).copied().unwrap_or(0.0);
-                let day = utc_day_bucket(dec_from_f64(t));
+                let day = utc_day_bucket_of_f64(&mut day_cache, t);
                 if session {
                     if let Some(prev_day) = last_day {
                         if day != prev_day {
@@ -3421,6 +3478,156 @@ mod tests {
             );
         }
         assert_eq!(last_mfi, dec!(100.0), "all-positive 14-bar window must emit MFI 100");
+    }
+
+    /// SplitMix64, same generator as `prop_tests.rs`, so failures reproduce.
+    fn splitmix(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// The cached day bucket must be the uncached one for every time, in any
+    /// order: walking candles, jumping back, fractions, negatives, the edges of
+    /// the cached range, and arbitrary bit patterns (NaN, infinities, huge).
+    #[test]
+    fn test_cached_utc_day_bucket_matches_uncached() {
+        let day = 86_400_000f64;
+        let edge = (MAX_CACHED_DAY_BUCKET as f64 + 1.0) * day;
+        let mut fixed = vec![
+            0.0, -0.0, 0.5, -0.5, 1.0, day - 1.0, day, day + 0.5, day - 0.5, -day, -day - 0.5,
+            edge - 1.0, edge, edge + 1.0, 9_007_199_254_740_991.0, 9_007_199_254_740_992.0,
+            f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX, f64::MIN, f64::MIN_POSITIVE,
+            1e21, 7.9e28, 8e28,
+        ];
+        let mut rng = 0x00C0_FFEE_u64;
+        for _ in 0..20_000 {
+            let r = splitmix(&mut rng);
+            let t = match r % 4 {
+                // Near a UTC midnight, integer or with a fraction.
+                0 => {
+                    let d = (splitmix(&mut rng) % 40_000) as f64;
+                    let off = (splitmix(&mut rng) % 5) as f64 - 2.0;
+                    let frac = [0.0, 0.25, 0.5, 0.999][(splitmix(&mut rng) % 4) as usize];
+                    d * day + off + frac
+                }
+                // A real candle clock: start plus a step.
+                1 => 1.7e12 + ((splitmix(&mut rng) % 3_000_000) as f64) * 60_000.0,
+                // Anything an f64 can hold.
+                2 => f64::from_bits(splitmix(&mut rng)),
+                // Negative times.
+                _ => -(((splitmix(&mut rng) % 1_000_000_000_000) as f64) + 0.5),
+            };
+            fixed.push(t);
+        }
+        // Repeat the walk in sorted order too, the order candles arrive in.
+        let mut sorted: Vec<f64> = fixed.iter().copied().filter(|t| !t.is_nan()).collect();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+        for times in [&fixed, &sorted] {
+            let mut cache = None;
+            for &t in times.iter() {
+                let cached = utc_day_bucket_of_f64(&mut cache, t);
+                let plain = utc_day_bucket(dec_from_f64(t));
+                assert_eq!(cached, plain, "bucket of {t}");
+                assert_eq!(cached.to_string(), plain.to_string(), "bucket text of {t}");
+            }
+        }
+    }
+
+    /// Stochastic window extrema as `initialize` computed them before the
+    /// monotonic deques: rescan K candles per bar with `cmp::max`/`cmp::min`.
+    fn stoch_rescan_reference(
+        highs: &[Decimal],
+        lows: &[Decimal],
+        closes: &[Decimal],
+        k_len: usize,
+        d_len: usize,
+        smooth: usize,
+    ) -> (VecDeque<Decimal>, VecDeque<Decimal>, Decimal) {
+        let mut raw_buf: VecDeque<Decimal> = VecDeque::new();
+        let mut smoothed_buf: VecDeque<Decimal> = VecDeque::new();
+        let mut d_val = Decimal::ZERO;
+        for i in (k_len - 1)..closes.len() {
+            let mut max_h = Decimal::MIN;
+            let mut min_l = Decimal::MAX;
+            for j in (i + 1 - k_len)..=i {
+                max_h = std::cmp::max(max_h, highs[j]);
+                min_l = std::cmp::min(min_l, lows[j]);
+            }
+            raw_buf.push_back(kernels::stochastic_k(max_h, min_l, closes[i]));
+            if raw_buf.len() > smooth {
+                raw_buf.pop_front();
+            }
+            smoothed_buf.push_back(sma_of(raw_buf.iter().rev().take(smooth)));
+            if smoothed_buf.len() > d_len {
+                smoothed_buf.pop_front();
+            }
+            d_val = smoothed_buf.iter().sum::<Decimal>() / Decimal::from(smoothed_buf.len().max(1));
+        }
+        (raw_buf, smoothed_buf, d_val)
+    }
+
+    /// The deque extrema pick the same candle the rescan did, so the state is
+    /// identical down to each value's scale. Prices come from a narrow range
+    /// written as "101", "101.0" or "101.00", so ties between equal values of
+    /// different scale are common; that is where a different tie rule would
+    /// change the emitted text.
+    #[test]
+    fn test_stoch_init_matches_window_rescan() {
+        let mut rng = 0x5EED_u64;
+        for case in 0..400 {
+            let len = 1 + (splitmix(&mut rng) % 120) as usize;
+            let k_len = 1 + (splitmix(&mut rng) % 20) as usize;
+            let d_len = 1 + (splitmix(&mut rng) % 5) as usize;
+            let smooth = 1 + (splitmix(&mut rng) % 4) as usize;
+            let mut text = |base: u64| {
+                let v = 100 + (splitmix(&mut rng) % base);
+                match splitmix(&mut rng) % 3 {
+                    0 => format!("{v}"),
+                    1 => format!("{v}.0"),
+                    _ => format!("{v}.00"),
+                }
+            };
+            let highs: Vec<String> = (0..len).map(|_| text(6)).collect();
+            let lows: Vec<String> = (0..len).map(|_| text(6)).collect();
+            let closes: Vec<String> = (0..len).map(|_| text(6)).collect();
+            let volumes = vec!["1".to_string(); len];
+            let times = vec![0.0; len];
+
+            let mut calc = TechnicalsCalculator::new();
+            let settings =
+                format!(r#"{{"stoch":[{{"k":{k_len},"d":{d_len},"smooth":{smooth}}}]}}"#);
+            calc.initialize(
+                closes.clone(),
+                highs.clone(),
+                lows.clone(),
+                volumes,
+                &times,
+                &settings,
+            );
+
+            let key = format!("{k_len}-{d_len}-{smooth}");
+            let state = calc.stoch_states.get(&key).expect("stoch state");
+            if !state.initialized {
+                assert!(len < k_len + smooth, "case {case}: not initialised at len {len}");
+                continue;
+            }
+            let (raw, smoothed, d) = stoch_rescan_reference(
+                &parse_decimals(&highs),
+                &parse_decimals(&lows),
+                &parse_decimals(&closes),
+                k_len,
+                d_len,
+                smooth,
+            );
+            let text_of = |q: &VecDeque<Decimal>| q.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+            assert_eq!(text_of(&state.k_buffer), text_of(&raw), "case {case}: raw K");
+            assert_eq!(text_of(&state.smoothed_buf), text_of(&smoothed), "case {case}: smoothed K");
+            assert_eq!(state.d_val.to_string(), d.to_string(), "case {case}: D");
+        }
     }
 }
 pub mod alert_engine;
