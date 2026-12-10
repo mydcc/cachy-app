@@ -47,6 +47,7 @@ Rules:
 - **Non-code changes** (documentation, markdown, shell scripts, root configs): no tests, no `npm run check`.
 - **Money/exchange/risk paths** (position size, risk calculations, signature/crypto logic, `decimal.js` precision, Local-First boundary): always test + human review + green CI before merge.
 - Reuse existing test suites; add new tests only for genuinely new behavior.
+- **Mutation tests and experimental copies stay outside the indexed tree** (`/tmp/opencode`): run mutations in batches on a scratch copy, never by rewriting tracked files in `src/` iteration by iteration.
 - **Prove a new RED test fails for the reason you mean.** A test that is green before the fix is a typo, a selector nothing carries yet, or an assertion that cannot fail — and the last two are dangerous, because the guard looks real. Before believing a RED, check that its failure message names the code path under test; before shipping, confirm it still goes red when that code is removed. Optional-chained queries (`host.querySelector(sel)?.click()`) hide this best: a selector that matches nothing turns an assertion about behaviour into an assertion about nothing. When a test needs a test-only anchor, add the anchor first and watch it fail, so the failure you see is the one you meant.
 
 Before every push — sync first, then run targeted tests, then push:
