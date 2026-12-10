@@ -744,6 +744,98 @@ describe("FEAT-0846: the Trade section edits a stored bot", () => {
     expect(field(el, "trade-stop").getAttribute("aria-invalid")).toBe("true");
   });
 
+  /**
+   * BUG-0832: an exit the row cannot say — a mark-price source, a coarser
+   * timeframe — is carried through an unrelated edit byte for byte. Rebuilt
+   * from the row model it would silently read the last-traded price on the
+   * trigger timeframe, and the bot would leave its position on a condition
+   * the trader never authored.
+   */
+  describe("exits the editor cannot represent survive an edit untouched (BUG-0832)", () => {
+    const markExit = {
+      when: {
+        kind: "compare",
+        left: { kind: "price", field: "close", source: "mark" },
+        op: "gte",
+        right: { kind: "constant", value: "61000" },
+        timeframe: "1h",
+      },
+      close: "all",
+    } as NonNullable<RuleDocument["exits"]>[number];
+    const coarserExit = {
+      when: {
+        kind: "compare",
+        left: { kind: "price", field: "close" },
+        op: "lte",
+        right: { kind: "constant", value: "48000" },
+        timeframe: "4h",
+      },
+      close: "all",
+    } as NonNullable<RuleDocument["exits"]>[number];
+
+    function withExits(exits: NonNullable<RuleDocument["exits"]>): void {
+      const bot = { ...structuredClone(BOT), exits: structuredClone(exits) };
+      alertPanelState.draft = structuredClone(bot);
+      alertPanelState.botSnapshot = structuredClone(bot);
+      acceptSignal({ exits: structuredClone(exits) });
+      saveSpy.mockReturnValue({ bot, derived: false, rules: [] });
+      vi.spyOn(alertPanelState, "loadForEdit").mockReturnValue("loaded");
+    }
+
+    function removers(el: HTMLElement): HTMLButtonElement[] {
+      return [...el.querySelectorAll<HTMLButtonElement>("button")].filter(
+        (b) => b.textContent?.trim() === en.settings.automation.editor.exitRemove,
+      );
+    }
+
+    function savedExits(): unknown {
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      return saveSpy.mock.calls[0][0].layer.exits;
+    }
+
+    it("keeps a mark-price exit and a coarser-timeframe exit while another row is added", () => {
+      withExits([markExit, coarserExit]);
+      const el = render();
+
+      [...el.querySelectorAll<HTMLButtonElement>("button")]
+        .find((b) => b.textContent?.trim() === en.settings.automation.editor.exitAdd)!
+        .click();
+      flushSync();
+      type(field(el, "trade-exit-2-value"), "70000");
+      save();
+
+      const exits = savedExits() as { when: { right: { value: string } } }[];
+      expect(exits).toHaveLength(3);
+      // Byte-identical: the source and the timeframe are the point.
+      expect(exits[0]).toEqual(markExit);
+      expect(exits[1]).toEqual(coarserExit);
+      expect(exits[2].when.right.value).toBe("70000");
+    });
+
+    it("shows such a row read-only, as a sentence, with its remove button", () => {
+      withExits([markExit]);
+      const el = render();
+
+      expect(el.querySelector("#trade-exit-0-value")).toBeNull();
+      expect(el.querySelector("#trade-exit-0-field")).toBeNull();
+      const sentences = el.querySelectorAll('[data-testid="exit-row-sentence"]');
+      expect(sentences).toHaveLength(1);
+      expect(sentences[0].textContent?.trim()).not.toBe("");
+      expect(removers(el)).toHaveLength(1);
+    });
+
+    it("lets the trader remove such a row, and only that row", () => {
+      withExits([markExit, coarserExit]);
+      const el = render();
+
+      removers(el)[0].click();
+      flushSync();
+      save();
+
+      expect(savedExits()).toEqual([coarserExit]);
+    });
+  });
+
   it("hands the footer its press only while mounted", () => {
     render();
     expect(alertPanelState.saveBot).not.toBeNull();
