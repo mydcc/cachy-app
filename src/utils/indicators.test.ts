@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import fc from "fast-check";
 import { calculateADXSeries, JSIndicators } from "./indicators";
 
 describe("JSIndicators core series", () => {
@@ -163,16 +164,66 @@ describe("JSIndicators", () => {
     it("reads a fractional time as the millisecond Date truncates it to", () => {
       // -86_400_001 is 1969-12-30T23:59:59.999Z. Date truncates -86_400_000.5
       // toward zero, to 1969-12-31T00:00:00.000Z — a new day, so VWAP resets.
-      const res = JSIndicators.vwap([10, 20], [10, 20], [10, 20], [100, 100], [-86_400_001, -86_400_000.5], { mode: "session" });
+      const time = [-86_400_001, -86_400_000.5];
+      const res = JSIndicators.vwap([10, 20], [10, 20], [10, 20], [100, 100], time, { mode: "session" });
 
       expect(res[1]).toBe(20);
     });
 
     it("resets on a time outside Date's range, as Date's invalid day does", () => {
       // 8.64e15 is the last valid Date; one ms later getUTCDate() is NaN.
-      const res = JSIndicators.vwap([10, 20], [10, 20], [10, 20], [100, 100], [8.64e15, 8.64e15 + 1], { mode: "session" });
+      const time = [8.64e15, 8.64e15 + 1];
+      const res = JSIndicators.vwap([10, 20], [10, 20], [10, 20], [100, 100], time, { mode: "session" });
 
       expect(res[1]).toBe(20);
+    });
+
+    it("resets exactly where a per-candle Date's day of month changes", () => {
+      // Reference: the session reset as it reads with one Date per candle.
+      const reference = (close: number[], volume: number[], time: number[]) => {
+        const out = new Float64Array(close.length).fill(NaN);
+        let cumVol = 0;
+        let cumVolPrice = 0;
+        let lastDay = -1;
+        for (let i = 0; i < close.length; i++) {
+          if (time[i]) {
+            const day = new Date(time[i]).getUTCDate();
+            if (lastDay !== -1 && day !== lastDay) {
+              cumVol = 0;
+              cumVolPrice = 0;
+            }
+            lastDay = day;
+          }
+          cumVol += volume[i];
+          cumVolPrice += close[i] * volume[i];
+          out[i] = cumVol === 0 ? NaN : cumVolPrice / cumVol;
+        }
+        return out;
+      };
+      const day = 86_400_000;
+      // A few milliseconds either side of a handful of UTC midnights around the
+      // epoch, so neighbouring candles often straddle a day boundary, including
+      // negative fractional times that Date truncates toward zero.
+      const time = fc.oneof(
+        { weight: 8, arbitrary: fc.tuple(fc.integer({ min: -3, max: 3 }), fc.integer({ min: -2, max: 2 }), fc.constantFrom(-0.5, 0, 0.5))
+          .map(([d, ms, frac]) => d * day + ms + frac) },
+        { weight: 1, arbitrary: fc.double({ min: -1e13, max: 1e13, noNaN: true }) },
+        { weight: 1, arbitrary: fc.constantFrom(0, NaN, Infinity, -Infinity, 8.64e15, 8.64e15 + 1, -8.64e15, -8.64e15 - 1) },
+      );
+      const candle = fc.tuple(fc.integer({ min: 1, max: 1000 }), fc.integer({ min: 0, max: 50 }), time);
+
+      fc.assert(
+        fc.property(fc.array(candle, { maxLength: 60 }), (candles) => {
+          const close = candles.map(([c]) => c);
+          const volume = candles.map(([, v]) => v);
+          const times = candles.map(([, , t]) => t);
+
+          const res = JSIndicators.vwap(close, close, close, volume, times, { mode: "session" });
+
+          expect(Array.from(res)).toEqual(Array.from(reference(close, volume, times)));
+        }),
+        { numRuns: 2000 },
+      );
     });
   });
 
