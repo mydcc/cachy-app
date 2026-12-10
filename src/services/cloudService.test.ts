@@ -316,17 +316,23 @@ describe('CloudService', () => {
       expect(statusCb1).toHaveBeenCalledTimes(2);
       expect(statusCb2).toHaveBeenCalledTimes(2);
 
+      // A message while both are subscribed reaches both (BUG-0357: a later
+      // subscriber must not displace an earlier one)
+      mockCallbacks.onInsert!(ctx, { text: 'first message', sender: 'a', sentAt: 1 });
+      expect(msgCb1).toHaveBeenCalledTimes(2);
+      expect(msgCb2).toHaveBeenCalledTimes(2);
+
       // Unsubscribe subscriber 1
       unsubMsg1();
       unsubStatus1();
 
       // Trigger new message via simulated SpacetimeDB table insert
-      const msg = { text: 'test message' };
+      const msg = { text: 'test message', sender: 'a', sentAt: 2 };
       mockCallbacks.onInsert!(ctx, msg);
 
       // Subscriber 1 receives no further update; Subscriber 2 receives it
-      expect(msgCb1).toHaveBeenCalledTimes(1);
-      expect(msgCb2).toHaveBeenCalledTimes(2);
+      expect(msgCb1).toHaveBeenCalledTimes(2);
+      expect(msgCb2).toHaveBeenCalledTimes(3);
 
       // Trigger disconnect to verify status notifications
       mockCallbacks.onDisconnect!(ctx);
