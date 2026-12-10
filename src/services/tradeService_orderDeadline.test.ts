@@ -25,9 +25,10 @@
  * abort into `OrderStatusUnknownError`, which the UI reads as "check your open
  * orders" rather than "try again". Reads keep their own, longer behaviour.
  *
- * Driven through `closePosition` on Bitget: one public call that makes a read
- * (`/api/positions`) and then a write (`place-order`), so both halves of the
- * `isMutating` split cross the same transport in one test.
+ * The write half is driven through `closePosition` on Bitget, the public call
+ * that places the closing order. Its position read takes a separate path, so
+ * the read half calls `signedRequest` directly with the order route's
+ * `pending` read: the same transport and the same `isMutating` decision.
  */
 
 import { migrateAccounts } from "../stores/settings/accounts";

@@ -134,7 +134,9 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function freshService() {
     vi.resetModules();
     const { storageService } = await import("./storageService");
-    await tick(); // let the constructor's open settle
+    // The constructor's `indexedDB.open` settles on a 0 ms timer in the mock,
+    // so one macrotask is enough; callers await the same `dbPromise` anyway.
+    await tick();
     return storageService;
 }
 
@@ -187,6 +189,9 @@ describe("StorageService recovery (BUG-0782)", () => {
             seed(chunkId("BTCUSDT", 4), 4 * CHUNK_MS + 999 * 60_000);
             seed(chunkId("ETHUSDT", 1), 1 * CHUNK_MS);
             seed("bitunix:BTCUSDT:5m:00000000000000", 0);
+            // Same symbol and timeframe on another venue, and older than any
+            // Bitunix chunk: an eviction that ignored the venue would take it.
+            seed("bitget:BTCUSDT:1m:00000000000000", 0);
         });
 
         it("evicts the oldest chunk of that market, then writes the candles", async () => {
@@ -198,6 +203,7 @@ describe("StorageService recovery (BUG-0782)", () => {
             expect(rows.has(chunkId("BTCUSDT", 3))).toBe(false);
             expect(rows.has(chunkId("ETHUSDT", 1))).toBe(true);
             expect(rows.has("bitunix:BTCUSDT:5m:00000000000000")).toBe(true);
+            expect(rows.has("bitget:BTCUSDT:1m:00000000000000")).toBe(true);
             expect(rows.get(chunkId("BTCUSDT", 4))?.data).toHaveLength(3);
             expect(putCalls).toBe(2);
             expect(logger.error).not.toHaveBeenCalled();
@@ -234,10 +240,11 @@ describe("StorageService recovery (BUG-0782)", () => {
         it("evicts nothing for a write error that is not a quota error", async () => {
             const service = await freshService();
             putFailures = [new DOMException("bad key", "DataError")];
+            const seeded = [...rows.keys()];
 
             await service.saveKlines("bitunix", "BTCUSDT", "1m", klines(4, 2));
 
-            expect(rows.size).toBe(4);
+            expect([...rows.keys()]).toEqual(seeded);
             expect(putCalls).toBe(1);
             expect(logger.error).toHaveBeenCalledTimes(1);
         });
