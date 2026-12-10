@@ -899,26 +899,54 @@ class OrderGate {
      * `submit` still runs this same verification before its transport.
      */
     public verify(intent: OrderIntent): OrderGateVerdict {
+        // Each check records what it compared in `checked` and returns its
+        // refusal or null. `??` stops at the first refusal, so the order below
+        // is the refusal precedence and the audit trail at the same time.
         const checked: string[] = [];
-        const refuse = (r: OrderRefusal): OrderGateVerdict => ({
-            approved: false,
-            refusal: r,
-            checked,
-        });
+        const refusal =
+            this.checkKillSwitch(intent, checked) ??
+            this.checkProvenance(intent, checked) ??
+            this.checkAccountIdentity(intent, checked) ??
+            this.checkSymbol(intent, checked) ??
+            this.checkCapabilities(intent, checked) ??
+            this.checkSide(intent, checked) ??
+            this.checkCloseAndIdentity(intent, checked) ??
+            this.checkSize(intent, checked) ??
+            this.checkPrices(intent, checked) ??
+            // TP/SL trigger direction (BUG-0550):
+            // After size/price parity so existing refusal precedence (e.g. a zero
+            // stop distance refusing as `qty`) stays intact; fail-closed when the
+            // side or entry context is missing while a level is attached.
+            this.checkTpSlDirection(intent, checked) ??
+            this.checkExposure(intent, checked) ??
+            this.checkRiskLimits(intent, checked) ??
+            this.checkConfirmation(intent, checked);
+        return refusal
+            ? { approved: false, refusal, checked }
+            : { approved: true, refusal: null, checked };
+    }
 
-        const { payload, displayed, kind } = intent;
-
+    /** An active kill switch refuses everything. */
+    private checkKillSwitch(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         // --- kill switch (FEAT-0013) ---------------------------------------
         checked.push("killSwitch");
         if (killSwitchCheck?.(intent) === true) {
-            return refuse({
+            return {
                 field: "killSwitch",
                 reason: "killSwitch",
                 messageKey: "orderGate.killSwitch",
                 values: {},
-            });
+            };
         }
+        return null;
+    }
 
+    /**
+     * A bot order goes to paper, or to its admitted live grid; a manual live
+     * entry waits while a live grid holds its symbol.
+     */
+    private checkProvenance(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        const { displayed, kind } = intent;
         // --- provenance (BUG-0494) ---------------------------------------
         // A bot proposes an order into paper; live sending is FEAT-0035.
         // The bot's own `paperEnabled()` pre-check and the transport's paper
@@ -935,23 +963,23 @@ class OrderGate {
         // bypass — a live grid's own order on its bound, executing account.
         const liveGrid = admittedLiveGrid(intent);
         if (intent.origin === "bot" && displayed.paperMode !== true && !liveGrid) {
-            return refuse({
+            return {
                 field: "mode",
                 reason: "unsupported",
                 messageKey: BOT_PAPER_ONLY_MESSAGE_KEY,
                 values: {},
-            });
+            };
         }
         if (
             kind === "grid" &&
             (intent.origin !== "bot" || (displayed.paperMode !== true && !liveGrid))
         ) {
-            return refuse({
+            return {
                 field: "mode",
                 reason: "unsupported",
                 messageKey: BOT_PAPER_ONLY_MESSAGE_KEY,
                 values: {},
-            });
+            };
         }
 
         // --- live grid hold (FEAT-0879) ------------------------------------
@@ -964,15 +992,20 @@ class OrderGate {
         ) {
             checked.push("liveGridHold");
             if (liveGridHold(intent)) {
-                return refuse({
+                return {
                     field: "symbol",
                     reason: "unsupported",
                     messageKey: LIVE_GRID_HOLD_MESSAGE_KEY,
                     values: {},
-                });
+                };
             }
         }
+        return null;
+    }
 
+    /** The intent names the provider and account it was built against. */
+    private checkAccountIdentity(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        const { displayed } = intent;
         // --- account -------------------------------------------------------
         checked.push("account");
         // `NO_CREDENTIALS` is deliberately NOT refused here, though it is
@@ -991,9 +1024,14 @@ class OrderGate {
         // — is answered by `accountId` above instead, which distinguishes
         // them whether or not either holds a key.
         if (!displayed.provider || !displayed.accountFingerprint) {
-            return refuse(missing("account"));
+            return missing("account");
         }
+        return null;
+    }
 
+    /** Payload and display name the same tradable, API-supported symbol. */
+    private checkSymbol(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        const { payload, displayed, kind } = intent;
         // --- symbol --------------------------------------------------------
         // Anything that moves a position has to name one. `cancel-all` and
         // `close-all-positions` are account-wide, and a modify identified by
@@ -1010,10 +1048,10 @@ class OrderGate {
             displayed.symbol !== undefined
         ) {
             checked.push("symbol");
-            if (payloadSymbol === undefined) return refuse(missing("symbol"));
-            if (displayed.symbol === undefined) return refuse(missing("symbol"));
+            if (payloadSymbol === undefined) return missing("symbol");
+            if (displayed.symbol === undefined) return missing("symbol");
             if (payloadSymbol !== displayed.symbol) {
-                return refuse(mismatch("symbol", displayed.symbol, payloadSymbol));
+                return mismatch("symbol", displayed.symbol, payloadSymbol);
             }
         }
 
@@ -1021,27 +1059,35 @@ class OrderGate {
         if (displayed.symbolStatus !== undefined) {
             checked.push("symbolStatus");
             if (displayed.symbolStatus !== "OPEN") {
-                return refuse({
+                return {
                     field: "symbolStatus",
                     reason: "unsupported",
                     messageKey: "orderGate.symbolStatus",
                     values: { field: "symbolStatus", status: displayed.symbolStatus },
-                });
+                };
             }
         }
 
         if (displayed.isApiSupported !== undefined) {
             checked.push("isApiSupported");
             if (displayed.isApiSupported === false) {
-                return refuse({
+                return {
                     field: "isApiSupported",
                     reason: "unsupported",
                     messageKey: "orderGate.apiUnsupported",
                     values: { field: "isApiSupported" },
-                });
+                };
             }
         }
+        return null;
+    }
 
+    /**
+     * The venue can carry the entry as specified: order type, time in force,
+     * attached protection.
+     */
+    private checkCapabilities(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        const { payload, displayed } = intent;
         // --- exchange capabilities (FEAT-0017) -----------------------------
         // The venue's own declaration, looked up here rather than accepted
         // from `displayed`. A UI offering a control the venue cannot honour
@@ -1061,7 +1107,7 @@ class OrderGate {
             if (reading.kind !== "absent") {
                 checked.push("orderTypeSupported");
                 if (reading.kind === "unreadable") {
-                    return refuse({
+                    return {
                         field: "orderType",
                         reason: "unsupported",
                         messageKey: "orderGate.unsupportedOrderType",
@@ -1070,10 +1116,10 @@ class OrderGate {
                             orderType: reading.raw,
                             exchange: displayed.provider,
                         },
-                    });
+                    };
                 }
                 if (!caps.orderTypes.includes(reading.type)) {
-                    return refuse({
+                    return {
                         field: "orderType",
                         reason: "unsupported",
                         messageKey: "orderGate.unsupportedOrderType",
@@ -1082,7 +1128,7 @@ class OrderGate {
                             orderType: reading.type,
                             exchange: displayed.provider,
                         },
-                    });
+                    };
                 }
             }
 
@@ -1093,12 +1139,12 @@ class OrderGate {
             if (effect !== undefined) {
                 checked.push("timeInForceSupported");
                 if (!caps.timeInForce.includes(effect as TimeInForce)) {
-                    return refuse({
+                    return {
                         field: "effect",
                         reason: "unsupported",
                         messageKey: "orderGate.unsupportedTimeInForce",
                         values: { field: "effect", timeInForce: effect, exchange: displayed.provider },
-                    });
+                    };
                 }
             }
 
@@ -1118,12 +1164,12 @@ class OrderGate {
             if (attachesProtection) {
                 checked.push("tpSlAtEntrySupported");
                 if (!caps.tpSlAtEntry && !paperMode) {
-                    return refuse({
+                    return {
                         field: "tpSlAtEntry",
                         reason: "unsupported",
                         messageKey: "orderGate.unsupportedTpSlAtEntry",
                         values: { field: "tpSlAtEntry", exchange: displayed.provider },
-                    });
+                    };
                 }
             }
 
@@ -1157,12 +1203,12 @@ class OrderGate {
              */
             if (stopRequested && !paperMode && !canCarryStopLoss(caps)) {
                 checked.push("unplaceableStop");
-                return refuse({
+                return {
                     field: "stopLoss",
                     reason: "unsupported",
                     messageKey: "orderGate.unplaceableStop",
                     values: { field: "stopLoss", exchange: displayed.provider },
-                });
+                };
             }
 
             /*
@@ -1180,7 +1226,7 @@ class OrderGate {
                 checked.push("multipleTakeProfits");
                 const targetCount = displayed.takeProfits?.length ?? 0;
                 if (targetCount > 1) {
-                    return refuse({
+                    return {
                         field: "takeProfits",
                         reason: "unsupported",
                         messageKey: "orderGate.unsupportedMultipleTakeProfits",
@@ -1189,11 +1235,16 @@ class OrderGate {
                             count: String(targetCount),
                             exchange: displayed.provider,
                         },
-                    });
+                    };
                 }
             }
         }
+        return null;
+    }
 
+    /** The order direction matches the displayed side or closes the displayed position. */
+    private checkSide(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        const { payload, displayed, kind } = intent;
         // --- side ----------------------------------------------------------
         // UTA states direction transactionally while `displayed.side` keeps
         // the position convention (BUY names a long being closed, not an
@@ -1212,11 +1263,11 @@ class OrderGate {
             const expectedPosSide =
                 displayedSide === "BUY" ? "LONG" : displayedSide === "SELL" ? "SHORT" : undefined;
             if (expectedPosSide === undefined || expectedPosSide !== payloadPosSide) {
-                return refuse(mismatch("posSide", expectedPosSide ?? "—", payloadPosSide));
+                return mismatch("posSide", expectedPosSide ?? "—", payloadPosSide);
             }
             const expectedPayloadSide = payloadPosSide === "LONG" ? "SELL" : "BUY";
             if (payloadSide !== expectedPayloadSide) {
-                return refuse(mismatch("side", expectedPayloadSide, payloadSide ?? "—"));
+                return mismatch("side", expectedPayloadSide, payloadSide ?? "—");
             }
         } else if (
             kind === "reduce" &&
@@ -1234,18 +1285,23 @@ class OrderGate {
             const expected =
                 displayedSide === "BUY" ? "SELL" : displayedSide === "SELL" ? "BUY" : undefined;
             if (expected === undefined || payload.side.toUpperCase() !== expected) {
-                return refuse(mismatch("side", expected ?? "—", payload.side.toUpperCase()));
+                return mismatch("side", expected ?? "—", payload.side.toUpperCase());
             }
         } else if (displayed.side !== undefined) {
             checked.push("side");
             const payloadSide = typeof payload.side === "string" ? payload.side.toUpperCase() : undefined;
             const displayedSide = displayed.side.toUpperCase();
-            if (payloadSide === undefined) return refuse(missing("side"));
+            if (payloadSide === undefined) return missing("side");
             if (payloadSide !== displayedSide) {
-                return refuse(mismatch("side", displayedSide, payloadSide));
+                return mismatch("side", displayedSide, payloadSide);
             }
         }
+        return null;
+    }
 
+    /** A close is reduce-only, and position and order IDs match the display. */
+    private checkCloseAndIdentity(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        const { payload, displayed, kind } = intent;
         // --- reduce-only ---------------------------------------------------
         // A close that forgets `reduceOnly` can open a position in the
         // opposite direction. Bitunix's own close endpoints
@@ -1257,7 +1313,7 @@ class OrderGate {
             const isReduceOnly = payload.reduceOnly === true;
             const closesByTradeSide = payload.tradeSide === "CLOSE";
             if (!isReduceOnly && !closesByTradeSide) {
-                return refuse(mismatch("reduceOnly", "true", String(payload.reduceOnly ?? "—")));
+                return mismatch("reduceOnly", "true", String(payload.reduceOnly ?? "—"));
             }
         }
 
@@ -1267,7 +1323,7 @@ class OrderGate {
             checked.push("positionId");
             const payloadPositionId = asId(payload.positionId);
             if (payloadPositionId !== undefined && payloadPositionId !== displayedPositionId) {
-                return refuse(mismatch("positionId", displayedPositionId, payloadPositionId));
+                return mismatch("positionId", displayedPositionId, payloadPositionId);
             }
         }
 
@@ -1276,66 +1332,55 @@ class OrderGate {
         if (displayedOrderId !== undefined) {
             checked.push("orderId");
             const payloadOrderId = asId(payload.orderId) ?? asId(payload.clientId);
-            if (payloadOrderId === undefined) return refuse(missing("orderId"));
+            if (payloadOrderId === undefined) return missing("orderId");
             if (payloadOrderId !== displayedOrderId) {
-                return refuse(mismatch("orderId", displayedOrderId, payloadOrderId));
+                return mismatch("orderId", displayedOrderId, payloadOrderId);
             }
         }
+        return null;
+    }
 
-        // --- size ------------------------------------------------------------
-        const sizeRefusal = this.checkSize(intent, checked);
-        if (sizeRefusal) return refuse(sizeRefusal);
+    /**
+     * Leverage, margin mode and available margin, for intents that open
+     * exposure.
+     *
+     * Leverage / margin mode:
+     * Only meaningful when opening exposure. A reduce-only close inherits
+     * the position's own leverage; re-checking it there would refuse valid
+     * closes whenever the cached account read had gone stale — the exact
+     * situation in which closing matters most.
+     *
+     * Available margin (FEAT-0334, BUG-0549):
+     * An add's size is the trader's own number and nothing else limits it,
+     * so the balance is its only ceiling. An open is sized from account
+     * size and risk, but the calculator can still show a required margin
+     * above what the account holds — the panel stops offering the order
+     * then, and this refuses it here if it is asked for anyway. A balance
+     * that has not loaded still skips an open (that refusal belongs to the
+     * add, BUG-0511): an open keeps its risk-derived size check either way.
+     */
+    private checkExposure(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        if (intent.kind !== "open" && intent.kind !== "add" && intent.kind !== "grid") return null;
+        return this.checkAccountState(intent, checked) ?? this.checkMargin(intent, checked);
+    }
 
-        // --- prices -----------------------------------------------------------
-        const priceRefusal = this.checkPrices(intent, checked);
-        if (priceRefusal) return refuse(priceRefusal);
-
-        // --- TP/SL trigger direction (BUG-0550) -------------------------------
-        // After size/price parity so existing refusal precedence (e.g. a zero
-        // stop distance refusing as `qty`) stays intact; fail-closed when the
-        // side or entry context is missing while a level is attached.
-        const tpSlDirectionRefusal = this.checkTpSlDirection(intent, checked);
-        if (tpSlDirectionRefusal) return refuse(tpSlDirectionRefusal);
-
-        // --- leverage / margin mode -------------------------------------------
-        // Only meaningful when opening exposure. A reduce-only close inherits
-        // the position's own leverage; re-checking it there would refuse valid
-        // closes whenever the cached account read had gone stale — the exact
-        // situation in which closing matters most.
-        if (kind === "open" || kind === "add" || kind === "grid") {
-            const accountRefusal = this.checkAccountState(intent, checked);
-            if (accountRefusal) return refuse(accountRefusal);
-        }
-
-        // --- available margin (FEAT-0334, BUG-0549) ---------------------------
-        // An add's size is the trader's own number and nothing else limits it,
-        // so the balance is its only ceiling. An open is sized from account
-        // size and risk, but the calculator can still show a required margin
-        // above what the account holds — the panel stops offering the order
-        // then, and this refuses it here if it is asked for anyway. A balance
-        // that has not loaded still skips an open (that refusal belongs to the
-        // add, BUG-0511): an open keeps its risk-derived size check either way.
-        if (kind === "open" || kind === "add" || kind === "grid") {
-            const marginRefusal = this.checkMargin(intent, checked);
-            if (marginRefusal) return refuse(marginRefusal);
-        }
-
-        // --- risk limits (FEAT-0013) -------------------------------------------
+    /** The registered risk limits (FEAT-0013). */
+    private checkRiskLimits(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         checked.push("riskLimits");
-        const limitRefusal = riskLimitCheck?.(intent) ?? null;
-        if (limitRefusal) return refuse(limitRefusal);
+        return riskLimitCheck?.(intent) ?? null;
+    }
 
-        // --- confirmation policy (FEAT-0024) -----------------------------------
-        // Last, so that disabling a confirmation cannot skip a verification —
-        // see `confirmationRefusal` for why the ordering is the design.
+    /**
+     * Confirmation policy (FEAT-0024).
+     * Last, so that disabling a confirmation cannot skip a verification —
+     * see `confirmationRefusal` for why the ordering is the design.
+     */
+    private checkConfirmation(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         checked.push("confirmation");
-        const unconfirmed = this.confirmationRefusal(
+        return this.confirmationRefusal(
             intent,
-            intent.confirmAs ?? mutatingActionOf(payload, intent.endpoint) ?? "",
+            intent.confirmAs ?? mutatingActionOf(intent.payload, intent.endpoint) ?? "",
         );
-        if (unconfirmed) return refuse(unconfirmed);
-
-        return { approved: true, refusal: null, checked };
     }
 
     /**
