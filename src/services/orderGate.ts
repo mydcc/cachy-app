@@ -906,7 +906,7 @@ class OrderGate {
         const refusal =
             this.checkKillSwitch(intent, checked) ??
             this.checkProvenance(intent, checked) ??
-            this.checkAccount(intent, checked) ??
+            this.checkAccountIdentity(intent, checked) ??
             this.checkSymbol(intent, checked) ??
             this.checkCapabilities(intent, checked) ??
             this.checkSide(intent, checked) ??
@@ -1004,7 +1004,7 @@ class OrderGate {
     }
 
     /** The intent names the provider and account it was built against. */
-    private checkAccount(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+    private checkAccountIdentity(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         const { displayed } = intent;
         // --- account -------------------------------------------------------
         checked.push("account");

@@ -32,7 +32,7 @@ over all checks in the old order. `??` stops at the first refusal, so the
 chain is both the precedence and the audit trail (`checked`).
 
 New methods: `checkKillSwitch`, `checkProvenance` (incl. the live grid hold),
-`checkAccount`, `checkSymbol` (incl. symbol status and API support),
+`checkAccountIdentity`, `checkSymbol` (incl. symbol status and API support),
 `checkCapabilities`, `checkSide`, `checkCloseAndIdentity` (reduce-only,
 position ID, order ID), `checkExposure` (account state and margin, for
 `open`/`add`/`grid` only), `checkRiskLimits`, `checkConfirmation`.
