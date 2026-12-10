@@ -18,6 +18,7 @@
 
 
 import { describe, it, expect } from "vitest";
+import fc from "fast-check";
 import { DivergenceScanner } from "./divergenceScanner";
 
 describe("DivergenceScanner", () => {
@@ -66,5 +67,50 @@ describe("DivergenceScanner", () => {
     // idx2 is the oldest pivot (furthest from idx0), representing the longest/strongest divergence
     expect(duplicates[0].startIdx).toBe(idx2);
     expect(duplicates[0].endIdx).toBe(idx0);
+  });
+
+  it("reports a divergence whose pivots sit at the edges of the scanned window", () => {
+    // Length 100: only divergences ending at index >= 85 are reported, and their
+    // first pivot may lie up to 60 bars back — so index 25 is the oldest pivot
+    // the scan still has to find.
+    const length = 100;
+    const indicator = new Array(length).fill(50);
+    const lows = new Array(length).fill(100);
+    const highs = lows.map((v) => v + 1);
+    indicator[25] = 10;
+    lows[25] = 90;
+    indicator[85] = 20; // higher indicator low ...
+    lows[85] = 80; // ... at a lower price low
+
+    const results = DivergenceScanner.scan(highs, lows, indicator, "RSI");
+
+    expect(results).toEqual([
+      {
+        indicator: "RSI",
+        type: "Regular",
+        side: "Bullish",
+        startIdx: 25,
+        endIdx: 85,
+        priceStart: 90,
+        priceEnd: 80,
+        indStart: 10,
+        indEnd: 20,
+      },
+    ]);
+  });
+
+  it("finds the same pivots from an offset as a full search does", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 20 }), { maxLength: 120 }),
+        fc.integer({ min: -10, max: 130 }),
+        (values, from) => {
+          expect(DivergenceScanner.findPivots(values, 2, from)).toEqual(
+            DivergenceScanner.findPivots(values, 2).filter((p) => p.index >= from),
+          );
+        },
+      ),
+      { numRuns: 500 },
+    );
   });
 });

@@ -50,11 +50,16 @@ export class DivergenceScanner {
   // But for real-time scanning we often look at "confirmed" pivots which are naturally lagged.
   // Simple pivot: High > N bars left & High > N bars right.
 
-  static findPivots(values: NumberArray, range: number = 2): Pivot[] {
+  /**
+   * `from` skips the indices before it. A pivot at `i` depends only on
+   * `values[i - range .. i + range]`, so the pivots at or after `from` are the
+   * same whether or not the earlier ones were searched.
+   */
+  static findPivots(values: NumberArray, range: number = 2, from: number = range): Pivot[] {
     const pivots: Pivot[] = [];
     if (values.length < range * 2 + 1) return pivots;
 
-    for (let i = range; i < values.length - range; i++) {
+    for (let i = Math.max(range, from); i < values.length - range; i++) {
       const current = values[i];
 
       // Check High
@@ -96,8 +101,16 @@ export class DivergenceScanner {
     const PIVOT_RANGE = 2; // Strictness of pivot
     const MAX_LOOKBACK = 60; // Max bars between points
     const MIN_LOOKBACK = 5; // Min bars between points
+    // Only a divergence ending in the last RECENT_BARS bars is reported (the
+    // filter below). Both loops walk pivots newest first and stop at the first
+    // `p2` older than that, and pivots are searched only as far back as the
+    // oldest `p1` such a `p2` can pair with. Same result as scanning the whole
+    // history and filtering afterwards — without the work the filter discards,
+    // which was about half of every indicator update.
+    const RECENT_BARS = 15;
+    const recentFrom = indicatorValues.length - RECENT_BARS;
 
-    const indPivots = this.findPivots(indicatorValues, PIVOT_RANGE);
+    const indPivots = this.findPivots(indicatorValues, PIVOT_RANGE, recentFrom - MAX_LOOKBACK);
 
     // We really want to match Indicator Pivots to Price behavior.
     // It's robust to find pivots on the Indicator, and then check Price slope between those same indices (or max/min in that windows).
@@ -107,6 +120,7 @@ export class DivergenceScanner {
     const lowPivots = indPivots.filter((p) => p.type === "Low");
     for (let i = lowPivots.length - 1; i > 0; i--) {
       const p2 = lowPivots[i];
+      if (p2.index < recentFrom) break;
       let bestRegular: DivergenceResult | null = null;
       let bestHidden: DivergenceResult | null = null;
 
@@ -167,6 +181,7 @@ export class DivergenceScanner {
     const highPivots = indPivots.filter((p) => p.type === "High");
     for (let i = highPivots.length - 1; i > 0; i--) {
       const p2 = highPivots[i];
+      if (p2.index < recentFrom) break;
       let bestRegular: DivergenceResult | null = null;
       let bestHidden: DivergenceResult | null = null;
 
@@ -221,7 +236,7 @@ export class DivergenceScanner {
     // Or return all found in history? The caller determines relevance.
     // Usually we only care if the END index is "recent" (e.g. within last 10 bars).
 
-    const filtered = results.filter((r) => r.endIdx >= indicatorValues.length - 15);
+    const filtered = results.filter((r) => r.endIdx >= recentFrom);
 
     // Deduplicate: Multiple pivots can find the same divergence
     // Key: startIdx + endIdx + type + side
