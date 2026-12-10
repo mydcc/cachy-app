@@ -1,0 +1,231 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * BUG-0781 — the client-side deadline on the money path.
+ *
+ * A half-open link used to hold an order request until the browser gave up,
+ * minutes later, and the failure then said nothing about whether the order
+ * had reached the venue — so a retry could open a second position. The fix
+ * gives every mutating dispatch a 15 s `AbortSignal.timeout` and turns its
+ * abort into `OrderStatusUnknownError`, which the UI reads as "check your open
+ * orders" rather than "try again". Reads keep their own, longer behaviour.
+ *
+ * Driven through `closePosition` on Bitget: one public call that makes a read
+ * (`/api/positions`) and then a write (`place-order`), so both halves of the
+ * `isMutating` split cross the same transport in one test.
+ */
+
+import { migrateAccounts } from "../stores/settings/accounts";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { tradeService } from "./tradeService";
+import { omsService } from "./omsService";
+import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
+import { OrderStatusUnknownError } from "./trade/tradeErrors";
+import type { OMSPosition } from "./omsTypes";
+
+vi.mock("./omsService", () => ({
+    omsService: {
+        getPositions: vi.fn(() => []),
+        updatePosition: vi.fn(),
+        removePosition: vi.fn(),
+        addOptimisticOrder: vi.fn(),
+        removeOrder: vi.fn(),
+        getOrder: vi.fn(),
+        updateOrder: vi.fn(),
+    },
+}));
+
+vi.mock("../stores/settings.svelte", () => ({
+    settingsState: {
+        apiProvider: "bitget",
+        ...migrateAccounts({
+            apiKeys: {
+                bitget: { key: "test-key", secret: "test-secret", passphrase: "test-pass" },
+            },
+        }),
+        appAccessToken: "test-token",
+        secretsReady: Promise.resolve(),
+    },
+}));
+
+vi.mock("../stores/market.svelte", () => ({
+    marketState: { symbolMeta: {}, data: {} },
+}));
+
+vi.mock("../stores/account.svelte", () => ({
+    accountState: { hydratePositions: vi.fn() },
+}));
+
+vi.mock("../utils/exchange/browserSigning", () => ({
+    exchangeSignedFetch: vi.fn(),
+    SIGNING_ERRORS: {},
+}));
+
+vi.mock("./logger", () => ({
+    logger: { warn: vi.fn(), error: vi.fn(), log: vi.fn() },
+}));
+
+vi.mock("./toastService.svelte", () => ({
+    toastService: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
+}));
+
+const POSITIONS_BODY = JSON.stringify({
+    success: true,
+    data: {
+        positions: [
+            {
+                symbol: "BTCUSDT",
+                side: "long",
+                size: "0.5",
+                entryPrice: "50000",
+                markPrice: "51000",
+                leverage: "10",
+                marginMode: "cross",
+            },
+        ],
+    },
+});
+
+function respond(body: string): Response {
+    return {
+        ok: true,
+        json: async () => JSON.parse(body),
+        text: async () => body,
+    } as unknown as Response;
+}
+
+type Dispatch = { cachyPath: string; payload: Record<string, unknown>; signal?: AbortSignal };
+
+/**
+ * The read answers with one open long; the write does whatever `onWrite`
+ * says. Every dispatch is recorded with the signal it carried.
+ */
+function useVenue(onWrite: () => Promise<Response>): Dispatch[] {
+    const seen: Dispatch[] = [];
+    vi.mocked(exchangeSignedFetch).mockImplementation(async (args: unknown) => {
+        const dispatch = args as Dispatch;
+        seen.push(dispatch);
+        if (dispatch.cachyPath === "/api/positions") return respond(POSITIONS_BODY);
+        return onWrite();
+    });
+    return seen;
+}
+
+const close = () =>
+    tradeService.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true });
+
+/**
+ * The OMS as `closePosition` uses it: the venue read writes the fresh
+ * position in, and the close sizes off what it reads back.
+ */
+function useLiveOmsStore() {
+    let store: OMSPosition[] = [];
+    vi.mocked(omsService.getPositions).mockImplementation(() => [...store]);
+    vi.mocked(omsService.updatePosition).mockImplementation((p) => {
+        const at = store.findIndex((e) => e.symbol === p.symbol && e.side === p.side);
+        if (at >= 0) store[at] = { ...store[at], ...(p as OMSPosition) };
+        else store.push({ ...(p as OMSPosition) });
+    });
+    vi.mocked(omsService.removePosition).mockImplementation((symbol, side) => {
+        store = store.filter((e) => !(e.symbol === symbol && e.side === side));
+    });
+}
+
+describe("BUG-0781 — client-side deadline on mutating dispatches", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        useLiveOmsStore();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("gives the write a 15 s abort deadline", async () => {
+        const timeout = vi.spyOn(AbortSignal, "timeout");
+        const seen = useVenue(async () =>
+            respond(JSON.stringify({ code: "0", data: { orderId: "1" } })),
+        );
+
+        await close();
+
+        const write = seen.find((d) => d.payload?.type === "place-order");
+        expect(write).toBeDefined();
+        expect(write?.signal).toBeInstanceOf(AbortSignal);
+        expect(timeout).toHaveBeenCalledTimes(1);
+        expect(timeout).toHaveBeenCalledWith(15_000);
+        expect(write?.signal).toBe(timeout.mock.results[0].value);
+    });
+
+    // `closePosition`'s position read takes its own path, so the read half of
+    // the split is driven through `signedRequest` itself, with the order
+    // route's `pending` read — same transport, same `isMutating` decision.
+    it("gives a read through the same transport no deadline", async () => {
+        const timeout = vi.spyOn(AbortSignal, "timeout");
+        const seen = useVenue(async () => respond(JSON.stringify({ code: "0", data: [] })));
+
+        await tradeService.signedRequest("/api/orders", { type: "pending", symbol: "BTCUSDT" });
+
+        expect(seen).toHaveLength(1);
+        expect(seen[0].cachyPath).toContain("/api/orders");
+        expect(seen[0].signal).toBeUndefined();
+        expect(timeout).not.toHaveBeenCalled();
+    });
+
+    it.each(["TimeoutError", "AbortError"])(
+        "reports a write aborted by %s as status unknown, not as a failure to retry",
+        async (name) => {
+            const abort = new DOMException("deadline", name);
+            useVenue(async () => {
+                throw abort;
+            });
+
+            const outcome = close();
+
+            await expect(outcome).rejects.toBeInstanceOf(OrderStatusUnknownError);
+            await expect(outcome).rejects.toMatchObject({
+                code: "ORDER_STATUS_UNKNOWN",
+                cause: abort,
+            });
+        },
+    );
+
+    it("passes a write's non-abort transport failure through unchanged", async () => {
+        const refused = new TypeError("Failed to fetch");
+        useVenue(async () => {
+            throw refused;
+        });
+
+        await expect(close()).rejects.toBe(refused);
+    });
+
+    it("never reports an aborted read as an unknown order status", async () => {
+        const abort = new DOMException("deadline", "TimeoutError");
+        const seen = useVenue(async () => {
+            throw abort;
+        });
+
+        const outcome = tradeService.signedRequest("/api/orders", {
+            type: "pending",
+            symbol: "BTCUSDT",
+        });
+
+        await expect(outcome).rejects.toBe(abort);
+        expect(seen).toHaveLength(1);
+    });
+});
