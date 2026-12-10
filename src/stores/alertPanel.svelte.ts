@@ -238,8 +238,12 @@ class AlertPanelStore {
    *
    * Its presence is what makes the inspector a bot inspector: the level
    * badge, section ③'s form and the footer's press all read it.
+   *
+   * Raw, not deep: the snapshot is only ever replaced, never edited, and a
+   * deep `$state` would hand readers a proxy that `structuredClone` refuses
+   * (BUG-0928: opening a bot with exits threw while mounting section ③).
    */
-  botSnapshot = $state<RuleDocument | null>(null);
+  botSnapshot = $state.raw<RuleDocument | null>(null);
 
   /**
    * FEAT-0846 — the save press while a bot is open, registered by section ③,
