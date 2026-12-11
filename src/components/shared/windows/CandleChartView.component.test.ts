@@ -2192,6 +2192,30 @@ describe("BUG-0661 — a failed post-drag refetch is visible on the chart", () =
         return host.querySelector<HTMLElement>("[data-testid='tp-sl-stale']");
     }
 
+    async function mountWithFailingFetch() {
+        fetchTpSlOrders.mockRejectedValue(new Error("dashboard.alerts.noApiKeys"));
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settleUntil(() => tpSlState.error !== null);
+    }
+
+    // BUG-0942 — with no position and no plan there is no level that could be
+    // out of date, so the failure says nothing about this chart.
+    it("stays silent when the symbol has no position and no plan", async () => {
+        accountState.positions = [] as never;
+        await mountWithFailingFetch();
+        expect(staleBanner()).toBeNull();
+    });
+
+    // The other half: with a position on screen, a failed read must still warn,
+    // even though no plan line is drawn for it.
+    it("warns for an open position when the plan read throws", async () => {
+        await mountWithFailingFetch();
+        expect(staleBanner()).not.toBeNull();
+    });
+
     it("warns on the chart once the post-mutation refetch has failed", async () => {
         // The mount-time hydration succeeds, so the banner cannot be showing
         // for an unrelated reason — only the post-drop refetch fails.

@@ -967,6 +967,15 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         });
     }
 
+    /** BUG-0942: whether this chart has any TP/SL level that could be stale. */
+    const hasTpSlSubject = $derived.by(() => {
+        const normalized = normalizeSymbol(symbol, "bitunix");
+        return (
+            accountState.positions.some((p) => p.symbol === normalized) ||
+            tpSlState.hasPlansFor(normalized)
+        );
+    });
+
     /**
      * Sends the modify, or asks first — BUG-0663.
      *
@@ -1812,8 +1821,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
           already declines to interpolate for the same reason and shows a
           generic string. Presence is the signal; the reason lives in the
           TP/SL tab, where it can be translated properly.
+
+          BUG-0942 — only where a level could be wrong. The store's error is
+          one field for every symbol; without a position or a plan here, the
+          warning only claims something about levels that do not exist.
         -->
-        {#if tpSlState.error}
+        {#if tpSlState.error && hasTpSlSubject}
             <div
                 data-testid="tp-sl-stale"
                 role="status"
