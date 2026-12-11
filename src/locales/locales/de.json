@@ -2360,8 +2360,7 @@
         "engines": {
           "auto": "Auto (Empfohlen)",
           "ts": "TypeScript",
-          "wasm": "WebAssembly",
-          "gpu": "GPU (Experimentell)"
+          "wasm": "WebAssembly"
         }
       },
       "summaryAction": "Zusammenfassung",

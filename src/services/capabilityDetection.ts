@@ -19,7 +19,7 @@
  * Copyright (C) 2026 MYDCT
  *
  * Browser Capability Detection for Performance Optimization
- * Detects SIMD, WebAssembly, WebGPU support
+ * Detects SIMD, WebAssembly support
  */
 
 // Non-standard Navigator extensions not covered by the DOM lib.
@@ -40,9 +40,6 @@ export interface BrowserCapabilities {
   wasmSIMD: boolean;
   wasmThreads: boolean;
   
-  // WebGPU Support
-  gpu: boolean;
-  gpuFeatures?: string[];
   
   // Cross-Origin Isolation (required for SharedArrayBuffer)
   crossOriginIsolated: boolean;
@@ -122,29 +119,6 @@ export async function detectWasmThreads(): Promise<boolean> {
 }
 
 /**
- * Detect WebGPU support
- */
-export async function detectWebGPU(): Promise<{ available: boolean; features?: string[] }> {
-  if (typeof navigator === 'undefined' || !('gpu' in navigator)) {
-    return { available: false };
-  }
-  
-  try {
-    const adapter = await navigator.gpu.requestAdapter();
-    if (!adapter) {
-      return { available: false };
-    }
-    
-    // Get supported features
-    const features = Array.from(adapter.features as Set<string>);
-    
-    return { available: true, features };
-  } catch {
-    return { available: false };
-  }
-}
-
-/**
  * Detect battery status (for mobile optimization)
  */
 export async function detectBattery(): Promise<{ charging: boolean; level: number } | undefined> {
@@ -194,11 +168,10 @@ export function isMobileDevice(): boolean {
  * Comprehensive capability detection
  */
 export async function detectBrowserCapabilities(): Promise<BrowserCapabilities> {
-  const [wasm, wasmSIMD, wasmThreads, gpu, battery] = await Promise.all([
+  const [wasm, wasmSIMD, wasmThreads, battery] = await Promise.all([
     Promise.resolve(typeof WebAssembly !== 'undefined'),
     detectWasmSIMD(),
     detectWasmThreads(),
-    detectWebGPU(),
     detectBattery()
   ]);
   
@@ -206,8 +179,6 @@ export async function detectBrowserCapabilities(): Promise<BrowserCapabilities> 
     wasm,
     wasmSIMD,
     wasmThreads,
-    gpu: gpu.available,
-    gpuFeatures: gpu.features,
     crossOriginIsolated: typeof globalThis !== 'undefined' && !!globalThis.crossOriginIsolated,
     sharedMemory: typeof globalThis !== 'undefined' && !!globalThis.crossOriginIsolated, // Alias
     cpuCores: navigator.hardwareConcurrency || 2,

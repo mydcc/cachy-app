@@ -75,7 +75,7 @@ export interface IndicatorResult {
   name: string;
   params?: string; // e.g. "14, 14"
   value: number;
-  price?: number; // Moving averages only (GPU calculator path); no known reader
+  price?: number; // Moving averages only; no known reader
   signal?: number; // For MACD signal line, etc.
   histogram?: number; // For MACD histogram
   action: "Buy" | "Sell" | "Neutral" | "Strong Buy" | "Strong Sell";
@@ -170,10 +170,8 @@ export interface TechnicalsData {
 
 /**
  * Single source of truth for turning a raw Choppiness Index value into the
- * shape `TechnicalsData.advanced.choppiness` declares. Shared between the
- * WASM and WebGPU acceleration paths so they cannot drift apart the way
- * they did before BUG-0005 (GPU wrote a different value under a different,
- * undeclared field).
+ * shape `TechnicalsData.advanced.choppiness` declares. Used by the WASM path,
+ * so it writes the field the UI reads (BUG-0005).
  */
 export function deriveChoppinessState(value: number): { value: number; state: "Trend" | "Range" | "Neutral" } {
   return {

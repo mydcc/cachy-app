@@ -45,21 +45,10 @@ vi.mock('./wasmCalculator', () => {
   };
 });
 
-vi.mock('./webGpuCalculator', () => {
-  return {
-    WebGpuCalculator: {
-      isSupported: vi.fn(() => Promise.resolve(true))
-    },
-    webGpuCalculator: {
-      calculate: vi.fn()
-    }
-  };
-});
-
 describe('engineBenchmark', () => {
   beforeEach(() => {
     // Use clearAllMocks (not resetAllMocks) to preserve default mock implementations
-    // from vi.mock() factories (e.g., isAvailable defaults to true, isSupported to true).
+    // from vi.mock() factories (e.g., isAvailable defaults to true).
     // resetAllMocks would reset implementations to () => undefined, silently breaking tests.
     vi.clearAllMocks();
   });
@@ -114,42 +103,6 @@ describe('engineBenchmark', () => {
       expect(wasmCalculator.calculate).toHaveBeenCalledTimes(warmupRuns + measuredRuns);
     });
 
-    it('should return empty array if GPU engine throws an error', async () => {
-      const { webGpuCalculator } = await import('./webGpuCalculator');
-      vi.mocked(webGpuCalculator.calculate).mockRejectedValueOnce(new Error('GPU Out of Memory'));
-
-      const { benchmarkEngine } = await import('./engineBenchmark');
-      const result = await benchmarkEngine('gpu', mockKlines, mockSettings, 1, 2);
-
-      expect(result).toEqual([]);
-      expect(webGpuCalculator.calculate).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return empty array if GPU is not supported', async () => {
-      const { WebGpuCalculator } = await import('./webGpuCalculator');
-      vi.mocked(WebGpuCalculator.isSupported).mockResolvedValueOnce(false);
-
-      const { benchmarkEngine } = await import('./engineBenchmark');
-      const result = await benchmarkEngine('gpu', mockKlines, mockSettings, 1, 2);
-
-      expect(result).toEqual([]);
-      const { webGpuCalculator } = await import('./webGpuCalculator');
-      expect(webGpuCalculator.calculate).not.toHaveBeenCalled();
-    });
-
-    it('should calculate technicals using GPU engine when successful', async () => {
-      const { webGpuCalculator } = await import('./webGpuCalculator');
-      vi.mocked(webGpuCalculator.calculate).mockResolvedValue(undefined as unknown as TechnicalsData); // resolved value unused, only call count is asserted
-
-      const { benchmarkEngine } = await import('./engineBenchmark');
-      const warmupRuns = 1;
-      const measuredRuns = 1;
-      const result = await benchmarkEngine('gpu', mockKlines, mockSettings, warmupRuns, measuredRuns);
-
-      expect(result.length).toBe(measuredRuns);
-      expect(webGpuCalculator.calculate).toHaveBeenCalledTimes(warmupRuns + measuredRuns);
-    });
-
     it('should return empty array for an unknown engine type', async () => {
       const { benchmarkEngine } = await import('./engineBenchmark');
       const result = await benchmarkEngine(
@@ -172,27 +125,20 @@ describe('engineBenchmark', () => {
       // Let WASM fail, TS succeed
       vi.mocked(wasmCalculator.calculate).mockRejectedValue(new Error('WASM fallback test'));
 
-      // GPU succeeds
-      const { webGpuCalculator } = await import('./webGpuCalculator');
-      vi.mocked(webGpuCalculator.calculate).mockResolvedValue(undefined as unknown as TechnicalsData); // resolved value unused, only call count is asserted
-
       const sizes = [100];
       const results = await runBenchmark(sizes, 1, 2);
 
       expect(results.sizes).toEqual(sizes);
-      // It should only have results for TS and GPU, WASM failed
-      expect(results.results.map(r => r.engine)).toEqual(expect.arrayContaining(['ts', 'gpu']));
-      expect(results.results.map(r => r.engine)).not.toContain('wasm');
+      // It should only have results for TS, WASM failed
+      expect(results.results.map(r => r.engine)).toEqual(['ts']);
 
       // Strategy should have been called for successful engines (as bench context)
       expect(calculationStrategy.recordMetrics).toHaveBeenCalledWith('ts', expect.any(Number), true, 100, 'bench');
-      expect(calculationStrategy.recordMetrics).toHaveBeenCalledWith('gpu', expect.any(Number), true, 100, 'bench');
       expect(calculationStrategy.recordMetrics).not.toHaveBeenCalledWith('wasm', expect.any(Number), true, 100, 'bench');
 
       // Restore default implementations to prevent persistent mocks from leaking.
       // clearAllMocks() only clears call history, not mockRejectedValue/mockResolvedValue.
       vi.mocked(wasmCalculator.calculate).mockReset();
-      vi.mocked(webGpuCalculator.calculate).mockReset();
     });
   });
 });

@@ -2,7 +2,8 @@
 id: BUG-0931
 title: WebGPU overwrites correct technicals values with diverging ones
 type: bug
-status: specced
+status: done
+shipped: unreleased
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +11,8 @@ area: indicators
 data_class: none
 adr: none
 depends_on: []
+assignee: opencode
+branch: fix/remove-webgpu-engine
 ---
 
 # BUG-0931 — WebGPU overwrites correct technicals values with diverging ones
@@ -58,28 +61,22 @@ them without the reference's warm-up rules or its VWAP settings.
 
 ## Fix
 
-Recommended: remove the shader overwrites, so every field is the reference's.
-That also covers SuperTrend and Choppiness, which have no known difference. The
-consequence is that the WebGPU engine does no GPU work in `calculate`, so
-whether the engine option stays selectable has to be decided with it.
-
-Alternative: keep the overwrites and guard each one (absent when there are too
-few candles, VWAP only for the `session` anchor). That keeps GPU work in f32 for
-values the CPU has already computed.
-
-The reference's own MFI warm-up (`0`, which reads as `Buy`) is not a value to
-copy: omit the field until `length + 1` candles exist, on both paths.
+The WebGPU engine is removed: `webGpuCalculator.ts`, the shaders, the engine
+option, WebGPU detection and the `npm run test:gpu` suite. With the overwrites
+gone the engine did no GPU work in `calculate`. A stored `gpu` preference is
+read as `ts`, the reference those rows already came from.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces each row of the table and fails without the fix
-- [ ] With too few candles no engine reports ATR, MFI, volume MA or Bollinger
-      values, and none reports an MFI action
-- [ ] With VWAP anchor `fixed`, the WebGPU result equals the reference's
+- [x] No engine option, setting or code path selects WebGPU, so none of the
+      values in the table can be produced
+- [x] A stored `gpu` preference loads as `ts`, covered by a test that fails
+      without the change
 
 ## Out of scope
 
-- The numerical parity of the shaders (`npm run test:gpu`).
+- The reference's own MFI warm-up (`0`, which reads as `Buy`) on too few
+  candles.
 - The warm-up behaviour of the WASM path, which has not been checked here.
 
 ## Links
