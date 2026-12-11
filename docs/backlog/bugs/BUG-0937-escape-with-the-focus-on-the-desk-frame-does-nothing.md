@@ -2,7 +2,7 @@
 id: BUG-0937
 title: Escape with the focus on the desk's window frame does nothing
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -35,8 +35,8 @@ Listen on the closest `.window-frame`, as `DialogView` does.
 
 ## Acceptance criteria
 
-- [ ] A test with the focus on the frame fails without the fix
-- [ ] One press still closes only one thing
+- [x] A test with the focus on the frame fails without the fix
+- [x] One press still closes only one thing
 
 ## Out of scope
 
