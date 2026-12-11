@@ -160,12 +160,17 @@
      * Closing the desk itself cannot ask: an unmount cannot wait for a dialog.
      */
     async function closeInspector() {
-        if (alertPanelState.hasUnsavedDraft) {
-            if (!(await alertPanelState.confirmDiscard())) return;
-            // The composer may have taken the draft while the question was up.
-            if (alertPanelState.host !== "desk") return;
-        }
         const openId = alertPanelState.openId;
+        if (alertPanelState.hasUnsavedDraft) {
+            if (!(await alertPanelState.confirmDiscard())) {
+                // The dialog took the focus; Escape needs the desk to have it.
+                if (win) windowManager.bringToFront(win.id);
+                inspectorPane?.focus();
+                return;
+            }
+            // The answer is about the draft that was asked about, nothing else.
+            if (alertPanelState.host !== "desk" || alertPanelState.openId !== openId) return;
+        }
         alertPanelState.closeDeskHost();
         await tick();
         focusInspectorRow(openId);

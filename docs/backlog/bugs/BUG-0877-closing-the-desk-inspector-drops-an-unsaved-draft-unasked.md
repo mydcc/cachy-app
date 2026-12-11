@@ -59,6 +59,14 @@ dialog).
   `hasUnsavedDraft`.
 - Closing the desk window itself still drops the draft without asking: an
   unmount cannot wait for a dialog.
+- Found in review and not fixed here (outside this item):
+  - "New alert" in the desk still replaces an unsaved pane draft without
+    asking (`openBuilder` → `openAlertPanelWith`).
+  - `WindowContainer` stops `keydown` propagation, so Escape pressed on a
+    focused element inside a window never reaches the desk's
+    `<svelte:window>` handler; it works only with the focus outside.
+  - The discard dialog itself takes no focus and cannot be dismissed with
+    Escape.
 
 ## Out of scope
 

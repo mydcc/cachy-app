@@ -711,11 +711,41 @@ describe("FEAT-0749: ControlCenterView", () => {
                 await tick();
                 expect(pane(), "the declined question closed the pane").not.toBeNull();
                 expect(alertPanelState.draft.name).toBe("Edited");
+                expect(document.activeElement).toBe(pane());
 
                 confirm.mockResolvedValue(true);
                 closePane();
                 await vi.waitFor(() => expect(pane()).toBeNull());
                 expect(alertPanelState.openId).toBeNull();
+            } finally {
+                confirm.mockRestore();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("does not close another rule on a late answer — BUG-0877", async () => {
+            localStorage.setItem(
+                "cachy_rules_v1",
+                JSON.stringify([alarm("a", "Breakout"), alarm("b", "Dip")]),
+            );
+            let answer: (value: boolean) => void = () => {};
+            const confirm = vi
+                .spyOn(modalState, "show")
+                .mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+            try {
+                render();
+                selectAlarm("a");
+                alertPanelState.draft.name = "Edited";
+                target.querySelector<HTMLButtonElement>('[data-testid="cc-inspector-close"]')!.click();
+                // Another rule takes the pane while the question is up.
+                alertPanelState.loadForEdit("b");
+                flushSync();
+
+                answer(true);
+                await tick();
+
+                expect(pane()).not.toBeNull();
+                expect(alertPanelState.openId).toBe("b");
             } finally {
                 confirm.mockRestore();
                 localStorage.removeItem("cachy_rules_v1");
