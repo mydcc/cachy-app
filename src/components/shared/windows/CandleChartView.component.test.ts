@@ -2201,7 +2201,7 @@ describe("BUG-0661 — a failed post-drag refetch is visible on the chart", () =
         await settleUntil(() => tpSlState.error !== null);
     }
 
-    // BUG-0940 — with no position and no plan there is no level that could be
+    // BUG-0942 — with no position and no plan there is no level that could be
     // out of date, so the failure says nothing about this chart.
     it("stays silent when the symbol has no position and no plan", async () => {
         accountState.positions = [] as never;

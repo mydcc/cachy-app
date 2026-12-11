@@ -967,7 +967,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         });
     }
 
-    /** BUG-0940: whether this chart has any TP/SL level that could be stale. */
+    /** BUG-0942: whether this chart has any TP/SL level that could be stale. */
     const hasTpSlSubject = $derived.by(() => {
         const normalized = normalizeSymbol(symbol, "bitunix");
         return (
@@ -1822,7 +1822,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
           generic string. Presence is the signal; the reason lives in the
           TP/SL tab, where it can be translated properly.
 
-          BUG-0940 — only where a level could be wrong. The store's error is
+          BUG-0942 — only where a level could be wrong. The store's error is
           one field for every symbol; without a position or a plan here, the
           warning only claims something about levels that do not exist.
         -->

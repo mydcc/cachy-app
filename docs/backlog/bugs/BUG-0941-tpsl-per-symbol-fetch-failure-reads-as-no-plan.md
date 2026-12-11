@@ -49,8 +49,8 @@ unprotected position as protected.
 
 ## Out of scope
 
-The warning without a position (BUG-0940).
+The warning without a position (BUG-0942).
 
 ## Links
 
-- BUG-0940, BUG-0661
+- BUG-0942, BUG-0661

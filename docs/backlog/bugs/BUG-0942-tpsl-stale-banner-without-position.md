@@ -1,5 +1,5 @@
 ---
-id: BUG-0940
+id: BUG-0942
 title: Chart warns about stale TP/SL levels although there is no position and no plan
 type: bug
 status: done
@@ -13,7 +13,7 @@ depends_on: []
 assignee: claude
 ---
 
-# BUG-0940 — Stale TP/SL warning with nothing to be stale
+# BUG-0942 — Stale TP/SL warning with nothing to be stale
 
 ## Symptom
 

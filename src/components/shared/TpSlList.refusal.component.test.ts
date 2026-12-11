@@ -230,7 +230,7 @@ describe("FEAT-0229 — the refusal reaches the trader through the toast", () =>
     });
 });
 
-describe("BUG-0940 — the pending view names missing API keys", () => {
+describe("BUG-0942 — the pending view names missing API keys", () => {
     it("shows the cause instead of a generic load failure", async () => {
         const { tpSlState } = await import("../../stores/tpsl.svelte");
         const state = tpSlState as unknown as { error: string | null };
