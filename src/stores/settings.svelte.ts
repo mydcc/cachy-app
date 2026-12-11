@@ -10,6 +10,10 @@
 import { untrack } from "svelte";
 import { browser } from "$app/env";
 import { CONSTANTS } from "../lib/constants";
+import {
+  MARKET_ANALYSIS_PRESETS,
+  MARKET_MODE_PROFILE,
+} from "../lib/marketAnalysisPresets";
 import { StorageHelper } from "../utils/storageHelper";
 import { uiState } from "./ui.svelte";
 import { cryptoService, type EncryptedBlob } from "../services/cryptoService";
@@ -103,7 +107,11 @@ export type {
   TradeFlowSettings,
   Settings,
 } from "./settings/settingsTypes";
-export { TECHNICALS_UPDATE_PRESETS, MAX_FAVORITE_SYMBOLS } from "./settings/settingsTypes";
+export {
+  TECHNICALS_UPDATE_PRESETS,
+  MAX_FAVORITE_SYMBOLS,
+  technicalsUpdateIntervalFor,
+} from "./settings/settingsTypes";
 
 import { defaultSettings } from "./settings/settingsTypes";
 export { defaultSettings };
@@ -1316,12 +1324,6 @@ export class SettingsManager {
   set chartCrosshairStyle(v: CoreSettingsStore["chartCrosshairStyle"]) {
     this.core.chartCrosshairStyle = v;
   }
-  get chartSecondsVisible(): CoreSettingsStore["chartSecondsVisible"] {
-    return this.core.chartSecondsVisible;
-  }
-  set chartSecondsVisible(v: CoreSettingsStore["chartSecondsVisible"]) {
-    this.core.chartSecondsVisible = v;
-  }
   get chartFixEdges(): CoreSettingsStore["chartFixEdges"] {
     return this.core.chartFixEdges;
   }
@@ -1385,23 +1387,20 @@ export class SettingsManager {
 
   // Pre-defined profiles
   private applyMarketMode(mode: MarketMode) {
-    if (mode === "performance") {
-      this.marketAnalysisInterval = 0; // Disabled background analysis usually, or very slow
-      this.enableNewsAnalysis = false;
-      this.showMarketActivity = false;
-      this.analyzeAllFavorites = false;
-    } else if (mode === "balanced") {
-      this.marketAnalysisInterval = 300; // 5 minutes
-      this.enableNewsAnalysis = true;
-      this.showMarketActivity = true;
-      this.analyzeAllFavorites = false; // Only Top 4
-    } else if (mode === "pro") {
-      this.marketAnalysisInterval = 60; // 1 minute
-      this.enableNewsAnalysis = true;
-      this.showMarketActivity = true;
-      this.analyzeAllFavorites = true; // All 12
-    }
-    // "custom" touches nothing, user decides
+    // The mode maps onto the shared profile table (FEAT-0706), so the
+    // Calculation panel and this setter can never disagree about what a
+    // named mode means. `custom` maps to no profile and changes nothing.
+    const profileName = MARKET_MODE_PROFILE[mode];
+    if (!profileName) return;
+    const profile = MARKET_ANALYSIS_PRESETS[profileName];
+    this.marketAnalysisInterval = profile.marketAnalysisInterval;
+    this.pauseAnalysisOnBlur = profile.pauseAnalysisOnBlur;
+    this.analyzeAllFavorites = profile.analyzeAllFavorites;
+    this.marketCacheSize = profile.marketCacheSize;
+    this.enableNewsAnalysis = profile.enableNewsAnalysis;
+    this.analysisTimeframes = [...profile.analysisTimeframes];
+    // Display toggle, not part of the profile: performance hides it.
+    this.showMarketActivity = mode !== "performance";
   }
   // Private state
   private effectActive = false;
@@ -2097,8 +2096,9 @@ export class SettingsManager {
         // `MARKET_MODE_WIRE_KEY` is the one key the load path addresses
         // behind the public name: `loadCustomValue("marketMode")` writes it
         // directly so `load()` never fires the setter (which would
-        // `applyMarketMode` and overwrite the four profile fields on every
-        // boot). The state lives in the core sub-store since ADR-0024
+        // `applyMarketMode` and overwrite the six profile fields — interval,
+        // pause-on-blur, cache size, news, analyse-all, timeframes — on
+        // every boot). The state lives in the core sub-store since ADR-0024
         // decision 2 — routing here keeps the bypass working without
         // resurrecting a manager field, and without touching the setter
         // contract the schema test pins (emits the wire key, never through

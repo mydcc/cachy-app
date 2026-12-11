@@ -28,6 +28,7 @@ import {
   readAllTrades,
   readAllPendingOrders,
   syncOmsPositions,
+  closedPositionFundingOf,
 } from "./liveGridVenueReads";
 
 function rest(over: Partial<NormalizedOrder> = {}): NormalizedOrder {
@@ -142,6 +143,11 @@ describe("FEAT-0879 review #7 — the account's positions, read from the venue",
     expect(position.entryPrice.toString()).toBe("41000");
     expect(position.marginMode).toBe("isolated");
     expect(position.lastUpdated).toBe(7);
+  });
+
+  it("carries the venue's funding, and none when it states none (FEAT-0904)", () => {
+    expect(omsPositionOf(venuePosition({ funding: "-0.2" }), 7).funding?.toString()).toBe("-0.2");
+    expect(omsPositionOf(venuePosition(), 7).funding).toBeUndefined();
   });
 
   it("refuses a position whose size it cannot read, rather than reading it as flat", () => {
@@ -310,5 +316,32 @@ describe("FEAT-0879 review 2 N10 — a trade the venue lists without its side", 
 
   it("still takes a side the venue does name", () => {
     expect(venueTradesOf({ data: [bare({ side: "buy" })] }, { positionSide: "short" })[0].side).toBe("BUY");
+  });
+});
+
+describe("FEAT-0904 — the final funding of a closed position", () => {
+  const answer = (...rows: unknown[]) => ({ data: rows });
+
+  it("is the history row of that position", () => {
+    const json = answer({ positionId: "1", funding: "-9" }, { positionId: "2", funding: "-0.2" });
+    expect(closedPositionFundingOf(json, "2")).toBe("-0.2");
+  });
+
+  it("is unknown without the row or without a readable figure", () => {
+    expect(closedPositionFundingOf(answer({ positionId: "1", funding: "-9" }), "2")).toBeUndefined();
+    expect(closedPositionFundingOf(answer({ positionId: "2", funding: "" }), "2")).toBeUndefined();
+    expect(closedPositionFundingOf(answer({ positionId: "2" }), "2")).toBeUndefined();
+    expect(() => closedPositionFundingOf({}, "2")).toThrow("positions-history-unreadable");
+    const row = answer({ positionId: "2", funding: "-1", side: "LONG", ctime: 1_000_000 });
+    expect(closedPositionFundingOf(row, "2", { side: "long", since: 1_000_000 })).toBe("-1");
+    expect(closedPositionFundingOf(row, "2", { side: "short" })).toBeUndefined();
+    expect(closedPositionFundingOf(row, "2", { side: "long", since: 2_000_000 })).toBeUndefined();
+    // Changed after the run ended, or not saying: not the run's.
+    const later = answer({ positionId: "2", funding: "-1", side: "LONG", ctime: 1_000_000, mtime: 9_000_000 });
+    expect(closedPositionFundingOf(later, "2", { side: "long", until: 9_000_000 })).toBe("-1");
+    expect(closedPositionFundingOf(later, "2", { side: "long", until: 1_000_000 })).toBeUndefined();
+    expect(closedPositionFundingOf(row, "2", { side: "long", until: 9_000_000 })).toBeUndefined();
+    const bare = answer({ positionId: "2", funding: "-1" });
+    expect(closedPositionFundingOf(bare, "2", { side: "long" })).toBeUndefined();
   });
 });

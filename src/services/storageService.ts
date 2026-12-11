@@ -32,7 +32,8 @@ const DB_VERSION = 2;
 const STORE_KLINES = "klines_chunks";
 
 export interface StoredKlines {
-    id: string; // symbol:tf
+    id: string; // venue:symbol:tf:chunkStart (ADR-0033 point 8)
+    venue: string;
     symbol: string;
     tf: string;
     data: SerializedKline[];
@@ -73,7 +74,7 @@ class StorageService {
                     db.deleteObjectStore("klines");
                 }
                 if (!db.objectStoreNames.contains(STORE_KLINES)) {
-                    // Key: symbol:tf (e.g., "BTCUSDT:1h")
+                    // Key: venue:symbol:tf:chunk (e.g., "bitunix:BTCUSDT:1h:...")
                     db.createObjectStore(STORE_KLINES, { keyPath: "id" });
                 }
             };
@@ -99,15 +100,15 @@ class StorageService {
      * Merge and save klines.
      * Guaranteed to preserve existing history while updating with new data.
      */
-    async saveKlines(symbol: string, tf: string, newKlines: Kline[]): Promise<void> {
+    async saveKlines(venue: string, symbol: string, tf: string, newKlines: Kline[]): Promise<void> {
         if (!this.isSupported || newKlines.length === 0) return;
         try {
-            await this.saveKlinesOnce(symbol, tf, newKlines);
+            await this.saveKlinesOnce(venue, symbol, tf, newKlines);
             this.quotaWarned = false;
         } catch (e) {
             if (isQuotaError(e)) {
                 try {
-                    await this.evictOldestChunk(symbol, tf);
+                    await this.evictOldestChunk(venue, symbol, tf);
                 } catch (evictErr) {
                     logger.warn("general", "Best-effort eviction failed", evictErr);
                 }
@@ -116,7 +117,7 @@ class StorageService {
                     logger.warn("general", "IndexedDB quota exceeded; evicted oldest kline chunks");
                 }
                 try {
-                    await this.saveKlinesOnce(symbol, tf, newKlines);
+                    await this.saveKlinesOnce(venue, symbol, tf, newKlines);
                 } catch (e2) {
                     logger.error("general", "Error saving klines", e2);
                 }
@@ -126,7 +127,7 @@ class StorageService {
         }
     }
 
-    async saveKlinesOnce(symbol: string, tf: string, newKlines: Kline[]): Promise<void> {
+    async saveKlinesOnce(venue: string, symbol: string, tf: string, newKlines: Kline[]): Promise<void> {
         if (!this.isSupported || newKlines.length === 0) return;
 
         const db = await this.getDB();
@@ -134,7 +135,7 @@ class StorageService {
             // Group by chunk
             const chunks = new Map<string, Kline[]>();
             newKlines.forEach(k => {
-                const chunkId = getChunkId(symbol, tf, k.time);
+                const chunkId = getChunkId(venue, symbol, tf, k.time);
                 if (!chunks.has(chunkId)) chunks.set(chunkId, []);
                 chunks.get(chunkId)!.push(k);
             });
@@ -175,6 +176,7 @@ class StorageService {
 
                         const record: StoredKlines = {
                             id: chunkId,
+                            venue,
                             symbol,
                             tf,
                             data: finalData,
@@ -194,14 +196,14 @@ class StorageService {
             this.logUsage();
     }
 
-    async getKlines(symbol: string, tf: string): Promise<Kline[]> {
+    async getKlines(venue: string, symbol: string, tf: string): Promise<Kline[]> {
         if (!this.isSupported) return [];
 
         try {
             const db = await this.getDB();
             // Range query for chunks
-            const startKey = `${symbol}:${tf}:`;
-            const endKey = `${symbol}:${tf}:\uffff`;
+            const startKey = `${venue}:${symbol}:${tf}:`;
+            const endKey = `${venue}:${symbol}:${tf}:\uffff`;
             const range = IDBKeyRange.bound(startKey, endKey);
 
             const inner = new Promise<Kline[]>((resolve, reject) => {
@@ -234,11 +236,11 @@ class StorageService {
         }
     }
 
-    private async evictOldestChunk(symbol: string, tf: string): Promise<void> {
+    private async evictOldestChunk(venue: string, symbol: string, tf: string): Promise<void> {
         if (!this.isSupported) return;
         const db = await this.getDB();
-        const startKey = `${symbol}:${tf}:`;
-        const endKey = `${symbol}:${tf}:\uffff`;
+        const startKey = `${venue}:${symbol}:${tf}:`;
+        const endKey = `${venue}:${symbol}:${tf}:\uffff`;
         const range = IDBKeyRange.bound(startKey, endKey);
         const ids: string[] = await new Promise((resolve, reject) => {
             const tx = db.transaction(STORE_KLINES, "readonly");
@@ -340,13 +342,13 @@ function getIntervalMs(tf: string): number {
     }
 }
 
-function getChunkId(symbol: string, tf: string, time: number): string {
+function getChunkId(venue: string, symbol: string, tf: string, time: number): string {
     const intervalMs = getIntervalMs(tf);
     // 1000 candles per chunk
     const chunkDuration = intervalMs * 1000;
     const chunkStart = Math.floor(time / chunkDuration) * chunkDuration;
     // Pad to 14 chars for lexicographical sorting (covers up to year 5138)
-    return `${symbol}:${tf}:${chunkStart.toString().padStart(14, '0')}`;
+    return `${venue}:${symbol}:${tf}:${chunkStart.toString().padStart(14, '0')}`;
 }
 
 export const storageService = new StorageService();

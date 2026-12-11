@@ -34,7 +34,7 @@ import type { JournalEntry } from "../../stores/types";
 import type { OMSOrder, OMSPosition } from "../omsTypes";
 import { normalizeMarginMode } from "../../utils/marginMode";
 import type { GridRuntimeEnvironment, LiveGridPorts } from "./gridRuntime";
-import type { GridRuntimeRecord } from "./gridStore";
+import { patchGridState, type GridRuntimeRecord } from "./gridStore";
 import {
   createLiveGridAdmission,
   createLiveGridHold,
@@ -47,7 +47,12 @@ import { findLiveSlotConflict, otherLiveBudgets } from "./liveGridBook";
 import { createLiveGridEnvironment, type StoredOpening } from "./liveGridEnvironment";
 import { createOmsVenueBook, mapOmsOrder } from "./liveGridOmsBook";
 import type { LiveGridLimits } from "./liveGridReadiness";
-import { publishUnsettledGridOrders, setGridOrderSettler, type UnsettledGridOrder } from "./gridBookBus";
+import {
+  publishUnsettledGridOrders,
+  setGridJournalPort,
+  setGridOrderSettler,
+  type UnsettledGridOrder,
+} from "./gridBookBus";
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
@@ -55,6 +60,7 @@ import type { ClientCycleStore } from "./liveGridClientIds";
 import { gridClientIdOf, type FillMarksStore } from "./liveGridVenue";
 import {
   readAllTrades,
+  closedPositionFundingOf,
   liveBookOrderOf,
   omsPositionOf,
   positionStopPricesOf,
@@ -104,8 +110,12 @@ export interface LiveGridWiringDeps {
    * order, newest first, older than `endTime` when given (`/api/sync`).
    */
   readTrades: (filter: { positionId?: string; orderId?: string; skip?: number }) => Promise<unknown>;
+  /** FEAT-0904 — the position history's rows for one position. */
+  readPositionHistory: (positionId: string) => Promise<unknown>;
   /** Review #5 — the venue closed a grid's position on its own: stop the run. */
   onExternalExit: (gridId: string) => void;
+  /** BUG-0900 — the venue reduced a grid's position with no fill of its own. */
+  onPositionReduced: (gridId: string) => void;
   /** Review 2, N2 — each order's booked fill, kept on the device across reloads. */
   fillMarks: FillMarksStore;
   clientCycles?: ClientCycleStore;
@@ -114,7 +124,7 @@ export interface LiveGridWiringDeps {
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
   /** The account-wide position mode as last read, or `undefined`. */
   positionMode: () => string | undefined;
-  cancelOrder: (symbol: string, orderId: string) => Promise<unknown>;
+  cancelOrder: (symbol: string, orderId: string, botId: string) => Promise<unknown>;
   placePositionStop: (stop: LivePositionStop) => Promise<unknown>;
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
@@ -122,6 +132,8 @@ export interface LiveGridWiringDeps {
   journal: {
     addEntry: (entry: JournalEntry) => boolean;
     has: (id: string) => boolean;
+    /** Writes the journal now; false when it did not reach the device. */
+    persist: () => boolean;
     /** N7 — closes an opening's row once its slot has closed. */
     complete?: (id: string) => void;
   };
@@ -413,6 +425,10 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         return null;
       }
     },
+    bookOwed() {
+      if (venue.needsReconcile()) void reconcile();
+      return venue.bookUnreadable() || venue.needsReconcile();
+    },
     slotConflict(grid, { includePositions }) {
       if (venue.needsReconcile()) void reconcile();
       // An owed book may miss an order placed since: unseen is not free.
@@ -513,7 +529,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
             continue;
           }
           try {
-            await deps.cancelOrder(target.symbol, target.orderId);
+            await deps.cancelOrder(target.symbol, target.orderId, target.botId);
           } catch (e) {
             logger.warn("alerts", `[LiveGrid] Cancel of ${target.orderId} was refused`, e);
             failed.push(target.orderId);
@@ -546,23 +562,60 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
           positionSide: side,
         }),
       onExternalExit: (gridId) => deps.onExternalExit(gridId),
+      onPositionReduced: (gridId) => deps.onPositionReduced(gridId),
+      writeFunding: (gridId, funding) => void patchGridState(gridId, { funding }),
+      readClosedFunding: async (positionId, expected) =>
+        closedPositionFundingOf(await deps.readPositionHistory(positionId), positionId, expected),
       readPositionStops: async (symbol, positionId) =>
         positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
     },
   );
+  // BUG-0887: what a grid still owes the journal, and the way to book it once
+  // its account is gone.
+  setGridJournalPort({
+    queued: (gridId) => venue.unsettledFills(gridId),
+    settle: (fill) => venue.settleFill(fill),
+    // The journal is written whole and not synced between tabs: only the tab
+    // that trades writes it. Without locks none ever would, and the fill could
+    // never be booked.
+    journalOrphaned: (gridId, accountId) => {
+      if (deps.tabLock.held() || deps.tabLock.unsupported) env.journalOrphanedFills(gridId, accountId);
+    },
+  });
   void reconcile();
+
+  /**
+   * Whether `env.fills()` would take a waiting fill. One of a deleted grid or
+   * of another account stays on the device and must not keep the beat busy.
+   */
+  const drainableFill = (): boolean => {
+    const account = bookAccount()?.id;
+    const all = records();
+    return grids().some((grid) => {
+      if (grid.consequence_level !== "send") return false;
+      const bound = all[grid.id]?.liveAccountId;
+      if (bound === undefined) return venue.hasQueuedFills(grid.id, account);
+      return bound === account && venue.hasQueuedFills(grid.id);
+    });
+  };
 
   const beat = (): void => {
     publishUnsettled();
     if (bookAccount() === null) return;
     try {
+      env.forgetDroppedFunding();
       // The tab lock is granted after the mount's read, and live grids can be
       // switched on later: an owed book is read before anyone asks to start.
       if (venue.needsReconcile()) void reconcile();
-      if (!runningLiveGrid()) return;
+      env.settleEndedFunding();
+      const running = runningLiveGrid();
+      // BUG-0885: a fill waiting on the device counts toward the day's loss
+      // even when no grid runs any more.
+      if (!running && !drainableFill()) return;
       // Reads an owed book, books what the channel brought, watches the
       // positions and places a stop still missing.
       env.fills();
+      if (!running) return;
       for (const symbol of deps.watchedSymbols?.() ?? []) {
         const price = deps.lastPrice?.(symbol);
         if (price !== undefined && price !== null) deps.onPrice?.(symbol, price);
@@ -583,6 +636,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       unsubscribeActivity();
       unsubscribeGaps();
       setGridOrderSettler(null);
+      setGridJournalPort(null);
       publishUnsettledGridOrders([]);
       deps.registerAdmission(null);
       deps.registerHold(null);

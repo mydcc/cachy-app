@@ -23,6 +23,7 @@
 <script lang="ts">
     import { settingsState } from "../../stores/settings.svelte";
     import { analysisState } from "../../stores/analysis.svelte";
+    import { detectMarketAnalysisPreset } from "../../lib/marketAnalysisPresets";
     import { _ } from "../../locales/i18n";
     import DOMPurify from "dompurify";
 
@@ -34,6 +35,16 @@
     // prevent array reallocation and sorting on every reactivity tick.
     let analysisResultsEntries = $derived(Object.entries(analysisState.results));
     let analysisResultsCount = $derived(analysisResultsEntries.length);
+    // FEAT-0706: the same three-field detection the settings panel uses, so
+    // both surfaces never name different profiles for the same state.
+    let currentProfile = $derived(
+        detectMarketAnalysisPreset({
+            marketAnalysisInterval: settingsState.marketAnalysisInterval,
+            analyzeAllFavorites: settingsState.analyzeAllFavorites,
+            marketCacheSize: settingsState.marketCacheSize,
+        }),
+    );
+
     // Most recently updated symbols first, top 8 for display.
     let sortedSymbols = $derived(
         Object.entries(analysisState.results)
@@ -175,11 +186,11 @@
                 <div class="card-header">
                     <span class="card-label">{$_("calculationDashboard.profile")}</span>
                     <span class="profile-badge">
-                        {#if settingsState.marketAnalysisInterval === 300}
+                        {#if currentProfile === "light"}
                             {$_("calculationDashboard.profileLight")}
-                        {:else if settingsState.marketAnalysisInterval === 60}
+                        {:else if currentProfile === "balanced"}
                             {$_("calculationDashboard.profileBalanced")}
-                        {:else if settingsState.marketAnalysisInterval === 10}
+                        {:else if currentProfile === "pro"}
                             {$_("calculationDashboard.profilePro")}
                         {:else}
                             {$_("calculationDashboard.profileCustom")}
@@ -395,13 +406,13 @@
     .card-value {
         font-size: 1.75rem;
         font-weight: var(--font-bold);
-        color: var(--primary-color);
+        color: var(--accent-color);
     }
 
     .card-value-small {
         font-size: 1.1rem;
         font-weight: var(--font-semibold);
-        color: var(--primary-color);
+        color: var(--text-primary);
     }
 
     .progress-bar {
@@ -447,7 +458,7 @@
     .profile-badge {
         font-size: 0.85rem;
         font-weight: var(--font-semibold);
-        color: var(--primary-color);
+        color: var(--text-primary);
     }
 
     /* Symbols List */
@@ -489,8 +500,8 @@
     }
 
     .info-tag.score {
-        background: var(--info-color);
-        color: white;
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 
     .info-tag.condition {
@@ -509,8 +520,8 @@
     }
 
     .info-tag.condition.oversold {
-        background: var(--info-color);
-        color: white;
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 
     .empty-state {

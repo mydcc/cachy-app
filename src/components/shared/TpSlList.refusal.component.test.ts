@@ -229,3 +229,18 @@ describe("FEAT-0229 — the refusal reaches the trader through the toast", () =>
         expect(toastMock.success).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("BUG-0942 — the pending view names missing API keys", () => {
+    it("shows the cause instead of a generic load failure", async () => {
+        const { tpSlState } = await import("../../stores/tpsl.svelte");
+        const state = tpSlState as unknown as { error: string | null };
+        state.error = "dashboard.alerts.noApiKeys";
+        try {
+            component = mount(TpSlList, { target: host, props: { isActive: true } });
+            await settle();
+            expect(host.textContent).toContain(en.dashboard.alerts.noApiKeys);
+        } finally {
+            state.error = null;
+        }
+    });
+});

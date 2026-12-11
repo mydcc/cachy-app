@@ -144,6 +144,19 @@ describe("the inspector's host (FEAT-0848)", () => {
     expect(alertPanelState.openId).toBeNull();
   });
 
+  it("does not carry a rule reopened in the desk into the next composer open — BUG-0878", () => {
+    localStorage.setItem("cachy_rules_v1", JSON.stringify([stored]));
+
+    alertPanelState.takeDeskHost();
+    // The desk's save reopens what it wrote while the desk still hosts the pane.
+    expect(alertPanelState.loadForEdit("rule-7")).toBe("loaded");
+    alertPanelState.takeComposerHost();
+    alertPanelState.openFor("BTCUSDT");
+
+    expect(alertPanelState.openId).toBeNull();
+    expect(alertPanelState.draft.name).not.toBe("Breakout");
+  });
+
   it("knows when the draft holds input that was not saved", () => {
     expect(alertPanelState.hasUnsavedDraft).toBe(false);
 

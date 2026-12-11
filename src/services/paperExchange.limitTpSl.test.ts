@@ -377,3 +377,73 @@ describe("BUG-0839 — paper LIMIT entry fills with attached TP/SL plans", () =>
         expect(paperState.orders[0].slPrice).toBe("48000");
     });
 });
+
+describe("BUG-0881 — break-even stops on an open paper position", () => {
+    async function openAt(side: "BUY" | "SELL", price: number) {
+        feed = { BTCUSDT: new Decimal(100) };
+        await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side,
+            orderType: "MARKET",
+            qty: "1",
+            tradeSide: "OPEN",
+        });
+        feed = { BTCUSDT: new Decimal(price) };
+        return paperState.positions[0].positionId;
+    }
+
+    const stop = () => paperState.orders.find((o) => o.planType === "SL");
+
+    function setStop(positionId: string | undefined, slPrice: string) {
+        return paperExchange.handle("/api/tpsl", {
+            action: "place-position",
+            params: { symbol: "BTCUSDT", positionId, slPrice },
+        });
+    }
+
+    it.each([
+        { side: "BUY" as const, market: 110, level: "105", quiet: 106, direction: "below" },
+        { side: "SELL" as const, market: 90, level: "95", quiet: 94, direction: "above" },
+    ])("$side: a stop at $level waits for the price to come back to it", async (c) => {
+        const positionId = await openAt(c.side, c.market);
+        await setStop(positionId, c.level);
+        expect(stop()?.triggerDirection).toBe(c.direction);
+
+        paperExchange.settleRestingOrders("BTCUSDT", new Decimal(c.market));
+        paperExchange.settleRestingOrders("BTCUSDT", new Decimal(c.quiet));
+        expect(paperState.positions).toHaveLength(1);
+
+        paperExchange.settleRestingOrders("BTCUSDT", new Decimal(c.level));
+        expect(paperState.positions).toHaveLength(0);
+    });
+
+    it("keeps the direction when a stop is modified across the entry", async () => {
+        const positionId = await openAt("BUY", 110);
+        await setStop(positionId, "95");
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: stop()?.planGroupId, slPrice: "105" },
+        });
+        expect(stop()).toMatchObject({ triggerPrice: "105", triggerDirection: "below" });
+        paperExchange.settleRestingOrders("BTCUSDT", new Decimal(110));
+        expect(paperState.positions).toHaveLength(1);
+    });
+
+    it.each(["110", "111"])("refuses a long stop at %s with the market at 110", async (level) => {
+        const positionId = await openAt("BUY", 110);
+        await expect(setStop(positionId, level)).rejects.toMatchObject({
+            message: expect.stringContaining("tpSlMustBeBelow"),
+        });
+        expect(stop()).toBeUndefined();
+    });
+
+    it("refuses when the feed has no price", async () => {
+        const positionId = await openAt("BUY", 110);
+        feed = {};
+        await expect(setStop(positionId, "95")).rejects.toMatchObject({
+            message: expect.stringContaining("referenceUnavailable"),
+        });
+        expect(stop()).toBeUndefined();
+    });
+});

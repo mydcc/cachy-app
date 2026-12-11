@@ -39,13 +39,7 @@
  * and JS in `f64`. So they cannot be bit-identical, and the tolerance below is
  * the point of the test rather than an afterthought — it is set at the level of
  * `f64` rounding, so anything structural fails.
- *
- * ## What is not covered
- *
- * The WebGPU path. It needs a real `navigator.gpu`, which no Node test
- * environment provides, so it is held to the JS path in a browser instead:
- * `tests/gpu/webGpuParity.spec.ts` (FEAT-0439, `npm run test:gpu`), against a
- * bound derived from `f32` precision rather than this file's `f64` one.
+
  */
 
 import { readFileSync } from "node:fs";

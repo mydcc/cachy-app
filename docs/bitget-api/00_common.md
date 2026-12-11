@@ -5,19 +5,20 @@ Crawled on: 2026-09-28
 
 > **Recommended: Use Unified Trading Account.** Bitget's own words, from the
 > page above: *"The Classic Account is in maintenance mode and receives only
-> essential updates."* Cachy speaks Classic, so Classic is what this reference
-> documents — but a reader weighing a migration should know the vendor is
-> steering new work toward UTA. See `09_v1_vs_v2.md`.
+> essential updates."* This reference documents Classic because that is where
+> the vendor reference is complete, but Cachy's signed REST calls go to UTA V3,
+> and the vendor is steering new work toward UTA. See `14_uta_v3.md` and
+> `09_v1_vs_v2.md`.
 
 ## Overview
 
 Bitget's developer documentation is served from one site under two account
 families. Both are live; they are not compatible with each other.
 
-- **Classic** — documented here. Cachy talks to this one.
+- **Classic** — documented here. Cachy's public market data and WebSocket use this V2 surface.
 - **UTA** (Unified Trading Account) — Bitget's recommended family, on
   `/api/v3/*`. Consolidates spot, margin and derivatives into one account.
-  Pointers only; no mirror.
+  Cachy's signed REST calls use it; see `14_uta_v3.md`.
 
 Bitget notes that a Classic account requires holding assets in separate
 sub-accounts: **fiat**, **spot**, **margin** and **futures**. UTA exists to
@@ -136,9 +137,12 @@ order schema changes shape with it.
 > carries open-versus-close. The same `side: buy` opens a long in one account and
 > closes a long in another.
 >
-> Cachy currently maps a Bitunix-shaped `reduceOnly` + buy/sell onto a single
-> `side` value (`src/utils/exchange/bitgetBodies.ts:42`), which is correct for
-> the V1 encoding and **inverted** under V2. See `09_v1_vs_v2.md`.
+> Cachy's write path builds UTA bodies, not the single `side` value described
+> above: [`src/utils/exchange/bitgetBodies.ts`](../../src/utils/exchange/bitgetBodies.ts)
+> sends `side` + `posSide`, `reduceOnly` in one-way mode, a required
+> `marginMode`, and `force`. The V2 table above remains the vendor reference for
+> what those fields mean; see `09_v1_vs_v2.md` for the generations and
+> `15_uta_writes.md` for the request side.
 
 ### HODL mode and auto-margin
 
@@ -281,7 +285,7 @@ the table for a VIP account, and a client that assumes VIP headroom will be
 throttled on a default account.
 
 Cachy's client rate limiter is set to 20 req/s for Bitget
-(`src/services/api/requestManager.ts:62`), which sits above the documented 10/s
+(`src/services/api/requestManager.ts:65`), which sits above the documented 10/s
 default and below the VIP tiers. Note the limiter counts Cachy-level requests,
 not per-endpoint venue limits, so a burst of order placements is bounded by
 neither number.

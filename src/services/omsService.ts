@@ -226,6 +226,12 @@ class OrderManagementSystem {
             ...position,
             positionId: position.positionId ?? existing?.positionId,
             positionMode: position.positionMode ?? existing?.positionMode,
+            // FEAT-0904: a push without it keeps it, but never across positions.
+            funding:
+                position.funding ??
+                (position.positionId === undefined || position.positionId === existing?.positionId
+                    ? existing?.funding
+                    : undefined),
         };
         // A push that reports no amount is the venue saying the position is
         // gone (its position channel sends qty 0 on a close, a TP/SL trigger

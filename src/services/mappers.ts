@@ -23,6 +23,7 @@
 import { Decimal } from "decimal.js";
 import { logger } from "./logger";
 import { parseDecimal, parseTimestamp } from "../utils/utils";
+import { fundingFigure } from "../lib/calculators/gridRunFunding";
 import type { OMSOrder, OMSPosition, OMSOrderSide, OMSOrderStatus } from "./omsTypes";
 
 /**
@@ -98,6 +99,8 @@ export function mapToOMSPosition(data: any): OMSPosition {
         // Use undefined when the field is absent — consumers already handle optional fields.
         margin: parseDecimalOrUndefined(data.margin || data.isolatedMargin || data.crossMargin),
         markPrice: parseDecimalOrUndefined(data.markPrice),
+        // FEAT-0904: cumulative funding of the position; absent is unknown, not 0.
+        funding: fundingFigure(data.funding),
         size: amount,
         lastUpdated: Date.now(),
         positionId: data.positionId !== undefined ? String(data.positionId) : undefined,
@@ -162,7 +165,7 @@ export function mapToOMSOrder(data: any): OMSOrder {
         status: status,
         price: parseDecimal(data.price),
         amount: parseDecimal(data.qty || data.amount),
-        filledAmount: parseDecimal(data.dealAmount || data.filledQty),
+        filledAmount: parseDecimal(data.dealAmount),
         timestamp: created > 0 ? created : Date.now(),
         // A live grid matches its fills by this id (FEAT-0879).
         ...(clientId !== undefined ? { clientOrderId: clientId } : {}),

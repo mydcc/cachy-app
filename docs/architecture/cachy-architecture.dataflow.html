@@ -5262,6 +5262,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <path data-edge-from="calculator" data-edge-to="trade-exec" data-edge-label="size · TP/SL" data-edge-key="13" data-edge-id="calc-exec" data-composition-points="960,186;960,356" d="M 960 186 L 960 356" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="rule-engine" data-edge-to="trade-exec" data-edge-label="live grid orders" data-edge-key="14" data-edge-id="rules-exec" data-composition-points="530,642;530,740;1060,740;1060,470;960,470;960,414" d="M 530 642 L 530 740 L 1060 740 L 1060 470 L 960 470 L 960 414" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
         <path data-edge-from="trade-exec" data-edge-to="bitunix" data-edge-label="signed orders" data-edge-key="15" data-edge-id="exec-bitunix" data-composition-points="1016,385;1040,385;1040,100;100,100;100,128" d="M 1016 385 L 1040 385 L 1040 100 L 100 100 L 100 128" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="trade-exec" data-edge-to="bitget" data-edge-label="signed orders" data-edge-key="16" data-edge-id="exec-bitget" data-composition-points="1016,385;1055,385;1055,64;20,64;20,385;44,385" d="M 1016 385 L 1055 385 L 1055 64 L 20 64 L 20 385 L 44 385" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
 
         <!-- Nodes -->
         <g id="node-bitunix" data-node-id="bitunix" data-node-label="Bitunix" tabindex="0" role="button" aria-label="Focus Bitunix, REST + WebSocket, 01 / Public Sources" aria-pressed="false" data-node-kind="external" data-node-sublabel="REST + WebSocket" data-node-tag="CEX" data-node-context="01 / Public Sources">
@@ -5522,6 +5523,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text x="560" y="84" class="t-edge-security" font-size="8" text-anchor="middle">signed orders</text>
         <text data-detail="fine" x="560" y="95" class="t-dim" font-size="7" text-anchor="middle">money-moving</text>
         </g>
+        <g data-detail="context" data-edge-from="trade-exec" data-edge-to="bitget" data-edge-label="signed orders" data-edge-key="16" data-edge-id="exec-bitget">
+          <rect x="262.15" y="29" width="75.7" height="27" rx="4" class="c-mask"/>
+          <text x="300" y="40" class="t-edge-security" font-size="8" text-anchor="middle">signed orders</text>
+        <text data-detail="fine" x="300" y="51" class="t-dim" font-size="7" text-anchor="middle">money-moving</text>
+        </g>
 
         <!-- Legend -->
         <g data-legend="" data-legend-bridge="">
@@ -5729,7 +5735,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>Live ticks stream over WebSocket from Bitunix and Bitget into the aggregator</li>
           <li>technicalsService computes indicators in a WASM worker, off the main thread</li>
           <li>Rule engine evaluates RuleDocuments on candle close; bots submit through the order gate, and an opted-in live grid trades one account within the trader&#39;s limits (ADR-0031)</li>
-          <li>cmcService adds CoinMarketCap metadata; SMC and chart patterns share this pipeline</li>
+          <li>cmcService adds CoinMarketCap metadata; chart patterns share this pipeline</li>
           <li>Public Class C data never carries user identity</li>
         </ul>
       </div>

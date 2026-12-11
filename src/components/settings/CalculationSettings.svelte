@@ -23,51 +23,36 @@
 <script lang="ts">
     import { settingsState } from "../../stores/settings.svelte";
     import { ANALYSIS_TIMEFRAMES } from "../../lib/constants";
+    import {
+        MARKET_ANALYSIS_PRESETS,
+        detectMarketAnalysisPreset,
+        type MarketAnalysisPresetName,
+    } from "../../lib/marketAnalysisPresets";
     import { _ } from "../../locales/i18n";
     import type { TranslationKey } from "../../locales/schema";
 
-    type PresetType = "light" | "balanced" | "pro";
+    type PresetType = MarketAnalysisPresetName;
 
     let selectedPreset = $state<PresetType | null>(null);
 
-    const presets: Record<
-        PresetType,
-        {
-            description: string;
-            marketAnalysisInterval: number;
-            pauseAnalysisOnBlur: boolean;
-            analyzeAllFavorites: boolean;
-            marketCacheSize: number;
-            enableNewsAnalysis: boolean;
-            analysisTimeframes: string[];
-        }
-    > = {
+    // The numbers live in the shared profile table (FEAT-0706); only the
+    // panel's description keys stay local, they are presentation strings.
+    // A mapped type, not a `Record`: each key keeps its own profile shape, so
+    // wiring a card to the wrong profile is a type error.
+    const presets: {
+        [K in PresetType]: { description: string } & (typeof MARKET_ANALYSIS_PRESETS)[K];
+    } = {
         light: {
             description: "calculationDashboard.profileLightDesc",
-            marketAnalysisInterval: 300, // 5 minutes
-            pauseAnalysisOnBlur: true,
-            analyzeAllFavorites: false,
-            marketCacheSize: 10,
-            enableNewsAnalysis: false,
-            analysisTimeframes: ["1h", "4h"],
+            ...MARKET_ANALYSIS_PRESETS.light,
         },
         balanced: {
             description: "calculationDashboard.profileBalancedDesc",
-            marketAnalysisInterval: 60, // 1 minute
-            pauseAnalysisOnBlur: true,
-            analyzeAllFavorites: false,
-            marketCacheSize: 20,
-            enableNewsAnalysis: true,
-            analysisTimeframes: ["15m", "1h", "4h"],
+            ...MARKET_ANALYSIS_PRESETS.balanced,
         },
         pro: {
             description: "calculationDashboard.profileProDesc",
-            marketAnalysisInterval: 10, // 10 seconds
-            pauseAnalysisOnBlur: false,
-            analyzeAllFavorites: true,
-            marketCacheSize: 50,
-            enableNewsAnalysis: true,
-            analysisTimeframes: ["5m", "15m", "1h", "4h"],
+            ...MARKET_ANALYSIS_PRESETS.pro,
         },
     };
 
@@ -105,7 +90,7 @@
         settingsState.analyzeAllFavorites = config.analyzeAllFavorites;
         settingsState.marketCacheSize = config.marketCacheSize;
         settingsState.enableNewsAnalysis = config.enableNewsAnalysis;
-        settingsState.analysisTimeframes = config.analysisTimeframes;
+        settingsState.analysisTimeframes = [...config.analysisTimeframes];
     }
 
     function formatIntervalLabel(seconds: number): string {
@@ -114,21 +99,13 @@
         return `${Math.round(seconds / 3600)}h`;
     }
 
-    // Detect current preset based on settings
+    // Detect current preset based on settings, against the shared table.
     $effect(() => {
-        const current = settingsState.marketAnalysisInterval;
-        const analyzeAll = settingsState.analyzeAllFavorites;
-        const cacheSize = settingsState.marketCacheSize;
-
-        if (current === 300 && !analyzeAll && cacheSize === 10) {
-            selectedPreset = "light";
-        } else if (current === 60 && !analyzeAll && cacheSize === 20) {
-            selectedPreset = "balanced";
-        } else if (current === 10 && analyzeAll && cacheSize === 50) {
-            selectedPreset = "pro";
-        } else {
-            selectedPreset = null;
-        }
+        selectedPreset = detectMarketAnalysisPreset({
+            marketAnalysisInterval: settingsState.marketAnalysisInterval,
+            analyzeAllFavorites: settingsState.analyzeAllFavorites,
+            marketCacheSize: settingsState.marketCacheSize,
+        });
     });
 </script>
 
@@ -456,14 +433,19 @@
     }
 
     .preset-btn:hover {
-        border-color: var(--primary-color);
-        background: var(--bg-hover);
+        border-color: var(--accent-color);
+        background: var(--bg-tertiary);
+    }
+
+    /* The tertiary ink is too faint on the hover surface. */
+    .preset-btn:hover .preset-specs {
+        color: var(--text-secondary);
     }
 
     .preset-btn.active {
-        border-color: var(--primary-color);
-        background: var(--primary-color, color-mix(in srgb, var(--success-color), transparent 90%));
-        box-shadow: 0 0 0 3px var(--primary-color, color-mix(in srgb, var(--success-color), transparent 80%));
+        border-color: var(--accent-color);
+        background: color-mix(in srgb, var(--accent-color), transparent 90%);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color), transparent 80%);
     }
 
     .preset-label {
@@ -511,7 +493,7 @@
 
     .current-value {
         font-weight: var(--font-semibold);
-        color: var(--primary-color);
+        color: var(--text-primary);
         font-size: 0.9rem;
     }
 
@@ -526,7 +508,7 @@
         width: 18px;
         height: 18px;
         cursor: pointer;
-        accent-color: var(--primary-color);
+        accent-color: var(--accent-color);
     }
 
     .badge {
@@ -541,8 +523,8 @@
     }
 
     .badge.active {
-        background: var(--primary-color, color-mix(in srgb, var(--success-color), transparent 80%));
-        color: var(--primary-color);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 
     .slider-container {
@@ -606,7 +588,7 @@
 
     .info-item .value {
         font-weight: var(--font-semibold);
-        color: var(--primary-color);
+        color: var(--text-primary);
         font-size: 0.95rem;
     }
 
@@ -638,9 +620,9 @@
         transition: all 0.2s;
     }
 
-    .timeframe-btn:hover:not([aria-disabled="true"]) {
-        border-color: var(--primary-color);
-        background: var(--bg-hover);
+    .timeframe-btn:hover:not([aria-disabled="true"], .selected) {
+        border-color: var(--accent-color);
+        background: var(--bg-tertiary);
     }
 
     .timeframe-btn[aria-disabled="true"] {
@@ -648,8 +630,8 @@
     }
 
     .timeframe-btn.selected {
-        border-color: var(--primary-color);
-        background: var(--primary-color);
-        color: white;
+        border-color: var(--btn-accent-bg);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 </style>

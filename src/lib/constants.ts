@@ -40,6 +40,11 @@ export const CONSTANTS = {
   LOCAL_STORAGE_LIVE_GRID_OPENINGS_KEY: "cachy_live_grid_openings",
   // FEAT-0879: what each live grid order has booked, so a reload books only what is new.
   LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY: "cachy_live_grid_fill_marks",
+  LOCAL_STORAGE_LIVE_GRID_FILL_DAMAGE_PREFIX: "cachy_live_grid_fill_damage:",
+  // ADR-0032: fills left after a journal reset, each waiting for the trader's answer.
+  LOCAL_STORAGE_LIVE_GRID_FILLS_HELD_KEY: "cachy_live_grid_fills_held",
+  // ADR-0032: the text of an unreadable journal, kept before it is replaced.
+  LOCAL_STORAGE_JOURNAL_COPY_PREFIX: "cachy_journal_unreadable:",
   LOCAL_STORAGE_LIVE_GRID_CLIENT_CYCLES_KEY: "cachy_live_grid_client_cycles",
   // FEAT-0012. Class A: simulated balances and positions are the user's
   // trading behaviour and stay on this device, like the journal.

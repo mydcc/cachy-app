@@ -2,7 +2,8 @@
 id: BUG-0885
 title: A recovered fill of a grid that is not running can be lost on reload
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -34,12 +35,17 @@ The mark is written before the fill is journalled.
 
 ## Fix
 
-Journal a fill, or keep it on the device, before its mark counts as booked.
+A booked fill is stored with its order's mark in one write and dropped only once
+the journal has reached the device (`journalState.persistNow`). A reload in
+between hands it out again; the journal id `live:<order>:<size>` keeps it from
+being booked twice. A fill the runtime got while the journal could not be stored
+is marked delivered, so a replay only journals it, and the beat drains waiting
+fills even when no grid runs.
 
 ## Acceptance criteria
 
-- [ ] A test reloads between the venue read and the drain and fails without the fix
-- [ ] The fill is journalled exactly once
+- [x] A test reloads between the venue read and the drain and fails without the fix
+- [x] The fill is journalled exactly once
 
 ## Out of scope
 

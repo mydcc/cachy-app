@@ -203,6 +203,15 @@ describe("ADR-0031 — the checks before a live start, arming or resume", () => 
         expect(triggered(undefined)).toEqual({ ok: false, reason: "account_unavailable" });
     });
 
+    it("never moves a grid to another account: the trader's own start keeps the stored binding", () => {
+        const confirmed = (boundAccountId?: string) =>
+            checkLiveGrid(liveGrid(), context({ bind: true, boundAccountId }));
+
+        expect(confirmed(undefined)).toEqual({ ok: true, accountId: "acc-1" });
+        expect(confirmed("acc-1")).toEqual({ ok: true, accountId: "acc-1" });
+        expect(confirmed("acc-2")).toEqual({ ok: false, reason: "account_unavailable" });
+    });
+
     it("refuses a grid that would open through the market at its start (decision 9, review 3 R5)", () => {
         expect(checkLiveGrid(liveGrid({ open_on_start: true }), context())).toEqual({
             ok: false,

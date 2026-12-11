@@ -91,8 +91,6 @@ const VITEST_EXCLUDE = [
   ".worktrees/**",
   // Playwright specs must only run via `npm run test:e2e`, not Vitest
   "tests/e2e/**",
-  // The WebGPU parity suite needs a real browser adapter: `npm run test:gpu`.
-  "tests/gpu/**",
   ...PERF_TESTS,
 ];
 
@@ -435,8 +433,7 @@ export default defineConfig({
                         name: "vendor",
                         test: /node_modules\/(?!@sveltejs\/kit\/src\/runtime)/,
                       },
-                      // Production Hardening: Split Shaders and WASM into dedicated chunks
-                      { name: "gpu-shaders", test: /shaders\/.*\.wgsl/ },
+                      // Production Hardening: Split WASM into a dedicated chunk
                       {
                         name: "wasm-engine",
                         test: /technicals-wasm|\.wasm/,

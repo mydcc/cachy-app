@@ -15,7 +15,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { CONSTANTS } from "../../lib/constants";
+import type { JournalEntry } from "../../stores/types";
+import { journalOrphanedGridFills } from "./gridBookBus";
+import { gridJournalHold } from "./liveGridFillHold";
+import { acquireLiveTabLock } from "./liveGridTabLock";
+import { createLiveFillBook } from "./liveGridVenue";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 import type { GridDocument } from "../../lib/rules/types";
@@ -92,6 +98,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     readPendingPage: async () => [],
     readPositions: async () => [],
     readPositionTpSl: async () => [],
+    readPositionHistory: async () => ({ data: [] }),
     readTrades: async () => ({ data: [] }),
     onExternalExit: () => undefined,
     fillMarks: { read: () => ({}), write: () => undefined },
@@ -105,7 +112,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     grids: () => grids,
     records: () => records,
     rangeStops: () => ({}),
-    journal: { addEntry: () => true, has: () => false },
+    journal: { addEntry: () => true, has: () => false, persist: () => true },
     openings: { read: () => ({}), write: () => undefined },
     accountSize: () => new Decimal(10000),
     liveBalance: () => new Decimal(5000),
@@ -191,6 +198,17 @@ describe("FEAT-0879 stage 3c — the venue's settings for the grid's own symbol"
     expect(await noMode.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
     expect(await noRead.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
     expect(await thrown.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
+  });
+});
+
+describe("BUG-0918 — whether the venue's book is owed", () => {
+  it("is owed before the first read, current after it", async () => {
+    const s = setup();
+    expect(s.wiring.env.live?.bookOwed()).toBe(true);
+
+    await s.wiring.reconcile();
+
+    expect(s.wiring.env.live?.bookOwed()).toBe(false);
   });
 });
 
@@ -512,7 +530,7 @@ describe("FEAT-0879 review #5 — the wiring reads a vanished position's trades"
       omsPositions: () => held as never,
       readTrades,
       onExternalExit,
-      journal: { addEntry, has: () => false },
+      journal: { addEntry, has: () => false, persist: () => true },
     });
     await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
     s.wiring.env.fills();
@@ -618,6 +636,36 @@ describe("FEAT-0879 review 3 R1 — the venue drives the runtime", () => {
 
     await vi.waitFor(() => expect(onBookCurrent).toHaveBeenCalledTimes(1));
     expect(readPendingPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the funding notes of ended runs on every beat, with nothing running (FEAT-0904)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { wiring, records } = setup();
+      records["g-1"] = { status: "closed", liveAccountId: "acc-1" };
+      const forget = vi.fn();
+      wiring.env.forgetDroppedFunding = forget;
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(forget).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles the funding of ended runs on a beat with nothing running (FEAT-0904)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { wiring, records } = setup();
+      records["g-1"] = { status: "closed", liveAccountId: "acc-1" };
+      const settle = vi.fn();
+      wiring.env.settleEndedFunding = settle;
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(settle).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("feeds the live price to the symbols a grid waits on, on every beat", async () => {
@@ -1237,5 +1285,287 @@ describe("BUG-0884 — the back-off belongs to the account session it grew in", 
     await refuse();
     at += RECONCILE_RETRY_MS;
     expect(await s.wiring.reconcile()).toBe(true);
+  });
+});
+
+describe("BUG-0885 — a fill waiting on the device is journalled without a running grid", () => {
+  it("books it on the next beat after a reload", async () => {
+    vi.useFakeTimers();
+    try {
+      let stored: Record<string, unknown> = {};
+      const fillMarks = {
+        read: () => stored,
+        write: (all: unknown) => {
+          stored = JSON.parse(JSON.stringify(all));
+        },
+      };
+      createLiveFillBook(fillMarks).apply({
+        clientId: "grid:g-1:s0:open",
+        orderId: "o-1",
+        side: "BUY",
+        status: "FILLED",
+        filledQty: "0.01",
+        avgPrice: "40000",
+        at: 1,
+        account: "acc-1",
+      });
+      const addEntry = vi.fn(() => true);
+      setup({
+        fillMarks,
+        records: () => ({}),
+        journal: { addEntry, has: () => false, persist: () => true },
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(createLiveFillBook(fillMarks).hasQueued("g-1")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("BUG-0885 — a waiting fill nothing can drain leaves the beat idle", () => {
+  it.each([
+    ["of a grid that is gone", "grid:g-gone:s0:open", "acc-1"],
+    ["of another account", "grid:g-1:s0:open", "acc-2"],
+  ])("does not read the book for a fill %s", async (_, clientId, account) => {
+    vi.useFakeTimers();
+    try {
+      let stored: Record<string, unknown> = {};
+      const fillMarks = {
+        read: () => stored,
+        write: (all: unknown) => {
+          stored = JSON.parse(JSON.stringify(all));
+        },
+      };
+      createLiveFillBook(fillMarks).apply({
+        clientId,
+        orderId: "o-1",
+        side: "BUY",
+        status: "FILLED",
+        filledQty: "0.01",
+        avgPrice: "40000",
+        at: 1,
+        account,
+      });
+      const s = setup({ fillMarks, records: () => ({}) });
+      const fills = vi.spyOn(s.wiring.env, "fills");
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(fills).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("BUG-0887 — a grid with a fill the journal lacks", () => {
+  const storedMarks = {
+    read: () => JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY) ?? "{}"),
+    write: (all: unknown) =>
+      localStorage.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY, JSON.stringify(all)),
+  };
+  const storedJournal = (entries: JournalEntry[]) => ({
+    addEntry: (entry: JournalEntry) => {
+      entries.push(entry);
+      return true;
+    },
+    has: (id: string) => entries.some((entry) => String(entry.id) === id),
+    persist: () => {
+      localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, JSON.stringify(entries));
+      return true;
+    },
+  });
+
+  beforeEach(() => {
+    localStorage.clear();
+    createLiveFillBook(storedMarks).apply({
+      clientId: "grid:g-1:s0:open",
+      orderId: "o-1",
+      side: "BUY",
+      status: "FILLED",
+      filledQty: "0.01",
+      avgPrice: "40000",
+      at: 1,
+      account: "gone",
+    });
+  });
+
+  it("journals an orphaned grid's waiting fill under its old account, with no account active", () => {
+    const entries: JournalEntry[] = [];
+    setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: storedJournal(entries),
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+    });
+    expect(gridJournalHold("g-1")).toBe("waiting");
+
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id: "live:o-1:0.01", accountId: "gone", botId: "g-1", isPaper: false });
+    // The venue named no fee: estimated at the taker rate, never left out.
+    expect(entries[0].fees?.toString()).toBe("0.24");
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("books a fill observed under another account under the grid's removed one", () => {
+    localStorage.clear();
+    createLiveFillBook(storedMarks).apply({
+      clientId: "grid:g-1:s0:open",
+      orderId: "o-2",
+      side: "BUY",
+      status: "FILLED",
+      filledQty: "0.01",
+      avgPrice: "40000",
+      at: 2,
+      account: "other",
+    });
+    const entries: JournalEntry[] = [];
+    setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: storedJournal(entries),
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+    });
+
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries.map((entry) => entry.accountId)).toEqual(["gone"]);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("books it on a second try once the journal reaches the device again", () => {
+    const entries: JournalEntry[] = [];
+    const journal = storedJournal(entries);
+    let full = true;
+    setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: { ...journal, persist: () => !full && journal.persist() },
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+    });
+    journalOrphanedGridFills("g-1", "gone");
+    expect(gridJournalHold("g-1")).toBe("waiting");
+
+    full = false;
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries).toHaveLength(1);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("books it where the browser offers no tab locks at all: no tab could ever hold one", () => {
+    const entries: JournalEntry[] = [];
+    setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: storedJournal(entries),
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+      tabLock: acquireLiveTabLock(undefined),
+    });
+
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries).toHaveLength(1);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("writes no journal from a second tab, which would overwrite the first one's", () => {
+    const entries: JournalEntry[] = [];
+    const s = setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: storedJournal(entries),
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+    });
+    s.setTabHeld(false);
+
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(entries).toHaveLength(0);
+    expect(gridJournalHold("g-1")).toBe("waiting");
+  });
+
+  it("leaves the fill waiting when the journal does not reach the device", () => {
+    const s = setup({
+      activeAccount: () => undefined,
+      fillMarks: storedMarks,
+      journal: { addEntry: () => true, has: () => false, persist: () => false },
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "gone" } }),
+    });
+
+    journalOrphanedGridFills("g-1", "gone");
+
+    expect(gridJournalHold("g-1")).toBe("waiting");
+    s.wiring.teardown();
+    expect(gridJournalHold("g-1")).toBe("waiting");
+  });
+});
+
+describe("BUG-0888 — a grid bound to another account keeps its waiting fills", () => {
+  const storedMarks = {
+    read: () => JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY) ?? "{}"),
+    write: (all: unknown) =>
+      localStorage.setItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY, JSON.stringify(all)),
+  };
+  const entries: JournalEntry[] = [];
+  let full = false;
+  const journal = {
+    addEntry: (entry: JournalEntry) => {
+      entries.push(entry);
+      return true;
+    },
+    has: (id: string) => entries.some((entry) => String(entry.id) === id),
+    persist: () => {
+      if (!full) localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, JSON.stringify(entries));
+      return !full;
+    },
+  };
+  const rebound = () => {
+    const s = setup({
+      fillMarks: storedMarks,
+      journal,
+      records: () => ({ "g-1": { status: "closed", liveAccountId: "acc-0" } }),
+    });
+    return () => s.wiring.env.releaseReboundFills?.("g-1", "acc-0", "acc-1");
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    entries.length = 0;
+    full = false;
+    createLiveFillBook(storedMarks).apply({
+      clientId: "grid:g-1:s0:open",
+      orderId: "o-1",
+      side: "BUY",
+      status: "FILLED",
+      filledQty: "0.01",
+      avgPrice: "40000",
+      at: 1,
+      account: "acc-0",
+    });
+  });
+
+  it("journals them under the account it leaves, never the new one", () => {
+    expect(rebound()()).toBe(true);
+
+    expect(entries.map((entry) => entry.accountId)).toEqual(["acc-0"]);
+    expect(gridJournalHold("g-1")).toBeNull();
+  });
+
+  it("says no while the journal does not reach the device, and yes on a later try", () => {
+    const release = rebound();
+    full = true;
+    expect(release()).toBe(false);
+    expect(gridJournalHold("g-1")).toBe("waiting");
+
+    full = false;
+    expect(release()).toBe(true);
+    expect(entries).toHaveLength(1);
   });
 });

@@ -111,6 +111,9 @@ describe("the OMS order, as the book reads it", () => {
             leverage: "5",
         });
         expect(mapOmsPosition(omsPosition()).positionId).toBeUndefined();
+        // FEAT-0904: handed on when stated, never invented.
+        expect(mapOmsPosition(omsPosition({ funding: new Decimal("-0.2") })).funding).toBe("-0.2");
+        expect(mapOmsPosition(omsPosition())).not.toHaveProperty("funding");
     });
 });
 
@@ -169,7 +172,10 @@ describe("the OMS-backed book", () => {
         });
         first.subscribe();
         before.forEach((fn) => fn(omsOrder({ filledAmount: new Decimal("0.004") })));
-        expect(first.drainFills("g-1").map((f) => f.qty.toString())).toEqual(["0.004"]);
+        const drained = first.drainFills("g-1");
+        expect(drained.map((f) => f.qty.toString())).toEqual(["0.004"]);
+        // Journalled; an unsettled fill would come back too (BUG-0885).
+        drained.forEach((f) => first.settleFill(f));
 
         // A new page: a new book over the same device storage.
         const after = new Set<(order: OMSOrder) => void>();

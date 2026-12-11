@@ -60,16 +60,21 @@
     stopGridBot,
   } from "../../stores/alerts.svelte";
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
-  import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
+  import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
   import { gridRunPnl, type GridRunPnl } from "../../lib/calculators/gridRunPnl";
+  import { gridRunFunding, type GridRunFunding } from "../../lib/calculators/gridRunFunding";
   import { botsState } from "../../stores/botsState.svelte";
+  import { activeAccount } from "../../stores/settings/activeAccount";
   import {
     PAPER_ACCOUNT,
     isBotAccountExecuting,
+    isLiveGrid,
   } from "../../services/alertEngine/botAccount";
+  import { gridRuntime } from "../../services/alertEngine/gridRuntime";
+  import { deriveGridState, type GridBook } from "../../services/alertEngine/gridState";
   import { paperState, type PaperPosition } from "../../stores/paperTrading.svelte";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import type { OMSPosition } from "../../services/omsTypes";
@@ -108,6 +113,28 @@
     const handle = setInterval(() => {
       botsState.now = Date.now();
     }, BOT_CLOCK_TICK_MS);
+    return () => clearInterval(handle);
+  });
+
+  /**
+   * BUG-0910 — the venue book is not reactive, so live grid rows are read
+   * again on a clock, as the bot tab does. Only rows with a live grid listen.
+   */
+  const LIVE_ROW_TICK_MS = 2_000;
+  let liveTick = $state(0);
+
+  let hasLiveGrid = $derived.by(() => {
+    void alertState.gridsVersion;
+    try {
+      return readGrids().some(isLiveGrid);
+    } catch {
+      return false;
+    }
+  });
+
+  $effect(() => {
+    if (!hasLiveGrid) return;
+    const handle = setInterval(() => (liveTick += 1), LIVE_ROW_TICK_MS);
     return () => clearInterval(handle);
   });
 
@@ -161,6 +188,8 @@
     /** FEAT-0876 — a grid stored before every grid had to state its leverage. */
     leverageMissing: boolean;
     startRefusedReason: string | null;
+    /** The trend filter holds back new entries; nothing else on the row says so. */
+    trendHint: TranslationKey | null;
     spacing: "arithmetic" | "geometric";
     levelCount: number;
     filledCount: number;
@@ -172,6 +201,11 @@
     pnl: Decimal | null;
     /** FEAT-0868 — completed cycles and realised result of the current run. */
     runPnl: GridRunPnl | null;
+    /** FEAT-0904 — a live run's funding, apart from its PnL. */
+    funding: GridRunFunding | null;
+    /** No controls: listed only so its funding can be read. */
+    readOnly: boolean;
+    live: boolean;
   }
 
   type Row = BotRow | GridRow | LingeringRow;
@@ -293,6 +327,49 @@
     // The lingering rows: positions the book stamps as bot-owned whose bot
     // the states map has no entry for. The states map above was keyed off
     // the same rule read, so "no entry" is settled, not racy.
+    let storedGrids: GridDocument[] = [];
+    if (!botsState.gridDegraded.grids) {
+      try {
+        storedGrids = readGrids();
+      } catch {
+        storedGrids = [];
+      }
+    }
+
+    const ownedIds = new Set([
+      ...botRows.map((row) => row.id),
+      ...storedGrids.map((g) => g.id),
+    ]);
+    const lingering: LingeringRow[] = [];
+    // The lingering rows live on the paper book, so they follow the paper
+    // account: listed only while it executes.
+    const paperExecuting = executing === PAPER_ACCOUNT;
+    for (const position of paperExecuting ? positions : []) {
+      if (position.origin !== "bot" || position.botId === undefined) continue;
+      if (ownedIds.has(position.botId)) continue;
+      lingering.push({ kind: "lingering", botId: position.botId, position });
+    }
+
+    botRows.sort((a, b) => {
+      const rank = STATE_RANK[a.life.state] - STATE_RANK[b.life.state];
+      if (rank !== 0) return rank;
+      const symbol = a.symbol.localeCompare(b.symbol);
+      if (symbol !== 0) return symbol;
+      return a.name.localeCompare(b.name);
+    });
+    lingering.sort((a, b) => a.position.symbol.localeCompare(b.position.symbol));
+
+    return [...botRows, ...lingering];
+  });
+
+  /**
+   * The grid rows, apart from the rest: only they are read again on the live
+   * beat.
+   */
+  let gridRowList = $derived.by<GridRow[]>(() => {
+    const positions = paperState.positions;
+    if (botsState.degraded.rules) return [];
+    const executing = botsState.executingAccount;
     const gridStates = botsState.gridStates;
     let storedGrids: GridDocument[] = [];
     let runtimeRecords: ReturnType<typeof readGridStates> = {};
@@ -305,21 +382,44 @@
       }
     }
 
+    // BUG-0910: a live grid is the venue's, never the paper book's.
+    if (hasLiveGrid) void liveTick;
+    const venueBook = hasLiveGrid ? gridRuntime.liveBook() : null;
+    const noVenueBook: GridBook = { executingAccount: null, positions: [], orders: [], bookUnreadable: false };
+
     const gridRows: GridRow[] = [];
     for (const grid of storedGrids) {
       if (typeof grid.id !== "string") continue;
-      const life = gridStates.get(grid.id);
+      const live = isLiveGrid(grid);
+      const venue = live ? (venueBook ?? noVenueBook) : null;
+      const life = venue ? deriveGridState(grid, runtimeRecords[grid.id], venue) : gridStates.get(grid.id);
       if (!life) continue;
-      // When paper trading is off, closed grids stay out of the unavailable view;
-      // non-closed grids render their `account_unavailable` row per FEAT-0819 AC 17.
-      if (executing !== PAPER_ACCOUNT && life.status === "closed") continue;
       // FEAT-0871: a neutral grid can hold a long and a short position at once.
-      const ownedPositions = positions.filter(
+      const ownedPositions = (venue?.positions ?? positions).filter(
         (p) => p.origin === "bot" && p.botId === grid.id && parseDecimal(p.amount).gt(0),
       );
-      const restingOrderCount = paperState.orders.filter(
+      const restingOrderCount = (venue?.orders ?? paperState.orders).filter(
         (o) => o.origin === "bot" && o.botId === grid.id && o.planGroupId === undefined,
       ).length;
+      // When paper trading is off, closed grids stay out of the unavailable view;
+      // non-closed grids render their `account_unavailable` row per FEAT-0819 AC 17.
+      // FEAT-0904: an ended live run of the active account with funding stays,
+      // to read its figure.
+      // A live one the venue still shows exposure for keeps its stop.
+      const readOnly =
+        executing !== PAPER_ACCOUNT &&
+        life.status === "closed" &&
+        !(live && (ownedPositions.length > 0 || restingOrderCount > 0));
+      if (
+        readOnly &&
+        !(
+          live &&
+          runtimeRecords[grid.id]?.liveAccountId === activeAccount()?.id &&
+          Object.keys(runtimeRecords[grid.id]?.funding ?? {}).length > 0
+        )
+      ) {
+        continue;
+      }
       const openSlotsCount = runtimeRecords[grid.id]?.openSlots?.length ?? 0;
       const trailShifts = runtimeRecords[grid.id]?.trailShifts ?? 0;
       // FEAT-0872: once trailed, the closes of levels left behind are not the
@@ -355,6 +455,7 @@
           life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
             ? (runtimeRecords[grid.id]?.startRefusedReason ?? "")
             : null,
+        trendHint: gridTrendHintKey(grid.trend_filter !== undefined, runtimeRecords[grid.id], life.status),
         spacing: grid.spacing,
         levelCount: grid.level_count,
         filledCount,
@@ -363,30 +464,16 @@
         positions: ownedPositions.map((position) => ({ position, pnl: null })),
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
+        // A frozen row is not sampled either: its figure stands still.
+        funding: gridRunFunding(
+          runtimeRecords[grid.id]?.funding,
+          life.status === "closed" ? "ended" : life.status === "account_unavailable" ? "frozen" : "running",
+        ),
+        readOnly,
+        live,
       });
     }
 
-    const ownedIds = new Set([
-      ...botRows.map((row) => row.id),
-      ...storedGrids.map((g) => g.id),
-    ]);
-    const lingering: LingeringRow[] = [];
-    // The lingering rows live on the paper book, so they follow the paper
-    // account: listed only while it executes.
-    const paperExecuting = executing === PAPER_ACCOUNT;
-    for (const position of paperExecuting ? positions : []) {
-      if (position.origin !== "bot" || position.botId === undefined) continue;
-      if (ownedIds.has(position.botId)) continue;
-      lingering.push({ kind: "lingering", botId: position.botId, position });
-    }
-
-    botRows.sort((a, b) => {
-      const rank = STATE_RANK[a.life.state] - STATE_RANK[b.life.state];
-      if (rank !== 0) return rank;
-      const symbol = a.symbol.localeCompare(b.symbol);
-      if (symbol !== 0) return symbol;
-      return a.name.localeCompare(b.name);
-    });
     gridRows.sort((a, b) => {
       const rank = GRID_STATE_RANK[a.life.status] - GRID_STATE_RANK[b.life.status];
       if (rank !== 0) return rank;
@@ -394,9 +481,7 @@
       if (symbol !== 0) return symbol;
       return a.name.localeCompare(b.name);
     });
-    lingering.sort((a, b) => a.position.symbol.localeCompare(b.position.symbol));
-
-    return [...gridRows, ...botRows, ...lingering];
+    return gridRows;
   });
 
   /**
@@ -420,7 +505,8 @@
   }
 
   let rows = $derived.by<Row[]>(() => {
-    if (botsState.executingAccount !== PAPER_ACCOUNT) return baseRows;
+    const allRows: Row[] = [...gridRowList, ...baseRows];
+    if (botsState.executingAccount !== PAPER_ACCOUNT) return allRows;
     const pricedById = new Map(
       (pricedPositions ?? []).map((position) => [position.positionId, position]),
     );
@@ -429,7 +515,7 @@
         (position) => [position.positionId, position],
       ),
     );
-    return baseRows.map((row) => {
+    return allRows.map((row) => {
       if (row.kind !== "grid" || row.positions.length === 0) return row;
       const priced = row.positions.map(({ position }) => {
         const omsMatch = pricedById.get(position.positionId);
@@ -667,8 +753,9 @@
         : offer
           ? await resumeGridBot(row.id, { confirmLiquidationRisk: true, acceptedRisks: offer.risks })
           : await resumeGridBot(row.id);
+      alertState.gridsVersion += 1;
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        gridErrorById[row.id] = $_(gridRefusalKey(res.reason, row.live));
         const next = resuming ? gridRiskOffer(res.reason, "resume", row.life.status) : null;
         if (next !== null) gridRiskOfferById[row.id] = next;
       }
@@ -676,6 +763,12 @@
       pendingGridIds.delete(row.id);
     }
   }
+
+  // A confirmation asked on a readable row is not offered again later.
+  $effect(() => {
+    const asked = gridRowList.find((row) => row.id === stopConfirmGridId);
+    if (asked?.life.status === "account_unavailable") stopConfirmGridId = null;
+  });
 
   function requestStopGrid(row: GridRow): void {
     delete gridErrorById[row.id];
@@ -688,8 +781,9 @@
     stopConfirmGridId = null;
     try {
       const res = await stopGridBot(row.id);
+      alertState.gridsVersion += 1;
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        gridErrorById[row.id] = $_(gridRefusalKey(res.reason, row.live));
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -807,9 +901,10 @@
                 </span>
               </div>
 
-              {#if row.life.status !== "account_unavailable"}
+              {#if row.life.status !== "account_unavailable" && !row.readOnly}
                 <div class="flex items-center gap-1">
-                  {#if row.life.status === "armed" || row.life.status === "closed"}
+                  {#if !row.live && (row.life.status === "armed" || row.life.status === "closed")}
+                    <!-- A live start needs the control centre's confirmation. -->
                     <button
                       type="button"
                       class="py-1 px-2 text-[10px] bg-accent-paired hover-bg-accent-paired rounded transition-colors"
@@ -865,14 +960,14 @@
               {/if}
             </div>
 
-            {#if stopConfirmGridId === row.id}
+            {#if stopConfirmGridId === row.id && !row.readOnly && row.life.status !== "account_unavailable"}
               <p
                 class="text-xs text-[var(--warning-color)] flex items-center gap-2 flex-wrap"
                 data-testid="grid-stop-confirm"
                 role="alert"
               >
                 {#if row.positions.length > 0}
-                  {$_("botsList.grid.stopConfirmWithPosition", {
+                  {$_(row.live ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
                     values: {
                       orders: row.restingOrderCount,
                       side: row.positions.map(({ position }) => position.side.toUpperCase()).join(" + "),
@@ -956,7 +1051,13 @@
                 role="status"
                 data-testid="grid-account-unavailable"
               >
-                {$_("botsList.grid.accountUnavailable")}
+                {$_(row.live ? "botsList.grid.liveUnavailable" : "botsList.grid.accountUnavailable")}
+              </p>
+            {/if}
+
+            {#if row.trendHint}
+              <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-trend-blocked">
+                {$_(row.trendHint)}
               </p>
             {/if}
 
@@ -972,7 +1073,7 @@
               </p>
               {@const offer = gridRiskOfferById[row.id]}
               <!-- FEAT-0876: an offer stands only in the state it was refused in. -->
-              {#if offer && offer.status === row.life.status}
+              {#if offer && offer.status === row.life.status && !row.readOnly}
                 <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
                   {#each offer.keys as key (key)}
                     <li>{$_(key)}</li>
@@ -1029,6 +1130,23 @@
                   >
                     {total.gt(0) ? "+" : ""}{formatDynamicDecimal(total)}
                   </span>
+                {/if}
+              </p>
+            {/if}
+
+            {#if row.funding}
+              <p
+                class="text-xs text-[var(--text-secondary)]"
+                title={$_("botsList.grid.fundingHint")}
+                data-testid="grid-run-funding"
+              >
+                {$_("botsList.grid.funding")}
+                <!-- Uncoloured: the venue does not document which sign is paid. -->
+                <span class="font-mono text-[var(--text-primary)]">
+                  {row.funding.total === null ? "—" : formatDynamicDecimal(row.funding.total)}
+                </span>
+                {#if row.funding.incomplete}
+                  {$_("botsList.grid.fundingIncomplete")}
                 {/if}
               </p>
             {/if}

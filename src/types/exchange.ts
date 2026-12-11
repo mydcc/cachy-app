@@ -78,6 +78,12 @@ export interface NormalizedPosition {
   marginRate?: string;
   realizedPnl?: string;
   /**
+   * Bitunix-only (`funding` on Get Pending Positions, docs/bitunix-api/
+   * 05_position.md): the funding fee the venue has booked against this
+   * position so far, in quote. `realizedPNL` excludes it.
+   */
+  funding?: string;
+  /**
    * UTA position mode as the venue sends it (`hedge_mode`, …). Carried so the
    * order port can choose its request shape (BUG-0597) and the store can
    * surface the mode (BUG-0596); interpreted at the boundary that uses it,

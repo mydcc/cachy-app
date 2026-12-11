@@ -11,9 +11,8 @@
 settled that a strategy is a versioned `RuleDocument` evaluated on closed
 candles, and that the same document serves an alert, a backtest and — one
 day — an agent. 1.6.0 built the middle of that ladder: the Super-Alert panel
-arms `notify` rules and the Automation tab (Settings → Automation,
-`src/components/settings/tabs/AutomationTab.svelte`) arms `simulate` bots,
-both evaluated by the same rule evaluator
+arms `notify` rules and the automation desk in Alerts & Bots arms `simulate`
+bots, both evaluated by the same rule evaluator
 (`technicals-wasm/src/rule/`, exposed to JS per FEAT-0387, evaluated on
 candle close).
 
@@ -74,7 +73,7 @@ acting are two consequences of one event.
 `RuleAction::validate`
 (`technicals-wasm/src/rule/consequence.rs`) accepts `send` as long as an
 order intent is present; what it refuses is contradiction. The level is
-gated by `RuleDocument::authorise(requested)`: the Automation tab writes
+gated by `RuleDocument::authorise(requested)`: the bot editor writes
 `simulate` only, and `authorise(Send)` on a `simulate` document refuses —
 pinned by a core test. Should a `send` rule fire anyway, it is refused with
 `level-not-supported` through the normal refusal channel (BUG-0487) — never

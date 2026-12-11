@@ -40,5 +40,3 @@ export const AccountRequestSchema = z.object({
       marginMode: z.enum(["cross", "isolated"]).optional()
   }).optional()
 });
-
-export type AccountRequest = z.infer<typeof AccountRequestSchema>;

@@ -5,7 +5,7 @@ Crawled on: 2026-09-28
 
 The Position group of the Bitget **Classic** futures API. It is the smallest group in the Classic futures surface: the leverage-tier configuration for a symbol, live position reads (single and all), the auto-deleveraging (ADL) queue rank, and closed-position history.
 
-Cachy wires none of these; see `INTEGRATION_STATUS.md`.
+Cachy reads current positions from UTA V3 (`/api/v3/position/current-position`); the remaining Classic position endpoints below are not called. See `INTEGRATION_STATUS.md`.
 
 > **Two structural anomalies, both confirmed on the live pages.** `Get Position Tier` is a *public, IP-scoped* endpoint served from the **market** path `/api/v2/mix/market/query-position-lever`, not the position path — it is the only public endpoint in this group and the only one scoped per IP. `Get Position Adl Rank` lives at `/api/v2/mix/position/adlRank`, the sole **camelCase** path segment anywhere in Classic V2, and its `adlRank` response field is explicitly marked **deprecated** in favour of `rank`.
 >

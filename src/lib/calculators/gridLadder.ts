@@ -472,6 +472,23 @@ export function minimumViableSpacing(feeRate: Decimal): Decimal | null {
   return feeRate.times(2).div(new Decimal(1).minus(feeRate));
 }
 
+/**
+ * Whether some slot's round trip earns no more than its fees, so every cycle
+ * of it loses money: its spacing is at or below `minimumViableSpacing`. A rate
+ * that is not a fee answers `true` — nothing then shows the cycle pays.
+ */
+export function gridSlotsBelowFee(slots: readonly GridSlot[], feeRate: Decimal): boolean {
+  const minViable = minimumViableSpacing(feeRate);
+  if (minViable === null) return true;
+  return slots.some((slot) => {
+    const low = Decimal.min(slot.openPrice, slot.closePrice);
+    const high = Decimal.max(slot.openPrice, slot.closePrice);
+    // A slot with no usable lower price shows nothing that pays: refuse.
+    if (!low.isFinite() || !low.gt(0) || !high.isFinite()) return true;
+    return high.div(low).minus(1).lte(minViable);
+  });
+}
+
 /** The narrowest slot of a ladder, as a fraction of its lower line. */
 export function narrowestSpacing(lines: Decimal[]): Decimal | null {
   let narrowest: Decimal | null = null;

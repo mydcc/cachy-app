@@ -363,6 +363,7 @@ class WindowRegistry {
             changelog: readerConfig('changelog'),
             privacy: readerConfig('privacy'),
             whitepaper: readerConfig('whitepaper'),
+            gridbot: readerConfig('gridbot'),
 
             // Journal Window overrides
             journal: {

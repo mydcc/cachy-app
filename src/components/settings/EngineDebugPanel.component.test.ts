@@ -68,7 +68,7 @@ vi.mock("../../services/toastService.svelte", () => ({
 }));
 
 interface StrategyProbe {
-    recordMetrics: (engine: "ts" | "wasm" | "gpu", duration: number, success: boolean, candleCount?: number) => void;
+    recordMetrics: (engine: "ts" | "wasm", duration: number, success: boolean, candleCount?: number) => void;
     recordCacheHit: () => void;
     recordCacheMiss: () => void;
 }

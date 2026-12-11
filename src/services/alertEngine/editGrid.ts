@@ -30,15 +30,22 @@
  *   saving it. Rewriting the ladder of a running grid would leave its resting
  *   orders and open slots describing a ladder the document no longer has.
  *
- * Either refusal writes nothing.
+ * A live grid has two more (BUG-0918): its own account's venue book must be
+ * readable, and no fill may still wait for the journal.
+ *
+ * Every refusal writes nothing.
  */
 
 import type { Decimal } from "decimal.js";
 import type { EvaluationCandle, GridDocument, TimeframeString } from "../../lib/rules/types";
 import type { GridActionResult, GridStartOptions } from "./gridRuntime";
+import type { GridBacktestCacheOutcome } from "./gridBacktestOnCache";
+import type { GridLoadOptions } from "./gridCandleLoader";
 import type { PositionTier } from "../../stores/market/types";
 import { readGrids, readGridState, saveGrid } from "./gridStore";
 import { deriveGridState, type GridBook } from "./gridState";
+import { isGridAccountExecuting, isLiveGrid } from "./botAccount";
+import { gridJournalHold, type GridJournalHold } from "./liveGridFillHold";
 
 /**
  * What the grid editor's host reads from the app: the paper account, the
@@ -48,8 +55,10 @@ import { deriveGridState, type GridBook } from "./gridState";
  * Read through getters: every read is live.
  */
 export interface GridEditorContext {
-  /** Paper taker fee as a fraction (6 bps → `0.0006`). */
-  readonly feeRate: Decimal;
+  /** Taker fee as a fraction (6 bps → `0.0006`) of the account the grid trades on (BUG-0916). */
+  feeRate(live: boolean): Decimal;
+  /** The maker fee of the same account. */
+  makerFeeRate(live: boolean): Decimal;
   /** Paper account equity in quote currency. */
   readonly equity: Decimal;
   /**
@@ -61,10 +70,30 @@ export interface GridEditorContext {
   tiersFor(symbol: string): readonly PositionTier[] | undefined;
   /** Save & start needs a paper account to start on. */
   readonly paperEnabled: boolean;
-  /** The paper book as `saveGridEdit` judges a grid against it. */
-  book(): GridBook;
+  /**
+   * The book `saveGridEdit` judges a grid against: the venue's for a live grid,
+   * marked unreadable when there is none, else the paper book (BUG-0918).
+   */
+  book(live: boolean): GridBook;
   candlesFor(symbol: string, timeframe: TimeframeString): readonly EvaluationCandle[];
   stepsFor(symbol: string): { priceStep?: Decimal; quantityStep?: Decimal };
+  /** Symbols the symbol field suggests: favourites and the markets already loaded. */
+  symbols?(): readonly string[];
+  /**
+   * FEAT-0880 — replay a grid on the candles cached for the venue (ADR-0033).
+   * Absent where no cache is read.
+   */
+  backtest?(grid: GridDocument, options?: GridLoadOptions): Promise<GridBacktestCacheOutcome>;
+  /**
+   * Candles for a market nobody has open: read from the device cache, else
+   * fetched from the venue and cached. Closed candles only. `failed` says the
+   * venue could not be reached, so an empty result is not "no such market".
+   */
+  loadCandles?(
+    symbol: string,
+    timeframe: TimeframeString,
+    options?: GridLoadOptions,
+  ): Promise<{ candles: readonly EvaluationCandle[]; failed: boolean }>;
   /** Start a stored grid through the runtime. */
   start(gridId: string, options?: GridStartOptions): Promise<GridActionResult>;
   /** The grid store changed; lists re-read it. */
@@ -89,6 +118,44 @@ export class GridRunningError extends Error {
     super(`grid ${gridId} is not armed or closed`);
     this.name = "GridRunningError";
   }
+}
+
+/** A live grid whose own account's book cannot be read right now. */
+export class GridVenueUnreadError extends Error {
+  public readonly translationKey = "settings.automation.grid.editVenueUnread";
+
+  constructor(gridId: string) {
+    super(`the venue book of grid ${gridId} cannot be read`);
+    this.name = "GridVenueUnreadError";
+  }
+}
+
+const FILL_HOLD_KEYS: Record<GridJournalHold, string> = {
+  waiting: "settings.automation.grid.editFillWaiting",
+  unreadable: "settings.automation.grid.editFillsUnreadable",
+  "journal-unreadable": "settings.automation.grid.editJournalUnreadable",
+  decision: "settings.automation.grid.editFillDecision",
+};
+
+/** A live grid the journal holds back: only this document can book its fills. */
+export class GridFillWaitingError extends Error {
+  public readonly translationKey: string;
+
+  constructor(gridId: string, hold: GridJournalHold) {
+    super(`grid ${gridId} is held by its journal: ${hold}`);
+    this.name = "GridFillWaitingError";
+    this.translationKey = FILL_HOLD_KEYS[hold];
+  }
+}
+
+/** BUG-0918 — a closed grid's state says nothing about the venue, so ask here. */
+function assertLiveEditable(grid: GridDocument, book: GridBook): void {
+  const boundAccountId = readGridState(grid.id)?.liveAccountId;
+  if (book.bookUnreadable || !isGridAccountExecuting(grid, book.executingAccount, boundAccountId)) {
+    throw new GridVenueUnreadError(grid.id);
+  }
+  const hold = gridJournalHold(grid.id);
+  if (hold !== null) throw new GridFillWaitingError(grid.id, hold);
 }
 
 export interface GridEdit {
@@ -140,6 +207,7 @@ export function saveGridEdit({ snapshot, edited }: GridEdit, book: GridBook): Gr
     if (!current || !sameDocument(current, snapshot)) {
       throw new GridConflictError(snapshot.id);
     }
+    if (isLiveGrid(current)) assertLiveEditable(current, book);
     if (!isGridEditable(current, book)) throw new GridRunningError(snapshot.id);
   }
   const written = saveGrid(edited).find((grid) => grid.id === edited.id);

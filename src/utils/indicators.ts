@@ -541,12 +541,24 @@ export const JSIndicators = {
     let cumVol = 0;
     let cumVolPrice = 0;
     let lastDay = -1;
+    // Day of month of the last UTC day seen. Every candle of one UTC day has
+    // the same day of month, so the Date is built once per day instead of
+    // once per candle (it was most of this function's cost). The key truncates
+    // like Date does, and a time outside Date's range gets no key, so it falls
+    // through to Date and yields the same NaN day as before.
+    let cachedDayKey = NaN;
+    let cachedDayOfMonth = NaN;
 
     for (let i = 0; i < close.length; i++) {
       // Reset Logic
       if (anchor?.mode === "session" && time && time[i]) {
-        const date = new Date(time[i]);
-        const currentDay = date.getUTCDate();
+        const ms = Math.trunc(time[i]);
+        const dayKey = Math.abs(ms) <= 8.64e15 ? Math.floor(ms / 86_400_000) : NaN;
+        if (dayKey !== cachedDayKey) {
+          cachedDayKey = dayKey;
+          cachedDayOfMonth = new Date(time[i]).getUTCDate();
+        }
+        const currentDay = cachedDayOfMonth;
 
         // If initialized and day changed, reset
         if (lastDay !== -1 && currentDay !== lastDay) {

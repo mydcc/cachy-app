@@ -3,7 +3,6 @@ id: BUG-0598
 title: "The Bitget WebSocket connects to the decommissioned V1 stream, and V2 splits it into two hosts with two lifecycles"
 type: bug
 status: specced
-assignee: unassigned
 priority: P1
 milestone: none
 created: "2026-09-30"
@@ -12,7 +11,6 @@ area: exchange
 data_class: none
 adr: none
 depends_on: [BUG-0581]
-branch: fix/bug-0598-ws-private-lifecycle
 ---
 
 # Migrate the Bitget WebSocket from the V1 stream to the V2 public/private pair

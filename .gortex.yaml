@@ -8,3 +8,20 @@ semantic:
       enabled: true
     - name: rust-analyzer
       enabled: true
+
+# MinHash/LSH near-duplicate detection is off: its per-build corpus
+# recompute aborts with "visible shingled clone body <id> has no owner
+# corpus row" whenever an edit shifts a component's `<script>` line, and
+# the indexer then retries that build without backoff until the machine
+# is saturated. Trade-off: `find_clones` and clone edges are empty here.
+index:
+  # A commit layer's closure is the changed files plus the dependents it
+  # must re-resolve. Branch diffs in this repo reach ~240 files, above the
+  # built-in 200-file cap, so every commit layer was truncated, declared
+  # incomplete and refused as a chain parent — later builds fell back to
+  # direct builds of the whole dirty set instead of chaining. 512 leaves
+  # room for the observed closure peak without unbounded fan-out.
+  affected_by_reresolve_max: 512
+  coverage:
+    clones:
+      enabled: false

@@ -76,7 +76,7 @@
                 <button
                     type="button"
                     onclick={openInNewTab}
-                    class="px-3 py-1.5 rounded-lg bg-[var(--accent-color)] text-black font-medium text-xs hover:opacity-90 transition-opacity cursor-pointer"
+                    class="px-3 py-1.5 rounded-lg bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] font-medium text-xs hover:bg-[var(--btn-accent-hover-bg)] transition-colors cursor-pointer"
                 >
                     {$_("dashboard.openInNewTab")}
                 </button>

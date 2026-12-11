@@ -27,18 +27,18 @@
  * CSS composes — theme block over `:root`, following `var()` chains — and
  * fails below 4.5:1.
  *
- * The hover pair (`--btn-*-hover-bg` with the same label) is not gated for the
- * roles whose hover swaps a token; that, and a component that mixes a semantic
- * fill with a `--btn-*` text token, are measured in BUG-0760. `warning` is the
- * exception for the hover half (BUG-0759): its hover only lowers the button
- * opacity, so the composite over the surface the button sits on is pinned
- * here. A colour syntax this gate cannot read is reported, not guessed at:
- * `parseColorToRgb` harvests numeric runs, so an `hsl()` value would otherwise
- * be graded as if it were `rgb()`.
+ * BUG-0760 added the hover pair (`--btn-*-hover-bg` with the same label) and
+ * bans the mixed shape: a semantic fill (`--accent-color`, ...) under a
+ * `--btn-*-text` label, which no theme promises to be readable. `warning` has
+ * no hover token (BUG-0759): its hover only lowers the button opacity, so the
+ * composite over the surface the button sits on is pinned here. A colour
+ * syntax this gate cannot read is reported, not guessed at: `parseColorToRgb`
+ * harvests numeric runs, so an `hsl()` value would otherwise be graded as if
+ * it were `rgb()`.
  */
 
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { THEME_BACKGROUNDS } from "./lib/themeBackgrounds";
@@ -58,6 +58,78 @@ type Scopes = ReturnType<typeof themeScopes>;
  * `--btn-warning-text` existed; the other four were gated by BUG-0728.
  */
 const ROLES = ["default", "accent", "danger", "success", "warning"] as const;
+
+/** Fill tokens per role; `warning` hovers by opacity instead. */
+function fillStates(role: (typeof ROLES)[number]): readonly string[] {
+    return role === "warning" ? ["bg"] : ["bg", "hover-bg"];
+}
+
+const SEMANTIC_FILL = String.raw`var\(--(?:accent|danger|success|warning|info|primary)-color\)`;
+const ROLE_TEXT = String.raw`var\(--btn-[a-z]+-text\)`;
+/** A fixed ink cannot follow a themed fill either (BUG-0932). */
+const FIXED_INK = String.raw`(?:white|black|#fff(?:fff)?|#000(?:000)?)(?![\w-])`;
+
+/**
+ * Lines of utility classes and CSS rules that put a role label or a fixed white
+ * or black on a semantic fill. A tint (`bg-[…]/10`) is not a fill.
+ */
+function mixedPairs(path: string, source: string): string[] {
+    const found: string[] = [];
+    const utility = new RegExp(String.raw`bg-\[${SEMANTIC_FILL}\](?!/)`);
+    const label = new RegExp(
+        String.raw`(?<![\w-])text-(?:\[(?:${ROLE_TEXT}|#fff(?:fff)?|#000(?:000)?)\]|white(?![\w-])|black(?![\w-]))`,
+        "i",
+    );
+    source.split("\n").forEach((line, index) => {
+        if (utility.test(line) && label.test(line)) found.push(`${path}:${index + 1}`);
+    });
+    // `class:` directives split the pair over two lines; the condition joins them.
+    const directive = (name: string) =>
+        new Set(
+            Array.from(
+                source.matchAll(new RegExp(String.raw`class:${name}=\{([^{}]*)\}`, "g")),
+                (m) => m[1],
+            ),
+        );
+    const filled = directive(String.raw`bg-\[${SEMANTIC_FILL}\]`);
+    const inked = directive(
+        String.raw`text-(?:\[(?:${ROLE_TEXT}|#[fF]{3}(?:[fF]{3})?|#000(?:000)?)\]|white|black)`,
+    );
+    for (const condition of filled) {
+        if (inked.has(condition)) found.push(`${path}: class: {${condition}}`);
+    }
+    // A `class` attribute may break across lines; its static part is one list.
+    for (const [, value] of source.matchAll(/\bclass="((?:[^"{}]|\{[^{}]*\})*)"/g)) {
+        const fixed = value.replace(/\{[^{}]*\}/g, " ");
+        if (utility.test(fixed) && label.test(fixed)) found.push(`${path}: ${fixed.trim()}`);
+    }
+
+    const styles = path.endsWith(".css")
+        ? [source]
+        : Array.from(source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g), (m) => m[1]);
+    const background = new RegExp(
+        String.raw`(?:^|;)\s*background(?:-color)?\s*:[^;]*${SEMANTIC_FILL}`,
+    );
+    const colour = new RegExp(
+        String.raw`(?:^|;)\s*color\s*:\s*(?:${ROLE_TEXT}|${FIXED_INK})`,
+        "i",
+    );
+    for (const style of styles) {
+        const clean = style.replace(/\/\*[\s\S]*?\*\//g, "");
+        for (const [, selector, body] of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+            if (background.test(body) && colour.test(body)) {
+                found.push(`${path} ${selector.trim()}`);
+            }
+        }
+    }
+    return found;
+}
+
+/**
+ * Smallest RGB distance a hover fill may sit from its resting fill; the weakest
+ * shipped pair is the neutral button of `github-light`.
+ */
+const MIN_HOVER_DISTANCE = 9;
 
 /** WCAG 2.1 AA for normal text; the primitive renders at 14 px/700. */
 const MIN_CONTRAST = 4.5;
@@ -235,8 +307,10 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
 
         const failures: string[] = [];
         for (const marker of markers) {
-            for (const role of ROLES) {
-                const bgToken = `--btn-${role}-bg`;
+            for (const [role, state] of ROLES.flatMap((r) =>
+                fillStates(r).map((st) => [r, st] as const),
+            )) {
+                const bgToken = `--btn-${role}-${state}`;
                 const textToken = `--btn-${role}-text`;
                 const bgValue = marker.scope.get(bgToken);
                 const textValue = marker.scope.get(textToken);
@@ -296,6 +370,49 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
                 `(below ${MIN_CONTRAST}:1, unmeasurable, or undeclared)`,
         ).toEqual([]);
     });
+
+    // BUG-0760: a hover that only satisfies the contrast gate is no hover.
+    it("keeps every hover fill apart from its resting fill", () => {
+        const failures: string[] = [];
+        for (const marker of themeMarkers(themeScopes(parseBlocks(readThemesCss())))) {
+            for (const role of ROLES.filter((r) => fillStates(r).includes("hover-bg"))) {
+                const [rest, hover] = ["bg", "hover-bg"].map((state) =>
+                    measurableColour(`--btn-${role}-${state}`, marker.scope, marker.label, failures),
+                );
+                if (!rest || !hover) continue;
+                const distance = Math.hypot(...rest.map((channel, i) => channel - hover[i]));
+                if (distance < MIN_HOVER_DISTANCE) {
+                    failures.push(`${marker.label}: ${role} hover is ${distance.toFixed(1)} from rest`);
+                }
+            }
+        }
+
+        expect(failures, "hover fills that do not visibly react").toEqual([]);
+    });
+
+    // BUG-0760: no theme promises a semantic fill under a role label.
+    it("lets no component put a role label or fixed ink on a semantic fill", () => {
+        const root = join(process.cwd(), "src");
+        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
+            .filter((path) => /\.(svelte|css)$/.test(path))
+            .flatMap((path) => mixedPairs(`src/${path}`, readFileSync(join(root, path), "utf-8")));
+
+        expect(found, "use the --btn-<role>-bg / --btn-<role>-text pair").toEqual([]);
+    });
+
+    it.each(["white", "black", "[#fff]", "[#FFFFFF]", "[#000]", "[#000000]"])(
+        "sees a pair split over two class: directives with text-%s",
+        (ink) => {
+            const source = [
+                "<div",
+                "    class:bg-[var(--accent-color)]={active}",
+                `    class:text-${ink}={active}`,
+                "></div>",
+            ].join("\n");
+
+            expect(mixedPairs("x.svelte", source)).toEqual(["x.svelte: class: {active}"]);
+        },
+    );
 
     /**
      * BUG-0759's evidence table, row for row. The generic loop above covers

@@ -26,6 +26,7 @@
 
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
 import { logger } from "../logger";
+import type { ReboundFill } from "./liveGridVenue";
 import {
   type FillMarksStore,
   createLiveFillBook,
@@ -56,8 +57,16 @@ export interface LiveVenueBook {
   applySnapshot(snapshot: VenueSnapshot): boolean;
   applyOrderMessage(message: VenueOrderMessage): OrderMessageResult;
   drainFills(gridId: string, account?: string): LiveSlotFill[];
-  /** BUG-0884 — drops the grid's queued fills of other accounts and names them. */
-  discardForeignFills(gridId: string, account: string): LiveSlotFill[];
+  /** BUG-0888 — see `LiveFillBook.takeRebound`. */
+  takeReboundFills(gridId: string, previous: string | undefined, bound: string): ReboundFill[];
+  /** BUG-0885 — a drained fill is journalled on the device. */
+  settleFill(fill: LiveSlotFill): void;
+  /** BUG-0885 — the runtime has a fill the journal still lacks. */
+  markFillDelivered(fill: LiveSlotFill): void;
+  /** Whether `drainFills` with the same arguments would hand out a fill. */
+  hasQueuedFills(gridId: string, account?: string): boolean;
+  /** The grid's fills not yet settled, as this page remembers them. */
+  unsettledFills(gridId: string): LiveSlotFill[];
   /**
    * An order the venue just accepted, listed from its answer: the channel's
    * echo comes later, and a pass in between would place the slot again.
@@ -68,6 +77,8 @@ export interface LiveVenueBook {
   /** `true` until the first read, and after a gap until the next one. */
   bookUnreadable(): boolean;
   needsReconcile(): boolean;
+  /** BUG-0889 — see `LiveFillBook.unreadableFor`. */
+  fillsUnreadable(gridId: string): boolean;
   markGap(): void;
   markRefused(): void;
   markRateLimited(): void;
@@ -175,6 +186,8 @@ export function createLiveVenueBook(
       needsReconcile = true;
       return "unaccounted";
     }
+    // BUG-0889: an order with an unreadable mark halts its grid, not the book:
+    // a book owed for it could never be read, and no grid could even stop.
     return outcome.kind === "fill" ? "applied" : "ignored";
   };
 
@@ -268,9 +281,17 @@ export function createLiveVenueBook(
     drainFills(gridId, account) {
       return fills.drain(gridId, account);
     },
-    discardForeignFills(gridId, account) {
-      return fills.discardForeign(gridId, account);
+    takeReboundFills(gridId, previous, bound) {
+      return fills.takeRebound(gridId, previous, bound);
     },
+    settleFill(fill) {
+      fills.settle(fill);
+    },
+    markFillDelivered(fill) {
+      fills.markDelivered(fill);
+    },
+    hasQueuedFills: (gridId, account) => fills.hasQueued(gridId, account),
+    unsettledFills: (gridId) => fills.queued(gridId),
     orders() {
       align();
       return orders;
@@ -283,6 +304,7 @@ export function createLiveVenueBook(
       align();
       return !read;
     },
+    fillsUnreadable: (gridId) => fills.unreadableFor(gridId),
     needsReconcile() {
       align();
       return needsReconcile;

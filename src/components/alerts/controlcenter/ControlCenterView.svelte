@@ -40,6 +40,7 @@
 
 <script lang="ts">
     import { onDestroy, onMount, tick, untrack } from "svelte";
+    import { on } from "svelte/events";
     import { _ } from "../../../locales/i18n";
     import ManagePanel from "../manage/ManagePanel.svelte";
     import BotsTab from "../bots/BotsTab.svelte";
@@ -47,9 +48,11 @@
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { windowManager } from "../../../lib/windows/WindowManager.svelte";
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
-    import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
+    import { startNewInComposer } from "../../../stores/alerts/openAlertPanel";
     import { controlCenterUnread } from "../../../stores/controlCenterUnread.svelte";
     import { tradeState } from "../../../stores/trade.svelte";
+    import { uiState } from "../../../stores/ui.svelte";
+    import { paperState } from "../../../stores/paperTrading.svelte";
     import type { TranslationKey } from "../../../locales/schema";
 
     let { window: win }: { window?: WindowBase } = $props();
@@ -110,6 +113,8 @@
 
     function onKeydown(event: KeyboardEvent) {
         if (event.key !== "Escape" || event.defaultPrevented) return;
+        // A composition being cancelled and a held key are not a new press.
+        if (event.isComposing || event.repeat) return;
         if (!win?.isFocused) return;
         // Native dialogs and popovers own Escape while they are open. Closing
         // the desk underneath them would discard the trader's current work.
@@ -127,6 +132,19 @@
         }
         windowManager.close(win.id);
     }
+
+    /*
+     * BUG-0933/0937: a window stops keydown at its wrapper, so nothing pressed
+     * inside reaches `window`. The frame itself can hold the focus (header,
+     * empty area), so the listener sits there. `on`, not `addEventListener`:
+     * it keeps the children's delegated handlers ahead of this one. Controls in
+     * here that use Escape themselves stop it or prevent its default.
+     */
+    $effect(() => {
+        const host = root?.closest<HTMLElement>(".window-frame") ?? root;
+        if (!host) return;
+        return on(host, "keydown", onKeydown);
+    });
 
     /**
      * Arrow keys move along the filter strip, as the tab pattern promises.
@@ -153,12 +171,29 @@
      * Focus goes back to the row that was open, which is still in the list.
      * Dropping a keyboard user at the top of the document because they closed
      * a pane is the failure this avoids.
+     *
+     * An unsaved draft is dropped only after the discard question (BUG-0877).
+     * Closing the desk itself cannot ask: an unmount cannot wait for a dialog.
      */
     async function closeInspector() {
         const openId = alertPanelState.openId;
+        if (alertPanelState.hasUnsavedDraft) {
+            if (!(await alertPanelState.confirmDiscard())) {
+                returnToPane();
+                return;
+            }
+            // The answer is about the draft that was asked about, nothing else.
+            if (alertPanelState.host !== "desk" || alertPanelState.openId !== openId) return;
+        }
         alertPanelState.closeDeskHost();
         await tick();
         focusInspectorRow(openId);
+    }
+
+    /** The discard dialog took the focus; Escape needs the desk to have it. */
+    function returnToPane(): void {
+        if (win) windowManager.bringToFront(win.id);
+        inspectorPane?.focus();
     }
 
     /** The row control that opened a rule, or the filter strip if it is gone. */
@@ -182,11 +217,21 @@
      * window already knows, and seeding before opening is the order that
      * survives the panel's own mount.
      */
-    function openBuilder() {
-        openAlertPanelWith({
-            symbol: tradeState.symbol,
-            condition: null,
-        });
+    let builderAsking = false;
+    async function openBuilder() {
+        // A second press would be answered "no" while the question is still up
+        // (BUG-0422) and pull the focus away from it.
+        if (builderAsking) return;
+        builderAsking = true;
+        try {
+            const outcome = await startNewInComposer({
+                symbol: tradeState.symbol,
+                condition: null,
+            });
+            if (outcome === "kept") returnToPane();
+        } finally {
+            builderAsking = false;
+        }
     }
 
     // The title follows a locale switch while the window is open.
@@ -242,7 +287,10 @@
         <div class="cc-title-block">
             <div class="cc-title-row">
                 <h1>{$_("dashboard.controlCenter.automationTitle")}</h1>
-                <span class="cc-paper-badge">{$_("dashboard.controlCenter.paperBadge")}</span>
+                <!-- BUG-0915: with paper trading off, a live grid may run here. -->
+                {#if paperState.enabled}
+                    <span class="cc-paper-badge">{$_("dashboard.controlCenter.paperBadge")}</span>
+                {/if}
             </div>
             <!--
               The filters carry the stored counts. The header answers the other
@@ -347,6 +395,18 @@
                     <h2 id="cc-inspector-title-{instanceId}" class="cc-section-title">
                         {$_("dashboard.controlCenter.inspectorTitle")}
                     </h2>
+                    {#if alertPanelState.gridMode}
+                        <button
+                            type="button"
+                            class="cc-log-close"
+                            aria-label={$_("settings.automation.grid.howItWorks")}
+                            title={$_("settings.automation.grid.howItWorks")}
+                            data-testid="cc-inspector-gridbot-help"
+                            onclick={() => uiState.toggleGridbotModal(true)}
+                        >
+                            ?
+                        </button>
+                    {/if}
                     <button
                         type="button"
                         class="cc-log-close"

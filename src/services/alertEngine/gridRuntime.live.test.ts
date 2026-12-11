@@ -71,7 +71,7 @@ import { paperExchange } from "../paperExchange";
 import { paperTradingService } from "../paperTradingService";
 import { tradeService } from "../tradeService";
 import { externalFeedStore } from "./externalFeedStore";
-import { notifyGridBookReset, setGridBookChangeListener } from "./gridBookBus";
+import { notifyGridBookReset, setGridBookChangeListener, setGridJournalPort } from "./gridBookBus";
 import { gridRuntime, type GridRuntimeEnvironment, type LiveGridPorts } from "./gridRuntime";
 import { patchGridState, readGridState, readGridStates, readGrids, saveGrid } from "./gridStore";
 import { createLiveGridEnvironment } from "./liveGridEnvironment";
@@ -247,6 +247,7 @@ function livePorts(overrides: Partial<LiveGridPorts> = {}): LiveGridPorts {
     executingAccount: () => ({ id: "acc-1", venue: "bitunix" }),
     confirmations: () => ({ "place-order": false, "cancel-order": false }),
     slotConflict: () => null,
+    bookOwed: () => false,
     venueSettings: async () => ({
       marginMode: "ISOLATION",
       leverage: new Decimal(10),
@@ -266,6 +267,22 @@ const closeAbove = (value: string): Condition => ({
 
 const liveGrid = (overrides: Partial<GridDocument> = {}) =>
   makeGrid({ consequence_level: "send", ...overrides });
+
+describe("BUG-0918 — the book a live grid edit is judged against", () => {
+  it.each([true, false])("is unreadable exactly when the venue's book is owed (%s)", (owed) => {
+    gridRuntime.configure(
+      buildTestEnv({ paperEnabled: () => false, live: livePorts({ bookOwed: () => owed }) }),
+    );
+
+    expect(gridRuntime.liveEditBook()?.bookUnreadable).toBe(owed);
+  });
+
+  it("is absent without a venue runtime", () => {
+    gridRuntime.configure(buildTestEnv({ paperEnabled: () => false }));
+
+    expect(gridRuntime.liveEditBook()).toBeNull();
+  });
+});
 
 describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
   let clockMs = 0;
@@ -297,6 +314,36 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1" });
     expect((await gridRuntime.resumeGrid("grid-1")).reason).toBe("live-runtime-missing");
     expect(readGridState("grid-1")?.status).toBe("paused");
+  });
+
+  it("tracks a live run's funding from its start (FEAT-0904)", async () => {
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => clockMs,
+        live: livePorts(),
+        placeGridOrder: async () => ({ clientId: "c", result: { orderId: "o" } }) as never,
+      }),
+    );
+    saveGrid(liveGrid());
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(readGridState("grid-1")?.funding).toEqual({});
+  });
+
+  it("drops the ended run's funding when the grid is armed again (FEAT-0904)", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    patchGridState("grid-1", {
+      status: "closed",
+      liveAccountId: "acc-1",
+      funding: { "pos-1": { side: "long", amount: "-8", verified: "-8" } },
+    });
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    expect(readGridState("grid-1")?.status).toBe("waiting");
+    expect(readGridState("grid-1")?.funding).toBeUndefined();
   });
 
   it("binds the executing account when the trader arms a live trigger", async () => {
@@ -454,42 +501,30 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
   it.each([
     ["a start", {}],
     ["an arming", { start_trigger: closeAbove("46000") }],
-  ])("drops the queued fills of the old account when %s binds another one (BUG-0884)", async (_name, over) => {
-    const dropForeignFills = vi.fn();
+  ])("refuses %s on another account than the one the grid is bound to (ADR-0031 decision 3)", async (_name, over) => {
+    const placeGridOrder = vi.fn(async () => ({ result: { orderId: "o-1" } }));
+    const releaseReboundFills = vi.fn(() => true);
+    const bindOpenings = vi.fn();
     gridRuntime.configure(
       buildTestEnv({
         now: () => clockMs,
         live: livePorts(),
-        dropForeignFills,
-        placeGridOrder: async () => ({ result: { orderId: "o-1" } }),
+        releaseReboundFills,
+        bindOpenings,
+        placeGridOrder,
       }),
     );
     setLivePrice("42000");
     saveGrid(liveGrid(over));
     patchGridState("grid-1", { status: "closed", liveAccountId: "acc-0", openSlots: [] });
 
-    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "account_unavailable" });
 
-    expect(dropForeignFills).toHaveBeenCalledWith("grid-1", "acc-1");
-  });
-
-  it("keeps the queued fills when a start binds the same account again (BUG-0884)", async () => {
-    const dropForeignFills = vi.fn();
-    gridRuntime.configure(
-      buildTestEnv({
-        now: () => clockMs,
-        live: livePorts(),
-        dropForeignFills,
-        placeGridOrder: async () => ({ result: { orderId: "o-1" } }),
-      }),
-    );
-    setLivePrice("42000");
-    saveGrid(liveGrid());
-    patchGridState("grid-1", { status: "closed", liveAccountId: "acc-1", openSlots: [] });
-
-    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
-
-    expect(dropForeignFills).not.toHaveBeenCalled();
+    // Nothing moved: not the binding, not a waiting fill, not an opening, not an order.
+    expect(readGridState("grid-1")).toMatchObject({ status: "closed", liveAccountId: "acc-0" });
+    expect(releaseReboundFills).not.toHaveBeenCalled();
+    expect(bindOpenings).not.toHaveBeenCalled();
+    expect(placeGridOrder).not.toHaveBeenCalled();
   });
 
   it("resumes only on the account stored beside the grid", async () => {
@@ -502,6 +537,18 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       reason: "account_unavailable",
     });
     expect(readGridState("grid-1")).toMatchObject({ status: "paused", liveAccountId: "acc-2" });
+  });
+
+  it("pauses a grid the venue reduced and refuses its resume (BUG-0900)", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+
+    expect(await gridRuntime.haltGrid("grid-1", "position_mismatch")).toEqual({ ok: true });
+    expect(readGridState("grid-1")).toMatchObject({ status: "paused", stopReason: "position_mismatch" });
+
+    expect(await gridRuntime.resumeGrid("grid-1")).toEqual({ ok: false, reason: "position-mismatch" });
+    expect(readGridState("grid-1")).toMatchObject({ status: "paused", stopReason: "position_mismatch" });
   });
 
   it("refuses a start on a slot the venue's book shows taken (C4, decision 7)", async () => {
@@ -559,6 +606,97 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       ok: false,
       reason: "slot-conflict:unreadable",
     });
+  });
+
+  it("refuses a start while the symbol's tick size or quantity step is unknown (BUG-0898)", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+
+    for (const gone of ["quotePrecision", "basePrecision"] as const) {
+      marketState.symbolMeta["BTCUSDT"] = {
+        ...marketState.symbolMeta["BTCUSDT"],
+        [gone]: undefined,
+      };
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({
+        ok: false,
+        reason: "symbol-steps-unknown",
+      });
+      expect(readGridState("grid-1")).toBeUndefined();
+      expect(paperState.orders).toHaveLength(0);
+    }
+  });
+
+  it("refuses a start where a level falls under the venue's minimum quantity (BUG-0899)", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+    marketState.symbolMeta["BTCUSDT"] = {
+      ...marketState.symbolMeta["BTCUSDT"],
+      minTradeVolume: new Decimal("1"),
+    };
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "grid-below-min-quantity",
+    });
+    expect(readGridState("grid-1")).toBeUndefined();
+    expect(paperState.orders).toHaveLength(0);
+  });
+
+  it("refuses a start while the venue's minimum quantity is unknown", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+
+    // Not stated, and a stated zero: neither is a minimum a level can be held to.
+    for (const minTradeVolume of [undefined, new Decimal(0)]) {
+      marketState.symbolMeta["BTCUSDT"] = {
+        ...marketState.symbolMeta["BTCUSDT"],
+        minTradeVolume,
+      };
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({
+        ok: false,
+        reason: "min-quantity-unknown",
+      });
+      expect(readGridState("grid-1")).toBeUndefined();
+    }
+
+    // Arming is refused too: the grid does not even reach `waiting`.
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({
+      ok: false,
+      reason: "min-quantity-unknown",
+    });
+    expect(readGridState("grid-1")).toBeUndefined();
+  });
+
+  const dropMinimum = () => {
+    marketState.symbolMeta["BTCUSDT"] = { ...marketState.symbolMeta["BTCUSDT"], minTradeVolume: undefined };
+  };
+
+  it("names the symbol steps when the metadata is missing as a whole", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid());
+    dropMinimum();
+    marketState.symbolMeta["BTCUSDT"] = { ...marketState.symbolMeta["BTCUSDT"], quotePrecision: undefined };
+
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "symbol-steps-unknown" });
+  });
+
+  it("closes an armed grid whose minimum is unknown when its trigger fires", async () => {
+    configure(livePorts());
+    saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+    expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+    dropMinimum();
+    testCandles.push(makeCandle(2, "46500"));
+    clockMs = 3 * HOUR_MS + 60_000;
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    expect(readGridState("grid-1")).toMatchObject({
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: "min-quantity-unknown",
+    });
+    expect(paperState.orders).toHaveLength(0);
   });
 
   it("refuses when the venue's settings cannot be read, and assumes nothing (decision 7)", async () => {
@@ -635,6 +773,100 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
   });
 
+  it.each([
+    ["one that would stop it", "37000"],
+    ["an ordinary one", "45000"],
+  ])("leaves a close unread for a running grid on another account: %s (BUG-0910)", async (_name, price) => {
+    const closePosition = vi.fn(async () => ({}));
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => 3 * HOUR_MS,
+        live: livePorts({ executingAccount: () => ({ id: "acc-2", venue: "bitunix" }) }),
+        closePosition,
+      }),
+    );
+    saveGrid(
+      liveGrid({
+        stop_out: [
+          {
+            kind: "compare",
+            left: { kind: "price", field: "close" },
+            op: "lt",
+            right: { kind: "constant", value: "38000" },
+            timeframe: "1h",
+          },
+        ],
+      }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+
+    testCandles = [makeCandle(0, price), makeCandle(1, price), makeCandle(2, price)];
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 1 * HOUR_MS);
+
+    expect(readGridState("grid-1")).toMatchObject({ status: "active" });
+    expect(readGridState("grid-1")?.lastEvaluatedAnchorMs).toBeUndefined();
+    expect(closePosition).not.toHaveBeenCalled();
+  });
+
+  it("lays no opening on a trend answer it could not renew on another account (BUG-0910)", async () => {
+    let executing = "acc-2";
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => 3 * HOUR_MS,
+        live: livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }),
+      }),
+    );
+    saveGrid(
+      liveGrid({
+        trend_filter: {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "1" },
+          timeframe: "1h",
+        },
+      }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [], lastTrendFilter: true });
+
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 1 * HOUR_MS);
+
+    expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
+    expect(readGridState("grid-1")?.lastEvaluatedAnchorMs).toBeUndefined();
+
+    // Back on its own account, the next close reads the filter and lifts it.
+    executing = "acc-1";
+    testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+    await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+    expect(readGridState("grid-1")?.lastTrendFilter).toBe(true);
+  });
+
+  it("withdraws a live grid's openings on a false answer read at once (BUG-0911)", async () => {
+    const cancelOpeningOrdersOwnedBy = vi.fn();
+    gridRuntime.configure(
+      buildTestEnv({ now: () => 3 * HOUR_MS, live: livePorts(), cancelOpeningOrdersOwnedBy }),
+    );
+    saveGrid(
+      liveGrid({
+        trend_filter: {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "99999" },
+          timeframe: "1h",
+        },
+      }),
+    );
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+    testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(cancelOpeningOrdersOwnedBy).toHaveBeenCalledWith("grid-1");
+    expect(readGridState("grid-1")).toMatchObject({ lastTrendFilter: false, trendAnchorMs: 2 * HOUR_MS });
+  });
+
   it("stops a live grid with paper off", async () => {
     saveGrid(liveGrid());
     patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
@@ -679,7 +911,7 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
     });
     gridRuntime.configure(
       buildTestEnv({
-        now: () => clockMs,
+        now: () => 3 * HOUR_MS,
         live: livePorts(),
         positions: () => book,
         closePosition,
@@ -691,6 +923,49 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
       "grid:grid-1:s-1:close",
       "grid:grid-1:s-2:close",
     ]);
+  });
+
+  it("sends no second close of a neutral grid once the account switched (BUG-0910)", async () => {
+    const stop = (op: "lt" | "gt", value: string): Condition => ({
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op,
+      right: { kind: "constant", value },
+      timeframe: "1h",
+    });
+    saveGrid(liveGrid({ side: "neutral", stop_out: [stop("lt", "38000"), stop("gt", "46000")] }));
+    patchGridState("grid-1", { status: "active", liveAccountId: "acc-1", openSlots: [] });
+    const held = (["long", "short"] as const).map((side) => ({
+      positionId: `pos-${side}`,
+      symbol: "BTCUSDT",
+      side,
+      amount: "0.01",
+      entryPrice: "45000",
+      leverage: "10",
+      marginMode: "cross" as const,
+      realizedPnl: "0",
+      openedAt: 0,
+      origin: "bot" as const,
+      botId: "grid-1",
+      gridOwnedAmount: "0.01",
+    }));
+    let executing = "acc-1";
+    const closePosition = vi.fn(async () => {
+      executing = "acc-2";
+      return {};
+    });
+    gridRuntime.configure(
+      buildTestEnv({
+        now: () => 3 * HOUR_MS,
+        live: livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }),
+        positions: () => held,
+        closePosition,
+      }),
+    );
+
+    expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: false, reason: "account_unavailable" });
+    expect(closePosition).toHaveBeenCalledTimes(1);
+    expect(readGridState("grid-1")?.status).toBe("stopping");
   });
 
   it("refuses a live start while the paper book executes", async () => {
@@ -735,12 +1010,20 @@ describe("FEAT-0879 — a live grid through a paper book action", () => {
  * the runtime and a second read of the fills came back empty.
  */
 describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
-  function harness(live: Partial<LiveGridPorts> = {}) {
+  function harness(live: Partial<LiveGridPorts> = {}, overrides: Partial<GridRuntimeEnvironment> = {}) {
     const book = createLiveVenueBook(() => Date.now());
     book.applySnapshot({ orders: [], positions: [] });
     const placed: string[] = [];
     const cancelled: string[] = [];
-    const hooks: { onCancel?: () => void; hangCancel?: boolean; refusePlacement?: boolean } = {};
+    const hooks: {
+      onCancel?: () => void;
+      hangCancel?: boolean;
+      refuseCancel?: boolean;
+      refusePlacement?: boolean;
+      /** One per cancel batch, in order: the batch waits for it. */
+      gates?: Promise<void>[];
+      reconcile?: () => Promise<boolean>;
+    } = {};
     let seq = 0;
     let positions: LiveBookPosition[] = [];
     const journal: JournalEntry[] = [];
@@ -766,6 +1049,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
         // The venue's answer names the order, as the trade service returns it.
         return { result: { orderId } };
       },
+      ...overrides,
     });
     const env = createLiveGridEnvironment(
       { ...base, live: livePorts(live) },
@@ -776,16 +1060,27 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           positions: () => positions,
           bookUnreadable: () => book.bookUnreadable(),
           needsReconcile: () => book.needsReconcile(),
+          fillsUnreadable: (gridId) => book.fillsUnreadable(gridId),
           // The fake venue lists the order on its channel before it answers.
           notePlaced: () => undefined,
           markGap: () => book.markGap(),
           drainFills: (gridId, account) => book.drainFills(gridId, account),
-          discardForeignFills: (gridId, account) => book.discardForeignFills(gridId, account),
+          unsettledFills: (gridId) => book.unsettledFills(gridId),
+          takeReboundFills: (gridId, previous, bound) => book.takeReboundFills(gridId, previous, bound),
+          settleFill: (fill) => book.settleFill(fill),
+          markFillDelivered: (fill) => book.markFillDelivered(fill),
         },
         grids: () => readGrids(),
         records: () => readGridStates(),
         cancelOrders: async (targets) => {
           if (hooks.hangCancel) await new Promise(() => {});
+          await hooks.gates?.shift();
+          if (hooks.refuseCancel) {
+            cancelled.push(...targets.map((target) => target.clientId ?? ""));
+            // As the wiring does: a refusal leaves the book owing a read.
+            book.markRefused();
+            return { failed: [...targets] };
+          }
           cancelled.push(...targets.map((target) => target.clientId ?? ""));
           // The venue answers the cancel on the order channel.
           for (const target of targets) {
@@ -808,12 +1103,14 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           return { failed: [] };
         },
         placePositionStop: async () => undefined,
+        reconcile: async () => (hooks.reconcile ? hooks.reconcile() : false),
         journal: {
           addEntry: (entry) => {
             journal.push(entry);
             return true;
           },
           has: (id) => journal.some((entry) => String(entry.id) === id),
+          persist: () => true,
         },
         accountSize: () => new Decimal(10000),
         liveBalance: () => new Decimal(100000),
@@ -849,6 +1146,10 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
       hooks,
       journal,
       fill,
+      env,
+      book,
+      reread: () =>
+        book.applySnapshot({ orders: book.orders().filter((o) => o.status === "NEW"), positions: [] }),
       setPositions: (next: LiveBookPosition[]) => {
         positions = next;
       },
@@ -884,7 +1185,8 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     const h = harness(totalForOne);
     saveTwoLiveGrids();
     h.hooks.refusePlacement = true;
-    expect((await gridRuntime.startGrid("grid-1")).ok).toBe(false);
+    // BUG-0887: a thrown placement may still have reached the venue.
+    expect(await gridRuntime.startGrid("grid-1")).toMatchObject({ ok: false, ordersSentOn: "acc-1" });
     expect(readGridState("grid-1")).toBeUndefined();
 
     h.hooks.refusePlacement = false;
@@ -910,6 +1212,306 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     expect(h.placed).toContain(`${slot}:close`);
     expect(h.placed).not.toContain(first);
     expect(h.journal.map((entry) => entry.status)).toEqual(["Open"]);
+  });
+
+  it("keeps a running grid's legs, pause and resume while the minimum is unknown", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    const opening = h.placed[0];
+    h.fill(opening);
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+    marketState.symbolMeta["BTCUSDT"] = { ...marketState.symbolMeta["BTCUSDT"], minTradeVolume: undefined };
+    h.placed.length = 0;
+
+    expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: true });
+    expect(h.placed).toContain(`${opening.replace(/:open$/, "")}:close`);
+    expect(await gridRuntime.pauseGrid("grid-1")).toMatchObject({ ok: true });
+    expect(await gridRuntime.resumeGrid("grid-1")).toMatchObject({ ok: true });
+  });
+
+  describe("a refused trend withdrawal (BUG-0912)", () => {
+    const filtered = () =>
+      liveGrid({
+        trend_filter: {
+          kind: "compare",
+          left: { kind: "price", field: "close" },
+          op: "gt",
+          right: { kind: "constant", value: "41500" },
+          timeframe: "1h",
+        },
+      });
+
+    /** A running ladder whose filter has just turned false, the venue refusing the cancel. */
+    async function blocked() {
+      const clock = { ms: 3 * HOUR_MS };
+      const h = harness({}, { now: () => clock.ms });
+      testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+      saveGrid(filtered());
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+      const ladder = [...h.placed];
+      expect(ladder.length).toBeGreaterThan(0);
+
+      h.hooks.refuseCancel = true;
+      testCandles = [...testCandles, makeCandle(3, "40000")];
+      clock.ms = 4 * HOUR_MS;
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS);
+      expect(readGridState("grid-1")?.lastTrendFilter).toBe(false);
+      expect(h.cancelled.sort()).toEqual([...ladder].sort());
+      h.cancelled.length = 0;
+      return { h, clock, ladder };
+    }
+
+    it("is repeated while the filter blocks, at most every 10 s", async () => {
+      const { h, clock, ladder } = await blocked();
+
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled).toEqual([]);
+
+      h.hooks.refuseCancel = false;
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled.sort()).toEqual([...ladder].sort());
+
+      // Gone now: nothing left to withdraw.
+      h.cancelled.length = 0;
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled).toEqual([]);
+    });
+
+    it("is repeated on a price tick", async () => {
+      const { h, clock, ladder } = await blocked();
+      h.hooks.refuseCancel = false;
+      clock.ms += 10_000;
+
+      gridRuntime.notifyPrice("BTCUSDT", new Decimal("42000"));
+
+      await vi.waitFor(() => expect(h.cancelled.sort()).toEqual([...ladder].sort()));
+    });
+
+    it("does not fail the next stop", async () => {
+      const { h } = await blocked();
+      h.hooks.refuseCancel = false;
+      h.reread();
+
+      expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: true });
+    });
+
+    it("lays a filled opening's close before it asks for the cancel again", async () => {
+      const { h, clock, ladder } = await blocked();
+      h.fill(ladder[0]);
+      h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" }]);
+      h.reread();
+      clock.ms += 10_000;
+      h.placed.length = 0;
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(h.placed).toContain(`${ladder[0].replace(/:open$/, "")}:close`);
+      expect(h.cancelled.length).toBeGreaterThan(0);
+    });
+
+    it("backs off while the venue keeps refusing", async () => {
+      const { h, clock } = await blocked();
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled.length).toBeGreaterThan(0);
+      h.cancelled.length = 0;
+
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled).toEqual([]);
+
+      clock.ms += 10_000;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(h.cancelled.length).toBeGreaterThan(0);
+    });
+
+    it("is repeated for a paused grid", async () => {
+      const { h, clock, ladder } = await blocked();
+      expect(await gridRuntime.pauseGrid("grid-1")).toMatchObject({ ok: true });
+      h.hooks.refuseCancel = false;
+      clock.ms += 10_000;
+
+      gridRuntime.notifyPrice("BTCUSDT", new Decimal("42000"));
+
+      await vi.waitFor(() => expect(h.cancelled.sort()).toEqual([...ladder].sort()));
+    });
+
+    it("does not hold the grid on a cancel the venue never answers", async () => {
+      const { h, clock } = await blocked();
+      h.hooks.hangCancel = true;
+      clock.ms += 10_000;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        let done = false;
+        void gridRuntime.reconcileGrid("grid-1").then(() => (done = true));
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(done).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("asks once on a close whose cancel is never answered", async () => {
+      const clock = { ms: 3 * HOUR_MS };
+      const h = harness({}, { now: () => clock.ms });
+      testCandles = [makeCandle(0, "45000"), makeCandle(1, "45000"), makeCandle(2, "45000")];
+      saveGrid(filtered());
+      await gridRuntime.startGrid("grid-1");
+      h.hooks.hangCancel = true;
+      testCandles = [...testCandles, makeCandle(3, "40000")];
+      clock.ms = 4 * HOUR_MS;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        let done = false;
+        void gridRuntime.onGridCandleClose("BTCUSDT", "1h", 3 * HOUR_MS).then(() => (done = true));
+        await vi.advanceTimersByTimeAsync(0);
+        clock.ms += 20_000;
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(done).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not count another withdrawal's refusal against a stop", async () => {
+      const h = harness();
+      saveGrid(liveGrid());
+      await gridRuntime.startGrid("grid-1");
+      h.hooks.refuseCancel = true;
+      // A withdrawal nobody settles, as a refused venue stop sends it.
+      h.env.cancelOpeningOrdersOwnedBy("grid-1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      h.hooks.refuseCancel = false;
+      h.reread();
+
+      expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: true });
+    });
+  });
+
+  describe("a settle given up on, resumed beside a stop's (BUG-0912)", () => {
+    const gate = () => {
+      let open: () => void = () => undefined;
+      const wait = new Promise<void>((resolve) => (open = resolve));
+      return { wait, open };
+    };
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    /** A gapped book whose read turns up one order of the grid nobody listed. */
+    async function gapped(leg: "open" | "close", read: Promise<void>) {
+      const h = harness();
+      saveGrid(liveGrid());
+      await gridRuntime.startGrid("grid-1");
+      h.book.markGap();
+      let landed: Promise<boolean> | undefined;
+      h.hooks.reconcile = () =>
+        (landed ??= read.then(() => {
+          h.book.beginRead();
+          h.book.applySnapshot({
+            orders: [
+              ...h.book.orders().filter((o) => o.status === "NEW"),
+              {
+                clientId: `grid:grid-1:s0:${leg}`,
+                orderId: "hidden-1",
+                status: "NEW",
+                filledQty: "0",
+                symbol: "BTCUSDT",
+                side: leg === "open" ? "BUY" : "SELL",
+                tradeSide: leg === "open" ? "OPEN" : "CLOSE",
+                qty: "0.01",
+                price: "41000",
+              },
+            ],
+            positions: [],
+          });
+          return true;
+        }));
+      h.cancelled.length = 0;
+      return h;
+    }
+
+    it("still withdraws a close the gap hid", async () => {
+      const read = gate();
+      const h = await gapped("close", read.wait);
+      read.open();
+      // Current while the old call finishes; the gap opens after it.
+      h.book.beginRead();
+      h.reread();
+      const first = gate();
+      const second = gate();
+      h.hooks.gates = [first.wait, second.wait];
+      h.env.cancelOpeningOrdersOwnedBy("grid-1");
+      const abandoned = h.env.settleCancels?.("grid-1");
+      await flush();
+      h.env.cancelOrdersOwnedBy("grid-1");
+      const stop = h.env.settleCancels?.("grid-1");
+
+      first.open();
+      await abandoned;
+      h.book.markGap();
+      second.open();
+      await stop;
+
+      expect(h.cancelled).toContain("grid:grid-1:s0:close");
+    });
+
+    it("counts a refused hidden opening against the stop", async () => {
+      const read = gate();
+      const h = await gapped("open", read.wait);
+      h.env.cancelOpeningOrdersOwnedBy("grid-1");
+      const abandoned = h.env.settleCancels?.("grid-1");
+      await flush();
+      h.env.cancelOrdersOwnedBy("grid-1");
+      const stop = h.env.settleCancels?.("grid-1");
+      await flush();
+
+      h.hooks.refuseCancel = true;
+      read.open();
+      await abandoned;
+
+      expect((await stop)?.failed).toBeGreaterThan(0);
+    });
+  });
+
+  it("refuses a stop on another account than the grid's and keeps it running (BUG-0910)", async () => {
+    let executing = "acc-1";
+    const h = harness({ executingAccount: () => ({ id: executing, venue: "bitunix" }) });
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+
+    executing = "acc-2";
+    expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: false, reason: "account_unavailable" });
+    expect(readGridState("grid-1")?.status).toBe("active");
+    expect(h.cancelled).toEqual([]);
+  });
+
+  it("withdraws an ended run's orders without claiming the position there now (BUG-0910)", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    patchGridState("grid-1", { status: "closed", stopReason: "manual" });
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "0.5", positionId: "own", entryPrice: "41000" }]);
+    h.placed.length = 0;
+
+    expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: true });
+    expect(h.cancelled.length).toBeGreaterThan(0);
+    expect(h.placed).toEqual([]);
+    expect(readGridState("grid-1")).toMatchObject({ status: "closed", stopReason: "manual" });
+  });
+
+  it("names an ended run's leftover orders when their cancel fails (BUG-0910)", async () => {
+    const h = harness();
+    saveGrid(liveGrid());
+    await gridRuntime.startGrid("grid-1");
+    patchGridState("grid-1", { status: "closed", stopReason: "manual" });
+    h.hooks.onCancel = () => {
+      throw new Error("venue refused");
+    };
+
+    expect(await gridRuntime.stopGrid("grid-1")).toEqual({ ok: false, reason: "leftover-cancel-failed" });
+    expect(readGridState("grid-1")?.status).toBe("closed");
   });
 
   it("closes the slot at a profit, journals it, and lays its opening again", async () => {
@@ -1067,7 +1669,12 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     });
     expect(readGridState("grid-1")?.status).toBe("active");
 
+    const journalOrphaned = vi.fn();
+    setGridJournalPort({ queued: () => [], journalOrphaned });
     expect(await gridRuntime.endOrphanedGrid("grid-1", (id) => id !== "gone")).toEqual({ ok: true });
+    setGridJournalPort(null);
+    // BUG-0887: what still waits is booked under the account that is gone.
+    expect(journalOrphaned).toHaveBeenCalledExactlyOnceWith("grid-1", "gone");
     expect(readGridState("grid-1")).toMatchObject({ status: "closed", openSlots: [] });
     expect(paperState.orders).toHaveLength(0);
   });

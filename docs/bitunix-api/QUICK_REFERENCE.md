@@ -55,24 +55,22 @@ const sign = SHA256(digest + secretKey);
 > |---|---|---|
 > | Vendor description | *"Current funding rates"* | *"Funding rate"* |
 > | Vendor example value | `0.0005` | `-0.00001191` |
-> | Unit as treated here | **percentage** — divided by 100 on ingestion | recorded elsewhere in this set as **already a fraction** |
-> | Code evidence | Yes — see below | **None. Nothing in the repository consumes this endpoint.** |
+> | Unit as treated here | **percentage** — divided by 100 on ingestion | **fraction** — not divided |
+> | Code evidence | Yes — see below | Yes — `fetchBitunixFundingRateHistory` |
 >
 > The batch side is settled: `fetchBitunixFundingRates` applies
 > `entry.fundingRate.dividedBy(100)`, so the venue's value is a percentage and
 > the division is deliberate.
 >
-> The history side is **not**. `04_market.md` marks that field as an
-> already-a-fraction with a "do NOT divide" warning, which contradicts the
-> "both" claim that stood here previously. Neither reading has code evidence,
-> because no call site reads `get_funding_rate_history` at all. Treat the
-> history endpoint's unit as unverified — check live wire data before trusting
-> either note.
+> The history side is settled too: `fetchBitunixFundingRateHistory` reads the
+> value as an already-a-fraction (`04_market.md` example `-0.00001191`) and
+> deliberately does not divide. Do not apply the batch convention to it.
 
-REST ingestion lives in `fetchBitunixFundingRates`
-([src/services/api/marketData.ts:759](../../src/services/api/marketData.ts)).
-The WebSocket `price` channel's `fr` field was normalised the same way, but
-that path is now unused.
+REST ingestion lives in `fetchBitunixFundingRates` and
+`fetchBitunixFundingRateHistory`
+([src/services/api/marketData.ts](../../src/services/api/marketData.ts)).
+The WebSocket `price` channel's `fr` field is no longer normalised, because
+that path is unused.
 
 ---
 

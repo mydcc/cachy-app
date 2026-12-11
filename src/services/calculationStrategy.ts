@@ -28,7 +28,7 @@ import { getCapabilities, type BrowserCapabilities } from './capabilityDetection
 import { _ } from '../locales/i18n';
 import { get } from 'svelte/store';
 
-export type CalculationEngine = 'ts' | 'wasm' | 'gpu' | 'auto' | 'ts-fallback';
+export type CalculationEngine = 'ts' | 'wasm' | 'auto' | 'ts-fallback';
 
 // Shape EngineDebugPanel.svelte reads per engine — populated by
 // exportTelemetry() below from the degradation rule in selectEngine().
@@ -67,7 +67,6 @@ export class CalculationStrategy {
   private metrics: Record<CalculationEngine, EngineMetrics> = {
     ts: { calls: 0, totalTime: 0, totalCandles: 0, errors: 0, lastMedian: 0 },
     wasm: { calls: 0, totalTime: 0, totalCandles: 0, errors: 0, lastMedian: 0 },
-    gpu: { calls: 0, totalTime: 0, totalCandles: 0, errors: 0, lastMedian: 0 },
     auto: { calls: 0, totalTime: 0, totalCandles: 0, errors: 0, lastMedian: 0 },
     'ts-fallback': { calls: 0, totalTime: 0, totalCandles: 0, errors: 0, lastMedian: 0 }
   };
@@ -81,9 +80,11 @@ export class CalculationStrategy {
    * whenever the history crossed the threshold. An explicit preferredEngine
    * always wins and bypasses pinning and degradation.
    */
-  selectEngine(settings: IndicatorSettings): 'ts' | 'wasm' | 'gpu' {
+  selectEngine(settings: IndicatorSettings): 'ts' | 'wasm' {
     if (settings.preferredEngine && settings.preferredEngine !== 'auto') {
-      return settings.preferredEngine;
+      // Checked, not passed through: a caller can hold an object with a
+      // removed engine name (BUG-0931).
+      return settings.preferredEngine === 'wasm' ? 'wasm' : 'ts';
     }
 
     if (this.degraded) {
@@ -228,8 +229,7 @@ export class CalculationStrategy {
             ts: true,
             wasm: caps?.wasm ?? (typeof WebAssembly !== 'undefined'),
             simd: caps?.wasmSIMD ?? false,
-            sharedMemory: caps?.sharedMemory ?? false,
-            gpu: caps?.gpu ?? false
+            sharedMemory: caps?.sharedMemory ?? false
         },
         context: {
             lowBattery: !!caps && !!caps.battery && !caps.battery.charging && caps.battery.level < 0.2,

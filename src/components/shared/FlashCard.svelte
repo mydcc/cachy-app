@@ -84,7 +84,7 @@
     >
       <button
         type="button"
-        class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 {quizState.activeCategory === 'trading' ? 'bg-[var(--accent-color)] text-white shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 {quizState.activeCategory === 'trading' ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
         onclick={(e) => {
           e.stopPropagation();
           if (quizState.activeCategory !== 'trading') {
@@ -97,7 +97,7 @@
       </button>
       <button
         type="button"
-        class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 {quizState.activeCategory === 'tech' ? 'bg-[var(--accent-color)] text-white shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
+        class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 {quizState.activeCategory === 'tech' ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
         onclick={(e) => {
           e.stopPropagation();
           if (quizState.activeCategory !== 'tech') {

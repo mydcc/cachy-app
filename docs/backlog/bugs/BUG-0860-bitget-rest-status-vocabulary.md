@@ -2,7 +2,10 @@
 id: BUG-0860
 title: Bitget pending orders reach the open-orders book in the venue's lowercase status spelling
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: opencode
+branch: fix/bug-0860-bitget-order-status
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -60,15 +63,25 @@ store's vocabulary from every producer:
 
 ## Acceptance criteria
 
-- [ ] A Bitget pending read maps `live` → `NEW` and `partially_filled` →
+- [x] A Bitget pending read maps `live` → `NEW` and `partially_filled` →
       `PART_FILLED`.
-- [ ] A Bitget history read maps `filled` → `FILLED` and `canceled` →
+- [x] A Bitget history read maps `filled` → `FILLED` and `canceled` →
       `CANCELED`.
-- [ ] `omsService` classification is unchanged. `mappers.ts` uppercases
+- [x] `omsService` classification is unchanged. `mappers.ts` uppercases
       before its own lookup and `PART_FILLED` already falls through to
       `pending` (its map spells `PARTIALLY_FILLED`), so both spellings land
       on the same OMS status.
-- [ ] The WS and REST paths produce the same string for the same order.
+- [x] The WS and REST paths produce the same string for the same order.
+
+## Implementation notes
+
+- `normalizeBitgetOrderStatus` lives in
+  `src/utils/exchange/bitgetOrderStatus.ts`; the WS service and both REST
+  reads call it.
+- `liveBookOrderOf` would read `PART_FILLED` correctly now, but the live grid
+  only reads Bitunix today.
+- Checked against the documented vocabulary and fixtures only, not against a
+  live account.
 
 ## Links
 

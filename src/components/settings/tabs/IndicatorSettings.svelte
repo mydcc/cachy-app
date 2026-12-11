@@ -139,7 +139,7 @@
                                     id="perf-engine"
                                     label={$_("settings.technicals.engine")}
                                     bind:value={indicatorState.preferredEngine}
-                                    options={[{value: "auto", label: $_("settings.technicals.optimization.engines.auto")}, {value: "ts", label: $_("settings.technicals.optimization.engines.ts")}, {value: "wasm", label: $_("settings.technicals.optimization.engines.wasm")}, {value: "gpu", label: $_("settings.technicals.optimization.engines.gpu")}]}
+                                    options={[{value: "auto", label: $_("settings.technicals.optimization.engines.auto")}, {value: "ts", label: $_("settings.technicals.optimization.engines.ts")}, {value: "wasm", label: $_("settings.technicals.optimization.engines.wasm")}]}
                                 />
                             </div>
                             <div class="flex justify-between items-center pt-2 border-t border-[var(--border-color)] mt-2">
@@ -297,7 +297,7 @@
                             {#each pivotTypes as pType}
                                 <!-- FEAT-0611 escape: segmented control — one choice among peers, not an action button. -->
                                 <button
-                                    class="text-xs py-1.5 rounded border border-[var(--border-color)] transition-colors {indicatorState.pivots.type === pType.value ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)]' : 'bg-[var(--bg-tertiary)] hover:bg-[var(--bg-primary)]'}"
+                                    class="text-xs py-1.5 rounded border border-[var(--border-color)] transition-colors {indicatorState.pivots.type === pType.value ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)]' : 'bg-[var(--bg-tertiary)] hover:bg-[var(--bg-primary)]'}"
                                     onclick={() => indicatorState.pivots.type = pType.value as IndicatorSettings['pivots']['type']}
                                 >
                                     {pType.label}

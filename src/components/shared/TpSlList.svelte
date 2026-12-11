@@ -46,6 +46,13 @@
   let showEditModal = $state(false);
   let editingOrder: TpSlOrder | null = $state(null);
 
+  /** `tpSlService` throws i18n keys for the causes it can name, e.g. no API keys. */
+  function describeFetchError(message: string): string {
+    return message.startsWith("dashboard.alerts")
+      ? $_(message as TranslationKey)
+      : $_("apiErrors.failedToLoadOrders");
+  }
+
   async function fetchOrders(force = false) {
     if (!isActive) return;
 
@@ -62,7 +69,7 @@
       // cache free.
       await tpSlState.ensureFresh(Date.now(), force);
       orders = [...tpSlState.orders];
-      error = tpSlState.error ? $_("apiErrors.failedToLoadOrders") : "";
+      error = tpSlState.error ? describeFetchError(tpSlState.error) : "";
       return;
     }
 
@@ -72,13 +79,7 @@
       orders = await activeExchange().trading.fetchTpSlOrders(view);
     } catch (e) {
       console.error("TP/SL Global Error:", e);
-      // Map error message using i18n key if available
-      const message = e instanceof Error ? e.message : String(e);
-      if (message.startsWith("dashboard.alerts")) {
-        error = $_(message as TranslationKey);
-      } else {
-        error = $_("apiErrors.failedToLoadOrders");
-      }
+      error = describeFetchError(e instanceof Error ? e.message : String(e));
     } finally {
       loading = false;
     }

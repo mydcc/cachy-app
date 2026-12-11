@@ -661,6 +661,25 @@
                 </div>
               {/if}
 
+              <!-- Funding the venue booked against this position: its own
+                   line, never folded into the realized PnL above. Hidden
+                   while the venue's figure has not been read. -->
+              {#if pos.funding !== undefined}
+                <div
+                  class="flex justify-between items-center text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30"
+                >
+                  <span class="text-[var(--text-secondary)]"
+                    >{$_("positionsList.funding")}:</span
+                  >
+                  <span
+                    class="font-mono text-[var(--text-secondary)]"
+                    title={$_("positionsList.fundingHint")}
+                  >
+                    {formatDynamicDecimal(pos.funding)}
+                  </span>
+                </div>
+              {/if}
+
               <!-- Active TP/SL, from the shared plan cache. Absent when the
                    position has none, and equally absent before the first
                    fetch resolves: there is nothing to show in either case,
@@ -858,7 +877,7 @@
 
               <!-- Close Button (X) -->
               <button
-                class="w-8 h-8 flex items-center justify-center bg-[var(--danger-color)] text-white rounded hover:bg-opacity-80 transition-colors shadow-sm"
+                class="w-8 h-8 flex items-center justify-center bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] rounded hover:bg-[var(--btn-danger-hover-bg)] transition-colors shadow-sm"
                 onclick={() => handleClose(pos)}
                 title={$_("positionsList.close")}
               >

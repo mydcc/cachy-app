@@ -17,7 +17,7 @@ export interface IndicatorSettings {
   precision: number;
   /** Chart-wide indicator line width in px (1-4), Settings → Technicals. */
   lineWidth: number;
-  preferredEngine: 'auto' | 'ts' | 'wasm' | 'gpu';
+  preferredEngine: 'auto' | 'ts' | 'wasm';
 
   // Panel Configuration
   panelSections: {

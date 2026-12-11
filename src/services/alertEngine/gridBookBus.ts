@@ -15,6 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { LiveSlotFill } from "./liveGridVenue";
+
 /**
  * Leaf event & reservation bus between `paperTradingService` / `paperExchange`
  * and `gridRuntime` (matching `botSubmissionBus.ts` so services stay out of import cycles).
@@ -126,6 +128,35 @@ export function removeGridAccount(accountId: string, remove: () => void): Promis
   if (accountRemover !== null) return accountRemover(accountId, remove);
   remove();
   return Promise.resolve(true);
+}
+
+/** BUG-0887 — what only the running live engine knows of a grid's unjournalled fills. */
+export interface GridJournalPort {
+  /** The grid's unsettled fills as this page remembers them. */
+  queued: (gridId: string) => readonly LiveSlotFill[];
+  /** Books the waiting fills of a grid whose account is gone, under that account. */
+  journalOrphaned: (gridId: string, accountId: string) => void;
+  /** ADR-0032 — drops a fill the trader chose to discard from what this page remembers. */
+  settle?: (fill: LiveSlotFill) => void;
+}
+
+let journalPort: GridJournalPort | null = null;
+
+export function setGridJournalPort(next: GridJournalPort | null): void {
+  journalPort = next;
+}
+
+export function queuedGridFills(gridId: string): readonly LiveSlotFill[] {
+  return journalPort?.queued(gridId) ?? [];
+}
+
+export function settleGridFill(fill: LiveSlotFill): void {
+  journalPort?.settle?.(fill);
+}
+
+/** Without a live engine nothing is booked: the fills stay on the device. */
+export function journalOrphanedGridFills(gridId: string, accountId: string): void {
+  journalPort?.journalOrphaned(gridId, accountId);
 }
 
 /** BUG-0883 — a resting grid order whose fate the venue does not give. */

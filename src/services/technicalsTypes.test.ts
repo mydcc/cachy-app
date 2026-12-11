@@ -31,28 +31,14 @@ describe("deriveChoppinessState", () => {
     });
 });
 
-describe("BUG-0005 — GPU/WASM Choppiness parity", () => {
-    // This is a source-level regression test rather than an end-to-end one:
-    // WebGpuCalculator needs a real navigator.gpu device to run its compute
-    // pipeline, which isn't available in the test environment (the rest of
-    // the codebase mocks WebGpuCalculator wholesale for the same reason, see
-    // engineBenchmark.test.ts). What we can and must pin down is that both
-    // acceleration paths write Choppiness through the one shared function —
-    // that's what makes the two paths structurally unable to drift apart
-    // again, which is the actual defect this bug was about.
+describe("BUG-0005 — WASM Choppiness wiring", () => {
+    // Source-level: pins that the acceleration path writes Choppiness through
+    // the one shared function, at the field the UI reads.
     const read = (relPath: string): string =>
         readFileSync(fileURLToPath(new URL(relPath, import.meta.url)), "utf-8");
 
     it("wasmCalculator writes Choppiness via the shared deriveChoppinessState helper", () => {
         const src = read("./wasmCalculator.ts");
         expect(src).toMatch(/data\.advanced\.choppiness\s*=\s*deriveChoppinessState\(/);
-    });
-
-    it("webGpuCalculator writes Choppiness via the shared deriveChoppinessState helper, at the same result.advanced.choppiness location", () => {
-        const src = read("./webGpuCalculator.ts");
-        expect(src).toMatch(/result\.advanced\.choppiness\s*=\s*deriveChoppinessState\(/);
-        // The bug: this used to go through injectResult(..., 'volatility'),
-        // writing an undeclared result.volatility.CHOP the UI never reads.
-        expect(src).not.toMatch(/injectResult\([^)]*'CHOP'/);
     });
 });

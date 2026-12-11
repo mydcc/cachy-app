@@ -26,7 +26,7 @@
  */
 
 import { mount, unmount, flushSync } from "svelte";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import IndicatorAlertAction from "./IndicatorAlertAction.svelte";
 import de from "../../../locales/locales/de.json";
@@ -35,6 +35,7 @@ import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { indicatorState } from "../../../stores/indicator.svelte";
 import { tradeState } from "../../../stores/trade.svelte";
 import { uiState } from "../../../stores/ui.svelte";
+import { modalState } from "../../../stores/modal.svelte";
 
 let host: HTMLElement;
 let component: Record<string, unknown> | null = null;
@@ -337,5 +338,41 @@ describe("what pressing it does", () => {
         // the sentence and still has its own arm press (ADR-0012 decision 5).
         expect(uiState.showAlertsModal).toBe(true);
         expect(alertPanelState.seedPending).toBe(true);
+    });
+});
+
+describe("over an unsaved desk draft — BUG-0936", () => {
+    beforeEach(() => {
+        alertPanelState.startSignal("BTCUSDT");
+        alertPanelState.takeDeskHost();
+        alertPanelState.draft.name = "Edited";
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        alertPanelState.takeComposerHost();
+    });
+
+    it("asks first and keeps the draft when the trader declines", async () => {
+        const confirm = vi.spyOn(modalState, "show").mockResolvedValue(false);
+
+        render("rsi")!.click();
+        await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+
+        expect(alertPanelState.host).toBe("desk");
+        expect(alertPanelState.draft.name).toBe("Edited");
+        expect(uiState.showAlertsModal).toBe(false);
+    });
+
+    it("opens the composer on the indicator once the trader confirms", async () => {
+        vi.spyOn(modalState, "show").mockResolvedValue(true);
+
+        render("rsi")!.click();
+
+        await vi.waitFor(() => expect(uiState.showAlertsModal).toBe(true));
+        expect(alertPanelState.draft.name).not.toBe("Edited");
+        expect(seededCondition()).toMatchObject({
+            left: { indicator: { id: "rsi" } },
+        });
     });
 });

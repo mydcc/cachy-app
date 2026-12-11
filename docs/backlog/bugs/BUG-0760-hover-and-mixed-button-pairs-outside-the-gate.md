@@ -2,7 +2,10 @@
 id: BUG-0760
 title: Hover states and mixed semantic/button pairs fall outside the contrast gate
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: opencode
+branch: fix/bug-0760-hover-contrast
 priority: P3
 milestone: none
 created: "2026-10-31"
@@ -61,6 +64,25 @@ primitive assemble their own pair from the two families.
    text-[var(--btn-accent-text)]` call sites to the primitive's variants.
 3. Give the `solarized-light` active-toggle rule a pair that clears AA, or
    move it onto the same tokens.
+
+## Implementation notes
+
+- The gate measures `-bg` and `-hover-bg` for every role but `warning`. The 19
+  failing hover tokens (the 17 above plus the two `midnight` `color-mix()`
+  values) are literals now: the resting fill moved 14 % away from the label,
+  so hover cannot read worse than rest. Palettes are unchanged.
+- Mixed pairs are banned instead of measured: a source scan fails on a semantic
+  fill under a `--btn-*-text` label, in utility classes and in CSS rules. All
+  sites use `--btn-<role>-bg` now, the primitive's own pair, with their layout
+  unchanged. In themes where the two fills differ, those selected states
+  change colour.
+- The Long/Short toggle uses the button pairs, so the `solarized-light`
+  override is gone.
+- Found in review, outside this item: ten sites paint `--accent-color` or
+  `--danger-color` under `text-white` / `text-black` (among them `FlashCard`,
+  `TpSlCreateModal`, `TpSlEditModal`, `PositionsList`). White on the accent
+  fill is below 4.5:1 in most themes. `--text-on-accent` is the matching ink;
+  this needs its own item.
 
 ## Out of scope
 

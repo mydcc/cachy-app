@@ -238,6 +238,39 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
   });
 });
 
+describe("FEAT-0904 — when a run that tracks funding ended", () => {
+  const end = () => readGridStates()["g-end"]?.endedAt;
+
+  it("is stamped once, kept while stopping or closed, and dropped by a new run", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    writeGridState("g-end", { status: "active", funding: {} });
+    patchGridState("g-end", { status: "closed" });
+    expect(end()).toBe(1_000);
+
+    clock.mockReturnValue(2_000);
+    const closed = readGridStates()["g-end"]!;
+    patchGridState("g-end", { status: "stopping" });
+    patchGridState("g-end", { status: "closed" });
+    expect(end()).toBe(1_000);
+
+    // A failed start puts the closed record back: its end does not move.
+    writeGridState("g-end", { status: "active", funding: {} });
+    expect(end()).toBeUndefined();
+    writeGridState("g-end", closed);
+    expect(end()).toBe(1_000);
+    clock.mockRestore();
+  });
+
+  it("is not made up for a run without funding or one closed before it was recorded", () => {
+    writeGridState("g-end", { status: "active" });
+    patchGridState("g-end", { status: "closed" });
+    expect(end()).toBeUndefined();
+
+    patchGridState("g-end", { funding: {} });
+    expect(end()).toBeUndefined();
+  });
+});
+
 describe("BUG-0862 — the snapshot the exchange's slot checks read", () => {
   beforeEach(() => localStorage.clear());
 

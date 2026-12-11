@@ -36,6 +36,14 @@ import type { PartialIntent } from "./payloadCodec";
 /** The venue the UI is configured for; decides the envelope below. */
 export type TpSlVenue = "bitunix" | "bitget";
 
+/** The position a TP/SL request protects. */
+export interface TpSlPositionContext {
+    side: "long" | "short";
+    entryPrice: Decimal;
+    /** BUG-0881: see `DisplayedState.referencePrice`. */
+    referencePrice?: Decimal | null;
+}
+
 export interface ModifyTpSlParams {
     orderId: string;
     symbol: string;
@@ -43,7 +51,7 @@ export interface ModifyTpSlParams {
     triggerPrice: string;
     qty?: string;
     stopType?: "LAST_PRICE" | "MARK_PRICE";
-    context?: { side: "long" | "short"; entryPrice: Decimal };
+    context?: TpSlPositionContext;
     tickSize?: Decimal;
     /**
      * When the user confirmed, as `Date.now()` — BUG-0663.
@@ -61,11 +69,13 @@ export interface ModifyTpSlParams {
 }
 
 export interface PlacePositionTpSlParams {
+    /** The bot protecting its own position, for the audit (BUG-0882). */
+    auditBotId?: string;
     symbol: string;
     positionId: string;
     takeProfit?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
     stopLoss?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
-    context?: { side: "long" | "short"; entryPrice: Decimal };
+    context?: TpSlPositionContext;
     tickSize?: Decimal;
 }
 
@@ -84,7 +94,7 @@ export interface ModifyPositionTpSlParams {
     positionId: string;
     takeProfit?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
     stopLoss?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
-    context?: { side: "long" | "short"; entryPrice: Decimal };
+    context?: TpSlPositionContext;
     tickSize?: Decimal;
 }
 
@@ -105,7 +115,7 @@ export interface PlaceTpSlParams {
         orderType?: "LIMIT" | "MARKET";
         orderPrice?: Decimal;
     };
-    context?: { side: "long" | "short"; entryPrice: Decimal };
+    context?: TpSlPositionContext;
     tickSize?: Decimal;
 }
 
@@ -340,6 +350,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 orderId: params.orderId,
                 positionSide: params.context?.side.toUpperCase(),
                 entryPrice: params.context?.entryPrice,
+                referencePrice: params.context?.referencePrice,
                 tickSize: params.tickSize,
                 // A PROFIT plan's trigger is a take-profit level, a LOSS
                 // plan's is a stop — same field on the wire, different
@@ -420,6 +431,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 positionId: params.positionId,
                 positionSide: params.context?.side.toUpperCase(),
                 entryPrice: params.context?.entryPrice,
+                referencePrice: params.context?.referencePrice,
                 tickSize: params.tickSize,
                 takeProfits: params.takeProfit ? [params.takeProfit.price] : undefined,
                 stopLossPrice: params.stopLoss?.price,
@@ -428,6 +440,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 takeProfit: "params.tpPrice",
                 stopLoss: "params.slPrice",
             },
+            auditBotId: params.auditBotId,
         });
     }
 
@@ -479,6 +492,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 positionId: params.positionId,
                 positionSide: params.context?.side.toUpperCase(),
                 entryPrice: params.context?.entryPrice,
+                referencePrice: params.context?.referencePrice,
                 tickSize: params.tickSize,
                 takeProfits: params.takeProfit ? [params.takeProfit.price] : undefined,
                 stopLossPrice: params.stopLoss?.price,
@@ -544,6 +558,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 positionId: params.positionId,
                 positionSide: params.context?.side.toUpperCase(),
                 entryPrice: params.context?.entryPrice,
+                referencePrice: params.context?.referencePrice,
                 tickSize: params.tickSize,
                 takeProfits: params.takeProfit ? [params.takeProfit.price] : undefined,
                 stopLossPrice: params.stopLoss?.price,

@@ -36,6 +36,7 @@ import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
 import { buildSyncQueryParams } from "../utils/exchange/venueQueries";
 import { tradeState } from "../stores/trade.svelte";
 import { appFetch } from "../lib/appAuth";
+import { accountEpoch } from "./accountEpoch.svelte";
 import {
   deriveFeeRatesFromFills,
   type DerivedFeeRates,
@@ -112,6 +113,9 @@ export async function refreshDerivedFeeRates(): Promise<DerivedFeeRates | null> 
     return null;
   }
 
+  // BUG-0917: an answer that arrives after a switch is another account's.
+  const session = accountEpoch.current();
+
   try {
     const response = await exchangeSignedFetch({
       cachyPath: "/api/sync",
@@ -124,6 +128,7 @@ export async function refreshDerivedFeeRates(): Promise<DerivedFeeRates | null> 
     if (!response.ok) return null;
 
     const payload = await response.json();
+    if (!accountEpoch.isCurrent(session)) return null;
     if (payload?.error || !Array.isArray(payload?.data)) return null;
 
     const rates = deriveFeeRatesFromFills(payload.data as RawFill[]);

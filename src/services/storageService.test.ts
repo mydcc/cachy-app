@@ -56,9 +56,11 @@ const mockStore = {
         storeMap.set(val.id, val);
         return undefined;
     }),
-    getAll: () =>
+    getAll: (range?: { lower: unknown; upper: unknown }) =>
         resolveLater(() =>
-            Array.from(storeMap.values()).sort((a, b) => a.id.localeCompare(b.id)),
+            Array.from(storeMap.values())
+                .filter((r) => !range || (r.id >= (range.lower as string) && r.id <= (range.upper as string)))
+                .sort((a, b) => a.id.localeCompare(b.id)),
         ),
     getAllKeys: (range?: { lower: unknown; upper: unknown }) =>
         resolveLater(() =>
@@ -156,6 +158,7 @@ function generateKlines(count: number, startTimestamp: number): Kline[] {
 }
 
 describe('StorageService Optimization', () => {
+    const venue = 'bitunix';
     const symbol = 'BTCUSDT';
     const tf = '1m';
 
@@ -169,18 +172,18 @@ describe('StorageService Optimization', () => {
 
     it('saves new data correctly', async () => {
         const klines = generateKlines(1000, 1600000000000);
-        await storageService.saveKlines(symbol, tf, klines);
+        await storageService.saveKlines(venue, symbol, tf, klines);
 
-        const stored = await storageService.getKlines(symbol, tf);
+        const stored = await storageService.getKlines(venue, symbol, tf);
         expect(stored.length).toBe(1000);
         expect(stored[0].time).toBe(1600000000000);
     });
 
     it('updates existing data efficiently without duplicates', async () => {
         const klines = generateKlines(1000, 1600000000000);
-        await storageService.saveKlines(symbol, tf, klines);
+        await storageService.saveKlines(venue, symbol, tf, klines);
 
-        const storedBefore = await storageService.getKlines(symbol, tf);
+        const storedBefore = await storageService.getKlines(venue, symbol, tf);
         const lastCandle = storedBefore[storedBefore.length - 1];
 
         const updateCandle: Kline[] = [{
@@ -192,9 +195,9 @@ describe('StorageService Optimization', () => {
             volume: new Decimal(999)
         }];
 
-        await storageService.saveKlines(symbol, tf, updateCandle);
+        await storageService.saveKlines(venue, symbol, tf, updateCandle);
 
-        const storedAfter = await storageService.getKlines(symbol, tf);
+        const storedAfter = await storageService.getKlines(venue, symbol, tf);
 
         expect(storedAfter.length).toBe(1000);
         expect(storedAfter[999].close.toNumber()).toBe(999);
@@ -204,10 +207,36 @@ describe('StorageService Optimization', () => {
          const futureTime = 1600000000000 + 60000000 * 5;
          const newChunkCandle = generateKlines(1, futureTime);
 
-         await storageService.saveKlines(symbol, tf, newChunkCandle);
+         await storageService.saveKlines(venue, symbol, tf, newChunkCandle);
 
-         const stored = await storageService.getKlines(symbol, tf);
+         const stored = await storageService.getKlines(venue, symbol, tf);
          expect(stored.length).toBe(1001);
          expect(stored[stored.length - 1].time).toBe(futureTime);
+    });
+
+    // ADR-0033 point 8: candles of two venues for one symbol differ, so a read
+    // under one venue's name must never return the other's.
+    it('keeps a venue\'s candles apart from another venue\'s', async () => {
+        await storageService.clearAll();
+        await storageService.saveKlines('bitunix', symbol, tf, generateKlines(10, 1600000000000));
+        await storageService.saveKlines('bitget', symbol, tf, generateKlines(3, 1600000000000));
+
+        expect((await storageService.getKlines('bitunix', symbol, tf)).length).toBe(10);
+        expect((await storageService.getKlines('bitget', symbol, tf)).length).toBe(3);
+        expect(await storageService.getKlines('binance', symbol, tf)).toEqual([]);
+    });
+
+    it('never reads an entry stored under the old venue-less key', async () => {
+        await storageService.clearAll();
+        storeMap.set('BTCUSDT:1m:01600000000000', {
+            id: 'BTCUSDT:1m:01600000000000',
+            symbol,
+            tf,
+            data: [],
+            lastUpdated: 0,
+        });
+
+        expect(await storageService.getKlines(venue, symbol, tf)).toEqual([]);
+        expect(storeMap.has('BTCUSDT:1m:01600000000000')).toBe(true);
     });
 });

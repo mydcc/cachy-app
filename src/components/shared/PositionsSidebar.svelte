@@ -362,6 +362,7 @@
         // real margin rate, so treat it as absent rather than show "0%".
         marginRate: p.marginRate.gt(0) ? p.marginRate : undefined,
         realizedPnl: p.realizedPnl,
+        funding: p.funding,
       };
     })
   );

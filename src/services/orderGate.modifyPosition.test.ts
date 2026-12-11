@@ -68,6 +68,8 @@ function modifyPositionIntent(
             positionId: "pos-1",
             positionSide: side,
             entryPrice: new Decimal(entry),
+            // At a market equal to the entry both rules agree (BUG-0881).
+            referencePrice: new Decimal(entry),
             stopLossPrice: sl !== undefined && sl !== "" ? new Decimal(sl) : undefined,
             takeProfits: tp !== undefined && tp !== "" ? [new Decimal(tp)] : undefined,
         },
@@ -113,7 +115,7 @@ describe("orderGate — modify-position carries both legs (BUG-0687)", () => {
         );
         expect(verdict.approved).toBe(false);
         expect(verdict.refusal?.field).toBe("takeProfit");
-        expect(verdict.refusal?.messageKey).toBe("orderGate.invalidTpSl");
+        expect(verdict.refusal?.messageKey).toBe("orderGate.tpSlMustBeAbove");
     });
 
     it("refuses when the newly added stop sits on the wrong side", () => {

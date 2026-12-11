@@ -282,7 +282,9 @@ function seedMarket(
         symbol,
         lastPrice: null,
         indexPrice: null,
-        markPrice: null,
+        // The live price a TP/SL drop is judged against (BUG-0881).
+        markPrice: new Decimal(100),
+        markPriceUpdatedAt: Date.now(),
         fundingRate: null,
         nextFundingTime: null,
         klines,
@@ -776,6 +778,8 @@ vi.mock("../../../locales/i18n", async () => {
 
 describe("FEAT-0247 — dragging a chart TP/SL line", () => {
     function seedPositionAndPlans(unrealizedPnl: Decimal = new Decimal(0)) {
+        // The quote the drop is judged against, unless history seeded one.
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
         accountState.positions = [
             {
                 positionId: "p-1",
@@ -1057,10 +1061,37 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
 
         expect(modifyTpSlOrder).not.toHaveBeenCalled();
         // The refusal names the executed values, not just the key: the drop
-        // price it rejected and the entry it compared against.
+        // price it rejected and the live price it compared against.
         expect(toastService.error).toHaveBeenCalledWith(expect.stringContaining("105"));
         expect(toastService.error).toHaveBeenCalledWith(expect.stringContaining("100"));
-        expect(tpSlState.invalidate).not.toHaveBeenCalled();
+        // The line moved on drop; it goes back to the resting level (BUG-0881).
+        expect(tpSlState.invalidate).toHaveBeenCalled();
+    });
+
+    it.each([
+        ["accepts a break-even stop above entry below the market (BUG-0881)", new Decimal(110), 105, 1],
+        // 95 is fine by the entry rule: only the stale quote can refuse it.
+        ["refuses when the mark is stale, sending nothing (BUG-0881)", null, 95, 0],
+    ])("%s", async (_name, mark, level, sends) => {
+        seedPositionAndPlans();
+        marketState.data["BTCUSDT"].markPrice = mark ?? new Decimal(110);
+        if (mark === null) marketState.data["BTCUSDT"].markPriceUpdatedAt = Date.now() - 60_000;
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const container = host.querySelector(".chart-container") as HTMLElement;
+        vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
+            top: 0, left: 0, bottom: 300, right: 300, width: 300, height: 300, x: 0, y: 0,
+            toJSON: () => ({}),
+        } as DOMRect);
+
+        dragSlLineTo(container, 90, level);
+        await settle();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledTimes(sends);
     });
 
     it("validates a drop against the dragged leg's own position in hedge mode", async () => {
@@ -1087,6 +1118,8 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
         // seedPositionAndPlans spies plansFor; the lines below re-point it.
         seedPositionAndPlans();
         accountState.positions = [leg("p-long", "long", 100), leg("p-short", "short", 200)] as never;
+        // At a market of 200 a stop at 210 suits only the short leg.
+        marketState.data["BTCUSDT"].markPrice = new Decimal(200);
         vi.mocked(tpSlState.plansFor).mockReturnValue({
             loss: { orderId: "8801-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "190", status: "NEW", sourceOrderId: "8801", positionId: "p-short" } as never,
         });
@@ -1544,7 +1577,7 @@ describe("BUG-0296 — history loading stays retryable", () => {
  * scale mode into lightweight-charts' PriceScaleMode without ever landing on
  * the rebasing modes (Percentage = 2 / IndexedTo100 = 3) — they made absolute
  * price lines unreadable and were removed from settings (#"% scale
- * confusion"). Also pins the secondsVisible toggle reaching the chart.
+ * confusion"). Also pins the local-time formatters reaching the chart.
  */
 describe("Chart settings — scale mode & time scale propagation", () => {
     function appliedChartOptions() {
@@ -1587,27 +1620,13 @@ describe("Chart settings — scale mode & time scale propagation", () => {
         settingsState.chartPriceScaleMode = "log";
     });
 
-    it("propagates the secondsVisible toggle to chart.applyOptions", async () => {
-        settingsState.chartSecondsVisible = false;
+    it("attaches the local-time axis formatters to the chart", async () => {
         component = mount(CandleChartView, {
             target: host,
             props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
         }) as never;
         await settle();
-        vi.mocked(chart.chart.applyOptions).mockClear();
 
-        settingsState.chartSecondsVisible = true;
-        await settle();
-
-        const tsCalls = appliedChartOptions()
-            .filter((o) => o.timeScale)
-            .map((o) => o.timeScale as { secondsVisible?: boolean });
-        expect(tsCalls.length).toBeGreaterThan(0);
-        expect(tsCalls.at(-1)?.secondsVisible).toBe(true);
-
-        // The stock secondsVisible is a no-op at >=1m timeframes (it only
-        // affects Second-weight ticks), so the fix wires formatters that
-        // append :SS - they must be attached together with the toggle.
         const withFormatters = appliedChartOptions().find(
             (o) => o.timeScale && (o.timeScale as Record<string, unknown>).tickMarkFormatter,
         );
@@ -1621,7 +1640,6 @@ describe("Chart settings — scale mode & time scale propagation", () => {
             .map((o) => o.localization as { timeFormatter?: unknown });
         expect(locCalls.length).toBeGreaterThan(0);
         expect(typeof locCalls.at(-1)?.timeFormatter).toBe("function");
-        settingsState.chartSecondsVisible = false;
     });
 });
 
@@ -1910,6 +1928,7 @@ describe("BUG-0660 — paper TP/SL drag addresses the plan row, not the syntheti
     });
 
     function seedPaperPosition() {
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
         accountState.positions = [
             {
                 positionId: "paper-1",
@@ -2173,6 +2192,30 @@ describe("BUG-0661 — a failed post-drag refetch is visible on the chart", () =
         return host.querySelector<HTMLElement>("[data-testid='tp-sl-stale']");
     }
 
+    async function mountWithFailingFetch() {
+        fetchTpSlOrders.mockRejectedValue(new Error("dashboard.alerts.noApiKeys"));
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settleUntil(() => tpSlState.error !== null);
+    }
+
+    // BUG-0942 — with no position and no plan there is no level that could be
+    // out of date, so the failure says nothing about this chart.
+    it("stays silent when the symbol has no position and no plan", async () => {
+        accountState.positions = [] as never;
+        await mountWithFailingFetch();
+        expect(staleBanner()).toBeNull();
+    });
+
+    // The other half: with a position on screen, a failed read must still warn,
+    // even though no plan line is drawn for it.
+    it("warns for an open position when the plan read throws", async () => {
+        await mountWithFailingFetch();
+        expect(staleBanner()).not.toBeNull();
+    });
+
     it("warns on the chart once the post-mutation refetch has failed", async () => {
         // The mount-time hydration succeeds, so the banner cannot be showing
         // for an unrelated reason — only the post-drop refetch fails.
@@ -2264,6 +2307,7 @@ describe("BUG-0663 — a TP/SL drag obeys the modify-order confirmation policy",
     });
 
     async function mountWithPlan() {
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
         fetchTpSlOrders.mockResolvedValue([
             {
                 orderId: "9001-sl",
@@ -2488,6 +2532,7 @@ describe("BUG-0662 — the drag validates against the plan's own position", () =
     }
 
     async function mountWithPositions(positions: unknown[], planPositionId?: string) {
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
         accountState.positions = positions as never;
         await hydrateSlLeg(planPositionId);
         component = mount(CandleChartView, {

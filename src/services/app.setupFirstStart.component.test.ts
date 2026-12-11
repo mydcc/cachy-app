@@ -26,6 +26,11 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { tradeState, INITIAL_TRADE_STATE } from "../stores/trade.svelte";
+import { settingsState } from "../stores/settings.svelte";
+import {
+    MARKET_ANALYSIS_PRESETS,
+    detectMarketAnalysisPreset,
+} from "../lib/marketAnalysisPresets";
 import { app } from "./app";
 
 const INIT_KEY = "cachy_init_v501";
@@ -72,6 +77,48 @@ describe("app.setupFirstStart", () => {
         expect(tradeState.targets[0].price).toBeNull();
         expect(tradeState.targets[0].percent).toBe("100");
         expect(localStorage.getItem(INIT_KEY)).toBe("true");
+    });
+
+    // FEAT-0706: `setupFirstStart` assigns `marketMode = "balanced"`, which
+    // fires the setter and writes the shared profile. Starting from a
+    // divergent state makes that observable — from the shipped defaults the
+    // assignment is a no-op and the test would pass either way.
+    it("switches a divergent profile to the shipped balanced one", () => {
+        settingsState.marketMode = "custom";
+        settingsState.marketAnalysisInterval = 9999;
+        settingsState.marketCacheSize = 3;
+        settingsState.analyzeAllFavorites = true;
+        settingsState.analysisTimeframes = ["1d"];
+        settingsState.enableNewsAnalysis = false;
+        settingsState.pauseAnalysisOnBlur = false;
+
+        app.setupFirstStart();
+
+        const balanced = MARKET_ANALYSIS_PRESETS.balanced;
+        expect(settingsState.marketMode).toBe("balanced");
+        expect(settingsState.marketAnalysisInterval).toBe(
+            balanced.marketAnalysisInterval,
+        );
+        expect(settingsState.marketCacheSize).toBe(balanced.marketCacheSize);
+        expect(settingsState.analyzeAllFavorites).toBe(
+            balanced.analyzeAllFavorites,
+        );
+        expect(settingsState.enableNewsAnalysis).toBe(
+            balanced.enableNewsAnalysis,
+        );
+        expect(settingsState.pauseAnalysisOnBlur).toBe(
+            balanced.pauseAnalysisOnBlur,
+        );
+        expect(settingsState.analysisTimeframes).toEqual([
+            ...balanced.analysisTimeframes,
+        ]);
+        expect(
+            detectMarketAnalysisPreset({
+                marketAnalysisInterval: settingsState.marketAnalysisInterval,
+                analyzeAllFavorites: settingsState.analyzeAllFavorites,
+                marketCacheSize: settingsState.marketCacheSize,
+            }),
+        ).toBe("balanced");
     });
 
     it("cleans an untouched legacy demo seed for existing profiles", () => {

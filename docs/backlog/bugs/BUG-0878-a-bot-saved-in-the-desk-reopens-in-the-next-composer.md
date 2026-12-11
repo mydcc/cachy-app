@@ -2,7 +2,10 @@
 id: BUG-0878
 title: A bot reopened in the desk's inspector after a save reappears in the next composer
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: opencode
+branch: fix/bug-0878-desk-reload-seed
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -46,9 +49,18 @@ the desk.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect and fails without the fix
-- [ ] The test passes with the fix
-- [ ] FEAT-0843's "open in composer" from the desk still opens on the rule
+- [x] A test reproduces the defect and fails without the fix
+- [x] The test passes with the fix
+- [x] FEAT-0843's "open in composer" from the desk still opens on the rule
+
+## Implementation notes
+
+- No production path loads from the desk and then opens the composer any
+  more: since FEAT-0848 `showAlertInDesk` hands the host to the desk itself.
+  `loadForEdit` therefore uses the same condition as `loadGridForEdit`, with
+  no extra parameter. A load while the composer hosts the draft is still kept
+  for the following mount. The third criterion is therefore superseded: the
+  desk-to-composer path it protects no longer exists.
 
 ## Links
 

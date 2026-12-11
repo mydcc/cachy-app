@@ -259,7 +259,6 @@ export const PERSISTENCE_SCHEMA: readonly FieldSchema[] = Object.freeze(([
     { key: "chartWatermark", save: "direct", load: "coalesce", section: "core" },
     { key: "chartCrosshairMode", save: "direct", load: "coalesce", section: "core" },
     { key: "chartCrosshairStyle", save: "direct", load: "coalesce", section: "core" },
-    { key: "chartSecondsVisible", save: "direct", load: "coalesce", section: "core" },
     { key: "chartFixEdges", save: "direct", load: "coalesce", section: "core" },
     { key: "chartCountdownEnabled", save: "direct", load: "coalesce", section: "core" },
     { key: "enableDockingCentered", save: "direct", load: "coalesce", section: "display" },
@@ -345,7 +344,7 @@ export interface LoadTarget {
 /**
  * Wire key the marketMode loader addresses the manager with. `load()` must
  * never fire the `marketMode` setter (it would `applyMarketMode` and
- * overwrite the four profile fields on every boot), so the loader bypasses
+ * overwrite the six profile fields on every boot), so the loader bypasses
  * the public name and the manager's `LoadTarget.set` routes this key into
  * the core sub-store. One constant, two users (`loadCustomValue` below and
  * `applySchemaLoad` in `settings.svelte.ts`) — a rename on one side without

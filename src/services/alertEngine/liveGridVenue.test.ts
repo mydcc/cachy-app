@@ -267,6 +267,151 @@ describe("FEAT-0879 review 2 — what an order has booked, across reloads and pr
         expect(fill.fill.fee?.toString()).toBe("0.06");
     });
 
+    it("keeps a fill nobody drained across a reload, until it is settled (BUG-0885)", () => {
+        const marks = memoryMarks();
+        createLiveFillBook(marks).apply(event({ fee: "0.08", account: "acc-1" }));
+
+        const second = createLiveFillBook(marks);
+        expect(second.drain("g-1", "acc-2")).toEqual([]);
+        const [fill] = second.drain("g-1", "acc-1");
+        expect([fill.qty.toString(), fill.price.toString(), fill.fee?.toString()]).toEqual(["0.4", "40000", "0.08"]);
+        expect(second.drain("g-1", "acc-1")).toEqual([]);
+
+        // Drained is not journalled: a reload hands it out again.
+        const third = createLiveFillBook(marks);
+        const [again] = third.drain("g-1", "acc-1");
+        expect(again.cumulative?.toString()).toBe("0.4");
+        third.settle(again);
+
+        expect(createLiveFillBook(marks).drain("g-1", "acc-1")).toEqual([]);
+    });
+
+    it("settles one part of an order and keeps the other (BUG-0885)", () => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        book.apply(event({ filledQty: "0.4" }));
+        book.apply(event({ filledQty: "0.7", at: 2 }));
+
+        book.settle(book.drain("g-1")[0]);
+
+        expect(createLiveFillBook(marks).drain("g-1").map((f) => f.qty.toString())).toEqual(["0.3"]);
+    });
+
+    it("settles a fill by what it is, not by which object it is (BUG-0885)", () => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        book.apply(event());
+
+        book.settle({ ...book.drain("g-1")[0] });
+
+        expect(createLiveFillBook(marks).drain("g-1")).toEqual([]);
+    });
+
+    it("remembers across a reload that the runtime already had the fill (BUG-0885)", () => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        book.apply(event());
+        const [fill] = book.drain("g-1");
+        expect(fill.delivered).toBeUndefined();
+
+        book.markDelivered(fill);
+
+        expect(createLiveFillBook(marks).drain("g-1")[0].delivered).toBe(true);
+    });
+
+    it("says whether a fill is still waiting (BUG-0885)", () => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        expect(book.hasQueued("g-1")).toBe(false);
+        book.apply(event({ account: "acc-1" }));
+        const reloaded = createLiveFillBook(marks);
+        expect(reloaded.hasQueued("g-1")).toBe(true);
+        expect(reloaded.hasQueued("g-1", "acc-1")).toBe(true);
+        // Nothing a drain would hand out: another grid's, or another account's.
+        expect(reloaded.hasQueued("g-2")).toBe(false);
+        expect(reloaded.hasQueued("g-1", "acc-2")).toBe(false);
+        reloaded.drain("g-1");
+        expect(reloaded.hasQueued("g-1")).toBe(false);
+    });
+
+    it("names a fill as queued until it is settled, drained or not (BUG-0887)", () => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        expect(book.queued("g-1")).toHaveLength(0);
+
+        book.apply(event());
+        const [fill] = book.drain("g-1");
+        // Drained, not yet journalled: still the grid's.
+        expect(book.queued("g-1")).toHaveLength(1);
+        expect(book.queued("g-2")).toHaveLength(0);
+        book.settle(fill);
+        expect(book.queued("g-1")).toHaveLength(0);
+    });
+
+    it("never guesses a stored fill it cannot read (BUG-0885)", () => {
+        const marks = memoryMarks();
+        createLiveFillBook(marks).apply(event());
+        const all = JSON.parse(JSON.stringify(marks.read()));
+        const mark = Object.values(all)[0] as { queued: Array<Record<string, unknown>> };
+        mark.queued = [
+            { ...mark.queued[0], side: "HOLD" },
+            { ...mark.queued[0], fee: "NaN" },
+            { ...mark.queued[0], at: 9 },
+        ];
+        marks.write(all);
+
+        expect(createLiveFillBook(marks).drain("g-1").map((f) => f.at)).toEqual([9]);
+    });
+
+    it.each([
+        ["every fill, for a grid that was bound", "acc-0", ["acc-0", "acc-0", "acc-0"]],
+        ["only another account's, for a grid never bound", undefined, ["acc-0"]],
+        ["nothing, for a grid bound to the same account again", "acc-1", []],
+    ])("names what a rebinding has to journal elsewhere: %s (BUG-0888)", (_name, previous, owners) => {
+        const marks = memoryMarks();
+        const book = createLiveFillBook(marks);
+        book.apply(event({ orderId: "o-1", account: "acc-0", at: 1 }));
+        book.apply(event({ orderId: "o-2", account: "acc-1", at: 2 }));
+        book.apply(event({ orderId: "o-3", account: undefined, at: 3 }));
+
+        expect(book.takeRebound("g-1", previous, "acc-1").map((entry) => entry.account)).toEqual(owners);
+        // A read: each stays queued, here and on the device, until it is settled.
+        expect(book.takeRebound("g-1", previous, "acc-1")).toHaveLength(owners.length);
+        expect(createLiveFillBook(marks).drain("g-1")).toHaveLength(3);
+        expect(book.drain("g-1")).toHaveLength(3);
+    });
+
+    it("hands a settled fill out no more (BUG-0888)", () => {
+        const book = createLiveFillBook();
+        book.apply(event({ orderId: "o-1", account: "acc-0", at: 1 }));
+        book.apply(event({ orderId: "o-2", account: "acc-0", at: 2 }));
+
+        book.settle(book.takeRebound("g-1", "acc-0", "acc-1")[0].fill);
+
+        expect(book.drain("g-1").map((fill) => fill.orderId)).toEqual(["o-2"]);
+    });
+
+    it("never evicts the mark of an order with a fill still queued (BUG-0885)", () => {
+        // Copied on read only: a copy on each of the 4000 writes times the test out.
+        let stored: Record<string, unknown> = {};
+        const marks = {
+            read: () => JSON.parse(JSON.stringify(stored)) as Record<string, unknown>,
+            write: (all: Record<string, unknown>) => {
+                stored = all;
+            },
+        };
+        const book = createLiveFillBook(marks);
+        book.apply(event({ orderId: "kept", clientId: "grid:g-keep:s0:open" }));
+        for (let i = 0; i < 2001; i++) {
+            book.apply(event({ orderId: `o-${i}` }));
+            book.settle(book.drain("g-1")[0]);
+        }
+
+        const reloaded = createLiveFillBook(marks);
+        expect(reloaded.drain("g-keep")).toHaveLength(1);
+        expect(reloaded.booked("o-0").toString()).toBe("0");
+    });
+
     it("prices a later part of an order at its own price, not the order's average (N8)", () => {
         const book = createLiveFillBook();
         book.apply(event({ filledQty: "0.004", avgPrice: "39000" }));

@@ -3,8 +3,6 @@ id: FEAT-0744
 title: Major dependency updates
 type: feature
 status: specced
-assignee: none
-branch: none
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -26,7 +24,10 @@ The following packages have major updates available:
 
 - `conventional-changelog-conventionalcommits`: 9.3.1 -> 10.4.1
 - `katex`: 0.18.10 -> 0.19.1
-- `typescript`: 6.0.3 -> 7.0.2
+
+TypeScript 7 is *not* part of this item — it is tracked in
+[`FEAT-0224`](FEAT-0224-typescript-7-update.md), blocked on SvelteKit /
+svelte-check / typescript-eslint support.
 
 Investigate each major version bump, review their changelogs and migration guides, and apply them individually or in logical groups, ensuring no regressions.
 
@@ -34,7 +35,6 @@ Investigate each major version bump, review their changelogs and migration guide
 
 - [ ] `conventional-changelog-conventionalcommits` is updated to 10.x.x.
 - [ ] `katex` is updated to 0.19.x.
-- [ ] `typescript` is updated to 7.x.x.
 - [ ] All tests pass after applying the updates.
 
 ## Out of scope

@@ -268,19 +268,6 @@
             <label class="toggle-card h-full gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium"
-                        >{$_("settings.chart.secondsVisible")}</span
-                    >
-                    <span
-                        class="text-[10px] text-[var(--text-secondary)]"
-                        >{$_("settings.chart.secondsVisibleDesc")}</span
-                    >
-                </div>
-                <Toggle bind:checked={settingsState.chartSecondsVisible} />
-            </label>
-
-            <label class="toggle-card h-full gap-3">
-                <div class="flex flex-col min-w-0 flex-1">
-                    <span class="text-sm font-medium"
                         >{$_("settings.chart.fixEdges")}</span
                     >
                     <span

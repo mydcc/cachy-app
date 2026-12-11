@@ -24,7 +24,8 @@ import { describe, expect, it } from "vitest";
 
 import de from "../../locales/locales/de.json";
 import en from "../../locales/locales/en.json";
-import { gridRefusalKey } from "./gridRefusalKey";
+import { gridRefusalKey, gridTrendHintKey } from "./gridRefusalKey";
+import source from "./gridRefusalKey.ts?raw";
 
 function lookup(bundle: unknown, key: string): unknown {
   return key.split(".").reduce<unknown>(
@@ -39,6 +40,10 @@ const LIVE_REASONS: Record<string, string> = {
   "live-venue-unsupported": "botsList.grid.refusal.liveVenueUnsupported",
   "live-open-on-start-unsupported": "botsList.grid.refusal.liveOpenOnStartUnsupported",
   "live-confirmation-per-order": "botsList.grid.refusal.liveConfirmationPerOrder",
+  "position-mismatch": "botsList.grid.refusal.positionMismatch",
+  "grid-below-min-quantity": "botsList.grid.refusal.gridBelowMinQuantity",
+  "min-quantity-unknown": "botsList.grid.refusal.minQuantityUnknown",
+  "symbol-steps-unknown": "botsList.grid.refusal.symbolStepsUnknown",
   "live-venue-settings-unknown": "botsList.grid.refusal.liveVenueSettingsUnknown",
   "live-margin-not-isolated": "botsList.grid.refusal.liveMarginNotIsolated",
   "live-leverage-mismatch": "botsList.grid.refusal.liveLeverageMismatch",
@@ -72,9 +77,45 @@ describe("gridRefusalKey — live grid refusals (FEAT-0879)", () => {
     expect(gridRefusalKey(reason)).toBe("botsList.grid.refusal.internal");
   });
 
+  it("lists every live reason the mapping switches on", () => {
+    const cases = [...source.matchAll(/case "([^"]+)":/g)].map((m) => m[1]);
+    expect(cases.length).toBeGreaterThan(0);
+    expect(cases.filter((reason) => !(reason in LIVE_REASONS))).toEqual([]);
+  });
+
   it.each(Object.entries(LIVE_REASONS))("names %s in both languages", (reason, key) => {
     expect(gridRefusalKey(reason)).toBe(key);
     expect(lookup(en, key), `en: ${key}`).toEqual(expect.any(String));
     expect(lookup(de, key), `de: ${key}`).toEqual(expect.any(String));
   });
 });
+
+describe("BUG-0889 — a grid with an unreadable fill", () => {
+  it("names the cause and the way out", () => {
+    expect(gridRefusalKey("fills-unreadable")).toBe("botsList.grid.refusal.fillsUnreadable");
+  });
+});
+
+describe("BUG-0910 — a live grid's failure never reads as the paper book", () => {
+  it.each([
+    ["paper-trading-off", "botsList.grid.refusal.liveNotExecuting"],
+    ["book-unreadable", "botsList.grid.refusal.liveBookUnreadable"],
+    ["close-refused", "botsList.grid.refusal.liveCloseIncomplete"],
+    ["position-remaining", "botsList.grid.refusal.liveCloseIncomplete"],
+  ])("%s", (reason, key) => {
+    expect(gridRefusalKey(reason, true)).toBe(key);
+  });
+});
+
+describe("gridTrendHintKey (BUG-0911)", () => {
+  it.each([
+    ["no filter", false, { lastTrendFilter: false }, "active", null],
+    ["blocked", true, { lastTrendFilter: false }, "paused", "botsList.grid.trendBlocked"],
+    ["unread", true, { lastTrendFilter: true, trendUnread: true }, "active", "botsList.grid.trendUnread"],
+    ["passing", true, { lastTrendFilter: true }, "active", null],
+    ["closed", true, { lastTrendFilter: false }, "closed", null],
+  ])("%s", (_name, hasFilter, record, status, key) => {
+    expect(gridTrendHintKey(hasFilter, record, status)).toBe(key);
+  });
+});
+

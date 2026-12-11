@@ -2,7 +2,7 @@
 id: BUG-0882
 title: A live grid's cancel is recorded as a manual one
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -23,7 +23,8 @@ grid, as if the trader had cancelled it.
 
 **Derived.** `tradeService.cancelOrder(symbol, orderId)` takes no bot
 attribution, and the live grid's cancel port calls exactly that
-(`src/stores/liveGridMount.ts`), while its placements carry one.
+(`src/stores/liveGridMount.ts`). The audit entry had no bot field at all, so
+placements were recorded without the grid as well.
 
 ## Cause
 
@@ -31,14 +32,16 @@ The cancel path has no attribution parameter.
 
 ## Fix
 
-Pass the grid's attribution through the cancel port to the audit entry. The
-request sent to the venue does not change.
+The audit entry names the bot: from the intent's attribution, or for a cancel
+and the venue stop from `auditBotId`, passed through the grid's ports. Neither
+is stamped `origin: "bot"`, so the gate's provenance check cannot refuse a
+withdrawal or a stop. The request sent to the venue does not change.
 
 ## Acceptance criteria
 
-- [ ] A test shows a live grid's cancel audited with the grid's `botId`, and
+- [x] A test shows a live grid's cancel audited with the grid's `botId`, and
       fails without the fix
-- [ ] A cancel by the trader stays recorded as manual
+- [x] A cancel by the trader stays recorded as manual
 
 ## Out of scope
 

@@ -121,18 +121,6 @@ export function isAllowedChannel(ch: string): ch is AllowedChannel {
 }
 
 /**
- * Validate symbol format
- * - Must be string
- * - Length between 3-20 characters
- * - Only uppercase letters and numbers
- */
-export function validateSymbol(symbol: unknown): symbol is string {
-  if (typeof symbol !== "string") return false;
-  if (symbol.length < 3 || symbol.length > 20) return false;
-  return /^[A-Z0-9]+$/.test(symbol);
-}
-
-/**
  * Sanitize symbol (convert to uppercase, remove special chars)
  */
 export function sanitizeSymbol(symbol: string): string {

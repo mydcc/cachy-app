@@ -22,21 +22,23 @@ This document summarizes the timeframe intervals supported by Bitunix (REST API 
 | **30m** | `30m` | `market_kline_30min` | No (Native) | ✅ Native WS |
 | **45m** | ❌ | ❌ | Yes (aggregates 1m) | ✅ Synthetic via 1m WS |
 | **1h** | `1h` | `market_kline_60min` | No (Native) | ✅ Native WS |
-| **2h** | `2h` | ❌ | Yes (aggregates 1h) | ✅ Synthetic via 1h WS / REST |
+| **2h** | `2h` | `2h` † | Yes (aggregates 1h) | ✅ Synthetic via 1h WS / REST |
 | **4h** | `4h` | `market_kline_4h` | No (Native) | ✅ Native WS |
-| **6h** | `6h` | ❌ | Yes (aggregates 1h) | ✅ Synthetic via 1h WS / REST |
-| **8h** | `8h` | ❌ | Yes (aggregates 1h) | ✅ Synthetic via 1h WS / REST |
-| **12h** | `12h` | ❌ | Yes (aggregates 1h) | ✅ Synthetic via 1h WS / REST |
+| **6h** | `6h` | `6h` † | Yes (aggregates 1h) | ✅ Synthetic via 1h WS / REST |
+| **8h** | `8h` | `8h` † | Yes (aggregates 1h) | ✅ Synthetic via 1h WS / REST |
+| **12h** | `12h` | `12h` † | Yes (aggregates 1h) | ✅ Synthetic via 1h WS / REST |
 | **1d** | `1d` | `market_kline_1day` | No (Native) | ✅ Native WS |
-| **3d** | `3d` | ❌ | Yes (aggregates 1d) | ✅ Synthetic via 1d WS / REST |
+| **3d** | `3d` | `3day` † | Yes (aggregates 1d) | ✅ Synthetic via 1d WS / REST |
 | **1w** | `1w` | `market_kline_1week` | No (Native) | ✅ Native WS |
 | **1M** | `1M` | `market_kline_1month` | No (Native) | ✅ Native WS |
 
-> Reconciliation note: `04_market.md` lists `2h/6h/8h/12h/3d` as native REST intervals and `08_websocket.md` lists `2h/4h/6h/8h/12h/3day` (+ `3min`) as subscribable WS channels. Cachy treats them as synthetic (no map entries in `getBitunixChannel`); the table above is the normative Cachy-native list. If the venue truly serves them natively, add map entries + natives in `brokerCapabilities.ts`.
+> † Vendor-documented WS interval, not a Cachy subscription. `08_websocket.md` lists `2h/4h/6h/8h/12h/3day` (and `3min`) as intervals the kline channel accepts, so a `❌` would overstate what is known; Cachy has no `getBitunixChannel` entry for them, so they are unverified from here and the synthetic path is what the app uses.
+>
+> Reconciliation note: `04_market.md` lists `2h/6h/8h/12h/3d` as native REST intervals. Cachy treats them as synthetic (no map entries in `getBitunixChannel`); the table above is the normative Cachy-native list. If the venue truly serves them natively, add map entries + natives in `brokerCapabilities.ts`.
 
 ## Bitget natives (for reference)
 
-Bitget natively serves `1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w` (wire `candle1m…candle1W`, no monthly) — see `brokerCapabilities.ts` and `bitgetWs.ts`. No `docs/bitget-api/` crawl exists; the refusal matrix in `unsupportedVerbs.test.ts` is normative for Bitget.
+Bitget natively serves `1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w` (wire `candle1m…candle1W`, no monthly) — see `brokerCapabilities.ts` and `bitgetWs.ts`. The vendor reference lives in [`docs/bitget-api/`](../bitget-api/README.md); the refusal matrix in `unsupportedVerbs.test.ts` is normative for Bitget.
 
 ---
 

@@ -28,6 +28,14 @@
     import { Decimal } from "decimal.js";
     import { logger } from "../../../services/logger";
     import Button from "../../shared/Button.svelte";
+    import GridBacktestPanel from "./GridBacktestPanel.svelte";
+    import GridRiskPanel from "./GridRiskPanel.svelte";
+    import InfoTip from "../../shared/InfoTip.svelte";
+    import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
+    import {
+        GRID_BACKTEST_DEFAULT_DAYS,
+        type GridLoadOptions,
+    } from "../../../services/alertEngine/gridCandleLoader";
     import {
         computeGridPreview,
         DEFAULT_GRID_ATR_PERIOD,
@@ -40,6 +48,7 @@
     } from "../../../lib/calculators/gridEditorPreview";
     import { gridTrailReach } from "../../../lib/calculators/gridLadder";
     import type { PositionTier } from "../../../stores/market/types";
+    import { uiState } from "../../../stores/ui.svelte";
     import {
         gridLiquidationGate,
         type GridLiquidationRisk,
@@ -73,14 +82,27 @@
     interface Props {
         /** Existing grid document in edit mode, or `null` in create mode. */
         grid: GridDocument | null;
-        /** Active paper taker fee rate as a fraction (e.g. `0.0006` for 6 bps). */
+        /** Taker fee of the account the grid trades on, as a fraction (6 bps → `0.0006`). */
         feeRate: Decimal;
+        /** That account's maker fee; a backtest replays it, so a change retires the result. */
+        makerFeeRate?: Decimal;
         /** Current paper account equity in quote currency. */
         accountEquity: Decimal;
         /** Lookup closed candles for `(symbol, timeframe)` to power ATR suggestion. */
         candlesFor?: (symbol: string, timeframe: TimeframeString) => readonly EvaluationCandle[];
+        /**
+         * Loads candles for a market no chart has open (device cache, else the
+         * venue). Without it the editor sees only what a chart already loaded.
+         */
+        loadCandles?: (
+            symbol: string,
+            timeframe: TimeframeString,
+            options?: GridLoadOptions,
+        ) => Promise<{ candles: readonly EvaluationCandle[]; failed: boolean }>;
         /** Lookup tick/quantity step for `symbol`. */
         stepsFor?: (symbol: string) => { priceStep?: Decimal; quantityStep?: Decimal };
+        /** Symbols offered in the symbol field (favourites, known markets); a suggestion, not a restriction. */
+        symbols?: readonly string[];
         /** FEAT-0867 — the leverage the paper account books this symbol's grid fills at. */
         /** FEAT-0876 — prefills the grid's own leverage; `null` leaves the field empty. */
         leverageFor?: (symbol: string) => Decimal | null;
@@ -96,6 +118,11 @@
             options?: { confirmLiquidationRisk?: boolean },
         ) => Promise<string | null>;
         oncancel: () => void;
+        /**
+         * FEAT-0880 — replays `draft` on the candles the device cached. Absent:
+         * the editor offers no backtest.
+         */
+        onbacktest?: (draft: GridDocument, options?: GridLoadOptions) => Promise<GridBacktestCacheOutcome>;
         /** FEAT-0853 — the market a new grid starts on; a stored grid keeps its own. */
         defaultSymbol?: string;
         /**
@@ -108,15 +135,19 @@
     let {
         grid,
         feeRate,
+        makerFeeRate,
         accountEquity,
         candlesFor,
+        loadCandles,
         stepsFor,
+        symbols,
         leverageFor,
         tiersFor,
         t,
         onsave,
         onsaveandstart,
         oncancel,
+        onbacktest,
         defaultSymbol,
         onedit,
     }: Props = $props();
@@ -245,6 +276,7 @@
     let newGridId: string | null = null;
 
     let normalizedSym = $derived(symbol.trim().toUpperCase());
+    let symbolOptions = $derived(symbols ?? []);
     let parsedLevelCount = $derived.by(() => {
         const trimmed = levelCountRaw.trim();
         if (!WHOLE_NUMBER.test(trimmed)) return NaN;
@@ -261,9 +293,65 @@
         leverageValid && leverageRaw.trim() !== "" ? new Decimal(leverageRaw.trim()) : null,
     );
     let currentTiers = $derived(normalizedSym ? tiersFor?.(normalizedSym) : undefined);
-    let currentCandles = $derived(
+    // What a chart already loaded wins; otherwise what this editor loaded itself.
+    let chartCandles = $derived(
         normalizedSym ? (candlesFor?.(normalizedSym, timeframe) ?? []) : [],
     );
+    let candleKey = $derived(`${normalizedSym}|${timeframe}`);
+    let loadedCandles = $state<{
+        key: string;
+        candles: readonly EvaluationCandle[];
+        failed: boolean;
+    } | null>(null);
+    let candlesLoading = $state(false);
+    let candlesRetry = $state(0);
+    let currentCandles = $derived(
+        chartCandles.length > 0
+            ? chartCandles
+            : loadedCandles?.key === candleKey
+              ? loadedCandles.candles
+              : [],
+    );
+    let candlesFailed = $derived(
+        !candlesLoading &&
+            chartCandles.length === 0 &&
+            loadedCandles?.key === candleKey &&
+            loadedCandles.failed,
+    );
+
+    // The editor works for any market, not only those a chart has open. Typing
+    // a symbol must not fire a request per keystroke, hence the pause.
+    $effect(() => {
+        const load = loadCandles;
+        const symbol = normalizedSym;
+        const tf = timeframe;
+        const key = candleKey;
+        void candlesRetry;
+        if (!load || !symbol) return;
+        if (untrack(() => chartCandles.length > 0 || (loadedCandles?.key === key && !loadedCandles.failed))) {
+            return;
+        }
+        const ctl = new AbortController();
+        const timer = setTimeout(async () => {
+            candlesLoading = true;
+            try {
+                const result = await load(symbol, tf, { signal: ctl.signal });
+                if (!ctl.signal.aborted) {
+                    loadedCandles = { key, candles: result.candles, failed: result.failed };
+                }
+            } catch (e) {
+                logger.warn("alerts", "[Automation] Candles for the grid editor failed to load", e);
+                if (!ctl.signal.aborted) loadedCandles = { key, candles: [], failed: true };
+            } finally {
+                if (!ctl.signal.aborted) candlesLoading = false;
+            }
+        }, 400);
+        return () => {
+            clearTimeout(timer);
+            ctl.abort();
+            candlesLoading = false;
+        };
+    });
 
     let draftStopOut = $derived(stopOutRows.map((r) => toCondition(r, timeframe)));
 
@@ -376,10 +464,35 @@
         onedit?.();
     }
 
-    /** FEAT-0871 — the neutral buffer line's price in the preview, for the hint. */
-    let bufferPrice = $derived(
-        preview.ok && preview.bufferLine !== null ? preview.lines[preview.bufferLine] : null,
+    /** The liquidations a trader must not overlook, one per direction. */
+    let liquidationWarnings = $derived(
+        preview.ok
+            ? preview.directions.flatMap((dir) =>
+                  dir.liquidation &&
+                  (dir.liquidation.insideRange || dir.liquidation.beforeStopOut || dir.liquidation.aboveMaxLeverage)
+                      ? [{ direction: dir.direction, liquidation: dir.liquidation, stopOutPrice: dir.stopOutPrice }]
+                      : [],
+              )
+            : [],
     );
+
+    /**
+     * ADR-0031 decision 9 — a live grid's openings only rest, so it takes no
+     * position at start; the option is paper only.
+     */
+    let liveGridDoc = $derived(grid?.consequence_level === "send");
+
+    /**
+     * How many levels rest at once and how many wait for the price to cross
+     * their line (BUG-0875) — or, with a start position, are taken at start.
+     */
+    let levelSplit = $derived.by(() => {
+        if (!preview.ok) return null;
+        const levels = preview.slots.length;
+        if (preview.immediateEntry === null) return { levels, active: null, waiting: null };
+        const waiting = preview.immediateEntry.levels;
+        return { levels, active: levels - waiting, waiting };
+    });
 
     let atrSuggestion = $derived(
         suggestGridLevelsFromAtr({
@@ -641,7 +754,7 @@
             },
             // A neutral grid splits at the price it starts at, so no level lies
             // on its losing side and there is nothing to open at once.
-            ...(openOnStart && side !== "neutral" ? { open_on_start: true } : {}),
+            ...(openOnStart && side !== "neutral" && !liveGridDoc ? { open_on_start: true } : {}),
             // A neutral grid has no profitable direction to trail in (ADR-0027 point 15).
             ...(trailingOn && side !== "neutral" && trailLimit !== null
                 ? { trailing: { max_shifts: trailMaxShifts, limit_price: trailLimit.toString() } }
@@ -657,6 +770,64 @@
                 created_at_ms: Date.now(),
             },
         };
+    }
+
+    /** The period a backtest replays, in days. */
+    let backtestDays = $state<number>(GRID_BACKTEST_DEFAULT_DAYS);
+
+    /**
+     * FEAT-0880 — what a backtest result was run for. Any change to the inputs
+     * hides the result: a report beside a different grid would be read as that
+     * grid's.
+     */
+    let draftKey = $derived(
+        JSON.stringify([
+            normalizedSym, side, timeframe, rangeMode, lowerPrice, upperPrice, belowPct, abovePct,
+            stopPct, levelCountRaw, spacing, quoteBudget, openOnStart, trailingOn, trailMaxShiftsRaw,
+            trailLimitRaw, leverageRaw, trendRow, triggerRow, stopOutRows, backtestDays,
+            feeRate.toString(), makerFeeRate?.toString(),
+        ]),
+    );
+    let backtestProgress = $state<number | null>(null);
+    let backtestAbort: AbortController | null = null;
+    // A backtest still loading candles when the form closes has nobody to report to.
+    $effect(() => () => backtestAbort?.abort());
+    /** A condition row the trader has not filled in yet: the draft cannot be run. */
+    let backtestBlocked = $derived(
+        [triggerRow, trendRow].some((row) => row !== null && row.original === undefined && !row.value.trim()),
+    );
+    let backtestResult = $state<{ key: string; outcome: GridBacktestCacheOutcome } | null>(null);
+    let backtestBusy = $state(false);
+    let backtestOutcome = $derived(backtestResult?.key === draftKey ? backtestResult.outcome : null);
+
+    async function runBacktest(): Promise<void> {
+        const backtest = onbacktest;
+        if (!backtest || backtestBusy || backtestBlocked) return;
+        const doc = assembleAndValidate();
+        if (!doc) return;
+        const key = draftKey;
+        const ctl = new AbortController();
+        backtestAbort = ctl;
+        backtestBusy = true;
+        backtestProgress = null;
+        try {
+            backtestResult = {
+                key,
+                outcome: await backtest(doc, {
+                    windowMs: backtestDays * 86_400_000,
+                    signal: ctl.signal,
+                    onProgress: ({ loaded, wanted }) => {
+                        backtestProgress = wanted > 0 ? loaded / wanted : null;
+                    },
+                }),
+            };
+        } catch (e) {
+            logger.error("alerts", "[Automation] A grid backtest failed", e);
+            backtestResult = { key, outcome: { ok: false, reason: "internal-error" } };
+        } finally {
+            backtestBusy = false;
+            backtestProgress = null;
+        }
     }
 
     function handleSave(): void {
@@ -736,12 +907,24 @@
 </script>
 
 <div
-    class="flex flex-col gap-3 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"
+    class="flex flex-col gap-3"
     data-testid="grid-bot-editor"
 >
-    <h4 class="text-sm font-semibold text-[var(--text-primary)]">
-        {t(creating ? "settings.automation.grid.createTitle" : "settings.automation.grid.editTitle")}
-    </h4>
+    <div class="flex items-center justify-between gap-2">
+        <h4 class="text-sm font-semibold text-[var(--text-primary)]">
+            {t(creating ? "settings.automation.grid.createTitle" : "settings.automation.grid.editTitle")}
+        </h4>
+        <button
+            type="button"
+            class="rounded border border-[var(--border-color)] px-2 py-0.5 text-xs text-[var(--text-secondary)]"
+            aria-label={t("settings.automation.grid.howItWorks")}
+            title={t("settings.automation.grid.howItWorks")}
+            data-testid="grid-editor-gridbot-help"
+            onclick={() => uiState.toggleGridbotModal(true)}
+        >
+            ?
+        </button>
+    </div>
     <fieldset class="editor-fieldset">
         <legend>{t("settings.automation.grid.groupMarket")}</legend>
         <div class="editor-field-grid">
@@ -751,7 +934,7 @@
                 id={`${idPrefix}-name`}
                 type="text"
                 bind:value={name}
-                class="w-40 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             />
         </label>
 
@@ -760,12 +943,20 @@
             <input
                 id={`${idPrefix}-symbol`}
                 type="text"
+                list={`${idPrefix}-symbol-options`}
+                autocomplete="off"
                 bind:value={symbol}
                 aria-invalid={refusalField === `${idPrefix}-symbol` ? "true" : "false"}
-                class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 uppercase text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 uppercase text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-symbol`}
             />
         </label>
+
+        <datalist id={`${idPrefix}-symbol-options`} data-testid="grid-symbol-options">
+            {#each symbolOptions as option (option)}
+                <option value={option}></option>
+            {/each}
+        </datalist>
 
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-side`}>
             <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.side")}</span>
@@ -775,7 +966,7 @@
                 onchange={(e) => {
                     side = e.currentTarget.value as GridSide;
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 <option value="long">{t("settings.automation.grid.sideLong")}</option>
                 <option value="short">{t("settings.automation.grid.sideShort")}</option>
@@ -791,7 +982,7 @@
                 onchange={(e) => {
                     timeframe = e.currentTarget.value as TimeframeString;
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 {#each timeframes as tf (tf)}
                     <option value={tf}>{tf}</option>
@@ -799,6 +990,26 @@
             </select>
         </label>
         </div>
+        {#if candlesLoading}
+            <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="grid-candles-loading">
+                {t("settings.automation.grid.candlesLoading")}
+            </p>
+        {:else if candlesFailed}
+            <p class="text-xs text-[var(--text-secondary)]" role="status" data-testid="grid-candles-failed">
+                {t("settings.automation.grid.candlesFailed")}
+                <button
+                    type="button"
+                    class="underline"
+                    data-testid="grid-candles-retry"
+                    onclick={() => {
+                        loadedCandles = null;
+                        candlesRetry += 1;
+                    }}
+                >
+                    {t("settings.automation.grid.candlesRetry")}
+                </button>
+            </p>
+        {/if}
     </fieldset>
 
     <fieldset class="editor-fieldset">
@@ -812,7 +1023,7 @@
                 onchange={(e) => {
                     rangeMode = e.currentTarget.value as "absolute" | "relative";
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 <option value="absolute">{t("settings.automation.grid.rangeAbsolute")}</option>
                 <option value="relative">{t("settings.automation.grid.rangeRelative")}</option>
@@ -828,7 +1039,7 @@
                 inputmode="decimal"
                 bind:value={lowerPrice}
                 aria-invalid={refusalField === `${idPrefix}-lower` ? "true" : "false"}
-                class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-lower`}
             />
         </label>
@@ -840,7 +1051,7 @@
                 type="text"
                 inputmode="decimal"
                 bind:value={upperPrice}
-                class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             />
         </label>
         {:else}
@@ -858,7 +1069,7 @@
                         inputmode="decimal"
                         bind:value={belowPct}
                         aria-invalid={refusalField === `${idPrefix}-below` ? "true" : "false"}
-                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-color)]={refusalField === `${idPrefix}-below`}
                     />
                 {:else if field.suffix === "above"}
@@ -868,7 +1079,7 @@
                         inputmode="decimal"
                         bind:value={abovePct}
                         aria-invalid={refusalField === `${idPrefix}-above` ? "true" : "false"}
-                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-color)]={refusalField === `${idPrefix}-above`}
                     />
                 {:else}
@@ -878,7 +1089,7 @@
                         inputmode="decimal"
                         bind:value={stopPct}
                         aria-invalid={refusalField === `${idPrefix}-stop` ? "true" : "false"}
-                        class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                        class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-color)]={refusalField === `${idPrefix}-stop`}
                     />
                 {/if}
@@ -894,9 +1105,20 @@
                 inputmode="numeric"
                 bind:value={levelCountRaw}
                 aria-invalid={refusalField === `${idPrefix}-levels` ? "true" : "false"}
-                class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-levels`}
             />
+            {#if levelSplit !== null}
+                <span class="text-xs text-[var(--text-secondary)]" data-testid="grid-level-split">
+                    {#if levelSplit.active === null}
+                        {t("settings.automation.grid.levelSplitUnpriced", { levels: levelSplit.levels })}
+                    {:else if openOnStart && side !== "neutral" && !liveGridDoc}
+                        {t("settings.automation.grid.levelSplitOnStart", { levels: levelSplit.levels, active: levelSplit.active, waiting: levelSplit.waiting })}
+                    {:else}
+                        {t("settings.automation.grid.levelSplit", { levels: levelSplit.levels, active: levelSplit.active, waiting: levelSplit.waiting })}
+                    {/if}
+                </span>
+            {/if}
         </label>
 
         <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-spacing`}>
@@ -907,7 +1129,7 @@
                 onchange={(e) => {
                     spacing = e.currentTarget.value as GridSpacing;
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 <option value="arithmetic">{t("settings.automation.grid.spacingArithmetic")}</option>
                 <option value="geometric">{t("settings.automation.grid.spacingGeometric")}</option>
@@ -922,7 +1144,7 @@
                 inputmode="decimal"
                 bind:value={quoteBudget}
                 aria-invalid={refusalField === `${idPrefix}-budget` ? "true" : "false"}
-                class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-budget`}
             />
         </label>
@@ -936,18 +1158,15 @@
                 value={leverageRaw}
                 oninput={(event) => (leverageTyped = event.currentTarget.value)}
                 aria-invalid={refusalField === `${idPrefix}-leverage` || !leverageValid ? "true" : "false"}
-                aria-describedby={`${idPrefix}-leverage-hint`}
-                class="w-24 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-color)]={refusalField === `${idPrefix}-leverage` || !leverageValid}
             />
-            <span id={`${idPrefix}-leverage-hint`} class="text-xs text-[var(--text-secondary)]">
-                {t("settings.automation.grid.leverageHint")}
-            </span>
+            <InfoTip text={t("settings.automation.grid.leverageHint")} />
         </label>
         </div>
         {#if rangeMode === "relative"}
-            <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.relativeHint")}</p>
             <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-relative-estimate">
+                <InfoTip text={t("settings.automation.grid.relativeHint")} />
                 {#if relativeEstimate !== null && lastPrice !== null}
                     {t("settings.automation.grid.relativeEstimate", {
                         price: lastPrice,
@@ -1084,8 +1303,10 @@
                         </label>
                     </div>
                 {/if}
-                <p class="text-xs text-[var(--text-secondary)]">{conditionSentence(triggerRow)}</p>
-                <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.startTriggerHint")}</p>
+                <p class="flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                    {conditionSentence(triggerRow)}
+                    <InfoTip text={t("settings.automation.grid.startTriggerHint")} />
+                </p>
             </div>
         {/if}
     </fieldset>
@@ -1100,13 +1321,17 @@
                 id={`${idPrefix}-open-on-start`}
                 type="checkbox"
                 bind:checked={openOnStart}
+                disabled={liveGridDoc}
                 data-testid="grid-open-on-start"
             />
             {t("settings.automation.grid.openOnStart")}
+            {#if liveGridDoc}
+                <span class="text-[var(--text-secondary)]" data-testid="grid-open-on-start-paper-only">
+                    {t("settings.automation.grid.openOnStartPaperOnly")}
+                </span>
+            {/if}
+            <InfoTip text={t(side === "long" ? "settings.automation.grid.openOnStartHintLong" : "settings.automation.grid.openOnStartHintShort")} />
         </label>
-        <p class="text-xs text-[var(--text-secondary)]">
-            {t(side === "long" ? "settings.automation.grid.openOnStartHintLong" : "settings.automation.grid.openOnStartHintShort")}
-        </p>
     </fieldset>
     {/if}
 
@@ -1122,10 +1347,8 @@
                 data-testid="grid-trailing"
             />
             {t("settings.automation.grid.trailing")}
+            <InfoTip text={t(side === "long" ? "settings.automation.grid.trailingHintLong" : "settings.automation.grid.trailingHintShort")} />
         </label>
-        <p class="text-xs text-[var(--text-secondary)]">
-            {t(side === "long" ? "settings.automation.grid.trailingHintLong" : "settings.automation.grid.trailingHintShort")}
-        </p>
         {#if trailingOn}
             <div class="flex flex-wrap gap-3">
                 <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-trail-max`}>
@@ -1255,7 +1478,7 @@
     <fieldset class="editor-fieldset" id={`${idPrefix}-stopout`}>
         <legend>{t("settings.automation.grid.stopOutTitle")}</legend>
         {#if rangeMode === "relative"}
-            <p class="text-xs text-[var(--text-secondary)]">{t("settings.automation.grid.stopOutOptionalRelative")}</p>
+            <InfoTip text={t("settings.automation.grid.stopOutOptionalRelative")} />
         {/if}
         <div class="flex items-center justify-between gap-2">
             <button
@@ -1330,92 +1553,21 @@
 
     {#if preview.ok}
         <div
-            class="flex flex-col gap-1 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-3 text-xs"
+            class="flex flex-col gap-2 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-3 text-xs"
             data-testid="grid-prestart-summary"
         >
-            <span class="font-semibold text-[var(--text-primary)]">
-                {t("settings.automation.grid.prestartTitle")}
-            </span>
-            <p class="text-[var(--text-secondary)]" data-testid="grid-estimated-budget">
-                {t("settings.automation.grid.estimatedBudget", {
-                    reserve: formatDec(preview.exposure.reserveWithFees),
-                    notional: formatDec(preview.exposure.notional),
-                    openFees: formatDec(preview.exposure.openFees),
-                    roundTripFees: formatDec(preview.exposure.roundTripFees),
-                })}
-            </p>
-            {#if side === "neutral"}
-                <p class="text-[var(--text-secondary)]" data-testid="grid-buffer-line">
-                    {#if bufferPrice !== null}
-                        {t("settings.automation.grid.bufferLine", { price: bufferPrice.toFixed() })}
-                    {/if}
-                </p>
-                <ul class="list-disc pl-4 text-[var(--text-secondary)]" data-testid="grid-worst-case-directions">
-                    {#each preview.directions as dir (dir.direction)}
-                        <li data-testid={`grid-worst-case-${dir.direction}`}>
-                            {#if dir.levels === 0}
-                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseNoLevelsLong" : "settings.automation.grid.worstCaseNoLevelsShort")}
-                            {:else if dir.worstCase && dir.stopOutPrice}
-                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseLong" : "settings.automation.grid.worstCaseShort", {
-                                    count: dir.levels,
-                                    stopPrice: dir.stopOutPrice.toFixed(),
-                                    loss: formatDec(dir.worstCase.loss),
-                                })}
-                            {:else}
-                                {t(dir.direction === "long" ? "settings.automation.grid.worstCaseNoStopLong" : "settings.automation.grid.worstCaseNoStopShort")}
-                            {/if}
-                        </li>
-                    {/each}
-                </ul>
-            {/if}
-            <p class="text-[var(--text-secondary)]" data-testid="grid-worst-case">
-                {#if preview.worstCase && preview.stopOutPrice}
-                    {#if preview.worstCaseSharePct !== null}
-                        {t("settings.automation.grid.worstCaseWithShare", {
-                            stopPrice: preview.stopOutPrice.toFixed(),
-                            loss: formatDec(preview.worstCase.loss),
-                            share: formatDec(preview.worstCaseSharePct),
-                        })}
-                    {:else}
-                        {t("settings.automation.grid.worstCaseNoShare", {
-                            stopPrice: preview.stopOutPrice.toFixed(),
-                            loss: formatDec(preview.worstCase.loss),
-                        })}
-                    {/if}
-                {:else}
-                    {t("settings.automation.grid.worstCaseNonPrice")}
-                {/if}
-                {#if rangeMode === "relative"}
-                    {t("settings.automation.grid.worstCaseEstimate")}
-                {/if}
-            </p>
-            {#if openOnStart && side !== "neutral"}
-                <p class="text-[var(--warning-color)]" data-testid="grid-immediate-entry">
-                    {#if preview.immediateEntry === null}
-                        {t("settings.automation.grid.immediateEntryUnpriced")}
-                    {:else if preview.immediateEntry.levels === 0}
-                        {t("settings.automation.grid.immediateEntryNone")}
-                    {:else}
-                        {t("settings.automation.grid.immediateEntry", {
-                            count: preview.immediateEntry.levels,
-                            notional: formatDec(preview.immediateEntry.notional),
-                            fee: formatDec(preview.immediateEntry.fee),
-                        })}
-                    {/if}
-                    {#if preview.immediateEntry !== null && preview.immediateEntry.levels > 0}
-                        {t("settings.automation.grid.immediateEntryEstimate")}
-                    {/if}
-                </p>
-            {/if}
-            {#if side === "neutral"}
-                {#each preview.directions as dir (dir.direction)}
-                    {#if dir.liquidation}
-                        {@render liquidationBlock(dir.liquidation, dir.stopOutPrice)}
-                    {/if}
-                {/each}
-            {:else if preview.liquidation}
-                {@render liquidationBlock(preview.liquidation, preview.stopOutPrice)}
-            {/if}
+            <GridRiskPanel
+                {preview}
+                {side}
+                price={lastPrice === null ? null : new Decimal(lastPrice)}
+                openOnStart={openOnStart && !liveGridDoc}
+                relative={rangeMode === "relative"}
+                live={liveGridDoc}
+                {t}
+            />
+            {#each liquidationWarnings as warning (warning.direction)}
+                {@render liquidationWarning(warning.liquidation, warning.stopOutPrice)}
+            {/each}
             {#if liquidationGate?.verdict === "refused"}
                 <!-- FEAT-0874 — the runtime refuses this start; say so before it is tried. -->
                 <div
@@ -1448,35 +1600,29 @@
         </div>
     {/if}
 
-    {#snippet liquidationBlock(liq: GridLiquidationPreview, stopPrice: Decimal | null)}
-        {#if liq.direction === "long" && side === "neutral"}
-            <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.directionLong")}</span>
-        {:else if side === "neutral"}
-            <span class="text-[var(--text-secondary)]">{t("settings.automation.grid.directionShort")}</span>
-        {/if}
-        <p class="text-[var(--text-secondary)]" data-testid="grid-liquidation">
-            {#if liq.price}
-                {t("settings.automation.grid.liquidationEstimate", {
-                    leverage: liq.leverage.toFixed(),
-                    price: liq.price.toSignificantDigits(8).toFixed(),
-                    filled: liq.filledLevels,
-                    total: liq.totalLevels,
-                })}
-            {:else}
-                {t("settings.automation.grid.liquidationNone", {
-                    leverage: liq.leverage.toFixed(),
-                })}
-            {/if}
-            {#if !liq.maintenanceKnown}
-                {t("settings.automation.grid.liquidationMaintenanceUnknown")}
-            {/if}
-        </p>
+    {#if onbacktest}
+        <GridBacktestPanel
+            outcome={backtestOutcome}
+            busy={backtestBusy}
+            progress={backtestProgress}
+            days={backtestDays}
+            ondays={(days) => (backtestDays = days)}
+            blocked={backtestBlocked}
+            onrun={runBacktest}
+            {t}
+        />
+    {/if}
+
+    {#snippet liquidationWarning(liq: GridLiquidationPreview, stopPrice: Decimal | null)}
         {#if liq.insideRange || liq.beforeStopOut || liq.aboveMaxLeverage}
             <ul
                 class="list-disc pl-4 text-[var(--danger-color)]"
                 role="alert"
                 data-testid="grid-liquidation-warning"
             >
+                {#if side === "neutral"}
+                    <li class="list-none -ml-4">{t(liq.direction === "long" ? "settings.automation.grid.directionLong" : "settings.automation.grid.directionShort")}</li>
+                {/if}
                 {#if liq.insideRange}
                     <li>{t("settings.automation.grid.liquidationInsideRange")}</li>
                 {/if}
@@ -1610,7 +1756,7 @@
         min-inline-size: 0;
         flex-direction: column;
         gap: var(--space-3);
-        padding: var(--space-3);
+        padding: var(--space-2) var(--space-3);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
     }

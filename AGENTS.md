@@ -8,9 +8,7 @@ This file is the single source of truth for all coding agents.
 
 ```bash
 npm install
-npx playwright install   # required before npm run test:e2e or npm run test:gpu; without it
-                         # Playwright reports "Executable doesn't exist" and the GPU gate
-                         # fails for a reason that has nothing to do with the code
+npx playwright install   # required before npm run test:e2e
 npm run dev          # builds WASM first via scripts/build_wasm.sh
 npm run build        # Production build (including WASM)
 npm run check        # Type check via svelte-check (run on demand; CI verifies PRs automatically)
@@ -39,7 +37,6 @@ The dev/build process uses the WASM module in `technicals-wasm/` (`scripts/build
 - **A folder/pattern:** `bash scripts/run-lowpri.sh npx vitest run --project=unit src/services/tradeService`
 - **Changed files only (git-based):** `npm run test:changed`
 - **Pure-logic `unit` project only:** `npm run test:unit`
-- **WebGPU shaders or `webGpuCalculator.ts`:** `npm run test:gpu` (~10s). It holds every GPU indicator to the JS path in headless Chromium, which provides a software WebGPU adapter, so no GPU is needed. No CI workflow runs Playwright, so this suite is a local and pre-release gate: a green CI run says nothing about it.
 
 Rules:
 
@@ -47,6 +44,7 @@ Rules:
 - **Non-code changes** (documentation, markdown, shell scripts, root configs): no tests, no `npm run check`.
 - **Money/exchange/risk paths** (position size, risk calculations, signature/crypto logic, `decimal.js` precision, Local-First boundary): always test + human review + green CI before merge.
 - Reuse existing test suites; add new tests only for genuinely new behavior.
+- **Mutation tests and experimental copies stay outside the indexed tree** (`/tmp/opencode`): run mutations in batches on a scratch copy, never by rewriting tracked files in `src/` iteration by iteration.
 - **Prove a new RED test fails for the reason you mean.** A test that is green before the fix is a typo, a selector nothing carries yet, or an assertion that cannot fail — and the last two are dangerous, because the guard looks real. Before believing a RED, check that its failure message names the code path under test; before shipping, confirm it still goes red when that code is removed. Optional-chained queries (`host.querySelector(sel)?.click()`) hide this best: a selector that matches nothing turns an assertion about behaviour into an assertion about nothing. When a test needs a test-only anchor, add the anchor first and watch it fail, so the failure you see is the one you meant.
 
 Before every push — sync first, then run targeted tests, then push:
@@ -183,6 +181,14 @@ Use for code analysis, action routing, and semantic understanding.
 - **Rule:** Prefer `route`/`order` over grep/Glob/find for code understanding. Never fall back to raw file search; when jCodeMunch cannot answer, that is an integration failure to report, same as Gortex.
 - **After editing files:** `order { "action": "register_edit", "args": { "paths": ["<edited-file>"] } }` so the index stays current (skip when PostToolUse hooks already reindex automatically).
 
+## Decision rule: protect the money first
+
+Whenever there is something to decide — an approach, a default, a failure mode, a trade-off between options — ask first: **which option protects the user's money best?** That option wins. Every other consideration (speed, convenience, simplicity, UX, smaller diff) is subordinate and only breaks a tie between options that protect the money equally well.
+
+- When a failure can be handled by trading on, or by refusing to act, refuse (fail closed). Never guess a fill, a cancel, a balance or a price; never place against a book that is not current.
+- Never book, drop or replace money-relevant data by default. Where the data cannot settle the question, the trader decides explicitly, and the data is kept until then.
+- State the money consequence of each option in the plan or ADR. An option whose cost is "possible double booking / lost fill / unprotected exposure" needs a human decision, not an agent default.
+
 ## Philosophy: Act, Don't Ask
 
 Default: act. Reversible and cheap? Do it, then report. Research, analysis, drafts, refactors inside the given scope, testing an API — execute first.
@@ -198,7 +204,7 @@ When unsure: follow existing code patterns; ask if it affects money paths, publi
 - [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `refactor`, `BREAKING CHANGE:` in footer).
 - **Commit message discipline (Linux-kernel style):** `subsystem: imperative summary, max ~72 chars, what + why` (e.g. `fix(positions): recompute PnL from live mark price`). One logical change per commit, one entry per PR — land PRs via squash-merge so the history stays readable without later filtering.
 - **Release notes are curated by hand.** `CHANGELOG.md` is maintained per stable release (Added / Changed / Fixed, user language, minor fixes omitted). A release PR adds its highlights there, verified against the diff — no plugin writes to that file.
-- **WIP commits on agent branches:** Commit work-in-progress every 30–60 minutes as `wip(<scope>): <what is done, what is open>` (e.g. `wip(alerts): panel renders, sentence still mocked`). Large uncommitted diffs stall the code index (Gortex dirty-overlay) and risk lost work on crashes or rebases. Squash-merge flattens history anyway, so no cleanup is needed. Agent task branches only — never on `develop`/`main`.
+- **WIP commits on agent branches:** Commit at a logical checkpoint — a sub-task that is complete and whose targeted tests pass — or every 30–60 minutes as `wip(<scope>): <what is done, what is open>` (e.g. `wip(alerts): panel renders, sentence still mocked`), whichever comes first. Do not commit per edit, per file save, or to checkpoint a single line of progress: each commit costs the code index one full commit-layer rebuild over hundreds of files, so a burst of small commits is paid for in CPU. Large uncommitted diffs stall the code index (Gortex dirty-overlay) and risk lost work on crashes or rebases. Squash-merge flattens history anyway, so no cleanup is needed. Agent task branches only — never on `develop`/`main`.
 - **Never push directly to `develop` or `main`.** Every change goes through a feature branch and a Pull Request; target branch is always `develop`.
 - **Push and open the PR without asking.** Push the feature branch (`git push -u origin <branch>`) and open a PR against `develop` without waiting for confirmation. Ask only when something is off (failing tests, unclear base, suspected secrets). Open as **Ready** by default — Draft only for known-unfinished work, with a one-line reason in the description. Never merge without explicit instruction.
 - **Pull Request Linking:** Every Pull Request MUST include `Fixes #<github_issue_number>` (e.g. `Fixes #1770`) at the start of its description so GitHub automatically links the PR with the issue and advances the Kanban card.
@@ -267,6 +273,8 @@ This is unconditional, not just for "true parallel work": a single agent working
 
 Guideline: at most ~5 session worktrees at a time; run `git worktree prune` after every removal.
 
+**Worktree routine (mandatory, ~5 s):** `bash scripts/agent-workspace.sh status` lists every worktree of the tracked repositories, the processes working in each, and the checkouts Gortex still has on record. Run it before `git worktree add` and at session end. `... check` exits non-zero when a registered worktree is missing on disk; `... clean` runs `git worktree prune`. The script is read-only apart from `clean`, reports orphan catalog entries of other sessions without removing them, and degrades to the git part when the Gortex daemon is busy or down.
+
 ## Agent Lifecycle: Check, Claim, Clean Up
 
 Every task follows the same three phases. The point is proactive conflict avoidance: with several agents working this repo in parallel, collisions are prevented *before* code is written, not discovered at merge time.
@@ -286,7 +294,7 @@ Every task follows the same three phases. The point is proactive conflict avoida
 **3. After finishing (mandatory cleanup — also when abandoning):**
 - Retire your session worktree at session end with plain git: `git worktree remove .worktrees/<session>` from the main checkout. Never retire another agent's worktree (see Ownership above).
 - After every merge, re-scan (`git worktree list` against open PRs): remove your own merged trees immediately, report someone else's stale trees by name instead of staying silent.
-- After every merge, refresh your local main branch from GH (`git fetch origin develop`, fast-forward `develop` if it is checked out) so the next task starts from the current tip.
+- After every merge — and again before creating a session worktree — fast-forward the shared checkout's `develop` to `origin/develop` (`git fetch origin develop && git merge --ff-only origin/develop`). The code index builds its base generation from that checkout's tree; while it lags, every worktree commit re-resolves the develop delta and its dependents. A fast-forward that does not apply (local commits or changes in the shared checkout) stops and is reported, never forced.
 - Update the item: `status: done` (+ shipped version) when merged; otherwise leave a short state note ("what exists, what is open") so the next agent can continue instead of doing archaeology.
 - Never leave uncommitted changes behind: commit them to the branch or save a patch.
 - **Remote branches need no cleanup:** GitHub deletes a branch automatically once its PR merges, so never run `git push origin --delete <branch>` (a safety net blocks it anyway) — name a stale remote branch in your report and leave it to the user.

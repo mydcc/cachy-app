@@ -57,6 +57,18 @@ const calculatorService = new CalculatorService(calculator, uiState);
 let realtimeUpdatesCleanup: (() => void) | null = null;
 let isInitialized = false;
 
+/**
+ * Candles requested for the trade-setup ATR.
+ *
+ * `calculateATR` only reads the last `period + 1` candles (15 for ATR 14), so
+ * a larger request changes no value — it leaves margin for candles the venue
+ * or the client's hardening drops. At exactly 15 one missing row produced a
+ * silent ATR of 0. 30 keeps the request at one page for the common synthetic
+ * timeframes (3m: 90 base rows, 6m: 180); 100 would cost up to six sequential
+ * pages on a 12m timeframe without adding signal.
+ */
+const ATR_FETCH_LIMIT = 30;
+
 /** The setup's take-profit cap. One value, read by the row button, the AI
  *  executor and the confirmation badge (BUG-0705). */
 export const MAX_TAKE_PROFIT_TARGETS = 4;
@@ -302,7 +314,7 @@ export const app = {
       "confirm",
     );
     if (confirmed) {
-      journalState.set([]);
+      journalState.clear();
     }
   },
 
@@ -490,22 +502,58 @@ export const app = {
 
   fetchAtr: async (isAuto = false, skipCalculate = false) => {
     const symbol = tradeState.symbol.toUpperCase().replace("/", "");
+    const timeframe = tradeState.atrTimeframe;
+    const provider = settingsState.apiProvider;
     if (!symbol) return;
     if (!isAuto) uiState.isAtrFetching = true;
     try {
       const klines =
-        settingsState.apiProvider === "bitget"
+        provider === "bitget"
           ? await apiService.fetchBitgetKlines(
             symbol,
-            tradeState.atrTimeframe,
-            15,
+            timeframe,
+            ATR_FETCH_LIMIT,
           )
           : await apiService.fetchBitunixKlines(
             symbol,
-            tradeState.atrTimeframe,
-            15,
+            timeframe,
+            ATR_FETCH_LIMIT,
           );
+      // The setup can change while the request is in flight. A late answer
+      // belongs to the old symbol, timeframe or venue; writing it — or
+      // clearing on it — would size a stop for a market that is no longer on
+      // screen.
+      if (
+        symbol !== tradeState.symbol.toUpperCase().replace("/", "") ||
+        timeframe !== tradeState.atrTimeframe ||
+        provider !== settingsState.apiProvider
+      ) {
+        return;
+      }
       const atr = calculator.calculateATR(klines);
+      // Zero is not a usable volatility reading: `calculateATR` returns 0 for
+      // a series shorter than period + 1. Writing that over a valid ATR made
+      // the calculator treat ATR as a missing required field, so the trader
+      // only saw "enter required trade data" and the real reason was lost.
+      // Clear it instead of keeping the previous value: on a symbol or
+      // timeframe change that value belongs to the old context and would
+      // silently size a stop for the new one. Fail closed, then say why.
+      if (!atr.isFinite() || atr.lte(0)) {
+        // Forced: the `api` category is off by default, and this is the only
+        // trace on the automatic paths (startup, symbol change), where the
+        // trader is not shown the reason.
+        logger.warn(
+          "api",
+          `[fetchAtr] ${symbol}:${timeframe} returned ${klines.length} candles; ` +
+            `ATR not computable, clearing the value`,
+          undefined,
+          true,
+        );
+        tradeState.update((s) => ({ ...s, atrValue: null }));
+        if (!skipCalculate) app.calculateAndDisplay();
+        if (!isAuto) uiState.showError("errors.atrNotEnoughData");
+        return;
+      }
       tradeState.update((s) => ({ ...s, atrValue: new Decimal(atr).toDP(20).toString() }));
       if (!skipCalculate) app.calculateAndDisplay();
     } catch {

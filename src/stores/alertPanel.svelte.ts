@@ -238,8 +238,12 @@ class AlertPanelStore {
    *
    * Its presence is what makes the inspector a bot inspector: the level
    * badge, section ③'s form and the footer's press all read it.
+   *
+   * Raw, not deep: the snapshot is only ever replaced, never edited, and a
+   * deep `$state` would hand readers a proxy that `structuredClone` refuses
+   * (BUG-0928: opening a bot with exits threw while mounting section ③).
    */
-  botSnapshot = $state<RuleDocument | null>(null);
+  botSnapshot = $state.raw<RuleDocument | null>(null);
 
   /**
    * FEAT-0846 — the save press while a bot is open, registered by section ③,
@@ -536,8 +540,8 @@ class AlertPanelStore {
     this.isEditing = true;
     this.mode = "build";
     this.gridRunId += 1;
-    // As `loadForEdit`: the desk loads before it hands the host over. A grid
-    // the desk's own pane reopens after a save is no seed for the composer.
+    // A load for a composer that is about to mount survives that mount. A grid
+    // the desk's own pane reopens after a save is no seed for it.
     this.seedPending = this.host !== "desk" && !this.panelMounted;
     return "loaded";
   }
@@ -638,8 +642,9 @@ class AlertPanelStore {
    * overwrites from the line.
    *
    * Called from the desk's list (FEAT-0848: opening the rule in the pane
-   * beside it). The loaded draft is therefore kept for the host that follows,
-   * exactly as `seed()` keeps its draft.
+   * beside it). The caller hands the host over with `takeDeskHost()`, and the
+   * pane renders this store directly, so it needs no seed. A load for a
+   * composer that is about to mount is still seeded (BUG-0878).
    *
    * Returns what it found so the list can say why nothing opened.
    */
@@ -719,9 +724,9 @@ class AlertPanelStore {
     this.incompleteConditions = false;
     this.incompleteVeto = false;
     this.mode = "build";
-    // The desk loads a rule *before* it opens the composer (FEAT-0843), and
-    // the composer's mount would otherwise blank the draft it was opened for.
-    this.seedPending = !this.panelMounted;
+    // As `loadGridForEdit`: a rule the desk's own pane reopens after a save is
+    // no seed for the composer (BUG-0878).
+    this.seedPending = this.host !== "desk" && !this.panelMounted;
     this.pristine = this.serializeDraft();
     return "loaded";
   }

@@ -117,7 +117,7 @@ describe("SelectDropdown", () => {
         }
         const selected = popupOptions()[0];
         expect(selected.getAttribute("aria-selected")).toBe("true");
-        expect(selected.className).toContain("bg-[var(--accent-color)]");
+        expect(selected.className).toContain("bg-[var(--btn-accent-bg)]");
     });
 
     it("keeps hovered text readable against the hover background", () => {

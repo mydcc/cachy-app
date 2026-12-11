@@ -53,7 +53,7 @@ Das Dashboard besteht aus drei Hauptbereichen:
 - Detaillierte Trade-Historie
 - Performance-Analysen und Charts
 - Tag-basierte Strategie-Auswertung
-- Deep Dive Analytics (Pro)
+- Deep Dive Analytics
 
 <a id="navigation"></a>
 
@@ -61,12 +61,19 @@ Das Dashboard besteht aus drei Hauptbereichen:
 
 Das Dashboard ist eine einzelne Seite.
 
-**Top-Bar:**
+**Header (oben im Calculator):**
 
-- **Account Balance:** Zeigt dein aktuelles Kapital
+- **Journal:** Öffnet das Trading-Journal
 - **Theme-Button:** Wechselt durch alle 28 installierten Themes (z. B. Dark, Light, Midnight, Dracula, Nord, VIP)
-- **Sprach-Umschalter:** DE/EN
-- **Help:** Zugriff auf diese Anleitung
+
+**Linke Sidebar (wenn Sidebars eingeblendet sind):**
+
+- **Account Summary:** Zeigt dein aktuelles Kapital, Margin und unrealisierten PnL (im Market-Activity-Panel)
+
+**Footer:**
+
+- **Sprach-Umschalter:** DE/EN (im Calculator-Footer)
+- **Help:** Zugriff auf diese Anleitung (im Seiten-Footer)
 
 **Einstellungen:** Modal mit 7 Tabs (Trading, Chart, Visuals, AI, Verbindungen, System, Cloud) — Theme, Sprache, Konten, API-Schlüssel, Hotkeys und Backup.
 
@@ -185,7 +192,7 @@ ATR = Durchschnitt der 14 True Ranges
 
 1. **Aktiviere** "ATR Stop-Loss"
 2. **Wähle den Modus:**
-   - **Auto:** Calculator holt automatisch den aktuellen ATR-Wert vom Exchange
+   - **Auto:** Der Calculator holt die neuesten Kerzen vom Exchange und berechnet den ATR lokal (14 Perioden)
    - **Manual:** Du gibst einen eigenen ATR-Wert ein
 3. **Setze den Multiplikator** (typisch: 1,5 - 2,5)
 4. **Stop-Loss wird berechnet:**
@@ -342,7 +349,7 @@ Der Calculator plant deinen Trade – das **Journal dokumentiert und analysiert*
 
 3. **Journal:** Trade dokumentieren
    - Automatischer Import (Bitunix API)
-   - Oder manuelles Hinzufügen
+   - Oder CSV-Import
    - Tags hinzufügen (Strategie, Setup, etc.)
    - Screenshot hochladen
 
@@ -354,8 +361,8 @@ Der Calculator plant deinen Trade – das **Journal dokumentiert und analysiert*
 
 ### Schnellzugriff
 
-- Klicke auf **"Journal"** in der Sidebar
-- Oder nutze den Button **"Trade zum Journal hinzufügen"** nach einer Berechnung
+- Klicke auf **"Journal"** im Header
+- Trades manuell hinzufügen: **Import** (CSV) in der Tabellen-Ansicht des Journals
 
 ---
 
@@ -395,7 +402,7 @@ Erfolgreiches Trading ist ein **wiederholbarer Prozess**:
 
 1. Trade ins Journal eintragen
    - Automatisch via API-Sync
-   - Oder manuell hinzufügen
+   - Oder CSV importieren
 2. Tags hinzufügen:
    - Strategie: `Breakout`, `Support/Resistance`, etc.
    - Fehler: `FOMO`, `Revenge`, etc.

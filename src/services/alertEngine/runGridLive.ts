@@ -24,8 +24,9 @@
 import { ruleSchema } from "../../lib/rules/ruleSchema";
 import { isGridPaperOnly } from "./botAccount";
 import type { GridActionResult, GridStartOptions } from "./gridRuntime";
-import { deleteGrid, getGrid, readGridState, saveGrid } from "./gridStore";
+import { deleteGrid, getGrid, patchGridState, readGridState, saveGrid } from "./gridStore";
 import { deriveLiveGrid } from "./liveGrid";
+import { gridJournalHold } from "./liveGridFillHold";
 
 export interface RunGridLivePorts {
   start: (gridId: string, options?: GridStartOptions) => Promise<GridActionResult>;
@@ -47,8 +48,16 @@ export async function runGridLive(
   });
   saveGrid(copy);
   const result = await ports.start(copy.id, options);
-  // A refusal that recorded nothing leaves no copy: asking again would pile
-  // them up. With a record the run may hold orders, so the copy stays.
-  if (!result.ok && readGridState(copy.id) === undefined) deleteGrid(copy.id);
+  if (result.ok || readGridState(copy.id) !== undefined) return result;
+  // BUG-0887: once a placement was tried (a thrown one may still have reached
+  // the venue) only the copy can journal its fill. It stays, closed and bound
+  // to that account.
+  if (result.ordersSentOn !== undefined) {
+    patchGridState(copy.id, { status: "closed", liveAccountId: result.ordersSentOn, openSlots: [] });
+    return result;
+  }
+  // A refusal that tried and recorded nothing leaves no copy: asking again
+  // would pile them up.
+  if (gridJournalHold(copy.id) === null) deleteGrid(copy.id);
   return result;
 }

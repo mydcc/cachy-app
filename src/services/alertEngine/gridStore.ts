@@ -26,6 +26,7 @@
  * Class A (ADR-0001): strategy and execution ledger, `localStorage` only.
  */
 
+import { readGridFunding, type GridFundingMap } from "../../lib/calculators/gridRunFunding";
 import { Decimal } from "decimal.js";
 import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
@@ -70,7 +71,17 @@ export type GridLifecycleStatus =
   | "closed";
 /** `start_refused`: the start trigger fired and the start was refused; not retried. */
 /** `price_stop`: a pure price stop reached by the mark price (FEAT-0873). */
-export type GridStopReason = "manual" | "stop_out" | "price_stop" | "start_refused";
+/**
+ * `position_mismatch` (BUG-0900): the venue made a live grid's position smaller
+ * with no fill of the grid's own (ADL, a tiered liquidation reduction). The run
+ * is paused with its orders withdrawn and its position left as it is.
+ */
+export type GridStopReason =
+  | "manual"
+  | "stop_out"
+  | "price_stop"
+  | "start_refused"
+  | "position_mismatch";
 
 /** FEAT-0872 — the most shifts any grid document may state (core: `GRID_MAX_SHIFTS`). */
 export const GRID_MAX_TRAIL_SHIFTS = 1000;
@@ -81,9 +92,22 @@ export interface GridRuntimeRecord {
   startedAfterFillId?: string;
   lastEvaluatedAnchorMs?: number;
   lastTrendFilter?: boolean | null;
+  /** BUG-0911 — open time of the candle `lastTrendFilter` was read from. */
+  trendAnchorMs?: number;
+  /** BUG-0911 — the last pass could not read the filter, so nothing opened. */
+  trendUnread?: boolean;
   stopReason?: GridStopReason;
   /** Durable slot indices known to hold un-closed opening fills (survives 500-fill eviction). */
   openSlots?: number[];
+  /**
+   * BUG-0896 — the last price move that reached a line with no order on it,
+   * so the line last touched stays empty (the one-level gap). A fill of the
+   * grid's own also touches a line; whichever came later counts. "Later" is
+   * decided by order, not by clock (a venue's clock and this device's differ):
+   * `afterFillId` is the newest own fill when the touch was recorded, and the
+   * touch counts only while that is still the newest one.
+   */
+  lastTouch?: { price: string; direction: "up" | "down" | "start"; afterFillId?: string };
   /**
    * FEAT-0851 — the close this run anchored a relative range on. Written at the
    * start and read on every reload, so the ladder is rebuilt from the same prices.
@@ -118,6 +142,13 @@ export interface GridRuntimeRecord {
    * when a trigger fires. Beside the document, so the hash does not move.
    */
   liveAccountId?: string;
+  /**
+   * FEAT-0904 — the venue's funding per position of this live run, as last
+   * read. Present (even empty) when the run has been tracked since its start.
+   */
+  funding?: GridFundingMap;
+  /** FEAT-0904 — when that run ended; absent, no figure is finalised after it. */
+  endedAt?: number;
   /**
    * FEAT-0851 — when the grid began waiting. Only a candle that closes after
    * this may fire the trigger, so a backfilled close cannot start the run.
@@ -256,16 +287,36 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   if (typeof obj.lastTrendFilter === "boolean" || obj.lastTrendFilter === null) {
     record.lastTrendFilter = obj.lastTrendFilter;
   }
+  if (typeof obj.trendAnchorMs === "number" && Number.isFinite(obj.trendAnchorMs)) {
+    record.trendAnchorMs = obj.trendAnchorMs;
+  }
+  if (obj.trendUnread === true) record.trendUnread = true;
   if (
     obj.stopReason === "manual" ||
     obj.stopReason === "stop_out" ||
     obj.stopReason === "price_stop" ||
-    obj.stopReason === "start_refused"
+    obj.stopReason === "start_refused" ||
+    obj.stopReason === "position_mismatch"
   ) {
     record.stopReason = obj.stopReason;
   }
   if (typeof obj.rangeAnchor === "string" && isPositiveDecimal(obj.rangeAnchor)) {
     record.rangeAnchor = obj.rangeAnchor;
+  }
+  const touch = obj.lastTouch as Record<string, unknown> | null | undefined;
+  if (
+    touch !== null &&
+    typeof touch === "object" &&
+    typeof touch.price === "string" &&
+    isPositiveDecimal(touch.price) &&
+    (touch.direction === "up" || touch.direction === "down" || touch.direction === "start") &&
+    (touch.afterFillId === undefined || typeof touch.afterFillId === "string")
+  ) {
+    record.lastTouch = {
+      price: touch.price,
+      direction: touch.direction,
+      ...(touch.afterFillId !== undefined ? { afterFillId: touch.afterFillId } : {}),
+    };
   }
   if (typeof obj.startPrice === "string" && isPositiveDecimal(obj.startPrice)) {
     record.startPrice = obj.startPrice;
@@ -298,6 +349,9 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
       ),
     ];
   }
+  if (typeof obj.endedAt === "number" && Number.isFinite(obj.endedAt)) {
+    record.endedAt = obj.endedAt;
+  }
   if (typeof obj.armedAt === "number" && Number.isFinite(obj.armedAt)) {
     record.armedAt = obj.armedAt;
   }
@@ -318,6 +372,9 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
     ].sort((a, b) => a - b);
     record.openSlots = clean;
   }
+  // FEAT-0904: survives a reload; dropped, the run would read as untracked.
+  const funding = readGridFunding(obj.funding);
+  if (funding !== undefined) record.funding = funding;
   return record;
 }
 
@@ -369,9 +426,26 @@ export function readGridState(gridId: string): GridRuntimeRecord | undefined {
 
 export function writeGridState(gridId: string, record: GridRuntimeRecord): void {
   const states = readGridStates();
-  states[gridId] = record;
+  states[gridId] = stampEnd(states[gridId], record);
   writeStorageRaw(GRID_STATE_STORAGE_KEY, JSON.stringify(states));
   emitGridStoreChange();
+}
+
+/**
+ * FEAT-0904 — when a live run (one tracking funding) ended: a position history
+ * row changed after it is not the run's. Set on the change to `closed`, kept
+ * while the run is stopping or closed, dropped once it runs or is armed again.
+ */
+function stampEnd(previous: GridRuntimeRecord | undefined, next: GridRuntimeRecord): GridRuntimeRecord {
+  if (next.status !== "closed" && next.status !== "stopping") {
+    const { endedAt: _stale, ...rest } = next;
+    return rest;
+  }
+  const endedAt = next.endedAt ?? previous?.endedAt;
+  if (endedAt !== undefined) return { ...next, endedAt };
+  // An end not recorded when it happened is never made up later.
+  if (next.status === "stopping" || previous?.status === "closed" || next.funding === undefined) return next;
+  return { ...next, endedAt: Date.now() };
 }
 
 export function patchGridState(

@@ -101,6 +101,11 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
                 return answer({ orderId: "s-1" });
             }
             if (path === "/api/sync") return answer({ data: venue.trades });
+            // FEAT-0904: a closed position's final funding.
+            if (path === "/api/sync/positions-history") {
+                const row = { positionId: payload.positionId, funding: "-0.01", side: "LONG", ctime: Date.now(), mtime: Date.now() };
+                return answer({ data: [row] });
+            }
             venue.unknown.push(`${path} ${action}`);
             return answer({ data: {} });
         }),
@@ -129,6 +134,8 @@ import { gridRuntime } from "../services/alertEngine/gridRuntime";
 import { readGridState, saveGrid } from "../services/alertEngine/gridStore";
 import { externalFeedStore } from "../services/alertEngine/externalFeedStore";
 import { omsService, subscribeOrderTransitions } from "../services/omsService";
+import { orderAuditService } from "../services/orderAuditService";
+import { registerLiveGridAdmission } from "../services/orderGate";
 import type { OMSOrder } from "../services/omsTypes";
 import { paperExchange } from "../services/paperExchange";
 import { paperTradingService } from "../services/paperTradingService";
@@ -369,6 +376,22 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             expect(journalState.entries.find((e) => e.status === "Closed")?.resultInCloseRow).toBe(true);
             expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
             expect(readGridState("grid-live")?.status).toBe("active");
+            // The closed position is asked for by id; it counts once a read a minute later agrees.
+            const historyReads = () =>
+                vi.mocked(exchangeSignedFetch).mock.calls.filter(([r]) => r.cachyPath === "/api/sync/positions-history");
+            await vi.waitFor(() => expect(historyReads().length).toBeGreaterThan(0), { timeout: 8_000 });
+            expect(historyReads()[0][0]).toMatchObject({ queryParams: { limit: "1", positionId: "pos-1" } });
+            const realNow = Date.now.bind(Date);
+            const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 61_000);
+            try {
+                await vi.waitFor(
+                    () =>
+                        expect(readGridState("grid-live")?.funding?.["pos-1"]).toMatchObject({ amount: "-0.01", final: true }),
+                    { timeout: 8_000 },
+                );
+            } finally {
+                clock.mockRestore();
+            }
             expect(venue.unknown).toEqual([]);
         },
         30_000,
@@ -395,6 +418,77 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             await vi.waitFor(() => expect(venue.orders.some((o) => o.tradeSide === "CLOSE")).toBe(true), {
                 timeout: 8_000,
             });
+        },
+        30_000,
+    );
+
+    it(
+        "audits a grid's openings and its cancels under the grid's id, and the trader's cancel as manual (BUG-0882)",
+        async () => {
+            orderAuditService.install();
+            orderAuditService.clear();
+            const audited = (action: string) => orderAuditService.getEntries().filter((e) => e.action === action);
+            const expectAllOfTheGrid = (action: string) => {
+                const rows = audited(action);
+                expect(rows.length).toBeGreaterThan(0);
+                expect(rows.map((e) => [e.outcome, e.botId])).toEqual(rows.map(() => ["sent", "grid-live"]));
+            };
+            try {
+                await startLiveGrid();
+                expectAllOfTheGrid("place-order");
+
+                expect(await gridRuntime.stopGrid("grid-live")).toEqual({ ok: true });
+                await vi.waitFor(() => expectAllOfTheGrid("cancel-order"), { timeout: 5_000 });
+
+                orderAuditService.clear();
+                await tradeService.cancelOrder("BTCUSDT", "manual-1");
+                const manual = audited("cancel-order");
+                expect(manual).toHaveLength(1);
+                expect(manual[0].botId).toBeUndefined();
+            } finally {
+                orderAuditService.uninstall();
+            }
+        },
+        30_000,
+    );
+
+    it(
+        "audits a grid's venue stop under the grid's id (BUG-0882)",
+        async () => {
+            const openings = await startLiveGrid();
+            orderAuditService.install();
+            orderAuditService.clear();
+            const stops = () => orderAuditService.getEntries().filter((e) => e.action === "place-position");
+            try {
+                openPosition(openings[openings.length - 1]);
+                await vi.waitFor(() => expect(stops().length).toBeGreaterThan(0), { timeout: 5_000 });
+                const rows = stops();
+                expect(rows.map((e) => [e.outcome, e.botId])).toEqual(rows.map(() => ["sent", "grid-live"]));
+            } finally {
+                orderAuditService.uninstall();
+            }
+        },
+        30_000,
+    );
+
+    // A withdrawal must not depend on the grid still being admitted to trade.
+    it(
+        "sends a grid's cancel although nothing admits the grid any more (BUG-0882)",
+        async () => {
+            await startLiveGrid();
+            registerLiveGridAdmission(() => false);
+            orderAuditService.install();
+            orderAuditService.clear();
+            try {
+                await tradeService.cancelOrder("BTCUSDT", "o-1", "grid-live");
+                expect(orderAuditService.getEntries().map((e) => [e.action, e.outcome, e.botId])).toContainEqual([
+                    "cancel-order",
+                    "sent",
+                    "grid-live",
+                ]);
+            } finally {
+                orderAuditService.uninstall();
+            }
         },
         30_000,
     );

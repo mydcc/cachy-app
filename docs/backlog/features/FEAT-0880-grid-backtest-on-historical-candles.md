@@ -2,7 +2,7 @@
 id: FEAT-0880
 title: Backtest a grid document on historical candles, honestly
 type: feature
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -58,25 +58,45 @@ decided by the owner on 2026-12-04. Rule bots stay in IDEA-0827.
 
 ## Acceptance criteria
 
-- [ ] An ADR states the fill model above, the intra-candle order and what the
+- [x] An ADR states the fill model above, the intra-candle order and what the
       backtest cannot know (queue position, partial fills, slippage, funding,
       outages)
-- [ ] The replay evaluates only closed candles; a test with a future candle in
+- [x] The replay evaluates only closed candles; a test with a future candle in
       the input proves it is never read
-- [ ] The runtime and the backtest share the ladder, sizing and stop-out code;
+- [x] The runtime and the backtest share the ladder, sizing and stop-out code;
       a test fails if they diverge for the same document
-- [ ] A candle touching a level and the stop books the stop first
-- [ ] A candle that only touches a resting order's price does not fill it
-- [ ] A counter-order created by a fill does not fill in the same candle
-- [ ] A candle that gaps beyond a resting order or the stop fills at the open
-- [ ] Fees appear as their own line, split by maker and taker; the report
+- [x] A candle touching a level and the stop books the stop first
+- [x] A candle that only touches a resting order's price does not fill it
+- [x] A counter-order created by a fill does not fill in the same candle
+- [x] A candle that gaps beyond a resting order or the stop fills at the open
+- [x] Fees appear as their own line, split by maker and taker; the report
       states that funding and slippage are not modelled
-- [ ] The report shows realised PnL, mark-to-market equity and the
+- [x] The report shows realised PnL, mark-to-market equity and the
       liquidation path check, and names document hash, window and data source
-- [ ] Candles are read through the existing kline cache, carry no user
+- [x] Candles are read through the existing kline cache, carry no user
       identity, and the backtest runs offline on cached data
-- [ ] The report makes no return promise and labels itself a simulation
-- [ ] German and English strings
+- [x] The report makes no return promise and labels itself a simulation
+- [x] German and English strings
+
+## Progress
+
+Stage 1 (engine): `src/lib/calculators/gridBacktest.ts` replays slots, stops
+and closed candles under the ADR-0033 fill model. The ladder, sizing and stops
+it takes are the runtime's own pure functions (`gridSlots`, `counterOrderOf`,
+`gridPriceStops`), so no extraction of the runtime was needed. Stage 2: `planGridStart` splits the openings at the start price as the runtime does
+(resting / held back until a closed candle passes the line / taken at once with
+`open_on_start`, at the level's own line as taker); the engine replays held-back
+and taker openings. Stage 3: a trailing window (`GridReplayTrail`) moves one
+step per closed candle through `gridTrailShiftDue`/`gridTrailedSlots`, cancels
+the resting openings, places the new window against the close, keeps the closing
+order of a level it left and moves the price stops with it. Stage 4:
+`deriveGridReplay` builds the replay input from a `GridDocument` (neutral grids
+included) through the runtime's own range, ladder (`buildGridLadder`, extracted
+from `GridRuntime.ladderOf`, which now calls it), start split, stops and trailed
+window, and names what candles cannot read (`start_trigger`, `trend_filter`,
+indicator `stop_out`). Stage 5: `runGridBacktest` returns the replay, the live liquidation gate
+(`gridLiquidationGate`, same inputs as a live start), the candles that reached its worst-case
+liquidation price, and the unmodelled factors. Stage 6: a divergence test in `gridRuntime.test.ts` starts long, short and neutral grids in the real runtime and requires the opening orders it rests to equal the replay's resting openings (slot, price, quantity). Venue-aware kline cache key: `venue:symbol:tf:chunk` (ADR-0033 point 8). Stage 7: the editor's backtest panel (`GridBacktestPanel`) runs `backtestGridOnCache` on the venue-keyed cache, shows the replay, the liquidation verdict and every unmodelled factor, and hides the report as soon as the draft changes. Open: none known beyond the acceptance criteria review. Branch: `feature/grid-backtest-ui`.
 
 ## Out of scope
 
@@ -90,3 +110,4 @@ decided by the owner on 2026-12-04. Rule bots stay in IDEA-0827.
 - [ADR-0012](../../adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md)
 - [ADR-0022](../../adr/0022-cache-key-from-normalized-request.md)
 - [ADR-0027](../../adr/0027-a-grid-bot-owns-an-order-set-and-its-position.md)
+- [ADR-0033](../../adr/0033-a-grid-backtest-is-a-stated-pessimistic-simulation-of-the-same-document.md)

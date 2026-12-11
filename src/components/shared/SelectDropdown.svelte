@@ -199,7 +199,7 @@
                     data-value={option.value}
                     class="px-3 py-2 rounded-md text-xs cursor-pointer transition-colors {option.value ===
                     value
-                        ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] font-medium'
+                        ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] font-medium'
                         : index === activeIndex
                           ? 'bg-[var(--nav-hover-bg)] text-[var(--text-primary)]'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--nav-hover-bg)] hover:text-[var(--text-primary)]'}"

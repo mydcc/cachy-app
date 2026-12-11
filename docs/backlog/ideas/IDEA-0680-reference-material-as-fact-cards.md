@@ -54,7 +54,7 @@ card that lands here is the reviewed result, not a pointer to something unchecke
 
 **Rejected: a local RAG index over the material.** Embeddings in the browser,
 encrypted alongside the credentials, retrieving passages at read time. It is
-technically reachable — WebGPU is already in use for indicator calculation — but it
+technically reachable but it
 costs browser resources for content that does not change, makes lesson text
 non-deterministic, adds a latency step to opening a lesson, and puts third-party
 text on the device in a form that cannot be reviewed.
