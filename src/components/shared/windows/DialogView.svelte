@@ -109,7 +109,7 @@
                 {$_("common.cancel")}
             </button>
             <button
-                class="px-5 py-2.5 rounded-lg bg-[var(--accent-color)] hover:opacity-90 text-[var(--btn-accent-text)] font-semibold shadow-lg shadow-[var(--accent-color)]/20 transition-all hover:scale-105"
+                class="px-5 py-2.5 rounded-lg bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] text-[var(--btn-accent-text)] font-semibold shadow-lg shadow-[var(--accent-color)]/20 transition-all hover:scale-105"
                 onclick={() => handleConfirm(inputValue)}
             >
                 {$_("dashboard.customModal.okButton")}
@@ -117,7 +117,7 @@
         {:else}
             <!-- Alert -->
             <button
-                class="px-6 py-2.5 rounded-lg bg-[var(--accent-color)] hover:opacity-90 text-[var(--btn-accent-text)] font-semibold shadow-lg shadow-[var(--accent-color)]/20 transition-all hover:scale-105 w-full sm:w-auto"
+                class="px-6 py-2.5 rounded-lg bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] text-[var(--btn-accent-text)] font-semibold shadow-lg shadow-[var(--accent-color)]/20 transition-all hover:scale-105 w-full sm:w-auto"
                 onclick={() => handleConfirm(true)}
                 use:trackClick={{
                     category: "Dialog",
