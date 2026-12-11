@@ -46,7 +46,8 @@ import { Decimal } from "decimal.js";
   import { marketState } from "../../stores/market.svelte";
   import { settingsState } from "../../stores/settings.svelte";
   import { normalizeSymbol } from "../../utils/symbolUtils";
-  import { freshTriggerPrice } from "../../services/priceResolution";
+  import { surfaceTriggerPrice } from "../../services/priceResolution";
+  import { paperState } from "../../stores/paperTrading.svelte";
   import { checkPositionTpSlPrice, normalizePositionSide, type TpSlContext, type FeeRates } from "../../lib/calculators/tpsl";
 
   interface Props {
@@ -173,7 +174,7 @@ import { Decimal } from "decimal.js";
    */
   function currentReference(): Decimal | null {
     const venue = settingsState.apiProvider || "bitunix";
-    return freshTriggerPrice(marketState.data[normalizeSymbol(position.symbol, venue)], stopType);
+    return surfaceTriggerPrice(marketState.data[normalizeSymbol(position.symbol, venue)], paperState.enabled, stopType);
   }
 
   function hasInvalidTpSl(

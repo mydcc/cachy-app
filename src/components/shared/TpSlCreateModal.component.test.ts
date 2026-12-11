@@ -510,3 +510,21 @@ describe("BUG-0550 — a wrong-side price never reaches the transport", () => {
         expect(placePositionTpSl).not.toHaveBeenCalled();
     });
 });
+
+describe("BUG-0881 — a break-even stop on an open position", () => {
+    it("sends a long stop above entry and below the market", async () => {
+        seedQuote(110);
+        render({ ...POSITION, entryPrice: new Decimal(100) });
+
+        const input = field("tpsl-trigger-SL");
+        setValue(input, "105");
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        settle();
+        buttonSaying(lookup("modals.createTpSl.submit")).click();
+        await settleAsync();
+
+        expect(placePositionTpSl).toHaveBeenCalledTimes(1);
+        const sent = placePositionTpSl.mock.calls.at(-1)?.[0] as { stopLoss?: { price: Decimal } };
+        expect(sent.stopLoss?.price.toString()).toBe("105");
+    });
+});

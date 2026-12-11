@@ -208,6 +208,9 @@ Leave alone: the pre-entry stop rule, the tick-snapping and Decimal handling in
   rule, so a fill that has already moved past the stop still sends it to the
   venue instead of leaving the entry unprotected.
 
+The price input's slider still spans from the entry, so a stop on the profit
+side is typed into the price field, not dragged there.
+
 ## Out of scope
 
 - Trailing stops.

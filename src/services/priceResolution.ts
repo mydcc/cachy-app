@@ -202,3 +202,21 @@ export function freshTriggerPrice(
   const stamp = stopType === "MARK_PRICE" ? data?.markPriceUpdatedAt : data?.lastPriceUpdatedAt;
   return isPrice(price) && isFresh(stamp, now) ? price : null;
 }
+
+/**
+ * The reference a TP/SL surface judges a level against. The paper simulator
+ * fires on the last price whatever the stop type says, so in paper mode the
+ * surface reads that one too; without a fresh last price it falls back to the
+ * stop type's own price, and the simulator re-checks against its feed anyway.
+ */
+export function surfaceTriggerPrice(
+  data: Parameters<typeof freshTriggerPrice>[0],
+  paper: boolean,
+  stopType: "MARK_PRICE" | "LAST_PRICE" = "MARK_PRICE",
+  now: number = Date.now(),
+): Decimal | null {
+  return (
+    (paper ? freshTriggerPrice(data, "LAST_PRICE", now) : null) ??
+    freshTriggerPrice(data, stopType, now)
+  );
+}

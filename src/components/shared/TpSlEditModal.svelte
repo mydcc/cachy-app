@@ -30,7 +30,8 @@
   import { activeAccountLabel } from "../../stores/settings/activeAccount";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { tradeState } from "../../stores/trade.svelte";
-  import { freshTriggerPrice } from "../../services/priceResolution";
+  import { surfaceTriggerPrice } from "../../services/priceResolution";
+  import { paperState } from "../../stores/paperTrading.svelte";
   import { checkPositionTpSlPrice, normalizePositionSide, resolveTpSlPosition, type TpSlContext, type FeeRates } from "../../lib/calculators/tpsl";
   // BUG-0666: saving obeys the modify-order confirmation policy.
   import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
@@ -113,7 +114,7 @@
   function currentReference(): Decimal | null {
     if (!order) return null;
     const venue = settingsState.apiProvider || "bitunix";
-    return freshTriggerPrice(marketState.data[normalizeSymbol(order.symbol, venue)]);
+    return surfaceTriggerPrice(marketState.data[normalizeSymbol(order.symbol, venue)], paperState.enabled);
   }
 
   const tpSlContext = $derived.by<TpSlContext | null>(() => {

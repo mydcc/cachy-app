@@ -50,7 +50,8 @@
 import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/accountReadOrder";
     import { tpSlState } from "../../../stores/tpsl.svelte";
     import { normalizeSymbol } from "../../../utils/symbolUtils";
-    import { freshTriggerPrice } from "../../../services/priceResolution";
+    import { surfaceTriggerPrice } from "../../../services/priceResolution";
+    import { paperState } from "../../../stores/paperTrading.svelte";
     import { checkPositionTpSlPrice, normalizePositionSide } from "../../../lib/calculators/tpsl";
     import { marketWatcher } from "../../../services/marketWatcher";
     import { activeExchange } from "../../../services/exchange";
@@ -937,7 +938,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // The pre-check already refused a missing position with the invalidTpSl
         // toast; the explicit `undefined` test below is for the type-checker,
         // which cannot see through the helper.
-        const referencePrice = freshTriggerPrice(marketState.data[normalizedSymbol]);
+        const referencePrice = surfaceTriggerPrice(marketState.data[normalizedSymbol], paperState.enabled);
         if (!dropPassesPrecheck(kind, price, position, referencePrice, tickSize) || position === undefined) return;
         const venueOrderId =
             // Redundant with `baseId` since the store-first resolution: when
@@ -1020,7 +1021,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                     entryPrice: request.entryPrice,
                     // Read at dispatch, not at drop: a confirmation dialog
                     // can sit between the two while the market moves.
-                    referencePrice: freshTriggerPrice(marketState.data[request.symbol]),
+                    referencePrice: surfaceTriggerPrice(marketState.data[request.symbol], paperState.enabled),
                 },
                 tickSize: request.tickSize,
                 // Absent when unconfirmed, not undefined: a present key

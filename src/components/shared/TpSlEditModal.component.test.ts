@@ -386,6 +386,22 @@ describe("BUG-0666 — saving the edit modal obeys the modify-order policy", () 
         expect(dialogButton(lookup("settings.confirmations.dialog.confirm"))).toBeNull();
     });
 
+    it("sends a break-even stop above entry and below the market (BUG-0881)", async () => {
+        confirmationPolicyStore.setRequired("modify-order", false);
+        marketState.data["BTCUSDT"].markPrice = new Decimal(110);
+        render({ ...PLAN, planType: "LOSS", triggerPrice: "105" });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                planType: "LOSS",
+                triggerPrice: "105",
+                context: expect.objectContaining({ referencePrice: new Decimal(110) }),
+            }),
+        );
+    });
+
     it("shows the dialog facts from the snapshot: symbol, level, and resized qty", async () => {
         confirmationPolicyStore.setRequired("modify-order", true);
         render({ ...PLAN, qty: "0.5" });
