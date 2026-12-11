@@ -23,7 +23,7 @@
 // seconds the URL returns 404 — a real deploy failure that fixes itself. The
 // helper waits that window out and must keep failing fast on everything else.
 //
-// No CI job runs this: it is a local gate, like `npm run test:gpu`. It needs no
+// No CI job runs this: it is a local gate. It needs no
 // dependencies, only bash, curl and node.
 //
 //   npm run test:deploy

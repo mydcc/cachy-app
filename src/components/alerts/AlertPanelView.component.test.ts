@@ -237,7 +237,10 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
     flushSync();
 
-    await vi.waitFor(() => expect(el.querySelector('[data-testid="grid-editor-save"]')).not.toBeNull());
+    // The editor is a lazy chunk: allow for a cold transform under parallel load.
+    await vi.waitFor(() => expect(el.querySelector('[data-testid="grid-editor-save"]')).not.toBeNull(), {
+      timeout: 10_000,
+    });
     expect(el.querySelector('[data-testid="rule-level"]')?.getAttribute("data-level")).toBe("grid");
     // The rule's own parts are gone: no sections, no starters, no arm footer.
     expect(el.querySelectorAll("details[data-scope]")).toHaveLength(0);
@@ -251,6 +254,74 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(alertPanelState.gridMode).toBe(false);
     expect(el.querySelector('[data-testid="grid-body"]')).toBeNull();
     expect(el.querySelectorAll("details[data-scope]").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["declined", false],
+    ["confirmed", true],
+  ])("asks before New grid replaces an edited draft, %s — BUG-0938", async (_name, answer) => {
+    const confirm = vi.spyOn(alertPanelState, "confirmDiscard").mockResolvedValue(answer);
+    try {
+      const el = render();
+      alertPanelState.draft.name = "Edited";
+      flushSync();
+
+      el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(alertPanelState.gridMode).toBe(answer));
+      expect(alertPanelState.draft.name === "Edited").toBe(!answer);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it.each([
+    ["declined", false],
+    ["confirmed", true],
+  ])("asks before New alert replaces an edited grid, %s — BUG-0938", async (_name, answer) => {
+    const confirm = vi.spyOn(alertPanelState, "confirmDiscard").mockResolvedValue(answer);
+    try {
+      const el = render();
+      el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
+      flushSync();
+      expect(confirm).not.toHaveBeenCalled();
+      alertPanelState.gridTouched = true;
+
+      el.querySelector<HTMLButtonElement>('[data-testid="start-new"]')!.click();
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(alertPanelState.gridMode).toBe(!answer));
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it.each([
+    ["an untouched grid", false],
+    ["an edited grid", true],
+  ])("Cancel in the grid editor asks only over input, %s — BUG-0938", async (_name, edit) => {
+    const confirm = vi.spyOn(alertPanelState, "confirmDiscard").mockResolvedValue(false);
+    try {
+      const el = render();
+      el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
+      await vi.waitFor(
+        () => expect(el.querySelector('[data-testid="grid-editor-cancel"]')).not.toBeNull(),
+        { timeout: 10_000 },
+      );
+      if (edit) {
+        el.querySelector('[data-testid="grid-body"] input')!.dispatchEvent(
+          new Event("input", { bubbles: true }),
+        );
+        flushSync();
+      }
+
+      el.querySelector<HTMLButtonElement>('[data-testid="grid-editor-cancel"]')!.click();
+      flushSync();
+
+      expect(confirm).toHaveBeenCalledTimes(edit ? 1 : 0);
+      expect(alertPanelState.gridMode).toBe(edit);
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   /** The segment a header control currently has checked. */
@@ -990,6 +1061,25 @@ describe("FEAT-0846: a stored bot in the inspector", () => {
     expect(status.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveBotReady);
   });
 
+  it("keeps an edited stored rule when the discard is declined — BUG-0938", async () => {
+    const confirm = vi.spyOn(alertPanelState, "confirmDiscard").mockResolvedValue(false);
+    try {
+      alertPanelState.loadForEdit("bot-1");
+      const el = render();
+      alertPanelState.draft.name = "Edited";
+      flushSync();
+
+      el.querySelector<HTMLButtonElement>('[data-testid="start-new"]')!.click();
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      flushSync();
+
+      expect(alertPanelState.draft.name).toBe("Edited");
+      expect(alertPanelState.openId).toBe("bot-1");
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("goes back to an alert when a new draft starts", () => {
     alertPanelState.loadForEdit("bot-1");
     const el = render();
@@ -1447,6 +1537,26 @@ describe("a grid saved in the composer stays open there — FEAT-0850", () => {
     flushSync();
     await vi.waitFor(() => expect(field("grid-create-symbol")?.value).toBe("ETHUSDT"));
     expect(field("grid-create-name")?.value).toBe("");
+  });
+
+  it("does not call a live grid a paper grid — BUG-0915", async () => {
+    localStorage.setItem("cachy_grids_v1", JSON.stringify([{ ...STORED_GRID, consequence_level: "send" }]));
+    expect(alertPanelState.loadGridForEdit("grid-9")).toBe("loaded");
+    await mountOnGridEditor();
+
+    const level = target.querySelector<HTMLElement>("[data-testid='rule-level']")!;
+    expect(level.textContent?.trim()).toBe("Grid · Live");
+    expect(level.title).not.toContain("never places a live order");
+  });
+
+  it("calls a stored paper grid a paper grid — BUG-0915", async () => {
+    localStorage.setItem("cachy_grids_v1", JSON.stringify([STORED_GRID]));
+    expect(alertPanelState.loadGridForEdit("grid-9")).toBe("loaded");
+    await mountOnGridEditor();
+
+    const level = target.querySelector<HTMLElement>("[data-testid='rule-level']")!;
+    expect(level.textContent?.trim()).toBe(en.dashboard.alerts.inspector.level.grid);
+    expect(level.title).toBe(en.dashboard.alerts.inspector.level.gridHint);
   });
 
   it("does not offer Save & start for a stored grid it edits — FEAT-0853", async () => {

@@ -21,6 +21,19 @@ import { browser } from "$app/env";
 import { _ } from "../locales/i18n";
 import { Decimal } from "decimal.js";
 import type { GridEditorContext } from "../services/alertEngine/editGrid";
+import {
+    backtestGridOnCache,
+    type GridBacktestCacheOutcome,
+    GRID_BACKTEST_CANDLES_UNAVAILABLE,
+    GRID_BACKTEST_NO_CANDLES,
+} from "../services/alertEngine/gridBacktestOnCache";
+import { loadFundingSettlements } from "../lib/calculators/gridFundingEstimate";
+import {
+    GRID_BACKTEST_DEFAULT_DAYS,
+    loadGridCandles,
+    type GridCandleSource,
+} from "../services/alertEngine/gridCandleLoader";
+import { timeframeDurationMs } from "../utils/chartDisplay";
 import { migrateAlertsToRuleDocuments } from "../services/alertEngine/migrateAlertsToRules";
 import {
     clearBotClosing,
@@ -91,6 +104,7 @@ import { legacyHashAliases } from "../lib/alerts/ruleLineage";
 import { toastService } from "../services/toastService.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { marketState } from "./market.svelte";
+import { liveFeeRate } from "./liveFeeRates";
 import { paperFedLeverage } from "../services/paperExchange";
 import { settingsState } from "./settings.svelte";
 import type { TranslationKey } from "../locales/schema";
@@ -833,13 +847,38 @@ export function stopAllBots(): number {
     return stopped;
 }
 
+const DAY_MS = 86_400_000;
+/** Candles the editor wants for an ATR suggestion and a range estimate. */
+const EDITOR_CANDLES = 300;
+
+/**
+ * Where grid candles come from: the device cache first, then the venue.
+ * Loaded on use: the storage service opens IndexedDB when it is constructed,
+ * and the exchange registry pulls in both venue clients.
+ */
+const gridCandleSource: GridCandleSource = {
+    async read(venue, symbol, timeframe) {
+        return (await import("../services/storageService")).storageService.getKlines(venue, symbol, timeframe);
+    },
+    async write(venue, symbol, timeframe, klines) {
+        await (await import("../services/storageService")).storageService.saveKlines(venue, symbol, timeframe, klines);
+    },
+    async fetch(venue, symbol, timeframe, limit, endMs) {
+        const { getExchangeAdapter } = await import("../services/exchange/registry");
+        return getExchangeAdapter(venue).marketData.fetchKlines(symbol, timeframe, limit, undefined, endMs, "normal", 30_000);
+    },
+};
+
 /**
  * FEAT-0850 — what the grid editor's host reads, wired here once so the host
  * itself imports no store. See `GridEditorContext`.
  */
 export const gridEditorContext: GridEditorContext = {
-    get feeRate() {
-        return paperState.numeric("takerFeeBps").div(10_000);
+    feeRate(live) {
+        return live ? liveFeeRate("taker") : paperState.numeric("takerFeeBps").div(10_000);
+    },
+    makerFeeRate(live) {
+        return live ? liveFeeRate("maker") : paperState.numeric("makerFeeBps").div(10_000);
     },
     get equity() {
         return paperState.balance;
@@ -853,7 +892,10 @@ export const gridEditorContext: GridEditorContext = {
     get paperEnabled() {
         return paperState.enabled;
     },
-    book() {
+    book(live) {
+        if (live) {
+            return gridRuntime.liveEditBook() ?? { executingAccount: null, positions: [], orders: [], bookUnreadable: true };
+        }
         return {
             executingAccount: executingBotAccount(paperState.enabled),
             positions: paperState.positions,
@@ -885,6 +927,101 @@ export const gridEditorContext: GridEditorContext = {
                 meta?.basePrecision !== undefined
                     ? new Decimal(10).pow(-meta.basePrecision)
                     : undefined,
+        };
+    },
+    symbols() {
+        return [...new Set([...settingsState.favoriteSymbols, ...Object.keys(marketState.data)])].sort();
+    },
+    backtest(grid, options) {
+        const venue = settingsState.apiProvider || "bitunix";
+        const symbol = normalizeSymbol(grid.symbol, venue);
+        const windowMs = options?.windowMs ?? GRID_BACKTEST_DEFAULT_DAYS * DAY_MS;
+        let fetchFailed = false;
+        let shorter = false;
+        let coveredFromMs: number | null = null;
+        const asOfMs = Date.now();
+        return backtestGridOnCache(
+            grid,
+            {
+                venue,
+                symbol,
+                steps: gridEditorContext.stepsFor(symbol),
+                makerFeeRate: gridEditorContext.makerFeeRate(grid.consequence_level === "send"),
+                takerFeeRate: gridEditorContext.feeRate(grid.consequence_level === "send"),
+                tiers: marketState.positionTiers[symbol],
+                asOfMs: Date.now(),
+                // FEAT-0904: only Bitunix serves a rate history here.
+                funding:
+                    venue === "bitunix"
+                        ? async (fromMs, toMs) => {
+                              const { getExchangeAdapter } = await import("../services/exchange/registry");
+                              const { account } = getExchangeAdapter(venue);
+                              return loadFundingSettlements(
+                                  fromMs,
+                                  toMs,
+                                  (endTime) => account.fetchFundingRateHistory(symbol, 200, "normal", endTime),
+                                  options?.signal,
+                              );
+                          }
+                        : undefined,
+            },
+            async (v, s, tf) => {
+                const loaded = await loadGridCandles(
+                    {
+                        venue: v,
+                        symbol: s,
+                        timeframe: tf,
+                        windowMs,
+                        nowMs: Date.now(),
+                        signal: options?.signal,
+                        onProgress: options?.onProgress,
+                    },
+                    gridCandleSource,
+                );
+                fetchFailed = loaded.fetchFailed;
+                shorter = loaded.shorterThanAsked;
+                coveredFromMs = loaded.coveredFromMs;
+                return loaded.klines;
+            },
+        ).then((outcome): GridBacktestCacheOutcome => {
+            // Too few candles because the venue was unreachable is a retry, not "no such market".
+            if (!outcome.ok) {
+                return outcome.reason === GRID_BACKTEST_NO_CANDLES && fetchFailed
+                    ? { ok: false, reason: GRID_BACKTEST_CANDLES_UNAVAILABLE }
+                    : outcome;
+            }
+            // A 90-day result built on 12 days must say so.
+            if (!shorter && !fetchFailed) return outcome;
+            const coveredDays = coveredFromMs === null ? 0 : Math.max(0, Math.floor((asOfMs - coveredFromMs) / DAY_MS));
+            return { ...outcome, partial: { coveredDays, askedDays: Math.round(windowMs / DAY_MS), failed: fetchFailed } };
+        });
+    },
+    async loadCandles(symbol, timeframe, options) {
+        const venue = settingsState.apiProvider || "bitunix";
+        const candleMs = timeframeDurationMs(timeframe);
+        if (candleMs === null) return { candles: [], failed: false };
+        const loaded = await loadGridCandles(
+            {
+                venue,
+                symbol: normalizeSymbol(symbol, venue),
+                timeframe,
+                windowMs: options?.windowMs ?? EDITOR_CANDLES * candleMs,
+                nowMs: Date.now(),
+                signal: options?.signal,
+                onProgress: options?.onProgress,
+            },
+            gridCandleSource,
+        );
+        return {
+            candles: loaded.klines.map((k) => ({
+                open_time_ms: k.time,
+                open: k.open.toString(),
+                high: k.high.toString(),
+                low: k.low.toString(),
+                close: k.close.toString(),
+                volume: k.volume.toString(),
+            })),
+            failed: loaded.fetchFailed,
         };
     },
     start(gridId, options) {
@@ -1178,6 +1315,9 @@ export function gridRuntimeEnvironment(
                     meta?.basePrecision !== undefined
                         ? new Decimal(10).pow(-meta.basePrecision)
                         : undefined,
+                minQuantity: meta?.minTradeVolume
+                    ? new Decimal(meta.minTradeVolume)
+                    : undefined,
             };
         },
         positions: () => paperState.positions,

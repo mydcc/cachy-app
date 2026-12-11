@@ -268,6 +268,15 @@ export function shippedIndicatorDefaults(): IndicatorSettings {
   return structuredClone(DEFAULT_INDICATOR_SETTINGS);
 }
 
+/**
+ * A stored `gpu` choice becomes `ts`: the removed WebGPU engine took its rows
+ * from the TS reference, so this keeps the numbers that user saw (BUG-0931).
+ */
+function normalizeEngine(value: unknown): IndicatorSettings["preferredEngine"] {
+  if (value === "gpu") return "ts";
+  return value === "ts" || value === "wasm" ? value : DEFAULT_INDICATOR_SETTINGS.preferredEngine;
+}
+
 class IndicatorManager {
   historyLimit = $state(DEFAULT_INDICATOR_SETTINGS.historyLimit);
   precision = $state(DEFAULT_INDICATOR_SETTINGS.precision);
@@ -426,7 +435,7 @@ class IndicatorManager {
       this.historyLimit = parsed.historyLimit || DEFAULT_INDICATOR_SETTINGS.historyLimit;
       this.precision = parsed.precision ?? DEFAULT_INDICATOR_SETTINGS.precision;
       this.lineWidth = parsed.lineWidth ?? DEFAULT_INDICATOR_SETTINGS.lineWidth;
-      this.preferredEngine = parsed.preferredEngine || DEFAULT_INDICATOR_SETTINGS.preferredEngine;
+      this.preferredEngine = normalizeEngine(parsed.preferredEngine);
 
       // Deep, like every sibling. The plain spread alone happened to detach
       // because all eight leaves are primitives today — an assumption the first
@@ -545,7 +554,7 @@ class IndicatorManager {
     this.historyLimit = next.historyLimit;
     this.precision = next.precision;
     this.lineWidth = next.lineWidth;
-    this.preferredEngine = next.preferredEngine;
+    this.preferredEngine = normalizeEngine(next.preferredEngine);
     this.panelSections = next.panelSections;
     this.rsi = next.rsi;
     this.stochRsi = next.stochRsi;

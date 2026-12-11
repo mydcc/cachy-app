@@ -22,6 +22,7 @@ import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBotEditor from "./GridBotEditor.svelte";
+import { uiState } from "../../../stores/ui.svelte";
 import type { EvaluationCandle, GridDocument } from "../../../lib/rules/types";
 
 function lookup(bundle: Record<string, unknown>, key: string): string {
@@ -38,6 +39,16 @@ function makeTranslator(bundle: Record<string, unknown>) {
             template,
         );
     };
+}
+
+/** What a figure says, visible or in its tooltip: text plus every `aria-label` and `title` inside. */
+function spoken(el: Element | null): string {
+    if (el === null) return "";
+    const attrs = [el, ...el.querySelectorAll("[aria-label],[title]")].flatMap((node) => [
+        node.getAttribute("aria-label") ?? "",
+        node.getAttribute("title") ?? "",
+    ]);
+    return [el.textContent ?? "", ...attrs].join(" ");
 }
 
 function setInput(input: HTMLInputElement, value: string): void {
@@ -116,6 +127,79 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         leverage: "10",
     };
 
+    it("offers the known symbols in the symbol field as a searchable list", () => {
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                symbols: ["BTCUSDT", "ETHUSDT"],
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        const input = host.querySelector<HTMLInputElement>("#grid-create-symbol")!;
+        const list = host.querySelector(`#${input.getAttribute("list")}`);
+        expect(list, "the symbol field has no list").not.toBeNull();
+        expect([...list!.querySelectorAll("option")].map((o) => o.getAttribute("value"))).toEqual([
+            "BTCUSDT",
+            "ETHUSDT",
+        ]);
+    });
+
+    it("opens the GridBot explainer from its title", () => {
+        const open = vi.spyOn(uiState, "toggleGridbotModal").mockResolvedValue(undefined);
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        const button = host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-gridbot-help"]');
+        expect(button, "the editor title carries no explainer button").not.toBeNull();
+        expect(button!.getAttribute("aria-label")).toBe("How does the GridBot work?");
+        button!.click();
+        expect(open).toHaveBeenCalledWith(true);
+        open.mockRestore();
+    });
+
+    it("carries its help texts in tooltips, not as running copy", () => {
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: null,
+                leverageFor: () => new Decimal("10"),
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        for (const key of ["leverageHint", "openOnStartHintLong", "trailingHintLong"]) {
+            const text = lookup(en as Record<string, unknown>, `settings.automation.grid.${key}`);
+            const tips = [...host.querySelectorAll(".info-tip")].filter((el) => el.getAttribute("aria-label") === text);
+            expect(tips, `${key} has no info tip`).toHaveLength(1);
+            const asCopy = [...host.querySelectorAll("p, span, label")].filter(
+                (el) => el.children.length === 0 && el.textContent?.trim() === text,
+            );
+            expect(asCopy, `${key} is still visible copy`).toHaveLength(0);
+        }
+    });
+
     it("saves an edited live grid as live, never as paper in place (ADR-0031 decision 2)", () => {
         const onsave = vi.fn((_doc: GridDocument) => null);
         component = mount(GridBotEditor, {
@@ -137,6 +221,31 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         expect(onsave).toHaveBeenCalledTimes(1);
         expect(onsave.mock.calls[0][0].consequence_level).toBe("send");
     });
+
+    it.each([
+        { level: "simulate", paperFigures: true },
+        { level: "send", paperFigures: false },
+    ] as const)(
+        "measures only a paper grid against the paper account ($level) — BUG-0915",
+        ({ level, paperFigures }) => {
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: { ...editableGrid, consequence_level: level, leverage: "10" },
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave: vi.fn(() => null),
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+
+            const text = host.querySelector('[data-testid="grid-bot-editor"]')!.innerHTML;
+            expect(text.includes("% of paper account")).toBe(paperFigures);
+            expect(text.includes("The paper account itself never liquidates")).toBe(paperFigures);
+        },
+    );
 
     it.each([
         { mode: "create", grid: null },
@@ -621,11 +730,11 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         it("shows the buffer line and the worst case of each side, and saves a neutral grid", () => {
             const onsave = mountNeutral();
 
-            expect(host.querySelector('[data-testid="grid-buffer-line"]')!.textContent).toContain(
+            expect(spoken(host.querySelector('[data-testid="grid-buffer-line"]'))).toContain(
                 "Buffer line at 42000",
             );
-            const long = host.querySelector('[data-testid="grid-worst-case-long"]')!.textContent!;
-            const short = host.querySelector('[data-testid="grid-worst-case-short"]')!.textContent!;
+            const long = spoken(host.querySelector('[data-testid="grid-worst-case-long"]'));
+            const short = spoken(host.querySelector('[data-testid="grid-worst-case-short"]'));
             // The test translator leaves ICU plurals unresolved; the app resolves them.
             expect(long).toContain("Long side");
             expect(long).toContain("38000");
@@ -797,9 +906,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
             const entry = host.querySelector<HTMLElement>('[data-testid="grid-immediate-entry"]');
             expect(entry).not.toBeNull();
-            expect(entry!.textContent).toContain("taker fee");
-            expect(entry!.textContent).not.toContain("nothing opens");
-            expect(entry!.textContent).toContain("Estimated at the last closed candle");
+            expect(spoken(entry)).toContain("taker fee");
+            expect(spoken(entry)).not.toContain("nothing opens");
+            expect(spoken(entry)).toContain("Estimated at the last closed candle");
 
             host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
             flushSync();
@@ -810,9 +919,46 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         it("says nothing opens when the price is above every long level", () => {
             mountAt("45000");
             checkOpenOnStart();
-            expect(host.querySelector('[data-testid="grid-immediate-entry"]')!.textContent).toContain(
+            expect(spoken(host.querySelector('[data-testid="grid-immediate-entry"]'))).toContain(
                 "nothing opens at once",
             );
+        });
+
+        it("counts the levels that rest now and the ones that wait for the price", () => {
+            // Lines 40000…44000, long: the levels opening at 40000, 41000 and
+            // 42000 rest below 42500; the one at 43000 waits (BUG-0875).
+            mountAt("42500");
+            const split = () => host.querySelector('[data-testid="grid-level-split"]')?.textContent?.trim();
+            expect(split()).toBe("4 levels · 3 resting · 1 waiting");
+
+            checkOpenOnStart();
+            expect(split()).toBe("4 levels · 3 resting · 1 taken at start");
+        });
+
+        it("is paper only: a live grid offers it disabled and never saves it", () => {
+            const onsave = vi.fn(() => null);
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: { ...editableGrid, consequence_level: "send", open_on_start: true },
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave,
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+
+            const box = host.querySelector<HTMLInputElement>("#grid-edit-grid-edit-open-on-start")!;
+            expect(box.disabled).toBe(true);
+            expect(host.querySelector('[data-testid="grid-open-on-start-paper-only"]')?.textContent).toContain(
+                "paper only",
+            );
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+            expect(onsave).toHaveBeenCalledTimes(1);
+            expect("open_on_start" in (onsave.mock.calls[0][0] as GridDocument)).toBe(false);
         });
     });
 
@@ -964,15 +1110,15 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
             // 43 000 x (1 - 1/50) is about 42 166 with the fee taken from margin:
             // liquidated before the 42 000 level fills.
-            const estimate = host.querySelector('[data-testid="grid-liquidation"]');
-            expect(estimate?.textContent).toContain("after 1 of 4 opening levels");
+            const estimate = spoken(host.querySelector('[data-testid="grid-liquidation"]'));
+            expect(estimate).toContain("after 1 of 4 opening levels");
             const warning = host.querySelector('[data-testid="grid-liquidation-warning"]');
             expect(warning?.textContent).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"),
             );
             expect(warning?.textContent).toContain("stop-out at 38000");
             // No tiers were supplied, so the estimate says it assumes no maintenance.
-            expect(estimate?.textContent).toContain(
+            expect(estimate).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationMaintenanceUnknown"),
             );
         });
@@ -980,7 +1126,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         it("shows the estimate without a warning when the liquidation lies beyond the stop-out", () => {
             mountAt("2");
 
-            expect(host.querySelector('[data-testid="grid-liquidation"]')?.textContent).toContain(
+            expect(spoken(host.querySelector('[data-testid="grid-liquidation"]'))).toContain(
                 "after 4 of 4 opening levels",
             );
             expect(host.querySelector('[data-testid="grid-liquidation-warning"]')).toBeNull();
@@ -988,15 +1134,15 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
         it("estimates at the leverage typed into the grid, not the account's", () => {
             mountAt("2");
-            expect(host.querySelector('[data-testid="grid-liquidation"]')?.textContent).toContain(
+            expect(spoken(host.querySelector('[data-testid="grid-liquidation"]'))).toContain(
                 "after 4 of 4 opening levels",
             );
 
             setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "50");
 
-            const estimate = host.querySelector('[data-testid="grid-liquidation"]');
-            expect(estimate?.textContent).toContain("after 1 of 4 opening levels");
-            expect(estimate?.textContent).toContain("at 50x");
+            const estimate = spoken(host.querySelector('[data-testid="grid-liquidation"]'));
+            expect(estimate).toContain("after 1 of 4 opening levels");
+            expect(estimate).toContain("at 50x");
         });
 
         it("writes the stated leverage into the document", () => {

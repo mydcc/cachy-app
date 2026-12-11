@@ -53,7 +53,7 @@ The Dashboard consists of three main areas:
 - Detailed trade history
 - Performance analyses and charts
 - Tag-based strategy evaluation
-- Deep Dive Analytics (Pro)
+- Deep Dive Analytics
 
 <a id="navigation"></a>
 
@@ -61,12 +61,19 @@ The Dashboard consists of three main areas:
 
 The Dashboard is a single page.
 
-**Top Bar:**
+**Header (top of the calculator):**
 
-- **Account Balance:** Shows your current capital
+- **Journal:** Opens the trading journal
 - **Theme button:** Cycles through all 28 installed themes (e.g. Dark, Light, Midnight, Dracula, Nord, VIP)
-- **Language Switcher:** DE/EN
-- **Help:** Access to this guide
+
+**Left sidebar (when sidebars are shown):**
+
+- **Account Summary:** Shows your current capital, margin and unrealized PnL (in the Market Activity panel)
+
+**Footer:**
+
+- **Language Switcher:** DE/EN (in the calculator footer)
+- **Help:** Access to this guide (in the page footer)
 
 **Settings:** 7-tab modal (Trading, Chart, Visuals, AI, Connections, System, Cloud) — theme, language, accounts, API keys, hotkeys and backup.
 
@@ -185,7 +192,7 @@ ATR = Average of the 14 True Ranges
 
 1. **Activate** "ATR Stop-Loss"
 2. **Choose the mode:**
-   - **Auto:** Calculator automatically fetches the current ATR value from the exchange
+   - **Auto:** Calculator fetches recent candles from the exchange and computes the ATR locally (period 14)
    - **Manual:** You enter your own ATR value
 3. **Set the Multiplier** (typical: 1.5 - 2.5)
 4. **Stop-Loss is calculated:**
@@ -293,6 +300,36 @@ With **50% Win Rate** but **1:1 R/R**:
 
 ---
 
+### VisualBar: Visual Risk/Reward Display
+
+Once you have entered entry, stop-loss and take-profits, the **VisualBar** shows your setup visually.
+
+#### VisualBar structure
+
+```
+[SL] ──|━━━━━━━━━━━━━━━|──────────────────────────────────|
+       ↑ (red)          ↑               (green)            ↑
+     SL point        Entry                               TP3
+
+```
+
+**Elements:**
+
+1. **Red bar (left):** Risk area (stop-loss to entry)
+2. **Green bar (right):** Profit area (entry to furthest TP)
+3. **White markers:** Precise positioning of SL, entry and all TPs
+4. **TP labels:** Shown above each TP:
+   - TP number (TP1, TP2, TP3)
+   - Risk/reward ratio (e.g. "2.5R")
+
+#### Interpretation
+
+- **More green than red:** Good risk/reward ratio ✅
+- **Balanced ratio:** 1:1 RR (breakeven at 50% win rate) ⚠️
+- **More red than green:** Poor RR, reconsider the trade ❌
+
+---
+
 <a id="calculator-to-journal"></a>
 
 ## 3. From Calculator to Journal
@@ -311,7 +348,7 @@ The Calculator plans your trade – the **Journal documents and analyzes** it.
 
 3. **Journal:** Document trade
    - Automatic import (Bitunix API)
-   - Or manual addition
+   - Or CSV import
    - Add tags (strategy, setup, etc.)
    - Upload screenshot
 
@@ -323,8 +360,8 @@ The Calculator plans your trade – the **Journal documents and analyzes** it.
 
 ### Quick Access:
 
-- Click **"Journal"** in the sidebar
-- Or use the **"Add Trade to Journal"** button after a calculation
+- Click **"Journal"** in the header
+- Add trades by hand through **Import** (CSV) in the Journal's table view
 
 ---
 
@@ -364,7 +401,7 @@ Successful trading is a **repeatable process**:
 
 1. Enter trade in journal
    - Automatically via API sync
-   - Or add manually
+   - Or import a CSV
 2. Add tags:
    - Strategy: `Breakout`, `Support/Resistance`, etc.
    - Mistakes: `FOMO`, `Revenge`, etc.
@@ -457,6 +494,13 @@ Successful trading is a **repeatable process**:
 - After 3 losses in a row: PAUSE (consistent with the Journal guide)
 - After big win: PAUSE (Overconfidence!)
 - Tired, stressed, emotional? NO TRADING
+
+**6. Safe Backups**
+
+- Create an encrypted backup of your journal **monthly**
+- Store backups in a safe place (e.g. external drive, cloud)
+- Occasionally test the restore to make sure your password works
+- **Important:** Without the password, an encrypted backup is useless!
 
 ---
 

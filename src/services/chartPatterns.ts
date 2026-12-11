@@ -21,8 +21,6 @@ import type { ChartPatternDefinition, ChartPatternDrawFunction } from './chartPa
 
 export type {
   InteractiveElement,
-  ThemeColors,
-  AddInteractiveElement,
   ChartPatternDefinition,
   ChartPatternLabels
 } from './chartPatterns.types';

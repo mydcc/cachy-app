@@ -61,14 +61,6 @@ export type AllowedAuthoringTarget = Extract<
   { kind: "local" } | { kind: "direct" }
 >;
 
-export type AuthoringEgressRefusal =
-  /** The authoring switch is off. */
-  | "consent-off"
-  /** The resolved provider only works through the ADR-0019 server relay. */
-  | "relay-only"
-  /** No usable provider: no key, no base URL, no model. */
-  | "unresolved";
-
 export type AuthoringEgressDecision =
   | {
       allowed: true;

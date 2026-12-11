@@ -26,7 +26,10 @@
 import { untrack } from "svelte";
 import { marketState } from "../stores/market.svelte";
 import { indicatorState } from "../stores/indicator.svelte";
-import { settingsState } from "../stores/settings.svelte";
+import {
+    settingsState,
+    technicalsUpdateIntervalFor,
+} from "../stores/settings.svelte";
 import { favoritesState } from "../stores/favorites.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { technicalsService } from "./technicalsService";
@@ -259,19 +262,12 @@ class ActiveTechnicalsManager {
             if (timeSinceSwitch < 200) {
                 delay = 200;
             } else {
-                // Use User Settings (e.g. 100ms for Realtime, 500ms for Balanced)
-                // Fallback to 250ms if undefined
-                let userInterval = settingsState.technicalsUpdateInterval;
-                if (!userInterval) {
-                    // Derive from mode if interval not explicit
-                    const mode = settingsState.technicalsUpdateMode || 'balanced';
-                    // Mapping presets manually here or import? Simple mapping:
-                    if (mode === 'realtime') userInterval = 100;
-                    else if (mode === 'fast') userInterval = 250;
-                    else if (mode === 'conservative') userInterval = 2000;
-                    else userInterval = 500; // balanced
-                }
-                delay = userInterval;
+                // Use User Settings (e.g. 100ms for Realtime, 500ms for Balanced);
+                // without an override the preset table decides (FEAT-0706).
+                delay = technicalsUpdateIntervalFor(
+                    settingsState.technicalsUpdateMode || "balanced",
+                    settingsState.technicalsUpdateInterval,
+                );
             }
         } else if (isVisible) {
             // === TAKT 2: BACKGROUND / VISIBLE (Dashboard) ===

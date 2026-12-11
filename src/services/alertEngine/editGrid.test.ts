@@ -26,6 +26,8 @@ import { pathToFileURL } from "node:url";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$app/env", () => ({ browser: true, dev: true }));
+const journalHold = vi.hoisted(() => vi.fn((_gridId: string): string | null => null));
+vi.mock("./liveGridFillHold", () => ({ gridJournalHold: journalHold }));
 vi.mock("../logger", () => ({
   logger: { debug: vi.fn(), error: vi.fn(), log: vi.fn(), warn: vi.fn() },
 }));
@@ -33,7 +35,7 @@ vi.mock("../logger", () => ({
 import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
 import type { PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
-import { PAPER_ACCOUNT } from "./botAccount";
+import { liveBotAccount, PAPER_ACCOUNT } from "./botAccount";
 import { GridConflictError, GridRunningError, isGridEditable, saveGridEdit } from "./editGrid";
 import { GRIDS_STORAGE_KEY, readGrids, saveGrid, writeGridState } from "./gridStore";
 import type { GridBook } from "./gridState";
@@ -92,6 +94,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   localStorage.clear();
+  journalHold.mockReturnValue(null);
 });
 
 describe("saving a grid edit (FEAT-0850)", () => {
@@ -208,6 +211,52 @@ describe("saving a grid edit (FEAT-0850)", () => {
     expect(() =>
       saveGridEdit({ snapshot, edited: { ...snapshot, level_count: 0 } }, EMPTY_BOOK),
     ).toThrow();
+    expect(raw()).toBe(before);
+  });
+});
+
+describe("BUG-0918 — a stopped live grid is edited against the venue, never the paper book", () => {
+  const venue: GridBook = { executingAccount: liveBotAccount("acc-1"), positions: [], orders: [] };
+  const closedLive = () => {
+    const snapshot = stored(makeGrid({ consequence_level: "send" }));
+    writeGridState(snapshot.id, { status: "closed", openSlots: [], liveAccountId: "acc-1" });
+    return snapshot;
+  };
+  const edit = (snapshot: GridDocument, book: GridBook) =>
+    saveGridEdit({ snapshot, edited: { ...snapshot, upper_price: "52000" } }, book);
+
+  it("writes it when its own account's book is readable and nothing is owed", () => {
+    expect(edit(closedLive(), venue).upper_price).toBe("52000");
+  });
+
+  it.each([
+    { why: "the venue book is unreadable", book: { ...venue, bookUnreadable: true } },
+    { why: "no live account is executing", book: { ...venue, executingAccount: null } },
+    { why: "paper is executing", book: EMPTY_BOOK },
+    { why: "another account is executing", book: { ...venue, executingAccount: liveBotAccount("acc-2") } },
+  ])("refuses it when $why", ({ book }) => {
+    const snapshot = closedLive();
+    const before = raw();
+
+    expect(() => edit(snapshot, book)).toThrow(expect.objectContaining({
+      translationKey: "settings.automation.grid.editVenueUnread",
+    }));
+    expect(raw()).toBe(before);
+  });
+
+  it.each([
+    { hold: "waiting", key: "editFillWaiting" },
+    { hold: "unreadable", key: "editFillsUnreadable" },
+    { hold: "journal-unreadable", key: "editJournalUnreadable" },
+    { hold: "decision", key: "editFillDecision" },
+  ])("refuses it while the journal holds it back ($hold) and says why", ({ hold, key }) => {
+    const snapshot = closedLive();
+    journalHold.mockReturnValue(hold);
+    const before = raw();
+
+    expect(() => edit(snapshot, venue)).toThrow(expect.objectContaining({
+      translationKey: `settings.automation.grid.${key}`,
+    }));
     expect(raw()).toBe(before);
   });
 });

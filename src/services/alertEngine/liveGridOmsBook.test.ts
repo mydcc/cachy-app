@@ -111,6 +111,9 @@ describe("the OMS order, as the book reads it", () => {
             leverage: "5",
         });
         expect(mapOmsPosition(omsPosition()).positionId).toBeUndefined();
+        // FEAT-0904: handed on when stated, never invented.
+        expect(mapOmsPosition(omsPosition({ funding: new Decimal("-0.2") })).funding).toBe("-0.2");
+        expect(mapOmsPosition(omsPosition())).not.toHaveProperty("funding");
     });
 });
 

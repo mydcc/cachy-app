@@ -82,7 +82,12 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
-const CONTEXT = { side: "long" as const, entryPrice: new Decimal(60000) };
+const CONTEXT = {
+    side: "long" as const,
+    entryPrice: new Decimal(60000),
+    // BUG-0881: levels of an open position are judged against the live price.
+    referencePrice: new Decimal(60000),
+};
 
 describe("modifyTpSlOrder — wire shape", () => {
     it("sends tpPrice, not the old triggerPrice/planType shape", async () => {
@@ -190,7 +195,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         expect("tpQty" in sentParams(spy)).toBe(false);
     });
 
-    it("refuses a TP on the wrong side of entry before transport", async () => {
+    it("refuses a TP on the wrong side of the live price before transport", async () => {
         const spy = spyRequest();
 
         await expect(
@@ -201,7 +206,57 @@ describe("modifyTpSlOrder — wire shape", () => {
                 triggerPrice: "55000",
                 context: CONTEXT,
             }),
-        ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.invalidTpSl" } });
+        ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.tpSlMustBeAbove" } });
+        expect(spy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["105", true],
+        ["110", false],
+        ["111", false],
+    ])("long, entry 100, live 110: SL %s is signed = %s (BUG-0881)", async (triggerPrice, signed) => {
+        const spy = spyRequest();
+        const request = tradeService.modifyTpSlOrder({
+            orderId: "1",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice,
+            context: { side: "long", entryPrice: new Decimal(100), referencePrice: new Decimal(110) },
+        });
+        if (signed) await request;
+        else await expect(request).rejects.toMatchObject({ refusal: { messageKey: "orderGate.tpSlMustBeBelow" } });
+        expect(spy).toHaveBeenCalledTimes(signed ? 1 : 0);
+    });
+
+    it.each([
+        ["95", true],
+        ["90", false],
+        ["89", false],
+    ])("short, entry 100, live 90: SL %s is signed = %s (BUG-0881)", async (triggerPrice, signed) => {
+        const spy = spyRequest();
+        const request = tradeService.modifyTpSlOrder({
+            orderId: "1",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice,
+            context: { side: "short", entryPrice: new Decimal(100), referencePrice: new Decimal(90) },
+        });
+        if (signed) await request;
+        else await expect(request).rejects.toMatchObject({ refusal: { messageKey: "orderGate.tpSlMustBeAbove" } });
+        expect(spy).toHaveBeenCalledTimes(signed ? 1 : 0);
+    });
+
+    it.each([null, undefined])("refuses a modify without a live price (%s), sending nothing", async (referencePrice) => {
+        const spy = spyRequest();
+        await expect(
+            tradeService.modifyTpSlOrder({
+                orderId: "1",
+                symbol: "BTCUSDT",
+                planType: "LOSS",
+                triggerPrice: "95",
+                context: { side: "long", entryPrice: new Decimal(100), referencePrice },
+            }),
+        ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.referenceUnavailable" } });
         expect(spy).not.toHaveBeenCalled();
     });
 

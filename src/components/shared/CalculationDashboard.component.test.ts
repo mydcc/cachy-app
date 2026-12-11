@@ -25,6 +25,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
+import { MARKET_ANALYSIS_PRESETS } from "../../lib/marketAnalysisPresets";
 import en from "../../locales/locales/en.json";
 
 function lookup(key: string): string {
@@ -155,17 +156,41 @@ describe("FEAT-0346 — CalculationDashboard reports the state it derived", () =
         ]);
     });
 
-    it("names the light profile for a 300s interval", () => {
+    // FEAT-0706: the badge reads the shared table and the same three fields
+    // as the settings panel, so a retuned profile or a mixed state cannot
+    // make the two surfaces name different profiles.
+    const PROFILE_LABELS = {
+        light: "profileLight",
+        balanced: "profileBalanced",
+        pro: "profilePro",
+    } as const;
+
+    it.each(["light", "balanced", "pro"] as const)(
+        "names the %s profile from the shared table",
+        (name) => {
+            const profile = MARKET_ANALYSIS_PRESETS[name];
+            settingsMock.marketAnalysisInterval =
+                profile.marketAnalysisInterval;
+            settingsMock.marketCacheSize = profile.marketCacheSize;
+            settingsMock.analyzeAllFavorites = profile.analyzeAllFavorites;
+            render();
+
+            expect(host.textContent).toContain(
+                lookup(`calculationDashboard.${PROFILE_LABELS[name]}`),
+            );
+        },
+    );
+
+    it("names no profile when interval and cache disagree, as the panel does", () => {
+        // `light` interval with `balanced` cache: the old interval-only
+        // detection called this "Light", the panel calls it "Custom".
         settingsMock.marketAnalysisInterval = 300;
+        settingsMock.marketCacheSize = 20;
+        settingsMock.analyzeAllFavorites = false;
         render();
 
-        expect(host.textContent).toContain(lookup("calculationDashboard.profileLight"));
-    });
-
-    it("names the pro profile for a 10s interval", () => {
-        settingsMock.marketAnalysisInterval = 10;
-        render();
-
-        expect(host.textContent).toContain(lookup("calculationDashboard.profilePro"));
+        expect(host.textContent).toContain(
+            lookup("calculationDashboard.profileCustom"),
+        );
     });
 });

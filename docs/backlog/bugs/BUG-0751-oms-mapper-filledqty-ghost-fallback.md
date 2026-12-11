@@ -2,7 +2,10 @@
 id: BUG-0751
 title: The generic OMS order mapper still falls back to filledQty, a field no venue documents
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: opencode
+branch: fix/bug-0751-filledqty-fallback
 priority: P3
 milestone: none
 created: "2026-10-28"
@@ -83,15 +86,21 @@ Do not sell option 1 as adding miss-detection — it does not.
 Leave `mapToOMSOrder`'s status/side mapping alone. This item is about the
 traded-amount field only.
 
+## Implementation notes
+
+Option 1: the fallback is dropped. It is behaviour-preserving and adds no miss
+detection. `filledAmount` does have a production reader since the item was
+written (`liveGridOmsBook.ts`, FEAT-0879); its input is unchanged.
+
 ## Acceptance criteria
 
-- [ ] `src/services/mappers.ts` no longer references `filledQty`
-- [ ] A test covers `filledAmount` with `dealAmount: "0"` and with `dealAmount`
+- [x] `src/services/mappers.ts` no longer references `filledQty`
+- [x] A test covers `filledAmount` with `dealAmount: "0"` and with `dealAmount`
       absent, and its name records that the two are indistinguishable at this
       layer (both map to `0`)
-- [ ] The Bitunix WS dispatch path is unchanged: the order still reaches
+- [x] The Bitunix WS dispatch path is unchanged: the order still reaches
       `omsService.updateOrder` with the mapped `dealAmount`
-- [ ] `npm run check` and the affected Vitest files stay green
+- [x] `npm run check` and the affected Vitest files stay green
 
 ## Out of scope
 

@@ -1,8 +1,8 @@
 # Cachy - User Manual
 
-Welcome to Cachy! This guide is your comprehensive manual for using the application effectively for your trading. It covers everything from basic position calculation to advanced performance analysis.
+Welcome to Cachy! This guide is your comprehensive manual for using the application effectively for your trading. It covers everything from basic position calculation to advanced performance analysis, alerts and bots, grid bots, and the risk controls.
 
-**Privacy Note:** Cachy stores your data (settings, journal, API keys) locally in your browser (`localStorage`). The app additionally sends anonymous usage statistics (window types, viewport, zoom level, app version — never journal, settings or API keys) to our self-hosted Matomo instance at `s.cachy.app`; opt out anytime under Settings → System → Performance ("Usage Statistics"). Exchange API requests you configure go directly to the exchange.
+**Privacy Note:** Cachy stores your data (settings, journal, API keys) locally in your browser (`localStorage`; API keys encrypted with a device key kept in IndexedDB). The app additionally sends anonymous usage statistics (window types, viewport, zoom level, app version — never journal, settings or API keys) to our self-hosted Matomo instance at `s.cachy.app`; opt out anytime under Settings → System → Performance ("Usage Statistics"). Exchange API requests are signed in your browser and sent through the app's own server proxy to avoid CORS issues; your API secret never leaves the device.
 
 ---
 
@@ -64,6 +64,15 @@ $$ \text{Break Even} = \text{Entry Price} \times \frac{1 + \text{Fee Rate}}{1 - 
 
 ---
 
+### Visual Risk/Reward Bar (VisualBar)
+
+VisualBar below the input fields — legend:
+
+- **Red area (left):** Risk, from stop loss to entry.
+- **Green area (right):** Profit potential, from entry to take profits.
+- **White markers:** SL, entry and TP price levels.
+- **TP labels:** Risk/Reward ratio per take profit (e.g. "2.5R").
+
 ## 2. Market Overview & Sidebar
 
 Cachy provides real-time market awareness tools.
@@ -100,15 +109,6 @@ Pivot Points serve as a guide. Traders use them to find targets for profits (Tak
   $$ R1 = (2 \times P) - \text{Low} $$
 - **S1 (First Support):**
   $$ S1 = (2 \times P) - \text{High} $$
-
-### Visual Risk/Reward Bar (VisualBar)
-
-VisualBar below the input fields — legend:
-
-- **Red area (left):** Risk, from stop loss to entry.
-- **Green area (right):** Profit potential, from entry to take profits.
-- **White markers:** SL, entry and TP price levels.
-- **TP labels:** Risk/Reward ratio per take profit (e.g. "2.5R").
 
 ### Favorites
 
@@ -150,7 +150,7 @@ The Journal analytics are available to all users:
 
 #### Deep Dive Analytics
 
-The "Deep Dive" section (Pro) offers ten specialized analytics tabs:
+The "Deep Dive" section offers ten specialized analytics tabs:
 
 - **Performance:** Trends of your results over time.
 - **Execution:** The quality of your entries and exits.
@@ -188,13 +188,13 @@ token itself.
 ### API Provider
 
 - **Bitunix (Recommended):** Supports full Websocket integration (real-time data), position syncing, and order management.
-- **Bitget:** Supports market data and basic account balance fetching.
+- **Bitget:** Public market data plus REST account assets, positions and orders (UTA); the private Bitget WebSocket is not used.
 
 ### Data Backup
 
-Since Cachy is local-only, your data is your responsibility.
+Since Cachy is local-first, your data is your responsibility.
 
-- **Backup:** Go to Settings -> System -> **Create Backup**. This downloads a JSON file with all your settings, journal entries, and presets.
+- **Backup:** Go to Settings -> System -> **Create Backup**. This downloads a JSON file with your settings, journal entries, presets, paper-trading book, bots/rules and grids, and risk limits.
   - **Optional:** Choose encryption when asked ("Do you want to encrypt this backup with a password?") and set a strong password.
   - With encryption enabled, all API keys and sensitive data are protected with AES-256 encryption. Note: unencrypted backups exclude API keys and credentials.
 - **Restore:** Use **Load Backup** to load a previously saved JSON file.
@@ -221,11 +221,12 @@ shows/hides the panel.
 
 ### Beyond This Guide
 
-Paper Trading (Settings → Trading) simulates orders without real money.
+Paper Trading (Settings → Trading & Market) simulates orders without real money.
 Price Alerts notify you on price conditions — and an armed alert can be
 promoted to a bot that trades the paper account through the same order gate
-as a manual click. The Academy offers quizzes on
-candlestick patterns. News supports up to 5 custom RSS feeds.
+as a manual click; a grid bot can run on paper or live within your limits. The
+flashcard quiz (Tech/Trading categories, started from the calculator page)
+includes candlestick questions. News supports up to 5 custom RSS feeds.
 
 ---
 

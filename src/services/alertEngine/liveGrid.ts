@@ -175,7 +175,11 @@ export function liveGridPrecheck(grid: GridDocument, ctx: LiveGridContext): stri
 
   const executing = ctx.executing;
   if (ctx.paperEnabled || executing === null) return "account_unavailable";
-  if (!ctx.bind && ctx.boundAccountId !== executing.id) return "account_unavailable";
+  // A grid belongs to one account for good: a stored binding is never replaced,
+  // not even by the trader's own start. Only a grid never bound takes the
+  // executing account, and only on that confirmation.
+  if (ctx.boundAccountId !== undefined && ctx.boundAccountId !== executing.id) return "account_unavailable";
+  if (!ctx.bind && ctx.boundAccountId === undefined) return "account_unavailable";
   if (executing.venue !== LIVE_GRID_VENUE) return "live-venue-unsupported";
 
   const { policy } = ctx;

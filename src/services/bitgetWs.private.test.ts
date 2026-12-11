@@ -33,7 +33,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { BitgetWebSocketService, normalizeBitgetOrderStatus } from "./bitgetWs";
+import { BitgetWebSocketService } from "./bitgetWs";
+import { normalizeBitgetOrderStatus } from "../utils/exchange/bitgetOrderStatus";
 import { accountState } from "../stores/account.svelte";
 import { marketState } from "../stores/market.svelte";
 import { settingsState } from "../stores/settings.svelte";

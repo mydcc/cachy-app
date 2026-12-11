@@ -16,7 +16,7 @@ Purpose: basis for the trade panel UI rework and the planned trade execution
 
 All Bitunix REST calls go through the SvelteKit proxy routes
 (`src/routes/api/*`), signed with `generateBitunixSignature`
-([src/utils/server/venues/bitunix.ts](../../src/utils/server/venues/bitunix.ts)).
+([src/utils/server/bitunix.ts](../../src/utils/server/bitunix.ts)).
 On the client side, [tradeService](../../src/services/tradeService.ts)
 (trading actions), [apiService](../../src/services/apiService.ts) (market
 data) and [syncService](../../src/services/syncService.ts) (journal sync) wrap
@@ -55,9 +55,9 @@ exchange.
 | `GET …/market/kline` | ✅ | [routes/api/klines](../../src/routes/api/klines/+server.ts) |
 | `GET …/market/funding_rate/batch` | ✅ | [routes/api/funding-rate](../../src/routes/api/funding-rate/+server.ts); percent→fraction normalisation in `apiService.fetchBitunixFundingRates` |
 | `GET …/market/funding_rate` (single) | ❌ | Covered by the batch endpoint — deliberately not needed |
-| `GET …/market/get_funding_rate_history` | ❌ | — |
+| `GET …/market/get_funding_rate_history` | ✅ | [routes/api/funding-rate](../../src/routes/api/funding-rate/+server.ts); `marketData.fetchBitunixFundingRateHistory`, adapter `bitunixAdapter.fetchFundingRateHistory` |
 | `GET …/market/depth` (REST) | ❌ | WS `depth_book5` is used instead |
-| `GET …/market/trading_pairs` | 🟡 | `fetchTradingPairInfo` exists and is live-read by `tradeService.placeOrder` (`basePrecision`, `minTradeVolume`, …); adapter declares `tradingPairInfo: true` — verify caller coverage, then flip to ✅ |
+| `GET …/market/trading_pairs` | ✅ | `fetchTradingPairInfo` is live-read by `tradeService.placeOrder` and the order panel (`basePrecision`, `minTradeVolume`, …); adapter declares `tradingPairInfo: true` |
 
 ### Position (`05_position.md`)
 
@@ -65,7 +65,7 @@ exchange.
 |---|---|---|
 | `GET …/position/get_pending_positions` | ✅ | [routes/api/positions](../../src/routes/api/positions/+server.ts), [routes/api/sync/positions-pending](../../src/routes/api/sync/positions-pending/+server.ts) |
 | `GET …/position/get_history_positions` | ✅ | [routes/api/sync/positions-history](../../src/routes/api/sync/positions-history/+server.ts) |
-| `GET …/position/get_position_tiers` | ❌ | Maintenance margin tiers → enables a more precise liquidation price and risk calculation |
+| `GET …/position/get_position_tiers` | ✅ | [routes/api/position-tiers](../../src/routes/api/position-tiers/+server.ts); `tradeService.fetchPositionTiers`, used by the app and the grid runtime for maintenance-margin and liquidation estimates |
 
 ### Trade (`07_trade.md`)
 
@@ -149,7 +149,7 @@ exchange.
 | `trade` (public trades) | public | ✅ | |
 | `order` | private | ✅ | |
 | `position` | private | ✅ | |
-| `wallet` (balance) | private | ✅ | Fields `expMoney`, `isolationFrozen`, `crossFrozen` are received but not displayed |
+| `wallet` (balance) | private | ✅ | Fields `expMoney`, `isolationFrozen`, `crossFrozen` are received and shown in `AccountSummary`/`AccountTooltip` |
 | `tp_sl` (TP/SL channel) | private | ✅ | Each leg (TP/SL) arrives as its own push, not atomically together — `tpSlState.updateFromWs()` updates per leg |
 
 Important documentation note (from `07_trade.md`/`06_tp_sl.md`): a successful
@@ -168,34 +168,37 @@ Already fetched and displayed
 `positionMode`, `crossUnrealizedPNL`, `isolationUnrealizedPNL`,
 `totalPositionSize` (computed client-side).
 
-Fetched but not surfaced:
+All of these are surfaced today:
 
 - **Leverage + margin mode per symbol** (`get_leverage_margin_mode`) — read and
-  write (FEAT-0068)
-- Position tiers (maintenance margin tiers)
-- Trading pair limits (precision, min/max order sizes, max leverage)
-- `expMoney`, `isolationFrozen`, `crossFrozen` from the wallet channel
+  write (FEAT-0068), in `ExchangeAccountControls`
+- Position tiers (maintenance margin tiers) — `position-tiers` route and
+  `tradeService.fetchPositionTiers`
+- Trading pair limits (precision, min/max order sizes, max leverage) — order
+  panel and `tradeService.placeOrder`
+- `expMoney`, `isolationFrozen`, `crossFrozen` from the wallet channel —
+  `AccountSummary` and `AccountTooltip`
 
 ---
 
 ## 4. Prioritised gaps (recommendation)
 
-1. **`trading_pairs`** — order validation and precision; the basis for
-   everything else
+1. ~~**`trading_pairs`**~~ — done: `fetchTradingPairInfo` is read by the order
+   panel and `tradeService.placeOrder` (precision, min/max sizes)
 2. ~~**Account settings block**~~ — done (FEAT-0068):
    `get_leverage_margin_mode` (read) + `change_leverage`,
    `change_margin_mode`, `change_position_mode`, `adjust_position_margin`
-   (write). Bitget remains open — the request format is documented as of
-   FEAT-0525, but the endpoints sit on the decommissioned V1 API, so the
-   migration in BUG-0576 has to land before they can be wired.
+   (write). Bitget remains open: its signed REST already runs on UTA V3 (BUG-0596/0597),
+   but the account-settings writes stay refused by the adapter's
+   `SUPPORTS.accountSettings` gate until the UTA request formats are verified.
 3. ~~**Complete `place_order`**~~ — done (FEAT-0069): `tpPrice`/`slPrice`
    atomic, `effect`, `clientId`
 4. ~~**`tpsl/place_order` + `tpsl/position/place_order`**~~ — done (FEAT-0070):
    set TP/SL after the fact, position-wide and partial
-5. **Native endpoints instead of client loops** — `cancel_all_orders`,
-   `close_all_position`, `flash_close_position`, `modify_order`
+5. ~~**Native endpoints instead of client loops**~~ — done:
+   `cancel_all_orders`, `close_all_position`, `flash_close_position`,
+   `modify_order`
 6. ~~**Subscribe to the private TP/SL WS channel**~~ — done: `tp_sl` channel
    subscribed, `tpSlState.updateFromWs()` processes pushes live instead of only
    via the 30s REST cache
-7. Nice-to-have: `tickers` batch channel (best bid/ask), funding history,
-   position tiers
+7. Nice-to-have: `tickers` batch channel (best bid/ask)

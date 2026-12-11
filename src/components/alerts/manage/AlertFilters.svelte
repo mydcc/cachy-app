@@ -83,6 +83,14 @@
             filters.evaluation.length > 0,
     );
 
+    /** Escape empties the search first; only an empty field passes it on. */
+    function onSearchKeydown(event: KeyboardEvent) {
+        if (event.key !== "Escape" || event.isComposing || !query) return;
+        event.preventDefault();
+        event.stopPropagation();
+        query = "";
+    }
+
     function clearFilters() {
         query = "";
         filters = NO_FILTERS;
@@ -95,6 +103,7 @@
         <input
             type="search"
             bind:value={query}
+            onkeydown={onSearchKeydown}
             placeholder={$_("dashboard.alerts.manageList.searchPlaceholder")}
             autocomplete="off"
         />

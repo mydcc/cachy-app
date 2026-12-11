@@ -881,4 +881,4 @@ This file documents the full exchange surface. Cachy wires a subset:
 
 - Public: `ticker`, `trade`, `depth_book5`, `market_kline_*` (natively for `1min, 5min, 15min, 30min, 60min, 4h, 1day, 1week, 1month`; the rest synthesized — see `timeframes.md`), `price`. `mark_kline_*`, `tickers` batch, `depth_books/book1/book15` are intentionally unwired.
 - Private: `position`, `order`, `wallet`, `tp_sl` (see Private Channels above).
-- Funding rate: REST batch returns percent and is divided by 100 in `apiService.fetchBitunixFundingRates`; WS `price.fr` is normalized at the same single site — see `QUICK_REFERENCE.md`.
+- Funding rate: REST batch returns percent and is divided by 100 in `apiService.fetchBitunixFundingRates`; the REST history endpoint returns a fraction and is not divided. WS `price.fr` is no longer normalised because that path is unused — see `QUICK_REFERENCE.md`.

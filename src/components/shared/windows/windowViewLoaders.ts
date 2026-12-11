@@ -78,6 +78,7 @@ const DEFAULT_LOADERS: WindowViewLoaderMap = {
   changelog: loadMarkdownView,
   privacy: loadMarkdownView,
   whitepaper: loadMarkdownView,
+  gridbot: loadMarkdownView,
   // `MarkdownWindow`'s documented default (`options.windowType ?? "modal"`).
   // Both other `modal` producers (`ModalWindow`, `ModalFrameWindow`) supply
   // their own component, so this entry is only ever reached by a

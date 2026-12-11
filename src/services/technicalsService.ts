@@ -24,7 +24,7 @@ import type { Kline, TechnicalsData, IndicatorResult, KlineBuffers } from "./tec
 import { getEmptyData } from "./technicalsTypes";
 import { toNumFast } from "../utils/fastConversion";
 import { calculationStrategy, type CalculationEngine } from "./calculationStrategy";
-import { calculateAllIndicators } from "../utils/technicalsCalculator";
+import { calculateAllIndicators, completeEngineResult } from "../utils/technicalsCalculator";
 import { getCapabilities } from "./capabilityDetection";
 import { toastService } from "./toastService.svelte";
 import { generateId } from "../utils/utils";
@@ -233,7 +233,6 @@ async function notifyCapabilityStatus() {
     
     const missing: string[] = [];
     if (!caps.sharedMemory) missing.push("SharedMemory (COOP/COEP)");
-    if (!caps.gpu) missing.push("WebGPU");
     
     if (missing.length > 0) {
         // Warning, not error - app still works via fallbacks
@@ -281,14 +280,18 @@ export const technicalsService = {
         if (wasmCalculator.isAvailable()) {
             finalResult = await wasmCalculator.calculate(klines, finalSettings);
         }
-      } else if (engine === 'gpu') {
-        const { webGpuCalculator, WebGpuCalculator } = await import("./webGpuCalculator");
-        if (await WebGpuCalculator.isSupported()) {
-            finalResult = await webGpuCalculator.calculate(klines, finalSettings);
-        }
       }
 
-      if (!finalResult) {
+      if (finalResult) {
+          if (engine === 'wasm') {
+              // WASM returns each indicator's latest value only, so the fields
+              // derived from whole series (divergences) or from all rows
+              // (summary, confluence) stayed empty and every analyst and AI
+              // read saw "no divergence, score 0" (BUG-0929). A failure here
+              // falls through to the catch below, i.e. to the complete TS path.
+              finalResult = completeEngineResult(finalResult, klines, finalSettings);
+          }
+      } else {
           // The selected engine could not serve this call (unavailable or
           // unsupported): the TS fallback is counted apart as ts-fallback so
           // the per-engine medians keep reflecting real compute cost.

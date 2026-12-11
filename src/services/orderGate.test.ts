@@ -37,6 +37,7 @@ import {
     translateRefusal,
     translateRefusalField,
     translateRefusalBareField,
+    OWN_ARTICLE_KEYS,
     OrderRefusedError,
     MAX_ACCOUNT_STATE_AGE_MS,
     mutatingActionOf,
@@ -1755,6 +1756,18 @@ describe("orderGate — invalidTpSl article", () => {
         expect(translateRefusal(invalidTpSlRefusal(field), catalogueT(deCatalogue))).toBe(expected);
     });
 
+    it.each([...OWN_ARTICLE_KEYS])("renders %s without a doubled article in both locales", (messageKey) => {
+        for (const catalogue of [enCatalogue, deCatalogue]) {
+            const text = translateRefusal(
+                { field: "takeProfit", reason: "unsupported", messageKey, values: { field: "takeProfit", ...VALUES, referencePrice: "1" } },
+                catalogueT(catalogue),
+            );
+            expect(text).not.toContain("{");
+            expect(text).not.toContain("orderGate.");
+            expect(text).not.toMatch(/the the|der der/i);
+        }
+    });
+
     it("falls back from a missing bare label to the article form, then raw", () => {
         // The chain is bare → fields.* → raw name, the same totality contract
         // translateRefusalField keeps: a future field without a bare entry
@@ -1770,7 +1783,7 @@ describe("orderGate — invalidTpSl article", () => {
 
     it("keeps the article labels in every other {field} template", () => {
         // AC2/AC3 as a full-set regression: all {field} templates under
-        // orderGate except invalidTpSl, both locales, rendered with the real
+        // orderGate except those with their own article, both locales, rendered with the real
         // article label. If a future template gains its own article, the
         // doubled-article assertion below catches it here, not in prod.
         for (const [catalogue, label] of [
@@ -1778,7 +1791,7 @@ describe("orderGate — invalidTpSl article", () => {
             [deCatalogue, "der Take-Profit"],
         ] as const) {
             for (const key of fieldTemplateKeys(catalogue)) {
-                if (key === "orderGate.invalidTpSl") continue;
+                if (OWN_ARTICLE_KEYS.has(key)) continue;
                 const refusal = {
                     field: "takeProfit",
                     reason: "unsupported",

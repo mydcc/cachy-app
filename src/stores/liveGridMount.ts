@@ -25,7 +25,7 @@
  */
 
 import { Decimal } from "decimal.js";
-import { CONSTANTS, VENUE_DEFAULT_FEE_RATES } from "../lib/constants";
+import { CONSTANTS } from "../lib/constants";
 import { ruleSchema } from "../lib/rules/ruleSchema";
 import { BitunixLeverageMarginModeSchema } from "../types/apiSchemas";
 import type { NormalizedOrder } from "../types/exchange";
@@ -34,10 +34,14 @@ import { generateId, unwrapApiEnvelope, type ApiEnvelope } from "../utils/utils"
 import {
   buildLeverageMarginModeQueryParams,
   buildPendingOrdersQueryParams,
+  buildPositionsHistoryQueryParams,
   buildSyncQueryParams,
   buildTpslReadQueryParams,
 } from "../utils/exchange/venueQueries";
 import { logger } from "../services/logger";
+import { toastService } from "../services/toastService.svelte";
+import { get } from "svelte/store";
+import { _ } from "../locales/i18n";
 import { registerLiveGridAdmission, registerLiveGridHold } from "../services/orderGate";
 import type { OMSOrder, OMSPosition } from "../services/omsTypes";
 import { gridRuntime, type GridRuntimeEnvironment } from "../services/alertEngine/gridRuntime";
@@ -51,32 +55,12 @@ import { acquireLiveTabLock, type TabLocks } from "../services/alertEngine/liveG
 import { accountState } from "./account.svelte";
 import { confirmationPolicyStore } from "./confirmationPolicy.svelte";
 import { journalState } from "./journal.svelte";
+import { liveFeeRate } from "./liveFeeRates";
 import { marketState } from "./market.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { riskState } from "./riskLimits.svelte";
 import { activeAccount } from "./settings/activeAccount";
-import { settingsState } from "./settings.svelte";
-import { tradeState } from "./trade.svelte";
 import { accountEpoch } from "../services/accountEpoch.svelte";
-
-/** Percentages, as the venue and the Settings state them, to the fraction the runtime multiplies by. */
-const PERCENT = 100;
-
-/**
- * The taker rate as a fraction: the venue's own when it has told one, else
- * the trader's Settings rate, else the venue's documented default. Taker is
- * the dearer leg, so an estimate built on it does not flatter a grid.
- */
-export function liveFeeFraction(remotePercent: Decimal | undefined, settingsPercent: unknown): Decimal {
-  if (remotePercent !== undefined && remotePercent.isFinite()) return remotePercent.div(PERCENT);
-  try {
-    const parsed = new Decimal(String(settingsPercent));
-    if (parsed.isFinite()) return parsed.div(PERCENT);
-  } catch {
-    // Unparseable: the documented default below is the answer.
-  }
-  return new Decimal(VENUE_DEFAULT_FEE_RATES.bitunix.taker).div(PERCENT);
-}
 
 /** The leverage and margin mode in a `/api/leverage-margin-mode` answer, or `null` when it states neither. */
 export function leverageMarginOf(json: unknown): { leverage: Decimal; marginMode: string } | null {
@@ -195,6 +179,15 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
       const payload = { ...filter, limit: 100 };
       return tradeService.signedRequest<unknown>("/api/sync", payload, undefined, buildSyncQueryParams(payload));
     },
+    readPositionHistory: (positionId) => {
+      const payload = { positionId, limit: 1 };
+      return tradeService.signedRequest<unknown>(
+        "/api/sync/positions-history",
+        payload,
+        undefined,
+        buildPositionsHistoryQueryParams(payload),
+      );
+    },
     onExternalExit: (gridId) => {
       void gridRuntime.stopGrid(gridId, "stop_out").then(
         (result) => {
@@ -203,6 +196,15 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
         },
         (e: unknown) => logger.error("alerts", "[LiveGrid] Stop after the venue's exit failed", e),
       );
+    },
+    onPositionReduced: (gridId) => {
+      void gridRuntime.haltGrid(gridId, "position_mismatch").then(
+        (result) => {
+          if (!result.ok) logger.warn("alerts", `[LiveGrid] Halt after the venue's reduction refused: ${result.reason}`);
+        },
+        (e: unknown) => logger.error("alerts", "[LiveGrid] Halt after the venue's reduction failed", e),
+      );
+      toastService.error(get(_)("botsList.grid.refusal.positionMismatch"));
     },
     updateOmsPosition: deps.oms.updatePosition,
     removeOmsPosition: deps.oms.removePosition,
@@ -267,11 +269,8 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     accountSize: () => accountState.readUsdtBalance("live")?.total ?? new Decimal(0),
     // Unmeasured is not empty, but it is not money to open with either.
     liveBalance: () => accountState.readUsdtBalance("live")?.available ?? null,
-    liveFeeRate: () =>
-      liveFeeFraction(
-        tradeState.remoteTakerFee,
-        (settingsState.feeRates as Partial<Record<string, { taker?: unknown }>>).bitunix?.taker,
-      ),
+    // Taker is the dearer leg, so an estimate built on it does not flatter a grid.
+    liveFeeRate: () => liveFeeRate("taker"),
     strategyHash: (grid) => ruleSchema.gridContentHash(grid),
     nextJournalId: () => generateId(),
     registerAdmission: (fn) => registerLiveGridAdmission(fn),

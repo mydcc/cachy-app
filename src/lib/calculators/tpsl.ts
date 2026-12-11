@@ -92,6 +92,56 @@ export function validateTpSlPrice(
     return valid ? { valid: true } : { valid: false, reason: "wrongSide" };
 }
 
+export interface PositionTpSlRefusal {
+    reason: "missing" | "unsupported";
+    messageKey:
+        | "orderGate.referenceUnavailable"
+        | "orderGate.tpSlMustBeAbove"
+        | "orderGate.tpSlMustBeBelow"
+        | "orderGate.invalidTpSlLevel";
+    values: { field: TpSlPriceKind; actual: string; side: PositionSide; referencePrice: string };
+}
+
+/**
+ * TP/SL of an **existing** position (BUG-0881): measured against the price the
+ * trigger is evaluated on, never against the entry, so a break-even or
+ * profit-lock stop is valid. Same strict inequalities as the entry rule, with
+ * the live price in the entry's place. No fresh price refuses.
+ *
+ * Returns `null` when the level may be sent.
+ */
+export function checkPositionTpSlPrice(
+    kind: TpSlPriceKind,
+    price: Decimal,
+    side: PositionSide,
+    referencePrice: Decimal | null | undefined,
+    tickSize?: Decimal,
+): PositionTpSlRefusal | null {
+    const result: TpSlValidation = referencePrice
+        ? validateTpSlPrice(kind, price, { entryPrice: referencePrice, side }, tickSize)
+        : { valid: false, reason: "missingContext" };
+    if (result.valid) return null;
+
+    const values = {
+        field: kind,
+        actual: price.toString(),
+        side,
+        referencePrice: referencePrice?.toString() ?? "—",
+    };
+    if (result.reason === "missingContext") {
+        return { reason: "missing", messageKey: "orderGate.referenceUnavailable", values };
+    }
+    if (result.reason !== "wrongSide") {
+        return { reason: "unsupported", messageKey: "orderGate.invalidTpSlLevel", values };
+    }
+    const above = (side === "LONG") === (kind === "TP");
+    return {
+        reason: "unsupported",
+        messageKey: above ? "orderGate.tpSlMustBeAbove" : "orderGate.tpSlMustBeBelow",
+        values,
+    };
+}
+
 /**
  * Everything the three modes need about the position being protected.
  *

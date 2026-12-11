@@ -32,12 +32,6 @@
 import { TIMEFRAME_QUICK_PICKS } from "../constants";
 import { timeframeDurationMs } from "../../utils/chartDisplay";
 
-export interface PriceBar {
-    high: number;
-    low: number;
-    close: number;
-}
-
 export interface Swing {
     /** Index into the input bars. */
     index: number;

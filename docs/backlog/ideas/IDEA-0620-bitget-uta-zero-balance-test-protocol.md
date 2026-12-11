@@ -9,7 +9,7 @@ editions: [community, pro, private]
 area: exchange
 data_class: none
 adr: none
-depends_on: [BUG-0597]
+depends_on: []
 assignee: human
 ---
 
@@ -102,6 +102,13 @@ on keys and a zero balance as they stand.
 - Any agent-sent request (forbidden under all circumstances).
 - Flipping `tpSlAtEntry` / `SUPPORTS.tpSl` (separate decision after step 7).
 - Depositing funds (the trader's decision alone).
+
+## Acceptance criteria
+
+- [x] Part 1 (steps 1–5, zero balance) executed and recorded under
+      *Observations* below (2026-10-07).
+- [ ] Part 2 (steps 6–9, funded account) executed by the trader; each result
+      reported back and recorded in BUG-0597 / `docs/bitget-api/15_uta_writes.md`.
 
 ## Observations — 2026-10-07, deployed build `15a473bc8`
 

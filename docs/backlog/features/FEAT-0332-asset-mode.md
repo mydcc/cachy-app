@@ -42,7 +42,7 @@ Nothing of that exists yet for this setting — a search of `src/` for
 `assetMode` returns no capability flag, no schema, no route, no adapter verb,
 no store field, no string.
 
-## Before this can be specced properly
+## Open questions
 
 **Which venues support it, and under what name.** Bitunix's Configs panel
 exposes it; whether Bitget does, and whether either allows changing it through

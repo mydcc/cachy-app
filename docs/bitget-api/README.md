@@ -18,20 +18,23 @@ A crawl of the official Bitget **Classic** Futures API documentation at:
 > Verified live on 2026-09-28 against `api.bitget.com` from an unauthenticated
 > client.
 >
-> **9 of the 10 REST call shapes Cachy makes are on V1 paths and therefore
-> cannot succeed against the live venue.** Only
-> `GET /api/v2/mix/market/contracts` is already on V2 — the BUG-0501 fix.
+> **Bitget's V1 API generation is decommissioned, and Cachy no longer calls it.**
+> Signed REST calls go to UTA V3 (`/api/v3/*`, BUG-0596/0597), public market
+> data to V2, and the WebSocket runs on the V2 public and private sockets
+> (BUG-0598). `09_v1_vs_v2.md`
+> keeps the V1→V2 delta and the hazards, because the vendor docs still describe both.
 >
 > Migrating is **not** a path swap. V2 splits the order `side` field in two:
 > `side` stops carrying open-versus-close and becomes position direction only,
 > with a new `tradeSide` field carrying the close. A close ported without
 > `tradeSide` is a valid **open** — it doubles the position instead of
 > flattening it. Two required fields and one removed field complete the body
-> change. See `09_v1_vs_v2.md` for the field-by-field delta and the hazard, and
-> BUG-0576 for the migration itself, which is out of scope for this reference.
+> change. See `09_v1_vs_v2.md` for the field-by-field delta and the hazard. The
+> migrations themselves (BUG-0576 for Classic V2, BUG-0596/0597 for UTA) are out
+> of scope for this reference; `15_uta_writes.md` covers Cachy's UTA write side.
 >
-> V1 still appears in Bitget's own shipped Go SDK and in archived vendor docs.
-> That is why the code still speaks it — not because it works.
+> V1 still appears in Bitget's own shipped SDKs and in archived vendor docs,
+> which is why V1-era vocabulary keeps resurfacing in samples and reviews.
 
 ## File overview
 
@@ -62,7 +65,7 @@ traffic across two endpoints; `08_error_codes.md`, `12_doc_defects.md` and
 `13_vendor_guidance.md`, because Bitget publishes an unusually large and
 unusually inconsistent body of prose that needs somewhere to live other than
 the endpoint reference; and `09_v1_vs_v2.md`, because Bitget runs two API
-generations side by side and Cachy speaks the dead one.
+generations side by side and the vendor docs still describe both.
 
 `14_uta_v3.md` is different in kind: it covers a third generation, and it is
 built from signed live responses rather than transcribed from vendor pages.
@@ -158,9 +161,9 @@ whether it could be settled.
 Bitget runs two trading systems side by side, and confusing them is the easiest
 way to build something that silently misbehaves:
 
-- **Classic** — what Cachy talks to. Documented here.
-- **UTA** (Unified Trading Account) — Bitget's recommended family, on `/api/v3/*`.
-  Pointers only.
+- **Classic** (V2, `/api/v2/*`) — the surface most of this reference documents.
+- **UTA** (Unified Trading Account, `/api/v3/*`) — what Cachy uses for signed
+  REST calls. It has its own file: `14_uta_v3.md`.
 
 They are not drop-in replacements. The largest divergence is order direction:
 UTA closes a long with `side=sell`, Classic closes a long with `side=buy`

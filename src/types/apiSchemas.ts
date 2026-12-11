@@ -238,7 +238,10 @@ export const PositionRawSchema = z.object({
     // HEDGE-mode account from a ONE_WAY one, or which position to target —
     // see BUG-0062.
     positionId: MoneyLike.optional(),
-    positionMode: z.string().optional()
+    positionMode: z.string().optional(),
+    // FEAT-0904: display only, read by `fundingFigure`; it must never reject
+    // a position row.
+    funding: z.unknown().optional()
 }).refine(data => {
     // Hardening: A position must have at least one quantity field to be valid.
     // Otherwise it's likely a malformed response or an empty object from a weird API state.
@@ -413,10 +416,6 @@ export const TpSlRequestSchema = z.discriminatedUnion("action", [
     ModifyPositionRequest,
     PlaceRequest
 ]);
-
-// Type inference
-export type PositionRaw = z.infer<typeof PositionRawSchema>;
-export type TpSlRequest = z.infer<typeof TpSlRequestSchema>;
 
 /**
  * Validate response size to prevent memory issues

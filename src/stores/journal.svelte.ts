@@ -19,6 +19,7 @@ import { settingsState } from "./settings.svelte";
 import { untrack } from "svelte";
 import { safeJsonParse } from "../utils/safeJson";
 import { serializationService } from "../services/serializationService";
+import { registerJournalRepairPort } from "../services/journalRepairPort";
 import { safeLocalStorage } from "../utils/storageWrapper";
 
 export class JournalManager {
@@ -30,6 +31,20 @@ export class JournalManager {
   /** Counts synchronous writes, so an older snapshot still serializing is dropped. */
   private syncWrites = 0;
   private effectActive = false;
+  /**
+   * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
+   * Nothing is written over it until the trader has saved and replaced it:
+   * loading it as an empty journal would otherwise destroy what it still holds.
+   */
+  private unreadableText: string | null = null;
+  /** When the trader was last told; a blocked write is repeated no more than every half minute. */
+  private unreadableNotedAt = 0;
+  /**
+   * BUG-0893 — entries older than the display limit. They are not shown, but
+   * they are stored text: every write puts them back in front, so a save never
+   * shortens the journal on disk.
+   */
+  private beyondLimit: unknown[] = [];
   private unloadHandler: (() => void) | null = null;
 
   constructor() {
@@ -105,6 +120,7 @@ export class JournalManager {
     try {
       const d =
         safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) || "[]";
+      this.unreadableText = this.readsAsJournal(d) ? null : d;
       const parsedData = safeJsonParse(d);
       if (Array.isArray(parsedData)) {
         // Enforce limit to prevent TBT/Crash on huge journals
@@ -115,6 +131,7 @@ export class JournalManager {
         // Assuming append-only: latest are at the end.
         const limit = 1000;
         const sliced = parsedData.length > limit ? parsedData.slice(-limit) : parsedData;
+        this.beyondLimit = parsedData.length > limit ? parsedData.slice(0, -limit) : [];
         this.entries = sliced.map((trade) => normalizeJournalEntry(trade));
 
         // Auto-calculate missing ATR values for closed trades. Nobody awaits
@@ -156,16 +173,48 @@ export class JournalManager {
     }
   }
 
+  private readsAsJournal(text: string): boolean {
+    try {
+      return Array.isArray(JSON.parse(text));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * BUG-0892 — whether the stored journal may be written. While the text that
+   * could not be read is still what is stored, it may not; a text the trader
+   * replaced (ADR-0032) that reads again lifts the hold.
+   */
+  private mayWrite(): boolean {
+    if (this.unreadableText === null) return true;
+    const stored = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+    if (stored === null || this.readsAsJournal(stored)) {
+      this.unreadableText = null;
+      return true;
+    }
+    this.unreadableText = stored;
+    // Entries made now live in memory only: closing the page loses them, so the
+    // trader hears it again, not once per page.
+    const now = Date.now();
+    if (now - this.unreadableNotedAt >= 30_000) {
+      this.unreadableNotedAt = now;
+      uiState.showError("journal.unreadableKept");
+    }
+    return false;
+  }
+
   /**
    * Synchronous save, for unload (pagehide / beforeunload) and for a caller
    * that must know the journal reached the device (BUG-0885).
    */
   persistNow(): boolean {
     if (!browser || !this.effectActive || typeof localStorage === "undefined") return false;
+    if (!this.mayWrite()) return false;
     // A save in flight holds an older snapshot: it must take a new one.
     this.syncWrites += 1;
     try {
-      const data = $state.snapshot(this.entries);
+      const data = this.storedEntries();
       const json = JSON.stringify(data);
       const current = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
 
@@ -183,6 +232,7 @@ export class JournalManager {
 
   private async save(): Promise<void> {
     if (!browser || !this.effectActive || typeof localStorage === "undefined") return;
+    if (!this.mayWrite()) return;
 
     if (this.inFlightSave) {
       this.pendingSaveRequested = true;
@@ -198,12 +248,13 @@ export class JournalManager {
         do {
           this.pendingSaveRequested = false;
           const writes = this.syncWrites;
-          const data = $state.snapshot(this.entries);
+          const data = this.storedEntries();
           const json = await serializationService.stringifyAsync(data);
           if (writes !== this.syncWrites) {
             this.pendingSaveRequested = true;
             continue;
           }
+          if (!this.mayWrite()) return;
           const current = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
 
           // Dirty check: only save if data actually changed
@@ -251,7 +302,7 @@ export class JournalManager {
     this.entries.push(entry);
     this.scheduleSave();
     if (this.entries.length > 1000) {
-      this.entries.shift();
+      this.beyondLimit.push($state.snapshot(this.entries.shift()));
     }
     return true;
   }
@@ -285,9 +336,25 @@ export class JournalManager {
     this.scheduleSave();
   }
 
+  /** Replaces what is shown; entries beyond the display limit stay stored (BUG-0893). */
   set(entries: JournalEntry[]) {
     this.entries = entries;
     this.scheduleSave();
+  }
+
+  /** Deliberately empties the journal, including the entries beyond the display limit. */
+  clear() {
+    this.beyondLimit = [];
+    this.set([]);
+  }
+
+  /** What is written: the entries beyond the limit first, minus any the shown ones replaced. */
+  private storedEntries(): unknown[] {
+    const shown = $state.snapshot(this.entries);
+    if (this.beyondLimit.length === 0) return shown;
+    const ids = new Set(shown.map((e) => String(e.id)));
+    const older = this.beyondLimit.filter((e) => !ids.has(String((e as { id?: unknown })?.id)));
+    return [...older, ...shown];
   }
 
   // Legacy support
@@ -397,6 +464,16 @@ export class JournalManager {
 }
 
 export const journalState = new JournalManager();
+
+// `dataRepairService` repairs entries in place. It asks this port instead of
+// importing the store: the store already imports it (lazily) to fill missing
+// ATR values after load, and the direct import would complete that cycle.
+registerJournalRepairPort({
+  get entries() {
+    return journalState.entries;
+  },
+  updateEntry: (entry) => journalState.updateEntry(entry),
+});
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {

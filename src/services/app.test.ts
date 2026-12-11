@@ -22,11 +22,13 @@ import * as path from "path";
 import { tradeState, INITIAL_TRADE_STATE } from "../stores/trade.svelte";
 import { resultsState, INITIAL_RESULTS_STATE } from "../stores/results.svelte";
 import { settingsState } from "../stores/settings.svelte";
+import { uiState } from "../stores/ui.svelte";
 import { journalState } from "../stores/journal.svelte";
 import type { JournalEntry } from "../stores/types";
 import { app } from "./app";
 import { Decimal } from "decimal.js";
 import { apiService } from "./apiService";
+import type { Kline } from "./apiService";
 import { parseDecimal } from "../utils/utils";
 import { effectiveRiskPercentage } from "../lib/risk";
 
@@ -302,10 +304,92 @@ describe("app service - ATR and Locking Logic", () => {
     expect(apiService.fetchBitunixKlines).toHaveBeenCalledWith(
       "BTCUSDT",
       "1h",
-      15,
+      30,
     );
     expect(store.atrValue).not.toBe(null);
     expect(new Decimal(store.atrValue!).isFinite()).toBe(true);
+  });
+
+  it("clears the ATR instead of writing 0 when the series is too short", async () => {
+    // 14 rows is what a pair with only 14 candles of history on this
+    // timeframe returns. The single dropped candle that produced 0 at the old
+    // limit of 15 is absorbed by the wider request; this pins the remaining
+    // case: no usable ATR, so fail closed instead of writing 0.
+    const shortKlines = Array(14)
+      .fill(0)
+      .map((_, i) => ({
+        high: new Decimal(102 + i * 0.1),
+        low: new Decimal(98 - i * 0.1),
+        close: new Decimal(100 + i * 0.2),
+        open: new Decimal(100),
+        volume: new Decimal(1000),
+        time: Date.now(),
+      }));
+    apiService.fetchBitunixKlines = vi.fn().mockResolvedValue(shortKlines);
+
+    tradeState.update((state) => ({
+      ...state,
+      symbol: "SOLUSDT",
+      atrTimeframe: "5m",
+      atrValue: "0.2043",
+    }));
+
+    const calcSpy = vi.spyOn(app, "calculateAndDisplay").mockImplementation(() => {});
+
+    // Automatic fetch: fail closed (no 0, no stale value from another
+    // context) and do not interrupt the trader.
+    await app.fetchAtr(true);
+    expect(tradeState.atrValue).toBeNull();
+    expect(uiState.showError).not.toHaveBeenCalled();
+    expect(calcSpy).toHaveBeenCalledTimes(1);
+
+    // Restore a value and fetch explicitly: the reason is named.
+    tradeState.update((state) => ({ ...state, atrValue: "0.2043" }));
+    await app.fetchAtr(false);
+    expect(tradeState.atrValue).toBeNull();
+    expect(uiState.showError).toHaveBeenCalledWith("errors.atrNotEnoughData");
+
+    calcSpy.mockRestore();
+  });
+
+  it("ignores a late ATR response that belongs to the previous symbol", async () => {
+    // The request resolves after the trader switched symbols. The answer is
+    // for SOLUSDT; writing it would size a BTCUSDT stop from the wrong market.
+    const validKlines: Kline[] = Array(16)
+      .fill(0)
+      .map((_, i) => ({
+        high: new Decimal(102 + i * 0.1),
+        low: new Decimal(98 - i * 0.1),
+        close: new Decimal(100 + i * 0.2),
+        open: new Decimal(100),
+        volume: new Decimal(1000),
+        time: Date.now(),
+      }));
+
+    let resolveFetch: ((klines: Kline[]) => void) | undefined;
+    apiService.fetchBitunixKlines = vi
+      .fn()
+      .mockImplementation(
+        () =>
+          new Promise<Kline[]>((resolve) => {
+            resolveFetch = resolve;
+          }),
+      );
+
+    tradeState.update((state) => ({
+      ...state,
+      symbol: "SOLUSDT",
+      atrTimeframe: "5m",
+      atrValue: "0.2043",
+    }));
+
+    const pending = app.fetchAtr(true, true);
+    tradeState.update((state) => ({ ...state, symbol: "BTCUSDT" }));
+    resolveFetch?.(validKlines);
+    await pending;
+
+    expect(tradeState.atrValue).toBe("0.2043");
+    expect(uiState.showError).not.toHaveBeenCalled();
   });
 
   it("should toggle risk amount lock", () => {

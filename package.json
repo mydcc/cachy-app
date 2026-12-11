@@ -1,6 +1,6 @@
 {
   "name": "cachy-app",
-  "version": "1.6.0-beta.607",
+  "version": "1.6.0-beta.666",
   "description": "Local-first position size and risk management calculator for crypto traders.",
   "license": "AGPL-3.0-or-later",
   "private": true,
@@ -37,7 +37,6 @@
     "test:changed": "bash ./scripts/run-lowpri.sh vitest run --changed",
     "test:seq": "bash ./scripts/run-lowpri.sh vitest run --no-file-parallelism",
     "test:e2e": "playwright test tests/e2e",
-    "test:gpu": "playwright test --config playwright.gpu.config.ts",
     "test:deploy": "node scripts/test-artifact-download.mjs",
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "benchmark:technicals": "vitest bench",
@@ -66,7 +65,6 @@
     "@types/jsdom": "^30.0.0",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
-    "@webgpu/types": "^0.1.74",
     "conventional-changelog-conventionalcommits": "^9.3.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",

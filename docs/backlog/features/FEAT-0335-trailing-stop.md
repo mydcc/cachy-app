@@ -3,7 +3,6 @@ id: FEAT-0335
 title: Trail a stop behind a position once the exchange endpoint is verified
 type: feature
 status: specced
-branch: docs/bitget-api-crawl (supersedes feature/feat-0335-bitget-trailing-stop, which is unmerged, still carries the pre-review wording, and whose bitget-api/ copy diverges from develop — so the line references below are develop's)
 priority: P2
 milestone: M3
 editions: [community, pro, private]
@@ -107,7 +106,10 @@ a different item with its own honest name and its own warning copy.
 ## Verification status (2026-09-25) — superseded in part 2026-09-28
 
 Read alongside *Field-level verification* below, which overturns the Bitget
-verdict in this section.
+verdict in this section. Note: the unmerged branch
+`feature/feat-0335-bitget-trailing-stop` still carries the pre-review wording
+and its `bitget-api/` copy diverges from develop — the line references in this
+item are develop's.
 
 - **Bitget: documented from public docs** (documentation is not live
   verification — criterion 1 is still half met). `POST /api/v2/mix/order/place-tpsl-order`

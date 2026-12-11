@@ -195,7 +195,6 @@ export class CoreSettingsStore {
   chartCrosshairStyle = $state<ChartCrosshairStyle>(
     defaultSettings.chartCrosshairStyle,
   );
-  chartSecondsVisible = $state<boolean>(defaultSettings.chartSecondsVisible);
   chartFixEdges = $state<boolean>(defaultSettings.chartFixEdges);
   chartCountdownEnabled = $state<boolean>(
     defaultSettings.chartCountdownEnabled,

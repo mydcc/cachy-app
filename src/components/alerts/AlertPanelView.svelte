@@ -70,6 +70,7 @@
     import type { GridEditorContext } from "../../services/alertEngine/editGrid";
     import { uiState } from "../../stores/ui.svelte";
     import { logger } from "../../services/logger";
+    import { isLiveGrid } from "../../services/alertEngine/botAccount";
     import RuleLifecycleFields from "./RuleLifecycleFields.svelte";
     import VetoSection from "./veto/VetoSection.svelte";
     import InspectorSection from "./inspector/InspectorSection.svelte";
@@ -214,6 +215,10 @@
     let building = $derived(alertPanelState.mode === "build");
     /** FEAT-0850 — the composer shows the grid editor instead of a rule. */
     let gridMode = $derived(alertPanelState.gridMode);
+    /** BUG-0915 — a stored live grid sends real orders; a new one is paper. */
+    let liveGrid = $derived(
+        alertPanelState.gridSnapshot !== null && isLiveGrid(alertPanelState.gridSnapshot),
+    );
 
     /*
      * The grid editor is loaded on first use, as the starters are: a trader
@@ -247,7 +252,10 @@
         };
     });
 
-    function newGrid() {
+    // BUG-0938: both ask only over unsaved input. A clean draft is replaced
+    // within the click, without an await.
+    async function newGrid() {
+        if (alertPanelState.hasUnsavedDraft && !(await alertPanelState.confirmDiscard())) return;
         alertPanelState.startGrid();
     }
 
@@ -328,7 +336,8 @@
         alertPanelState.mode = alertPanelState.mode === mode ? "build" : mode;
     }
 
-    function startNew() {
+    async function startNew() {
+        if (alertPanelState.hasUnsavedDraft && !(await alertPanelState.confirmDiscard())) return;
         alertPanelState.startSignal(alertPanelState.draft.symbol);
     }
 
@@ -547,9 +556,17 @@
                     class="level level--bot"
                     data-testid="rule-level"
                     data-level="grid"
-                    title={$_("dashboard.alerts.inspector.level.gridHint")}
+                    title={$_(
+                        liveGrid
+                            ? "dashboard.alerts.inspector.level.gridLiveHint"
+                            : "dashboard.alerts.inspector.level.gridHint",
+                    )}
                 >
-                    {$_("dashboard.alerts.inspector.level.grid")}
+                    {$_(
+                        liveGrid
+                            ? "dashboard.alerts.inspector.level.gridLive"
+                            : "dashboard.alerts.inspector.level.grid",
+                    )}
                 </span>
             {:else if alertPanelState.editingBot}
                 <span
@@ -931,7 +948,7 @@
         flex: 1 1 auto;
     }
     .grid-body {
-        padding: var(--space-2) var(--space-3);
+        padding: var(--space-2) 0;
     }
     .level--bot {
         border: 1px solid var(--warning-color);

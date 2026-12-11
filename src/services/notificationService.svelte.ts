@@ -478,8 +478,3 @@ export function installOrderNotifications(): void {
         });
     });
 }
-
-/** Test seam — removes the observer this module installed. */
-export function uninstallOrderNotifications(): void {
-    registerOrderTransitionObserver(null);
-}

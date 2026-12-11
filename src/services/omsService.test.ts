@@ -16,6 +16,7 @@
  */
 
 
+import { mapToOMSPosition } from './mappers';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { omsService } from './omsService';
 import type { OMSOrder } from './omsTypes';
@@ -325,6 +326,24 @@ describe('OrderManagementSystem', () => {
       expect(omsService.getAllOrders().length).toBe(oms.MAX_ORDERS);
       expect(omsService.getOrder('venue-0')).toBeDefined();
       expect(omsService.getOrder('venue-5')?._isOptimistic).toBe(true);
+    });
+  });
+
+  describe('updatePosition and funding (FEAT-0904)', () => {
+    const push = (over: Record<string, unknown>) =>
+      omsService.updatePosition(
+        mapToOMSPosition({ symbol: 'ETHUSDT', side: 'LONG', qty: '1', ...over }),
+      );
+    const funding = () =>
+      omsService.getPositions().find((p) => p.symbol === 'ETHUSDT')?.funding?.toString();
+
+    it('takes it from a push, keeps it over one without, never across positions', () => {
+      push({ positionId: 'a', funding: '-0.5' });
+      expect(funding()).toBe('-0.5');
+      push({});
+      expect(funding()).toBe('-0.5');
+      push({ positionId: 'b' });
+      expect(funding()).toBeUndefined();
     });
   });
 

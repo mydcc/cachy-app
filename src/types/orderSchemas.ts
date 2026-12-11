@@ -248,11 +248,8 @@ export const OrderRequestSchema = z.discriminatedUnion("type", [
 ]);
 
 export type PlaceOrderPayload = z.infer<typeof PlaceOrderSchema>;
-export type ClosePositionPayload = z.infer<typeof ClosePositionSchema>;
 export type CloseAllPositionsPayload = z.infer<typeof CloseAllPositionsSchema>;
 export type FlashClosePositionPayload = z.infer<typeof FlashClosePositionSchema>;
 export type CancelAllPayload = z.infer<typeof CancelAllSchema>;
 export type CancelOrderPayload = z.infer<typeof CancelOrderSchema>;
-export type OrderDetailPayload = z.infer<typeof OrderDetailSchema>;
-export type ModifyOrderPayload = z.infer<typeof ModifyOrderSchema>;
 export type OrderRequestPayload = z.infer<typeof OrderRequestSchema>;

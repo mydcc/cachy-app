@@ -645,7 +645,7 @@
     }
     .segmented-btn.active {
         color: var(--btn-accent-text);
-        background: var(--accent-color);
+        background: var(--btn-accent-bg);
     }
     .toggle-card {
         display: flex;

@@ -32,11 +32,8 @@ import { parseGridOrderClientId } from "../../lib/calculators/gridEditorPreview"
 import { runFillsSince } from "../../lib/calculators/gridRunPnl";
 import {
   counterOrderOf,
-  gridBufferLine,
   gridExposure,
-  gridLines,
-  gridSlots,
-  gridTrailedSlots,
+  gridSlotsBelowFee,
   gridTrailShiftDue,
   type GridRange,
   type GridSlot,
@@ -95,6 +92,7 @@ import {
   setGridSlotReservationCheck,
   setGridWatchedSymbols,
 } from "./gridBookBus";
+import { buildGridLadder } from "./gridDocumentLadder";
 import { resolveGridRunRange, trailedRunRange, type GridRunRange } from "./gridRange";
 import {
   gridPriceStops,
@@ -129,6 +127,8 @@ import {
 export interface GridSymbolSteps {
   priceStep?: Decimal;
   quantityStep?: Decimal;
+  /** BUG-0899 — the venue's smallest order quantity, when it states one. */
+  minQuantity?: Decimal;
 }
 
 export interface GridRuntimeEnvironment {
@@ -244,6 +244,8 @@ export interface LiveGridPorts {
     grid: GridDocument,
     options: { includePositions: boolean },
   ) => LiveSlotConflict | null;
+  /** BUG-0918 — the book is unread, or may miss what happened since a gap. */
+  bookOwed: () => boolean;
 }
 
 export type GridActionResult =
@@ -262,6 +264,22 @@ function sharesBook(grid: GridDocument, env: GridRuntimeEnvironment): boolean {
 
 /** FEAT-0876 — the refusal of a start, arming or resume of a grid that states no leverage. */
 export const GRID_LEVERAGE_REQUIRED = "leverage-required";
+
+/** A start whose every cycle would lose to its fees is refused. */
+export const GRID_SPACING_BELOW_FEE = "spacing-below-fee";
+
+/** BUG-0899 — a live grid with a level under the venue's minimum order quantity. */
+export const GRID_BELOW_MIN_QUANTITY = "grid-below-min-quantity";
+
+/** BUG-0899 — a live start whose symbol's minimum order quantity is not known. */
+export const MIN_QUANTITY_UNKNOWN = "min-quantity-unknown";
+
+/** BUG-0898 — a live grid whose symbol's tick size or quantity step is not known. */
+export const SYMBOL_STEPS_UNKNOWN = "symbol-steps-unknown";
+
+function isPositiveStep(step: Decimal | undefined): boolean {
+  return step !== undefined && step.isFinite() && step.gt(0);
+}
 
 /** FEAT-0879 — a live grid with no venue runtime to run it (stage 3 builds one). */
 export const LIVE_RUNTIME_MISSING = "live-runtime-missing";
@@ -384,16 +402,105 @@ export function combineAccountSnapshots(snapshots: readonly AccountSnapshot[]): 
 
 /**
  * BUG-0875 — the levels a grid held back because their opening order would
- * have crossed the price. Each threshold is the line the price has to pass
- * before the nearest held-back level of that direction can rest: above
- * `longThreshold`, below `shortThreshold`. A neutral grid can hold back both
- * (FEAT-0871). `unpriced` means the grid had no price at all and waits for any.
+ * have crossed the price, or (BUG-0896) would sit on the line last touched.
+ * Each threshold is the line the price has to reach before the nearest
+ * held-back level of that direction can rest: the level's own closing line,
+ * at or above `longThreshold`, at or below `shortThreshold`. A neutral grid
+ * can hold back both (FEAT-0871). `unpriced` means the grid had no price at
+ * all and waits for any.
  */
 interface HeldBackLevels {
   symbol: string;
   longThreshold: Decimal | null;
   shortThreshold: Decimal | null;
   unpriced: boolean;
+  /**
+   * An unread trend filter (BUG-0911) or openings a blocking one has not got
+   * withdrawn (BUG-0912): the pass runs again from `notBefore`.
+   */
+  retry?: boolean;
+  notBefore?: number;
+}
+
+/** An unread filter is read, and a pending withdrawal repeated, at most this often. */
+const TREND_RETRY_MS = 10_000;
+
+/**
+ * BUG-0912 — each refusal leaves the live book owing a read, which holds every
+ * placement, so a refused withdrawal backs off past the read's own back-off.
+ */
+const TREND_WITHDRAW_MAX_MS = 300_000;
+
+/** BUG-0912 — a pass holds its locks this long for a cancel's answer, no longer. */
+const TREND_SETTLE_MS = 20_000;
+
+/**
+ * BUG-0896 — the one-level gap. The line a grid last touched carries no
+ * order: below it only buys rest, above it only sells. So an opening order
+ * of a long level rests only on a line below it, of a short level only on a
+ * line above it. Without a touch yet (a fresh start) nothing is in the way.
+ */
+function clearsLastTouched(side: GridDirection, openPrice: Decimal, lastTouched: Decimal | null): boolean {
+  if (lastTouched === null) return true;
+  return side === "long" ? openPrice.lt(lastTouched) : openPrice.gt(lastTouched);
+}
+
+/** The newest fill of one grid in a run, as its slot and leg. */
+interface OwnFill {
+  fillId: string;
+  slotIndex: number;
+  leg: "open" | "close";
+}
+
+/** The newest fill of grid `gridId` in this run, or `null` before its first. */
+function newestOwnFill(
+  gridId: string,
+  fills: readonly PaperFill[],
+  runtime: GridRuntimeRecord | undefined,
+): OwnFill | null {
+  let newest: OwnFill | null = null;
+  for (const fill of runFillsSince(fills, runtime?.startedAt, runtime?.startedAfterFillId)) {
+    const parsed = parseGridOrderClientId(fill.clientOrderId);
+    if (parsed !== null && parsed.gridId === gridId) {
+      newest = { fillId: fill.fillId, slotIndex: parsed.slotIndex, leg: parsed.leg };
+    }
+  }
+  return newest;
+}
+
+/**
+ * BUG-0896 — the line this run touched last: the line of its latest own fill,
+ * or the line a later watched price move reached (the highest line at or
+ * below an upward move, the lowest at or above a downward one), or the start
+ * price until either happens.
+ */
+function lastTouchedLine(
+  slots: readonly GridSlot[],
+  lastFill: OwnFill | null,
+  runtime: GridRuntimeRecord | undefined,
+): Decimal | null {
+  const touch = runtime?.lastTouch;
+  // A touch counts while no own fill came after it (order, not clock).
+  const touchCounts = touch !== undefined && touch.afterFillId === lastFill?.fillId;
+  if (touch !== undefined && touchCounts) {
+    const price = new Decimal(touch.price);
+    // A start splits the ladder at its price, wherever that falls between lines.
+    if (touch.direction === "start") return price;
+    let line: Decimal | null = null;
+    for (const slot of slots) {
+      for (const candidate of [slot.openPrice, slot.closePrice]) {
+        if (touch.direction === "up" ? candidate.gt(price) : candidate.lt(price)) continue;
+        if (line === null || (touch.direction === "up" ? candidate.gt(line) : candidate.lt(line))) {
+          line = candidate;
+        }
+      }
+    }
+    if (line !== null) return line;
+  }
+  if (lastFill === null) return null;
+  const slot = slots.find((s) => s.index === lastFill.slotIndex);
+  if (slot === undefined) return null;
+  return lastFill.leg === "open" ? slot.openPrice : slot.closePrice;
 }
 
 /** True when an opening order at `openPrice` rests instead of filling at `price`. */
@@ -445,6 +552,8 @@ export class GridRuntime {
   private readonly droppedTrendFilters = new Map<string, string>();
   private readonly pendingMarkAnchors = new Map<string, number>();
   private readonly heldBack = new Map<string, HeldBackLevels>();
+  /** BUG-0912 — each grid's withdrawals for its trend filter since nothing rested. */
+  private readonly trendWithdrawals = new Map<string, { at: number; attempts: number }>();
   /** FEAT-0873 — pure price stops of every running grid, by grid id. */
   private readonly priceStops = new Map<
     string,
@@ -460,6 +569,7 @@ export class GridRuntime {
     this.droppedTrendFilters.clear();
     this.pendingMarkAnchors.clear();
     this.heldBack.clear();
+    this.trendWithdrawals.clear();
     this.priceStops.clear();
     this.firingPriceStops.clear();
     if (env === null) {
@@ -494,6 +604,19 @@ export class GridRuntime {
   }
 
   /**
+   * BUG-0896 — the touch a run restarts from when it takes openings again
+   * after a pause or a trend-filter withdrawal: the current price, as at a
+   * start. Nothing when there is no price; the old line then stays.
+   */
+  private restartTouch(
+    symbol: string,
+    env: GridRuntimeEnvironment,
+  ): Pick<GridRuntimeRecord, "lastTouch"> {
+    const price = env.referencePrice(symbol);
+    return price === null ? {} : { lastTouch: { price: price.toString(), direction: "start" } };
+  }
+
+  /**
    * BUG-0875 — a price the paper book settled against. A grid holding back
    * levels is reconciled once the price has passed the nearest of them, so the
    * level is placed as a resting order rather than one that crosses the book.
@@ -504,11 +627,33 @@ export class GridRuntime {
     const stopped = this.firePriceStops(normSym, this.env);
     for (const [gridId, held] of this.heldBack) {
       if (held.symbol !== normSym || stopped.has(gridId) || this.locks.has(gridId)) continue;
-      const due =
-        held.unpriced ||
-        (held.longThreshold !== null && price.gt(held.longThreshold)) ||
-        (held.shortThreshold !== null && price.lt(held.shortThreshold));
-      if (!due) continue;
+      const upward = held.longThreshold !== null && price.gte(held.longThreshold);
+      const downward = held.shortThreshold !== null && price.lte(held.shortThreshold);
+      const nowMs = this.env.now ? this.env.now() : Date.now();
+      const due = held.retry === true && nowMs >= (held.notBefore ?? 0);
+      if (!held.unpriced && !upward && !downward && !due) continue;
+      const state = readGridState(gridId);
+      // A paused grid places no level, but its refused withdrawal is retried.
+      if (state?.status !== "active" && !(held.retry === true && state?.status === "paused")) continue;
+      if (upward || downward) {
+        // The price reached a line: that line is now the empty one (BUG-0896).
+        const newest = newestOwnFill(gridId, this.env.fills(), state);
+        patchGridState(gridId, {
+          lastTouch: {
+            price: price.toString(),
+            direction: upward ? "up" : "down",
+            ...(newest !== null ? { afterFillId: newest.fillId } : {}),
+          },
+        });
+      }
+      if (held.retry === true) {
+        // The crossed line is recorded; neither it nor the pass is retried
+        // on every tick.
+        if (upward) held.longThreshold = null;
+        if (downward) held.shortThreshold = null;
+        if (!due) continue;
+        held.notBefore = nowMs + TREND_RETRY_MS;
+      }
       void this.reconcileGrid(gridId).then((res) => {
         if (!res.ok) {
           logger.warn("alerts", `[GridRuntime] Held-back level placement refused for ${gridId}: ${res.reason}`);
@@ -1009,6 +1154,13 @@ export class GridRuntime {
     return this.buildBook(env);
   }
 
+  /** BUG-0918 — `liveBook` for a rewrite of a grid: an owed book may miss a fill. */
+  public liveEditBook(): GridBook | null {
+    const book = this.liveBook();
+    if (book === null || !this.env?.live?.bookOwed()) return book;
+    return { ...book, bookUnreadable: true };
+  }
+
   private buildBook(env: GridRuntimeEnvironment): GridBook {
     let grids: GridDocument[] = [];
     let states: Record<string, GridRuntimeRecord> = {};
@@ -1107,7 +1259,10 @@ export class GridRuntime {
    * is what `isSeriesObserved` exists for — and anchoring a run on it would fix
    * the ladder and the relative stop on a price the market has left.
    */
-  private lastClosedClose(grid: GridDocument, env: GridRuntimeEnvironment): string | undefined {
+  private lastClosedCandle(
+    grid: GridDocument,
+    env: GridRuntimeEnvironment,
+  ): EvaluationCandle | undefined {
     const stepMs = safeTfToMs(grid.evaluation_timeframe);
     const nowMs = env.now ? env.now() : Date.now();
     const fresh = env
@@ -1116,7 +1271,7 @@ export class GridRuntime {
         const closeMs = c.open_time_ms + stepMs;
         return closeMs <= nowMs && closeMs + stepMs > nowMs;
       });
-    return fresh.at(-1)?.close;
+    return fresh.at(-1);
   }
 
   /**
@@ -1143,7 +1298,7 @@ export class GridRuntime {
         );
       }
     }
-    return this.lastClosedClose(grid, env);
+    return this.lastClosedCandle(grid, env)?.close;
   }
 
   /**
@@ -1170,56 +1325,25 @@ export class GridRuntime {
     const resolved = this.resolveRange(grid, run.rangeAnchor);
     if (!resolved.ok) return resolved;
     const steps = env.symbolSteps(grid.symbol);
-    const range: GridRange = {
-      lower: resolved.lower,
-      upper: resolved.upper,
-      levelCount: grid.level_count,
-      spacing: grid.spacing,
-    };
-    const linesRes = gridLines(range, steps.priceStep);
-    if (!linesRes.ok) return { ok: false, reason: linesRes.reason };
-
-    let bufferLine: number | undefined;
-    if (grid.side === "neutral") {
-      const buffer =
-        run.startPrice === undefined
-          ? null
-          : gridBufferLine(linesRes.value, new Decimal(run.startPrice));
-      if (buffer === null) return { ok: false, reason: "start-price-missing" };
-      bufferLine = buffer;
+    // BUG-0898: unrounded lines make the venue reject an opening or move it to
+    // another line, which breaks the one-level gap. A live grid does not start
+    // on a guess; paper fills at any price and keeps its unrounded ladder.
+    if (isLiveGrid(grid) && !(isPositiveStep(steps.priceStep) && isPositiveStep(steps.quantityStep))) {
+      return { ok: false, reason: SYMBOL_STEPS_UNKNOWN };
     }
-
-    const slotsRes = gridSlots(
-      grid.side,
-      linesRes.value,
-      new Decimal(grid.sizing.amount),
-      steps.quantityStep,
-      bufferLine,
-    );
-    if (!slotsRes.ok) return { ok: false, reason: slotsRes.reason };
-
-    const base = {
-      ok: true as const,
-      range,
-      lines: linesRes.value,
-      priceStep: steps.priceStep,
-    };
-    // FEAT-0872: never more than the document allows, whatever the record says.
-    const shifts = Math.min(run.trailShifts ?? 0, grid.trailing?.max_shifts ?? 0);
-    if (shifts === 0 || grid.side === "neutral") {
-      return { ...base, slots: slotsRes.value, retired: [] };
+    const ladder = buildGridLadder(grid, resolved, steps, run, retiredWanted);
+    // BUG-0899: a level under the venue's minimum is rejected at placement and
+    // leaves a hole in the ladder, a missing opening or take-profit leg.
+    const min = steps.minQuantity;
+    if (
+      ladder.ok &&
+      isLiveGrid(grid) &&
+      min !== undefined &&
+      ladder.slots.some((slot) => slot.quantity.lt(min))
+    ) {
+      return { ok: false, reason: GRID_BELOW_MIN_QUANTITY };
     }
-    const trailed = gridTrailedSlots(
-      grid.side,
-      range,
-      linesRes.value,
-      slotsRes.value,
-      shifts,
-      steps.priceStep,
-      retiredWanted,
-    );
-    if (!trailed.ok) return { ok: false, reason: trailed.reason };
-    return { ...base, slots: trailed.value.slots, retired: trailed.value.retired };
+    return ladder;
   }
 
   /**
@@ -1268,6 +1392,17 @@ export class GridRuntime {
     });
     if (gate.verdict === "refused") return { refusal: gate.reason };
     return { risks: gate.verdict === "confirm" ? gate.risks : [] };
+  }
+
+  /** FEAT-0907 — where a ladder that depends on the start price would sit now. */
+  private armingPlacement(grid: GridDocument, env: GridRuntimeEnvironment): GridRunPlacement {
+    if (grid.relative_range === undefined && grid.side !== "neutral") return {};
+    const price = env.referencePrice(grid.symbol);
+    if (price === null) return {};
+    return {
+      rangeAnchor: grid.relative_range === undefined ? undefined : price.toString(),
+      startPrice: grid.side === "neutral" ? price.toString() : undefined,
+    };
   }
 
   /**
@@ -1529,6 +1664,17 @@ export class GridRuntime {
       // Everything the start waits for is loaded here, before the document is
       // checked again below: each await lets an edit or a delete land.
       await env.ensureSymbolMeta?.(canonical.symbol);
+      // BUG-0899: without the venue's minimum no level can be checked against
+      // it. Asked of a start and an arming only; a running, resumed or
+      // reconciled grid keeps its legs. A refused triggered start is not
+      // deferred (see RETRYABLE_START_REFUSALS): the run closes with
+      // start_refused so the reason is seen, as with unknown symbol steps.
+      const steps = env.symbolSteps(canonical.symbol);
+      if (isLiveGrid(canonical) && !isPositiveStep(steps.minQuantity)) {
+        // With no steps either, the metadata is missing as a whole: say that.
+        const stepsKnown = isPositiveStep(steps.priceStep) && isPositiveStep(steps.quantityStep);
+        return { ok: false, reason: stepsKnown ? MIN_QUANTITY_UNKNOWN : SYMBOL_STEPS_UNKNOWN };
+      }
       await this.loadPositionTiers(canonical, env);
       // Point 12: a relative range anchors on the close the trigger fired on,
       // or on the last closed candle for a manual start; never on a live price.
@@ -1561,6 +1707,13 @@ export class GridRuntime {
       // holds nothing while it waits; only the liquidation gate is asked now
       // (FEAT-0874), so a risk is accepted or refused before the trigger fires.
       if (arming) {
+        // FEAT-0907: the same fee check the start runs. An absolute
+        // one-directional ladder is known now; a relative or neutral one is
+        // read on the current price, and the trigger's start asks again.
+        const armedSlots = this.computeSlots(canonical, env, this.armingPlacement(canonical, env));
+        if (armedSlots.ok && gridSlotsBelowFee(armedSlots.slots, env.feeRate())) {
+          return { ok: false, reason: GRID_SPACING_BELOW_FEE };
+        }
         const armingGate = this.armingGateOf(canonical, env);
         if ("refusal" in armingGate) return { ok: false, reason: armingGate.refusal };
         const confirmed = confirmsRisks(options, armingGate.risks);
@@ -1571,6 +1724,8 @@ export class GridRuntime {
           status: "waiting",
           liveAccountId,
           armedAt: env.now ? env.now() : Date.now(),
+          // FEAT-0904: a waiting grid has no run; the ended one's figure goes.
+          funding: undefined,
           stopReason: undefined,
           startRefusedReason: undefined,
           rangeAnchor: undefined,
@@ -1583,6 +1738,8 @@ export class GridRuntime {
           liquidationRisksAccepted: confirmed ? armingGate.risks : undefined,
           lastEvaluatedAnchorMs: undefined,
           lastTrendFilter: null,
+          trendAnchorMs: undefined,
+          trendUnread: undefined,
           openSlots: [],
         });
         if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
@@ -1609,6 +1766,10 @@ export class GridRuntime {
         canonical.side === "neutral" && livePrice !== null ? livePrice.toString() : undefined;
       const slotsRes = this.computeSlots(canonical, env, { rangeAnchor, startPrice });
       if (!slotsRes.ok) return slotsRes;
+      // A ladder whose cycle loses to its fees only ever pays them.
+      if (gridSlotsBelowFee(slotsRes.slots, env.feeRate())) {
+        return { ok: false, reason: GRID_SPACING_BELOW_FEE };
+      }
 
       if (livePrice === null) {
         return { ok: false, reason: "price-unavailable" };
@@ -1648,12 +1809,19 @@ export class GridRuntime {
         startedAt: nowMs,
         startedAfterFillId,
         lastTrendFilter: null,
+        trendAnchorMs: undefined,
+        trendUnread: undefined,
         stopReason: undefined,
         openSlots: [],
         rangeAnchor,
         startPrice,
         trailShifts: undefined,
         lastTrailAnchorMs: undefined,
+        // FEAT-0904: a live start refuses a position already on the grid's side,
+        // so every position of this run is counted from its own opening.
+        funding: isLiveGrid(canonical) ? {} : undefined,
+        // BUG-0896: the start price is the first gap; nothing above it buys yet.
+        lastTouch: { price: livePrice.toString(), direction: "start" },
         // FEAT-0876: what the trader accepted holds for this run's strategy, so
         // a resume asks only for a risk it did not accept, or after an edit.
         liquidationRiskAcceptedHash: gate.risks.length > 0 ? strategyHash : undefined,
@@ -1749,6 +1917,34 @@ export class GridRuntime {
     });
   }
 
+  /**
+   * BUG-0900 — a live grid whose position the venue made smaller on its own.
+   * Its orders are withdrawn and it is paused; its position stays, since
+   * flattening it is a market order only the trader may ask for. A resume is
+   * refused until the grid is stopped.
+   */
+  public async haltGrid(gridId: string, reason: "position_mismatch"): Promise<GridActionResult> {
+    return this.withGridLock(gridId, async () => {
+      const env = this.env;
+      if (!env) return { ok: false, reason: "not-configured" };
+      const state = readGridState(gridId);
+      if (state === undefined || (state.status !== "active" && state.status !== "paused")) {
+        return { ok: false, reason: `invalid-state:${state?.status ?? "armed"}` };
+      }
+      patchGridState(gridId, { status: "paused", stopReason: reason });
+      try {
+        this.runOwnSync(() => {
+          env.cancelOrdersOwnedBy(gridId);
+          env.syncBook?.();
+        });
+      } catch (e) {
+        logger.error("alerts", `[GridRuntime] Failed to withdraw the orders of halted grid ${gridId}`, e);
+        return { ok: false, reason: "cancel-failed" };
+      }
+      return { ok: true };
+    });
+  }
+
   public async resumeGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
     return this.withLiveLock(gridId, async () => {
       const env = this.requireEnv();
@@ -1759,6 +1955,10 @@ export class GridRuntime {
       const state = readGridState(gridId);
       if (state?.status !== "paused") {
         return { ok: false, reason: `invalid-state:${state?.status ?? "armed"}` };
+      }
+      // BUG-0900: its position no longer matches what the run books.
+      if (state.stopReason === "position_mismatch") {
+        return { ok: false, reason: "position-mismatch" };
       }
       // BUG-0862: a book reset does not take this lock; it may close the grid
       // while the awaits below yield, and a resume must not undo it.
@@ -1832,6 +2032,12 @@ export class GridRuntime {
         .filter((o) => o.origin === "bot" && o.botId === gridId && !isClosingOrder(o)).length;
       patchGridState(gridId, {
         status: "active",
+        // BUG-0911: the filter may have been edited while paused.
+        trendAnchorMs: undefined,
+        trendUnread: undefined,
+        // BUG-0896: a pause leaves no record of where the price went; the
+        // price it resumes at is the new first gap.
+        ...this.restartTouch(canonical.symbol, env),
         liquidationRiskAcceptedHash: gate.risks.length > 0 ? strategyHash : undefined,
         liquidationRisksAccepted: gate.risks.length > 0 ? gate.risks : undefined,
       });
@@ -1901,6 +2107,11 @@ export class GridRuntime {
       return { ok: true };
     }
     if (!this.runtimeExecuting(env)) return { ok: false, reason: "paper-trading-off" };
+    // BUG-0910: on any other account the book shows nothing of this run, and
+    // the stop would mark it closed while its position stays on the venue.
+    const elsewhere = () => this.checkLiveRun(grid, env, existingState);
+    const wrongAccount = elsewhere();
+    if (wrongAccount !== null) return wrongAccount;
     if (env.bookUnreadable()) return { ok: false, reason: "book-unreadable" };
 
     const hasOwnedExposure =
@@ -1912,9 +2123,16 @@ export class GridRuntime {
       return { ok: true };
     }
 
+    // BUG-0910: an ended live run owns no position any more. Only its leftover
+    // orders are withdrawn: marking it stopping would claim, and market-close,
+    // whatever sits on that symbol and side now.
+    const ordersOnly = existingState?.status === "closed" && isLiveGrid(grid);
+
+    const cancelFailure = ordersOnly ? "leftover-cancel-failed" : "cancel-failed";
+
     return this.runSelfMutation(async () => {
       // Step 1: Durable pre-stop marker so a crash between cancel and close recovers.
-      patchGridState(gridId, { status: "stopping", stopReason: reason });
+      if (!ordersOnly) patchGridState(gridId, { status: "stopping", stopReason: reason });
 
       // Step 2: Cancel resting orders FIRST so no intervening tick fills a new entry.
       try {
@@ -1924,7 +2142,7 @@ export class GridRuntime {
         });
       } catch (e) {
         logger.error("alerts", `[GridRuntime] Failed to cancel orders for grid ${gridId}`, e);
-        return { ok: false, reason: "cancel-failed" };
+        return { ok: false, reason: cancelFailure };
       }
       // A venue cancels asynchronously: close only once every order is gone,
       // or a resting leg could fill against the position being closed.
@@ -1934,8 +2152,10 @@ export class GridRuntime {
           "alerts",
           `[GridRuntime] ${settled.failed} order(s) of grid ${gridId} were not withdrawn; nothing closed`,
         );
-        return { ok: false, reason: "cancel-failed" };
+        return { ok: false, reason: cancelFailure };
       }
+
+      if (ordersOnly) return { ok: true };
 
       // Step 3: Close owned positions SECOND via OrderGate — both of a neutral
       // grid (ADR-0027 point 14), each only for the grid's share.
@@ -1943,6 +2163,10 @@ export class GridRuntime {
         .positions()
         .filter((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0));
       for (const position of owned) {
+        // The cancel and each close await the venue: an account switched
+        // meanwhile ends the stop here, still `stopping`.
+        const switched = elsewhere();
+        if (switched !== null) return switched;
         try {
           await this.callOwnOrderOp(env, position.positionId, () =>
             env.closePosition({
@@ -1990,6 +2214,9 @@ export class GridRuntime {
           return { ok: false, reason: "position-remaining" };
         }
       }
+
+      const switchedClosing = elsewhere();
+      if (switchedClosing !== null) return switchedClosing;
 
       // Step 4: Only mark closed once both orders and position are clear.
       patchGridState(gridId, { status: "closed", stopReason: reason, openSlots: [] });
@@ -2070,7 +2297,10 @@ export class GridRuntime {
       runtime,
       this.slotsInUse(canonical.id, runtime, env),
     );
-    if (!slotsRes.ok) return slotsRes;
+    if (!slotsRes.ok) {
+      await this.retryBlockedWithdrawal(canonical, env);
+      return slotsRes;
+    }
 
     const strategyHash = ruleSchema.gridContentHash(canonical);
     const placement = await this.placeMissingOrders(
@@ -2120,8 +2350,19 @@ export class GridRuntime {
     env: GridRuntimeEnvironment,
     options: { openThroughPrice?: boolean; retired?: readonly GridSlot[] } = {},
   ): Promise<{ placed: number; failed: number; firstError?: string; aborted?: boolean }> {
+    // Taken before any await, so a reset meanwhile still ends this pass.
     const placementGen = this.generation;
     const placementEpoch = this.bookEpoch;
+    // BUG-0911: openings need the filter's answer on the last closed candle.
+    // Read first: a "false" withdraws orders the plan below must not count.
+    let trendUnread = false;
+    if (grid.trend_filter !== undefined && runtime?.status === "active") {
+      trendUnread = !(await this.renewTrendAnswer(grid, runtime, env));
+      runtime = readGridState(grid.id) ?? runtime;
+      if ((runtime.trendUnread === true) !== trendUnread && readGridState(grid.id) !== undefined) {
+        runtime = patchGridState(grid.id, { trendUnread: trendUnread || undefined });
+      }
+    }
     // FEAT-0872: slots a trailing window moved past never open again, but one
     // still holding a position keeps (or regains) its closing order.
     const retired = options.retired ?? [];
@@ -2173,12 +2414,15 @@ export class GridRuntime {
     );
     // One pass over the run's fills, oldest first, so each slot keeps its latest leg.
     const latestSlotFill = new Map<number, "open" | "close">();
+    let lastOwnFill: OwnFill | null = null;
     for (const fill of runFills) {
       const parsed = parseGridOrderClientId(fill.clientOrderId);
       if (parsed !== null && parsed.gridId === grid.id) {
         latestSlotFill.set(parsed.slotIndex, parsed.leg);
+        lastOwnFill = { fillId: fill.fillId, slotIndex: parsed.slotIndex, leg: parsed.leg };
       }
     }
+    const lastTouched = lastTouchedLine(allSlots, lastOwnFill, runtime);
 
     // Reconcile durable open-slot inventory so fill eviction past MAX_FILLS
     // cannot revert an open un-countered slot into a fresh opening order.
@@ -2209,7 +2453,10 @@ export class GridRuntime {
     }
 
     const range = this.resolveRange(grid, runtime?.rangeAnchor);
-    if (!range.ok) return { placed: 0, failed: 1, firstError: range.reason };
+    if (!range.ok) {
+      await this.retryBlockedWithdrawal(grid, env);
+      return { placed: 0, failed: 1, firstError: range.reason };
+    }
     // A trailed ladder reaches past the start range (FEAT-0872); its bounds
     // are the outer lines of every slot it still places, retired ones included.
     let lowerBound = range.lower;
@@ -2241,7 +2488,10 @@ export class GridRuntime {
     // closing, but opens nothing at a leverage the gate never checked.
     const openLeverage = grid.leverage !== undefined ? new Decimal(grid.leverage) : null;
     const canPlaceOpen =
-      runtime?.status === "active" && runtime.lastTrendFilter !== false && openLeverage !== null;
+      runtime?.status === "active" &&
+      !trendUnread &&
+      runtime.lastTrendFilter !== false &&
+      openLeverage !== null;
 
     let placed = 0;
     let failed = 0;
@@ -2316,6 +2566,8 @@ export class GridRuntime {
 
         const openTarget = counterOrderOf(slot, "close");
         if (openTarget.price.lt(lowerBound) || openTarget.price.gt(upperBound)) continue;
+        // The line it would close on: reaching it is what lets the level rest.
+        const releaseLine = counterOrderOf(slot, "open").price;
 
         // BUG-0875: an opening order on the wrong side of the price is not a
         // grid level, it is a market order at a taker fee. Hold it back until
@@ -2326,16 +2578,16 @@ export class GridRuntime {
         const opensThroughPrice = options.openThroughPrice === true && referencePrice !== null;
         if (
           !opensThroughPrice &&
-          (referencePrice === null || !restsAsMaker(slot.side, openTarget.price, referencePrice))
+          (referencePrice === null ||
+            !restsAsMaker(slot.side, openTarget.price, referencePrice) ||
+            !clearsLastTouched(slot.side, openTarget.price, lastTouched))
         ) {
           heldBackAny = true;
           if (referencePrice !== null) {
             if (slot.side === "long") {
-              heldBackLong =
-                heldBackLong === null ? openTarget.price : Decimal.min(heldBackLong, openTarget.price);
+              heldBackLong = heldBackLong === null ? releaseLine : Decimal.min(heldBackLong, releaseLine);
             } else {
-              heldBackShort =
-                heldBackShort === null ? openTarget.price : Decimal.max(heldBackShort, openTarget.price);
+              heldBackShort = heldBackShort === null ? releaseLine : Decimal.max(heldBackShort, releaseLine);
             }
           }
           continue;
@@ -2386,7 +2638,18 @@ export class GridRuntime {
       this.heldBack.delete(grid.id);
       return { placed, failed, firstError, aborted: true };
     }
-    if (heldBackAny && canPlaceOpen) {
+    if (trendUnread && openLeverage !== null) {
+      // The lines watched before stay watched, so a crossing is still recorded.
+      const before = this.heldBack.get(grid.id);
+      this.heldBack.set(grid.id, {
+        symbol: grid.symbol.trim().toUpperCase(),
+        longThreshold: before?.longThreshold ?? null,
+        shortThreshold: before?.shortThreshold ?? null,
+        unpriced: false,
+        retry: true,
+        notBefore: (env.now ? env.now() : Date.now()) + TREND_RETRY_MS,
+      });
+    } else if (heldBackAny && canPlaceOpen) {
       this.heldBack.set(grid.id, {
         symbol: grid.symbol.trim().toUpperCase(),
         longThreshold: heldBackLong,
@@ -2396,8 +2659,141 @@ export class GridRuntime {
     } else {
       this.heldBack.delete(grid.id);
     }
+    // BUG-0912: after the closes, because a refused cancel holds placements.
+    await this.retryBlockedWithdrawal(grid, env);
 
     return { placed, failed, firstError };
+  }
+
+  /**
+   * Withdraws the openings a blocking trend filter forbids and waits for the
+   * venue, so a refusal is read here and not by the next stop (BUG-0912).
+   */
+  private async withdrawBlockedOpenings(gridId: string, env: GridRuntimeEnvironment): Promise<void> {
+    const attempts = (this.trendWithdrawals.get(gridId)?.attempts ?? 0) + 1;
+    this.trendWithdrawals.set(gridId, { at: env.now ? env.now() : Date.now(), attempts });
+    await this.runSelfMutation(() => {
+      this.runOwnSync(() => {
+        env.cancelOpeningOrdersOwnedBy(gridId);
+        env.syncBook?.();
+      });
+    });
+    const settled = env.settleCancels?.(gridId);
+    if (settled === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unanswered = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), TREND_SETTLE_MS);
+    });
+    const answer = await Promise.race([settled, unanswered]).finally(() => clearTimeout(timer));
+    // The back-off counts from here, or a timed-out wait would be asked again at once.
+    this.trendWithdrawals.set(gridId, { at: env.now ? env.now() : Date.now(), attempts });
+    if (answer === null || answer.failed > 0) {
+      logger.warn("alerts", `[GridRuntime] Openings of ${gridId} not confirmed withdrawn; retried`);
+    }
+  }
+
+  /**
+   * BUG-0912 — while the filter blocks, an opening still resting was not
+   * withdrawn: asked for again with a back-off, and watched on price ticks.
+   */
+  private async retryBlockedWithdrawal(grid: GridDocument, env: GridRuntimeEnvironment): Promise<void> {
+    const stillResting = () => {
+      const state = readGridState(grid.id);
+      return (
+        grid.trend_filter !== undefined &&
+        (state?.status === "active" || state?.status === "paused") &&
+        state.lastTrendFilter === false &&
+        env
+          .orders()
+          .some(
+            (o) =>
+              o.origin === "bot" &&
+              o.botId === grid.id &&
+              parseGridOrderClientId(o.clientOrderId)?.leg === "open",
+          )
+      );
+    };
+    if (!stillResting()) {
+      this.trendWithdrawals.delete(grid.id);
+      return;
+    }
+    const nowMs = () => (env.now ? env.now() : Date.now());
+    const last = this.trendWithdrawals.get(grid.id);
+    const wait =
+      last === undefined ? 0 : Math.min(TREND_RETRY_MS * 2 ** (last.attempts - 1), TREND_WITHDRAW_MAX_MS);
+    if (last === undefined || nowMs() - last.at >= wait) {
+      // A throw must not end the pass: the retry is armed below.
+      try {
+        await this.withdrawBlockedOpenings(grid.id, env);
+      } catch (e) {
+        logger.error("alerts", `[GridRuntime] Openings of ${grid.id} could not be withdrawn`, e);
+      }
+    }
+    if (!stillResting()) return;
+    const held = this.heldBack.get(grid.id);
+    this.heldBack.set(grid.id, {
+      symbol: grid.symbol.trim().toUpperCase(),
+      longThreshold: held?.longThreshold ?? null,
+      shortThreshold: held?.shortThreshold ?? null,
+      unpriced: false,
+      retry: true,
+      notBefore: nowMs() + TREND_RETRY_MS,
+    });
+  }
+
+  /**
+   * BUG-0911 — makes sure the stored trend answer is the one of the last closed
+   * candle, reading the filter now when it is older. False when it cannot be
+   * read: the stored answer stays, and nothing opens on it.
+   */
+  private async renewTrendAnswer(
+    grid: GridDocument,
+    runtime: GridRuntimeRecord,
+    env: GridRuntimeEnvironment,
+  ): Promise<boolean> {
+    // A throw must not stop the pass: counter-orders and price stops follow it.
+    try {
+      const candle = this.lastClosedCandle(grid, env);
+      if (candle === undefined) return false;
+      const anchorMs = candle.open_time_ms;
+      if (runtime.trendAnchorMs === anchorMs) return true;
+
+      // No deferred anchor: a mark update must not replay a stop on a candle
+      // this read only asked about the filter.
+      const ctx = this.buildEvaluationContext(grid, anchorMs, env, false);
+      if (!ctx || !this.seriesCurrent(grid, ctx, anchorMs)) return false;
+      // A feed missing here may just not be polled yet (a fresh load). Dropping
+      // the filter for an outage (ADR-0029) stays with the candle close.
+      if (feedsNamedBy(grid.trend_filter).some((f) => !(ctx.feeds && f in ctx.feeds))) return false;
+      const status = ruleSchema.evaluateGrid(grid, ctx, runtime.rangeAnchor).trend_filter?.status;
+      if (status !== "true" && status !== "false") return false;
+      const passes = status === "true";
+
+      // Cancelled before the answer is recorded: a withdrawal that throws is
+      // retried by the next read, a refused one by the pass (BUG-0912).
+      if (!passes) await this.withdrawBlockedOpenings(grid.id, env);
+      patchGridState(grid.id, {
+        lastTrendFilter: passes,
+        trendAnchorMs: anchorMs,
+        ...(passes && runtime.lastTrendFilter === false ? this.restartTouch(grid.symbol, env) : {}),
+      });
+      return true;
+    } catch (e) {
+      logger.error("alerts", `[GridRuntime] Trend filter of ${grid.id} could not be read`, e);
+      return false;
+    }
+  }
+
+  /**
+   * BUG-0911 — whether every series of `ctx` reaches the candle that had closed
+   * last when the anchor closed. A lagging one answers from the past.
+   */
+  private seriesCurrent(grid: GridDocument, ctx: EvaluationContext, anchorMs: number): boolean {
+    const closeMs = anchorMs + safeTfToMs(grid.evaluation_timeframe);
+    return Object.entries(ctx.candles).every(([tf, series]) => {
+      const last = series.at(-1);
+      return last !== undefined && last.open_time_ms + 2 * safeTfToMs(tf) > closeMs;
+    });
   }
 
   private reportDroppedTrendFilter(
@@ -2514,6 +2910,17 @@ export class GridRuntime {
             await this.readStartTrigger(grid, freshState, ctx, anchorMs, env);
             return;
           }
+          // BUG-0910: a live run on another account is not evaluated. Its stop
+          // would be refused and its window would move with no orders behind
+          // it. The close stays unread.
+          if (this.checkLiveRun(grid, env, freshState) !== null) {
+            // Unread, a trend filter may have turned: no opening is laid on its
+            // old answer until a close on the grid's account reads it again.
+            if (grid.trend_filter !== undefined && freshState.lastTrendFilter !== false) {
+              patchGridState(grid.id, { lastTrendFilter: false, trendAnchorMs: undefined });
+            }
+            return;
+          }
 
           // ADR-0029 fail-open: drop unavailable trend_filter feeds and signal once per outage.
           const namedFeeds = grid.trend_filter ? feedsNamedBy(grid.trend_filter) : [];
@@ -2539,14 +2946,16 @@ export class GridRuntime {
             verdict.trend_filter?.status === "indeterminate" ||
             verdict.range_stop?.status === "indeterminate" ||
             verdict.stop_out_verdicts.some((c) => c.status === "indeterminate");
-          if (verdict.stop_out_triggered || !hasIndeterminate) {
-            patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
-          }
-
           if (verdict.stop_out_triggered) {
-            await this.stopGridInternal(grid.id, "stop_out");
+            const stopped = await this.stopGridInternal(grid.id, "stop_out");
+            // Refused for the account, the stop did not finish: the close is not
+            // marked as read.
+            if (stopped.ok || stopped.reason !== "account_unavailable") {
+              patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
+            }
             return;
           }
+          if (!hasIndeterminate) patchGridState(grid.id, { lastEvaluatedAnchorMs: anchorMs });
 
           // FEAT-0872 (ADR-0027 point 15): a trailing grid reads its moved stop
           // and its next step on the close the core has just evaluated.
@@ -2565,37 +2974,61 @@ export class GridRuntime {
             return;
           }
 
+          // BUG-0911: a replayed older close does not overrule a newer answer.
+          const answeredAt = readGridState(grid.id)?.trendAnchorMs;
+          if (answeredAt !== undefined && anchorMs < answeredAt) return;
+          // Recorded as this candle's answer only when no series lags behind it.
+          const current = this.seriesCurrent(grid, ctx, anchorMs);
+          const answered = current
+            ? { trendAnchorMs: anchorMs, trendUnread: undefined }
+            : { trendAnchorMs: undefined };
+
           if (unavailableFeeds.length > 0) {
-            if (freshState.lastTrendFilter === false) {
-              patchGridState(grid.id, { lastTrendFilter: true });
-              if (freshState.status === "active") {
-                await this.reconcileGridUnlocked(grid, env);
-              }
+            patchGridState(grid.id, {
+              lastTrendFilter: true,
+              // A dropped filter reads no series, so a lagging one does not matter.
+              trendAnchorMs: anchorMs,
+              trendUnread: undefined,
+              ...(freshState.lastTrendFilter !== true ? this.restartTouch(grid.symbol, env) : {}),
+            });
+            // Every dropped close, not only the first: an immediate read waits
+            // for the feed, so openings may still be missing.
+            if (freshState.status === "active") {
+              await this.reconcileGridUnlocked(grid, env);
             }
             return;
           }
 
           if (verdict.trend_filter?.status === "false") {
-            patchGridState(grid.id, { lastTrendFilter: false });
-            await this.runSelfMutation(() => {
-              this.runOwnSync(() => {
-                env.cancelOpeningOrdersOwnedBy(grid.id);
-                env.syncBook?.();
-              });
-            });
+            patchGridState(grid.id, { lastTrendFilter: false, trendAnchorMs: undefined });
+            await this.withdrawBlockedOpenings(grid.id, env);
+            patchGridState(grid.id, answered);
+            // As with a "true": a lagging answer is read again at once.
+            try {
+              if (freshState.status === "active" && !current) {
+                await this.reconcileGridUnlocked(grid, env);
+              }
+            } finally {
+              // Armed even when that pass returned early or threw.
+              await this.retryBlockedWithdrawal(grid, env);
+            }
             return;
           }
 
           if (verdict.trend_filter?.status === "true") {
+            patchGridState(grid.id, answered);
             const wasBlocked = freshState.lastTrendFilter === false;
             if (
               wasBlocked ||
               freshState.lastTrendFilter === null ||
               freshState.lastTrendFilter === undefined
             ) {
-              patchGridState(grid.id, { lastTrendFilter: true });
+              patchGridState(grid.id, {
+                lastTrendFilter: true,
+                ...this.restartTouch(grid.symbol, env),
+              });
             }
-            if (freshState.status === "active" && wasBlocked) {
+            if (freshState.status === "active" && (wasBlocked || !current)) {
               await this.reconcileGridUnlocked(grid, env);
             }
           }
@@ -2665,6 +3098,26 @@ export class GridRuntime {
       logger.log(
         "alerts",
         `[GridRuntime] Grid ${grid.id} holds at shift ${shifts}: the next window is not buildable (${next.reason})`,
+      );
+      patchGridState(grid.id, { lastTrailAnchorMs: anchorMs });
+      return "held";
+    }
+
+    // BUG-0897: a shifted window passes the gate a start and a resume pass
+    // (ADR-0027 point 17). A window the venue's leverage tiers would liquidate
+    // before its stop, or one with a risk the trader never accepted, stays put.
+    const gate = this.liquidationGateOf(grid, next.slots, state.rangeAnchor, env, shifts + 1);
+    const accepted = state.liquidationRisksAccepted ?? [];
+    const refused =
+      "refusal" in gate
+        ? gate.refusal
+        : gate.risks.every((risk) => accepted.includes(risk))
+          ? null
+          : liquidationUnconfirmedReason(gate.risks);
+    if (refused !== null) {
+      logger.warn(
+        "alerts",
+        `[GridRuntime] Grid ${grid.id} holds at shift ${shifts}: the next window fails the liquidation gate (${refused})`,
       );
       patchGridState(grid.id, { lastTrailAnchorMs: anchorMs });
       return "held";
@@ -2761,6 +3214,7 @@ export class GridRuntime {
     grid: GridDocument,
     anchorMs: number,
     env: GridRuntimeEnvironment,
+    deferMarkAnchor = true,
   ): EvaluationContext | undefined {
     const evalStepMs = safeTfToMs(grid.evaluation_timeframe);
     const anchorCloseMs = anchorMs + evalStepMs;
@@ -2798,7 +3252,7 @@ export class GridRuntime {
           // and retries once MarkCandleCache hydrates the closing bucket.
           markCandles[tf] = [];
           const prevPending = this.pendingMarkAnchors.get(grid.id);
-          if (prevPending === undefined || anchorMs > prevPending) {
+          if (deferMarkAnchor && (prevPending === undefined || anchorMs > prevPending)) {
             this.pendingMarkAnchors.set(grid.id, anchorMs);
           }
           void env.ensureMarkCandles?.(grid.symbol, tf, expectedOpenMs);

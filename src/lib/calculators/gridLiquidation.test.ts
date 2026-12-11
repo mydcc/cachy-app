@@ -59,15 +59,37 @@ describe("gridPathLiquidation — a long ladder filled from the top down", () =>
     expect(res.ok && res.value.price?.toString()).toBe(new Decimal(90).div("0.995").toString());
   });
 
-  it("takes the opening fee out of the margin", () => {
+  it("takes the opening fee out of the margin and pays the liquidating close's fee (BUG-0902)", () => {
     const res = gridPathLiquidation("long", [slot(0, "100", "105")], {
       ...base,
       leverage: new Decimal(10),
       feeRate: new Decimal("0.001"),
     });
 
-    // margin 10 − fee 0.1 = 9.9 → (100 − 9.9) / 1
-    expect(res.ok && res.value.price?.toString()).toBe("90.1");
+    // margin 10 − fee 0.1 = 9.9 → (100 − 9.9) / (1 − 0.001): the close costs the fee again
+    expect(res.ok && res.value.price?.toString()).toBe(new Decimal("90.1").div("0.999").toString());
+  });
+
+  it("counts the liquidating close's fee for a short as well (BUG-0902)", () => {
+    const res = gridPathLiquidation("short", [slot(0, "100", "95")], {
+      ...base,
+      leverage: new Decimal(10),
+      feeRate: new Decimal("0.001"),
+    });
+
+    // (100 + 9.9) / (1 + 0.001)
+    expect(res.ok && res.value.price?.toString()).toBe(new Decimal("109.9").div("1.001").toString());
+  });
+
+  it("refuses figures whose maintenance rate and fee together reach the whole notional", () => {
+    const res = gridPathLiquidation("long", [slot(0, "100", "105")], {
+      ...base,
+      leverage: new Decimal(10),
+      maintenanceMarginRate: new Decimal("0.6"),
+      feeRate: new Decimal("0.4"),
+    });
+
+    expect(res).toEqual({ ok: false, reason: "invalid-input" });
   });
 
   it("averages the levels it fills before it liquidates", () => {

@@ -59,6 +59,7 @@ const tradeStateMock = vi.hoisted(() => ({
 }));
 vi.mock("../stores/trade.svelte", () => ({ tradeState: tradeStateMock }));
 
+import { accountEpoch } from "./accountEpoch.svelte";
 import { refreshDerivedFeeRates } from "./feeRateService";
 
 /** A fill charged exactly `ratePercent` on a notional of 100 × 2. */
@@ -175,6 +176,22 @@ describe("refreshDerivedFeeRates — no rate could be established", () => {
 
         expect(await refreshDerivedFeeRates()).toBeNull();
         expect(tradeStateMock.remoteTakerFee).toBeUndefined();
+    });
+});
+
+describe("BUG-0917 — an answer for an account that is no longer active", () => {
+    it.each([
+        { answer: "rates", data: [fillAt("TAKER", "0.06")] },
+        { answer: "no fills", data: [] },
+    ])("changes nothing when it brings $answer", async ({ data }) => {
+        appFetchMock.mockImplementation(async () => {
+            accountEpoch.rotate("account-switch");
+            seedExistingRates();
+            return { ok: true, json: async () => ({ data }) };
+        });
+
+        expect(await refreshDerivedFeeRates()).toBeNull();
+        expect(tradeStateMock.remoteTakerFee?.toString()).toBe("0.033");
     });
 });
 

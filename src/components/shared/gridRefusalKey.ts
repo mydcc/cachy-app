@@ -25,7 +25,15 @@
  */
 import type { TranslationKey } from "../../locales/schema";
 import type { GridLiquidationRisk } from "../../lib/calculators/gridLiquidationGate";
-export function gridRefusalKey(reason: string): TranslationKey {
+export function gridRefusalKey(reason: string, live = false): TranslationKey {
+  // BUG-0910: a live grid's failure is never about the paper book.
+  if (live) {
+    if (reason === "paper-trading-off") return "botsList.grid.refusal.liveNotExecuting";
+    if (reason === "book-unreadable") return "botsList.grid.refusal.liveBookUnreadable";
+    if (reason === "close-refused" || reason === "position-remaining") {
+      return "botsList.grid.refusal.liveCloseIncomplete";
+    }
+  }
   if (reason === "grid-not-found") return "botsList.grid.refusal.notFound";
   if (reason === "grid-changed") return "botsList.grid.refusal.changed";
   // A store that cannot be read says nothing about the grid; "the details are
@@ -37,6 +45,7 @@ export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "paper-trading-off") return "botsList.grid.refusal.paperOff";
   if (reason === "fills-unjournalled") return "botsList.grid.refusal.fillsUnjournalled";
   if (reason === "cancel-failed") return "botsList.grid.refusal.cancelFailed";
+  if (reason === "leftover-cancel-failed") return "botsList.grid.refusal.leftoverCancelFailed";
   if (reason === "fills-unreadable") return "botsList.grid.refusal.fillsUnreadable";
   if (reason === "slot-conflict:manual-position") return "botsList.grid.refusal.slotConflictManualPosition";
   if (reason === "slot-conflict:manual-order") return "botsList.grid.refusal.slotConflictManualOrder";
@@ -46,6 +55,7 @@ export function gridRefusalKey(reason: string): TranslationKey {
   if (reason === "internal-error") return "botsList.grid.refusal.internal";
   if (reason === "range-anchor-unavailable") return "botsList.grid.refusal.rangeAnchor";
   if (reason === "price-unavailable") return "botsList.grid.refusal.priceUnavailable";
+  if (reason === "spacing-below-fee") return "botsList.grid.refusal.spacingBelowFee";
   if (reason === "liquidation-before-stop") return "botsList.grid.refusal.liquidationBeforeStop";
   if (reason === "leverage-above-limit") return "botsList.grid.refusal.leverageAboveLimit";
   if (reason === "leverage-required") return "botsList.grid.refusal.leverageRequired";
@@ -67,6 +77,14 @@ function liveGridRefusalKey(reason: string): TranslationKey | null {
       return "botsList.grid.refusal.liveOpenOnStartUnsupported";
     case "live-confirmation-per-order":
       return "botsList.grid.refusal.liveConfirmationPerOrder";
+    case "position-mismatch":
+      return "botsList.grid.refusal.positionMismatch";
+    case "grid-below-min-quantity":
+      return "botsList.grid.refusal.gridBelowMinQuantity";
+    case "min-quantity-unknown":
+      return "botsList.grid.refusal.minQuantityUnknown";
+    case "symbol-steps-unknown":
+      return "botsList.grid.refusal.symbolStepsUnknown";
     case "live-venue-settings-unknown":
       return "botsList.grid.refusal.liveVenueSettingsUnknown";
     case "live-margin-not-isolated":
@@ -149,4 +167,15 @@ export function gridRiskOffer<Status extends string>(
   const keys = liquidationRiskKeys(reason);
   if (risks === null || keys === null) return null;
   return { keys, risks, action, status };
+}
+
+/** BUG-0911 — why a grid's trend filter holds back new entries, if it does. */
+export function gridTrendHintKey(
+  hasFilter: boolean,
+  record: { lastTrendFilter?: boolean | null; trendUnread?: boolean } | undefined,
+  status: string,
+): TranslationKey | null {
+  if (!hasFilter || (status !== "active" && status !== "paused")) return null;
+  if (status === "active" && record?.trendUnread === true) return "botsList.grid.trendUnread";
+  return record?.lastTrendFilter === false ? "botsList.grid.trendBlocked" : null;
 }

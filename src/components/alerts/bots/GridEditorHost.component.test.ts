@@ -108,7 +108,8 @@ function storedGrid(overrides: Partial<GridDocument> = {}): GridDocument {
 
 function context(overrides: Partial<GridEditorContext> = {}): GridEditorContext {
     return {
-        feeRate: new Decimal("0.0006"),
+        feeRate: () => new Decimal("0.0006"),
+        makerFeeRate: () => new Decimal("0.0002"),
         equity: new Decimal("10000"),
         paperEnabled: true,
         book: () => ({ executingAccount: PAPER_ACCOUNT, positions: [], orders: [] }),
@@ -167,6 +168,25 @@ describe("GridEditorHost (FEAT-0850)", () => {
         if (component) unmount(component);
         component = null;
         host.remove();
+    });
+
+    // 5 % per leg is wider than any spacing of the stored grid, so the fee warning shows which rate was read.
+    it.each([
+        { level: "simulate", warned: false },
+        { level: "send", warned: true },
+    ] as const)("calculates a $level grid with its own account's fee — BUG-0916", ({ level, warned }) => {
+        component = mount(GridEditorHost, {
+            target: host,
+            props: {
+                grid: storedGrid({ consequence_level: level }),
+                context: context({ feeRate: (live) => new Decimal(live ? "0.05" : "0.0006") }),
+                onsaved: vi.fn(),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        expect(host.textContent?.includes("does not exceed the round-trip taker fee")).toBe(warned);
     });
 
     it("writes a new grid to the store and reports it saved", () => {

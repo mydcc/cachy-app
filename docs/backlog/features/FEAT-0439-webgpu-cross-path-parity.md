@@ -44,7 +44,7 @@ against the indicators the GPU path actually implements — and record the rest 
 not-applicable rather than skipping them silently.
 
 **The GPU path implements six indicators**, one shader each
-([`webGpuCalculator.ts`](../../../src/services/webGpuCalculator.ts)): `sma`, `ema`,
+(`webGpuCalculator.ts` (removed with BUG-0931)): `sma`, `ema`,
 `rsi`, `atr`, `vwap`, `stochRaw`. There is no MACD shader and no Bollinger shader. So
 "all indicators" is not a scope choice — for MACD and Bollinger, AC4's GPU leg is not
 merely untested, it is **not applicable**, and that belongs in writing next to the

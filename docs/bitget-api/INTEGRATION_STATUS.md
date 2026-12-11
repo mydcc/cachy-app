@@ -9,11 +9,12 @@ whether **Cachy uses it** — and where the code that decides lives. This is not
 a plan document. Anything that is out of scope is marked out of scope, not
 queued.
 
-**Status of the reconciliation as a whole: Cachy speaks a dead API generation.**
-The public market rows are V2 as of BUG-0576; the account, position, trade and
-WebSocket rows still point at `/api/mix/v1/…` paths that answer `30032`. Read
-`09_v1_vs_v2.md` before trusting any row marked ☠️, and read the umbrella item
-BUG-0576 for the order the remaining rows are migrated in.
+**Status of the reconciliation as a whole: Cachy is on the V2/V3 surface.**
+Signed REST calls use UTA V3 (`/api/v3/*`, BUG-0596/0597), public market data
+uses V2, and the Bitget WebSocket uses the V2 public and private sockets.
+The private socket subscribes `orders` and `positions`; `account` is
+deliberately not subscribed (see §2). Read `09_v1_vs_v2.md` for the V1→V2
+delta.
 
 **Legend**
 
@@ -70,7 +71,7 @@ Three files touch the network for Bitget:
 |---|---|
 | `src/utils/server/venues/bitget.ts` | All signed REST plus candles and tickers |
 | `src/routes/api/bitget/contracts/+server.ts` | The public V2 contracts proxy — the only V2 call |
-| `src/services/bitgetWs.ts` | WebSocket, single socket for public and private |
+| `src/services/bitgetWs.ts` | WebSocket: a public socket and a separate private socket |
 
 Signing happens in the browser, not on the server
 (`src/utils/crypto/exchangeSigning.ts:242`); the proxy forwards an
@@ -90,11 +91,11 @@ it.
 | Endpoint | Status | Code / Note |
 |---|---|---|
 | `GET …/market/contracts` | ✅ | `src/routes/api/bitget/contracts/+server.ts:42` — the one V2 call, 60 s cache |
-| `GET …/market/ticker` | ✅ | [[`src/utils/server/venues/bitget.ts:317`](../../src/utils/server/venues/bitget.ts) — V2 as of BUG-0576. `productType` is **required** even here (`400172` without it); bare symbol, `40034` on `_UMCBL` |
-| `GET …/market/tickers` | ✅ | [[`src/utils/server/venues/bitget.ts:318`](../../src/utils/server/venues/bitget.ts) — V2 as of BUG-0576. Same field set as the single-symbol form, verified across all 812 contracts |
-| `GET …/market/candles` | ✅ | [[`src/utils/server/venues/bitget.ts:316`](../../src/utils/server/venues/bitget.ts) — V2 as of BUG-0576, and the only source of every kline. Array-of-arrays unchanged from V1; `limit` is now actually sent (it used to arrive as a parameter and be dropped) |
+| `GET …/market/ticker` | ✅ | [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) (`BITGET_V2_TICKER_PATH`) — V2 as of BUG-0576. `productType` is **required** even here (`400172` without it); bare symbol, `40034` on `_UMCBL` |
+| `GET …/market/tickers` | ✅ | [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) (`BITGET_V2_TICKERS_PATH`) — V2 as of BUG-0576. Same field set as the single-symbol form, verified across all 812 contracts |
+| `GET …/market/candles` | ✅ | [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) (`BITGET_V2_CANDLES_PATH`) — V2 as of BUG-0576, and the only source of every kline. Array-of-arrays unchanged from V1; `limit` is now actually sent (it used to arrive as a parameter and be dropped) |
 | `GET …/market/merge-depth` | ❌ | Not called. `books5` covers the UI's needs |
-| `GET …/market/candles` with `kLineType: mark` | ❌ | Declared `supportsMarkKlines: false` at [[`src/utils/server/venues/bitget.ts:570`](../../src/utils/server/venues/bitget.ts) — a mark request is **refused**, not answered with last-price candles. V2 serves it on the same path (`kLineType=mark` verified 2026-09-30), so this is now a one-line change rather than an unknown endpoint |
+| `GET …/market/candles` with `kLineType: mark` | ❌ | Declared `supportsMarkKlines: false` in [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) — a mark request is **refused**, not answered with last-price candles. V2 serves it on the same path (`kLineType=mark` verified 2026-09-30), so this is now a one-line change rather than an unknown endpoint |
 | `GET …/market/history-mark-candles` | ❌ | The dedicated mark-candle endpoint, unused |
 | `GET …/market/symbol-price` | ❌ | Not called |
 | All funding-rate endpoints | ❌ | Not called. Bitget-specific, not part of the shared calculator path |
@@ -105,7 +106,7 @@ it.
 
 | Endpoint | Purpose | Status | Code |
 |---|---|---|---|
-| `GET …/account/account` | Account + balance | ⏳ | `/api/v3/account/assets` via `BITGET_UPSTREAM_PATHS` (`restSigningPlan.ts:288`) — called **twice** from two Cachy routes; envelope parsed from the live shape in `14_uta_v3.md` |
+| `GET …/account/account` | Account + balance | ⏳ | `/api/v3/account/assets` via `BITGET_UPSTREAM_PATHS` (`restSigningPlan.ts`) — called **twice** from two Cachy routes; envelope parsed from the live shape in `14_uta_v3.md` |
 | `GET …/account/accounts` | Account list | ❌ | Single-account read is enough |
 | `GET …/account/liq-price` | Estimated liquidation price | ❌ | Would answer liquidation questions without opening a position |
 | `GET …/account/max-open` | Max openable quantity | ❌ | Not called |
@@ -156,7 +157,7 @@ it.
 | `POST …/order/modify-plan-order` | ❌ | Same |
 | `POST …/order/modify-tpsl-order` | ❌ | Same |
 | `POST …/order/cancel-plan-order` | ❌ | Same |
-| `GET …/order/orders-plan-pending` | ❌ | Resolves to `[]` at [[`src/services/exchange/bitgetAdapter.ts:208`](../../src/services/exchange/bitgetAdapter.ts) |
+| `GET …/order/orders-plan-pending` | ❌ | Resolves to `[]` in `bitgetAdapter.trading.fetchTpSlOrders` ([`src/services/exchange/bitgetAdapter.ts`](../../src/services/exchange/bitgetAdapter.ts)) |
 | `GET …/order/orders-plan-history` | ❌ | Resolves to `[]` |
 | `GET …/order/plan-sub-order` | ❌ | Resolves to `[]` |
 
@@ -175,21 +176,12 @@ TP/SL request fields are **refused**, not silently dropped:
 | `candle1m`…`candle1W` | public | ✅ | V2 public socket; `kline_1m` → `candle1m` mapping |
 | `books5` | public | ✅ | V2 public socket; depth, 5 levels |
 | `books`, `books15` | public | ❌ | Handled in the dispatcher, not mapped to an adapter channel |
-| `trade` | public | ❌ | `streams.trades: false` at [[`src/services/exchange/bitgetAdapter.ts:246`](../../src/services/exchange/bitgetAdapter.ts) |
-| `orders` | private | ❌ | No private socket yet — `bitgetWs.ts` **refuses** to subscribe on the public V2 socket (BUG-0598). Nothing dead is called; pushes land nowhere until the private half exists. The field-name mismatch below still applies once it does |
-| `positions` | private | ❌ | Same — refusal, not a dead call |
-| `account` | private | 🟡 | Subscribed by `subscribePrivate()` but has **no** `handleMessage` branch |
+| `trade` | public | ❌ | `streams.trades: false` at [[`src/services/exchange/bitgetAdapter.ts:272`](../../src/services/exchange/bitgetAdapter.ts) |
+| `orders` | private | ✅ | Private socket; `PRIVATE_CHANNELS` includes `orders`, with a handler in `bitgetWs.ts` |
+| `positions` | private | ✅ | Private socket; `PRIVATE_CHANNELS` includes `positions`, with a handler in `bitgetWs.ts` |
+| `account` | private | ❌ | Deliberately not subscribed (see the comment in `bitgetWs.ts`) |
 | `equity`, `fill`, `positions-history`, `orders-algo`, `adl-noti` | private | ❌ | Not subscribed |
 | `op:"trade"` place-order / cancel-order | private | ❌ | Request channels, not used |
-
-A Cachy-specific bug, not a wiring gap: the WebSocket order and position pushes
-arrive with **Bitget** field names (`size`, `status`, `filled`) while
-`accountState.updateOrderFromWs` / `updatePositionFromWs`
-(`src/stores/account.svelte.ts:68`, `:157`) read **Bitunix** names (`qty`,
-`orderStatus`, `dealAmount`, `positionId`, `ctime`). Tracked in
-[`docs/TODO.md`](../TODO.md). It would remain a live bug after the V1
-migration if the V2 field names are the same, so it is worth resolving together
-with BUG-0576.
 
 ---
 
@@ -199,21 +191,21 @@ For each capability: what the venue does, what Cachy does, and where.
 
 | Capability | Bitget native | Cachy today | Implementing file |
 |---|---|---|---|
-| **Single close** | ✅ `POST …/order/close-positions` | 🟡 **Emulated** as a reduce-only market order via `place-order` | [`src/services/tradeService.ts:2088`](../../src/services/tradeService.ts) |
-| **Bulk close** | ✅ `POST …/order/close-positions`, `holdSide` blank closes all — **1 req/s, the tightest limit in the surface** | 🟡 **Emulated**: reads fresh positions, then fires **N concurrent** `placeOrder` calls via `Promise.allSettled` | [`src/services/tradeService.ts:2327`](../../src/services/tradeService.ts) |
-| **Order place** | ✅ `POST …/order/place-order` | ⏳ UTA body (`side` + `posSide`/`reduceOnly`, `marginMode` required, `tradeSide` absent by design) — `bitgetBodies.ts`, `bitgetUtaWrites.test.ts` | [`src/utils/server/venues/bitget.ts:75`](../../src/utils/server/venues/bitget.ts) |
-| **Cancel** | ✅ `POST …/order/cancel-order` | ⏳ `/api/v3/trade/cancel-order` | [`src/utils/server/venues/bitget.ts:197`](../../src/utils/server/venues/bitget.ts) |
-| **TP/SL attach** | ✅ On `place-order` itself (`presetStopSurplusPrice`, `presetStopLossPrice`, plus `*ExecutePrice`), and 5 dedicated plan-order endpoints | ❌ **Refused.** `tpSl: false`, `tpSlAtEntry: false`, `tpSlStandalone: false` | [`src/services/exchange/bitgetAdapter.ts:208`](../../src/services/exchange/bitgetAdapter.ts), [[`src/utils/exchange/bitgetBodies.ts:97`](../../src/utils/exchange/bitgetBodies.ts), `bitgetCapabilities.ts` |
-| **Leverage / margin-mode set** | ✅ `set-leverage`, `set-all-leverage`, `set-margin`, `set-auto-margin`, `set-margin-mode`, `set-position-mode` | ❌ **Refused.** `executeAccountSetting()` returns `null`; every adapter verb refuses on `accountSettings: false` | [`src/utils/server/venues/bitget.ts:495`](../../src/utils/server/venues/bitget.ts), [[`src/services/exchange/bitgetAdapter.ts:162`](../../src/services/exchange/bitgetAdapter.ts) |
-| **Position snapshot** | ✅ `GET …/position/all-position` | ⏳ `/api/v3/position/current-position`; feeds the OMS | [`src/utils/server/venues/bitget.ts:402`](../../src/utils/server/venues/bitget.ts) |
+| **Single close** | ✅ `POST …/order/close-positions` | 🟡 **Emulated** as a reduce-only market order via `place-order` | [`src/services/trade/closePosition.ts`](../../src/services/trade/closePosition.ts) |
+| **Bulk close** | ✅ `POST …/order/close-positions`, `holdSide` blank closes all — **1 req/s, the tightest limit in the surface** | 🟡 **Emulated**: reads fresh positions, then fires **N concurrent** `placeOrder` calls via `Promise.allSettled` | [`src/services/trade/closeAllPositions.ts`](../../src/services/trade/closeAllPositions.ts) (`Promise.allSettled`) |
+| **Order place** | ✅ `POST …/order/place-order` | ⏳ UTA body (`side` + `posSide`/`reduceOnly`, `marginMode` required, `tradeSide` absent by design) — `bitgetBodies.ts`, `bitgetUtaWrites.test.ts` | [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) (`placeBitgetOrder`) |
+| **Cancel** | ✅ `POST …/order/cancel-order` | ⏳ `/api/v3/trade/cancel-order` | [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) (`cancelBitgetOrder`) |
+| **TP/SL attach** | ✅ On `place-order` itself (`presetStopSurplusPrice`, `presetStopLossPrice`, plus `*ExecutePrice`), and 5 dedicated plan-order endpoints | ❌ **Refused.** `tpSl: false`, `tpSlAtEntry: false`, `tpSlStandalone: false` | [`src/services/exchange/bitgetCapabilities.ts`](../../src/services/exchange/bitgetCapabilities.ts), [`src/services/exchange/bitgetAdapter.ts`](../../src/services/exchange/bitgetAdapter.ts) (`SUPPORTS.tpSl`), [[`src/utils/exchange/bitgetBodies.ts:97`](../../src/utils/exchange/bitgetBodies.ts) |
+| **Leverage / margin-mode set** | ✅ `set-leverage`, `set-all-leverage`, `set-margin`, `set-auto-margin`, `set-margin-mode`, `set-position-mode` | ❌ **Refused.** Every adapter verb refuses on `accountSettings: false` | [`src/services/exchange/bitgetAdapter.ts`](../../src/services/exchange/bitgetAdapter.ts) — the `SUPPORTS.accountSettings` capability gate (`refuse()`), not a venue path |
+| **Position snapshot** | ✅ `GET …/position/all-position` | ⏳ `/api/v3/position/current-position`; feeds the OMS | [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) (positions handler) |
 | Order detail | ✅ `GET …/order/detail` | ❌ Refused at the signer | [`src/utils/exchange/restSigningPlan.ts:291`](../../src/utils/exchange/restSigningPlan.ts) |
 | Modify order | ✅ `POST …/order/modify-order` | ⏳ `/api/v3/trade/modify-order` (Phase E) — changes price/size of a resting order, cannot open a position |
 | Cancel all | ✅ `POST …/order/cancel-all-orders` | ❌ Refused at the signer | [`src/utils/exchange/venueBodies.ts:139`](../../src/utils/exchange/venueBodies.ts) |
-| Mark-price candles | ✅ `kLineType: mark` + a dedicated endpoint | ❌ Refused rather than answered with last-price candles | [`src/utils/server/venues/bitget.ts:519`](../../src/utils/server/venues/bitget.ts) |
-| Position mode (one-way / hedge) | ✅ read from **two** places: `account/account` returns `posMode` (`one_way_mode` \| `hedge_mode`) directly, and `history-position` also returns it | ❌ Declared empty — but **the data is already in hand** | `bitgetCapabilities.ts` |
+| Mark-price candles | ✅ `kLineType: mark` + a dedicated endpoint | ❌ Refused rather than answered with last-price candles | [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) (`supportsMarkKlines`) |
+| Position mode (one-way / hedge) | ✅ `holdMode` on UTA positions/orders; Classic also returns `posMode` on the account and `history-position` | ✅ Read into `accountState.positionMode` (`hydratePositions`) and declared as `["one_way", "hedge"]` | `bitgetCapabilities.ts` (`positionModes`), [`src/utils/server/venues/bitget.ts`](../../src/utils/server/venues/bitget.ts) |
 | Trailing stop | ✅ `planType: track_plan` + `callbackRatio` | ❌ `trailingStop: false` | `bitgetCapabilities.ts` |
 | Multiple take-profits | ✅ `place-pos-tpsl` takes a TP and an SL with separate custom IDs | ❌ `multipleTakeProfits: false` | `bitgetCapabilities.ts` |
-| Time in force | ✅ `force: ioc \| fok \| gtc \| post_only` | ❌ Empty list — Cachy sends no time-in-force on this path | `bitgetCapabilities.ts` |
+| Time in force | ✅ `force: ioc \| fok \| gtc \| post_only` | 🟡 The UTA body sends `timeInForce` for limit orders (`gtc` default), but the capability list is empty so the UI offers no choice | `bitgetBodies.ts`, `bitgetCapabilities.ts` |
 | Leverage / margin mode **read** | ✅ `marginMode` and `leverage` are on the position response | 🟡 Read-only, normalised | [[`src/services/tradeService.ts:2195`](../../src/services/tradeService.ts), `src/routes/api/positions/+server.ts` |
 
 ### Why each refusal is a refusal and not a gap
@@ -235,64 +227,27 @@ here"*, `capabilities` is *"what will the venue take on an order"*. Bitget
 genuinely accepts attached TP/SL, and Cachy still declares
 `tpSlAtEntry: false`, because it has no verified wire format for it.
 
-### ⚠️ `positionModes: []` is answered by an endpoint Cachy already calls
+### `positionModes` is declared, and the mode is read
 
-This one is not a "Cachy declines to call it" refusal. The field is already
-arriving, unread.
+`bitgetCapabilities.positionModes` declares `["one_way", "hedge"]`
+(`bitgetCapabilities.ts`). UTA carries no mode on the account itself:
+`/api/v3/account/assets` returns balances only. The mode arrives per position and
+per order as `holdMode` (`hedge_mode` verified live; one-way is the documented
+buy/sell mode, `14_uta_v3.md`) and `hydratePositions` feeds it into
+`accountState.positionMode`. Classic additionally returned `posMode` on
+`account/account` and `history-position` (`02_account.md`, `05_position.md`).
 
-`GET /api/v2/mix/account/account` returns `posMode` with the value
-`one_way_mode` or `hedge_mode`, sitting immediately beside `marginMode` in the
-same response object
-(`02_account.md` → *Get Single Account*, response fields). Cachy calls that
-endpoint — [`fetchBitgetAccount`](../../src/utils/server/venues/bitget.ts) at
-line 244 — and parses `available`, `locked`, `unrealizedPL`, `marginCoin` and
-`equity` from `data`. It does not read `posMode`, and does not read `marginMode`
-there either.
+**Why this is not just a tidy-up.** The order schema is mode-dependent: in hedge
+mode the close is carried by `posSide`/`tradeSide`, while in one-way mode Bitget
+*ignores* `tradeSide` entirely, so a close has to be expressed with
+`reduceOnly` instead (`04_trade.md`, `09_v1_vs_v2.md`). The error-code table
+makes the coupling explicit: `22042`, `45021` and `45020` in
+`08_error_codes.md`. A port that does not know the account's mode cannot pick a
+request shape.
 
-So the comment in
-[`bitgetCapabilities.ts`](../../src/services/exchange/bitgetCapabilities.ts) —
-*"Unknown rather than one_way: no Bitget response Cachy reads carries a
-position mode … Empty means 'do not offer the control', which is the safe
-reading of an unknown"* — is right about the conclusion and wrong about the
-premise. The premise reads as though the venue does not expose the mode. It
-does, it is documented, and it is in a payload Cachy already parses.
-
-Nothing about this is blocked. The endpoint Cachy reaches is a V1 path today
-(`/api/mix/v1/account/account`) and therefore currently answers `30032`, but
-that is true of every other row in this table and BUG-0576 covers it.
-
-**Why it is on the critical path and not just a tidy-up.** The V2 order schema
-is mode-dependent: in hedge mode the close is carried by `tradeSide`, and in
-one-way mode Bitget *ignores* `tradeSide` entirely, so a close has to be
-expressed with `reduceOnly` instead (`04_trade.md`, `09_v1_vs_v2.md`). The
-error-code table makes the coupling explicit — `22042` *"When a one-way
-position is held, trigger order cannot only reduce positions"*, `45021`
-*"When one-way position is held, the order type must also be one-way position
-type"*, `45020` *"Liquidation can only occur under two-way positions"*
-(`08_error_codes.md`). A V2 order port cannot pick a request shape without
-knowing the account's mode, so reading `posMode` is a prerequisite for
-correct order placement, not a follow-up.
-
-**Bitunix already does this**, which is the precedent:
-[`bitunixCapabilities.ts:64`](../../src/services/exchange/bitunixCapabilities.ts)
-declares `positionModes: ["one_way", "hedge"]`, and the value reaches the UI
-through `accountState.positionMode`
-([`ExchangeAccountControls.svelte:141`](../../src/components/inputs/ExchangeAccountControls.svelte)).
-Bitunix's `Get Single Account` also carries `positionMode`. The Bitget gap is
-that Cachy never asked.
-
-**Resolved 2026-10-04 (BUG-0596), with a generation correction.** The note above
-was written for Classic V2, where the mode arrives as `posMode` on the account.
-Cachy targets UTA instead, where there is no mode on the account at all:
-`/api/v3/account/assets` carries balances only. The mode arrives per position
-and per order as `holdMode` (`hedge_mode`, verified live; one-way is the
-documented buy/sell mode). So `fetchBitgetAccount` does *not* parse a mode —
-there is none to parse — and the mode reaches `accountState.positionMode`
-through the positions lane (`hydratePositions` reads `holdMode` off
-`NormalizedPosition`). `bitgetCapabilities.positionModes` declares
-`["one_way", "hedge"]`. The account-settings UI stays behind the adapter's
-`SUPPORTS.accountSettings` (false until the write formats are verified), so
-this changes what the order port may assume, not what the UI offers.
+The account-settings UI stays behind the adapter's `SUPPORTS.accountSettings`
+(false until the write formats are verified), so this changes what the order
+port may assume, not what the UI offers.
 
 ### The bulk-close answer, in full
 
@@ -306,39 +261,39 @@ every position of a symbol in hedge mode and returns
 `closeAllPositions` reads a fresh position list and issues one reduce-only
 market order per position, concurrently, through `Promise.allSettled`.
 
-The reason, in the code's own words ([[`src/services/tradeService.ts:2311`](../../src/services/tradeService.ts)): the wire format
+The reason, in the code's own words ([[`src/services/trade/closeAllPositions.ts`](../../src/services/trade/closeAllPositions.ts)): the wire format
 was unverified — *"no local reference, no sandbox run"* — and BUG-0001 forbids
 guessing it for a call that closes real positions. It also names this item: *"FEAT-0525
 pins the full Bitget reference."*
 
 So the reference now exists, and the blocker is no longer the reference. What
-remains is the sandbox run. `09_v1_vs_v2.md` has the endpoint; the migration
-that would reach it is BUG-0576.
+remains is a verified close format on the surface Cachy actually uses:
+`09_v1_vs_v2.md` documents the Classic endpoint, but Cachy's write path is UTA
+V3 (ADR-0023).
 
 Two things are worth noting for whoever picks it up. The 1 req/s limit means a
 native bulk close is not obviously faster than the loop for a handful of legs,
 though it is atomic in a way N concurrent orders are not — a partial failure
 today leaves some positions open, which is why `verifyFlat` re-reads and
-`reportFlattenShortfall` throws. And the venue is a V1 endpoint anyway, so the
-native close is not reachable until the V2 migration lands.
+`reportFlattenShortfall` throws. And the native close is a Classic V2 endpoint:
+Cachy's write path is UTA V3, where no native bulk close is wired.
 
 ### Prioritised gaps
 
-1. **Migrate to V2.** Everything else is downstream of this. BUG-0576.
-2. **Settle the query-parameter ordering question** in a sandbox. It gates
-   every read path and is cheap. See `01_sign.md`.
-3. **Read the position mode.** `posMode` is already in a payload Cachy parses
-   and is not read. The V2 order schema is mode-dependent, so this is a
-   prerequisite for step 4, not a follow-up. See the section above.
-4. **Native TP/SL on `place-order`.** The single highest-value capability the
+1. **Live trader verification of the UTA write path** (IDEA-0620). The paths,
+   bodies and parsers exist and are test-covered; no live order has run through
+   them. ⏳ rows become ✅ when it does.
+2. **Native TP/SL on `place-order`.** The single highest-value capability the
    venue already grants on an endpoint Cachy calls. Closes the unprotected
    window in BUG-0503.
-5. **Leverage / margin-mode set.** Six documented endpoints behind one refusal
-   (FEAT-0068). Self-contained and read-mostly-adjacent.
-6. **Native bulk close**, once V2 is reachable.
-7. **The WebSocket field-name mismatch** in §2.
-8. **WebSocket two-socket split** — a lifecycle change, deliberately not
-   bundled with the REST port.
+3. **Leverage / margin-mode set.** Six documented endpoints behind one refusal
+   (`SUPPORTS.accountSettings`, FEAT-0068). Self-contained and
+   read-mostly-adjacent.
+4. **Native bulk close**, once a UTA close format is verified.
+
+Query ordering is settled for `/api/v3/*` (both orders accepted, `14_uta_v3.md`).
+It stays unverified for Classic `/api/v2/*`, which Cachy refuses (ADR-0023) and
+does not need to settle.
 
 ### Capability maps
 
@@ -347,7 +302,7 @@ Three maps declare what Bitget can do. They are separate on purpose:
 | Map | File | Answers |
 |---|---|---|
 | `bitgetCapabilities` | `src/services/exchange/bitgetCapabilities.ts` | what the venue takes on an order |
-| `SUPPORTS` | [`src/services/exchange/bitgetAdapter.ts:140`](../../src/services/exchange/bitgetAdapter.ts) | what Cachy wired end-to-end |
+| `SUPPORTS` | [`src/services/exchange/bitgetAdapter.ts`](../../src/services/exchange/bitgetAdapter.ts) | what Cachy wired end-to-end |
 | `BROKER_CAPABILITIES` | [`src/config/brokerCapabilities.ts:18`](../../src/config/brokerCapabilities.ts) | native timeframes — Bitget has **no `1M`**, Bitunix does |
 
 The bar for every flag, per [`src/services/exchange/capabilityTypes.ts:56`](../../src/services/exchange/capabilityTypes.ts), is

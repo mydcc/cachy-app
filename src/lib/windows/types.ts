@@ -224,6 +224,7 @@ export type WindowType =
     | 'changelog'
     | 'privacy'
     | 'whitepaper'
+    | 'gridbot'
     | 'assistant'
     | 'channel'
     | 'academy'

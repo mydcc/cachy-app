@@ -33,11 +33,14 @@ place,
 [`alert-system.md`](alert-system.md#bot-vs-order-where-the-trigger-order-metaphor-ends)
 ("Bot vs. order"), and every other document references it rather than
 restating it. What makes the goal safe to keep — a bot owning the position it
-opens, exits through the same gate, a firing policy with limits — is in
-delivery as the bot epic
-([`FEAT-0805`](backlog/features/FEAT-0805-bot-system-v2-from-conditional-orders-to-strategies.md)),
-planned rather than shipped, and is stated as plan wherever these documents
-mention it.
+opens, exits through the same gate, a firing policy with limits, grid
+ownership — has shipped as the foundation of the bot epic
+([`FEAT-0805`](backlog/features/FEAT-0805-bot-system-v2-from-conditional-orders-to-strategies.md)):
+exits, guards and grid ownership are done and accepted in
+[ADR-0026](adr/0026-a-bot-owns-the-position-it-opens.md) and
+[ADR-0027](adr/0027-a-grid-bot-owns-an-order-set-and-its-position.md). The
+epic's remaining stages are planned rather than shipped, and are stated as
+plan wherever these documents mention them.
 
 ## Who it is for
 

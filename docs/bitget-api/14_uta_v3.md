@@ -145,9 +145,11 @@ from V1 endpoints and that the string `filledQty` appears nowhere in the mirror.
 **Absent from the mirror and from both captures:** `filledQty` exists in neither
 generation. No vendor page, no code sample and no captured envelope carries it;
 `BitgetRawOrder` declares `cumExecQty` instead, and only a comment records the
-absence (`src/utils/server/venues/bitget.ts:45`). The last `filledQty` read in
-the app is a fallback in the generic OMS mapper
-(`src/services/mappers.ts:153`), not one of the two REST order paths. UTA's order
+absence (`src/utils/server/venues/bitget.ts`). `filledQty` survives in Cachy
+only in internal types, not Bitget payloads: the grid runtime's order book
+(`src/services/alertEngine/liveGridBook.ts`, `liveGridOmsBook.ts`) and a
+fallback in the generic OMS mapper (`src/services/mappers.ts`). Neither is one
+of the two REST order paths. UTA's order
 schema splits the quantity three ways — **Documented**, transcribed from the
 vendor's samples:
 

@@ -70,6 +70,7 @@ import {
   showAlertInDesk,
   showGridInDesk,
   startGridInDesk,
+  startNewInComposer,
   startNewInDesk,
 } from "./openAlertPanel";
 import { openAutomationDesk } from "./openAutomationDesk";
@@ -89,6 +90,24 @@ describe("openAlertPanelWith", () => {
     expect(mocks.seed).toHaveBeenCalledWith({ symbol: "BTCUSDT", condition: null });
     expect(mocks.takeComposerHost).toHaveBeenCalledTimes(1);
     expect(mocks.toggleAlertsModal).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("a seed built on demand — BUG-0936", () => {
+  it("is built after the discard question, not at the press", async () => {
+    Object.assign(mocks.state, { host: "desk", hasUnsavedDraft: true });
+    let answer: (value: boolean) => void = () => {};
+    mocks.confirm.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+    let price = 1;
+    const build = vi.fn(() => ({ symbol: `P${price}`, condition: null }));
+
+    const outcome = startNewInComposer(build);
+    expect(build).not.toHaveBeenCalled();
+    price = 2;
+    answer(true);
+
+    await expect(outcome).resolves.toBe("started");
+    expect(mocks.seed).toHaveBeenCalledWith({ symbol: "P2", condition: null });
   });
 });
 

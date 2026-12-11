@@ -716,7 +716,7 @@
     {/if}
 
     <p class="text-[11px] mt-3 text-[var(--text-secondary)]">
-      {$_("settings.risk.liveGrids.notYet")}
+      {$_("settings.risk.liveGrids.howToStart")}
     </p>
   </section>
 </div>

@@ -19,7 +19,7 @@
  * Copyright (C) 2026 MYDCT
  *
  * Engine Benchmark Utility
- * Runs in-app performance comparison of GPU vs WASM vs TypeScript engines.
+ * Runs in-app performance comparison of WASM vs TypeScript engines.
  * Call `runBenchmark()` from browser console or programmatically.
  */
 
@@ -32,7 +32,7 @@ import { Decimal } from 'decimal.js';
 import { logger } from './logger';
 
 export interface BenchmarkRun {
-  engine: 'ts' | 'wasm' | 'gpu';
+  engine: 'ts' | 'wasm';
   candleCount: number;
   median: number;
   p95: number;
@@ -98,7 +98,7 @@ function percentile(values: number[], p: number): number {
  * Run benchmark for a single engine at a given data size
  */
 export async function benchmarkEngine(
-  engine: 'ts' | 'wasm' | 'gpu',
+  engine: 'ts' | 'wasm',
   klines: Kline[],
   settings: IndicatorSettings,
   warmupRuns: number,
@@ -117,13 +117,6 @@ export async function benchmarkEngine(
         const { wasmCalculator } = await import('./wasmCalculator');
         if (wasmCalculator.isAvailable()) {
              await wasmCalculator.calculate(klines, settings);
-        } else {
-             return [];
-        }
-      } else if (engine === 'gpu') {
-        const { webGpuCalculator, WebGpuCalculator } = await import('./webGpuCalculator');
-        if (await WebGpuCalculator.isSupported()) {
-             await webGpuCalculator.calculate(klines, settings);
         } else {
              return [];
         }
@@ -157,7 +150,7 @@ export async function runBenchmark(
 ): Promise<BenchmarkResults> {
   const settings = indicatorState.toJSON();
   const allRuns: BenchmarkRun[] = [];
-  const engines: ('ts' | 'wasm' | 'gpu')[] = ['ts'];
+  const engines: ('ts' | 'wasm')[] = ['ts'];
 
   // Check available engines
   try {
@@ -165,13 +158,6 @@ export async function runBenchmark(
       if (wasmCalculator.isAvailable()) engines.push('wasm');
   } catch (e) {
       logger.debug('technicals', 'Failed to load wasmCalculator', e);
-  }
-  
-  try {
-      const { WebGpuCalculator } = await import('./webGpuCalculator');
-      if (await WebGpuCalculator.isSupported()) engines.push('gpu');
-  } catch (e) {
-      logger.debug('technicals', 'Failed to load WebGpuCalculator', e);
   }
 
   for (const size of sizes) {

@@ -50,7 +50,9 @@
 import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/accountReadOrder";
     import { tpSlState } from "../../../stores/tpsl.svelte";
     import { normalizeSymbol } from "../../../utils/symbolUtils";
-    import { validateTpSlPrice, normalizePositionSide } from "../../../lib/calculators/tpsl";
+    import { surfaceTriggerPrice } from "../../../services/priceResolution";
+    import { paperState } from "../../../stores/paperTrading.svelte";
+    import { checkPositionTpSlPrice, normalizePositionSide } from "../../../lib/calculators/tpsl";
     import { marketWatcher } from "../../../services/marketWatcher";
     import { activeExchange } from "../../../services/exchange";
     import { toastService } from "../../../services/toastService.svelte";
@@ -97,7 +99,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     // FEAT-0395 -- creating an alert from the chart.
     import { conditionFromChartClick, ruleTimeframeFor } from "../../../lib/alerts/chartAlertSeed";
-    import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
+    import { startNewInComposer } from "../../../stores/alerts/openAlertPanel";
     import { DEFAULT_RULE_TIMEFRAME } from "../../../stores/alertPanel.svelte";
 
     interface Props {
@@ -207,9 +209,14 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
      * pick a side — the stored level comes from the drawing itself. No document
      * ever carries this float unrounded.
      */
-    function lastChartPrice(): number | null {
+    function lastChartPrice(
+        chartSymbol = symbol,
+        chartTimeframe = timeframe,
+    ): number | null {
         const klines =
-            marketState.data[normalizeSymbol(symbol, "bitunix")]?.klines?.[timeframe];
+            marketState.data[normalizeSymbol(chartSymbol, "bitunix")]?.klines?.[
+                chartTimeframe
+            ];
         const last = klines?.[klines.length - 1];
         if (!last) return null;
         const close = Number(last.close); // audit: safe — f64 chart seed; alert consumers re-round (chartAlertSeed.ts) or compare direction only (createDrawingAlert.ts)
@@ -287,24 +294,28 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     function armAlertFromMenu() {
         const menu = alertMenu;
         if (!menu) return;
-        const tf = ruleTimeframeFor(timeframe) ?? DEFAULT_RULE_TIMEFRAME;
-        const condition = conditionFromChartClick({
-            clickedPrice: menu.price,
-            lastPrice: lastChartPrice(),
-            decimals: priceDecimals(),
-            timeframe: tf,
-            // The candle close of the last-price series: what a level on
-            // the chart reads. The trader changes either in the price
-            // condition the composer opens on (FEAT-0843).
-            field: "close",
-            source: "last",
-        });
+        // What the trader clicked on stays fixed; only the last price, which
+        // sets the cross direction, is read after the discard question.
+        const chartSymbol = symbol;
+        const chartTimeframe = timeframe;
+        const decimals = priceDecimals();
+        const tf = ruleTimeframeFor(chartTimeframe) ?? DEFAULT_RULE_TIMEFRAME;
         closeAlertMenu();
-        openAlertPanelWith({
-            symbol: normalizeSymbol(symbol, "bitunix"),
-            condition,
+        void startNewInComposer(() => ({
+            symbol: normalizeSymbol(chartSymbol, "bitunix"),
+            condition: conditionFromChartClick({
+                clickedPrice: menu.price,
+                lastPrice: lastChartPrice(chartSymbol, chartTimeframe),
+                decimals,
+                timeframe: tf,
+                // The candle close of the last-price series: what a level on
+                // the chart reads. The trader changes either in the price
+                // condition the composer opens on (FEAT-0843).
+                field: "close",
+                source: "last",
+            }),
             timeframe: tf,
-        });
+        }));
     }
 
     /** The level as the price axis spells it, for the menu label. */
@@ -806,7 +817,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             return;
         }
 
-        openAlertPanelWith({
+        void startNewInComposer({
             symbol: drawing.symbol,
             condition: built.rule.conditions,
             timeframe: tf,
@@ -830,42 +841,34 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
      * mutation.
      */
     /*
-     * Pre-checks a dropped TP/SL line against the position before the gated
-     * mutation below. Returns true when the drop may proceed; otherwise shows
-     * the same refusal message the gate would produce and returns false.
-     * An unreadable position side is not a short — it refuses, like a wrong
-     * side does.
+     * Pre-checks a dropped TP/SL line against the live trigger price before the
+     * gated mutation below (BUG-0881). Returns true when the drop may proceed;
+     * otherwise shows the refusal the gate would produce, puts the line back,
+     * and returns false. An unreadable position side refuses, like a wrong one.
      */
     function dropPassesPrecheck(
         kind: TpSlKind,
         price: Decimal,
-        position: { entryPrice: Decimal; side: string } | undefined,
+        position: { side: string } | undefined,
+        referencePrice: Decimal | null,
         tickSize: Decimal | undefined,
     ): boolean {
         const side = position ? normalizePositionSide(position.side) : null;
         const field = kind === "takeProfit" ? "TP" : "SL";
-        const valid =
-            position !== undefined &&
-            side !== null &&
-            validateTpSlPrice(
-                field,
-                price,
-                { entryPrice: position.entryPrice, side },
-                tickSize,
-            ).valid;
-        if (!valid) {
-            toastService.error(
-                get(_)("orderGate.invalidTpSl", {
-                    values: {
-                        field,
-                        actual: price.toString(),
-                        entryPrice: position?.entryPrice.toString() ?? "—",
-                        side: side ?? "—",
-                    },
-                }),
-            );
-        }
-        return valid;
+        const refusal =
+            side === null
+                ? null
+                : checkPositionTpSlPrice(field, price, side, referencePrice, tickSize);
+        if (side !== null && refusal === null) return true;
+        toastService.error(
+            refusal
+                ? get(_)(refusal.messageKey, { values: refusal.values })
+                : get(_)("orderGate.invalidTpSlLevel", {
+                      values: { field, actual: price.toString() },
+                  }),
+        );
+        refreshTpSlLines();
+        return false;
     }
 
     async function handleTpSlDrop(kind: TpSlKind, orderId: string, price: Decimal) {
@@ -944,7 +947,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // The pre-check already refused a missing position with the invalidTpSl
         // toast; the explicit `undefined` test below is for the type-checker,
         // which cannot see through the helper.
-        if (!dropPassesPrecheck(kind, price, position, tickSize) || position === undefined) return;
+        const referencePrice = surfaceTriggerPrice(marketState.data[normalizedSymbol], paperState.enabled);
+        if (!dropPassesPrecheck(kind, price, position, referencePrice, tickSize) || position === undefined) return;
         const venueOrderId =
             // Redundant with `baseId` since the store-first resolution: when
             // the plan owns the dragged line its `sourceOrderId` IS `baseId`,
@@ -962,6 +966,15 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             tickSize,
         });
     }
+
+    /** BUG-0942: whether this chart has any TP/SL level that could be stale. */
+    const hasTpSlSubject = $derived.by(() => {
+        const normalized = normalizeSymbol(symbol, "bitunix");
+        return (
+            accountState.positions.some((p) => p.symbol === normalized) ||
+            tpSlState.hasPlansFor(normalized)
+        );
+    });
 
     /**
      * Sends the modify, or asks first — BUG-0663.
@@ -1024,6 +1037,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 context: {
                     side: request.side,
                     entryPrice: request.entryPrice,
+                    // Read at dispatch, not at drop: a confirmation dialog
+                    // can sit between the two while the market moves.
+                    referencePrice: surfaceTriggerPrice(marketState.data[request.symbol], paperState.enabled),
                 },
                 tickSize: request.tickSize,
                 // Absent when unconfirmed, not undefined: a present key
@@ -1251,12 +1267,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             quotePrecision,
         );
         const minMove = new Decimal(10).pow(-decimals).toNumber();
-        // The stock secondsVisible only affects Second-weight ticks, which
-        // never occur at >=1m timeframes - the formatters make the toggle
-        // real (UTC labels with :SS appended when enabled).
-        const axisFormatters = buildAxisFormatters(
-            settingsState.chartSecondsVisible,
-        );
+        const axisFormatters = buildAxisFormatters();
 
         chart.applyOptions({
             grid: {
@@ -1275,7 +1286,6 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 horzLine: { style: crosshairStyleMap[settingsState.chartCrosshairStyle] },
             },
             timeScale: {
-                secondsVisible: settingsState.chartSecondsVisible,
                 fixLeftEdge: settingsState.chartFixEdges,
                 fixRightEdge: settingsState.chartFixEdges,
                 tickMarkFormatter: axisFormatters.tickMarkFormatter,
@@ -1323,9 +1333,14 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     $effect(() => {
         if (!symbol || !timeframe) return;
         const channel = `kline_${timeframe}`;
-        untrack(() => marketWatcher.register(symbol, channel, "chart"));
+        // "price" carries the mark a TP/SL drop is checked against (BUG-0881).
+        untrack(() => {
+            marketWatcher.register(symbol, channel, "chart");
+            marketWatcher.register(symbol, "price", "chart");
+        });
         return () => {
             marketWatcher.unregister(symbol, channel, "chart");
+            marketWatcher.unregister(symbol, "price", "chart");
         };
     });
 
@@ -1664,17 +1679,13 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             sellLimit: $_("chart.lines.sellLimit"),
         };
 
-        const gridLevels: GridLevelLineInput[] = gridOverlay.levels.map((desc) => {
-            const priceText = desc.price.toFixed();
-            return {
-                id: desc.id,
-                price: desc.price,
-                filled: desc.filled,
-                title: desc.filled
-                    ? $_("chart.lines.gridLevelFilled", { values: { price: priceText } })
-                    : $_("chart.lines.gridLevel", { values: { price: priceText } }),
-            };
-        });
+        // The price scale's own label already carries the price; the title names the line.
+        const gridLevels: GridLevelLineInput[] = gridOverlay.levels.map((desc) => ({
+            id: desc.id,
+            price: desc.price,
+            filled: desc.filled,
+            title: desc.filled ? $_("chart.lines.gridLevelFilled") : $_("chart.lines.gridLevel"),
+        }));
 
         untrack(() => {
             void tpSlState.ensureFresh();
@@ -1748,7 +1759,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                     {@const isActive = tf === timeframe}
                     <div
                         class="flex items-center justify-between px-2 py-1.5 rounded-lg text-xs font-medium border transition-all {isActive
-                            ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] shadow-md'
+                            ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)] shadow-md'
                             : 'bg-[var(--bg-tertiary)] border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-primary)] hover:text-[var(--text-primary)]'}"
                     >
                         <button
@@ -1810,8 +1821,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
           already declines to interpolate for the same reason and shows a
           generic string. Presence is the signal; the reason lives in the
           TP/SL tab, where it can be translated properly.
+
+          BUG-0942 — only where a level could be wrong. The store's error is
+          one field for every symbol; without a position or a plan here, the
+          warning only claims something about levels that do not exist.
         -->
-        {#if tpSlState.error}
+        {#if tpSlState.error && hasTpSlSubject}
             <div
                 data-testid="tp-sl-stale"
                 role="status"

@@ -42,6 +42,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { bitgetVenue } from "./bitget";
 import type { PresignedEnvelope } from "../presignedEnvelope";
+import { normalizeBitgetOrderStatus } from "../../exchange/bitgetOrderStatus";
+import { mapToOMSOrder } from "../../../services/mappers";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -298,7 +300,30 @@ describe("Bitget signed reads on UTA (BUG-0596)", () => {
       expect(result.orders).toHaveLength(1);
       // `cumExecQty`, not the `filledQty` of no generation (BUG-0589).
       expect(result.orders[0].filled).toBe("0");
-      expect(result.orders[0].status).toBe("live");
+      expect(result.orders[0].status).toBe("NEW");
+    });
+
+    // BUG-0860: the REST reads write the vocabulary the WS path writes.
+    it.each([
+      ["pending", "partially_filled", "PART_FILLED"],
+      ["history", "canceled", "CANCELED"],
+    ])("a %s read maps %s to %s", async (type, venue, ours) => {
+      fetchMock.mockResolvedValue(
+        ok({ code: "00000", data: { list: [{ ...UTA_ORDER_FILLED, orderStatus: venue }] } }),
+      );
+
+      const result = (await bitgetVenue.executeOrder(
+        envelope,
+        { exchange: "bitget", type, limit: 10 } as never,
+        "",
+      )) as { orders: Array<{ status: string }> };
+
+      expect(result.orders[0].status).toBe(ours);
+      expect(normalizeBitgetOrderStatus(venue)).toBe(ours);
+      // The OMS reads both spellings as the same status.
+      expect(mapToOMSOrder({ orderId: "1", status: ours }).status).toBe(
+        mapToOMSOrder({ orderId: "1", status: venue }).status,
+      );
     });
 
     it("maps a filled order's cumulative fill, not a per-fill field", async () => {
@@ -316,7 +341,7 @@ describe("Bitget signed reads on UTA (BUG-0596)", () => {
 
       expect(result.orders).toHaveLength(1);
       expect(result.orders[0].filled).toBe("0.429");
-      expect(result.orders[0].status).toBe("filled");
+      expect(result.orders[0].status).toBe("FILLED");
       expect(result.orders[0].fee).toBe("4.2500586");
       expect(result.orders[0].clientId).toBe("111111111111111111");
       // UTA order endpoints carry no per-order realised PnL (fills carry

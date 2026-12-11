@@ -761,6 +761,7 @@ interface BitunixRawPosition {
   marginMode?: string | number;
   marginRate?: string | number;
   realizedPNL?: string | number;
+  funding?: string | number;
 }
 
 async function fetchBitunixPositions(
@@ -827,6 +828,9 @@ async function fetchBitunixPositions(
         ),
         marginRate: formatApiNum(p.marginRate),
         realizedPnl: formatApiNum(p.realizedPNL),
+        // The venue's cumulative funding for this position; realizedPNL
+        // excludes it (docs/bitunix-api/05_position.md).
+        funding: formatApiNum(p.funding),
         leverage: formatApiNum(p.leverage),
         // marginType: "ISOLATION" | "CROSS" as per docs.
         marginMode:

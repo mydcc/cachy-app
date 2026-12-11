@@ -133,7 +133,6 @@ function sessionWindow(from: string, to: string): { from: string; to: string } |
 /** What the veto editor offers (FEAT-0814): the trigger's kinds plus a third-party feed. */
 export const VETO_LEAF_KINDS: readonly ComboLeafKind[] = [...COMBO_LEAF_KINDS, "feed"];
 
-
 export const FEED_OPS: readonly CompareOp[] = ["gt", "gte", "lt", "lte"];
 
 /** How a reader treats a leaf kind the call site does not offer. */
@@ -205,9 +204,6 @@ export interface FeedLeaf extends LeafBase {
 }
 
 export type ComboLeaf = IndicatorLeaf | PriceLeaf | PatternLeaf | RegimeLeaf | SessionLeaf | FeedLeaf;
-
-/** An indicator row. Kept as a name because it was the only row kind in v1. */
-export type ComboRow = IndicatorLeaf;
 
 /** A group inside the root group. It holds leaves only (`MAX_COMBO_DEPTH`). */
 export interface ComboGroupNode {

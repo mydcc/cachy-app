@@ -46,7 +46,7 @@ add anything else here.
    signal anybody could forge. Re-proposing the same mechanism does not make it
    admissible.
 2. **Real-time copy trading.** One user fills in the trade form; another sees it
-   appear on their device live. `CLAUDE.md` lists *Trade-Entwürfe* (trade
+   appear on their device live. `AGENTS.md` lists *Trade-Entwürfe* (trade
    drafts) as Class A by name, so the obvious implementation is a Class A → B
    move, which ADR-0001 classifies as a `BREAKING CHANGE:`.
    There is also a leak that is not obvious from the feature description. A
@@ -174,7 +174,7 @@ for the sharer's account is wrong for everyone else's.
 
 With that payload the Class A → B move is narrow enough to make: price levels a
 user chose to broadcast in a session they deliberately started are not the trade
-draft `CLAUDE.md` protects, and the fields that make a draft sensitive are the
+draft `AGENTS.md` protects, and the fields that make a draft sensitive are the
 ones excluded. It remains a `BREAKING CHANGE:` under ADR-0001 and needs the
 changelog entry, and the session must be explicit, per-session, and default-off
 — not a setting somebody enables once and forgets.

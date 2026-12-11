@@ -98,6 +98,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     readPendingPage: async () => [],
     readPositions: async () => [],
     readPositionTpSl: async () => [],
+    readPositionHistory: async () => ({ data: [] }),
     readTrades: async () => ({ data: [] }),
     onExternalExit: () => undefined,
     fillMarks: { read: () => ({}), write: () => undefined },
@@ -197,6 +198,17 @@ describe("FEAT-0879 stage 3c — the venue's settings for the grid's own symbol"
     expect(await noMode.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
     expect(await noRead.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
     expect(await thrown.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
+  });
+});
+
+describe("BUG-0918 — whether the venue's book is owed", () => {
+  it("is owed before the first read, current after it", async () => {
+    const s = setup();
+    expect(s.wiring.env.live?.bookOwed()).toBe(true);
+
+    await s.wiring.reconcile();
+
+    expect(s.wiring.env.live?.bookOwed()).toBe(false);
   });
 });
 
@@ -624,6 +636,36 @@ describe("FEAT-0879 review 3 R1 — the venue drives the runtime", () => {
 
     await vi.waitFor(() => expect(onBookCurrent).toHaveBeenCalledTimes(1));
     expect(readPendingPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the funding notes of ended runs on every beat, with nothing running (FEAT-0904)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { wiring, records } = setup();
+      records["g-1"] = { status: "closed", liveAccountId: "acc-1" };
+      const forget = vi.fn();
+      wiring.env.forgetDroppedFunding = forget;
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(forget).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles the funding of ended runs on a beat with nothing running (FEAT-0904)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { wiring, records } = setup();
+      records["g-1"] = { status: "closed", liveAccountId: "acc-1" };
+      const settle = vi.fn();
+      wiring.env.settleEndedFunding = settle;
+      await vi.advanceTimersByTimeAsync(LIVE_GRID_BEAT_MS);
+
+      expect(settle).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("feeds the live price to the symbols a grid waits on, on every beat", async () => {

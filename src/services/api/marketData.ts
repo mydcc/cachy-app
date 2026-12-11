@@ -920,15 +920,16 @@ export async function fetchBitunixFundingRateHistory(
     limit = 30,
     priority: "high" | "normal" = "normal",
     timeout = 10000,
+    endTime?: number,
   ): Promise<FundingRateHistoryItem[]> {
     const rawSymbol = normalizeSymbol(symbol, "bitunix");
-    const key = `FUNDING_RATE_HISTORY:bitunix:${rawSymbol}:${limit}`;
+    const key = `FUNDING_RATE_HISTORY:bitunix:${rawSymbol}:${limit}:${endTime ?? ""}`;
     return requestManager.schedule(
       key,
       async (signal) => {
         try {
           const response = await fetch(
-            `/api/funding-rate?provider=bitunix&symbol=${encodeURIComponent(rawSymbol)}&limit=${limit}`,
+            `/api/funding-rate?provider=bitunix&symbol=${encodeURIComponent(rawSymbol)}&limit=${limit}${endTime === undefined ? "" : `&endTime=${endTime}`}`,
             { signal },
           );
           if (!response.ok) throw new Error("apiErrors.generic");

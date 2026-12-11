@@ -4,6 +4,8 @@ The Cachy Trading Academy is your interactive learning hub for mastering technic
 
 ## 🎓 Features
 
+The Academy is organised in four tabs: **Chart Patterns**, **Candlestick Patterns**, **Indicators** and **Market Structure**.
+
 ### Pattern Library
 
 A comprehensive database of bullish, bearish, and neutral candlestick patterns. Each entry includes:
@@ -13,12 +15,22 @@ A comprehensive database of bullish, bearish, and neutral candlestick patterns. 
 - **Trading Rules:** Entry, Stop-Loss, and Take-Profit guidelines.
 - **Indicator Confluence:** Which indicators (RSI, MACD, Volume) confirm the pattern.
 
-### Interactive Quiz
+### Indicator Lessons
 
-Test your knowledge with the built-in quiz mode.
+Each indicator lesson explains what the indicator measures, how to read it, and
+when its reading is meaningless. Lessons follow your own chart settings and can
+draw a live chart over the selected symbol.
 
-- **Identify Patterns:** You are shown a pattern and must select the correct name.
-- **Strategy Checks:** Questions about proper stop-loss placement and risk management.
+### Market Structure
+
+A cockpit for market structure, trend and regime: swing structure, the current
+regime readout, and the session context around it.
+
+### Flashcard Quiz
+
+The quiz lives on the calculator page, not in the Academy: a question-and-answer
+flashcard mode with **Tech** and **Trading** categories, including candlestick
+questions.
 
 ## 📚 Categories
 

@@ -53,9 +53,16 @@
     import { readRuleStore } from "../../../services/alertEngine/armRule";
     import { journalOrphanedGridFills } from "../../../services/alertEngine/gridBookBus";
     import {
+        discardHeldGridFill,
         discardUnreadableGridFills,
         gridJournalHold,
+        heldFillIds,
+        heldGridFills,
+        releaseHeldGridFill,
+        resetUnreadableJournal,
         unreadableGridFills,
+        unreadableJournal,
+        type HeldGridFill,
     } from "../../../services/alertEngine/liveGridFillHold";
     import {
         deleteBot,
@@ -110,7 +117,7 @@
     import Toggle from "../../shared/Toggle.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
-    import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
+    import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import LiveGridConfirm from "./LiveGridConfirm.svelte";
     import LiveGridUnsettled from "./LiveGridUnsettled.svelte";
@@ -559,6 +566,66 @@
         unreadableFills = "";
     }
 
+    /** ADR-0032 — the stored journal text the open question shows as unreadable, or "". */
+    let journalText = $state("");
+    let journalSaved = $state(false);
+    let journalResetAsked = $state(false);
+    /** ADR-0032 — fills a journal reset left, each waiting for the trader's answer. */
+    let heldFills = $state<HeldGridFill[]>([]);
+
+    /** ADR-0032 — a reset is offered only while no grid can trade. */
+    const gridsIdle = (): boolean =>
+        gridViews.every(
+            (view) =>
+                (view.status === "armed" || view.status === "closed") &&
+                view.positions.length === 0 &&
+                view.restingOrderCount === 0,
+        );
+
+    function saveJournalText(): void {
+        if (journalText === "") return;
+        try {
+            const url = URL.createObjectURL(new Blob([journalText], { type: "text/plain" }));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `cachy-journal-unreadable-${new Date().toISOString().slice(0, 10)}.txt`;
+            link.click();
+            URL.revokeObjectURL(url);
+            journalSaved = true;
+        } catch (e) {
+            logger.error("alerts", "[Automation] The unreadable journal text could not be saved", e);
+            uiState.showToast($_("settings.automation.journalSaveFailed"), "error");
+        }
+    }
+
+    function resetJournal(): void {
+        const pending = pendingDelete;
+        if (!pending || !journalSaved || !journalResetAsked) return;
+        if (!resetUnreadableJournal(journalText, gridsIdle())) {
+            journalText = unreadableJournal() ?? "";
+            journalResetAsked = false;
+            uiState.showToast($_("settings.automation.journalResetFailed"), "error");
+            return;
+        }
+        // A fill this page already booked into its journal while the stored one
+        // was unreadable waits for the trader's answer like its stored copy: its
+        // entry must not reach the new journal first.
+        const held = heldFillIds();
+        journalState.entries = journalState.entries.filter((entry) => !held.has(String(entry.id)));
+        journalText = "";
+        journalSaved = false;
+        journalResetAsked = false;
+        heldFills = heldGridFills(pending.id);
+    }
+
+    function answerHeldFill(held: HeldGridFill, journal: boolean): void {
+        const pending = pendingDelete;
+        if (!pending) return;
+        const done = journal ? releaseHeldGridFill(pending.id, held.id) : discardHeldGridFill(pending.id, held.id);
+        heldFills = heldGridFills(pending.id);
+        if (!done) uiState.showToast($_("settings.automation.heldFillFailed"), "error");
+    }
+
     function confirmDelete(): void {
         const pending = pendingDelete;
         if (!pending) return;
@@ -604,13 +671,21 @@
             }
             const hold = gridJournalHold(pending.id);
             unreadableFills = hold === "unreadable" ? unreadableGridFills(pending.id) : "";
+            journalText = hold === "journal-unreadable" ? (unreadableJournal() ?? "") : "";
+            if (journalText === "") {
+                journalSaved = false;
+                journalResetAsked = false;
+            }
+            heldFills = hold === "decision" ? heldGridFills(pending.id) : [];
             if (hold !== null) {
                 const key =
                     hold === "waiting"
                         ? "settings.automation.deleteGridUnjournalled"
                         : hold === "unreadable"
                           ? "settings.automation.deleteGridFillsUnreadable"
-                          : "settings.automation.deleteGridJournalUnreadable";
+                          : hold === "decision"
+                            ? "settings.automation.deleteGridDecision"
+                            : "settings.automation.deleteGridJournalUnreadable";
                 uiState.showToast($_(key, { values: { name: pending.name } }), "error");
                 return;
             }
@@ -851,6 +926,8 @@
         trail: { shifts: number; max: number } | null;
         /** FEAT-0851 — why a triggered start was refused, while the grid is closed on it. */
         startRefusedReason: string | null;
+        /** The trend filter holds back new entries. */
+        trendHint: TranslationKey | null;
     }
 
     /** FEAT-0879 — a live grid bound to an account that no longer exists. */
@@ -945,9 +1022,15 @@
                     life.status === "closed" && rec?.stopReason === "start_refused"
                         ? (rec.startRefusedReason ?? "")
                         : null,
+                trendHint: gridTrendHintKey(grid.trend_filter !== undefined, rec, life.status),
             };
         });
     });
+
+    /** BUG-0915 — only paper grids freeze with the paper book. */
+    let frozenPaperGridCount = $derived(
+        gridBaseViews.filter((v) => v.status === "account_unavailable" && !isLiveGrid(v.grid)).length,
+    );
 
     /** Price ticks overlay PnL without re-deriving every grid's lifecycle. */
     let gridViews = $derived.by<ControlGridView[]>(() =>
@@ -1019,7 +1102,7 @@
                 : await startGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
                 const next = gridRiskOffer(res.reason, "start", view.status);
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1049,7 +1132,7 @@
             const res = await disarmGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, gridViews.some((v) => v.grid.id === gridId && isLiveGrid(v.grid))));
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1072,7 +1155,7 @@
                   : await resumeGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
                 const next = resuming ? gridRiskOffer(res.reason, "resume", view.status) : null;
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1087,10 +1170,11 @@
         gridStopConfirmId = null;
         delete gridActionError[gridId];
         try {
+            const live = gridViews.some((view) => view.grid.id === gridId && isLiveGrid(view.grid));
             const res = await stopGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+                gridActionError[gridId] = $_(gridRefusalKey(res.reason, live));
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1352,6 +1436,53 @@
                 <Button variant="ghost" size="xs" onClick={cancelDelete}>
                     {$_("common.cancel")}
                 </Button>
+                {#if kind === "grid" && journalText !== ""}
+                    <span class="risk-badge" role="status">
+                        {$_("settings.automation.journalResetWarning")}
+                    </span>
+                    <span data-testid={`grid-delete-journal-save-${pendingDelete.id}`}>
+                        <Button variant="ghost" size="xs" onClick={saveJournalText}>
+                            {$_("settings.automation.journalSave")}
+                        </Button>
+                    </span>
+                    {#if journalSaved && !journalResetAsked}
+                        <span data-testid={`grid-delete-journal-ask-${pendingDelete.id}`}>
+                            <Button variant="danger" size="xs" onClick={() => (journalResetAsked = true)}>
+                                {$_("settings.automation.journalResetAsk")}
+                            </Button>
+                        </span>
+                    {/if}
+                    {#if journalSaved && journalResetAsked}
+                        <span class="risk-badge" role="status">
+                            {$_("settings.automation.journalResetConfirm")}
+                        </span>
+                        <span data-testid={`grid-delete-journal-reset-${pendingDelete.id}`}>
+                            <Button variant="danger" size="xs" onClick={resetJournal}>
+                                {$_("settings.automation.journalReset")}
+                            </Button>
+                        </span>
+                    {/if}
+                {/if}
+                {#if kind === "grid" && heldFills.length > 0}
+                    <span class="risk-badge" role="status">
+                        {$_("settings.automation.heldFillWarning")}
+                    </span>
+                    {#each heldFills as held (held.id)}
+                        <span class="held-fill" data-testid={`grid-delete-held-${pendingDelete.id}-${held.id}`}>
+                            <code>{held.id}</code>
+                            <span data-testid={`grid-delete-held-journal-${held.id}`}>
+                                <Button variant="ghost" size="xs" onClick={() => answerHeldFill(held, true)}>
+                                    {$_("settings.automation.heldFillJournal")}
+                                </Button>
+                            </span>
+                            <span data-testid={`grid-delete-held-discard-${held.id}`}>
+                                <Button variant="danger" size="xs" onClick={() => answerHeldFill(held, false)}>
+                                    {$_("settings.automation.heldFillDiscard")}
+                                </Button>
+                            </span>
+                        </span>
+                    {/each}
+                {/if}
                 {#if kind === "grid" && unreadableFills !== ""}
                     <span class="risk-badge" role="status">
                         {$_("settings.automation.deleteGridDiscardWarning")}
@@ -1561,16 +1692,14 @@
                 </p>
             {/if}
 
-            {#if !paperState.enabled && gridViews.some((v) => v.status === "account_unavailable")}
+            {#if !paperState.enabled && frozenPaperGridCount > 0}
                 <p
                     class="status-banner warning"
                     role="status"
                     data-testid="grids-account-unavailable"
                 >
                     {$_("settings.automation.grid.accountUnavailableBanner", {
-                        values: {
-                            count: gridViews.filter((v) => v.status === "account_unavailable").length,
-                        },
+                        values: { count: frozenPaperGridCount },
                     })}
                 </p>
             {/if}
@@ -1596,7 +1725,7 @@
                 >
                     <span>
                         {#if stoppingGrid.positions.length > 0}
-                            {$_("botsList.grid.stopConfirmWithPosition", {
+                            {$_(isLiveGrid(g) ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
                                 values: {
                                     orders: stoppingGrid.restingOrderCount,
                                     side: stoppingGrid.positions.map((p) => p.side.toUpperCase()).join(" + "),
@@ -1877,6 +2006,24 @@
                                     <td colspan="10">
                                         <p class="text-xs text-[var(--warning-color)]" role="status">
                                             {$_("botsList.grid.leverageMissing")}
+                                        </p>
+                                    </td>
+                                </tr>
+                            {/if}
+                            {#if view.status === "account_unavailable" && isLiveGrid(g)}
+                                <tr class="error-row" data-testid={`control-grid-live-unavailable-${g.id}`}>
+                                    <td colspan="10">
+                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                            {$_("botsList.grid.liveUnavailable")}
+                                        </p>
+                                    </td>
+                                </tr>
+                            {/if}
+                            {#if view.trendHint}
+                                <tr class="error-row" data-testid={`control-grid-trend-blocked-${g.id}`}>
+                                    <td colspan="10">
+                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                            {$_(view.trendHint)}
                                         </p>
                                     </td>
                                 </tr>

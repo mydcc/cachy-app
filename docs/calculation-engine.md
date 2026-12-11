@@ -14,16 +14,15 @@ crossed the boundary.
 |--------|----------|-------------|
 | **TypeScript** | Universal fallback, and the degradation target | Always available |
 | **WebAssembly** | The default in Auto mode whenever WASM is available | WebAssembly global present (note: the availability flag is optimistic — true before the module finishes loading) |
-| **WebGPU** | Explicit opt-in only | A browser with WebGPU (`navigator.gpu` + adapter; e.g. recent Chrome/Edge with hardware GPU). No version pin is enforced in code. |
 
-> The GPU engine is reachable **only** through Preferred Engine = GPU. Auto mode
-> never selects it, at any dataset size.
+A WebGPU engine existed until BUG-0931 removed it; a stored `gpu` preference is
+read as `ts`.
 
 ## How Engine Selection Works
 
-1. **Device Detection**: At startup (lazily, via a cached singleton prefetched by the strategy), Cachy detects which engines the browser supports (WASM, SIMD, WebGPU).
+1. **Device Detection**: At startup (lazily, via a cached singleton prefetched by the strategy), Cachy detects which engines the browser supports (WASM, SIMD).
 2. **Pinning**: Auto mode picks WASM when capability detection reports it, TypeScript otherwise, and then keeps that engine for the session. `selectEngine` never sees a candle count.
-3. **Preferred Engine Override**: Users can force a specific engine (TS, WASM, WebGPU) via settings (Technicals settings → Preferred Engine: Auto/TS/WASM/GPU). An explicit choice short-circuits the pinning.
+3. **Preferred Engine Override**: Users can force a specific engine (TS, WASM) via settings (Technicals settings → Preferred Engine: Auto/TS/WASM). An explicit choice short-circuits the pinning.
 4. **Degradation and recovery**: If **3 consecutive live runs** of the pinned engine exceed 500ms, `selectEngine` serves `ts` instead. The counter resets only on a successful run at or under 500ms — a slow success counts as slowness evidence — and only live runs count; benchmark runs are excluded. After a **5-minute degradation window** elapses the pinned engine is re-probed automatically, so recovery needs neither a page reload nor a settings change. The `lastMedian` field is telemetry-only (it holds the latest single sample, not a median) and does not drive the rule. Degradation is derived in [`calculation-engine-dev.md`](calculation-engine-dev.md).
 
 ## Calculation Settings
@@ -31,7 +30,7 @@ crossed the boundary.
 Two independent concepts — do not conflate them:
 
 - **Analysis presets** (Settings → System → Performance → Calculation Settings): **Light** / **Balanced** (default) / **Pro**. They control market-analysis refresh interval, cache size and news analysis — not the math engine.
-- **Engine controls** (Technicals settings): **Preferred Engine** (Auto/TS/WASM/GPU) and **History Limit**. There is no Performance Mode control — buffer-pool reuse is unconditional (`BufferPool`, with no settings gate), so there is nothing to switch.
+- **Engine controls** (Technicals settings): **Preferred Engine** (Auto/TS/WASM) and **History Limit**. There is no Performance Mode control — buffer-pool reuse is unconditional (`BufferPool`, with no settings gate), so there is nothing to switch.
 
 ## Current Engine Behavior
 
@@ -56,16 +55,14 @@ Enable **Debug Mode** (Settings → System → Performance sub-tab) to see:
 
 Illustrative figures, not asserted by tests (`engine_benchmark.test.ts` only budgets the TypeScript path: 100 candles < 100ms, 1000 < 200ms, 5000 < 750ms, 10000 < 1500ms):
 
-| Dataset | TypeScript | GPU |
-|---------|-----------|-----|
-| 1,000 candles | ~15ms | ~20ms (dispatch overhead) |
-| 5,000 candles | ~37ms | ~15ms |
-| 10,000 candles | ~86ms | ~25ms |
-| 50,000 candles | ~301ms | ~50ms |
+| Dataset | TypeScript |
+|---------|-----------|
+| 1,000 candles | ~15ms |
+| 5,000 candles | ~37ms |
+| 10,000 candles | ~86ms |
+| 50,000 candles | ~301ms |
 
-GPU benefits increase with dataset size due to parallel processing.
-
-> Illustrative figures on modern hardware. Run `npx vitest run src/tests/performance/engine_benchmark.test.ts` to reproduce the TypeScript column only; GPU figures are illustrative and unasserted.
+> Illustrative figures on modern hardware. Run `npx vitest run src/tests/performance/engine_benchmark.test.ts` to reproduce them.
 
 ## What this engine is not: the rule evaluator
 

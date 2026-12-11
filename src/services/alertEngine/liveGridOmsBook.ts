@@ -89,6 +89,7 @@ export function mapOmsPosition(position: OMSPosition): {
   positionId?: string;
   entryPrice?: string;
   leverage?: string;
+  funding?: string;
 } {
   return {
     symbol: position.symbol,
@@ -97,6 +98,8 @@ export function mapOmsPosition(position: OMSPosition): {
     ...(position.positionId !== undefined ? { positionId: position.positionId } : {}),
     entryPrice: position.entryPrice.toString(),
     leverage: position.leverage.toString(),
+    // FEAT-0904: absent stays absent, so "not read" never reads as zero.
+    ...(position.funding !== undefined ? { funding: position.funding.toString() } : {}),
   };
 }
 

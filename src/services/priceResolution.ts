@@ -58,9 +58,6 @@ export const MAX_MARK_PRICE_AGE_MS = 10_000;
  */
 export type QuoteSource = "ws" | "rest";
 
-/** Display-level source: the stored source, or an analysis snapshot. */
-export type MarketQuoteSource = QuoteSource | "snapshot";
-
 export interface PriceInputs {
   /** Store mark price (WS primary, REST bridge). */
   markPrice: Decimal | null | undefined;
@@ -182,4 +179,44 @@ export function resolveMarketQuote(
     return { price: lastPrice, stale: false, source: lastPriceSource, ageMs };
   }
   return { price: lastPrice, stale: true, source: lastPriceSource, ageMs };
+}
+
+/**
+ * The price a venue evaluates a TP/SL trigger of this stop type against
+ * (BUG-0881), or `null` when it is not provably fresh. No substitution between
+ * mark and last: a level checked against the other one can fire at once.
+ */
+export function freshTriggerPrice(
+  data:
+    | {
+        markPrice?: Decimal | null;
+        markPriceUpdatedAt?: number;
+        lastPrice?: Decimal | null;
+        lastPriceUpdatedAt?: number;
+      }
+    | undefined,
+  stopType: "MARK_PRICE" | "LAST_PRICE" = "MARK_PRICE",
+  now: number = Date.now(),
+): Decimal | null {
+  const price = stopType === "MARK_PRICE" ? data?.markPrice : data?.lastPrice;
+  const stamp = stopType === "MARK_PRICE" ? data?.markPriceUpdatedAt : data?.lastPriceUpdatedAt;
+  return isPrice(price) && isFresh(stamp, now) ? price : null;
+}
+
+/**
+ * The reference a TP/SL surface judges a level against. The paper simulator
+ * fires on the last price whatever the stop type says, so in paper mode the
+ * surface reads that one too; without a fresh last price it falls back to the
+ * stop type's own price, and the simulator re-checks against its feed anyway.
+ */
+export function surfaceTriggerPrice(
+  data: Parameters<typeof freshTriggerPrice>[0],
+  paper: boolean,
+  stopType: "MARK_PRICE" | "LAST_PRICE" = "MARK_PRICE",
+  now: number = Date.now(),
+): Decimal | null {
+  return (
+    (paper ? freshTriggerPrice(data, "LAST_PRICE", now) : null) ??
+    freshTriggerPrice(data, stopType, now)
+  );
 }

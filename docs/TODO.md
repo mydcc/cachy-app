@@ -173,41 +173,7 @@ with a test.
 
 ## 4. ✅ GPU-accelerated CHOP (Choppiness) indicator writes to a field nobody reads
 
-**Roadmap item 21.** **RESOLVED** (2026-08-10). Tracked as
-[`BUG-0005`](backlog/bugs/BUG-0005-gpu-chop-field-mismatch.md), which has the
-confirmed UI read site and the fix.
-
-**Decision:** the GPU path now matches the WASM/CPU reference —
-`result.advanced.choppiness = { value, state }` — confirmed against
-`TechnicalsPanel.svelte:568-582`, the UI read site. `TechnicalsData` keeps
-that field as already declared; nothing changed there.
-
-Found while typing `webGpuCalculator.ts`'s
-`injectResult()`. Low severity (WebGPU is the optional acceleration path,
-most users run the WASM/CPU calculator), not fixed here — needs the same
-"confirm with a test" treatment as everything else in this file.
-
-`injectResult(..., category: 'volatility')` is only ever called for one
-indicator: `this.injectResult(result, 'CHOP', chop, closes, 'volatility')`
-(`webGpuCalculator.ts:526`). It writes the value to
-`result.volatility['CHOP']` — a key `TechnicalsData.volatility` doesn't
-declare (only `atr`/`bb` are declared fields).
-
-The WASM/CPU reference implementation computes the same indicator
-differently: `wasmCalculator.ts:320-324` puts it under
-`result.advanced.choppiness = { value, state }`, a completely different
-location with a completely different shape (an object with `value`/`state`,
-not a bare number).
-
-**Consequence, not yet confirmed against a running app:** whatever UI reads
-Choppiness data presumably reads `result.advanced.choppiness` (matching the
-WASM path, the one most users run) — if so, the GPU path's CHOP value is
-computed and then written somewhere nothing reads, i.e. the Choppiness
-indicator silently doesn't update for users on the GPU acceleration path.
-**The decision:** confirm what the UI actually reads, then either move the
-GPU path's CHOP output to `result.advanced.choppiness` to match, or decide
-`volatility.CHOP` is the intended home and update the WASM path and the
-`TechnicalsData` type to match instead.
+**OBSOLETE.** The WebGPU engine was removed with BUG-0931.
 
 ## 5. ✅ `src/utils/WasmTechnicalsCalculator.ts` appears to be unreachable
 
@@ -983,10 +949,10 @@ empty icon slots in the shortcut menu, traced to a `maskable`-only shortcut
 icon Android's shortcut renderer doesn't handle — was fixed by reverting
 those to a plain `purpose: "any"` icon.
 
-Still open, tracked in `BUG-0038`'s acceptance criteria, unrelated to this
-item: `www.cachy.app` still serves the wrong TLS certificate (a real,
-separate infra bug); `cachy.app` hasn't had the `http2 on;` fix applied yet
-(only `dev.cachy.app` was).
+Still open as deployment follow-ups, outside this item and no longer tracked
+by it (`BUG-0038` is closed): `www.cachy.app` still serves the wrong TLS
+certificate (a real, separate infra bug); `cachy.app` hasn't had the
+`http2 on;` fix applied yet (only `dev.cachy.app` was).
 
 ## 25. ✅ `IframeWindow`/`WindowManager.openIframe()` appear to be unreachable
 

@@ -63,7 +63,7 @@ vi.mock("../../stores/tpsl.svelte", () => ({
 }));
 
 vi.mock("../../stores/market.svelte", () => ({
-    marketState: { symbolMeta: { BTCUSDT: { symbol: "BTCUSDT", quotePrecision: 2 } } },
+    marketState: { data: {}, symbolMeta: { BTCUSDT: { symbol: "BTCUSDT", quotePrecision: 2 } } },
 }));
 
 /*
@@ -76,6 +76,7 @@ vi.mock("./ModalFrame.svelte", async () => ({
 }));
 
 import TpSlCreateModal from "./TpSlCreateModal.svelte";
+import { marketState } from "../../stores/market.svelte";
 
 /** Zero entry price, deliberately — see the file header. */
 const POSITION = {
@@ -92,9 +93,15 @@ const POSITION = {
 let host: HTMLElement;
 let component: Record<string, unknown> | null = null;
 
+/** The live price levels are judged against (BUG-0881). */
+function seedQuote(price: number) {
+    (marketState as unknown as { data: unknown }).data = { BTCUSDT: { markPrice: new Decimal(price), markPriceUpdatedAt: Date.now(), lastPrice: new Decimal(price), lastPriceUpdatedAt: Date.now() } };
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     plansFor.mockReturnValue({});
+    seedQuote(100);
     host = document.createElement("div");
     document.body.appendChild(host);
 });
@@ -501,5 +508,23 @@ describe("BUG-0550 — a wrong-side price never reaches the transport", () => {
         await settleAsync();
 
         expect(placePositionTpSl).not.toHaveBeenCalled();
+    });
+});
+
+describe("BUG-0881 — a break-even stop on an open position", () => {
+    it("sends a long stop above entry and below the market", async () => {
+        seedQuote(110);
+        render({ ...POSITION, entryPrice: new Decimal(100) });
+
+        const input = field("tpsl-trigger-SL");
+        setValue(input, "105");
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        settle();
+        buttonSaying(lookup("modals.createTpSl.submit")).click();
+        await settleAsync();
+
+        expect(placePositionTpSl).toHaveBeenCalledTimes(1);
+        const sent = placePositionTpSl.mock.calls.at(-1)?.[0] as { stopLoss?: { price: Decimal } };
+        expect(sent.stopLoss?.price.toString()).toBe("105");
     });
 });

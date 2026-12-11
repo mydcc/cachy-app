@@ -2,7 +2,7 @@
 id: IDEA-0564
 title: Seam-level TPSL tests for tick misalignment and position-less drops
 type: idea
-status: specced
+status: ready
 priority: P3
 milestone: none
 editions: [community, pro, private]

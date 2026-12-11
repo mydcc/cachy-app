@@ -10,7 +10,7 @@ reasoning that was true at the time.
 
 Cachy handles real money. The expensive failures are not typos, they are
 architectural claims that quietly stop being true — a privacy guarantee in the
-whitepaper that the code no longer honours, a "Local-First" rule in `CLAUDE.md`
+whitepaper that the code no longer honours, a "Local-First" rule in `AGENTS.md`
 that a later feature broke. An ADR makes the boundary explicit enough that a
 violation is visible in review instead of discovered by a user.
 
@@ -41,7 +41,7 @@ Do **not** write one for ordinary features, refactors, or bug fixes.
 | [0003](0003-edition-boundary.md) | The core runs without a server; editions are additive | Proposed |
 | [0004](0004-spacetimedb-data-scope.md) | What SpacetimeDB is allowed to hold, and who operates it | Accepted |
 | [0005](0005-extension-model.md) | Extensions are tiered by capability, and isolation comes first | Proposed |
-| [0006](0006-one-window-stacking-authority.md) | Every overlay goes through the window manager, and there is one stacking authority | Proposed |
+| [0006](0006-one-window-stacking-authority.md) | Every overlay goes through the window manager, and there is one stacking authority | Accepted |
 | [0007](0007-exchange-adapter-boundary.md) | Every exchange sits behind one client-side adapter; session and gateway layers stay put | Accepted |
 | [0008](0008-refuse-unsupported-verbs-before-they-travel.md) | A verb the venue cannot perform is refused before it travels; reads resolve empty, writes throw | Accepted |
 | [0009](0009-candle-depth-and-background-store-isolation.md) | A candle request delivers the depth it asks for, and background work stays out of the foreground's store | Proposed |
@@ -62,11 +62,12 @@ Do **not** write one for ordinary features, refactors, or bug fixes.
 | [0024](0024-settings-store-split-behind-facade.md) | The settings store splits behind a facade, gated on explicit autosave ownership | Accepted |
 | [0025](0025-academy-lesson-fields.md) | Academy lesson fields are four prose keys, placement is a catalogue property | Proposed |
 | [0026](0026-a-bot-owns-the-position-it-opens.md) | A bot owns the position it opens | Accepted |
-| [0027](0027-a-grid-bot-owns-an-order-set-and-its-position.md) | A grid bot owns an order set and its position | Accepted (amendment proposed: FEAT-0851) |
+| [0027](0027-a-grid-bot-owns-an-order-set-and-its-position.md) | A grid bot owns an order set and its position | Accepted |
 | [0028](0028-a-bot-executes-against-one-account.md) | A bot executes against one account, and only that account's bots are shown | Accepted |
 | [0029](0029-an-external-feed-names-its-source-and-its-age.md) | An external feed names its source and its age, and an unreadable veto fails open | Accepted |
 | [0030](0030-a-strategy-draft-goes-out-browser-direct-and-comes-back-unarmed.md) | A strategy draft goes out browser-direct under its own consent, and comes back unarmed | Accepted |
 | [0031](0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md) | A live grid trades one account, behind the gate and inside the trader's own limits | Proposed |
 | [0032](0032-an-unreadable-journal-is-saved-before-it-is-replaced.md) | An unreadable journal is saved before it is replaced, and only on the trader's word | Proposed |
+| [0033](0033-a-grid-backtest-is-a-stated-pessimistic-simulation-of-the-same-document.md) | A grid backtest is a stated, pessimistic simulation of the same document | Proposed |
 
 _Statuses move to `Accepted` when the pull request introducing them merges._

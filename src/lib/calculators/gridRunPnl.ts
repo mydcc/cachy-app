@@ -25,7 +25,8 @@
  * fees) and the realised total (every close, less every opening fee). The
  * unrealised part is the caller's, because it moves with the price.
  *
- * The paper account books no funding, so there is no funding term here.
+ * The paper account books no funding, so there is no funding term here. A live
+ * run's funding is kept apart, in `gridRunFunding.ts`.
  */
 
 import { Decimal } from "decimal.js";
