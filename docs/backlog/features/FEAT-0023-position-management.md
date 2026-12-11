@@ -2,7 +2,7 @@
 id: FEAT-0023
 title: Manage open positions without leaving Cachy
 type: feature
-status: ready
+status: specced
 priority: P1
 milestone: M3
 editions: [community, pro, private]
@@ -171,6 +171,32 @@ rather than before mounting; the test harness reads its capabilities from a
 dependency the derived would have. A third test pins the consequence: a tab the
 venue does not have must not stay active, or the content chain — which has no
 `{:else}` — renders an empty panel with nothing highlighted.
+
+## Blocked
+
+State on 2026-12-11: every control that can be built today is built. The two
+open criteria cannot be closed by an agent.
+
+1. **Trailing stop ([`FEAT-0335`](FEAT-0335-trailing-stop.md)).** Bitunix
+   documents no placement endpoint for it (public docs searched again on this
+   date). Bitget documents one, but FEAT-0335 first requires it to be verified
+   against the live venue.
+2. **Live verification.** No record of the controls being exercised on a funded
+   account was found; Part 2 of
+   [`IDEA-0620`](../ideas/IDEA-0620-bitget-uta-zero-balance-test-protocol.md)
+   waits on the deposit decision.
+
+**Needed from the trader**, with the smallest position each venue allows, on
+every venue where the control is offered:
+
+- [ ] Change the stop and the take-profit, including a break-even stop above
+      entry on a long ([`BUG-0881`](../bugs/BUG-0881-breakeven-stop-above-entry.md),
+      needs its fix deployed)
+- [ ] Close part of the position
+- [ ] Add to the position and compare the average entry with the venue's
+- [ ] Flash close
+
+Check each against the exchange's own UI, not against the success message.
 
 ## Out of scope
 
