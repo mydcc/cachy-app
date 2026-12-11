@@ -8,9 +8,7 @@ This file is the single source of truth for all coding agents.
 
 ```bash
 npm install
-npx playwright install   # required before npm run test:e2e or npm run test:gpu; without it
-                         # Playwright reports "Executable doesn't exist" and the GPU gate
-                         # fails for a reason that has nothing to do with the code
+npx playwright install   # required before npm run test:e2e
 npm run dev          # builds WASM first via scripts/build_wasm.sh
 npm run build        # Production build (including WASM)
 npm run check        # Type check via svelte-check (run on demand; CI verifies PRs automatically)
@@ -39,7 +37,6 @@ The dev/build process uses the WASM module in `technicals-wasm/` (`scripts/build
 - **A folder/pattern:** `bash scripts/run-lowpri.sh npx vitest run --project=unit src/services/tradeService`
 - **Changed files only (git-based):** `npm run test:changed`
 - **Pure-logic `unit` project only:** `npm run test:unit`
-- **WebGPU shaders or `webGpuCalculator.ts`:** `npm run test:gpu` (~10s). It holds every GPU indicator to the JS path in headless Chromium, which provides a software WebGPU adapter, so no GPU is needed. No CI workflow runs Playwright, so this suite is a local and pre-release gate: a green CI run says nothing about it.
 
 Rules:
 

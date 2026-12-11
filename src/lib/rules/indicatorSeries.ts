@@ -21,11 +21,10 @@
  * ## One normative path
  *
  * The JS implementations in `utils/indicators.ts` are the *only* path that
- * decides whether an alert fires. Not the WASM path, not the WebGPU path —
- * even when a chart on screen has already computed the same numbers there.
+ * decides whether an alert fires. Not the WASM path — even when a chart on screen has already computed the same numbers there.
  *
  * The reason is that a trader's alert must not depend on whether a GPU context
- * happened to be available. `BUG-0005` is the standing proof that the paths do
+ * happened to load. `BUG-0005` is the standing proof that the paths do
  * diverge in this codebase, and a divergence that changes a verdict on a
  * money-moving surface is not a rendering artefact. Cross-path comparison is a
  * measurement (FEAT-0028 slice C), taken in tests and behind a developer

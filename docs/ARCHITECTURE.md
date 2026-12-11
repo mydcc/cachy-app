@@ -123,7 +123,7 @@ groups that matter:
 | **Execution gate** | `orderGate.ts` | The one checkpoint between order construction and transport. `tradeService.signedRequest` refuses a state-mutating order without a pass from it — see [FEAT-0011](backlog/features/FEAT-0011-preflight-order-verification.md) |
 | **Order placement** | `orderPlacementService.ts`, `exchangeCapabilities.ts` | Entry plus its protection as one unit, then verified separately — an attached stop that was dropped looks like a success until someone looks. Never auto-closes an unprotected entry — [FEAT-0021](backlog/features/FEAT-0021-order-types.md) |
 | **Calculation** | `calculatorService.ts`, `calculationStrategy.ts`, `tradeCalculator.svelte.ts` | Orchestrates `lib/calculator.ts` |
-| **Technicals** | `technicalsService.ts`, `wasmCalculator.ts`, `webGpuCalculator.ts`, `activeTechnicalsManager.svelte.ts` | Three engines behind one service: WASM, WebGPU, JS |
+| **Technicals** | `technicalsService.ts`, `wasmCalculator.ts`, `activeTechnicalsManager.svelte.ts` | Two engines behind one service: WASM, JS |
 | **Rule engine** | `src/services/alertEngine/` (`armRule.ts`, `botStore.ts`, `botOrders.ts`), `src/lib/rules/` (schema, types) | `RuleDocument` evaluation on candle close, firing into the sink in `src/stores/alerts.svelte.ts`; plus the Automation envelope: alerts promote to `simulate` bots, bot orders submit through `orderPlacementService` into the same gate — [ADR-0012](adr/0012-a-strategy-is-checkable-data-not-code-and-not-a-model-s-opinion.md), [ADR-0020](adr/0020-automation-envelope-promotion-and-simulate-bots.md) |
 | **Analysis** | `marketWatcher.ts`, `marketAnalyst.ts`, `chartPatterns.ts`, `candlestickPatterns.ts`, `mdaService.ts` | |
 | **Data** | `storageService.ts`, `dbService.ts`, `backupService.ts`, `csvService.ts`, `serializationService.ts`, `dataRepairService.ts` | `localStorage` and IndexedDB |
@@ -142,8 +142,7 @@ Two things here are load-bearing and easy to miss:
   `httpErrors.ts`, `marketDataError.ts`, `symbolParam.ts`,
   and `exchangeResponse.ts` (which owns `readExchangeJson`, the
   19-digit-ID-safe reader).
-- **`technicalsCalculator.ts` / `indicators.ts`** — the JS indicator path, next to `../shaders/*.wgsl` for
-  the WebGPU engine.
+- **`technicalsCalculator.ts` / `indicators.ts`** — the JS indicator path.
 
 `crypto/`, `exchange/` and `safeJson.ts` (the 19-digit-ID guard) round it out.
 There is a second logger at `src/services/logger.ts`, distinct from

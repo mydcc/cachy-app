@@ -20,9 +20,7 @@
  * context. In auto mode it pins WASM, and WASM returns latest values only, so
  * both readers got no divergences and no confluence. These tests stand in for
  * WASM with a result shaped the way it returns one and check that the service
- * hands out the derived fields anyway. WebGPU runs the TS reference itself and
- * must pass through untouched: re-voting its summary over the rows it appends
- * would flip the action (see BUG-0930).
+ * hands out the derived fields anyway.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -35,16 +33,6 @@ const engine = vi.hoisted(() => ({ result: null as TechnicalsData | null, calls:
 vi.mock("./wasmCalculator", () => ({
   wasmCalculator: {
     isAvailable: () => true,
-    calculate: async () => {
-      engine.calls++;
-      return engine.result;
-    },
-  },
-}));
-
-vi.mock("./webGpuCalculator", () => ({
-  WebGpuCalculator: { isSupported: async () => true },
-  webGpuCalculator: {
     calculate: async () => {
       engine.calls++;
       return engine.result;
@@ -94,25 +82,5 @@ describe("technicalsService.calculateTechnicals completes engine results (BUG-09
     expect(result.divergences).toEqual(ref.divergences);
     expect(result.summary).toEqual(ref.summary);
     expect(result.confluence).toEqual(ref.confluence);
-  });
-
-  it("hands out the gpu result as the engine returned it", async () => {
-    const data = klines(300, 5);
-    const settings = { ...structuredClone(DEFAULT_INDICATOR_SETTINGS), preferredEngine: "gpu" } as IndicatorSettings;
-    const ref = calculateAllIndicators(data, settings);
-    // A row the reference never emits, as webGpuCalculator appended until
-    // BUG-0930: a re-vote would count it and change the summary.
-    const gpuSummary = { buy: 9, sell: 0, neutral: 0, action: "Buy" as const };
-    engine.result = {
-      ...ref,
-      summary: gpuSummary,
-      movingAverages: [...ref.movingAverages, { name: "SMA20", value: 1, signal: 0, action: "Neutral" }],
-    };
-
-    const result = await technicalsService.calculateTechnicals(data, settings);
-
-    expect(engine.calls).toBe(1);
-    expect(result).toBe(engine.result);
-    expect(result.summary).toEqual(gpuSummary);
   });
 });

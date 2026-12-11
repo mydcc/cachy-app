@@ -2083,7 +2083,6 @@ export type TranslationKey =
   | "settings.technicals.optimization.engines.auto"
   | "settings.technicals.optimization.engines.ts"
   | "settings.technicals.optimization.engines.wasm"
-  | "settings.technicals.optimization.engines.gpu"
   | "settings.technicals.pnlMode"
   | "settings.technicals.favorites"
   | "settings.technicals.pnlModes.absolute"

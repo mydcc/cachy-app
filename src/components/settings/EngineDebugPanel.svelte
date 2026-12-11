@@ -55,12 +55,11 @@
         return `${mb.toFixed(1)}MB`;
     }
     
-    const engines = ['ts', 'wasm', 'gpu', 'ts-fallback'] as const;
+    const engines = ['ts', 'wasm', 'ts-fallback'] as const;
 
     const engineLabels: Record<string, string> = {
         ts: 'TS',
         wasm: 'WASM',
-        gpu: 'GPU',
         'ts-fallback': 'TS-FB'
     };
 
@@ -103,7 +102,6 @@
     const totalEngineCalls = $derived(
         (telemetry.stats?.ts.calls ?? 0)
         + (telemetry.stats?.wasm.calls ?? 0)
-        + (telemetry.stats?.gpu.calls ?? 0)
         + (telemetry.stats?.['ts-fallback']?.calls ?? 0)
     );
 </script>
@@ -122,7 +120,6 @@
             <span class="cap" class:cap-on={telemetry.capabilities.wasm}>WASM</span>
             <span class="cap" class:cap-on={telemetry.capabilities.simd}>SIMD</span>
             <span class="cap" class:cap-on={telemetry.capabilities.sharedMemory}>SharedMem</span>
-            <span class="cap" class:cap-on={telemetry.capabilities.gpu}>GPU</span>
         </div>
     </div>
 

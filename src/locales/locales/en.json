@@ -2364,8 +2364,7 @@
         "engines": {
           "auto": "Auto (Recommended)",
           "ts": "TypeScript",
-          "wasm": "WebAssembly",
-          "gpu": "GPU (Experimental)"
+          "wasm": "WebAssembly"
         }
       },
       "pnlMode": "PnL Display Mode",

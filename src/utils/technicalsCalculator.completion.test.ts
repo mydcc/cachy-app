@@ -18,8 +18,8 @@
 // @vitest-environment node
 
 /*
- * BUG-0929: the WASM and WebGPU engines return each indicator's latest value
- * only, so their results carried no divergences, no pivot basis, a 0/0/0
+ * BUG-0929: the WASM engine returns each indicator's latest value only, so its
+ * results carried no divergences, no pivot basis, a 0/0/0
  * summary and no confluence. `completeEngineResult` derives those fields.
  *
  * The guard: hand it the reference result with exactly those fields emptied

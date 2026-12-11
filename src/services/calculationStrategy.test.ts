@@ -20,8 +20,6 @@ const capabilitiesMock = vi.hoisted(() => ({
     wasm: true,
     wasmSIMD: true,
     wasmThreads: false,
-    gpu: true,
-    gpuFeatures: [],
     crossOriginIsolated: false,
     sharedMemory: false,
     cpuCores: 8,
@@ -45,8 +43,6 @@ const baseCaps = {
   wasm: true,
   wasmSIMD: true,
   wasmThreads: false,
-  gpu: true,
-  gpuFeatures: [] as string[],
   crossOriginIsolated: false,
   sharedMemory: false,
   cpuCores: 8,
@@ -72,7 +68,7 @@ describe('CalculationStrategy.exportTelemetry', () => {
     });
 
     const t = strategy.exportTelemetry();
-    expect(t.capabilities).toEqual({ ts: true, wasm: true, simd: true, sharedMemory: false, gpu: true });
+    expect(t.capabilities).toEqual({ ts: true, wasm: true, simd: true, sharedMemory: false });
     expect(t.context).toEqual({ lowBattery: false, lowMemory: false, isMobile: false });
   });
 

@@ -139,7 +139,7 @@
                                     id="perf-engine"
                                     label={$_("settings.technicals.engine")}
                                     bind:value={indicatorState.preferredEngine}
-                                    options={[{value: "auto", label: $_("settings.technicals.optimization.engines.auto")}, {value: "ts", label: $_("settings.technicals.optimization.engines.ts")}, {value: "wasm", label: $_("settings.technicals.optimization.engines.wasm")}, {value: "gpu", label: $_("settings.technicals.optimization.engines.gpu")}]}
+                                    options={[{value: "auto", label: $_("settings.technicals.optimization.engines.auto")}, {value: "ts", label: $_("settings.technicals.optimization.engines.ts")}, {value: "wasm", label: $_("settings.technicals.optimization.engines.wasm")}]}
                                 />
                             </div>
                             <div class="flex justify-between items-center pt-2 border-t border-[var(--border-color)] mt-2">
