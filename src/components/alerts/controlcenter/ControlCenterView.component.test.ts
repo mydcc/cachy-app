@@ -358,12 +358,15 @@ describe("FEAT-0749: ControlCenterView", () => {
 
             // FEAT-0853: the grid is open in the desk's inspector, so with the
             // dialog gone Escape goes there first, innermost, not to the desk.
+            // The typed grid is unsaved, so the pane asks first (BUG-0877).
             dialog.close();
+            const confirm = vi.spyOn(modalState, "show").mockResolvedValue(true);
             const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
             window.dispatchEvent(escape);
             expect(escape.defaultPrevented).toBe(true);
+            await vi.waitFor(() => expect(alertPanelState.host).toBe("composer"));
+            expect(confirm).toHaveBeenCalledTimes(1);
             expect(close).not.toHaveBeenCalled();
-            expect(alertPanelState.host).toBe("composer");
         } finally {
             paperState.setEnabled(false);
         }
@@ -684,6 +687,54 @@ describe("FEAT-0749: ControlCenterView", () => {
                 expect(alertPanelState.host).toBe("composer");
                 expect(alertPanelState.openId).toBeNull();
             } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        // BUG-0877: closing the pane dropped what the trader had typed.
+        it.each([
+            ["its close button", () => target.querySelector<HTMLButtonElement>('[data-testid="cc-inspector-close"]')!.click()],
+            ["Escape", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))],
+        ])("asks before %s drops an unsaved draft", async (_label, closePane) => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const confirm = vi.spyOn(modalState, "show").mockResolvedValue(false);
+            try {
+                render();
+                selectAlarm("a");
+                const name = pane()!.querySelector<HTMLInputElement>(".name-input")!;
+                name.value = "Edited";
+                name.dispatchEvent(new Event("input", { bubbles: true }));
+                flushSync();
+
+                closePane();
+                await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+                await tick();
+                expect(pane(), "the declined question closed the pane").not.toBeNull();
+                expect(alertPanelState.draft.name).toBe("Edited");
+
+                confirm.mockResolvedValue(true);
+                closePane();
+                await vi.waitFor(() => expect(pane()).toBeNull());
+                expect(alertPanelState.openId).toBeNull();
+            } finally {
+                confirm.mockRestore();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("closes an untouched draft without asking — BUG-0877", () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const confirm = vi.spyOn(modalState, "show");
+            try {
+                render();
+                selectAlarm("a");
+                target.querySelector<HTMLButtonElement>('[data-testid="cc-inspector-close"]')!.click();
+                flushSync();
+
+                expect(confirm).not.toHaveBeenCalled();
+                expect(pane()).toBeNull();
+            } finally {
+                confirm.mockRestore();
                 localStorage.removeItem("cachy_rules_v1");
             }
         });
