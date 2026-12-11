@@ -60,7 +60,7 @@ with no manual sync:
 - nested worktree: **fails on the first run** with
   `[TSCONFIG_ERROR] Failed to load tsconfig '$app/tsconfig': Tsconfig not found`,
   passes on the second (the plugin created the worktree's own `$app` too late)
-- same layout with `"prepare": "svelte-kit sync || true"` added before
+- same layout with `"prepare": "svelte-kit sync"` added before
   `npm ci`: nested worktree passes on the **first** run
 
 The `node:module` half of the old message did not reproduce; the optimizer
@@ -76,9 +76,10 @@ with the config changes since.
 ## Fix
 
 Applied (2026-12-11): a `prepare` script runs `svelte-kit sync` on every
-`npm ci`, so the shared checkout always has `node_modules/$app`. `|| true`
-keeps installs without a usable `svelte-kit` binary from failing; `kit` is a
-runtime dependency, so `--omit=dev` deploys also run it. The in-config sync
+`npm ci`, so every install has `node_modules/$app` before the first test run.
+A failing sync fails the install rather than degrading silently to the old
+first-run failure; `kit` is a runtime dependency, so `--omit=dev` deploys also
+run it (checked on a config-less staging install: exit 0). The in-config sync
 plugin stays as a fallback for clones that skipped scripts. The AGENTS.md
 workaround is replaced by a note.
 

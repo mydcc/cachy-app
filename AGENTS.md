@@ -255,10 +255,9 @@ git worktree add .worktrees/<session> -b <first-branch> origin/develop
 # then work exclusively in .worktrees/<session>/
 
 # No manual sync needed: the `prepare` script runs `svelte-kit sync` on every
-# `npm ci`, which creates `node_modules/$app/tsconfig.json` in the shared
-# checkout. A nested worktree resolves `extends: "$app/tsconfig"` against that
-# parent's node_modules (BUG-0944). If the shared checkout predates this
-# script, run `npm ci` or `npx svelte-kit sync` there once.
+# `npm ci`, which creates `node_modules/$app/tsconfig.json` (BUG-0944). Run
+# `npm ci` in the worktree; `npx svelte-kit sync` is the equivalent one-off
+# for a checkout whose package.json predates the script.
 ```
 
 **Per task inside the session worktree:**
