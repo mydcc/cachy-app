@@ -2,7 +2,10 @@
 id: BUG-0877
 title: Closing the desk's inspector drops an unsaved draft without asking
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: opencode
+branch: fix/bug-0877-inspector-discard
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -46,9 +49,24 @@ dialog).
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect and fails without the fix
-- [ ] The test passes with the fix
-- [ ] Closing the pane with an untouched draft still asks nothing
+- [x] A test reproduces the defect and fails without the fix
+- [x] The test passes with the fix
+- [x] Closing the pane with an untouched draft still asks nothing
+
+## Implementation notes
+
+- The pane's close button and Escape ask `confirmDiscard()` while
+  `hasUnsavedDraft`.
+- Closing the desk window itself still drops the draft without asking: an
+  unmount cannot wait for a dialog.
+- Found in review and not fixed here (outside this item):
+  - "New alert" in the desk still replaces an unsaved pane draft without
+    asking (`openBuilder` → `openAlertPanelWith`).
+  - `WindowContainer` stops `keydown` propagation, so Escape pressed on a
+    focused element inside a window never reaches the desk's
+    `<svelte:window>` handler; it works only with the focus outside.
+  - The discard dialog itself takes no focus and cannot be dismissed with
+    Escape.
 
 ## Out of scope
 
