@@ -165,7 +165,7 @@ export function mapToOMSOrder(data: any): OMSOrder {
         status: status,
         price: parseDecimal(data.price),
         amount: parseDecimal(data.qty || data.amount),
-        filledAmount: parseDecimal(data.dealAmount || data.filledQty),
+        filledAmount: parseDecimal(data.dealAmount),
         timestamp: created > 0 ? created : Date.now(),
         // A live grid matches its fills by this id (FEAT-0879).
         ...(clientId !== undefined ? { clientOrderId: clientId } : {}),
