@@ -2,7 +2,7 @@
 id: BUG-0938
 title: The composer's own "start new" replaces an unsaved draft without asking
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -32,10 +32,13 @@ The button skips the discard question.
 
 Ask through `alertPanelState.confirmDiscard` when the draft has unsaved edits.
 
+The `New grid` button beside it had the same cause and asks too, as does the
+grid editor's Cancel, which shares the handler.
+
 ## Acceptance criteria
 
-- [ ] A test reproduces the silent replacement and fails without the fix
-- [ ] An untouched draft is replaced without a question
+- [x] A test reproduces the silent replacement and fails without the fix
+- [x] An untouched draft is replaced without a question
 
 ## Out of scope
 

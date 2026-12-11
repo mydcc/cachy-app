@@ -252,7 +252,16 @@
         };
     });
 
-    function newGrid() {
+    /**
+     * BUG-0938: the discard question, asked only over unsaved input. True when
+     * the trader keeps the draft.
+     */
+    async function keepsDraft(): Promise<boolean> {
+        return alertPanelState.hasUnsavedDraft && !(await alertPanelState.confirmDiscard());
+    }
+
+    async function newGrid() {
+        if (await keepsDraft()) return;
         alertPanelState.startGrid();
     }
 
@@ -333,7 +342,8 @@
         alertPanelState.mode = alertPanelState.mode === mode ? "build" : mode;
     }
 
-    function startNew() {
+    async function startNew() {
+        if (await keepsDraft()) return;
         alertPanelState.startSignal(alertPanelState.draft.symbol);
     }
 

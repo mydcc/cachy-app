@@ -256,6 +256,49 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(el.querySelectorAll("details[data-scope]").length).toBeGreaterThan(0);
   });
 
+  it.each([
+    ["declined", false],
+    ["confirmed", true],
+  ])("asks before New grid replaces an edited draft, %s — BUG-0938", async (_name, answer) => {
+    const confirm = vi.spyOn(alertPanelState, "confirmDiscard").mockResolvedValue(answer);
+    try {
+      const el = render();
+      alertPanelState.draft.name = "Edited";
+      flushSync();
+
+      el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      flushSync();
+
+      expect(alertPanelState.gridMode).toBe(answer);
+      expect(alertPanelState.draft.name === "Edited").toBe(!answer);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it.each([
+    ["declined", false],
+    ["confirmed", true],
+  ])("asks before New alert replaces an edited grid, %s — BUG-0938", async (_name, answer) => {
+    const confirm = vi.spyOn(alertPanelState, "confirmDiscard").mockResolvedValue(answer);
+    try {
+      const el = render();
+      el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
+      flushSync();
+      expect(confirm).not.toHaveBeenCalled();
+      alertPanelState.gridTouched = true;
+
+      el.querySelector<HTMLButtonElement>('[data-testid="start-new"]')!.click();
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      flushSync();
+
+      expect(alertPanelState.gridMode).toBe(!answer);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   /** The segment a header control currently has checked. */
   function checked(el: HTMLElement, testid: string): string | null {
     return (
@@ -991,6 +1034,25 @@ describe("FEAT-0846: a stored bot in the inspector", () => {
 
     const status = el.querySelector<HTMLElement>('[data-testid="arm-status"]')!;
     expect(status.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveBotReady);
+  });
+
+  it("keeps an edited stored rule when the discard is declined — BUG-0938", async () => {
+    const confirm = vi.spyOn(alertPanelState, "confirmDiscard").mockResolvedValue(false);
+    try {
+      alertPanelState.loadForEdit("bot-1");
+      const el = render();
+      alertPanelState.draft.name = "Edited";
+      flushSync();
+
+      el.querySelector<HTMLButtonElement>('[data-testid="start-new"]')!.click();
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      flushSync();
+
+      expect(alertPanelState.draft.name).toBe("Edited");
+      expect(alertPanelState.openId).toBe("bot-1");
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   it("goes back to an alert when a new draft starts", () => {
