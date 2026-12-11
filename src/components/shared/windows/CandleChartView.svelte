@@ -99,7 +99,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     // FEAT-0395 -- creating an alert from the chart.
     import { conditionFromChartClick, ruleTimeframeFor } from "../../../lib/alerts/chartAlertSeed";
-    import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
+    import { startNewInComposer } from "../../../stores/alerts/openAlertPanel";
     import { DEFAULT_RULE_TIMEFRAME } from "../../../stores/alertPanel.svelte";
 
     interface Props {
@@ -302,7 +302,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             source: "last",
         });
         closeAlertMenu();
-        openAlertPanelWith({
+        void startNewInComposer({
             symbol: normalizeSymbol(symbol, "bitunix"),
             condition,
             timeframe: tf,
@@ -808,7 +808,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             return;
         }
 
-        openAlertPanelWith({
+        void startNewInComposer({
             symbol: drawing.symbol,
             condition: built.rule.conditions,
             timeframe: tf,

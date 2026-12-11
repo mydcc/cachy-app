@@ -472,7 +472,7 @@ export function mappedIndicatorRefs(
 }
 
 /**
- * The seed the indicator entry point hands to `openAlertPanelWith`.
+ * The seed the indicator entry point hands to `startNewInComposer`.
  *
  * `null` unless `cardAlertAvailability` answers `armable` — `indicatorRefsFrom`
  * asks it — so the button and the seed cannot disagree about which cards are

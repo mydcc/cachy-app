@@ -49,8 +49,17 @@ describe("FEAT-0752: the drawing bell seeds the panel", () => {
     it("opens the panel with the drawing instead of arming it", () => {
         const fn = alertOnSelectedDrawing();
 
-        expect(fn).toContain("openAlertPanelWith");
+        expect(fn).toContain("startNewInComposer");
         expect(fn).toContain("drawing: { id: drawing.id, symbol: drawing.symbol }");
         expect(fn).not.toMatch(/armDrawingAlert\s*\(/);
+    });
+});
+
+// Both chart entry points must put the discard question first; the unasked
+// opener would replace an unsaved draft in silence.
+describe("BUG-0936: the chart never replaces a draft unasked", () => {
+    it("opens the panel only through startNewInComposer", () => {
+        expect(source).not.toContain("openAlertPanelWith");
+        expect(source.match(/void startNewInComposer\(/g)).toHaveLength(2);
     });
 });

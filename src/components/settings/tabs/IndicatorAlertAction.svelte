@@ -41,7 +41,7 @@
 -->
 
 <script lang="ts">
-    import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
+    import { startNewInComposer } from "../../../stores/alerts/openAlertPanel";
     import {
         cardAlertAvailability,
         cardAlertSource,
@@ -108,7 +108,7 @@
             tradeState.symbol,
         );
         if (seed === null) return;
-        openAlertPanelWith(seed);
+        void startNewInComposer(seed);
     }
 </script>
 
