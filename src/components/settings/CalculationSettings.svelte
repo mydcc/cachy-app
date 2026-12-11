@@ -511,7 +511,7 @@
 
     .current-value {
         font-weight: var(--font-semibold);
-        color: var(--accent-color);
+        color: var(--text-primary);
         font-size: 0.9rem;
     }
 
@@ -606,7 +606,7 @@
 
     .info-item .value {
         font-weight: var(--font-semibold);
-        color: var(--accent-color);
+        color: var(--text-primary);
         font-size: 0.95rem;
     }
 

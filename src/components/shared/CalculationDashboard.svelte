@@ -401,7 +401,7 @@
     .card-value-small {
         font-size: 1.1rem;
         font-weight: var(--font-semibold);
-        color: var(--accent-color);
+        color: var(--text-primary);
     }
 
     .progress-bar {
@@ -447,7 +447,7 @@
     .profile-badge {
         font-size: 0.85rem;
         font-weight: var(--font-semibold);
-        color: var(--accent-color);
+        color: var(--text-primary);
     }
 
     /* Symbols List */
