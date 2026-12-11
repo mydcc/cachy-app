@@ -132,7 +132,7 @@
             class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border-color)] transition-all
                    focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-color)]
                    {canAsk
-                ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] hover:opacity-90'
+                ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] hover:bg-[var(--btn-accent-hover-bg)]'
                 : 'bg-[var(--bg-secondary)] text-[var(--text-tertiary)] cursor-not-allowed'}"
             disabled={!canAsk}
             onclick={ask}

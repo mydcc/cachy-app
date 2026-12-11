@@ -155,9 +155,22 @@
      * Focus goes back to the row that was open, which is still in the list.
      * Dropping a keyboard user at the top of the document because they closed
      * a pane is the failure this avoids.
+     *
+     * An unsaved draft is dropped only after the discard question (BUG-0877).
+     * Closing the desk itself cannot ask: an unmount cannot wait for a dialog.
      */
     async function closeInspector() {
         const openId = alertPanelState.openId;
+        if (alertPanelState.hasUnsavedDraft) {
+            if (!(await alertPanelState.confirmDiscard())) {
+                // The dialog took the focus; Escape needs the desk to have it.
+                if (win) windowManager.bringToFront(win.id);
+                inspectorPane?.focus();
+                return;
+            }
+            // The answer is about the draft that was asked about, nothing else.
+            if (alertPanelState.host !== "desk" || alertPanelState.openId !== openId) return;
+        }
         alertPanelState.closeDeskHost();
         await tick();
         focusInspectorRow(openId);

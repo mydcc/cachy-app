@@ -44,7 +44,7 @@
             <a href={lang === 'de' ? '/de/whitepaper' : '/whitepaper'} class="hover:text-[var(--accent-color)] transition-colors">{dict.app.whitepaper}</a>
          </nav>
 
-         <a href="/" class="bg-[var(--accent-color)] text-[var(--btn-accent-text)] px-4 py-2 rounded-lg text-sm font-bold hover:brightness-110 transition-all flex items-center gap-2 shadow-lg">
+         <a href="/" class="bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[var(--btn-accent-hover-bg)] transition-all flex items-center gap-2 shadow-lg">
             <span>{dict.app.launchApp}</span>
             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd" />

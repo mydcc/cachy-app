@@ -573,7 +573,7 @@
             <div
               class="suggestion-item p-2 cursor-pointer transition-colors {i ===
               selectedSuggestionIndex
-                ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)]'
+                ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)]'
                 : 'hover:bg-[var(--bg-tertiary)]'}"
               onclick={() => selectSuggestion(s)}
               onkeydown={(e) => handleKeyDownSuggestion(e, s)}

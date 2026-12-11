@@ -88,7 +88,7 @@
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]/50 border-b-2 md:border-b-0 md:border-l-2 border-transparent')
         : 'px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ' +
           (isActive
-            ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)]'
+            ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]')}"
       onclick={(event) => select(tab.id, event)}
       type="button"
