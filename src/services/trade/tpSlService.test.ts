@@ -28,10 +28,12 @@ vi.mock("../omsService", () => ({
     omsService: { getPositions: vi.fn(() => [] as Array<{ symbol: string }>) },
 }));
 
-vi.mock("../tpslNormalize", () => ({
+vi.mock("../tpslNormalize", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../tpslNormalize")>()),
     normalizeTpSlRows: (rows: unknown[]) => rows,
 }));
 
+import { TpSlPartialReadError } from "../tpslNormalize";
 import {
     createTpSlService,
     type TpSlPorts,
@@ -340,5 +342,58 @@ describe("BUG-0663 — modifyTpSlOrder confirmation intent", () => {
         // the question differently from a missing one in a spread merge.
         expect("confirmAs" in intent).toBe(false);
         expect("confirmedAt" in intent).toBe(false);
+    });
+});
+
+describe("createTpSlService — a symbol that could not be read (BUG-0941)", () => {
+    it("reports the failed symbol beside the rows it did read", async () => {
+        const { omsService } = await import("../omsService");
+        (omsService.getPositions as ReturnType<typeof vi.fn>).mockReturnValue([
+            { symbol: "ETHUSDT" },
+        ]);
+        const signedRequest = vi.fn(async (_e: string, p: { params: { symbol?: string } }) => {
+            if (p.params.symbol === "ETHUSDT") throw new Error("ip not allowed");
+            return { rows: [ORDER] };
+        });
+        const { ports } = makePorts({
+            signedRequest: signedRequest as unknown as TpSlPorts["signedRequest"],
+        });
+
+        const thrown = await createTpSlService(ports).fetchTpSlOrders().catch((e) => e);
+        // The store branches on `instanceof`, so identity is part of the contract.
+        expect(thrown).toBeInstanceOf(TpSlPartialReadError);
+        expect(thrown).toMatchObject({ orders: [ORDER], failedSymbols: ["ETHUSDT"] });
+        (omsService.getPositions as ReturnType<typeof vi.fn>).mockReturnValue([]);
+    });
+
+    async function readWithVenueError(message: string) {
+        const { omsService } = await import("../omsService");
+        (omsService.getPositions as ReturnType<typeof vi.fn>).mockReturnValue([]);
+        const signedRequest = vi.fn(async () => {
+            throw new Error(message);
+        });
+        const { ports } = makePorts({
+            signedRequest: signedRequest as unknown as TpSlPorts["signedRequest"],
+        });
+        return createTpSlService(ports).fetchTpSlOrders().catch((e) => e);
+    }
+
+    it("treats exactly code 2 as 'symbol not found', which is no plan", async () => {
+        await expect(readWithVenueError("Bitunix API error code: 2 - no such symbol")).resolves.toEqual([]);
+    });
+
+    it("does not let a longer code that starts with 2 pass as 'symbol not found'", async () => {
+        const thrown = await readWithVenueError("Bitunix API error code: 20001 - Market not exists");
+        expect(thrown).toBeInstanceOf(TpSlPartialReadError);
+        expect((thrown as TpSlPartialReadError).failedSymbols).toEqual(["BTCUSDT"]);
+    });
+
+    it("does not treat an unrelated message containing 'code: 2' as 'symbol not found'", async () => {
+        // Anchored to the route's envelope spelling: a proxy/gateway text
+        // that merely contains `code: 2` is a failed read (partial), never
+        // a complete "no plan" — that reading was BUG-0941's failure class.
+        const thrown = await readWithVenueError("upstream gateway code: 2 - weird");
+        expect(thrown).toBeInstanceOf(TpSlPartialReadError);
+        expect((thrown as TpSlPartialReadError).failedSymbols).toEqual(["BTCUSDT"]);
     });
 });

@@ -69,6 +69,7 @@ vi.mock("../../services/marketWatcher", () => ({
 
 vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: {
+        isStale: () => false,
         ensureFresh: vi.fn(),
         invalidate: vi.fn(),
         // The real PositionsList reads these per row; the dedup test could

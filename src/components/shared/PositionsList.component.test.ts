@@ -28,8 +28,10 @@ const settings = vi.hoisted(() => ({
 }));
 vi.mock("../../stores/settings.svelte", () => ({ settingsState: settings }));
 
+const tpSlStale = vi.hoisted(() => ({ value: false }));
 vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: {
+        isStale: () => tpSlStale.value,
         hasPlansFor: vi.fn(() => false),
         plansFor: vi.fn(() => ({})),
     },
@@ -450,6 +452,45 @@ describe("FEAT-0808 — a bot-opened position carries a badge back to the Bots t
             expect(scrolled.getAttribute("data-position-id")).toBe("paper-pos-1");
         } finally {
             scrollIntoView.mockRestore();
+        }
+    });
+});
+
+describe("BUG-0941 — a position whose plans could not be read says so", () => {
+    const SAMPLE_POSITION: OMSPosition = {
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: new Decimal("0.5"),
+        entryPrice: new Decimal("64000"),
+        markPrice: new Decimal("65000"),
+        unrealizedPnl: new Decimal("500"),
+        leverage: new Decimal("10"),
+        marginMode: "cross",
+        liquidationPrice: new Decimal("58000"),
+        margin: new Decimal("3200"),
+        marginRate: new Decimal("0.025"),
+        realizedPnl: new Decimal("25"),
+    };
+    it("shows the stale note on the card, and only then", async () => {
+        const mountCard = async () => {
+            component = mount(PositionsList, {
+                target: host,
+                props: { positions: [SAMPLE_POSITION] },
+            }) as never;
+            await settle();
+        };
+        await mountCard();
+        expect(host.textContent).not.toContain("may be out of date");
+        unmount(component as never);
+        component = null;
+        host.innerHTML = "";
+
+        tpSlStale.value = true;
+        try {
+            await mountCard();
+            expect(host.textContent).toContain("TP/SL levels for BTCUSDT may be out of date");
+        } finally {
+            tpSlStale.value = false;
         }
     });
 });

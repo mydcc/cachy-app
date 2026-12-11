@@ -58,8 +58,9 @@ vi.mock("../../services/exchange", () => ({
 
 const plansFor = vi.hoisted(() => vi.fn(() => ({} as Record<string, unknown>)));
 const invalidate = vi.hoisted(() => vi.fn());
+const isStale = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../../stores/tpsl.svelte", () => ({
-    tpSlState: { plansFor, invalidate },
+    tpSlState: { plansFor, invalidate, isStale },
 }));
 
 vi.mock("../../stores/market.svelte", () => ({
@@ -101,6 +102,7 @@ function seedQuote(price: number) {
 beforeEach(() => {
     vi.clearAllMocks();
     plansFor.mockReturnValue({});
+    isStale.mockReturnValue(false);
     seedQuote(100);
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -526,5 +528,32 @@ describe("BUG-0881 — a break-even stop on an open position", () => {
         expect(placePositionTpSl).toHaveBeenCalledTimes(1);
         const sent = placePositionTpSl.mock.calls.at(-1)?.[0] as { stopLoss?: { price: Decimal } };
         expect(sent.stopLoss?.price.toString()).toBe("105");
+    });
+});
+
+describe("BUG-0941 — held plans from an earlier read are not edited", () => {
+    it("places instead of modifying, and says why", async () => {
+        isStale.mockReturnValue(true);
+        plansFor.mockReturnValue({
+            loss: { scopeGuess: "position", triggerPrice: "90", orderId: "old-sl" },
+        });
+        render();
+
+        expect(field("tpsl-create-sl-price").value).toBe("");
+        expect(host.querySelector("[data-testid='tpsl-create-stale']")?.textContent).toContain(
+            "replaces any plan that exists",
+        );
+        // The money-relevant half of the warning: the leg the trader leaves
+        // empty is dropped by the replace. Pin the clause that names the loss.
+        expect(host.querySelector("[data-testid='tpsl-create-stale']")?.textContent).toContain(
+            "a leg left empty is dropped",
+        );
+
+        setValue(field("tpsl-create-sl-price"), "80");
+        buttonSaying(lookup("modals.createTpSl.submit")).click();
+        await settleAsync();
+
+        expect(placePositionTpSl).toHaveBeenCalledTimes(1);
+        expect(modifyPositionTpSl).not.toHaveBeenCalled();
     });
 });

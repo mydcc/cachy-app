@@ -77,6 +77,7 @@ function asList(pair: Record<string, unknown>): Array<Record<string, unknown>> {
 }
 vi.mock("../stores/tpsl.svelte", () => ({
     tpSlState: {
+        isStale: () => false,
         invalidate: () => {},
         ensureFresh: async () => {},
         plansFor: () => {

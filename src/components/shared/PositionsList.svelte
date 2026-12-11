@@ -684,6 +684,11 @@
                    position has none, and equally absent before the first
                    fetch resolves: there is nothing to show in either case,
                    so neither gets a row. -->
+              {#if tpSlState.isStale(pos.symbol)}
+                <div class="text-[10px] text-[var(--danger-color)] py-1" role="status">
+                  {$_("chartView.tpSlStale", { values: { symbol: pos.symbol } })}
+                </div>
+              {/if}
               {#if tpSlState.hasPlansFor(pos.symbol)}
                 {@const plans = tpSlState.plansFor(pos.symbol)}
                 <div

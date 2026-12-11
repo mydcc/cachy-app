@@ -63,7 +63,11 @@ export type ProtectionState =
     | "placed"
     /** Not requested by the trader. */
     | "none"
-    /** Requested, and NOT there. The position is unprotected. */
+    /**
+     * Requested, and not confirmed. Either it is NOT there (the position is
+     * unprotected) or the plans could not be read at all — then the result
+     * carries `protectionKnown: false`.
+     */
     | "failed";
 
 export interface PlacementResult {
@@ -78,6 +82,12 @@ export interface PlacementResult {
      * whole module exists to make impossible to miss.
      */
     unprotected: boolean;
+    /**
+     * False when the venue's plans could not be read, so neither "protected"
+     * nor "unprotected" is known (BUG-0941). `unprotected` is still true when a
+     * stop was wanted: a caller that reads only that flag fails closed.
+     */
+    protectionKnown?: boolean;
     /** i18n key describing what went wrong, when something did. */
     errorKey?: string;
     /**
@@ -419,8 +429,12 @@ class OrderPlacementService {
             return entryPositionId;
         };
 
+        let replacedOnce = false;
         for (let attempt = 0; attempt <= STOP_RETRY_ATTEMPTS; attempt++) {
-            const orders = await this.readOrders(plan.symbol);
+            const read = await this.readOrders(plan.symbol);
+            // BUG-0941: rows held from an earlier read prove nothing.
+            const unknown = tpSlState.isStale(plan.symbol);
+            const orders = unknown ? [] : read;
             // BUG-0502 — existence is not evidence. Each half only settles
             // on the plan this request produced: new, correctly priced, on
             // this entry's side — and, where both ids are known, on this
@@ -448,6 +462,34 @@ class OrderPlacementService {
                   )
                 : false;
 
+            // BUG-0941: the plans could not be read, so nothing below can say
+            // whether the stop is there. Try to place it once, then report
+            // unknown. No further reads: each is a full multi-symbol request
+            // against a venue that just failed to answer. The place endpoint
+            // replaces the one position-wide plan (BUG-0687), so a re-place
+            // must carry the requested target leg or it drops it —
+            // `replaceStop` receives `want` for exactly that.
+            if (unknown) {
+                if (want.wantsStop && replacePossible && !replacedOnce) {
+                    await this.replaceStop(plan, want);
+                }
+                // Nothing wanted → nothing unknown to report. Claiming
+                // "stop unknown" for a deliberately bare entry would be a
+                // false alarm on a money path.
+                const anyLegWanted = want.wantsStop || want.wantsTarget;
+                return {
+                    stopLoss: want.wantsStop ? "failed" : "none",
+                    takeProfit: want.wantsTarget ? "failed" : "none",
+                    unprotected: want.wantsStop,
+                    ...(anyLegWanted ? { protectionKnown: false } : {}),
+                    errorKey: !anyLegWanted
+                        ? undefined
+                        : want.wantsStop
+                          ? "orderEntry.errors.protectionUnknown"
+                          : "orderEntry.errors.targetUnknown",
+                };
+            }
+
             const stopSettled = !want.wantsStop || stop;
             const targetSettled = !want.wantsTarget || target;
 
@@ -467,7 +509,8 @@ class OrderPlacementService {
                     "market",
                     `[Placement] Stop not present for ${plan.symbol}, retry ${attempt + 1}/${STOP_RETRY_ATTEMPTS}`,
                 );
-                await this.replaceStop(plan);
+                replacedOnce = true;
+                await this.replaceStop(plan, want);
                 await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_DELAY_MS));
                 continue;
             }
@@ -555,7 +598,10 @@ class OrderPlacementService {
      * UNPROTECTED outcome instead of guessing at an unverified request
      * format.
      */
-    private async replaceStop(plan: EntryPlan): Promise<void> {
+    private async replaceStop(
+        plan: EntryPlan,
+        want?: { wantsTarget: boolean },
+    ): Promise<void> {
         if (!capabilitiesOf(plan.exchange).tpSlStandalone) {
             return;
         }
@@ -574,6 +620,13 @@ class OrderPlacementService {
                 symbol: plan.symbol,
                 positionId,
                 stopLoss: { price: plan.stopLossPrice },
+                // The place endpoint replaces the position's one plan
+                // (BUG-0687): re-placing the stop without the requested
+                // target leg would silently drop that leg. Re-sending the
+                // identical target price is harmless either way.
+                ...(want?.wantsTarget && plan.takeProfits[0]
+                    ? { takeProfit: { price: plan.takeProfits[0] } }
+                    : {}),
                 context: { side: plan.tradeType, entryPrice: plan.entryPrice },
             });
         } catch (error) {
