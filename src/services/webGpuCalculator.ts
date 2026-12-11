@@ -35,7 +35,7 @@ import momShader from '../shaders/momentum.wgsl?raw';
 import type { Kline, TechnicalsData } from './technicalsTypes';
 import { deriveChoppinessState } from './technicalsTypes';
 import type { IndicatorSettings } from '../types/indicators';
-import { calculateIndicatorsFromArrays } from '../utils/technicalsCalculator'; // Fallback
+import { calculateIndicatorsFromArrays } from '../utils/technicalsCalculator'; // rows, divergences, summary, confluence
 import { toNumFast } from '../utils/fastConversion';
 
 /**
@@ -451,8 +451,10 @@ export class WebGpuCalculator {
   // --- Composites ---
   //
   // Indicators assembled from several shader passes. They live here rather than
-  // inline in calculate() so the FEAT-0439 parity suite can run exactly the
-  // arithmetic that reaches the chart instead of re-assembling it in the test.
+  // inline in calculate() so the FEAT-0439 parity suite runs the arithmetic
+  // calculate() uses instead of re-assembling it in the test. Since BUG-0930,
+  // calculate() still uses calculateBollinger only; HMA, MACD and Stochastic
+  // are exercised by the parity suite alone.
 
   async calculateHma(data: Float32Array, length: number): Promise<Float32Array> {
       const len = data.length;

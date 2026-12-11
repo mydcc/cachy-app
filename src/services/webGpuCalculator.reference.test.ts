@@ -119,4 +119,23 @@ describe("webGpuCalculator.calculate (BUG-0930)", () => {
     expect(new Set(keys).size).toBe(keys.length);
     expect([...result.oscillators, ...result.movingAverages].map((row) => row.value)).not.toContain(SENTINEL);
   });
+
+  it("still writes the fields the GPU owns", async () => {
+    const settings = settingsWithGpu();
+    for (const key of ["atr", "mfi", "volumeMa", "choppiness", "bollingerBands", "superTrend", "vwap"] as const) {
+      settings[key] = { ...settings[key], enabled: true } as never;
+    }
+    settings.volumeMa = { ...settings.volumeMa, maType: "sma" };
+    const { calc } = stubbedCalculator();
+
+    const result = await calc.calculate(klines(400, 11), settings);
+
+    expect(result.volatility?.atr).toBe(SENTINEL);
+    expect(result.volatility?.bb?.middle).toBe(SENTINEL);
+    expect(result.advanced?.mfi?.value).toBe(SENTINEL);
+    expect(result.advanced?.volumeMa).toBe(SENTINEL);
+    expect(result.advanced?.choppiness?.value).toBe(SENTINEL);
+    expect(result.advanced?.superTrend?.value).toBe(SENTINEL);
+    expect(result.advanced?.vwap).toBe(SENTINEL);
+  });
 });
