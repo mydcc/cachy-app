@@ -16,9 +16,9 @@
  */
 
 /**
- * BUG-0858: Bitget's `orders` channel and, since BUG-0860, its order reads report `live` / `partially_filled` /
- * `filled` / `canceled` (`07_websocket_private.md`, mismatch table 2), while
- * the account store speaks the canonical uppercase vocabulary and closes an
+ * BUG-0858: Bitget reports `live` / `partially_filled` / `filled` / `canceled`
+ * on the `orders` channel (`07_websocket_private.md`, mismatch table 2) and on
+ * its order reads (`04_trade.md`, BUG-0860), while the account store speaks the canonical uppercase vocabulary and closes an
  * order only on `FILLED` / `CANCELED` / `PART_FILLED_CANCELED`. Translating
  * here keeps the store on one vocabulary; a verbatim pass-through left every
  * terminal Bitget order in the open-orders book. An undocumented value is

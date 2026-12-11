@@ -260,7 +260,7 @@ async function fetchBitgetPendingOrders(
         filled: formatApiNum(o.cumExecQty) || "0",
         avgPrice: formatApiNum(o.avgPrice) || "0",
         // The store's vocabulary, as the WS path writes it (BUG-0860).
-        status: normalizeBitgetOrderStatus(o.orderStatus) as string,
+        status: normalizeBitgetOrderStatus(o.orderStatus) ?? "",
         time: Number(o.createdTime) || 0,
         fee: formatApiNum(o.feeDetail?.[0]?.fee) || "0",
         // UTA order endpoints carry no per-order realised PnL (fills carry
@@ -305,7 +305,7 @@ async function fetchBitgetHistoryOrders(
         filled: formatApiNum(o.cumExecQty) || "0",
         avgPrice: formatApiNum(o.avgPrice) || "0",
         // The store's vocabulary, as the WS path writes it (BUG-0860).
-        status: normalizeBitgetOrderStatus(o.orderStatus) as string,
+        status: normalizeBitgetOrderStatus(o.orderStatus) ?? "",
         time: Number(o.createdTime) || 0,
         // A live order has no fills yet, so no fee exists to read — the
         // documented unfilled-orders sample carries no fee field at all.

@@ -78,8 +78,8 @@ store's vocabulary from every producer:
 - `normalizeBitgetOrderStatus` lives in
   `src/utils/exchange/bitgetOrderStatus.ts`; the WS service and both REST
   reads call it.
-- `liveBookOrderOf` benefits too: it read a REST `partially_filled` as `NEW`
-  and now reads it as `PARTIALLY_FILLED`.
+- `liveBookOrderOf` would read `PART_FILLED` correctly now, but the live grid
+  only reads Bitunix today.
 - Checked against the documented vocabulary and fixtures only, not against a
   live account.
 

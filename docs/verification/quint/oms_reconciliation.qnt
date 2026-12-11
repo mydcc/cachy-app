@@ -19,8 +19,7 @@
 //   - IDEA-0563: Private WS teardown demotes live balance to unmeasured without touching paper snapshots
 //   - BUG-0858: Bitget sends lowercase order statuses; the adapter now maps them
 //     into the store's close set, so the model's single vocabulary is faithful
-//     where it mirrors the WS path (REST hydration still stores the venue
-//     spelling, display-only, BUG-0860)
+//     (the REST reads translate the same way since BUG-0860)
 //   - BUG-0859: addOptimisticOrder bypassed the ring-buffer capacity check; both
 //     entry points now share one capacity-checked insert
 //
