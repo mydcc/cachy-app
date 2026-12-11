@@ -32,10 +32,10 @@ import chopShader from '../shaders/choppiness.wgsl?raw';
 import wrShader from '../shaders/williams_r.wgsl?raw';
 import momShader from '../shaders/momentum.wgsl?raw';
 
-import type { Kline, TechnicalsData, IndicatorResult } from './technicalsTypes';
+import type { Kline, TechnicalsData } from './technicalsTypes';
 import { deriveChoppinessState } from './technicalsTypes';
 import type { IndicatorSettings } from '../types/indicators';
-import { calculateIndicatorsFromArrays } from '../utils/technicalsCalculator'; // Fallback
+import { calculateIndicatorsFromArrays } from '../utils/technicalsCalculator'; // rows, divergences, summary, confluence
 import { toNumFast } from '../utils/fastConversion';
 
 /**
@@ -331,64 +331,21 @@ export class WebGpuCalculator {
     // 2. Identify what runs on GPU vs CPU
     const useGpuForSma = settings.sma.enabled !== false;
     
-    // 3. Run CPU Calculation (excluding GPU parts if possible, or just overwrite)
-    // Run Base CPU Calc (settings handles enables)
+    // 3. Run the TS reference for every row, divergence, summary and
+    // confluence. Arguments in the signature's order (BUG-0930: they used to
+    // be shifted, so every row was computed from the wrong series).
     const result = calculateIndicatorsFromArrays(
-        times, opens, highs, lows, closes, volumes,
+        highs, lows, closes, opens, volumes, times,
         settings
     );
 
-    // 4. Run GPU Calculation
+    // 4. Run the GPU passes for the fields below. The oscillator and
+    // moving-average rows stay the reference's: those honour each
+    // indicator's source and thresholds and carry its action, which the
+    // shaders do not. Appending shader rows next to them doubled every
+    // indicator as an extra Neutral vote (BUG-0930).
     if (useGpuForSma && this.device) {
         try {
-            // --- Moving Averages ---
-            if (settings.sma.sma1.length > 0) {
-                const val = await this.calculateSma(closes32, settings.sma.sma1.length);
-                this.injectResult(result, `SMA${settings.sma.sma1.length}`, val as Float32Array, closes, 'movingAverages');
-            }
-             if (settings.sma.sma2.length > 0) {
-                const val = await this.calculateSma(closes32, settings.sma.sma2.length);
-                this.injectResult(result, `SMA${settings.sma.sma2.length}`, val as Float32Array, closes, 'movingAverages');
-            }
-             if (settings.sma.sma3.length > 0) {
-                const val = await this.calculateSma(closes32, settings.sma.sma3.length);
-                this.injectResult(result, `SMA${settings.sma.sma3.length}`, val as Float32Array, closes, 'movingAverages');
-            }
-
-            // EMA
-            if (settings.ema.enabled !== false) {
-                 if (settings.ema.ema1.length > 0) {
-                    const val = await this.calculateEma(closes32, settings.ema.ema1.length);
-                    this.injectResult(result, `EMA${settings.ema.ema1.length}`, val as Float32Array, closes, 'movingAverages');
-                }
-                 if (settings.ema.ema2.length > 0) {
-                    const val = await this.calculateEma(closes32, settings.ema.ema2.length);
-                    this.injectResult(result, `EMA${settings.ema.ema2.length}`, val as Float32Array, closes, 'movingAverages');
-                }
-                 if (settings.ema.ema3.length > 0) {
-                    const val = await this.calculateEma(closes32, settings.ema.ema3.length);
-                    this.injectResult(result, `EMA${settings.ema.ema3.length}`, val as Float32Array, closes, 'movingAverages');
-                }
-            }
-            
-            // WMA
-            if (settings.wma.enabled !== false && settings.wma.length > 0) {
-                const val = await this.calculateWma(closes32, settings.wma.length);
-                this.injectResult(result, `WMA${settings.wma.length}`, val as Float32Array, closes, 'movingAverages');
-            }
-            
-            // VWMA
-            if (settings.vwma.enabled !== false && settings.vwma.length > 0) {
-                 const val = await this.calculateVwma(closes32, volumes32, settings.vwma.length);
-                 this.injectResult(result, `VWMA${settings.vwma.length}`, val as Float32Array, closes, 'movingAverages');
-            }
-            
-            // HMA
-            if (settings.hma.enabled !== false && settings.hma.length > 0) {
-                const hma = await this.calculateHma(closes32, settings.hma.length);
-                this.injectResult(result, `HMA${settings.hma.length}`, hma, closes, 'movingAverages');
-            }
-            
             // Volume MA
             if (settings.volumeMa.enabled !== false && settings.volumeMa.length > 0) {
                 let val: Float32Array | null = null;
@@ -408,44 +365,6 @@ export class WebGpuCalculator {
                 }
             }
             
-            // MACD
-            if (settings.macd.enabled !== false) {
-                 const { macdLine, signalLine, histogram } = await this.calculateMacd(
-                     closes32, settings.macd.fastLength, settings.macd.slowLength, settings.macd.signalLength
-                 );
-                 this.injectResult(result, `MACD_Line`, macdLine, closes, 'oscillators');
-                 this.injectResult(result, `MACD_Signal`, signalLine, closes, 'oscillators');
-                 this.injectResult(result, `MACD_Hist`, histogram, closes, 'oscillators');
-            }
-            
-            // RSI
-            if (settings.rsi.enabled !== false) {
-                 const val = await this.calculateRsi(closes32, settings.rsi.length);
-                 this.injectResult(result, `RSI${settings.rsi.length}`, val as Float32Array, closes, 'oscillators');
-            }
-
-            // Stoch
-            if (settings.stochastic.enabled !== false) {
-                 const { k, d } = await this.calculateStochastic(
-                     highs32, lows32, closes32,
-                     settings.stochastic.kPeriod, settings.stochastic.kSmoothing, settings.stochastic.dPeriod
-                 );
-                 this.injectResult(result, `StochK`, k, closes, 'oscillators');
-                 this.injectResult(result, `StochD`, d, closes, 'oscillators');
-            }
-            
-            // CCI
-            if (settings.cci.enabled !== false) {
-                 const val = await this.calculateCci(highs32, lows32, closes32, settings.cci.length);
-                 this.injectResult(result, `CCI`, val as Float32Array, closes, 'oscillators');
-            }
-            
-            // ADX
-            if (settings.adx.enabled !== false) {
-                const val = await this.calculateAdx(highs32, lows32, closes32, settings.adx.adxSmoothing);
-                 this.injectResult(result, `ADX`, val as Float32Array, closes, 'oscillators');
-            }
-            
             // MFI
             if (settings.mfi.enabled !== false) {
                 const val = await this.calculateMfi(highs32, lows32, closes32, volumes32, settings.mfi.length) as Float32Array;
@@ -458,18 +377,6 @@ export class WebGpuCalculator {
                 result.advanced.mfi = { value: lastVal, action };
             }
 
-            // Williams %R
-            if (settings.williamsR.enabled !== false && settings.williamsR.length > 0) {
-                const wr = await this.calculateWilliamsR(highs32, lows32, closes32, settings.williamsR.length);
-                this.injectResult(result, 'Williams %R', wr as Float32Array, closes, 'oscillators');
-            }
-            
-            // Momentum
-            if (settings.momentum.enabled !== false && settings.momentum.length > 0) {
-                const mom = await this.calculateMomentum(closes32, settings.momentum.length);
-                this.injectResult(result, 'Momentum', mom as Float32Array, closes, 'oscillators');
-            }
-            
             // ATR
             if (settings.atr.enabled !== false) {
                  const val = await this.calculateAtr(highs32, lows32, closes32, settings.atr.length) as Float32Array;
@@ -541,33 +448,13 @@ export class WebGpuCalculator {
     return result;
   }
 
-  private injectResult(result: TechnicalsData, name: string, values: Float32Array, closes: Float64Array, category: 'movingAverages' | 'oscillators') {
-      const lastIdx = values.length - 1;
-      const val = values[lastIdx];
-
-      if (!result[category]) result[category] = [];
-      const arr = result[category];
-      const existing = arr.find(x => x.name === name);
-      if (existing) {
-          existing.value = val;
-          if (category === 'movingAverages') existing.price = closes[lastIdx];
-      } else {
-          const entry: IndicatorResult = {
-              name: name,
-              value: val,
-              signal: 0,
-              action: "Neutral"
-          };
-          if (category === 'movingAverages') entry.price = closes[lastIdx];
-          arr.push(entry);
-      }
-  }
-
   // --- Composites ---
   //
   // Indicators assembled from several shader passes. They live here rather than
-  // inline in calculate() so the FEAT-0439 parity suite can run exactly the
-  // arithmetic that reaches the chart instead of re-assembling it in the test.
+  // inline in calculate() so the FEAT-0439 parity suite runs the arithmetic
+  // calculate() uses instead of re-assembling it in the test. Since BUG-0930,
+  // calculate() still uses calculateBollinger only; HMA, MACD and Stochastic
+  // are exercised by the parity suite alone.
 
   async calculateHma(data: Float32Array, length: number): Promise<Float32Array> {
       const len = data.length;

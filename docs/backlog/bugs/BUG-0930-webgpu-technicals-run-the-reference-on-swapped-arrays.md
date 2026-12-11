@@ -2,7 +2,8 @@
 id: BUG-0930
 title: WebGPU technicals run the TS reference on swapped price arrays
 type: bug
-status: specced
+status: done
+shipped: unreleased
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +11,8 @@ area: indicators
 data_class: none
 adr: none
 depends_on: []
+assignee: opencode
+branch: fix/webgpu-reference-args
 ---
 
 # BUG-0930 — WebGPU technicals run the TS reference on swapped price arrays
@@ -60,27 +63,38 @@ the GPU row names were never aligned with the reference's.
 
 ## Fix
 
-- Pass the arrays in the signature's order.
-- Make `injectResult` replace the reference row it computes (map the GPU names
-  to the reference names, and keep the reference's action and params), or drop
-  the GPU injection where the reference row already has the value.
-- Once the result carries no foreign rows, decide whether
-  `completeEngineResult` (BUG-0929) should also run on this path; today
-  `technicalsService` applies it to WASM only.
+- `webGpuCalculator.calculate` passes the arrays in the signature's order.
+- The shader passes for oscillator and moving-average rows (SMA, EMA, WMA,
+  VWMA, HMA, MACD, RSI, Stochastic, CCI, ADX, Williams %R, Momentum) and
+  `injectResult` are removed. The rows stay the reference's: those honour each
+  indicator's source, thresholds and lengths in f64 and carry its action. The
+  shaders compute RSI, EMA and MACD on closes only, ADX without `diLength`, in
+  f32, with no action. Replacing reference values with them would have made
+  the rows less accurate and inconsistent with their own action.
+- The GPU still writes the fields it wrote before: volume MA, MFI, ATR,
+  Bollinger Bands, SuperTrend, Choppiness, VWAP.
+- `completeEngineResult` (BUG-0929) is not applied on this path. The
+  reference now runs on the right series, so its divergences, summary,
+  confluence and pivot basis are already correct, and a second derivation
+  would only cost time.
 
 ## Acceptance criteria
 
-- [ ] A test feeds `webGpuCalculator.calculate` (with the GPU compute stubbed)
+- [x] A test feeds `webGpuCalculator.calculate` (with the GPU compute stubbed)
       a fixture and fails without the fix: the result's RSI, divergences and
       summary differ from `calculateAllIndicators` on the same candles.
-- [ ] With the fix, those fields equal the reference's.
-- [ ] Every oscillator and moving average appears once in the result.
+- [x] With the fix, those fields equal the reference's.
+- [x] Every oscillator and moving average appears once in the result.
 
 ## Out of scope
 
 - The GPU shaders' own numerical parity (`npm run test:gpu` holds them to the
   JS path).
 - WASM row parity with the reference (noted in BUG-0929).
+- The GPU fields that still overwrite reference values. Not checked here
+  whether each matches the reference's settings; one visibly does not: the
+  reference anchors VWAP by `settings.vwap.anchor`/`anchorPoint`, the shader
+  always by UTC session (`utcSessionStarts`).
 
 ## Links
 

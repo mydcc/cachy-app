@@ -19,8 +19,10 @@
  * FEAT-0439 — the browser half of the WebGPU parity suite.
  *
  * Bundled by `webGpuParity.spec.ts` and run inside Chromium, because the GPU
- * leg needs a live `navigator.gpu`. Every case runs the production
- * `WebGpuCalculator` method that `calculate()` calls and the `JSIndicators`
+ * leg needs a live `navigator.gpu`. Every case runs a production
+ * `WebGpuCalculator` method (since BUG-0930, `calculate()` no longer calls
+ * the row indicators' methods: RSI, MACD, Stochastic, CCI, ADX, Williams %R,
+ * Momentum, HMA, VWMA) and the `JSIndicators`
  * function the alert path's `computeIndicatorSeries` calls, over the same
  * recorded series, and returns both with the derived bound. The assertions
  * live in the spec, in Node, where a failure can name the candle.
