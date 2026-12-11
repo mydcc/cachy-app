@@ -279,4 +279,25 @@ describe("BUG-0941 — the list says when its rows may be old", () => {
         expect(host.textContent).toContain(en.dashboard.tpslManager.incomplete);
         expect(host.textContent).toContain("50000");
     });
+
+    it("does not claim 'no orders' when the history read is partial and empty", async () => {
+        const { TpSlPartialReadError } = await import("../../services/tpslNormalize");
+        settings.apiProvider = "bitunix";
+        tradeServiceMock.fetchTpSlOrders.mockRejectedValue(
+            new TpSlPartialReadError([], ["ETHUSDT"]),
+        );
+        component = mount(TpSlList, { target: host, props: { isActive: true } });
+        await settle();
+        const history = Array.from(host.querySelectorAll("button")).find((b) =>
+            b.textContent?.includes(en.dashboard.tpslManager.history),
+        );
+        history?.click();
+        await settle();
+        expect(host.textContent).toContain(en.dashboard.tpslManager.incomplete);
+        // The empty state would claim exactly the absence BUG-0941 removes:
+        // "no history TP/SL orders" underneath a note that some are unread.
+        expect(host.textContent).not.toContain(
+            en.dashboard.noTpSlOrders.replace("{view}", "history"),
+        );
+    });
 });

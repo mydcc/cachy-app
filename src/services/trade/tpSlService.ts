@@ -148,11 +148,14 @@ export interface TpSlService {
 
 /**
  * Bitunix's "symbol not found" is exactly code 2, spelled into the route's
- * error text as `code: 2 - …`. Not a prefix match: `code: 20001` is a different
- * answer, and reading it as "no plan" is the failure BUG-0941 is about.
+ * error text as `Bitunix API error code: 2 - …`. Anchored to that spelling:
+ * `code: 20001` is a different answer, and an unrelated message merely
+ * containing `code: 2` (a proxy quoting another service) is a failed read,
+ * not a missing symbol — reading either as "no plan" is the failure
+ * BUG-0941 is about.
  */
 function isSymbolNotFound(message: string): boolean {
-    return /code: 2(?!\d)/.test(message);
+    return /Bitunix API error code: 2(?![\d.])/.test(message);
 }
 
 export function createTpSlService(ports: TpSlPorts): TpSlService {
@@ -223,10 +226,16 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
 
                             if (data.error) {
                                 if (!isSymbolNotFound(String(data.error))) {
-                                    // Symbol not found
+                                    // Symbol not found. Forced: the cause has
+                                    // to be visible in a release build, not
+                                    // only with market logging switched on —
+                                    // "my stop line vanished" is undiagnosable
+                                    // without it (BUG-0941 Fix).
                                     logger.warn(
                                         "market",
                                         `TP/SL fetch warning for ${sym}: ${data.error}`,
+                                        undefined,
+                                        true,
                                     );
                                     recordFailure(sym, String(data.error));
                                 }
@@ -241,7 +250,9 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             const res = (Array.isArray(data) ? data : data.rows || []) as unknown[];
                             results.push(...normalizeTpSlRows(res));
                         } catch (e: unknown) {
-                            logger.warn("market", `TP/SL network error for ${sym}`, e);
+                            // Forced for the same reason as the venue-error
+                            // branch above: release-visible cause (BUG-0941).
+                            logger.warn("market", `TP/SL network error for ${sym}`, e, true);
                             recordFailure(sym, e instanceof Error ? e.message : String(e));
                         }
                     }),

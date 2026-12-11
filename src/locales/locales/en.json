@@ -5667,6 +5667,8 @@
       "statusUnknown": "Order status unknown: the request timed out before a reply arrived. The order may or may not have reached the exchange — check your open orders and positions before retrying.",
       "protectionUnknownTitle": "Stop protection unknown",
       "protectionUnknown": "The entry was placed, but the TP/SL plans could not be read, so it is unknown whether the stop is in place. Check at the exchange now.",
+      "targetUnknownTitle": "Take-profit unknown",
+      "targetUnknown": "The entry was placed, but the TP/SL plans could not be read, so it is unknown whether the take-profit is in place. Check at the exchange now.",
       "unprotectedTitle": "Position is unprotected",
       "unprotected": "The entry was placed but its stop is not on the exchange. The position is open with no stop. Cachy will not close it for you — set a stop now, or close the position yourself.",
       "targetMissing": "The entry and its stop are in place, but the take-profit is not.",

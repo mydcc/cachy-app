@@ -1208,6 +1208,9 @@ describe("tpSlState — a symbol that could not be read (BUG-0941)", () => {
         expect(tpSlState.ordersFor("BTCUSDT")).toHaveLength(1);
         expect(tpSlState.isStale("ETHUSDT")).toBe(true);
         expect(tpSlState.isStale("BTCUSDT")).toBe(false);
+        // The list tab gates its incomplete note on this getter; pin it here
+        // where the real store runs, not only on a component-test double.
+        expect(tpSlState.hasStaleSymbols).toBe(true);
     });
 
     it("does not measure risk from a stale stop", async () => {
@@ -1225,6 +1228,17 @@ describe("tpSlState — a symbol that could not be read (BUG-0941)", () => {
 
         fetchTpSl.mockResolvedValueOnce([btcStop, ethStop]);
         await tpSlState.ensureFresh(Date.now(), true);
+        expect(tpSlState.isStale("ETHUSDT")).toBe(false);
+        expect(tpSlState.hasStaleSymbols).toBe(false);
+    });
+
+    it("clears stale marks on reset (account boundary)", async () => {
+        await readThenFailEth();
+        expect(tpSlState.hasStaleSymbols).toBe(true);
+
+        tpSlState.reset();
+
+        expect(tpSlState.hasStaleSymbols).toBe(false);
         expect(tpSlState.isStale("ETHUSDT")).toBe(false);
     });
 

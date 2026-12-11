@@ -39,15 +39,19 @@ vi.mock("../../stores/settings.svelte", () => ({ settingsState: settings }));
 type Plan = { triggerPrice: string; positionId?: string; qty?: string };
 const plans = vi.hoisted(() => ({
     table: {} as Record<string, { profit?: Plan; loss?: Plan }>,
+    // BUG-0941 — symbols whose held rows may not match the venue.
+    stale: new Set<string>(),
 }));
 vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: {
-        isStale: () => false,
+        isStale: (symbol: string) => plans.stale.has(symbol),
         hasPlansFor: (symbol: string) => symbol in plans.table,
         plansFor: (symbol: string) => plans.table[symbol] ?? {},
         // Mirrors the real store's attribution: a plan naming another
-        // position's id is not this position's stop.
+        // position's id is not this position's stop — and a stale symbol's
+        // held stop measures nothing at all (restingStop returns null).
         restingStop: (symbol: string, _side: string, positionId?: string | null) => {
+            if (plans.stale.has(symbol)) return null;
             const loss = plans.table[symbol]?.loss;
             if (!loss) return null;
             if (positionId && loss.positionId !== positionId) return null;
@@ -85,6 +89,7 @@ let component: Record<string, unknown> | null = null;
 
 beforeEach(() => {
     plans.table = {};
+    plans.stale.clear();
     settings.positionViewMode = "detailed";
     settings.pnlViewMode = "value";
     host = document.createElement("div");
@@ -235,6 +240,21 @@ describe("FEAT-0824 — aggregates", () => {
         // (100-95)*2 + (100-90)*2 = 30. The other eight have no attributable stop.
         expect(text("fleet-open-risk")).toBe(formatDynamicDecimal(new Decimal("30")));
         expect(text("fleet-unprotected")).toContain("8 not fully covered");
+    });
+
+    it("counts a stale symbol's stop as no stop at all (BUG-0941)", () => {
+        plans.table = {
+            BTCUSDT: { loss: { triggerPrice: "95", positionId: "rsi-1" } },
+            ETHUSDT: { loss: { triggerPrice: "90", positionId: "rsi-2" } },
+        };
+        plans.stale.add("BTCUSDT");
+        render({ positions: tenPositions(), botOwners: BOTS, onshowbot: vi.fn() });
+
+        // The BTC stop may not be what the venue holds, so it measures
+        // nothing: only the ETH risk (100-90)*2 = 20 counts, and rsi-1 joins
+        // the uncovered remainder instead of silently covering it.
+        expect(text("fleet-open-risk")).toBe(formatDynamicDecimal(new Decimal("20")));
+        expect(text("fleet-unprotected")).toContain("9 not fully covered");
     });
 
     it("do not hand one symbol's stop to the other side's position (hedge)", () => {

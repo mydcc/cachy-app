@@ -383,4 +383,19 @@ describe("BUG-0941 — an unreadable stop is shown as unknown, not as missing", 
         expect(banner?.textContent).toContain(lookup("orderEntry.errors.protectionUnknown"));
         expect(banner?.textContent).not.toContain(lookup("orderEntry.errors.unprotectedTitle"));
     });
+
+    it("titles a take-profit-only unknown after the target, not the stop", async () => {
+        await submitAndConfirm({
+            entryPlaced: true,
+            stopLoss: "none",
+            takeProfit: "failed",
+            unprotected: false,
+            protectionKnown: false,
+            errorKey: "orderEntry.errors.targetUnknown",
+        });
+        const banner = host.querySelector('[role="alert"].outcome');
+        expect(banner?.textContent).toContain(lookup("orderEntry.errors.targetUnknownTitle"));
+        expect(banner?.textContent).toContain(lookup("orderEntry.errors.targetUnknown"));
+        expect(banner?.textContent).not.toContain(lookup("orderEntry.errors.protectionUnknownTitle"));
+    });
 });

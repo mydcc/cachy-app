@@ -543,6 +543,11 @@ describe("BUG-0941 — held plans from an earlier read are not edited", () => {
         expect(host.querySelector("[data-testid='tpsl-create-stale']")?.textContent).toContain(
             "replaces any plan that exists",
         );
+        // The money-relevant half of the warning: the leg the trader leaves
+        // empty is dropped by the replace. Pin the clause that names the loss.
+        expect(host.querySelector("[data-testid='tpsl-create-stale']")?.textContent).toContain(
+            "a leg left empty is dropped",
+        );
 
         setValue(field("tpsl-create-sl-price"), "80");
         buttonSaying(lookup("modals.createTpSl.submit")).click();

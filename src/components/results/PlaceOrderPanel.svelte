@@ -890,7 +890,9 @@
         <strong
           >{$_(
             result.protectionKnown === false
-              ? "orderEntry.errors.protectionUnknownTitle"
+              ? result.unprotected
+                ? "orderEntry.errors.protectionUnknownTitle"
+                : "orderEntry.errors.targetUnknownTitle"
               : "orderEntry.errors.unprotectedTitle",
           )}</strong
         >

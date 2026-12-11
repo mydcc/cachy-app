@@ -847,6 +847,13 @@ describe("BUG-0941 — plans that could not be read confirm nothing", () => {
             // stop placement.
             expect(plans.looks).toBe(1);
             expect(placePositionTpSl).toHaveBeenCalledTimes(1);
+            // The place endpoint replaces the position's one plan (BUG-0687),
+            // so the re-place must carry the requested target leg or the
+            // stop-only payload would silently drop the attached take-profit.
+            const placedParams = placePositionTpSl.mock.calls[0]?.[0] as {
+                takeProfit?: { price: Decimal };
+            };
+            expect(placedParams.takeProfit?.price.toString()).toBe("51000");
         } finally {
             vi.useRealTimers();
         }
@@ -855,5 +862,70 @@ describe("BUG-0941 — plans that could not be read confirm nothing", () => {
     it("leaves protectionKnown unset on a read that worked", async () => {
         const result = await orderPlacementService.placeEntryGroup(plan());
         expect(result.protectionKnown).toBeUndefined();
+    });
+
+    it("does not place a second stop when a later read fails after a re-place", async () => {
+        vi.useFakeTimers();
+        try {
+            account.positions = [{ positionId: "p-1", symbol: "BTCUSDT", side: "long" }];
+            // First read succeeds, stop missing → re-place. Second read
+            // cannot be read → unknown branch must not place again: the
+            // `replacedOnce` guard is the only thing bounding this sequence
+            // to one position-wide placement.
+            plans.value = {};
+            plans.onLook = (n) => {
+                if (n >= 2) plans.stale = true;
+            };
+            const pending = orderPlacementService.placeEntryGroup(plan());
+            await vi.runAllTimersAsync();
+            const result = await pending;
+
+            expect(result).toMatchObject({
+                unprotected: true,
+                protectionKnown: false,
+                errorKey: "orderEntry.errors.protectionUnknown",
+            });
+            expect(placePositionTpSl).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("reports the target, not the stop, as unknown on a take-profit-only entry", async () => {
+        vi.useFakeTimers();
+        try {
+            plans.stale = true;
+            const pending = orderPlacementService.placeEntryGroup(
+                plan({ stopLossPrice: new Decimal(0) }),
+            );
+            await vi.runAllTimersAsync();
+            const result = await pending;
+
+            expect(result).toMatchObject({
+                stopLoss: "none",
+                takeProfit: "failed",
+                unprotected: false,
+                protectionKnown: false,
+                errorKey: "orderEntry.errors.targetUnknown",
+            });
+            // No stop was wanted, so nothing may be placed.
+            expect(placePositionTpSl).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("reports nothing unknown when no protection was wanted", async () => {
+        plans.stale = true;
+        const result = await orderPlacementService.placeEntryGroup(
+            plan({ stopLossPrice: new Decimal(0), takeProfits: [] }),
+        );
+
+        expect(result.stopLoss).toBe("none");
+        expect(result.takeProfit).toBe("none");
+        expect(result.unprotected).toBe(false);
+        expect(result.protectionKnown).toBeUndefined();
+        expect(result.errorKey).toBeUndefined();
+        expect(placePositionTpSl).not.toHaveBeenCalled();
     });
 });

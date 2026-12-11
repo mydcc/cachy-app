@@ -4716,6 +4716,8 @@ export type TranslationKey =
   | "orderEntry.errors.statusUnknown"
   | "orderEntry.errors.protectionUnknownTitle"
   | "orderEntry.errors.protectionUnknown"
+  | "orderEntry.errors.targetUnknownTitle"
+  | "orderEntry.errors.targetUnknown"
   | "orderEntry.errors.unprotectedTitle"
   | "orderEntry.errors.unprotected"
   | "orderEntry.errors.targetMissing"

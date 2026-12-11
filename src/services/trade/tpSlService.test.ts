@@ -387,4 +387,13 @@ describe("createTpSlService — a symbol that could not be read (BUG-0941)", () 
         expect(thrown).toBeInstanceOf(TpSlPartialReadError);
         expect((thrown as TpSlPartialReadError).failedSymbols).toEqual(["BTCUSDT"]);
     });
+
+    it("does not treat an unrelated message containing 'code: 2' as 'symbol not found'", async () => {
+        // Anchored to the route's envelope spelling: a proxy/gateway text
+        // that merely contains `code: 2` is a failed read (partial), never
+        // a complete "no plan" — that reading was BUG-0941's failure class.
+        const thrown = await readWithVenueError("upstream gateway code: 2 - weird");
+        expect(thrown).toBeInstanceOf(TpSlPartialReadError);
+        expect((thrown as TpSlPartialReadError).failedSymbols).toEqual(["BTCUSDT"]);
+    });
 });

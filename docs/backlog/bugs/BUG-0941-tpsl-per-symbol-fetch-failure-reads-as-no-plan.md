@@ -64,6 +64,19 @@ table lists `20001 Market not exists`.
 
 The warning without a position (BUG-0942).
 
+## Residuals from the review swarm (2026-12-11) — not blockers, own follow-ups
+
+- `alertEngine/botOrders.submitBotOrder` ignores `protectionKnown` /
+  `unprotected` (pre-existing): a bot entry whose protection is unknown
+  produces no trader-visible report. Map it to a once-per-rule report.
+- The confirmation read cannot be scoped to the placement symbol
+  (`readOrders(symbol)` ignores its argument): a bot/alert entry on a
+  symbol the forced read does not cover reads as "no plans" until the
+  position lands in the OMS (pre-existing).
+- A generic whole-read failure does not stamp the 30 s retry pause the
+  partial path stamps; an existing store test pins immediate retry after
+  a failure, so the asymmetry is deliberate until revisited.
+
 ## Links
 
 - BUG-0942, BUG-0661

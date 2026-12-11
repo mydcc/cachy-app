@@ -204,7 +204,7 @@
       <div class="text-xs text-[var(--danger-color)] p-2 text-center">
         {error}
       </div>
-    {:else if orders.length === 0}
+    {:else if orders.length === 0 && !incomplete}
       <div class="text-xs text-[var(--text-secondary)] text-center p-4">
         {$_("dashboard.noTpSlOrders", { values: { view: view } })}
       </div>
