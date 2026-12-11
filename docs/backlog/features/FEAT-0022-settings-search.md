@@ -2,7 +2,7 @@
 id: FEAT-0022
 title: Make settings findable with a search box
 type: feature
-status: ready
+status: in-progress
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -13,6 +13,8 @@ depends_on: []
 start_date: 2026-08-01
 size: M
 estimate: 6
+assignee: opencode
+branch: feature/settings-search
 ---
 
 
