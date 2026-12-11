@@ -100,8 +100,8 @@ describe("technicalsService.calculateTechnicals completes engine results (BUG-09
     const data = klines(300, 5);
     const settings = { ...structuredClone(DEFAULT_INDICATOR_SETTINGS), preferredEngine: "gpu" } as IndicatorSettings;
     const ref = calculateAllIndicators(data, settings);
-    // A row the reference never emits, as webGpuCalculator.injectResult
-    // appends one: a re-vote would count it and change the summary.
+    // A row the reference never emits, as webGpuCalculator appended until
+    // BUG-0930: a re-vote would count it and change the summary.
     const gpuSummary = { buy: 9, sell: 0, neutral: 0, action: "Buy" as const };
     engine.result = {
       ...ref,
