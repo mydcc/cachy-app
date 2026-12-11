@@ -47,7 +47,7 @@
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { windowManager } from "../../../lib/windows/WindowManager.svelte";
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
-    import { openAlertPanelWith } from "../../../stores/alerts/openAlertPanel";
+    import { startNewInComposer } from "../../../stores/alerts/openAlertPanel";
     import { controlCenterUnread } from "../../../stores/controlCenterUnread.svelte";
     import { tradeState } from "../../../stores/trade.svelte";
     import { uiState } from "../../../stores/ui.svelte";
@@ -163,9 +163,7 @@
         const openId = alertPanelState.openId;
         if (alertPanelState.hasUnsavedDraft) {
             if (!(await alertPanelState.confirmDiscard())) {
-                // The dialog took the focus; Escape needs the desk to have it.
-                if (win) windowManager.bringToFront(win.id);
-                inspectorPane?.focus();
+                returnToPane();
                 return;
             }
             // The answer is about the draft that was asked about, nothing else.
@@ -174,6 +172,12 @@
         alertPanelState.closeDeskHost();
         await tick();
         focusInspectorRow(openId);
+    }
+
+    /** The discard dialog took the focus; Escape needs the desk to have it. */
+    function returnToPane(): void {
+        if (win) windowManager.bringToFront(win.id);
+        inspectorPane?.focus();
     }
 
     /** The row control that opened a rule, or the filter strip if it is gone. */
@@ -197,11 +201,21 @@
      * window already knows, and seeding before opening is the order that
      * survives the panel's own mount.
      */
-    function openBuilder() {
-        openAlertPanelWith({
-            symbol: tradeState.symbol,
-            condition: null,
-        });
+    let builderAsking = false;
+    async function openBuilder() {
+        // A second press would be answered "no" while the question is still up
+        // (BUG-0422) and pull the focus away from it.
+        if (builderAsking) return;
+        builderAsking = true;
+        try {
+            const outcome = await startNewInComposer({
+                symbol: tradeState.symbol,
+                condition: null,
+            });
+            if (outcome === "kept") returnToPane();
+        } finally {
+            builderAsking = false;
+        }
     }
 
     // The title follows a locale switch while the window is open.

@@ -51,6 +51,18 @@ export function openAlertPanelWith(seed: AlertPanelSeed): void {
 }
 
 /**
+ * `openAlertPanelWith` for an entry point that can be pressed over a draft the
+ * trader is still editing: the discard question comes first (BUG-0935).
+ */
+export async function startNewInComposer(
+  seed: AlertPanelSeed,
+): Promise<"started" | "kept"> {
+  if (wouldLoseDraft() && !(await alertPanelState.confirmDiscard())) return "kept";
+  openAlertPanelWith(seed);
+  return "started";
+}
+
+/**
  * FEAT-0848 — show a stored rule in the desk's inspector instead of the
  * composer.
  *
