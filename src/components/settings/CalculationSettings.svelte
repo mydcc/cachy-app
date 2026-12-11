@@ -457,7 +457,12 @@
 
     .preset-btn:hover {
         border-color: var(--accent-color);
-        background: var(--bg-hover);
+        background: var(--bg-tertiary);
+    }
+
+    /* The tertiary ink is too faint on the hover surface. */
+    .preset-btn:hover .preset-specs {
+        color: var(--text-secondary);
     }
 
     .preset-btn.active {
@@ -638,9 +643,9 @@
         transition: all 0.2s;
     }
 
-    .timeframe-btn:hover:not([aria-disabled="true"]) {
+    .timeframe-btn:hover:not([aria-disabled="true"], .selected) {
         border-color: var(--accent-color);
-        background: var(--bg-hover);
+        background: var(--bg-tertiary);
     }
 
     .timeframe-btn[aria-disabled="true"] {

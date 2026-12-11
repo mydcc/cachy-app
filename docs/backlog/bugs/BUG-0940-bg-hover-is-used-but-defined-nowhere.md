@@ -2,7 +2,7 @@
 id: BUG-0940
 title: --bg-hover is used but defined nowhere
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -18,6 +18,10 @@ depends_on: []
 
 Hovering a preset or timeframe button in the calculation settings changes only
 its border, not its background.
+
+The undeclared token also made the hover background transparent, so a selected
+timeframe button lost its fill under the pointer while keeping the label colour
+meant for that fill. The hover rule now leaves selected buttons alone.
 
 ## Evidence
 
@@ -35,7 +39,7 @@ Use an existing background token at these sites.
 
 ## Acceptance criteria
 
-- [ ] No `var(--bg-hover)` is left under `src/`
+- [x] No `var(--bg-hover)` is left under `src/`
 
 ## Out of scope
 
