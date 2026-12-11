@@ -76,7 +76,8 @@ jobs:
       # The root install exists only to provide `tsc`, at the version the
       # repository pins — a different compiler would be a different gate from
       # the one developers run. --ignore-scripts skips the esbuild/puppeteer
-      # postinstalls, which nothing in a typecheck needs.
+      # postinstalls and the `svelte-kit sync` prepare script, which nothing
+      # in a typecheck needs.
       - name: Install root dependencies (for tsc)
         run: npm ci --ignore-scripts
 

@@ -29,6 +29,7 @@
     "check:node": "node scripts/check-node-version.mjs",
     "check:engines-floor": "node scripts/check-engines-floor.mjs",
     "check:watch": "svelte-kit sync && bash ./scripts/run-lowpri.sh svelte-check --tsconfig ./tsconfig.json --watch",
+    "prepare": "svelte-kit sync",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "bash ./scripts/run-lowpri.sh vitest run",

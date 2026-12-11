@@ -2,7 +2,7 @@
 id: BUG-0944
 title: Vitest cannot start in a fresh worktree (node:module / Tsconfig not found)
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -51,6 +51,21 @@ under SvelteKit 3). Whether the startup failure still reproduces on the
 current tree without that workaround is **not re-verified**; that is step
 one of the fix below.
 
+**Reproduced (2026-12-11).** Fresh clone, `npm ci` (no `node_modules/$app`),
+nested worktree `.worktrees/nested`, then
+`npx vitest run --project=unit src/stores/settings/settingsTypes.test.ts`
+with no manual sync:
+
+- clone root: passes on the first run (the in-config sync plugin is in time)
+- nested worktree: **fails on the first run** with
+  `[TSCONFIG_ERROR] Failed to load tsconfig '$app/tsconfig': Tsconfig not found`,
+  passes on the second (the plugin created the worktree's own `$app` too late)
+- same layout with `"prepare": "svelte-kit sync"` added before
+  `npm ci`: nested worktree passes on the **first** run
+
+The `node:module` half of the old message did not reproduce; the optimizer
+config it blamed is gone.
+
 ## Cause
 
 Unknown on the current tree. Historically: the optimizer's platform choice
@@ -59,6 +74,16 @@ workaround papers over the second half; the first half may already be gone
 with the config changes since.
 
 ## Fix
+
+Applied (2026-12-11): a `prepare` script runs `svelte-kit sync` on every
+`npm ci`, so every install has `node_modules/$app` before the first test run.
+A failing sync fails the install rather than degrading silently to the old
+first-run failure; `kit` is a runtime dependency, so `--omit=dev` deploys also
+run it (checked on a config-less staging install: exit 0). The in-config sync
+plugin stays as a fallback for clones that skipped scripts. The AGENTS.md
+workaround is replaced by a note.
+
+Original plan:
 
 1. Reproduce (or refute) on the current tree: fresh worktree, `npm ci`,
    `vitest run` on one small test file — without the `svelte-kit sync`
@@ -71,9 +96,9 @@ with the config changes since.
 
 ## Acceptance criteria
 
-- [ ] Reproduction outcome on the current tree recorded here (date, command, output)
-- [ ] A fresh worktree runs one unit test file without the manual `svelte-kit sync` workaround — or this item is closed as not reproducible with the AGENTS.md workaround removed
-- [ ] `npm run backlog:check` passes with this item (the index is generated on demand and never committed)
+- [x] Reproduction outcome on the current tree recorded here (date, command, output)
+- [x] A fresh worktree runs one unit test file without the manual `svelte-kit sync` workaround — or this item is closed as not reproducible with the AGENTS.md workaround removed
+- [x] `npm run backlog:check` passes with this item (the index is generated on demand and never committed)
 
 ## Out of scope
 
