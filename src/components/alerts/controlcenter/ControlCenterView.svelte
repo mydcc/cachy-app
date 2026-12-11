@@ -112,11 +112,8 @@
 
     function onKeydown(event: KeyboardEvent) {
         if (event.key !== "Escape" || event.defaultPrevented) return;
-        // A composition being cancelled, a held key and a search field with
-        // text in it each use the press themselves.
+        // A composition being cancelled and a held key are not a new press.
         if (event.isComposing || event.repeat) return;
-        const field = event.target;
-        if (field instanceof HTMLInputElement && field.type === "search" && field.value) return;
         if (!win?.isFocused) return;
         // Native dialogs and popovers own Escape while they are open. Closing
         // the desk underneath them would discard the trader's current work.

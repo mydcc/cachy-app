@@ -798,11 +798,38 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
+        // Not every engine empties a search field by itself.
+        it("clears a filled search field on Escape and keeps the pane — BUG-0933", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+                const search = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+                search.value = "Bre";
+                search.dispatchEvent(new Event("input", { bubbles: true }));
+                flushSync();
+                const escape = () =>
+                    search.dispatchEvent(
+                        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+                    );
+
+                escape();
+                await tick();
+                expect(search.value).toBe("");
+                expect(pane()).not.toBeNull();
+
+                // Empty, the press belongs to the desk again.
+                escape();
+                await vi.waitFor(() => expect(pane()).toBeNull());
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
         // BUG-0933: these presses already have an owner.
         it.each([
             ["ends an IME composition", { isComposing: true }, ".name-input"],
             ["repeats a held key", { repeat: true }, ".name-input"],
-            ["clears a filled search field", {}, 'input[type="search"]'],
         ])("keeps the pane when Escape %s — BUG-0933", async (_label, init, selector) => {
             localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
             try {
@@ -821,8 +848,6 @@ describe("FEAT-0749: ControlCenterView", () => {
                 await tick();
 
                 expect(pane()).not.toBeNull();
-                // The browser's own clearing of a search field must still run.
-                expect(event.defaultPrevented).toBe(false);
             } finally {
                 localStorage.removeItem("cachy_rules_v1");
             }
