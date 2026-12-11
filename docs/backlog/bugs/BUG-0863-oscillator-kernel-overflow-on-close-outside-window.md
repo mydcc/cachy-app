@@ -79,8 +79,8 @@ suites compare.
 - A close outside its window returns the nearer end before any division, so
   the quotient is only ever computed for a close between the two bounds and
   cannot overflow. Well-formed windows take the same arithmetic as before.
-- Open question settled: Rust clamps; the JS path is unchanged. The two differ
-  only on malformed candles, which the parity suites do not feed.
+- Open question settled: Rust clamps; the JS path is unchanged. For a close
+  outside its window the two therefore read differently.
 
 ## Out of scope
 
