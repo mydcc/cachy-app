@@ -48,19 +48,31 @@ pub(crate) fn ratio_oscillator(up: Decimal, down: Decimal) -> Decimal {
 
 /// Stochastic %K: where `close` sits in the window's range, 0 at the low and
 /// 100 at the high. A window with no range reads 50.
+///
+/// A close outside the window reads as the nearer end. Only a malformed candle
+/// produces one, and dividing it by a vanishing range overflows `Decimal`,
+/// which panics (BUG-0863).
 pub(crate) fn stochastic_k(max_high: Decimal, min_low: Decimal, close: Decimal) -> Decimal {
     if max_high == min_low {
         dec!(50.0)
+    } else if close > max_high.max(min_low) {
+        dec!(100.0)
+    } else if close < max_high.min(min_low) {
+        Decimal::ZERO
     } else {
         (close - min_low) / (max_high - min_low) * dec!(100.0)
     }
 }
 
 /// Williams %R: 0 at the window's high, -100 at its low. A window with no range
-/// reads -50.
+/// reads -50, a close outside it as the nearer end (BUG-0863).
 pub(crate) fn williams_r(max_high: Decimal, min_low: Decimal, close: Decimal) -> Decimal {
     if max_high == min_low {
         -dec!(50.0)
+    } else if close > max_high.max(min_low) {
+        Decimal::ZERO
+    } else if close < max_high.min(min_low) {
+        -dec!(100.0)
     } else {
         (max_high - close) / (max_high - min_low) * -dec!(100.0)
     }
@@ -175,16 +187,13 @@ mod exhaustive {
         }
     }
 
-    /// %K and %R on one window: never panic; when `low <= close <= high`, %K
-    /// lies in `[0, 100]` and %R in `[-100, 0]`, a flat window reads 50 and
-    /// -50, and the window's own high and low read the ends of the scale.
+    /// %K and %R on one window, well-formed or not: never panic, %K lies in
+    /// `[0, 100]` and %R in `[-100, 0]`. When `low <= close <= high`, a flat
+    /// window reads 50 and -50, and its high and low read the ends of the scale.
     fn check_window(high: Decimal, low: Decimal, close: Decimal) {
         let inputs = [high, low, close];
         let k = call("stochastic_k", &inputs, || stochastic_k(high, low, close));
         let r = call("williams_r", &inputs, || williams_r(high, low, close));
-        if !(low <= close && close <= high) {
-            return;
-        }
         assert!(
             (Decimal::ZERO..=dec!(100)).contains(&k),
             "stochastic_k({high}, {low}, {close}) = {k} is outside [0, 100]"
@@ -193,6 +202,9 @@ mod exhaustive {
             (dec!(-100)..=Decimal::ZERO).contains(&r),
             "williams_r({high}, {low}, {close}) = {r} is outside [-100, 0]"
         );
+        if !(low <= close && close <= high) {
+            return;
+        }
         // %K and %R read the same position from opposite ends: k - r = 100.
         // Each quotient is rounded once to 28 significant digits of a value
         // <= 100, so the two errors together stay far below the tolerance.
@@ -267,33 +279,14 @@ mod exhaustive {
     }
 
     #[test]
-    fn stochastic_and_williams_hold_on_every_well_formed_extreme_triple() {
-        // Ill-formed extreme windows are excluded: they overflow (BUG-0863,
-        // pinned below). The small walk still proves ill-formed windows
-        // panic-free at magnitudes where the quotient cannot overflow.
+    fn stochastic_and_williams_hold_on_every_extreme_triple() {
         let values = extremes();
         for &high in &values {
-            for &low in values.iter().filter(|&&low| low <= high) {
-                for &close in values.iter().filter(|&&c| low <= c && c <= high) {
+            for &low in &values {
+                for &close in &values {
                     check_window(high, low, close);
                 }
             }
         }
-    }
-
-    // BUG-0863: a close outside its window's range — an unparseable high read
-    // as 0 is enough — makes the quotient overflow `Decimal` and the kernel
-    // panic, which tears down the WASM instance. These pins go red when the bug
-    // is fixed; then delete them and drop the well-formed filter above.
-    #[test]
-    #[should_panic(expected = "overflowed")]
-    fn bug_0863_stochastic_k_overflows_on_a_close_far_outside_its_window() {
-        stochastic_k(Decimal::ZERO, Decimal::new(1, 28), dec!(0.5));
-    }
-
-    #[test]
-    #[should_panic(expected = "overflowed")]
-    fn bug_0863_williams_r_overflows_on_a_close_far_outside_its_window() {
-        williams_r(Decimal::ZERO, Decimal::new(1, 28), dec!(0.5));
     }
 }
