@@ -53,7 +53,6 @@
   --blue-100: #e2e8f0;
   --sky-400: #38bdf8;
   --sky-500: #0ea5e9;
-  --sky-600: #0284c7;
   --green-500: #22c55e;
   --green-600: #16a34a;
   --red-500: #ef4444;
@@ -1349,7 +1348,6 @@ html[data-density="wide"] .input-field.input-field-sm {
   --tokyo-fg: #c0caf5;
   --tokyo-fg-alt: #a9b1d6;
   --tokyo-comment: #565f89;
-  --tokyo-comment-light: #6b739e;
   --tokyo-blue: #7aa2f7;
   --tokyo-blue-light: #9ab7ff;
   --tokyo-cyan: #7dcfff;
@@ -1522,7 +1520,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--base02);
-  --btn-default-hover-bg: #062e39;
+  --btn-default-hover-bg: #05242c;
   --btn-default-text: var(--base1);
   --btn-danger-bg: var(--red);
   --btn-danger-hover-bg: var(--orange);
@@ -1622,7 +1620,6 @@ html[data-density="wide"] .input-field.input-field-sm {
   --one-bg-light: #3b4048;
   --one-fg: #abb2bf;
   --one-comment: #5c6370;
-  --one-comment-light: #6e7886;
   --one-red: #e06c75;
   --one-red-light: #e68b92;
   --one-green: #98c379;
@@ -2003,7 +2000,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--owl-bg-lighter);
-  --btn-default-hover-bg: #193347;
+  --btn-default-hover-bg: #314d62;
   --btn-default-text: var(--owl-fg);
   --btn-danger-bg: var(--owl-red);
   --btn-danger-hover-bg: var(--owl-red-light);
@@ -2068,13 +2065,13 @@ html[data-density="wide"] .input-field.input-field-sm {
   --btn-default-hover-bg: var(--midnight-border);
   --btn-default-text: var(--midnight-text-primary);
   --btn-danger-bg: var(--midnight-error);
-  --btn-danger-hover-bg: #bb2e2c;
+  --btn-danger-hover-bg: #ae2b29;
   --btn-danger-text: #ffffff;
   --btn-accent-bg: var(--midnight-gold);
   --btn-accent-hover-bg: var(--midnight-gold-hover);
   --btn-accent-text: var(--midnight-bg-main);
   --btn-success-bg: var(--midnight-success);
-  --btn-success-hover-bg: #1e732e;
+  --btn-success-hover-bg: #1c6b2b;
   --btn-success-text: #ffffff;
 
   /* --- Toggle & UI --- */
@@ -2132,7 +2129,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--ayu-light-border);
-  --btn-default-hover-bg: #eaeaea;
+  --btn-default-hover-bg: #dbdbdb;
   --btn-default-text: var(--ayu-light-fg);
   --btn-danger-bg: var(--ayu-light-red);
   --btn-danger-hover-bg: var(--ayu-light-red-light);
@@ -2244,9 +2241,7 @@ html[data-density="wide"] .input-field.input-field-sm {
   --gh-dark-btn-bg: #21262d;
   --gh-dark-btn-hover-bg: #30363d;
   --gh-dark-btn-danger-bg: #da3633;
-  --gh-dark-btn-danger-hover-bg: #f85149;
   --gh-dark-btn-accent-bg: #238636;
-  --gh-dark-btn-accent-hover-bg: #2ea043;
   --black-overlay: rgba(0, 0, 0, 0.7);
 
   /* --- Semantic Mapping --- */

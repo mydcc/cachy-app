@@ -1741,7 +1741,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                     {@const isActive = tf === timeframe}
                     <div
                         class="flex items-center justify-between px-2 py-1.5 rounded-lg text-xs font-medium border transition-all {isActive
-                            ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] shadow-md'
+                            ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)] shadow-md'
                             : 'bg-[var(--bg-tertiary)] border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-primary)] hover:text-[var(--text-primary)]'}"
                     >
                         <button

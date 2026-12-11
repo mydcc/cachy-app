@@ -212,7 +212,7 @@
         <button
           class="px-3 py-2 text-xs font-bold rounded-lg border transition-all {paperState
             .config.failureMode === mode.id
-            ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)]'
+            ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)]'
             : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-color)]'}"
           onclick={() => paperState.setConfig("failureMode", mode.id)}
         >

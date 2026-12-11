@@ -29,11 +29,12 @@
  *
  * BUG-0760 added the hover pair (`--btn-*-hover-bg` with the same label) and
  * bans the mixed shape: a semantic fill (`--accent-color`, ...) under a
- * `--btn-*-text` label, which no theme promises to be readable. `warning` has no
- * hover token (BUG-0759): its hover only lowers the button opacity, so the
- * composite over the surface the button sits on is pinned here. A colour syntax this gate cannot read is reported, not guessed at:
- * `parseColorToRgb` harvests numeric runs, so an `hsl()` value would otherwise
- * be graded as if it were `rgb()`.
+ * `--btn-*-text` label, which no theme promises to be readable. `warning` has
+ * no hover token (BUG-0759): its hover only lowers the button opacity, so the
+ * composite over the surface the button sits on is pinned here. A colour
+ * syntax this gate cannot read is reported, not guessed at: `parseColorToRgb`
+ * harvests numeric runs, so an `hsl()` value would otherwise be graded as if
+ * it were `rgb()`.
  */
 
 import { describe, expect, it } from "vitest";
@@ -77,6 +78,11 @@ function mixedPairs(path: string, source: string): string[] {
     source.split("\n").forEach((line, index) => {
         if (utility.test(line) && label.test(line)) found.push(`${path}:${index + 1}`);
     });
+    // A `class` attribute may break across lines; its static part is one list.
+    for (const [, value] of source.matchAll(/\bclass="((?:[^"{}]|\{[^{}]*\})*)"/g)) {
+        const fixed = value.replace(/\{[^{}]*\}/g, " ");
+        if (utility.test(fixed) && label.test(fixed)) found.push(`${path}: ${fixed.trim()}`);
+    }
 
     const styles = path.endsWith(".css")
         ? [source]
@@ -95,6 +101,12 @@ function mixedPairs(path: string, source: string): string[] {
     }
     return found;
 }
+
+/**
+ * Smallest RGB distance a hover fill may sit from its resting fill; the weakest
+ * shipped pair is the neutral button of `github-light`.
+ */
+const MIN_HOVER_DISTANCE = 9;
 
 /** WCAG 2.1 AA for normal text; the primitive renders at 14 px/700. */
 const MIN_CONTRAST = 4.5;
@@ -334,6 +346,25 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
             `${failures.length} filled button pair problem(s) ` +
                 `(below ${MIN_CONTRAST}:1, unmeasurable, or undeclared)`,
         ).toEqual([]);
+    });
+
+    // BUG-0760: a hover that only satisfies the contrast gate is no hover.
+    it("keeps every hover fill apart from its resting fill", () => {
+        const failures: string[] = [];
+        for (const marker of themeMarkers(themeScopes(parseBlocks(readThemesCss())))) {
+            for (const role of ROLES.filter((r) => fillStates(r).includes("hover-bg"))) {
+                const [rest, hover] = ["bg", "hover-bg"].map((state) =>
+                    measurableColour(`--btn-${role}-${state}`, marker.scope, marker.label, failures),
+                );
+                if (!rest || !hover) continue;
+                const distance = Math.hypot(...rest.map((channel, i) => channel - hover[i]));
+                if (distance < MIN_HOVER_DISTANCE) {
+                    failures.push(`${marker.label}: ${role} hover is ${distance.toFixed(1)} from rest`);
+                }
+            }
+        }
+
+        expect(failures, "hover fills that do not visibly react").toEqual([]);
     });
 
     // BUG-0760: no theme promises a semantic fill under a role label.

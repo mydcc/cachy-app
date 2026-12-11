@@ -78,6 +78,11 @@ primitive assemble their own pair from the two families.
   change colour.
 - The Long/Short toggle uses the button pairs, so the `solarized-light`
   override is gone.
+- Found in review, outside this item: ten sites paint `--accent-color` or
+  `--danger-color` under `text-white` / `text-black` (among them `FlashCard`,
+  `TpSlCreateModal`, `TpSlEditModal`, `PositionsList`). White on the accent
+  fill is below 4.5:1 in most themes. `--text-on-accent` is the matching ink;
+  this needs its own item.
 
 ## Out of scope
 

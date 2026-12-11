@@ -796,7 +796,7 @@
                             <button
                                 class="px-3 py-1 text-sm rounded-full transition-colors border border-[var(--border-color)]
                                            {selectedYear === year
-                                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-bold'
+                                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)] font-bold'
                                     : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--bg-primary)]'}"
                                 onclick={() => (selectedYear = year)}
                             >
