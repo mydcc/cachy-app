@@ -42,6 +42,7 @@ const plans = vi.hoisted(() => ({
 }));
 vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: {
+        isStale: () => false,
         hasPlansFor: (symbol: string) => symbol in plans.table,
         plansFor: (symbol: string) => plans.table[symbol] ?? {},
         // Mirrors the real store's attribution: a plan naming another

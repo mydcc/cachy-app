@@ -967,12 +967,16 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         });
     }
 
-    /** BUG-0942: whether this chart has any TP/SL level that could be stale. */
-    const hasTpSlSubject = $derived.by(() => {
+    /**
+     * BUG-0942 / BUG-0941: warn when this symbol's levels may be wrong, and
+     * only where there is a position or a held plan they could be wrong about.
+     */
+    const showTpSlStale = $derived.by(() => {
         const normalized = normalizeSymbol(symbol, "bitunix");
         return (
-            accountState.positions.some((p) => p.symbol === normalized) ||
-            tpSlState.hasPlansFor(normalized)
+            tpSlState.isStale(normalized) &&
+            (accountState.positions.some((p) => p.symbol === normalized) ||
+                tpSlState.hasPlansFor(normalized))
         );
     });
 
@@ -1826,7 +1830,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
           one field for every symbol; without a position or a plan here, the
           warning only claims something about levels that do not exist.
         -->
-        {#if tpSlState.error && hasTpSlSubject}
+        {#if showTpSlStale}
             <div
                 data-testid="tp-sl-stale"
                 role="status"

@@ -28,7 +28,8 @@ vi.mock("../omsService", () => ({
     omsService: { getPositions: vi.fn(() => [] as Array<{ symbol: string }>) },
 }));
 
-vi.mock("../tpslNormalize", () => ({
+vi.mock("../tpslNormalize", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../tpslNormalize")>()),
     normalizeTpSlRows: (rows: unknown[]) => rows,
 }));
 
@@ -340,5 +341,27 @@ describe("BUG-0663 — modifyTpSlOrder confirmation intent", () => {
         // the question differently from a missing one in a spread merge.
         expect("confirmAs" in intent).toBe(false);
         expect("confirmedAt" in intent).toBe(false);
+    });
+});
+
+describe("createTpSlService — a symbol that could not be read (BUG-0941)", () => {
+    it("reports the failed symbol beside the rows it did read", async () => {
+        const { omsService } = await import("../omsService");
+        (omsService.getPositions as ReturnType<typeof vi.fn>).mockReturnValue([
+            { symbol: "ETHUSDT" },
+        ]);
+        const signedRequest = vi.fn(async (_e: string, p: { params: { symbol?: string } }) => {
+            if (p.params.symbol === "ETHUSDT") throw new Error("ip not allowed");
+            return { rows: [ORDER] };
+        });
+        const { ports } = makePorts({
+            signedRequest: signedRequest as unknown as TpSlPorts["signedRequest"],
+        });
+
+        await expect(createTpSlService(ports).fetchTpSlOrders()).rejects.toMatchObject({
+            orders: [ORDER],
+            failedSymbols: ["ETHUSDT"],
+        });
+        (omsService.getPositions as ReturnType<typeof vi.fn>).mockReturnValue([]);
     });
 });

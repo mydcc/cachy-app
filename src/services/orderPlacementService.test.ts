@@ -80,11 +80,13 @@ const plans = vi.hoisted(() => ({
     // symbols holding more than one plan per leg (hedge, both sides).
     extra: [] as Array<Record<string, unknown>>,
     looks: 0,
+    stale: false,
     onLook: null as null | ((n: number) => void),
 }));
 vi.mock("../stores/tpsl.svelte", () => ({
     tpSlState: {
         invalidate: () => {},
+        isStale: () => plans.stale,
         ensureFresh: async () => {
             plans.looks += 1;
             plans.onLook?.(plans.looks);
@@ -156,6 +158,7 @@ beforeEach(() => {
     plans.extra = [];
     plans.looks = 0;
     plans.onLook = null;
+    plans.stale = false;
 });
 
 afterEach(() => {
@@ -821,5 +824,25 @@ describe("BUG-0524 — protection check matches the entry's position", () => {
 
         expect(result.stopLoss).toBe("attached");
         expect(result.unprotected).toBe(false);
+    });
+});
+
+describe("BUG-0941 — plans that could not be read confirm nothing", () => {
+    it("reports unknown, never protected, although the held rows match", async () => {
+        vi.useFakeTimers();
+        try {
+            plans.stale = true;
+            const pending = orderPlacementService.placeEntryGroup(plan());
+            await vi.runAllTimersAsync();
+            const result = await pending;
+
+            expect(result).toMatchObject({
+                stopLoss: "failed",
+                unprotected: true,
+                errorKey: "orderEntry.errors.protectionUnknown",
+            });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

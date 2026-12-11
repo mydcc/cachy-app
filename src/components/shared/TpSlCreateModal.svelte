@@ -70,7 +70,10 @@ import { Decimal } from "decimal.js";
    * create (visible) or a second plan where the trader expected an edit
    * (quiet) — worth confirming against a live account before this ships.
    */
-  const existingPlans = untrack(() => tpSlState.plansFor(position.symbol));
+  // BUG-0941: held rows may be gone at the venue, so a stale symbol takes the
+  // place path rather than modifying a plan that may not exist.
+  const plansStale = untrack(() => tpSlState.isStale(position.symbol));
+  const existingPlans = plansStale ? {} : untrack(() => tpSlState.plansFor(position.symbol));
   const tpCoveredByPositionPlan = existingPlans.profit?.scopeGuess === "position";
   const slCoveredByPositionPlan = existingPlans.loss?.scopeGuess === "position";
   /** Whether the position already carries a plan — decides place vs. modify. */
@@ -322,6 +325,11 @@ import { Decimal } from "decimal.js";
   {/snippet}
 
   <div class="flex flex-col gap-4 p-4 min-w-[320px] max-w-[380px]">
+    {#if plansStale}
+      <p class="text-xs text-[var(--danger-color)]" role="status" data-testid="tpsl-create-stale">
+        {$_("chartView.tpSlStale", { values: { symbol: position.symbol } })}
+      </p>
+    {/if}
     <div class="text-sm text-[var(--text-secondary)]">
       {$_("journal.symbol")}: <span class="text-[var(--text-primary)] font-bold">{position.symbol}</span>
     </div>

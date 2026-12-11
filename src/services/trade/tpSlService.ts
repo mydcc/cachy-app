@@ -25,7 +25,7 @@
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 import { omsService } from "../omsService";
-import { normalizeTpSlRows } from "../tpslNormalize";
+import { normalizeTpSlRows, TpSlPartialReadError } from "../tpslNormalize";
 import { formatApiNum } from "../../utils/utils";
 import { buildTpslReadQueryParams } from "../../utils/exchange/venueQueries";
 import type { GatePass, OrderOrigin } from "../orderGate";
@@ -176,6 +176,13 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
 
             const fetchList = symbolsToFetch.size > 0 ? Array.from(symbolsToFetch) : [undefined];
             const results: TpSlOrder[] = [];
+            const failedSymbols: string[] = [];
+            let unnamedFailure: Error | null = null;
+            // BUG-0941: a swallowed failure read as "no plans" downstream.
+            const recordFailure = (sym: string | undefined, cause: string) => {
+                if (sym) failedSymbols.push(sym);
+                else unnamedFailure = new Error(cause);
+            };
 
             // Rate limit handling: Batch requests (max 5 concurrent)
             const BATCH_SIZE = 5;
@@ -212,6 +219,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                                         "market",
                                         `TP/SL fetch warning for ${sym}: ${data.error}`,
                                     );
+                                    recordFailure(sym, String(data.error));
                                 }
                                 return;
                             }
@@ -225,6 +233,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             results.push(...normalizeTpSlRows(res));
                         } catch (e: unknown) {
                             logger.warn("market", `TP/SL network error for ${sym}`, e);
+                            recordFailure(sym, e instanceof Error ? e.message : String(e));
                         }
                     }),
                 );
@@ -246,6 +255,10 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 (a: TpSlOrder, b: TpSlOrder) =>
                     (b.ctime || b.createTime || 0) - (a.ctime || a.createTime || 0),
             );
+            if (unnamedFailure) throw unnamedFailure;
+            if (failedSymbols.length > 0) {
+                throw new TpSlPartialReadError(final, failedSymbols);
+            }
             return final;
         }
 

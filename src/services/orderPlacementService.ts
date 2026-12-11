@@ -420,7 +420,10 @@ class OrderPlacementService {
         };
 
         for (let attempt = 0; attempt <= STOP_RETRY_ATTEMPTS; attempt++) {
-            const orders = await this.readOrders(plan.symbol);
+            const read = await this.readOrders(plan.symbol);
+            // BUG-0941: rows held from an earlier read prove nothing.
+            const unknown = tpSlState.isStale(plan.symbol);
+            const orders = unknown ? [] : read;
             // BUG-0502 — existence is not evidence. Each half only settles
             // on the plan this request produced: new, correctly priced, on
             // this entry's side — and, where both ids are known, on this
@@ -487,10 +490,11 @@ class OrderPlacementService {
                 // this result is arranged so a caller cannot render it as a
                 // success.
                 unprotected: want.wantsStop && !stop,
-                errorKey:
-                    want.wantsStop && !stop
-                        ? "orderEntry.errors.unprotected"
-                        : "orderEntry.errors.targetMissing",
+                errorKey: unknown
+                    ? "orderEntry.errors.protectionUnknown"
+                    : want.wantsStop && !stop
+                      ? "orderEntry.errors.unprotected"
+                      : "orderEntry.errors.targetMissing",
             };
         }
 

@@ -661,7 +661,7 @@
         // The one outcome this whole flow exists to make impossible to miss.
         // A toast is not enough on its own, so the banner below stays until
         // the next submission.
-        toastService.error($_("orderEntry.errors.unprotected"));
+        toastService.error(errorText(result));
       } else if (!result.entryPlaced) {
         toastService.error(errorText(result));
       } else {
@@ -887,8 +887,14 @@
   {#if result}
     {#if result.unprotected}
       <div class="outcome danger" role="alert">
-        <strong>{$_("orderEntry.errors.unprotectedTitle")}</strong>
-        <p>{$_("orderEntry.errors.unprotected")}</p>
+        <strong
+          >{$_(
+            result.errorKey === "orderEntry.errors.protectionUnknown"
+              ? "orderEntry.errors.protectionUnknownTitle"
+              : "orderEntry.errors.unprotectedTitle",
+          )}</strong
+        >
+        <p>{errorText(result)}</p>
       </div>
     {:else if result.entryPlaced}
       <div class="outcome ok">

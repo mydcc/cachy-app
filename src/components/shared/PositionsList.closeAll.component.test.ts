@@ -40,7 +40,7 @@ const settings = vi.hoisted(() => ({
 vi.mock("../../stores/settings.svelte", () => ({ settingsState: settings }));
 
 vi.mock("../../stores/tpsl.svelte", () => ({
-    tpSlState: { hasPlansFor: () => false, plansFor: () => [] },
+    tpSlState: { isStale: () => false, hasPlansFor: () => false, plansFor: () => [] },
 }));
 
 function lookup(key: string): string {

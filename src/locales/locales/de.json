@@ -335,6 +335,7 @@
     "configure": "Konfigurieren",
     "tpsl": "TP/SL",
     "tpslManager": {
+      "incomplete": "Einige TP/SL-Pläne konnten nicht gelesen werden — diese Liste ist möglicherweise unvollständig oder veraltet.",
       "pending": "Ausstehend",
       "history": "Verlauf",
       "trigger": "Trigger:",
@@ -5663,6 +5664,8 @@
     "errors": {
       "entryRejected": "Die Order wurde nicht platziert.",
       "statusUnknown": "Orderstatus unbekannt: Die Anfrage hat vor einer Antwort abgebrochen. Die Order kann die Börse erreicht haben oder nicht — prüfe offene Orders und Positionen, bevor du es erneut versuchst.",
+      "protectionUnknownTitle": "Stop-Absicherung unbekannt",
+      "protectionUnknown": "Der Einstieg wurde platziert, aber die TP/SL-Pläne konnten nicht gelesen werden. Ob der Stop anliegt, ist unbekannt. Prüfe das jetzt an der Börse.",
       "unprotectedTitle": "Position ist ungeschützt",
       "unprotected": "Der Einstieg wurde platziert, aber sein Stop liegt nicht an der Börse. Die Position ist ohne Stop offen. Cachy schließt sie nicht von sich aus — setze jetzt einen Stop oder schließe die Position selbst.",
       "targetMissing": "Einstieg und Stop liegen an, der Take-Profit jedoch nicht.",

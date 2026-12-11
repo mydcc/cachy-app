@@ -50,6 +50,7 @@ import {
     readLegFields,
     setRestingStopPriceProvider,
     setTpSlWsUpdateHandler,
+    TpSlPartialReadError,
 } from "../services/tpslNormalize";
 
 /**
@@ -118,6 +119,8 @@ class TpSlManager {
     private _loading = $state(false);
     private _error = $state<string | null>(null);
     private _loadedAt: number | null = null;
+    /** BUG-0941 — symbols whose rows are from an earlier read. */
+    private _staleSymbols = $state<readonly string[]>([]);
     /** De-dupes concurrent callers so two consumers cannot double-fetch. */
     private inFlight: Promise<void> | null = null;
     /**
@@ -136,6 +139,15 @@ class TpSlManager {
 
     get error(): string | null {
         return this._error;
+    }
+
+    get hasStaleSymbols(): boolean {
+        return this._staleSymbols.length > 0;
+    }
+
+    /** Whether what is held for `symbol` may differ from what the venue holds. */
+    public isStale(symbol: string): boolean {
+        return this._error !== null || this._staleSymbols.includes(symbol);
     }
 
     get loadedAt(): number | null {
@@ -208,6 +220,8 @@ class TpSlManager {
         side: "long" | "short",
         positionId?: string | null,
     ): { price: Decimal; qty: Decimal | null } | null {
+        // BUG-0941: a held stop may be gone at the venue — unmeasurable.
+        if (this.isStale(symbol)) return null;
         const entrySide = side === "short" ? "SELL" : "BUY";
         const losses = this.ordersFor(symbol).filter((o) => planTypeOf(o) === "LOSS");
         const scoped = positionId
@@ -301,6 +315,7 @@ class TpSlManager {
                 // a cache of live stop levels.
                 this._loadedAt = now;
                 this._error = null;
+                this._staleSymbols = [];
             } catch (e) {
                 // Same reasoning as the data write: a failure of a superseded
                 // request says nothing about the state a newer read reports,
@@ -310,6 +325,19 @@ class TpSlManager {
                         generation,
                         current: this.generation,
                     });
+                    return;
+                }
+                if (e instanceof TpSlPartialReadError) {
+                    const failed = new Set(e.failedSymbols);
+                    // Held rows stay: dropping them would claim "no plan".
+                    this._orders = [
+                        ...e.orders,
+                        ...this._orders.filter((o) => failed.has(o.symbol)),
+                    ];
+                    this._staleSymbols = e.failedSymbols;
+                    this._error = null;
+                    // Stamped, so passive readers wait a window before retrying.
+                    this._loadedAt = now;
                     return;
                 }
                 this._error = e instanceof Error ? e.message : String(e);
@@ -532,6 +560,7 @@ class TpSlManager {
         this._orders = [];
         this._loadedAt = null;
         this._error = null;
+        this._staleSymbols = [];
         this.generation++;
     }
 }

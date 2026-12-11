@@ -272,3 +272,18 @@ export function getRestingStopPrice(
     }
     return restingStopPriceProvider(symbol, side, positionId);
 }
+
+/**
+ * BUG-0941 — some symbols' plans could not be read. Carries what was read, so
+ * the caller keeps it, and names the rest, so their absence is never taken for
+ * "no plans".
+ */
+export class TpSlPartialReadError extends Error {
+    constructor(
+        readonly orders: TpSlOrder[],
+        readonly failedSymbols: string[],
+    ) {
+        super("apiErrors.failedToLoadOrders");
+        this.name = "TpSlPartialReadError";
+    }
+}

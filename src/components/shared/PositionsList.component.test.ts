@@ -30,6 +30,7 @@ vi.mock("../../stores/settings.svelte", () => ({ settingsState: settings }));
 
 vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: {
+        isStale: () => false,
         hasPlansFor: vi.fn(() => false),
         plansFor: vi.fn(() => ({})),
     },

@@ -2,7 +2,7 @@
 id: BUG-0941
 title: A failed per-symbol TP/SL read on Bitunix reads as "no plans"
 type: bug
-status: specced
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,7 @@ area: execution
 data_class: none
 adr: none
 depends_on: []
+assignee: claude
 ---
 
 # BUG-0941 — A failed per-symbol TP/SL read looks like "no stop"
@@ -37,15 +38,16 @@ Return the failed symbols with the rows. Keep the previous rows for a failed
 symbol, mark it stale, and let the chart banner ask per symbol. Add a retry
 pause and a release-visible log of the cause at the same time.
 
-**Needs a human decision:** what `orderPlacementService.readOrders` reports for
-a stale symbol. Recommendation: "unknown", never "protected" — held rows can
-predate the placement being confirmed, and counting them risks reporting an
-unprotected position as protected.
+**Decided (maintainer, in the implementing session):** the placement
+confirmation reports a stale symbol as unknown, never as protected. It still
+attempts to re-place a missing stop, as it did when the failed read looked
+empty. A stale symbol also yields no resting stop to the risk limit and the
+fleet totals.
 
 ## Acceptance criteria
 
-- [ ] One failing symbol keeps its rows and is the only one marked stale
-- [ ] The placement confirmation does not report "protected" from stale rows
+- [x] One failing symbol keeps its rows and is the only one marked stale
+- [x] The placement confirmation does not report "protected" from stale rows
 
 ## Out of scope
 
