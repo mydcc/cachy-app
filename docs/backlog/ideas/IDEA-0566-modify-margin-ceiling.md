@@ -2,7 +2,7 @@
 id: IDEA-0566
 title: Prospective margin ceiling for quantity-increasing modifies
 type: idea
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]

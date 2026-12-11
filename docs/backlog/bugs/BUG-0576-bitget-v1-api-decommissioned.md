@@ -11,7 +11,6 @@ editions: ["community", "pro", "private"]
 data_class: none
 adr: none
 depends_on: []
-branch: fix/bitget-v2-market-data
 ---
 
 # Migrate the Bitget integration from the decommissioned V1 API to V2
@@ -286,11 +285,31 @@ position is never added to `accountState.positions` via the socket. Tracked in
 [`docs/TODO.md`](../../TODO.md). Fixing the field names without re-checking V2
 risks reintroducing it.
 
+## State — 2026-12-11: umbrella, the children carry the rest
+
+This item stays open as the migration umbrella; the unchecked boxes below are
+tracked by the child items named here, not by new work in this file:
+
+- Signed read paths on V2 — BUG-0596 (done).
+- Order writes (`place-order` shape, hedge close, one-way `tradeSide`) —
+  BUG-0597 (specced), acceptance via the IDEA-0620 trader protocol.
+- Both WebSocket endpoints — BUG-0598 (code landed; live login and the
+  24-hour disconnect still open there).
+- `tpSlAtEntry` evidence — IDEA-0620 observations plus BUG-0649 (done); any
+  value flip rides with BUG-0597.
+- WS field-name mismatch — re-confirmed in BUG-0598; the `filled` capture is
+  BUG-0589 (specced, blocked on BUG-0590).
+- Live-shape parser evidence — reference stored by FEAT-0525 (done); further
+  captures ride with BUG-0597 / BUG-0590.
+- Umbrella remainders with no child: the no-`/api/mix/v1/` path-table test,
+  `posMode` parsing / `positionModes` declaration, and the `☠️` rows in
+  `INTEGRATION_STATUS.md` (still 4 on 2026-12-11).
+
 ## Acceptance criteria
 
-- [ ] The query-parameter ordering question is settled by a signed V2 `GET` in
+- [x] The query-parameter ordering question is settled by a signed V2 `GET` in
       a sandbox, and the result is recorded in
-      [`docs/bitget-api/01_sign.md`](../../bitget-api/01_sign.md)
+      [`docs/bitget-api/01_sign.md`](../../bitget-api/01_sign.md) — BUG-0580
 - [ ] A test reproduces the defect and fails without the fix — an integration
       test asserting that no `/api/mix/v1/` path appears in the Bitget path
       table, which fails today
