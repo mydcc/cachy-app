@@ -733,12 +733,12 @@ describe("FEAT-0749: ControlCenterView", () => {
                 alertPanelState.draft.name = "Edited";
                 const newAlert = target.querySelector<HTMLButtonElement>(".cc-new")!;
 
+                newAlert.focus();
                 newAlert.click();
                 await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-                await tick();
+                await vi.waitFor(() => expect(document.activeElement).toBe(pane()));
                 expect(alertPanelState.host).toBe("desk");
                 expect(alertPanelState.draft.name).toBe("Edited");
-                expect(document.activeElement).toBe(pane());
 
                 confirm.mockResolvedValue(true);
                 newAlert.click();
@@ -751,9 +751,35 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
+        it("asks once when New alert is pressed twice — BUG-0935", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            let answer: (value: boolean) => void = () => {};
+            const confirm = vi
+                .spyOn(modalState, "show")
+                .mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+            try {
+                render();
+                selectAlarm("a");
+                alertPanelState.draft.name = "Edited";
+                const newAlert = target.querySelector<HTMLButtonElement>(".cc-new")!;
+
+                newAlert.click();
+                newAlert.click();
+                expect(confirm).toHaveBeenCalledTimes(1);
+
+                answer(false);
+                await tick();
+                expect(alertPanelState.draft.name).toBe("Edited");
+            } finally {
+                confirm.mockRestore();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
         it("opens the composer without asking over an untouched draft — BUG-0935", () => {
             localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
-            const confirm = vi.spyOn(modalState, "show");
+            const confirm = vi.spyOn(modalState, "show").mockResolvedValue(true);
+            const toggle = vi.spyOn(uiState, "toggleAlertsModal");
             try {
                 render();
                 selectAlarm("a");
@@ -762,9 +788,12 @@ describe("FEAT-0749: ControlCenterView", () => {
                 flushSync();
 
                 expect(confirm).not.toHaveBeenCalled();
+                expect(toggle).toHaveBeenCalledWith(true);
+                expect(alertPanelState.host).toBe("composer");
                 expect(pane()).toBeNull();
             } finally {
                 confirm.mockRestore();
+                toggle.mockRestore();
                 localStorage.removeItem("cachy_rules_v1");
             }
         });

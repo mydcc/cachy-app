@@ -201,12 +201,21 @@
      * window already knows, and seeding before opening is the order that
      * survives the panel's own mount.
      */
+    let builderAsking = false;
     async function openBuilder() {
-        const outcome = await startNewInComposer({
-            symbol: tradeState.symbol,
-            condition: null,
-        });
-        if (outcome === "kept") returnToPane();
+        // A second press would be answered "no" while the question is still up
+        // (BUG-0422) and pull the focus away from it.
+        if (builderAsking) return;
+        builderAsking = true;
+        try {
+            const outcome = await startNewInComposer({
+                symbol: tradeState.symbol,
+                condition: null,
+            });
+            if (outcome === "kept") returnToPane();
+        } finally {
+            builderAsking = false;
+        }
     }
 
     // The title follows a locale switch while the window is open.
