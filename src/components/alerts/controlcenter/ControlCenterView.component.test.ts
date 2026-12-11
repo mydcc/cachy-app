@@ -723,6 +723,52 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
+        // BUG-0935: "New alert" replaced what the trader had typed.
+        it("asks before New alert replaces an unsaved draft — BUG-0935", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const confirm = vi.spyOn(modalState, "show").mockResolvedValue(false);
+            try {
+                render();
+                selectAlarm("a");
+                alertPanelState.draft.name = "Edited";
+                const newAlert = target.querySelector<HTMLButtonElement>(".cc-new")!;
+
+                newAlert.click();
+                await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+                await tick();
+                expect(alertPanelState.host).toBe("desk");
+                expect(alertPanelState.draft.name).toBe("Edited");
+                expect(document.activeElement).toBe(pane());
+
+                confirm.mockResolvedValue(true);
+                newAlert.click();
+                await vi.waitFor(() => expect(pane()).toBeNull());
+                expect(alertPanelState.openId).toBeNull();
+                expect(alertPanelState.draft.name).not.toBe("Edited");
+            } finally {
+                confirm.mockRestore();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("opens the composer without asking over an untouched draft — BUG-0935", () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const confirm = vi.spyOn(modalState, "show");
+            try {
+                render();
+                selectAlarm("a");
+
+                target.querySelector<HTMLButtonElement>(".cc-new")!.click();
+                flushSync();
+
+                expect(confirm).not.toHaveBeenCalled();
+                expect(pane()).toBeNull();
+            } finally {
+                confirm.mockRestore();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
         it("does not close another rule on a late answer — BUG-0877", async () => {
             localStorage.setItem(
                 "cachy_rules_v1",

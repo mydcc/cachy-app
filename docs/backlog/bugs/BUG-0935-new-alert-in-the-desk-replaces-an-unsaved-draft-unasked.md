@@ -2,7 +2,10 @@
 id: BUG-0935
 title: New alert in the desk replaces an unsaved pane draft without asking
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: claude
+branch: fix/bug-0935-new-alert-discard
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -36,8 +39,8 @@ condition as the other entry points (`wouldLoseDraft`).
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the silent replacement and fails without the fix
-- [ ] An untouched draft opens the composer without a question
+- [x] A test reproduces the silent replacement and fails without the fix
+- [x] An untouched draft opens the composer without a question
 
 ## Out of scope
 
