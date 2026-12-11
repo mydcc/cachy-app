@@ -38,11 +38,22 @@ Return the failed symbols with the rows. Keep the previous rows for a failed
 symbol, mark it stale, and let the chart banner ask per symbol. Add a retry
 pause and a release-visible log of the cause at the same time.
 
-**Decided (maintainer, in the implementing session):** the placement
-confirmation reports a stale symbol as unknown, never as protected. It still
-attempts to re-place a missing stop, as it did when the failed read looked
-empty. A stale symbol also yields no resting stop to the risk limit and the
-fleet totals.
+**Decided (money first, each at the option whose worst case loses least):**
+
+- Unknown stop after an entry: place the stop once, then report unknown
+  (`protectionKnown: false`, `unprotected` stays true when a stop was wanted).
+  No further reads. Worst case: a second stop, or a replaced position-wide plan.
+- A whole failed read marks every symbol unknown, so no resting stop reaches the
+  risk limit. Worst case: add-to-position is refused until the next read.
+- The create dialog of a stale symbol places a new plan and says that saving
+  replaces any existing one. Worst case: an unread take-profit is lost.
+- "Symbol not found" is exactly Bitunix code 2, not any text containing
+  `code: 2`; every other failure counts as unreadable.
+
+Not covered yet: the Quint model of the placement protocol (P2) does not model
+the unknown outcome. That `code: 2` means "symbol not found" on this route is
+inferred from the route's error text and the earlier heuristic; the error-code
+table lists `20001 Market not exists`.
 
 ## Acceptance criteria
 

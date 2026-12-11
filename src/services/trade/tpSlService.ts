@@ -146,6 +146,15 @@ export interface TpSlService {
     placeTpSlOrder(params: PlaceTpSlParams): Promise<unknown>;
 }
 
+/**
+ * Bitunix's "symbol not found" is exactly code 2, spelled into the route's
+ * error text as `code: 2 - …`. Not a prefix match: `code: 20001` is a different
+ * answer, and reading it as "no plan" is the failure BUG-0941 is about.
+ */
+function isSymbolNotFound(message: string): boolean {
+    return /code: 2(?!\d)/.test(message);
+}
+
 export function createTpSlService(ports: TpSlPorts): TpSlService {
     async function fetchTpSlOrders(view: "pending" | "history" = "pending"): Promise<TpSlOrder[]> {
         const provider = ports.activeVenue();
@@ -213,7 +222,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                                 }); // Hardened
 
                             if (data.error) {
-                                if (!String(data.error).includes("code: 2")) {
+                                if (!isSymbolNotFound(String(data.error))) {
                                     // Symbol not found
                                     logger.warn(
                                         "market",

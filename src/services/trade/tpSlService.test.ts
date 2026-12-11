@@ -33,6 +33,7 @@ vi.mock("../tpslNormalize", async (importOriginal) => ({
     normalizeTpSlRows: (rows: unknown[]) => rows,
 }));
 
+import { TpSlPartialReadError } from "../tpslNormalize";
 import {
     createTpSlService,
     type TpSlPorts,
@@ -358,10 +359,32 @@ describe("createTpSlService — a symbol that could not be read (BUG-0941)", () 
             signedRequest: signedRequest as unknown as TpSlPorts["signedRequest"],
         });
 
-        await expect(createTpSlService(ports).fetchTpSlOrders()).rejects.toMatchObject({
-            orders: [ORDER],
-            failedSymbols: ["ETHUSDT"],
-        });
+        const thrown = await createTpSlService(ports).fetchTpSlOrders().catch((e) => e);
+        // The store branches on `instanceof`, so identity is part of the contract.
+        expect(thrown).toBeInstanceOf(TpSlPartialReadError);
+        expect(thrown).toMatchObject({ orders: [ORDER], failedSymbols: ["ETHUSDT"] });
         (omsService.getPositions as ReturnType<typeof vi.fn>).mockReturnValue([]);
+    });
+
+    async function readWithVenueError(message: string) {
+        const { omsService } = await import("../omsService");
+        (omsService.getPositions as ReturnType<typeof vi.fn>).mockReturnValue([]);
+        const signedRequest = vi.fn(async () => {
+            throw new Error(message);
+        });
+        const { ports } = makePorts({
+            signedRequest: signedRequest as unknown as TpSlPorts["signedRequest"],
+        });
+        return createTpSlService(ports).fetchTpSlOrders().catch((e) => e);
+    }
+
+    it("treats exactly code 2 as 'symbol not found', which is no plan", async () => {
+        await expect(readWithVenueError("Bitunix API error code: 2 - no such symbol")).resolves.toEqual([]);
+    });
+
+    it("does not let a longer code that starts with 2 pass as 'symbol not found'", async () => {
+        const thrown = await readWithVenueError("Bitunix API error code: 20001 - Market not exists");
+        expect(thrown).toBeInstanceOf(TpSlPartialReadError);
+        expect((thrown as TpSlPartialReadError).failedSymbols).toEqual(["BTCUSDT"]);
     });
 });

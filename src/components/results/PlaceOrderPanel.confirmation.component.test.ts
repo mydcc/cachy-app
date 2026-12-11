@@ -245,14 +245,16 @@ async function settle(rounds = 6) {
     flushSync();
 }
 
-async function submitAndConfirm() {
-    showMock.mockResolvedValue(true);
-    placeEntryGroupMock.mockResolvedValue({
+async function submitAndConfirm(
+    outcome: Record<string, unknown> = {
         entryPlaced: true,
         stopLoss: "placed",
         takeProfit: "placed",
         unprotected: false,
-    });
+    },
+) {
+    showMock.mockResolvedValue(true);
+    placeEntryGroupMock.mockResolvedValue(outcome);
     component = mount(PlaceOrderPanel, { target: host }) as never;
     await settle();
     const button = host.querySelector<HTMLButtonElement>("button.submit-btn");
@@ -363,5 +365,22 @@ describe("BUG-0555 — confirmation renders the normalized plan", () => {
         // simulator fills this order and reads no credentials.
         expect(message).toContain("Account: Paper");
         expect(message).not.toContain("{account}");
+    });
+});
+
+describe("BUG-0941 — an unreadable stop is shown as unknown, not as missing", () => {
+    it("titles the banner 'unknown' and says so, not 'unprotected'", async () => {
+        await submitAndConfirm({
+            entryPlaced: true,
+            stopLoss: "failed",
+            takeProfit: "none",
+            unprotected: true,
+            protectionKnown: false,
+            errorKey: "orderEntry.errors.protectionUnknown",
+        });
+        const banner = host.querySelector('[role="alert"].outcome');
+        expect(banner?.textContent).toContain(lookup("orderEntry.errors.protectionUnknownTitle"));
+        expect(banner?.textContent).toContain(lookup("orderEntry.errors.protectionUnknown"));
+        expect(banner?.textContent).not.toContain(lookup("orderEntry.errors.unprotectedTitle"));
     });
 });

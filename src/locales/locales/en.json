@@ -4600,6 +4600,7 @@
       "markPrice": "Mark price",
       "lastPrice": "Last price",
       "submit": "Create",
+      "staleReplaces": "The TP/SL plans for {symbol} could not be read. Saving creates a new plan and replaces any plan that exists — a leg left empty is dropped.",
       "legCannotBeCleared": "A leg that is set cannot be cleared here — cancel it in the TP/SL tab to remove it.",
       "quantityRequired": "Enter a quantity for the partial plan.",
       "invalidQuantity": "Enter a valid quantity.",

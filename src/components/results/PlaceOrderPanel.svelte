@@ -657,7 +657,7 @@
         timeInForce: entryType === "limit" ? effectiveTimeInForce : undefined,
       });
 
-      if (result.unprotected) {
+      if (result.unprotected || result.protectionKnown === false) {
         // The one outcome this whole flow exists to make impossible to miss.
         // A toast is not enough on its own, so the banner below stays until
         // the next submission.
@@ -885,11 +885,11 @@
 
   <!-- Outcome -->
   {#if result}
-    {#if result.unprotected}
+    {#if result.unprotected || result.protectionKnown === false}
       <div class="outcome danger" role="alert">
         <strong
           >{$_(
-            result.errorKey === "orderEntry.errors.protectionUnknown"
+            result.protectionKnown === false
               ? "orderEntry.errors.protectionUnknownTitle"
               : "orderEntry.errors.unprotectedTitle",
           )}</strong

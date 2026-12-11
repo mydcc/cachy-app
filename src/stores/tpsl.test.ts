@@ -1227,4 +1227,15 @@ describe("tpSlState — a symbol that could not be read (BUG-0941)", () => {
         await tpSlState.ensureFresh(Date.now(), true);
         expect(tpSlState.isStale("ETHUSDT")).toBe(false);
     });
+
+    it("treats a whole failed read as unknown for every symbol", async () => {
+        fetchTpSl.mockResolvedValueOnce([btcStop]);
+        await tpSlState.ensureFresh();
+        fetchTpSl.mockRejectedValueOnce(new Error("boom"));
+        await tpSlState.ensureFresh(Date.now(), true);
+
+        expect(tpSlState.isStale("BTCUSDT")).toBe(true);
+        expect(tpSlState.isStale("ETHUSDT")).toBe(true);
+        expect(tpSlState.restingStopPrice("BTCUSDT", "long")).toBeNull();
+    });
 });

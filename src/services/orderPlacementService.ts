@@ -63,7 +63,11 @@ export type ProtectionState =
     | "placed"
     /** Not requested by the trader. */
     | "none"
-    /** Requested, and NOT there. The position is unprotected. */
+    /**
+     * Requested, and not confirmed. Either it is NOT there (the position is
+     * unprotected) or the plans could not be read at all — then the result
+     * carries `protectionKnown: false`.
+     */
     | "failed";
 
 export interface PlacementResult {
@@ -78,6 +82,12 @@ export interface PlacementResult {
      * whole module exists to make impossible to miss.
      */
     unprotected: boolean;
+    /**
+     * False when the venue's plans could not be read, so neither "protected"
+     * nor "unprotected" is known (BUG-0941). `unprotected` is still true when a
+     * stop was wanted: a caller that reads only that flag fails closed.
+     */
+    protectionKnown?: boolean;
     /** i18n key describing what went wrong, when something did. */
     errorKey?: string;
     /**
@@ -419,6 +429,7 @@ class OrderPlacementService {
             return entryPositionId;
         };
 
+        let replacedOnce = false;
         for (let attempt = 0; attempt <= STOP_RETRY_ATTEMPTS; attempt++) {
             const read = await this.readOrders(plan.symbol);
             // BUG-0941: rows held from an earlier read prove nothing.
@@ -451,6 +462,24 @@ class OrderPlacementService {
                   )
                 : false;
 
+            // BUG-0941: the plans could not be read, so nothing below can say
+            // whether the stop is there. Try to place it once — a missing stop
+            // is unlimited loss, a doubled one at worst closes twice — then
+            // report unknown. No further reads: each is a full multi-symbol
+            // request against a venue that just failed to answer.
+            if (unknown) {
+                if (want.wantsStop && replacePossible && !replacedOnce) {
+                    await this.replaceStop(plan);
+                }
+                return {
+                    stopLoss: want.wantsStop ? "failed" : "none",
+                    takeProfit: want.wantsTarget ? "failed" : "none",
+                    unprotected: want.wantsStop,
+                    protectionKnown: false,
+                    errorKey: "orderEntry.errors.protectionUnknown",
+                };
+            }
+
             const stopSettled = !want.wantsStop || stop;
             const targetSettled = !want.wantsTarget || target;
 
@@ -470,6 +499,7 @@ class OrderPlacementService {
                     "market",
                     `[Placement] Stop not present for ${plan.symbol}, retry ${attempt + 1}/${STOP_RETRY_ATTEMPTS}`,
                 );
+                replacedOnce = true;
                 await this.replaceStop(plan);
                 await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_DELAY_MS));
                 continue;
@@ -490,11 +520,10 @@ class OrderPlacementService {
                 // this result is arranged so a caller cannot render it as a
                 // success.
                 unprotected: want.wantsStop && !stop,
-                errorKey: unknown
-                    ? "orderEntry.errors.protectionUnknown"
-                    : want.wantsStop && !stop
-                      ? "orderEntry.errors.unprotected"
-                      : "orderEntry.errors.targetMissing",
+                errorKey:
+                    want.wantsStop && !stop
+                        ? "orderEntry.errors.unprotected"
+                        : "orderEntry.errors.targetMissing",
             };
         }
 

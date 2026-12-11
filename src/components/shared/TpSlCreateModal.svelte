@@ -327,7 +327,7 @@ import { Decimal } from "decimal.js";
   <div class="flex flex-col gap-4 p-4 min-w-[320px] max-w-[380px]">
     {#if plansStale}
       <p class="text-xs text-[var(--danger-color)]" role="status" data-testid="tpsl-create-stale">
-        {$_("chartView.tpSlStale", { values: { symbol: position.symbol } })}
+        {$_("modals.createTpSl.staleReplaces", { values: { symbol: position.symbol } })}
       </p>
     {/if}
     <div class="text-sm text-[var(--text-secondary)]">

@@ -244,3 +244,39 @@ describe("BUG-0942 — the pending view names missing API keys", () => {
         }
     });
 });
+
+describe("BUG-0941 — the list says when its rows may be old", () => {
+    it("shows the incomplete note beside the rows when some symbols could not be read", async () => {
+        const { tpSlState } = await import("../../stores/tpsl.svelte");
+        const state = tpSlState as unknown as { hasStaleSymbols?: boolean };
+        state.hasStaleSymbols = true;
+        try {
+            component = mount(TpSlList, { target: host, props: { isActive: true } });
+            await settle();
+            expect(host.textContent).toContain(en.dashboard.tpslManager.incomplete);
+            // The held row is still listed.
+            expect(host.textContent).toContain("50000");
+        } finally {
+            state.hasStaleSymbols = false;
+        }
+    });
+
+    it("keeps the rows it did read when the history view is partial", async () => {
+        const { TpSlPartialReadError } = await import("../../services/tpslNormalize");
+        // Bitget declares no TP/SL and answers [] before the transport; the
+        // history read has to reach the mocked transport to throw.
+        settings.apiProvider = "bitunix";
+        tradeServiceMock.fetchTpSlOrders.mockRejectedValue(
+            new TpSlPartialReadError([PLAN], ["ETHUSDT"]),
+        );
+        component = mount(TpSlList, { target: host, props: { isActive: true } });
+        await settle();
+        const history = Array.from(host.querySelectorAll("button")).find((b) =>
+            b.textContent?.includes(en.dashboard.tpslManager.history),
+        );
+        history?.click();
+        await settle();
+        expect(host.textContent).toContain(en.dashboard.tpslManager.incomplete);
+        expect(host.textContent).toContain("50000");
+    });
+});

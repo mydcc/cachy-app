@@ -3941,6 +3941,7 @@ export type TranslationKey =
   | "modals.createTpSl.markPrice"
   | "modals.createTpSl.lastPrice"
   | "modals.createTpSl.submit"
+  | "modals.createTpSl.staleReplaces"
   | "modals.createTpSl.legCannotBeCleared"
   | "modals.createTpSl.quantityRequired"
   | "modals.createTpSl.invalidQuantity"

@@ -828,9 +828,10 @@ describe("BUG-0524 — protection check matches the entry's position", () => {
 });
 
 describe("BUG-0941 — plans that could not be read confirm nothing", () => {
-    it("reports unknown, never protected, although the held rows match", async () => {
+    it("reports unknown after one read and one stop placement, never protected", async () => {
         vi.useFakeTimers();
         try {
+            account.positions = [{ positionId: "p-1", symbol: "BTCUSDT", side: "long" }];
             plans.stale = true;
             const pending = orderPlacementService.placeEntryGroup(plan());
             await vi.runAllTimersAsync();
@@ -839,10 +840,20 @@ describe("BUG-0941 — plans that could not be read confirm nothing", () => {
             expect(result).toMatchObject({
                 stopLoss: "failed",
                 unprotected: true,
+                protectionKnown: false,
                 errorKey: "orderEntry.errors.protectionUnknown",
             });
+            // No blind loop against a venue that cannot be read: one look, one
+            // stop placement.
+            expect(plans.looks).toBe(1);
+            expect(placePositionTpSl).toHaveBeenCalledTimes(1);
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it("leaves protectionKnown unset on a read that worked", async () => {
+        const result = await orderPlacementService.placeEntryGroup(plan());
+        expect(result.protectionKnown).toBeUndefined();
     });
 });

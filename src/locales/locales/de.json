@@ -4565,6 +4565,7 @@
       "markPrice": "Mark-Preis",
       "lastPrice": "Letzter Preis",
       "submit": "Anlegen",
+      "staleReplaces": "Die TP/SL-Pläne für {symbol} konnten nicht gelesen werden. Speichern legt einen neuen Plan an und ersetzt einen vorhandenen Plan — ein leer gelassenes Ziel fällt weg.",
       "legCannotBeCleared": "Ein gesetztes Leg lässt sich hier nicht entfernen — storniere es im TP/SL-Tab, um es zu löschen.",
       "quantityRequired": "Menge für den Teilplan eingeben.",
       "invalidQuantity": "Gültige Menge eingeben.",

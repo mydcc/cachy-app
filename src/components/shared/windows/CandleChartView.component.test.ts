@@ -250,6 +250,7 @@ import CandleChartView from "./CandleChartView.svelte";
 import { toastService } from "../../../services/toastService.svelte";
 import { accountState } from "../../../stores/account.svelte";
 import { tpSlState } from "../../../stores/tpsl.svelte";
+import { TpSlPartialReadError } from "../../../services/tpslNormalize";
 import { settingsState } from "../../../stores/settings.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { uiState } from "../../../stores/ui.svelte";
@@ -2214,6 +2215,29 @@ describe("BUG-0661 — a failed post-drag refetch is visible on the chart", () =
     it("warns for an open position when the plan read throws", async () => {
         await mountWithFailingFetch();
         expect(staleBanner()).not.toBeNull();
+    });
+
+    // BUG-0941 — one symbol's failed read is a per-symbol fact: the position it
+    // concerns warns, an unrelated symbol's failure says nothing here.
+    it("warns for a position whose own symbol could not be read", async () => {
+        fetchTpSlOrders.mockRejectedValue(new TpSlPartialReadError([], ["BTCUSDT"]));
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settleUntil(() => tpSlState.isStale("BTCUSDT"));
+        expect(tpSlState.error).toBeNull();
+        expect(staleBanner()).not.toBeNull();
+    });
+
+    it("stays silent when only another symbol could not be read", async () => {
+        fetchTpSlOrders.mockRejectedValue(new TpSlPartialReadError([], ["ETHUSDT"]));
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settleUntil(() => tpSlState.isStale("ETHUSDT"));
+        expect(staleBanner()).toBeNull();
     });
 
     it("warns on the chart once the post-mutation refetch has failed", async () => {

@@ -540,7 +540,9 @@ describe("BUG-0941 — held plans from an earlier read are not edited", () => {
         render();
 
         expect(field("tpsl-create-sl-price").value).toBe("");
-        expect(host.querySelector("[data-testid='tpsl-create-stale']")).not.toBeNull();
+        expect(host.querySelector("[data-testid='tpsl-create-stale']")?.textContent).toContain(
+            "replaces any plan that exists",
+        );
 
         setValue(field("tpsl-create-sl-price"), "80");
         buttonSaying(lookup("modals.createTpSl.submit")).click();
