@@ -335,6 +335,7 @@
     "configure": "Konfigurieren",
     "tpsl": "TP/SL",
     "tpslManager": {
+      "incomplete": "Einige TP/SL-Pläne konnten nicht gelesen werden — diese Liste ist möglicherweise unvollständig oder veraltet.",
       "pending": "Ausstehend",
       "history": "Verlauf",
       "trigger": "Trigger:",
@@ -4564,6 +4565,7 @@
       "markPrice": "Mark-Preis",
       "lastPrice": "Letzter Preis",
       "submit": "Anlegen",
+      "staleReplaces": "Die TP/SL-Pläne für {symbol} konnten nicht gelesen werden. Speichern legt einen neuen Plan an und ersetzt einen vorhandenen Plan — ein leer gelassenes Ziel fällt weg.",
       "legCannotBeCleared": "Ein gesetztes Leg lässt sich hier nicht entfernen — storniere es im TP/SL-Tab, um es zu löschen.",
       "quantityRequired": "Menge für den Teilplan eingeben.",
       "invalidQuantity": "Gültige Menge eingeben.",
@@ -5663,6 +5665,10 @@
     "errors": {
       "entryRejected": "Die Order wurde nicht platziert.",
       "statusUnknown": "Orderstatus unbekannt: Die Anfrage hat vor einer Antwort abgebrochen. Die Order kann die Börse erreicht haben oder nicht — prüfe offene Orders und Positionen, bevor du es erneut versuchst.",
+      "protectionUnknownTitle": "Stop-Absicherung unbekannt",
+      "protectionUnknown": "Der Einstieg wurde platziert, aber die TP/SL-Pläne konnten nicht gelesen werden. Ob der Stop anliegt, ist unbekannt. Prüfe das jetzt an der Börse.",
+      "targetUnknownTitle": "Take-Profit unbekannt",
+      "targetUnknown": "Der Einstieg wurde platziert, aber die TP/SL-Pläne konnten nicht gelesen werden. Ob der Take-Profit anliegt, ist unbekannt. Prüfe das jetzt an der Börse.",
       "unprotectedTitle": "Position ist ungeschützt",
       "unprotected": "Der Einstieg wurde platziert, aber sein Stop liegt nicht an der Börse. Die Position ist ohne Stop offen. Cachy schließt sie nicht von sich aus — setze jetzt einen Stop oder schließe die Position selbst.",
       "targetMissing": "Einstieg und Stop liegen an, der Take-Profit jedoch nicht.",

@@ -78,7 +78,7 @@ vi.mock("../../services/marketWatcher", () => ({
 }));
 
 vi.mock("../../stores/tpsl.svelte", () => ({
-    tpSlState: { ensureFresh: vi.fn(), invalidate: vi.fn() },
+    tpSlState: { isStale: () => false, ensureFresh: vi.fn(), invalidate: vi.fn() },
 }));
 
 const { venueCapabilities, resetVenueCapabilities } = await import(

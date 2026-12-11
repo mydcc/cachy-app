@@ -29,6 +29,7 @@
   import { OrderRefusedError } from "../../services/orderGate";
   import { getDisplayMessage } from "../../utils/errorUtils";
   import { tpSlState } from "../../stores/tpsl.svelte";
+  import { TpSlPartialReadError } from "../../services/tpslNormalize";
   import { activeAccountLabel } from "../../stores/settings/activeAccount";
 
   interface Props {
@@ -41,6 +42,8 @@
   let orders: TpSlOrder[] = $state([]);
   let loading = $state(false);
   let error = $state("");
+  /** BUG-0941 — rows are listed, but some are from an earlier read. */
+  let incomplete = $state(false);
 
   // Modal State
   let showEditModal = $state(false);
@@ -70,14 +73,21 @@
       await tpSlState.ensureFresh(Date.now(), force);
       orders = [...tpSlState.orders];
       error = tpSlState.error ? describeFetchError(tpSlState.error) : "";
+      incomplete = tpSlState.hasStaleSymbols;
       return;
     }
 
     loading = true;
     error = "";
+    incomplete = false;
     try {
       orders = await activeExchange().trading.fetchTpSlOrders(view);
     } catch (e) {
+      if (e instanceof TpSlPartialReadError) {
+        orders = e.orders;
+        incomplete = true;
+        return;
+      }
       console.error("TP/SL Global Error:", e);
       error = describeFetchError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -179,6 +189,11 @@
 
   <!-- List -->
   <div class="flex-1 overflow-y-auto p-2 scrollbar-thin max-h-[500px]">
+    {#if incomplete}
+      <div class="text-xs text-[var(--danger-color)] p-2 text-center" role="status">
+        {$_("dashboard.tpslManager.incomplete")}
+      </div>
+    {/if}
     {#if loading}
       <div class="flex justify-center p-4">
         <div
@@ -189,7 +204,7 @@
       <div class="text-xs text-[var(--danger-color)] p-2 text-center">
         {error}
       </div>
-    {:else if orders.length === 0}
+    {:else if orders.length === 0 && !incomplete}
       <div class="text-xs text-[var(--text-secondary)] text-center p-4">
         {$_("dashboard.noTpSlOrders", { values: { view: view } })}
       </div>

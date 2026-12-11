@@ -37,7 +37,7 @@ vi.mock("../services/tradeService", () => ({
 }));
 
 import { tpSlState, MAX_AGE_MS, type RawWsTpSl } from "./tpsl.svelte";
-import { normalizeTpSlRows } from "../services/tpslNormalize";
+import { normalizeTpSlRows, TpSlPartialReadError } from "../services/tpslNormalize";
 import { logger } from "../services/logger";
 
 function plan(symbol: string, planType: string, triggerPrice: string, id = "1") {
@@ -1187,5 +1187,69 @@ describe("tpSlState — a push updates the fields it carries (BUG-0698)", () => 
 
         expect(tpSlState.plansFor("BTCUSDT").loss?.status).toBe("PENDING_CANCEL");
         expect(tpSlState.plansFor("BTCUSDT").profit?.status).toBe("NEW");
+    });
+});
+
+describe("tpSlState — a symbol that could not be read (BUG-0941)", () => {
+    const btcStop = plan("BTCUSDT", "LOSS", "50000");
+    const ethStop = plan("ETHUSDT", "LOSS", "2000");
+
+    async function readThenFailEth() {
+        fetchTpSl.mockResolvedValueOnce([btcStop, ethStop]);
+        await tpSlState.ensureFresh();
+        fetchTpSl.mockRejectedValueOnce(new TpSlPartialReadError([btcStop], ["ETHUSDT"]));
+        await tpSlState.ensureFresh(Date.now(), true);
+    }
+
+    it("keeps the failed symbol's rows and marks only that symbol stale", async () => {
+        await readThenFailEth();
+
+        expect(tpSlState.ordersFor("ETHUSDT")).toHaveLength(1);
+        expect(tpSlState.ordersFor("BTCUSDT")).toHaveLength(1);
+        expect(tpSlState.isStale("ETHUSDT")).toBe(true);
+        expect(tpSlState.isStale("BTCUSDT")).toBe(false);
+        // The list tab gates its incomplete note on this getter; pin it here
+        // where the real store runs, not only on a component-test double.
+        expect(tpSlState.hasStaleSymbols).toBe(true);
+    });
+
+    it("does not measure risk from a stale stop", async () => {
+        await readThenFailEth();
+
+        expect(tpSlState.restingStopPrice("ETHUSDT", "long")).toBeNull();
+        expect(tpSlState.restingStopPrice("BTCUSDT", "long")?.toString()).toBe("50000");
+    });
+
+    it("clears the mark on the next complete read and pauses until then", async () => {
+        await readThenFailEth();
+        const calls = fetchTpSl.mock.calls.length;
+        await tpSlState.ensureFresh();
+        expect(fetchTpSl).toHaveBeenCalledTimes(calls);
+
+        fetchTpSl.mockResolvedValueOnce([btcStop, ethStop]);
+        await tpSlState.ensureFresh(Date.now(), true);
+        expect(tpSlState.isStale("ETHUSDT")).toBe(false);
+        expect(tpSlState.hasStaleSymbols).toBe(false);
+    });
+
+    it("clears stale marks on reset (account boundary)", async () => {
+        await readThenFailEth();
+        expect(tpSlState.hasStaleSymbols).toBe(true);
+
+        tpSlState.reset();
+
+        expect(tpSlState.hasStaleSymbols).toBe(false);
+        expect(tpSlState.isStale("ETHUSDT")).toBe(false);
+    });
+
+    it("treats a whole failed read as unknown for every symbol", async () => {
+        fetchTpSl.mockResolvedValueOnce([btcStop]);
+        await tpSlState.ensureFresh();
+        fetchTpSl.mockRejectedValueOnce(new Error("boom"));
+        await tpSlState.ensureFresh(Date.now(), true);
+
+        expect(tpSlState.isStale("BTCUSDT")).toBe(true);
+        expect(tpSlState.isStale("ETHUSDT")).toBe(true);
+        expect(tpSlState.restingStopPrice("BTCUSDT", "long")).toBeNull();
     });
 });
