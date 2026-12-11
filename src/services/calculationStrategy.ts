@@ -82,7 +82,9 @@ export class CalculationStrategy {
    */
   selectEngine(settings: IndicatorSettings): 'ts' | 'wasm' {
     if (settings.preferredEngine && settings.preferredEngine !== 'auto') {
-      return settings.preferredEngine;
+      // Checked, not passed through: a caller can hold an object with a
+      // removed engine name (BUG-0931).
+      return settings.preferredEngine === 'wasm' ? 'wasm' : 'ts';
     }
 
     if (this.degraded) {

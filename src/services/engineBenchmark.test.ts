@@ -130,8 +130,7 @@ describe('engineBenchmark', () => {
 
       expect(results.sizes).toEqual(sizes);
       // It should only have results for TS, WASM failed
-      expect(results.results.map(r => r.engine)).toEqual(expect.arrayContaining(['ts']));
-      expect(results.results.map(r => r.engine)).not.toContain('wasm');
+      expect(results.results.map(r => r.engine)).toEqual(['ts']);
 
       // Strategy should have been called for successful engines (as bench context)
       expect(calculationStrategy.recordMetrics).toHaveBeenCalledWith('ts', expect.any(Number), true, 100, 'bench');

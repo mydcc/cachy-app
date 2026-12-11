@@ -4,7 +4,7 @@
 
 The TypeScript and WASM engines are **analysis-grade and operate in f64** —
 `Float64Array` scratch buffers, and `Decimal.toNumber()` at the input edge in
-`technicalsCalculator.ts`. That split from the money paths is
+`technicalsCalculator.ts`. That separation from the money paths is
 deliberate and matches
 [ADR-0021](adr/0021-decimal-money-boundary-display-stays-f64.md). Indicator values
 produced here must never be fed back into calculator, risk, journal or order
