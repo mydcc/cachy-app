@@ -296,7 +296,7 @@ describe("persistence schema exactness", () => {
         // values on every load. The manager's
         // `LoadTarget.set` routes the wire key into the core sub-store;
         // writing the public name instead keeps this file green while those
-        // four fields are silently reset each boot.
+        // six fields are silently reset each boot.
         expect(target.values[MARKET_MODE_WIRE_KEY]).toBe("advanced");
         expect(target.values).not.toHaveProperty("marketMode");
     });
