@@ -671,8 +671,8 @@
     }
 
     .message-content.is-bubble.role-user {
-        background: linear-gradient(135deg, var(--accent-color), var(--indigo-600));
-        color: white;
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
         border-bottom-right-radius: 4px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
     }

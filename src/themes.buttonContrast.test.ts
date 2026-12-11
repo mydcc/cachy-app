@@ -66,18 +66,35 @@ function fillStates(role: (typeof ROLES)[number]): readonly string[] {
 
 const SEMANTIC_FILL = String.raw`var\(--(?:accent|danger|success|warning)-color\)`;
 const ROLE_TEXT = String.raw`var\(--btn-[a-z]+-text\)`;
+/** A fixed ink cannot follow a themed fill either (BUG-0932). */
+const FIXED_INK = String.raw`(?:white|black|#fff(?:fff)?|#000(?:000)?)(?![\w-])`;
 
 /**
- * Lines of utility classes and CSS rules that put a role label on a semantic
- * fill. A tint (`bg-[…]/10`) is not a fill.
+ * Lines of utility classes and CSS rules that put a role label or a fixed white
+ * or black on a semantic fill. A tint (`bg-[…]/10`) is not a fill.
  */
 function mixedPairs(path: string, source: string): string[] {
     const found: string[] = [];
     const utility = new RegExp(String.raw`bg-\[${SEMANTIC_FILL}\](?!/)`);
-    const label = new RegExp(String.raw`text-\[${ROLE_TEXT}\]`);
+    const label = new RegExp(
+        String.raw`(?<![\w:-])text-(?:\[${ROLE_TEXT}\]|white(?![\w-])|black(?![\w-]))`,
+    );
     source.split("\n").forEach((line, index) => {
         if (utility.test(line) && label.test(line)) found.push(`${path}:${index + 1}`);
     });
+    // `class:` directives split the pair over two lines; the condition joins them.
+    const directive = (name: string) =>
+        new Set(
+            Array.from(
+                source.matchAll(new RegExp(String.raw`class:${name}=\{([^{}]*)\}`, "g")),
+                (m) => m[1],
+            ),
+        );
+    const filled = directive(String.raw`bg-\[${SEMANTIC_FILL}\]`);
+    const inked = directive(String.raw`text-(?:\[${ROLE_TEXT}\]|white|black)`);
+    for (const condition of filled) {
+        if (inked.has(condition)) found.push(`${path}: class: {${condition}}`);
+    }
     // A `class` attribute may break across lines; its static part is one list.
     for (const [, value] of source.matchAll(/\bclass="((?:[^"{}]|\{[^{}]*\})*)"/g)) {
         const fixed = value.replace(/\{[^{}]*\}/g, " ");
@@ -90,7 +107,7 @@ function mixedPairs(path: string, source: string): string[] {
     const background = new RegExp(
         String.raw`(?:^|;)\s*background(?:-color)?\s*:[^;]*${SEMANTIC_FILL}`,
     );
-    const colour = new RegExp(String.raw`(?:^|;)\s*color\s*:\s*${ROLE_TEXT}`);
+    const colour = new RegExp(String.raw`(?:^|;)\s*color\s*:\s*(?:${ROLE_TEXT}|${FIXED_INK})`);
     for (const style of styles) {
         const clean = style.replace(/\/\*[\s\S]*?\*\//g, "");
         for (const [, selector, body] of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {

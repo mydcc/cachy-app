@@ -877,7 +877,7 @@
 
               <!-- Close Button (X) -->
               <button
-                class="w-8 h-8 flex items-center justify-center bg-[var(--danger-color)] text-white rounded hover:bg-opacity-80 transition-colors shadow-sm"
+                class="w-8 h-8 flex items-center justify-center bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] rounded hover:bg-[var(--btn-danger-hover-bg)] transition-colors shadow-sm"
                 onclick={() => handleClose(pos)}
                 title={$_("positionsList.close")}
               >

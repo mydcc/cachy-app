@@ -385,9 +385,9 @@
 
     .header-btn:hover,
     .header-btn.active {
-        background: var(--accent-color);
-        color: white;
-        border-color: var(--accent-color);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
+        border-color: var(--btn-accent-bg);
     }
 
     .sort-pill {
@@ -404,8 +404,8 @@
     }
 
     .sort-pill.active {
-        background: var(--accent-color);
-        color: white;
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 
     .symbol-item:hover {

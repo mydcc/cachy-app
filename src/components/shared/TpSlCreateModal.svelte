@@ -409,7 +409,7 @@ import { Decimal } from "decimal.js";
       {/if}
 
       <button
-        class="w-full py-1.5 rounded text-xs font-bold text-white bg-[var(--accent-color)] hover:bg-opacity-90 disabled:opacity-50"
+        class="w-full py-1.5 rounded text-xs font-bold text-[var(--btn-accent-text)] bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] disabled:opacity-50"
         onclick={handleSavePositionWide}
         disabled={positionWideLoading || (!tpPrice && !slPrice)}
       >
@@ -482,7 +482,7 @@ import { Decimal } from "decimal.js";
         {/if}
 
         <button
-          class="w-full py-1.5 rounded text-xs font-bold text-white bg-[var(--accent-color)] hover:bg-opacity-90 disabled:opacity-50"
+          class="w-full py-1.5 rounded text-xs font-bold text-[var(--btn-accent-text)] bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] disabled:opacity-50"
           onclick={handleCreatePartial}
           disabled={partialLoading || (!partialTpPrice && !partialSlPrice) || !partialQty}
         >
