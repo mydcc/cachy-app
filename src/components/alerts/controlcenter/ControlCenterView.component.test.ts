@@ -71,6 +71,9 @@ describe("FEAT-0749: ControlCenterView", () => {
 
     beforeEach(() => {
         target = document.createElement("div");
+        // As in production, a focusable window frame sits above the desk.
+        target.className = "window-frame";
+        target.tabIndex = -1;
         document.body.appendChild(target);
         win = new ControlCenterWindow({ title: "Alerts & Bots" });
         expect(win.component).toBeNull();
@@ -871,6 +874,44 @@ describe("FEAT-0749: ControlCenterView", () => {
                 );
 
                 await vi.waitFor(() => expect(pane()).toBeNull());
+            } finally {
+                document.body.appendChild(target);
+                wrapper.remove();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        // BUG-0937: a click on the header or an empty area leaves the focus on
+        // the frame, above the desk's own root.
+        it("handles Escape with the focus on the window frame, one thing per press — BUG-0937", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const close = vi.spyOn(windowManager, "close");
+            // `WindowContainer` stops keydown above the frame.
+            const wrapper = document.body.appendChild(document.createElement("div"));
+            wrapper.addEventListener("keydown", (event) => event.stopPropagation());
+            wrapper.appendChild(target);
+            try {
+                render();
+                selectAlarm("a");
+                target.focus();
+                const escape = () =>
+                    target.dispatchEvent(
+                        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+                    );
+
+                escape();
+                await vi.waitFor(() => expect(pane()).toBeNull());
+                expect(close).not.toHaveBeenCalled();
+
+                escape();
+                expect(close).toHaveBeenCalledTimes(1);
+                expect(close).toHaveBeenCalledWith(win.id);
+
+                unmount(component!);
+                component = null;
+                close.mockClear();
+                escape();
+                expect(close).not.toHaveBeenCalled();
             } finally {
                 document.body.appendChild(target);
                 wrapper.remove();

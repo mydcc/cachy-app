@@ -40,6 +40,7 @@
 
 <script lang="ts">
     import { onDestroy, onMount, tick, untrack } from "svelte";
+    import { on } from "svelte/events";
     import { _ } from "../../../locales/i18n";
     import ManagePanel from "../manage/ManagePanel.svelte";
     import BotsTab from "../bots/BotsTab.svelte";
@@ -131,6 +132,19 @@
         }
         windowManager.close(win.id);
     }
+
+    /*
+     * BUG-0933/0937: a window stops keydown at its wrapper, so nothing pressed
+     * inside reaches `window`. The frame itself can hold the focus (header,
+     * empty area), so the listener sits there. `on`, not `addEventListener`:
+     * it keeps the children's delegated handlers ahead of this one. Controls in
+     * here that use Escape themselves stop it or prevent its default.
+     */
+    $effect(() => {
+        const host = root?.closest<HTMLElement>(".window-frame") ?? root;
+        if (!host) return;
+        return on(host, "keydown", onKeydown);
+    });
 
     /**
      * Arrow keys move along the filter strip, as the tab pattern promises.
@@ -268,13 +282,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<!--
-  BUG-0933: a window stops keydown at its wrapper, so a key pressed inside the
-  desk never reaches `window`. Controls in here that use Escape themselves stop
-  it or prevent its default.
--->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="control-center" bind:this={root} onkeydown={onKeydown}>
+<div class="control-center" bind:this={root}>
     <div class="cc-header">
         <div class="cc-title-block">
             <div class="cc-title-row">
