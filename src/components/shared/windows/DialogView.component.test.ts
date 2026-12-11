@@ -36,6 +36,7 @@ describe("DialogView keyboard — BUG-0934", () => {
         const resolve = vi.fn();
         const win = new DialogWindow("Title", "Message", type, "typed", resolve);
         target = document.body.appendChild(document.createElement("div"));
+        target.className = "window-frame";
         component = mount(DialogView, { target, props: { window: win } });
         flushSync();
         return resolve;
@@ -50,10 +51,15 @@ describe("DialogView keyboard — BUG-0934", () => {
 
     const buttons = () => [...target!.querySelectorAll("button")];
 
-    it("focuses the dismissing button of a confirm dialog", () => {
-        open("confirm");
+    /** What the browser does with Enter or Space on the focused button. */
+    const activate = () => (document.activeElement as HTMLElement).click();
 
-        expect(document.activeElement).toBe(buttons()[0]);
+    it("focuses the dismissing button of a confirm dialog", () => {
+        const resolve = open("confirm");
+
+        activate();
+
+        expect(resolve).toHaveBeenCalledWith(false);
     });
 
     it("answers a confirm dialog with no on Escape", () => {
@@ -70,8 +76,21 @@ describe("DialogView keyboard — BUG-0934", () => {
         const resolve = open("confirm");
 
         press("Enter");
+        activate();
 
-        expect(resolve).not.toHaveBeenCalled();
+        expect(resolve).toHaveBeenCalledExactlyOnceWith(false);
+    });
+
+    // Dragging the window or clicking the message moves the focus to the frame.
+    it("answers Escape with the focus on the window frame", () => {
+        const resolve = open("confirm");
+        const frame = target!;
+        frame.tabIndex = -1;
+        frame.focus();
+
+        press("Escape");
+
+        expect(resolve).toHaveBeenCalledWith(false);
     });
 
     it("focuses the button of an alert dialog", () => {

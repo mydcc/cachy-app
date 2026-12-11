@@ -40,6 +40,16 @@
         (inputElement ?? dismissButton)?.focus();
     });
 
+    let content = $state<HTMLDivElement | null>(null);
+
+    // The window frame takes the focus on a drag or a click on the message, so
+    // the keys are heard there and not only inside the dialog's own content.
+    $effect(() => {
+        const host = content?.closest<HTMLElement>(".window-frame") ?? content;
+        host?.addEventListener("keydown", handleKeydown);
+        return () => host?.removeEventListener("keydown", handleKeydown);
+    });
+
     function handleConfirm(result: boolean | string) {
         win.closeWith(result);
         windowManager.close(win.id);
@@ -57,11 +67,7 @@
     }
 </script>
 
-<div
-    class="dialog-content p-6 flex flex-col h-full"
-    onkeydown={handleKeydown}
-    role="presentation"
->
+<div class="dialog-content p-6 flex flex-col h-full" bind:this={content}>
     <div class="message prose dark:prose-invert mb-6 text-base leading-relaxed">
         {@html sanitizeHtml(win.message)}
     </div>

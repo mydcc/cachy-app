@@ -48,6 +48,11 @@ closed dialog with "no".
 
 Window-level Escape propagation (BUG-0933).
 
+## Notes
+
+Not done: focus is not handed back to the opening control after the dialog
+closes; it could take the focus from a caller that places it itself.
+
 ## Links
 
 - [BUG-0877](BUG-0877-closing-the-desk-inspector-drops-an-unsaved-draft-unasked.md)
