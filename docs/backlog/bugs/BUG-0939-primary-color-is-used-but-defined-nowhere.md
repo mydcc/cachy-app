@@ -2,7 +2,7 @@
 id: BUG-0939
 title: --primary-color is used but defined nowhere
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -36,7 +36,7 @@ Use the theme's accent token at these sites.
 
 ## Acceptance criteria
 
-- [ ] No `var(--primary-color)` is left under `src/`
+- [x] No `var(--primary-color)` is left under `src/`
 
 ## Out of scope
 

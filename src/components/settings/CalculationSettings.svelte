@@ -456,14 +456,14 @@
     }
 
     .preset-btn:hover {
-        border-color: var(--primary-color);
+        border-color: var(--accent-color);
         background: var(--bg-hover);
     }
 
     .preset-btn.active {
-        border-color: var(--primary-color);
-        background: var(--primary-color, color-mix(in srgb, var(--success-color), transparent 90%));
-        box-shadow: 0 0 0 3px var(--primary-color, color-mix(in srgb, var(--success-color), transparent 80%));
+        border-color: var(--accent-color);
+        background: color-mix(in srgb, var(--accent-color), transparent 90%);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color), transparent 80%);
     }
 
     .preset-label {
@@ -511,7 +511,7 @@
 
     .current-value {
         font-weight: var(--font-semibold);
-        color: var(--primary-color);
+        color: var(--accent-color);
         font-size: 0.9rem;
     }
 
@@ -526,7 +526,7 @@
         width: 18px;
         height: 18px;
         cursor: pointer;
-        accent-color: var(--primary-color);
+        accent-color: var(--accent-color);
     }
 
     .badge {
@@ -541,8 +541,8 @@
     }
 
     .badge.active {
-        background: var(--primary-color, color-mix(in srgb, var(--success-color), transparent 80%));
-        color: var(--primary-color);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 
     .slider-container {
@@ -606,7 +606,7 @@
 
     .info-item .value {
         font-weight: var(--font-semibold);
-        color: var(--primary-color);
+        color: var(--accent-color);
         font-size: 0.95rem;
     }
 
@@ -639,7 +639,7 @@
     }
 
     .timeframe-btn:hover:not([aria-disabled="true"]) {
-        border-color: var(--primary-color);
+        border-color: var(--accent-color);
         background: var(--bg-hover);
     }
 
