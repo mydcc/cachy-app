@@ -328,7 +328,7 @@ export interface TradingPort {
         triggerPrice: string;
         qty?: string;
         stopType?: "LAST_PRICE" | "MARK_PRICE";
-        context?: { side: "long" | "short"; entryPrice: Decimal };
+        context?: { side: "long" | "short"; entryPrice: Decimal; referencePrice?: Decimal | null };
         tickSize?: Decimal;
         /** Moment the human agreed, as `Date.now()` — BUG-0663. */
         confirmedAt?: number;
@@ -340,7 +340,7 @@ export interface TradingPort {
         positionId: string;
         takeProfit?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
         stopLoss?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
-        context?: { side: "long" | "short"; entryPrice: Decimal };
+        context?: { side: "long" | "short"; entryPrice: Decimal; referencePrice?: Decimal | null };
         tickSize?: Decimal;
     }): Promise<unknown>;
 
@@ -357,7 +357,7 @@ export interface TradingPort {
         positionId: string;
         takeProfit?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
         stopLoss?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
-        context?: { side: "long" | "short"; entryPrice: Decimal };
+        context?: { side: "long" | "short"; entryPrice: Decimal; referencePrice?: Decimal | null };
         tickSize?: Decimal;
     }): Promise<unknown>;
 
@@ -379,7 +379,7 @@ export interface TradingPort {
             orderType?: "LIMIT" | "MARKET";
             orderPrice?: Decimal;
         };
-        context?: { side: "long" | "short"; entryPrice: Decimal };
+        context?: { side: "long" | "short"; entryPrice: Decimal; referencePrice?: Decimal | null };
         tickSize?: Decimal;
     }): Promise<unknown>;
 }

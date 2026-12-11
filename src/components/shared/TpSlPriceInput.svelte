@@ -50,6 +50,7 @@
     netRoiPercentFromPrice,
     roundToTick,
     validateTpSlPrice,
+    checkPositionTpSlPrice,
     type TpSlContext,
     type FeeRates,
   } from "../../lib/calculators/tpsl";
@@ -82,6 +83,11 @@
     kind: "TP" | "SL";
     /** Instrument tick size, for rounding the emitted price. */
     tickSize: Decimal;
+    /**
+     * Live trigger price of an existing position (BUG-0881). Passed, the level
+     * is judged against it; omitted, against the entry as before an order.
+     */
+    reference?: () => Decimal | null;
     /** Current trigger price. The single source of truth. */
     price: Decimal;
     /**
@@ -95,7 +101,7 @@
     onChange: (price: Decimal) => void;
   }
 
-  let { ctx, kind, tickSize, price, fees, disabled = false, onChange }: Props = $props();
+  let { ctx, kind, tickSize, price, fees, disabled = false, onChange, reference }: Props = $props();
 
   let mode = $state<Mode>("ROI");
 
@@ -204,7 +210,11 @@
   );
 
   function emitPrice(next: Decimal): boolean {
-    if (validateTpSlPrice(kind, next, ctx, tickSize.gt(0) ? tickSize : undefined).valid) {
+    const tick = tickSize.gt(0) ? tickSize : undefined;
+    const valid = reference
+      ? checkPositionTpSlPrice(kind, next, ctx.side, reference(), tick) === null
+      : validateTpSlPrice(kind, next, ctx, tick).valid;
+    if (valid) {
       onChange(next);
       return true;
     }

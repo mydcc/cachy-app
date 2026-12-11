@@ -282,7 +282,9 @@ function seedMarket(
         symbol,
         lastPrice: null,
         indexPrice: null,
-        markPrice: null,
+        // The live price a TP/SL drop is judged against (BUG-0881).
+        markPrice: new Decimal(100),
+        markPriceUpdatedAt: Date.now(),
         fundingRate: null,
         nextFundingTime: null,
         klines,
@@ -776,6 +778,8 @@ vi.mock("../../../locales/i18n", async () => {
 
 describe("FEAT-0247 — dragging a chart TP/SL line", () => {
     function seedPositionAndPlans(unrealizedPnl: Decimal = new Decimal(0)) {
+        // The quote the drop is judged against, unless history seeded one.
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
         accountState.positions = [
             {
                 positionId: "p-1",
@@ -1057,10 +1061,37 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
 
         expect(modifyTpSlOrder).not.toHaveBeenCalled();
         // The refusal names the executed values, not just the key: the drop
-        // price it rejected and the entry it compared against.
+        // price it rejected and the live price it compared against.
         expect(toastService.error).toHaveBeenCalledWith(expect.stringContaining("105"));
         expect(toastService.error).toHaveBeenCalledWith(expect.stringContaining("100"));
-        expect(tpSlState.invalidate).not.toHaveBeenCalled();
+        // The line moved on drop; it goes back to the resting level (BUG-0881).
+        expect(tpSlState.invalidate).toHaveBeenCalled();
+    });
+
+    it.each([
+        ["accepts a break-even stop above entry below the market (BUG-0881)", new Decimal(110), 105, 1],
+        // 95 is fine by the entry rule: only the stale quote can refuse it.
+        ["refuses when the mark is stale, sending nothing (BUG-0881)", null, 95, 0],
+    ])("%s", async (_name, mark, level, sends) => {
+        seedPositionAndPlans();
+        marketState.data["BTCUSDT"].markPrice = mark ?? new Decimal(110);
+        if (mark === null) marketState.data["BTCUSDT"].markPriceUpdatedAt = Date.now() - 60_000;
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const container = host.querySelector(".chart-container") as HTMLElement;
+        vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
+            top: 0, left: 0, bottom: 300, right: 300, width: 300, height: 300, x: 0, y: 0,
+            toJSON: () => ({}),
+        } as DOMRect);
+
+        dragSlLineTo(container, 90, level);
+        await settle();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledTimes(sends);
     });
 
     it("validates a drop against the dragged leg's own position in hedge mode", async () => {
@@ -1087,6 +1118,8 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
         // seedPositionAndPlans spies plansFor; the lines below re-point it.
         seedPositionAndPlans();
         accountState.positions = [leg("p-long", "long", 100), leg("p-short", "short", 200)] as never;
+        // At a market of 200 a stop at 210 suits only the short leg.
+        marketState.data["BTCUSDT"].markPrice = new Decimal(200);
         vi.mocked(tpSlState.plansFor).mockReturnValue({
             loss: { orderId: "8801-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "190", status: "NEW", sourceOrderId: "8801", positionId: "p-short" } as never,
         });
@@ -1895,6 +1928,7 @@ describe("BUG-0660 — paper TP/SL drag addresses the plan row, not the syntheti
     });
 
     function seedPaperPosition() {
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
         accountState.positions = [
             {
                 positionId: "paper-1",
@@ -2249,6 +2283,7 @@ describe("BUG-0663 — a TP/SL drag obeys the modify-order confirmation policy",
     });
 
     async function mountWithPlan() {
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
         fetchTpSlOrders.mockResolvedValue([
             {
                 orderId: "9001-sl",
@@ -2473,6 +2508,7 @@ describe("BUG-0662 — the drag validates against the plan's own position", () =
     }
 
     async function mountWithPositions(positions: unknown[], planPositionId?: string) {
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
         accountState.positions = positions as never;
         await hydrateSlLeg(planPositionId);
         component = mount(CandleChartView, {

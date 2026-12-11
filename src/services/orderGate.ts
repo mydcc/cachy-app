@@ -53,6 +53,8 @@ import { Decimal } from "decimal.js";
 import {
     normalizePositionSide,
     validateTpSlPrice,
+    checkPositionTpSlPrice,
+    type PositionSide,
     type TpSlPriceKind,
 } from "../lib/calculators/tpsl";
 /*
@@ -327,6 +329,12 @@ export interface DisplayedState {
      */
     positionSide?: string;
     entryPrice?: Decimal;
+    /**
+     * Fresh trigger price of an existing position (BUG-0881). Present, even as
+     * `null`, means TP/SL is judged against the market instead of the entry;
+     * `null` refuses.
+     */
+    referencePrice?: Decimal | null;
     stopLossPrice?: Decimal;
     takeProfits?: Decimal[];
     accountSize?: Decimal;
@@ -1937,6 +1945,19 @@ class OrderGate {
         checked.push("tpSlDirection");
         const side = normalizePositionSide(displayed.positionSide ?? displayed.side);
         if (side === null) return missing("side");
+
+        // BUG-0881: protecting an existing position is judged against the
+        // market. A modify always is; a create is when its caller hands in a
+        // reference. Entry orders and the automated attach-protection path
+        // keep the entry rule.
+        const action = resolvePath(payload, "action");
+        if (
+            (intent.endpoint === "/api/tpsl" && (action === "modify" || action === "modify-position")) ||
+            displayed.referencePrice !== undefined
+        ) {
+            return this.checkPositionTpSl(presentLevels, side, displayed);
+        }
+
         if (displayed.entryPrice === undefined || !displayed.entryPrice.isFinite() || displayed.entryPrice.lte(0)) {
             return missing("entryPrice");
         }
@@ -1968,6 +1989,26 @@ class OrderGate {
                     side,
                 },
             };
+        }
+        return null;
+    }
+
+    private checkPositionTpSl(
+        levels: Array<[TpSlPriceKind, string, unknown]>,
+        side: PositionSide,
+        displayed: DisplayedState,
+    ): OrderRefusal | null {
+        for (const [kind, field, raw] of levels) {
+            const price = toDecimal(raw) ?? new Decimal(NaN);
+            const refusal = checkPositionTpSlPrice(
+                kind,
+                price,
+                side,
+                displayed.referencePrice,
+                displayed.tickSize,
+            );
+            // The field label, not "TP"/"SL": translateRefusal looks it up.
+            if (refusal) return { ...refusal, field, values: { ...refusal.values, field } };
         }
         return null;
     }
@@ -2482,6 +2523,15 @@ export function translateRefusalField(
     return translated && translated !== key ? translated : field;
 }
 
+/** Templates that write their own article before `{field}`. */
+export const OWN_ARTICLE_KEYS: ReadonlySet<string> = new Set([
+    "orderGate.invalidTpSl",
+    "orderGate.invalidTpSlLevel",
+    "orderGate.referenceUnavailable",
+    "orderGate.tpSlMustBeAbove",
+    "orderGate.tpSlMustBeBelow",
+]);
+
 /**
  * The article-free twin of `translateRefusalField`, for the one template
  * whose own article precedes `{field}` (BUG-0575).
@@ -2522,12 +2572,11 @@ export function translateRefusal(
 ): string {
     const values = { ...refusal.values };
     if (values.field) {
-        // `invalidTpSl` is the single template that supplies its own article
-        // ("the {field} price"), so it takes the bare label while every other
-        // template keeps the article form. If a second compound template ever
-        // appears, generalise this — not before (YAGNI).
+        // The TP/SL templates supply their own article ("the {field} price"),
+        // so they take the bare label while every other template keeps the
+        // article form.
         values.field =
-            refusal.messageKey === "orderGate.invalidTpSl"
+            OWN_ARTICLE_KEYS.has(refusal.messageKey)
                 ? translateRefusalBareField(values.field, t)
                 : translateRefusalField(values.field, t);
     }

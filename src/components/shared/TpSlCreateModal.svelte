@@ -46,7 +46,9 @@ import { Decimal } from "decimal.js";
   import { marketState } from "../../stores/market.svelte";
   import { settingsState } from "../../stores/settings.svelte";
   import { normalizeSymbol } from "../../utils/symbolUtils";
-  import { validateTpSlPrice, normalizePositionSide, type TpSlContext, type FeeRates } from "../../lib/calculators/tpsl";
+  import { surfaceTriggerPrice } from "../../services/priceResolution";
+  import { paperState } from "../../stores/paperTrading.svelte";
+  import { checkPositionTpSlPrice, normalizePositionSide, type TpSlContext, type FeeRates } from "../../lib/calculators/tpsl";
 
   interface Props {
     position: OMSPosition;
@@ -166,15 +168,13 @@ import { Decimal } from "decimal.js";
   const tpDecimal = $derived(toDecimalOrZero(tpPrice));
   const slDecimal = $derived(toDecimalOrZero(slPrice));
 
-  function invalidTpSlMessage(field: "TP" | "SL", actual: string, ctx: TpSlContext) {
-    return get(_)("orderGate.invalidTpSl", {
-      values: {
-        field,
-        actual,
-        entryPrice: ctx.entryPrice.toString(),
-        side: ctx.side,
-      },
-    });
+  /*
+   * BUG-0881: the live price of the chosen stop type, read when asked so a
+   * quote that went stale cannot be reused.
+   */
+  function currentReference(): Decimal | null {
+    const venue = settingsState.apiProvider || "bitunix";
+    return surfaceTriggerPrice(marketState.data[normalizeSymbol(position.symbol, venue)], paperState.enabled, stopType);
   }
 
   function hasInvalidTpSl(
@@ -183,15 +183,18 @@ import { Decimal } from "decimal.js";
     setError: (message: string) => void,
   ): boolean {
     if (!tpSlContext) return false;
-    const ctx = tpSlContext;
+    const reference = currentReference();
     const tick = tickSize.gt(0) ? tickSize : undefined;
-    if (takeProfit && !validateTpSlPrice("TP", toDecimalOrZero(takeProfit), ctx, tick).valid) {
-      setError(invalidTpSlMessage("TP", takeProfit, ctx));
-      return true;
-    }
-    if (stopLoss && !validateTpSlPrice("SL", toDecimalOrZero(stopLoss), ctx, tick).valid) {
-      setError(invalidTpSlMessage("SL", stopLoss, ctx));
-      return true;
+    for (const [field, raw] of [
+      ["TP", takeProfit],
+      ["SL", stopLoss],
+    ] as const) {
+      if (!raw) continue;
+      const refusal = checkPositionTpSlPrice(field, toDecimalOrZero(raw), tpSlContext.side, reference, tick);
+      if (refusal) {
+        setError(get(_)(refusal.messageKey, { values: refusal.values }));
+        return true;
+      }
     }
     return false;
   }
@@ -230,7 +233,7 @@ import { Decimal } from "decimal.js";
       const payload = {
         symbol: position.symbol,
         positionId: position.positionId,
-        context: { side: position.side, entryPrice: position.entryPrice },
+        context: { side: position.side, entryPrice: position.entryPrice, referencePrice: currentReference() },
         tickSize,
         takeProfit: tpPrice ? { price: new Decimal(tpPrice), stopType } : undefined,
         stopLoss: slPrice ? { price: new Decimal(slPrice), stopType } : undefined,
@@ -291,7 +294,7 @@ import { Decimal } from "decimal.js";
       await activeExchange().trading.placeTpSlOrder({
         symbol: position.symbol,
         positionId: position.positionId,
-        context: { side: position.side, entryPrice: position.entryPrice },
+        context: { side: position.side, entryPrice: position.entryPrice, referencePrice: currentReference() },
         tickSize,
         takeProfit: partialTpPrice ? { price: new Decimal(partialTpPrice), qty, stopType } : undefined,
         stopLoss: partialSlPrice ? { price: new Decimal(partialSlPrice), qty, stopType } : undefined,
@@ -350,6 +353,7 @@ import { Decimal } from "decimal.js";
       {#if tpSlContext}
         <TpSlPriceInput
           ctx={tpSlContext}
+          reference={currentReference}
           kind="TP"
           {tickSize}
           price={tpDecimal}
@@ -376,6 +380,7 @@ import { Decimal } from "decimal.js";
       {#if tpSlContext}
         <TpSlPriceInput
           ctx={tpSlContext}
+          reference={currentReference}
           kind="SL"
           {tickSize}
           price={slDecimal}

@@ -31,8 +31,7 @@ import {
   totalPricedUnrealizedPnl,
   MAX_MARK_PRICE_AGE_MS,
   type PriceInputs,
-  type MarketQuoteInputs,
-} from "./priceResolution";
+  type MarketQuoteInputs, freshTriggerPrice, surfaceTriggerPrice } from "./priceResolution";
 
 const NOW = 1_700_000_000_000;
 
@@ -276,5 +275,47 @@ describe("resolveMarketQuote (BUG-0558)", () => {
     expect(resolved.stale).toBe(false);
     expect(resolved.source).toBeUndefined();
     expect(resolved.ageMs).toBeNull();
+  });
+});
+
+describe("freshTriggerPrice (BUG-0881)", () => {
+  const now = 1_000_000;
+  const data = {
+    markPrice: new Decimal(110),
+    markPriceUpdatedAt: now - 1_000,
+    lastPrice: new Decimal(111),
+    lastPriceUpdatedAt: now - 60_000,
+  };
+
+  it("returns the fresh price of the stop type", () => {
+    expect(freshTriggerPrice(data, "MARK_PRICE", now)?.toString()).toBe("110");
+  });
+
+  it("never substitutes mark for a stale last price, or the reverse", () => {
+    expect(freshTriggerPrice(data, "LAST_PRICE", now)).toBeNull();
+    expect(freshTriggerPrice({ ...data, markPriceUpdatedAt: now - 60_000, lastPriceUpdatedAt: now }, "MARK_PRICE", now)).toBeNull();
+  });
+
+  it("has nothing for an unknown symbol", () => {
+    expect(freshTriggerPrice(undefined, "MARK_PRICE", now)).toBeNull();
+  });
+});
+
+describe("surfaceTriggerPrice (BUG-0881)", () => {
+  const now = 1_000_000;
+  const data = {
+    markPrice: new Decimal(110),
+    markPriceUpdatedAt: now,
+    lastPrice: new Decimal(111),
+    lastPriceUpdatedAt: now,
+  };
+
+  it("reads the last price in paper mode, the stop type's price otherwise", () => {
+    expect(surfaceTriggerPrice(data, true, "MARK_PRICE", now)?.toString()).toBe("111");
+    expect(surfaceTriggerPrice(data, false, "MARK_PRICE", now)?.toString()).toBe("110");
+  });
+
+  it("falls back to the mark in paper mode without a fresh last price", () => {
+    expect(surfaceTriggerPrice({ ...data, lastPriceUpdatedAt: undefined }, true, "MARK_PRICE", now)?.toString()).toBe("110");
   });
 });

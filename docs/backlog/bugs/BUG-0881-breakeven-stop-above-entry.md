@@ -2,7 +2,10 @@
 id: BUG-0881
 title: A break-even stop-loss cannot be moved above entry on the chart
 type: bug
-status: ready
+status: done
+shipped: unreleased
+assignee: opencode
+branch: fix/bug-0881-break-even-stop
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -176,23 +179,37 @@ Leave alone: the pre-entry stop rule, the tick-snapping and Decimal handling in
 
 ## Acceptance criteria
 
-- [ ] Long, entry 100, fresh reference 110: SL 105 is accepted and a `modify`
+- [x] Long, entry 100, fresh reference 110: SL 105 is accepted and a `modify`
       is signed; SL 110 and 111 are refused and nothing is signed.
-- [ ] Short, entry 100, fresh reference 90: SL 95 is accepted; SL 90 and 89
+- [x] Short, entry 100, fresh reference 90: SL 95 is accepted; SL 90 and 89
       are refused.
-- [ ] The same break-even level is accepted by the chart drag, the edit modal,
+- [x] The same break-even level is accepted by the chart drag, the edit modal,
       the paper simulator and the gate — no surface disagrees.
-- [ ] A level equal to the reference price is refused.
-- [ ] A missing or stale reference price refuses with `referenceUnavailable`;
+- [x] A level equal to the reference price is refused.
+- [x] A missing or stale reference price refuses with `referenceUnavailable`;
       nothing is sent on a fail-open path.
-- [ ] Paper: a long SL at 105 with entry 100 does **not** fire at price 110;
+- [x] Paper: a long SL at 105 with entry 100 does **not** fire at price 110;
       it fires when the price falls to 105. A short stop mirrors.
-- [ ] Pre-entry brackets still require a long stop below entry (unchanged).
-- [ ] A refused drop restores the chart line to the resting order's real
+- [x] Pre-entry brackets still require a long stop below entry (unchanged).
+- [x] A refused drop restores the chart line to the resting order's real
       price.
-- [ ] New refusal text exists in both locales.
-- [ ] Each test above fails before its fix (the direction test fails on the
+- [x] New refusal text exists in both locales.
+- [x] Each test above fails before its fix (the direction test fails on the
       current `trigger.gt(entry)` derivation).
+
+## Implementation notes
+
+- The rule is `checkPositionTpSlPrice` in `src/lib/calculators/tpsl.ts`; the
+  gate, chart, both modals, the price input and the paper simulator call it.
+- The live gate judges against the market for `/api/tpsl` `modify` and
+  `modify-position` always, and for creates when the caller hands in a
+  reference (every UI surface does). The automated attach-protection after an
+  entry (`orderPlacementService`, live grid) passes none and keeps the entry
+  rule, so a fill that has already moved past the stop still sends it to the
+  venue instead of leaving the entry unprotected.
+
+The price input's slider still spans from the entry, so a stop on the profit
+side is typed into the price field, not dragged there.
 
 ## Out of scope
 

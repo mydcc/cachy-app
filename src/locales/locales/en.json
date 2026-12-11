@@ -5153,6 +5153,10 @@
     "apiUnsupported": "Order refused: API trading is not supported for this symbol.",
     "bypassed": "Order refused: an order of type {action} tried to reach the exchange without passing verification. This is a bug — please report it.",
     "invalidTpSl": "Order refused: the {field} price {actual} is not valid for this {side} position with entry price {entryPrice}. The order was not sent.",
+    "referenceUnavailable": "Order refused: no fresh live price to check the {field} price {actual} against. The order was not sent.",
+    "tpSlMustBeAbove": "Order refused: the {field} price {actual} would trigger immediately. For this {side} position it must be above the live price {referencePrice}. The order was not sent.",
+    "tpSlMustBeBelow": "Order refused: the {field} price {actual} would trigger immediately. For this {side} position it must be below the live price {referencePrice}. The order was not sent.",
+    "invalidTpSlLevel": "Order refused: the {field} price {actual} is not a valid price level. The order was not sent.",
     "botPaperOnly": "Order refused: a bot order may only be placed while paper trading is on. Paper trading is switched off, so the order was not sent.",
     "fields": {
       "account": "the account",

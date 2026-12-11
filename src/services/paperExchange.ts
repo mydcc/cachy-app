@@ -35,7 +35,7 @@
  */
 
 import { Decimal } from "decimal.js";
-import { validateTpSlPrice, normalizePositionSide } from "../lib/calculators/tpsl";
+import { validateTpSlPrice, checkPositionTpSlPrice, normalizePositionSide } from "../lib/calculators/tpsl";
 import { logger } from "./logger";
 import {
     paperState,
@@ -48,6 +48,11 @@ import { isGridEntryRefused, isGridSlotReservedForOther } from "./alertEngine/gr
 import { parseGridOrderClientId } from "../lib/calculators/gridEditorPreview";
 import type { TranslationKey } from "../locales/schema";
 import type { DisplayableError, Translate } from "../utils/errorUtils";
+
+/** A stop waits for the move against the position, a target for the move with it. */
+function planTriggerDirection(side: "long" | "short", planType: "TP" | "SL"): "above" | "below" {
+    return (side === "long") === (planType === "TP") ? "above" : "below";
+}
 
 export class PaperExchangeError extends Error implements DisplayableError {
     constructor(
@@ -486,6 +491,39 @@ class PaperExchange {
         }
     }
 
+    /**
+     * Levels of an existing position, judged against the feed that fires them
+     * (BUG-0881). `assertTpSlLevels` above stays the rule for entry orders.
+     */
+    private assertPositionTpSlLevels(
+        params: Record<string, unknown>,
+        position: Pick<PaperPosition, "symbol" | "side">,
+    ): void {
+        const side = normalizePositionSide(position.side);
+        if (side === null) {
+            throw new PaperExchangeError("PAPER_TPSL_INVALID", "orderGate.invalidTpSlLevel", {
+                field: "side",
+                actual: String(position.side),
+            });
+        }
+        for (const [prefix, kind, field] of [
+            ["tp", "TP", "takeProfit"],
+            ["sl", "SL", "stopLoss"],
+        ] as const) {
+            const raw = params[`${prefix}Price`];
+            if (raw === undefined) continue;
+            const refusal = checkPositionTpSlPrice(
+                kind,
+                toDecimal(raw) ?? new Decimal(NaN),
+                side,
+                this.referencePrice(position.symbol),
+            );
+            if (refusal) {
+                throw new PaperExchangeError("PAPER_TPSL_INVALID", refusal.messageKey, { ...refusal.values, field });
+            }
+        }
+    }
+
     /*
      * Reads a paper position's entry, refusing corrupt simulator state with
      * a typed paper error instead of letting `new Decimal` throw raw past
@@ -521,7 +559,6 @@ class PaperExchange {
         prefix: "tp" | "sl",
         planType: "TP" | "SL",
         groupId: string,
-        entry: Decimal,
     ): PaperOrder | null {
         const trigger = toDecimal(params[`${prefix}Price`]);
         if (trigger === null || trigger.lte(0)) return null;
@@ -538,7 +575,7 @@ class PaperExchange {
             orderType: String(params[`${prefix}OrderType`] ?? "MARKET").toUpperCase(),
             qty: qty.toString(),
             triggerPrice: trigger.toString(),
-            triggerDirection: trigger.gt(entry) ? "above" : "below",
+            triggerDirection: planTriggerDirection(position.side, planType),
             planType,
             planScope: positionWide ? "position" : "partial",
             stopType: String(params[`${prefix}StopType`] ?? "MARK_PRICE"),
@@ -571,8 +608,7 @@ class PaperExchange {
         }
 
         const groupId = paperState.takeId("paper-tpsl");
-        const entry = this.paperEntryPrice(position);
-        this.assertTpSlLevels(params, position.side, entry);
+        this.assertPositionTpSlLevels(params, position);
         const created: PaperOrder[] = [];
 
         for (const [prefix, planType] of [
@@ -586,7 +622,6 @@ class PaperExchange {
                 prefix,
                 planType,
                 groupId,
-                entry,
             );
             if (leg) created.push(leg);
         }
@@ -692,8 +727,7 @@ class PaperExchange {
 
             if (index === -1) {
                 if (!position) continue;
-                const entry = this.paperEntryPrice(position);
-                this.assertTpSlLevels({ [`${prefix}Price`]: raw }, position.side, entry);
+                this.assertPositionTpSlLevels({ [`${prefix}Price`]: raw }, position);
                 const leg = this.planLeg(
                     true,
                     position,
@@ -701,7 +735,6 @@ class PaperExchange {
                     prefix,
                     planType,
                     groupId,
-                    entry,
                 );
                 if (leg) orders.push(leg);
                 touched = true;
@@ -714,24 +747,13 @@ class PaperExchange {
             if (!legPosition) {
                 throw new PaperExchangeError("PAPER_NO_POSITION", "tradeErrors.positionNotFound");
             }
-            this.assertTpSlLevels(
-                { [`${prefix}Price`]: raw },
-                legPosition.side,
-                this.paperEntryPrice(legPosition),
-            );
+            this.assertPositionTpSlLevels({ [`${prefix}Price`]: raw }, legPosition);
             const qty = toDecimal(params[`${prefix}Qty`]);
             orders[index] = {
                 ...orders[index],
                 triggerPrice: trigger.toString(),
-                // Re-derived, not carried over: moving a stop through the
-                // entry turns it into a plan that fires the other way, and a
-                // stale direction would leave it waiting for a move that
-                // never comes.
-                triggerDirection: legPosition
-                    ? trigger.gt(legPosition.entryPrice)
-                        ? "above"
-                        : "below"
-                    : orders[index].triggerDirection,
+                // From the leg, not the level: a stop above entry is still a stop.
+                triggerDirection: planTriggerDirection(legPosition.side, planType),
                 qty: qty !== null && qty.gt(0) ? qty.toString() : orders[index].qty,
                 stopType: String(params[`${prefix}StopType`] ?? orders[index].stopType ?? "MARK_PRICE"),
             };
@@ -1083,10 +1105,7 @@ class PaperExchange {
             // comparing against `fill.price`: a gap-fill past `slPrice` (or
             // tight `tpPrice` under slippage) would otherwise invert the
             // trigger direction and leave the position unprotected.
-            const triggerDirection: "above" | "below" =
-                (isLong && planType === "TP") || (!isLong && planType === "SL")
-                    ? "above"
-                    : "below";
+            const triggerDirection = planTriggerDirection(isLong ? "long" : "short", planType);
             attached.push({
                 orderId: paperState.takeId("paper-plan"),
                 planGroupId: groupId,
