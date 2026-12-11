@@ -253,3 +253,17 @@ describe("Mappers", () => {
         });
     });
 });
+
+// BUG-0751: no venue documents `filledQty`; `dealAmount` is the one field.
+describe("mapToOMSOrder traded amount", () => {
+    it.each([
+        ["stated as zero", { dealAmount: "0" }],
+        ["absent, indistinguishable from zero at this layer", {}],
+    ])("is 0 when dealAmount is %s", (_label, payload) => {
+        expect(mapToOMSOrder({ orderId: "1", ...payload }).filledAmount.toString()).toBe("0");
+    });
+
+    it("ignores an undocumented filledQty", () => {
+        expect(mapToOMSOrder({ orderId: "1", filledQty: "5" }).filledAmount.toString()).toBe("0");
+    });
+});
