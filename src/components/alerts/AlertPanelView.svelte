@@ -252,7 +252,10 @@
         };
     });
 
-    function newGrid() {
+    // BUG-0938: both ask only over unsaved input. A clean draft is replaced
+    // within the click, without an await.
+    async function newGrid() {
+        if (alertPanelState.hasUnsavedDraft && !(await alertPanelState.confirmDiscard())) return;
         alertPanelState.startGrid();
     }
 
@@ -333,7 +336,8 @@
         alertPanelState.mode = alertPanelState.mode === mode ? "build" : mode;
     }
 
-    function startNew() {
+    async function startNew() {
+        if (alertPanelState.hasUnsavedDraft && !(await alertPanelState.confirmDiscard())) return;
         alertPanelState.startSignal(alertPanelState.draft.symbol);
     }
 
