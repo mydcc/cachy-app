@@ -40,8 +40,40 @@ export interface SettingsSearchHit {
     label: string;
 }
 
-/** Filled tab by tab; each tab adds its entries together with `data-setting-id`. */
-export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [];
+const trading = (
+    id: string,
+    subTab: string,
+    labelKey: string,
+): SettingsIndexEntry => ({ id: `trading.${id}`, tab: "trading", subTab, labelKey });
+
+/**
+ * Filled tab by tab; each tab adds its entries together with `data-setting-id`.
+ * Trading → Risk, Paper and Audit are not indexed yet: money-path tabs, they
+ * get their own change and a human review.
+ */
+export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
+    // Trading → Execution (sub-tab "market")
+    trading("feePreference", "market", "settings.feePreference"),
+    trading("feeRates", "market", "settings.feeRatesMaker"),
+    trading("spinButtons", "market", "settings.showSpinButtons"),
+    trading("brokenAlertReport", "market", "settings.brokenAlertReport"),
+    trading("autoUpdatePrice", "market", "settings.autoUpdatePriceInput"),
+    trading("autoFetchBalance", "market", "settings.autoFetchBalance"),
+    trading("confirmDelete", "market", "settings.trading.confirmDelete"),
+    trading("confirmBulkDelete", "market", "settings.trading.confirmBulkDelete"),
+    trading("stalePriceBadge", "market", "settings.stalePriceBadge"),
+    trading("hideUnfilledOrders", "market", "settings.hideUnfilledOrders"),
+    trading("pnlMode", "market", "settings.technicals.pnlMode"),
+    trading("autoTrading", "market", "settings.trading.autoTrading"),
+    trading("multiAccount", "market", "settings.trading.multiAccount"),
+    // Trading → Chart (sub-tab "chart")
+    trading("historyLength", "chart", "settings.trading.historyLength"),
+    trading("chartUpdateInterval", "chart", "settings.trading.chartUpdateInterval"),
+    trading("marketTiles", "chart", "settings.trading.marketTiles"),
+    trading("marketSentiment", "chart", "settings.trading.marketSentiment"),
+    trading("sidebarActivity", "chart", "dashboard.marketActivity"),
+    trading("technicals", "chart", "settings.showTechnicals"),
+];
 
 /** Lower-case, strip diacritics, so "Oberflache" finds "Oberfläche". */
 function normalize(text: string): string {

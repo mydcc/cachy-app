@@ -1,0 +1,139 @@
+// @vitest-environment happy-dom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * FEAT-0022 -- the settings index and the Trading tab must agree.
+ *
+ * The index is what the search can find; `data-setting-id` is where it lands.
+ * A setting in one but not the other is either unfindable or a result that goes
+ * nowhere, so both directions are checked per sub-tab, and the marked block
+ * must really show the indexed label (a wrong anchor would otherwise pass).
+ *
+ * Risk, Paper and Audit are money-path sub-tabs and not indexed yet.
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
+import en from "../../../locales/locales/en.json";
+import de from "../../../locales/locales/de.json";
+
+const ui = vi.hoisted(() => ({ settingsTradingSubTab: "market" }));
+
+function lookup(dict: unknown, key: string): string | undefined {
+  const value = key
+    .split(".")
+    .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], dict);
+  return typeof value === "string" ? value : undefined;
+}
+
+vi.mock("../../../locales/i18n", async () => {
+  const { readable } = await import("svelte/store");
+  const english = (await import("../../../locales/locales/en.json")).default;
+  const translate = (key: string) => {
+    let value: unknown = english;
+    for (const part of key.split(".")) {
+      value = (value as Record<string, unknown>)?.[part];
+    }
+    return typeof value === "string" ? value : key;
+  };
+  return { _: readable(translate), locale: readable("en") };
+});
+
+vi.mock("../../../stores/ui.svelte", () => ({ uiState: ui }));
+
+// The other panels drag whole service graphs into the module graph for no
+// assertion here.
+vi.mock("../PaperTradingSettings.svelte", async () => ({
+  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
+}));
+vi.mock("../RiskLimitsSettings.svelte", async () => ({
+  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
+}));
+vi.mock("../ConfirmationSettings.svelte", async () => ({
+  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
+}));
+vi.mock("../NotificationSettings.svelte", async () => ({
+  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
+}));
+vi.mock("../ExternalChannelSettings.svelte", async () => ({
+  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
+}));
+vi.mock("../OrderAuditSettings.svelte", async () => ({
+  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
+}));
+
+import TradingTab from "./TradingTab.svelte";
+import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
+
+const SUB_TABS = ["market", "chart"] as const;
+const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "trading");
+
+let host: HTMLElement | null = null;
+let component: ReturnType<typeof mount> | null = null;
+
+function renderSubTab(subTab: string): HTMLElement {
+  ui.settingsTradingSubTab = subTab;
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  component = mount(TradingTab, { target: host });
+  flushSync();
+  return host;
+}
+
+afterEach(() => {
+  if (component) unmount(component);
+  component = null;
+  host?.remove();
+  host = null;
+});
+
+describe("Trading tab and settings index", () => {
+  it.each(SUB_TABS)("sub-tab %s: marked blocks and index entries are the same set", (subTab) => {
+    const root = renderSubTab(subTab);
+    const onPage = [...root.querySelectorAll("[data-setting-id]")]
+      .map((el) => el.getAttribute("data-setting-id")!)
+      .sort();
+    const expected = indexed
+      .filter((entry) => entry.subTab === subTab)
+      .map((entry) => entry.id)
+      .sort();
+    expect(expected.length).toBeGreaterThan(0);
+    expect(onPage).toEqual(expected);
+  });
+
+  it.each(SUB_TABS)("sub-tab %s: each marked block shows its indexed label", (subTab) => {
+    const root = renderSubTab(subTab);
+    for (const entry of indexed.filter((e) => e.subTab === subTab)) {
+      const block = root.querySelector(`[data-setting-id="${entry.id}"]`);
+      const label = lookup(en, entry.labelKey)!;
+      expect(block?.textContent, entry.id).toContain(label);
+    }
+  });
+
+  it("every indexed setting is findable by its label in both languages", () => {
+    for (const entry of SETTINGS_INDEX) {
+      expect(lookup(en, entry.labelKey), `en ${entry.labelKey}`).toBeTruthy();
+      expect(lookup(de, entry.labelKey), `de ${entry.labelKey}`).toBeTruthy();
+    }
+  });
+
+  it("index ids are unique", () => {
+    const ids = SETTINGS_INDEX.map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});

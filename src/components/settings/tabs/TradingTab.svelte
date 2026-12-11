@@ -108,7 +108,7 @@
                     <!-- Fees: preference + per-venue rates belong together -->
                     <div class="col-span-full flex flex-col gap-4">
                     <!-- Fee Preference -->
-                    <div class="field-group">
+                    <div data-setting-id="trading.feePreference" class="field-group">
                         <div class="flex items-center gap-1.5">
                             <label for="fee-pref"
                                 >{$_("settings.feePreference")}</label
@@ -147,7 +147,7 @@
                         what their broker level actually charges. Defaults are
                         prefilled from VENUE_DEFAULT_FEE_RATES.
                     -->
-                    <div class="field-group border-t border-[var(--border-color)] pt-4">
+                    <div data-setting-id="trading.feeRates" class="field-group border-t border-[var(--border-color)] pt-4">
                         <div class="flex items-center gap-1.5">
                             <label for="fee-rate-maker"
                                 >{$_("settings.feeRates", {
@@ -209,7 +209,7 @@
                     </div>
 
                     <!-- Spin Buttons -->
-                    <div class="field-group">
+                    <div data-setting-id="trading.spinButtons" class="field-group">
                         <label for="spin-btn"
                             >{$_("settings.showSpinButtons")}</label
                         >
@@ -237,7 +237,7 @@
                     </div>
 
                     <!-- FEAT-0028: alerts that can never fire -->
-                    <div class="field-group">
+                    <div data-setting-id="trading.brokenAlertReport" class="field-group">
                         <div class="flex items-center gap-1.5">
                             <label for="broken-alert-report"
                                 >{$_("settings.brokenAlertReport")}</label
@@ -299,7 +299,7 @@
                     </div>
 
                     <!-- Auto Update Input -->
-                    <label class="toggle-card self-end gap-3">
+                    <label data-setting-id="trading.autoUpdatePrice" class="toggle-card self-end gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.autoUpdatePriceInput")}</span
@@ -315,7 +315,7 @@
                     </label>
 
                     <!-- Auto Fetch Balance -->
-                    <label class="toggle-card gap-3">
+                    <label data-setting-id="trading.autoFetchBalance" class="toggle-card gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.autoFetchBalance")}</span
@@ -331,7 +331,7 @@
                     </label>
 
                     <!-- Confirm Deletions -->
-                    <label class="toggle-card gap-3">
+                    <label data-setting-id="trading.confirmDelete" class="toggle-card gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.trading.confirmDelete")}</span
@@ -346,7 +346,7 @@
                         />
                     </label>
 
-                    <label class="toggle-card gap-3">
+                    <label data-setting-id="trading.confirmBulkDelete" class="toggle-card gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.trading.confirmBulkDelete")}</span
@@ -366,7 +366,7 @@
                         price keeps showing with an unmissable STALE badge.
                         Off: the PnL cell honestly shows unpriced instead.
                     -->
-                    <div class="toggle-card toggle-card-static gap-3">
+                    <div data-setting-id="trading.stalePriceBadge" class="toggle-card toggle-card-static gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <div class="flex items-center gap-1.5">
                                 <label
@@ -384,7 +384,7 @@
                     </div>
 
                     <!-- Display: hide unfilled orders -->
-                    <label class="toggle-card gap-3">
+                    <label data-setting-id="trading.hideUnfilledOrders" class="toggle-card gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.hideUnfilledOrders")}</span
@@ -400,7 +400,7 @@
                     </label>
 
                     <!-- Display: PnL mode (moved from Chart → Indicators) -->
-                    <div class="field-group">
+                    <div data-setting-id="trading.pnlMode" class="field-group">
                         <span
                             id="pnl-mode-label"
                             class="text-xs font-semibold text-[var(--text-secondary)]"
@@ -434,7 +434,7 @@
                              {$_("settings.trading.automationTitle")}
                         </h4>
 
-                        <label class="toggle-card mb-4 gap-3">
+                        <label data-setting-id="trading.autoTrading" class="toggle-card mb-4 gap-3">
                             <div class="flex flex-col min-w-0 flex-1">
                                 <span class="text-sm font-medium">{$_("settings.trading.autoTrading")}</span>
                                 <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.trading.autoTradingDesc")}</span>
@@ -442,7 +442,7 @@
                             <Toggle bind:checked={settingsState.autoTrading} />
                         </label>
 
-                        <label class="toggle-card gap-3">
+                        <label data-setting-id="trading.multiAccount" class="toggle-card gap-3">
                             <div class="flex flex-col min-w-0 flex-1">
                                 <span class="text-sm font-medium">{$_("settings.trading.multiAccount")}</span>
                                 <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.trading.multiAccountDesc")}</span>
@@ -476,7 +476,7 @@
 
                 <SettingsGrid gap="gap-4">
                     <!-- Chart History Limit -->
-                    <div class="field-group">
+                    <div data-setting-id="trading.historyLength" class="field-group">
                         <label for="history-limit">
                             {$_("settings.trading.historyLength")}
                             <span
@@ -501,7 +501,7 @@
                     </div>
 
                     <!-- Chart Render Update Interval -->
-                    <div class="field-group">
+                    <div data-setting-id="trading.chartUpdateInterval" class="field-group">
                         <label for="render-interval">
                             {$_("settings.trading.chartUpdateInterval")}
                         </label>
@@ -524,7 +524,7 @@
                 </SettingsGrid>
 
                 <SettingsGrid>
-                    <label class="toggle-card mb-4 gap-3 col-span-full">
+                    <label data-setting-id="trading.marketTiles" class="toggle-card mb-4 gap-3 col-span-full">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.trading.marketTiles")}</span
@@ -661,7 +661,7 @@
                         </div>
                     {/if}
 
-                    <label class="toggle-card mb-4 gap-3">
+                    <label data-setting-id="trading.marketSentiment" class="toggle-card mb-4 gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.trading.marketSentiment")}</span
@@ -676,7 +676,7 @@
                         />
                     </label>
 
-                    <label class="toggle-card mb-4 gap-3">
+                    <label data-setting-id="trading.sidebarActivity" class="toggle-card mb-4 gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("dashboard.marketActivity")}</span
@@ -691,7 +691,7 @@
                         />
                     </label>
 
-                    <label class="toggle-card mb-4 gap-3">
+                    <label data-setting-id="trading.technicals" class="toggle-card mb-4 gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.showTechnicals")}</span
