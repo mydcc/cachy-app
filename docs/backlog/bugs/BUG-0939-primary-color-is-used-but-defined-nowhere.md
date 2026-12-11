@@ -22,7 +22,7 @@ the theme.
 
 ## Evidence
 
-**Demonstrated** by search: `CalculationSettings.svelte` and
+**Derived** from a search: `CalculationSettings.svelte` and
 `CalculationDashboard.svelte` read `var(--primary-color)`, and nothing under
 `src/` declares it. Some uses carry a fallback, most do not.
 
