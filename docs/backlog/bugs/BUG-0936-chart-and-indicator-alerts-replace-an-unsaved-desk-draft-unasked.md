@@ -2,7 +2,7 @@
 id: BUG-0936
 title: Creating an alert from the chart or an indicator replaces an unsaved desk draft without asking
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -35,8 +35,8 @@ Call `startNewInComposer` from those sites.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the silent replacement and fails without the fix
-- [ ] An untouched or invisible draft opens the composer without a question
+- [x] A test reproduces the silent replacement and fails without the fix
+- [x] An untouched or invisible draft opens the composer without a question
 
 ## Out of scope
 
