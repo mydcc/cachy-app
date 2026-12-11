@@ -18,6 +18,7 @@
 import type { NormalizedOrder, NormalizedPosition } from "../../../types/exchange";
 import type { OrderRequestPayload } from "../../../types/orderSchemas";
 import { formatApiNum } from "../../utils";
+import { normalizeBitgetOrderStatus } from "../../exchange/bitgetOrderStatus";
 import { safeJsonParse } from "../../safeJson";
 
 import { bitgetCallHeaders, type PresignedEnvelope } from "../presignedEnvelope";
@@ -258,7 +259,8 @@ async function fetchBitgetPendingOrders(
         amount: formatApiNum(o.qty) || "0",
         filled: formatApiNum(o.cumExecQty) || "0",
         avgPrice: formatApiNum(o.avgPrice) || "0",
-        status: o.orderStatus,
+        // The store's vocabulary, as the WS path writes it (BUG-0860).
+        status: normalizeBitgetOrderStatus(o.orderStatus) as string,
         time: Number(o.createdTime) || 0,
         fee: formatApiNum(o.feeDetail?.[0]?.fee) || "0",
         // UTA order endpoints carry no per-order realised PnL (fills carry
@@ -302,7 +304,8 @@ async function fetchBitgetHistoryOrders(
         amount: formatApiNum(o.qty) || "0",
         filled: formatApiNum(o.cumExecQty) || "0",
         avgPrice: formatApiNum(o.avgPrice) || "0",
-        status: o.orderStatus,
+        // The store's vocabulary, as the WS path writes it (BUG-0860).
+        status: normalizeBitgetOrderStatus(o.orderStatus) as string,
         time: Number(o.createdTime) || 0,
         // A live order has no fills yet, so no fee exists to read — the
         // documented unfilled-orders sample carries no fee field at all.
