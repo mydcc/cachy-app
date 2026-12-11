@@ -60,6 +60,9 @@ describe("FEAT-0752: the drawing bell seeds the panel", () => {
 describe("BUG-0936: the chart never replaces a draft unasked", () => {
     it("opens the panel only through startNewInComposer", () => {
         expect(source).not.toContain("openAlertPanelWith");
-        expect(source.match(/void startNewInComposer\(/g)).toHaveLength(2);
+        expect(source.match(/\bstartNewInComposer\(/g)).toHaveLength(2);
+        // The price alert derives its cross direction only once the trader
+        // has answered, so it hands over a builder.
+        expect(source).toContain("startNewInComposer(() =>");
     });
 });

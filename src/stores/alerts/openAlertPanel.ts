@@ -53,12 +53,15 @@ export function openAlertPanelWith(seed: AlertPanelSeed): void {
 /**
  * `openAlertPanelWith` for an entry point that can be pressed over a draft the
  * trader is still editing: the discard question comes first (BUG-0935).
+ *
+ * Pass a builder when the seed depends on the market: the question can stay up
+ * long enough for the price to move.
  */
 export async function startNewInComposer(
-  seed: AlertPanelSeed,
+  seed: AlertPanelSeed | (() => AlertPanelSeed),
 ): Promise<"started" | "kept"> {
   if (wouldLoseDraft() && !(await alertPanelState.confirmDiscard())) return "kept";
-  openAlertPanelWith(seed);
+  openAlertPanelWith(typeof seed === "function" ? seed() : seed);
   return "started";
 }
 

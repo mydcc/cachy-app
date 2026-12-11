@@ -209,9 +209,14 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
      * pick a side — the stored level comes from the drawing itself. No document
      * ever carries this float unrounded.
      */
-    function lastChartPrice(): number | null {
+    function lastChartPrice(
+        chartSymbol = symbol,
+        chartTimeframe = timeframe,
+    ): number | null {
         const klines =
-            marketState.data[normalizeSymbol(symbol, "bitunix")]?.klines?.[timeframe];
+            marketState.data[normalizeSymbol(chartSymbol, "bitunix")]?.klines?.[
+                chartTimeframe
+            ];
         const last = klines?.[klines.length - 1];
         if (!last) return null;
         const close = Number(last.close); // audit: safe — f64 chart seed; alert consumers re-round (chartAlertSeed.ts) or compare direction only (createDrawingAlert.ts)
@@ -289,24 +294,28 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     function armAlertFromMenu() {
         const menu = alertMenu;
         if (!menu) return;
-        const tf = ruleTimeframeFor(timeframe) ?? DEFAULT_RULE_TIMEFRAME;
-        const condition = conditionFromChartClick({
-            clickedPrice: menu.price,
-            lastPrice: lastChartPrice(),
-            decimals: priceDecimals(),
-            timeframe: tf,
-            // The candle close of the last-price series: what a level on
-            // the chart reads. The trader changes either in the price
-            // condition the composer opens on (FEAT-0843).
-            field: "close",
-            source: "last",
-        });
+        // What the trader clicked on stays fixed; only the last price, which
+        // sets the cross direction, is read after the discard question.
+        const chartSymbol = symbol;
+        const chartTimeframe = timeframe;
+        const decimals = priceDecimals();
+        const tf = ruleTimeframeFor(chartTimeframe) ?? DEFAULT_RULE_TIMEFRAME;
         closeAlertMenu();
-        void startNewInComposer({
-            symbol: normalizeSymbol(symbol, "bitunix"),
-            condition,
+        void startNewInComposer(() => ({
+            symbol: normalizeSymbol(chartSymbol, "bitunix"),
+            condition: conditionFromChartClick({
+                clickedPrice: menu.price,
+                lastPrice: lastChartPrice(chartSymbol, chartTimeframe),
+                decimals,
+                timeframe: tf,
+                // The candle close of the last-price series: what a level on
+                // the chart reads. The trader changes either in the price
+                // condition the composer opens on (FEAT-0843).
+                field: "close",
+                source: "last",
+            }),
             timeframe: tf,
-        });
+        }));
     }
 
     /** The level as the price axis spells it, for the menu label. */
