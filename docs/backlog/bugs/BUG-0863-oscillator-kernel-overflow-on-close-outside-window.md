@@ -2,7 +2,10 @@
 id: BUG-0863
 title: Stochastic and Williams %R panic in WASM when a close lies far outside its window's range
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: opencode
+branch: fix/bug-0863-oscillator-overflow
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -65,11 +68,19 @@ suites compare.
 
 ## Acceptance criteria
 
-- [ ] The two `bug_0863_…` pins in `kernels.rs` fail with the fix (they assert
+- [x] The two `bug_0863_…` pins in `kernels.rs` fail with the fix (they assert
       the panic) and are deleted.
-- [ ] `stochastic_and_williams_hold_on_every_well_formed_extreme_triple` drops
+- [x] `stochastic_and_williams_hold_on_every_well_formed_extreme_triple` drops
       its well-formed filter and passes on every extreme triple.
-- [ ] The `initialize` reproduction above returns a value instead of panicking.
+- [x] The `initialize` reproduction above returns a value instead of panicking.
+
+## Implementation notes
+
+- A close outside its window returns the nearer end before any division, so
+  the quotient is only ever computed for a close between the two bounds and
+  cannot overflow. Well-formed windows take the same arithmetic as before.
+- Open question settled: Rust clamps; the JS path is unchanged. The two differ
+  only on malformed candles, which the parity suites do not feed.
 
 ## Out of scope
 
