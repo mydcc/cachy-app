@@ -50,7 +50,8 @@
 import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/accountReadOrder";
     import { tpSlState } from "../../../stores/tpsl.svelte";
     import { normalizeSymbol } from "../../../utils/symbolUtils";
-    import { validateTpSlPrice, normalizePositionSide } from "../../../lib/calculators/tpsl";
+    import { freshTriggerPrice } from "../../../services/priceResolution";
+    import { checkPositionTpSlPrice, normalizePositionSide } from "../../../lib/calculators/tpsl";
     import { marketWatcher } from "../../../services/marketWatcher";
     import { activeExchange } from "../../../services/exchange";
     import { toastService } from "../../../services/toastService.svelte";
@@ -830,42 +831,34 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
      * mutation.
      */
     /*
-     * Pre-checks a dropped TP/SL line against the position before the gated
-     * mutation below. Returns true when the drop may proceed; otherwise shows
-     * the same refusal message the gate would produce and returns false.
-     * An unreadable position side is not a short — it refuses, like a wrong
-     * side does.
+     * Pre-checks a dropped TP/SL line against the live trigger price before the
+     * gated mutation below (BUG-0881). Returns true when the drop may proceed;
+     * otherwise shows the refusal the gate would produce, puts the line back,
+     * and returns false. An unreadable position side refuses, like a wrong one.
      */
     function dropPassesPrecheck(
         kind: TpSlKind,
         price: Decimal,
-        position: { entryPrice: Decimal; side: string } | undefined,
+        position: { side: string } | undefined,
+        referencePrice: Decimal | null,
         tickSize: Decimal | undefined,
     ): boolean {
         const side = position ? normalizePositionSide(position.side) : null;
         const field = kind === "takeProfit" ? "TP" : "SL";
-        const valid =
-            position !== undefined &&
-            side !== null &&
-            validateTpSlPrice(
-                field,
-                price,
-                { entryPrice: position.entryPrice, side },
-                tickSize,
-            ).valid;
-        if (!valid) {
-            toastService.error(
-                get(_)("orderGate.invalidTpSl", {
-                    values: {
-                        field,
-                        actual: price.toString(),
-                        entryPrice: position?.entryPrice.toString() ?? "—",
-                        side: side ?? "—",
-                    },
-                }),
-            );
-        }
-        return valid;
+        const refusal =
+            side === null
+                ? null
+                : checkPositionTpSlPrice(field, price, side, referencePrice, tickSize);
+        if (side !== null && refusal === null) return true;
+        toastService.error(
+            refusal
+                ? get(_)(refusal.messageKey, { values: refusal.values })
+                : get(_)("orderGate.invalidTpSlLevel", {
+                      values: { field, actual: price.toString() },
+                  }),
+        );
+        refreshTpSlLines();
+        return false;
     }
 
     async function handleTpSlDrop(kind: TpSlKind, orderId: string, price: Decimal) {
@@ -944,7 +937,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // The pre-check already refused a missing position with the invalidTpSl
         // toast; the explicit `undefined` test below is for the type-checker,
         // which cannot see through the helper.
-        if (!dropPassesPrecheck(kind, price, position, tickSize) || position === undefined) return;
+        const referencePrice = freshTriggerPrice(marketState.data[normalizedSymbol]);
+        if (!dropPassesPrecheck(kind, price, position, referencePrice, tickSize) || position === undefined) return;
         const venueOrderId =
             // Redundant with `baseId` since the store-first resolution: when
             // the plan owns the dragged line its `sourceOrderId` IS `baseId`,
@@ -1024,6 +1018,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 context: {
                     side: request.side,
                     entryPrice: request.entryPrice,
+                    // Read at dispatch, not at drop: a confirmation dialog
+                    // can sit between the two while the market moves.
+                    referencePrice: freshTriggerPrice(marketState.data[request.symbol]),
                 },
                 tickSize: request.tickSize,
                 // Absent when unconfirmed, not undefined: a present key
@@ -1317,9 +1314,14 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     $effect(() => {
         if (!symbol || !timeframe) return;
         const channel = `kline_${timeframe}`;
-        untrack(() => marketWatcher.register(symbol, channel, "chart"));
+        // "price" carries the mark a TP/SL drop is checked against (BUG-0881).
+        untrack(() => {
+            marketWatcher.register(symbol, channel, "chart");
+            marketWatcher.register(symbol, "price", "chart");
+        });
         return () => {
             marketWatcher.unregister(symbol, channel, "chart");
+            marketWatcher.unregister(symbol, "price", "chart");
         };
     });
 

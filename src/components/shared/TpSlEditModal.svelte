@@ -30,7 +30,8 @@
   import { activeAccountLabel } from "../../stores/settings/activeAccount";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { tradeState } from "../../stores/trade.svelte";
-  import { validateTpSlPrice, normalizePositionSide, resolveTpSlPosition, type TpSlContext, type FeeRates } from "../../lib/calculators/tpsl";
+  import { freshTriggerPrice } from "../../services/priceResolution";
+  import { checkPositionTpSlPrice, normalizePositionSide, resolveTpSlPosition, type TpSlContext, type FeeRates } from "../../lib/calculators/tpsl";
   // BUG-0666: saving obeys the modify-order confirmation policy.
   import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
   import ConfirmActionModal from "./ConfirmActionModal.svelte";
@@ -105,6 +106,16 @@
       : undefined,
   );
 
+  /*
+   * BUG-0881: the live price the level is judged against, read when asked so a
+   * quote that went stale cannot be reused. A modify goes out as MARK_PRICE.
+   */
+  function currentReference(): Decimal | null {
+    if (!order) return null;
+    const venue = settingsState.apiProvider || "bitunix";
+    return freshTriggerPrice(marketState.data[normalizeSymbol(order.symbol, venue)]);
+  }
+
   const tpSlContext = $derived.by<TpSlContext | null>(() => {
     if (!position || position.entryPrice.lte(0) || position.size.lte(0)) return null;
     // Fail closed on an unreadable side — see TpSlCreateModal.
@@ -174,23 +185,17 @@
       error = $_("bitunixErrors.INVALID_TRIGGER") || "Trigger price is required";
       return;
     }
-    if (
-      tpSlContext &&
-      !validateTpSlPrice(
-        order.planType === "PROFIT" ? "TP" : "SL",
-        triggerDecimal,
-        tpSlContext,
-        tickSize.gt(0) ? tickSize : undefined,
-      ).valid
-    ) {
-      error = get(_)("orderGate.invalidTpSl", {
-        values: {
-          field: order.planType === "PROFIT" ? "TP" : "SL",
-          actual: triggerPrice,
-          entryPrice: tpSlContext.entryPrice.toString(),
-          side: tpSlContext.side,
-        },
-      });
+    const refusal = tpSlContext
+      ? checkPositionTpSlPrice(
+          order.planType === "PROFIT" ? "TP" : "SL",
+          triggerDecimal,
+          tpSlContext.side,
+          currentReference(),
+          tickSize.gt(0) ? tickSize : undefined,
+        )
+      : null;
+    if (refusal) {
+      error = get(_)(refusal.messageKey, { values: refusal.values });
       return;
     }
 
@@ -239,6 +244,10 @@
     try {
       await activeExchange().trading.modifyTpSlOrder({
         ...snapshot,
+        // Read now, not at Save: the confirmation dialog sits in between.
+        context: snapshot.context
+          ? { ...snapshot.context, referencePrice: currentReference() }
+          : undefined,
         // Absent when unconfirmed, not undefined — see BUG-0663.
         ...(confirmedAt !== undefined ? { confirmedAt } : {}),
       });
@@ -323,6 +332,7 @@
       -->
       <TpSlPriceInput
         ctx={tpSlContext}
+        reference={currentReference}
         kind={order?.planType === "PROFIT" ? "TP" : "SL"}
         {tickSize}
         price={triggerDecimal}

@@ -5081,6 +5081,10 @@
     "apiUnsupported": "Order abgelehnt: API-Handel wird für dieses Symbol nicht unterstützt.",
     "bypassed": "Order abgelehnt: Eine Order vom Typ {action} hat versucht, die Börse ohne Prüfung zu erreichen. Das ist ein Fehler — bitte melden.",
     "invalidTpSl": "Order abgelehnt: Der {field}-Preis {actual} ist für diese {side}-Position mit Einstiegskurs {entryPrice} ungültig. Die Order wurde nicht gesendet.",
+    "referenceUnavailable": "Order abgelehnt: Kein aktueller Live-Preis, gegen den der {field}-Preis {actual} geprüft werden kann. Die Order wurde nicht gesendet.",
+    "tpSlMustBeAbove": "Order abgelehnt: Der {field}-Preis {actual} würde sofort auslösen. Bei dieser {side}-Position muss er über dem Live-Preis {referencePrice} liegen. Die Order wurde nicht gesendet.",
+    "tpSlMustBeBelow": "Order abgelehnt: Der {field}-Preis {actual} würde sofort auslösen. Bei dieser {side}-Position muss er unter dem Live-Preis {referencePrice} liegen. Die Order wurde nicht gesendet.",
+    "invalidTpSlLevel": "Order abgelehnt: Der {field}-Preis {actual} ist kein gültiges Preisniveau. Die Order wurde nicht gesendet.",
     "botPaperOnly": "Order abgelehnt: Eine Bot-Order darf nur bei aktiviertem Paper-Trading platziert werden. Paper-Trading ist ausgeschaltet, daher wurde die Order nicht gesendet.",
     "fields": {
       "account": "das Konto",

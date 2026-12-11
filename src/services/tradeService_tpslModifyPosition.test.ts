@@ -75,7 +75,12 @@ vi.mock("./toastService.svelte", () => ({
 
 /** The order-gate pass every state-mutating call carries; see FEAT-0011. */
 const GATE_PASS = expect.anything();
-const CONTEXT = { side: "long" as const, entryPrice: new Decimal(60000) };
+const CONTEXT = {
+    side: "long" as const,
+    entryPrice: new Decimal(60000),
+    // BUG-0881: levels of an open position are judged against the live price.
+    referencePrice: new Decimal(60000),
+};
 
 function spyRequest() {
     return vi
@@ -162,7 +167,7 @@ describe("BUG-0687 — modify-position TP/SL", () => {
         expect(spy).not.toHaveBeenCalled();
     });
 
-    it("refuses a carried-over target that sits on the wrong side of entry", async () => {
+    it("refuses a carried-over target that sits on the wrong side of the live price", async () => {
         // The direction check runs over every leg on the wire, so a stale
         // carried-over level is caught here rather than moving the plan onto
         // a trigger that fires the other way.
@@ -176,7 +181,7 @@ describe("BUG-0687 — modify-position TP/SL", () => {
                 takeProfit: { price: new Decimal(55000) },
                 stopLoss: { price: new Decimal(55000) },
             }),
-        ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.invalidTpSl" } });
+        ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.tpSlMustBeAbove" } });
 
         expect(spy).not.toHaveBeenCalled();
     });

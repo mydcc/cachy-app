@@ -69,6 +69,7 @@ vi.mock("../../stores/account.svelte", () => ({
 
 vi.mock("../../stores/market.svelte", () => ({
     marketState: {
+        data: {},
         symbolMeta: { BTCUSDT: { symbol: "BTCUSDT", quotePrecision: 2 } },
     },
 }));
@@ -85,6 +86,7 @@ vi.mock("./ModalFrame.svelte", async () => ({
 }));
 
 import TpSlEditModal from "./TpSlEditModal.svelte";
+import { marketState } from "../../stores/market.svelte";
 import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
 
 const OPEN_POSITION = {
@@ -109,6 +111,8 @@ let component: Record<string, unknown> | null = null;
 
 beforeEach(() => {
     vi.clearAllMocks();
+    // The live price levels are judged against (BUG-0881).
+    (marketState as unknown as { data: unknown }).data = { BTCUSDT: { markPrice: new Decimal(100), markPriceUpdatedAt: Date.now(), lastPrice: new Decimal(100), lastPriceUpdatedAt: Date.now() } };
     positions.current = [];
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -377,7 +381,7 @@ describe("BUG-0666 — saving the edit modal obeys the modify-order policy", () 
 
         // Static template words only: this suite's i18n mock does not
         // interpolate values, so the assertion cannot name the price.
-        expect(host.textContent).toContain("is not valid for this");
+        expect(host.textContent).toContain("would trigger immediately");
         expect(modifyTpSlOrder).not.toHaveBeenCalled();
         expect(dialogButton(lookup("settings.confirmations.dialog.confirm"))).toBeNull();
     });

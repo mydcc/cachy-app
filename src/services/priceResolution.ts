@@ -180,3 +180,25 @@ export function resolveMarketQuote(
   }
   return { price: lastPrice, stale: true, source: lastPriceSource, ageMs };
 }
+
+/**
+ * The price a venue evaluates a TP/SL trigger of this stop type against
+ * (BUG-0881), or `null` when it is not provably fresh. No substitution between
+ * mark and last: a level checked against the other one can fire at once.
+ */
+export function freshTriggerPrice(
+  data:
+    | {
+        markPrice?: Decimal | null;
+        markPriceUpdatedAt?: number;
+        lastPrice?: Decimal | null;
+        lastPriceUpdatedAt?: number;
+      }
+    | undefined,
+  stopType: "MARK_PRICE" | "LAST_PRICE" = "MARK_PRICE",
+  now: number = Date.now(),
+): Decimal | null {
+  const price = stopType === "MARK_PRICE" ? data?.markPrice : data?.lastPrice;
+  const stamp = stopType === "MARK_PRICE" ? data?.markPriceUpdatedAt : data?.lastPriceUpdatedAt;
+  return isPrice(price) && isFresh(stamp, now) ? price : null;
+}
