@@ -395,13 +395,13 @@
     .card-value {
         font-size: 1.75rem;
         font-weight: var(--font-bold);
-        color: var(--primary-color);
+        color: var(--accent-color);
     }
 
     .card-value-small {
         font-size: 1.1rem;
         font-weight: var(--font-semibold);
-        color: var(--primary-color);
+        color: var(--text-primary);
     }
 
     .progress-bar {
@@ -447,7 +447,7 @@
     .profile-badge {
         font-size: 0.85rem;
         font-weight: var(--font-semibold);
-        color: var(--primary-color);
+        color: var(--text-primary);
     }
 
     /* Symbols List */
