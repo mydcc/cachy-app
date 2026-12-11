@@ -15,6 +15,7 @@
 
 import type { AiAnalysisMode } from "../../types/ai";
 import { VENUE_DEFAULT_FEE_RATES } from "../../lib/constants";
+import { MARKET_ANALYSIS_PRESETS } from "../../lib/marketAnalysisPresets";
 import { SIDEBAR_WIDTH_DEFAULT } from "../../lib/layout/sidebar";
 import { AI_ALLOWED_ACTIONS_DEFAULT } from "../../lib/ai/actionPolicy";
 import type { EncryptedBlob } from "../../services/cryptoService";
@@ -674,9 +675,12 @@ export const MAX_FAVORITE_SYMBOLS = 12;
 export const defaultSettings: Settings = {
   apiProvider: "bitunix",
   appAccessToken: "",
-  marketAnalysisInterval: 60,
-  pauseAnalysisOnBlur: true,
-  analysisTimeframes: ["1h", "4h"],
+  // Market-analysis defaults are the `balanced` shared profile (FEAT-0706),
+  // not a second set of literals that can drift from the named preset.
+  marketAnalysisInterval:
+    MARKET_ANALYSIS_PRESETS.balanced.marketAnalysisInterval,
+  pauseAnalysisOnBlur: MARKET_ANALYSIS_PRESETS.balanced.pauseAnalysisOnBlur,
+  analysisTimeframes: [...MARKET_ANALYSIS_PRESETS.balanced.analysisTimeframes],
   autoUpdatePriceInput: true,
   autoFetchBalance: false,
   showSidebars: true,
@@ -765,7 +769,7 @@ export const defaultSettings: Settings = {
   cryptoPanicPlan: "developer",
   cryptoPanicFilter: "important",
   newsOpenBehavior: "smart",
-  enableNewsAnalysis: true,
+  enableNewsAnalysis: MARKET_ANALYSIS_PRESETS.balanced.enableNewsAnalysis,
   cmcApiKey: "",
   enableCmcContext: false,
   showMarketOverviewLinks: true,
@@ -899,18 +903,20 @@ export const defaultSettings: Settings = {
   visualQuality: "auto",
 
   marketMode: "balanced",
-  analyzeAllFavorites: false, // Default to top 4 only for balanced
-  marketCacheSize: 20, // Default LRU cache size
+  analyzeAllFavorites: MARKET_ANALYSIS_PRESETS.balanced.analyzeAllFavorites,
+  marketCacheSize: MARKET_ANALYSIS_PRESETS.balanced.marketCacheSize,
 
   // Alert Defaults
   brokenAlertReport: "notify",
 
   // Technicals Performance Defaults
   technicalsUpdateMode: "balanced",
+  // No stored interval: `activeTechnicalsManager` derives it from
+  // `TECHNICALS_UPDATE_PRESETS[technicalsUpdateMode]`.
   technicalsUpdateInterval: undefined,
-  technicalsCacheSize: 20,
-  technicalsCacheTTL: 60, // 1 minute
-  maxTechnicalsHistory: 750,
+  technicalsCacheSize: TECHNICALS_UPDATE_PRESETS.balanced.cacheSize,
+  technicalsCacheTTL: TECHNICALS_UPDATE_PRESETS.balanced.cacheTTL,
+  maxTechnicalsHistory: TECHNICALS_UPDATE_PRESETS.balanced.historyLimit,
   enableIndicatorOptimization: true,
   chartHistoryLimit: 2000,
   chartRenderIntervalMs: 0,

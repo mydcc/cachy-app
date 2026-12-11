@@ -27,6 +27,7 @@ import { untrack } from "svelte";
 import { marketState } from "../stores/market.svelte";
 import { indicatorState } from "../stores/indicator.svelte";
 import { settingsState } from "../stores/settings.svelte";
+import { TECHNICALS_UPDATE_PRESETS } from "../stores/settings/settingsTypes";
 import { favoritesState } from "../stores/favorites.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { technicalsService } from "./technicalsService";
@@ -260,16 +261,14 @@ class ActiveTechnicalsManager {
                 delay = 200;
             } else {
                 // Use User Settings (e.g. 100ms for Realtime, 500ms for Balanced)
-                // Fallback to 250ms if undefined
                 let userInterval = settingsState.technicalsUpdateInterval;
                 if (!userInterval) {
-                    // Derive from mode if interval not explicit
+                    // Derive from mode if interval not explicit (FEAT-0706:
+                    // the preset table is the one definition of these values).
                     const mode = settingsState.technicalsUpdateMode || 'balanced';
-                    // Mapping presets manually here or import? Simple mapping:
-                    if (mode === 'realtime') userInterval = 100;
-                    else if (mode === 'fast') userInterval = 250;
-                    else if (mode === 'conservative') userInterval = 2000;
-                    else userInterval = 500; // balanced
+                    userInterval =
+                        TECHNICALS_UPDATE_PRESETS[mode]?.interval ??
+                        TECHNICALS_UPDATE_PRESETS.balanced.interval;
                 }
                 delay = userInterval;
             }

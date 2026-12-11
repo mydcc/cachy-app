@@ -26,6 +26,11 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { tradeState, INITIAL_TRADE_STATE } from "../stores/trade.svelte";
+import { settingsState } from "../stores/settings.svelte";
+import {
+    MARKET_ANALYSIS_PRESETS,
+    detectMarketAnalysisPreset,
+} from "../lib/marketAnalysisPresets";
 import { app } from "./app";
 
 const INIT_KEY = "cachy_init_v501";
@@ -72,6 +77,38 @@ describe("app.setupFirstStart", () => {
         expect(tradeState.targets[0].price).toBeNull();
         expect(tradeState.targets[0].percent).toBe("100");
         expect(localStorage.getItem(INIT_KEY)).toBe("true");
+    });
+
+    // FEAT-0706: `setupFirstStart` assigns `marketMode = "balanced"`. On a
+    // fresh profile that assignment must be a no-op — the shipped defaults
+    // already are the balanced profile — and the Calculation panel's
+    // detection must report "balanced" afterwards, not "Custom".
+    it("leaves the shipped balanced profile untouched on a fresh profile", () => {
+        const before = {
+            marketAnalysisInterval: settingsState.marketAnalysisInterval,
+            analyzeAllFavorites: settingsState.analyzeAllFavorites,
+            marketCacheSize: settingsState.marketCacheSize,
+            analysisTimeframes: [...settingsState.analysisTimeframes],
+        };
+
+        app.setupFirstStart();
+
+        expect(settingsState.marketAnalysisInterval).toBe(
+            before.marketAnalysisInterval,
+        );
+        expect(settingsState.analysisTimeframes).toEqual(
+            before.analysisTimeframes,
+        );
+        expect(settingsState.marketAnalysisInterval).toBe(
+            MARKET_ANALYSIS_PRESETS.balanced.marketAnalysisInterval,
+        );
+        expect(
+            detectMarketAnalysisPreset({
+                marketAnalysisInterval: settingsState.marketAnalysisInterval,
+                analyzeAllFavorites: settingsState.analyzeAllFavorites,
+                marketCacheSize: settingsState.marketCacheSize,
+            }),
+        ).toBe("balanced");
     });
 
     it("cleans an untouched legacy demo seed for existing profiles", () => {

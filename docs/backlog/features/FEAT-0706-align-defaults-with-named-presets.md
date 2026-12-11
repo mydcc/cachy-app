@@ -2,7 +2,7 @@
 id: FEAT-0706
 title: Align shipped defaults with their named presets
 type: feature
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -49,6 +49,15 @@ detection (`interval === 60 && !analyzeAll && cache === 20`) reports
 **"Custom"** — 300 s with cache 20 matches no preset row. The shipped 60 s value
 is effectively never visible in a normal first run.
 
+**Correction found during implementation:** the consequence above does not
+occur. The `marketMode` setter only runs `applyMarketMode` when the value
+changes, and `defaultSettings.marketMode` already is `"balanced"`, so
+`setupFirstStart()`'s assignment is a no-op on a fresh profile and the panel
+did report "Balanced". The divergence was still real — `applyMarketMode`'s
+numbers matched neither definition, and the shipped defaults matched the
+panel's `balanced` except for the timeframes — so the unification stands;
+only the first-boot symptom was wrong. A guard test now pins the no-op.
+
 **Technicals.** `technicalsUpdateMode` ships as `"balanced"`, but
 `defaultSettings.technicalsCacheSize` is **20**, while
 `TECHNICALS_UPDATE_PRESETS.balanced.cacheSize` is **15** (20 is the `fast`
@@ -86,21 +95,21 @@ named preset:
 
 ## Acceptance criteria
 
-- [ ] Exactly one definition of the light/balanced/pro market-analysis profiles
+- [x] Exactly one definition of the light/balanced/pro market-analysis profiles
       exists in `src/`; both the Calculation panel and `applyMarketMode` consume
       it, with no duplicated numeric literals left behind.
-- [ ] `applyMarketMode("performance" | "balanced" | "pro")` produces exactly the
+- [x] `applyMarketMode("performance" | "balanced" | "pro")` produces exactly the
       matching shared profile's values for interval, pause, cache, news,
       analyse-all and timeframes.
-- [ ] `defaultSettings` matches the `balanced` shared profile for those fields
+- [x] `defaultSettings` matches the `balanced` shared profile for those fields
       (or an intentional deviation is documented in code and pinned by a test).
-- [ ] `defaultSettings` matches the `TECHNICALS_UPDATE_PRESETS` entry named by
+- [x] `defaultSettings` matches the `TECHNICALS_UPDATE_PRESETS` entry named by
       `technicalsUpdateMode` for interval, cache size, TTL and history limit
       (today the cache size drifts: 20 vs 15).
-- [ ] On a fresh profile, `setupFirstStart()` leaves
+- [x] On a fresh profile, `setupFirstStart()` leaves
       `marketAnalysisInterval` at the shipped default (guard test), and the
       Calculation panel detection reports "Balanced" afterwards.
-- [ ] The visible values behind the three preset buttons are unchanged for the
+- [x] The visible values behind the three preset buttons are unchanged for the
       user.
 
 ## Out of scope
@@ -115,16 +124,23 @@ named preset:
 - Changing analysis behaviour itself — only where the numbers live and how they
   are applied.
 
-## Open questions
+## Resolved decisions (2026-12-11)
 
-- **Market-analysis timeframes:** adopt `balanced`'s `["15m","1h","4h"]` as the
-  shipped default (more background work), or keep `["1h","4h"]` and record it
-  as a deliberate deviation (then a full-equality guard test cannot be written)?
-  This decision blocks `ready`.
-- **`showMarketActivity`:** part of the shared profile, or a market-mode-only
-  display toggle as today (it currently only moves with `marketMode`)?
-- **Technicals cache:** align the shipped default to the preset (15) or move the
-  preset to 20? Recommendation: the default follows the preset.
+- **Market-analysis timeframes:** `balanced`'s `["15m","1h","4h"]` is the
+  shipped default. It costs no extra background work — `marketAnalyst`
+  always unions in `["15m","1h","4h","1d"]` as required timeframes — so
+  full equality with the profile can be tested.
+- **`showMarketActivity`:** not part of the shared profile. It stays a
+  market-mode-only display toggle (`performance` hides it), set alongside
+  the profile by `applyMarketMode`.
+- **Technicals cache:** the shipped default follows the preset (15). The
+  interval is not a stored default at all: `activeTechnicalsManager` now
+  derives it from `TECHNICALS_UPDATE_PRESETS[technicalsUpdateMode]` instead
+  of its own hand-written copy, so the presets table is the one definition
+  there too.
+- **Existing profiles** keep their stored values: both aligned fields load
+  with `coalesce`, so a stored cache size of 20 or timeframes of
+  `["1h","4h"]` still win over the new defaults (pinned by a load test).
 
 ## Links
 

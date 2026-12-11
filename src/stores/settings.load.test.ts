@@ -34,6 +34,7 @@ import {
 } from "../lib/windows/windowRuleDrops.svelte";
 import { cryptoService } from "../services/cryptoService";
 import { VENUE_DEFAULT_FEE_RATES } from "../lib/constants";
+import { MARKET_ANALYSIS_PRESETS } from "../lib/marketAnalysisPresets";
 
 vi.mock("$app/env", () => ({
   browser: true,
@@ -691,19 +692,76 @@ describe("SettingsManager -- BUG-0652 roundtrips", () => {
       STORAGE_KEY,
       JSON.stringify({
         marketMode: "performance",
-        marketAnalysisInterval: 300,
+        // Outside every profile (FEAT-0706): the `light` interval is 300,
+        // so only a value no profile holds proves the setter never ran.
+        marketAnalysisInterval: 12345,
       }),
     );
 
     const settings = new SettingsManager();
     expect(settings.marketMode).toBe("performance");
-    // The setter would have forced these to the performance profile (0,
-    // false, false, false) — the stored values must survive instead.
-    expect(settings.marketAnalysisInterval).toBe(300);
+    // The setter would have forced the `light` profile — the stored
+    // values must survive instead.
+    expect(settings.marketAnalysisInterval).toBe(12345);
     expect(settings.toJSON().marketMode).toBe("performance");
     // The wire key must not materialize as an own property: the getter
     // would never read it, and the mode would reset on every reload.
     expect(MARKET_MODE_WIRE_KEY in settings).toBe(false);
+    settings.destroy();
+  });
+
+  // FEAT-0706: the marketMode setter writes exactly the shared profile its
+  // mode maps to — all six fields, from the one table the Calculation
+  // panel reads. `showMarketActivity` stays a mode-only display toggle.
+  it("writes the shared profile for each market mode", () => {
+    const settings = new SettingsManager();
+    const expectProfile = (name: "light" | "balanced" | "pro") => {
+      const p = MARKET_ANALYSIS_PRESETS[name];
+      expect(settings.marketAnalysisInterval).toBe(p.marketAnalysisInterval);
+      expect(settings.pauseAnalysisOnBlur).toBe(p.pauseAnalysisOnBlur);
+      expect(settings.analyzeAllFavorites).toBe(p.analyzeAllFavorites);
+      expect(settings.marketCacheSize).toBe(p.marketCacheSize);
+      expect(settings.enableNewsAnalysis).toBe(p.enableNewsAnalysis);
+      expect(settings.analysisTimeframes).toEqual([...p.analysisTimeframes]);
+    };
+
+    // A fresh manager already holds the shipped (balanced) defaults.
+    expectProfile("balanced");
+
+    settings.marketMode = "performance";
+    expectProfile("light");
+    expect(settings.showMarketActivity).toBe(false);
+
+    settings.marketMode = "pro";
+    expectProfile("pro");
+    expect(settings.showMarketActivity).toBe(true);
+
+    settings.marketMode = "balanced";
+    expectProfile("balanced");
+    expect(settings.showMarketActivity).toBe(true);
+
+    // `custom` maps to no profile: the fields stay exactly as they were.
+    settings.marketMode = "custom";
+    expectProfile("balanced");
+    settings.destroy();
+  });
+
+  // FEAT-0706 consequence for existing users: stored values load with
+  // `coalesce`, so a profile stored before the defaults were aligned
+  // (cache 20, timeframes ["1h", "4h"]) keeps winning over the new
+  // shipped defaults. Only fresh profiles get the aligned values.
+  it("keeps stored pre-alignment values over the new defaults", () => {
+    localStorageMock.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        technicalsCacheSize: 20,
+        analysisTimeframes: ["1h", "4h"],
+      }),
+    );
+
+    const settings = new SettingsManager();
+    expect(settings.technicalsCacheSize).toBe(20);
+    expect(settings.analysisTimeframes).toEqual(["1h", "4h"]);
     settings.destroy();
   });
 

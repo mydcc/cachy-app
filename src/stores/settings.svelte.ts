@@ -10,6 +10,10 @@
 import { untrack } from "svelte";
 import { browser } from "$app/env";
 import { CONSTANTS } from "../lib/constants";
+import {
+  MARKET_ANALYSIS_PRESETS,
+  MARKET_MODE_PROFILE,
+} from "../lib/marketAnalysisPresets";
 import { StorageHelper } from "../utils/storageHelper";
 import { uiState } from "./ui.svelte";
 import { cryptoService, type EncryptedBlob } from "../services/cryptoService";
@@ -1379,23 +1383,20 @@ export class SettingsManager {
 
   // Pre-defined profiles
   private applyMarketMode(mode: MarketMode) {
-    if (mode === "performance") {
-      this.marketAnalysisInterval = 0; // Disabled background analysis usually, or very slow
-      this.enableNewsAnalysis = false;
-      this.showMarketActivity = false;
-      this.analyzeAllFavorites = false;
-    } else if (mode === "balanced") {
-      this.marketAnalysisInterval = 300; // 5 minutes
-      this.enableNewsAnalysis = true;
-      this.showMarketActivity = true;
-      this.analyzeAllFavorites = false; // Only Top 4
-    } else if (mode === "pro") {
-      this.marketAnalysisInterval = 60; // 1 minute
-      this.enableNewsAnalysis = true;
-      this.showMarketActivity = true;
-      this.analyzeAllFavorites = true; // All 12
-    }
-    // "custom" touches nothing, user decides
+    // The mode maps onto the shared profile table (FEAT-0706), so the
+    // Calculation panel and this setter can never disagree about what a
+    // named mode means. `custom` maps to no profile and changes nothing.
+    const profileName = MARKET_MODE_PROFILE[mode];
+    if (!profileName) return;
+    const profile = MARKET_ANALYSIS_PRESETS[profileName];
+    this.marketAnalysisInterval = profile.marketAnalysisInterval;
+    this.pauseAnalysisOnBlur = profile.pauseAnalysisOnBlur;
+    this.analyzeAllFavorites = profile.analyzeAllFavorites;
+    this.marketCacheSize = profile.marketCacheSize;
+    this.enableNewsAnalysis = profile.enableNewsAnalysis;
+    this.analysisTimeframes = [...profile.analysisTimeframes];
+    // Display toggle, not part of the profile: performance hides it.
+    this.showMarketActivity = mode !== "performance";
   }
   // Private state
   private effectActive = false;
