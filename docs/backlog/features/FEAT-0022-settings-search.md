@@ -2,7 +2,7 @@
 id: FEAT-0022
 title: Make settings findable with a search box
 type: feature
-status: idea
+status: ready
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -11,8 +11,8 @@ data_class: none
 adr: none
 depends_on: []
 start_date: 2026-08-01
-size: S
-estimate: 2
+size: M
+estimate: 6
 ---
 
 
@@ -20,19 +20,43 @@ estimate: 2
 
 ## Problem
 
-The settings window has grown to nine tabs plus nested indicator configuration.
-Finding a specific setting means remembering which tab it is on.
+The settings window has grown to seven rail tabs plus nested sub-tabs and
+indicator configuration. Finding a specific setting means remembering which tab
+and sub-tab it is on.
 
 ## Proposal
 
-A search field in the settings sidebar that filters across all tabs, with
-reusable `SettingsGroup` / `SettingsRow` components so rows are consistent
-enough to be searchable.
+A search field in the settings sidebar that filters across all tabs and jumps
+to the match.
 
 Carried from `docs/archive/plans/settings-ui-optimization-20260228.md`, which
-was never executed — `src/components/settings/ui/` does not exist. The plan is
-still reasonable; it is preserved here rather than in the archive so it does not
-get lost.
+was never executed. The reusable `SettingsGroup` / `SettingsRow` components of
+that plan are split out into FEAT-0946; the search does not depend on them.
+
+**Approach: a static settings index, not a DOM scan.** A DOM scan would have to
+render every tab at once (the Connections tab loads data when mounted) and
+would walk over fields that hold API keys. The index is a typed list
+`{ id, tab, subTab, labelKey }` in `src/lib/settings/settingsIndex.ts`; each
+setting in the UI carries `data-setting-id`. Search matches translated labels
+only, never entered values.
+
+Steps:
+
+1. Index and `searchSettings(query, t)` with unit tests. Match in the active
+   language, English as fallback.
+2. `uiState.revealSetting(id)`: set tab and sub-tab, scroll to the setting,
+   highlight it for about 2 s (theme variables only, respect
+   `prefers-reduced-motion`). Focus goes to the setting's container, **not** to
+   its control, so Enter in the result list can never flip a toggle (risk
+   limits, confirmations).
+3. Search field in the sidebar (above the tab bar on mobile): arrow keys, Enter,
+   Esc, ARIA listbox. New strings in `de.json` and `en.json`. The query is not
+   persisted.
+4. Add `data-setting-id` and index entries tab by tab, one PR per tab, markup
+   otherwise untouched.
+5. Completeness test: per sub-tab, every control sits inside an indexed
+   `[data-setting-id]`, and every index entry exists in the UI. Exceptions
+   (e.g. "add provider" buttons) are an explicit list.
 
 ## Acceptance criteria
 
@@ -41,8 +65,27 @@ get lost.
 - [ ] Every setting is reachable by searching its visible label in both
       languages
 - [ ] No behaviour change to any setting itself
+- [ ] Entered values (API keys, secrets) are never searched or shown in results
+- [ ] Selecting a result never changes a setting's value
+- [ ] A control without an index entry fails the completeness test
+
+## Out of scope
+
+- `SettingsGroup` / `SettingsRow` and migrating the tabs to them (FEAT-0946)
+- Content behind collapsed sections (AI provider manager, API keys): a result
+  navigates to the section heading only
+- A global shortcut (Ctrl+F, `/`)
+- Persisting the search query
+
+## Open questions
+
+- Decided: indicators are indexed per indicator (about 25 entries), not per
+  parameter (about 95 fields).
 
 ## Links
 
 - `docs/archive/plans/settings-ui-optimization-20260228.md`
+- `docs/backlog/features/FEAT-0946-settings-row-components.md`
 - `src/components/settings/`
+- `src/lib/navigation/entry-points.ts`
+- `src/stores/ui.svelte.ts`
