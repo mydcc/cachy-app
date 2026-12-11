@@ -10,7 +10,6 @@ area: exchange
 data_class: none
 adr: none
 depends_on: []
-assignee: unassigned
 ---
 
 # BUG-0590 — Capture a Bitget order response and name the traded-amount field

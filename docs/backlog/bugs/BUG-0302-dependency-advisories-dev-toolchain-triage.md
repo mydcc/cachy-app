@@ -10,7 +10,6 @@ area: security
 data_class: none
 adr: none
 depends_on: []
-assignee: opencode
 size: M
 estimate: 2
 ---
@@ -126,6 +125,10 @@ Alerts stay open in GitHub.
        Resolved: `^10.10.0` declared, 10.10.0 installed.
 - [x] `npm run check` passes. — Green in CI on the current develop HEAD
        (release rebuilds run it on every beta cut).
+- [ ] A weekly update run succeeds after the workflow change. — Reopened
+       2026-12-05 (see *Reopened* above); the four boxes above predate the
+       reopening and do not cover it.
+- [ ] Remaining alerts re-triaged by 2027-03-05. — Reopened 2026-12-05.
 
 ## Out of scope
 
