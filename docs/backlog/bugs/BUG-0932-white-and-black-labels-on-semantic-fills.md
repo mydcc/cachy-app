@@ -56,8 +56,10 @@ Labels on fills that are not theme semantic colours.
   gradient could not be gated.
 - Not seen by the scan: inline `style` attributes and class lists built inside
   `{...}` expressions.
-- `--primary-color` is used in `CalculationSettings` and `CalculationDashboard`
-  but defined nowhere; only the label on that fill is fixed here.
+- The selected timeframe button moved to the accent pair, fill and label.
+- The blue info tags use the accent pair on purpose; there is no info pair.
+- The other uses of the undefined `--primary-color` are
+  [BUG-0939](BUG-0939-primary-color-is-used-but-defined-nowhere.md).
 
 ## Links
 

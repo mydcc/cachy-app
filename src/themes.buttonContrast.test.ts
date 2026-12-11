@@ -92,7 +92,9 @@ function mixedPairs(path: string, source: string): string[] {
             ),
         );
     const filled = directive(String.raw`bg-\[${SEMANTIC_FILL}\]`);
-    const inked = directive(String.raw`text-(?:\[${ROLE_TEXT}\]|white|black)`);
+    const inked = directive(
+        String.raw`text-(?:\[(?:${ROLE_TEXT}|#[fF]{3}(?:[fF]{3})?|#000(?:000)?)\]|white|black)`,
+    );
     for (const condition of filled) {
         if (inked.has(condition)) found.push(`${path}: class: {${condition}}`);
     }
@@ -397,6 +399,20 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
 
         expect(found, "use the --btn-<role>-bg / --btn-<role>-text pair").toEqual([]);
     });
+
+    it.each(["white", "black", "[#fff]", "[#FFFFFF]", "[#000]", "[#000000]"])(
+        "sees a pair split over two class: directives with text-%s",
+        (ink) => {
+            const source = [
+                "<div",
+                "    class:bg-[var(--accent-color)]={active}",
+                `    class:text-${ink}={active}`,
+                "></div>",
+            ].join("\n");
+
+            expect(mixedPairs("x.svelte", source)).toEqual(["x.svelte: class: {active}"]);
+        },
+    );
 
     /**
      * BUG-0759's evidence table, row for row. The generic loop above covers
