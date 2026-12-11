@@ -26,8 +26,7 @@
 import { untrack } from "svelte";
 import { marketState } from "../stores/market.svelte";
 import { indicatorState } from "../stores/indicator.svelte";
-import { settingsState } from "../stores/settings.svelte";
-import { TECHNICALS_UPDATE_PRESETS } from "../stores/settings/settingsTypes";
+import { settingsState, TECHNICALS_UPDATE_PRESETS } from "../stores/settings.svelte";
 import { favoritesState } from "../stores/favorites.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { technicalsService } from "./technicalsService";

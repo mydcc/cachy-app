@@ -99,9 +99,17 @@ describe("app.setupFirstStart", () => {
         expect(settingsState.analysisTimeframes).toEqual(
             before.analysisTimeframes,
         );
+        expect(settingsState.marketMode).toBe("balanced");
         expect(settingsState.marketAnalysisInterval).toBe(
             MARKET_ANALYSIS_PRESETS.balanced.marketAnalysisInterval,
         );
+        expect(settingsState.analyzeAllFavorites).toBe(
+            before.analyzeAllFavorites,
+        );
+        expect(settingsState.marketCacheSize).toBe(before.marketCacheSize);
+        expect(settingsState.analysisTimeframes).toEqual([
+            ...MARKET_ANALYSIS_PRESETS.balanced.analysisTimeframes,
+        ]);
         expect(
             detectMarketAnalysisPreset({
                 marketAnalysisInterval: settingsState.marketAnalysisInterval,
