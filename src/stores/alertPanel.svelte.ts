@@ -642,8 +642,9 @@ class AlertPanelStore {
    * overwrites from the line.
    *
    * Called from the desk's list (FEAT-0848: opening the rule in the pane
-   * beside it). The loaded draft is therefore kept for the host that follows,
-   * exactly as `seed()` keeps its draft.
+   * beside it). The caller hands the host over with `takeDeskHost()`, and the
+   * pane renders this store directly, so it needs no seed. A load for a
+   * composer that is about to mount is still seeded (BUG-0878).
    *
    * Returns what it found so the list can say why nothing opened.
    */

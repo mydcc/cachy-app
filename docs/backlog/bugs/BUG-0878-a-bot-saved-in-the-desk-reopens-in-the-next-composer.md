@@ -59,7 +59,8 @@ the desk.
   more: since FEAT-0848 `showAlertInDesk` hands the host to the desk itself.
   `loadForEdit` therefore uses the same condition as `loadGridForEdit`, with
   no extra parameter. A load while the composer hosts the draft is still kept
-  for the following mount, which covers the third criterion.
+  for the following mount. The third criterion is therefore superseded: the
+  desk-to-composer path it protects no longer exists.
 
 ## Links
 

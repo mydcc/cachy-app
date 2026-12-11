@@ -359,13 +359,13 @@ describe("FEAT-0542: loading a stored rule for editing", () => {
     });
 });
 
-describe("FEAT-0843: editing from the desk while the composer is closed", () => {
+describe("a load while the composer hosts the draft and is not mounted yet", () => {
     it("keeps the loaded rule through the composer's own mount", () => {
         seed([rule()]);
 
         expect(alertPanelState.loadForEdit("rule-1")).toBe("loaded");
-        // The composer mounts after the desk asked for it; its mount must not
-        // blank the draft it was opened for.
+        // A composer that mounts after the load must not blank what it was
+        // loaded for. The desk never takes this path (BUG-0878).
         alertPanelState.openFor("ETHUSDT");
 
         expect(alertPanelState.draft.id).toBe("rule-1");
