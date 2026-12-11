@@ -254,14 +254,11 @@ git fetch origin develop                              # get latest
 git worktree add .worktrees/<session> -b <first-branch> origin/develop
 # then work exclusively in .worktrees/<session>/
 
-# Once per session, AFTER the shared checkout's last `npm ci`: a worktree nested
-# under this checkout makes Vite load the *parent's* tsconfig, whose
-# `extends: "$app/tsconfig"` resolves against the parent's node_modules. `npm ci`
-# never creates that directory — @sveltejs/kit has no postinstall — so without
-# this every vitest command in the worktree dies at startup with
-# "Tsconfig not found" / "Could not resolve 'node:module'" (#3897).
-# Run from the worktree root — `../../` is the shared checkout, not the worktree.
-cd ../../ && npx svelte-kit sync && cd -
+# No manual sync needed: the `prepare` script runs `svelte-kit sync` on every
+# `npm ci`, which creates `node_modules/$app/tsconfig.json` in the shared
+# checkout. A nested worktree resolves `extends: "$app/tsconfig"` against that
+# parent's node_modules (BUG-0944). If the shared checkout predates this
+# script, run `npm ci` or `npx svelte-kit sync` there once.
 ```
 
 **Per task inside the session worktree:**
