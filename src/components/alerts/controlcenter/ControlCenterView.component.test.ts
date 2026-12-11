@@ -798,6 +798,31 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
+        // BUG-0933: `WindowContainer` stops keydown, so inside a window the
+        // key never reaches `window`.
+        it("closes the pane on Escape from a focused field inside a window — BUG-0933", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const wrapper = document.body.appendChild(document.createElement("div"));
+            wrapper.addEventListener("keydown", (event) => event.stopPropagation());
+            wrapper.appendChild(target);
+            try {
+                render();
+                selectAlarm("a");
+                const name = pane()!.querySelector<HTMLInputElement>(".name-input")!;
+                name.focus();
+
+                name.dispatchEvent(
+                    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+                );
+
+                await vi.waitFor(() => expect(pane()).toBeNull());
+            } finally {
+                document.body.appendChild(target);
+                wrapper.remove();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
         it("does not close another rule on a late answer — BUG-0877", async () => {
             localStorage.setItem(
                 "cachy_rules_v1",
