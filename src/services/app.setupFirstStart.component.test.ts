@@ -79,36 +79,38 @@ describe("app.setupFirstStart", () => {
         expect(localStorage.getItem(INIT_KEY)).toBe("true");
     });
 
-    // FEAT-0706: `setupFirstStart` assigns `marketMode = "balanced"`. On a
-    // fresh profile that assignment must be a no-op — the shipped defaults
-    // already are the balanced profile — and the Calculation panel's
-    // detection must report "balanced" afterwards, not "Custom".
-    it("leaves the shipped balanced profile untouched on a fresh profile", () => {
-        const before = {
-            marketAnalysisInterval: settingsState.marketAnalysisInterval,
-            analyzeAllFavorites: settingsState.analyzeAllFavorites,
-            marketCacheSize: settingsState.marketCacheSize,
-            analysisTimeframes: [...settingsState.analysisTimeframes],
-        };
+    // FEAT-0706: `setupFirstStart` assigns `marketMode = "balanced"`, which
+    // fires the setter and writes the shared profile. Starting from a
+    // divergent state makes that observable — from the shipped defaults the
+    // assignment is a no-op and the test would pass either way.
+    it("switches a divergent profile to the shipped balanced one", () => {
+        settingsState.marketMode = "custom";
+        settingsState.marketAnalysisInterval = 9999;
+        settingsState.marketCacheSize = 3;
+        settingsState.analyzeAllFavorites = true;
+        settingsState.analysisTimeframes = ["1d"];
+        settingsState.enableNewsAnalysis = false;
+        settingsState.pauseAnalysisOnBlur = false;
 
         app.setupFirstStart();
 
-        expect(settingsState.marketAnalysisInterval).toBe(
-            before.marketAnalysisInterval,
-        );
-        expect(settingsState.analysisTimeframes).toEqual(
-            before.analysisTimeframes,
-        );
+        const balanced = MARKET_ANALYSIS_PRESETS.balanced;
         expect(settingsState.marketMode).toBe("balanced");
         expect(settingsState.marketAnalysisInterval).toBe(
-            MARKET_ANALYSIS_PRESETS.balanced.marketAnalysisInterval,
+            balanced.marketAnalysisInterval,
         );
+        expect(settingsState.marketCacheSize).toBe(balanced.marketCacheSize);
         expect(settingsState.analyzeAllFavorites).toBe(
-            before.analyzeAllFavorites,
+            balanced.analyzeAllFavorites,
         );
-        expect(settingsState.marketCacheSize).toBe(before.marketCacheSize);
+        expect(settingsState.enableNewsAnalysis).toBe(
+            balanced.enableNewsAnalysis,
+        );
+        expect(settingsState.pauseAnalysisOnBlur).toBe(
+            balanced.pauseAnalysisOnBlur,
+        );
         expect(settingsState.analysisTimeframes).toEqual([
-            ...MARKET_ANALYSIS_PRESETS.balanced.analysisTimeframes,
+            ...balanced.analysisTimeframes,
         ]);
         expect(
             detectMarketAnalysisPreset({

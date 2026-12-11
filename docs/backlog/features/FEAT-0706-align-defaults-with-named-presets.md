@@ -141,6 +141,10 @@ named preset:
 - **Existing profiles** keep their stored values: both aligned fields load
   with `coalesce`, so a stored cache size of 20 or timeframes of
   `["1h","4h"]` still win over the new defaults (pinned by a load test).
+- **The Calculation dashboard reads the same detection.** Its profile badge
+  used to compare the interval alone, so a mixed state showed a different
+  profile there than in the settings panel. Both now call
+  `detectMarketAnalysisPreset`.
 
 ## Links
 

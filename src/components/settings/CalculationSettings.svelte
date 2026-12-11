@@ -37,10 +37,11 @@
 
     // The numbers live in the shared profile table (FEAT-0706); only the
     // panel's description keys stay local, they are presentation strings.
-    const presets: Record<
-        PresetType,
-        { description: string } & (typeof MARKET_ANALYSIS_PRESETS)[PresetType]
-    > = {
+    // A mapped type, not a `Record`: each key keeps its own profile shape, so
+    // wiring a card to the wrong profile is a type error.
+    const presets: {
+        [K in PresetType]: { description: string } & (typeof MARKET_ANALYSIS_PRESETS)[K];
+    } = {
         light: {
             description: "calculationDashboard.profileLightDesc",
             ...MARKET_ANALYSIS_PRESETS.light,

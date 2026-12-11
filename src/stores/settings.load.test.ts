@@ -35,6 +35,7 @@ import {
 import { cryptoService } from "../services/cryptoService";
 import { VENUE_DEFAULT_FEE_RATES } from "../lib/constants";
 import { MARKET_ANALYSIS_PRESETS } from "../lib/marketAnalysisPresets";
+import { defaultSettings } from "./settings/settingsTypes";
 
 vi.mock("$app/env", () => ({
   browser: true,
@@ -685,7 +686,7 @@ describe("SettingsManager -- BUG-0652 roundtrips", () => {
   it("restores marketMode without firing the setter (ADR-0024 core move)", () => {
     // Regression: `marketMode` load bypasses the setter on purpose
     // (`loadCustomValue` writes `_marketMode` directly so `applyMarketMode`
-    // does not overwrite the four profile fields on boot). After the core
+    // does not overwrite the six profile fields on boot). After the core
     // move that key must land in the sub-store — an inert own property on
     // the manager would silently reset the mode on every reload.
     localStorageMock.setItem(
@@ -747,21 +748,28 @@ describe("SettingsManager -- BUG-0652 roundtrips", () => {
   });
 
   // FEAT-0706 consequence for existing users: stored values load with
-  // `coalesce`, so a profile stored before the defaults were aligned
-  // (cache 20, timeframes ["1h", "4h"]) keeps winning over the new
-  // shipped defaults. Only fresh profiles get the aligned values.
-  it("keeps stored pre-alignment values over the new defaults", () => {
+  // `coalesce`, so a stored profile keeps winning over the aligned defaults.
+  // The sentinels are deliberately unreachable by any profile, or the test
+  // would be green even if the load path dropped the stored value and fell
+  // back to the default (the pre-change defaults are 20 / ["1h", "4h"]).
+  it("keeps stored values over the aligned defaults", () => {
     localStorageMock.setItem(
       STORAGE_KEY,
       JSON.stringify({
-        technicalsCacheSize: 20,
-        analysisTimeframes: ["1h", "4h"],
+        technicalsCacheSize: 23,
+        analysisTimeframes: ["1d"],
       }),
     );
 
     const settings = new SettingsManager();
-    expect(settings.technicalsCacheSize).toBe(20);
-    expect(settings.analysisTimeframes).toEqual(["1h", "4h"]);
+    expect(settings.technicalsCacheSize).toBe(23);
+    expect(settings.analysisTimeframes).toEqual(["1d"]);
+    expect(settings.technicalsCacheSize).not.toBe(
+      defaultSettings.technicalsCacheSize,
+    );
+    expect(settings.analysisTimeframes).not.toEqual(
+      defaultSettings.analysisTimeframes,
+    );
     settings.destroy();
   });
 

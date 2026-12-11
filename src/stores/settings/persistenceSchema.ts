@@ -344,7 +344,7 @@ export interface LoadTarget {
 /**
  * Wire key the marketMode loader addresses the manager with. `load()` must
  * never fire the `marketMode` setter (it would `applyMarketMode` and
- * overwrite the four profile fields on every boot), so the loader bypasses
+ * overwrite the six profile fields on every boot), so the loader bypasses
  * the public name and the manager's `LoadTarget.set` routes this key into
  * the core sub-store. One constant, two users (`loadCustomValue` below and
  * `applySchemaLoad` in `settings.svelte.ts`) — a rename on one side without

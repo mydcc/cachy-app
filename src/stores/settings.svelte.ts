@@ -107,7 +107,11 @@ export type {
   TradeFlowSettings,
   Settings,
 } from "./settings/settingsTypes";
-export { TECHNICALS_UPDATE_PRESETS, MAX_FAVORITE_SYMBOLS } from "./settings/settingsTypes";
+export {
+  TECHNICALS_UPDATE_PRESETS,
+  MAX_FAVORITE_SYMBOLS,
+  technicalsUpdateIntervalFor,
+} from "./settings/settingsTypes";
 
 import { defaultSettings } from "./settings/settingsTypes";
 export { defaultSettings };
@@ -2092,8 +2096,9 @@ export class SettingsManager {
         // `MARKET_MODE_WIRE_KEY` is the one key the load path addresses
         // behind the public name: `loadCustomValue("marketMode")` writes it
         // directly so `load()` never fires the setter (which would
-        // `applyMarketMode` and overwrite the four profile fields on every
-        // boot). The state lives in the core sub-store since ADR-0024
+        // `applyMarketMode` and overwrite the six profile fields — interval,
+        // pause-on-blur, cache size, news, analyse-all, timeframes — on
+        // every boot). The state lives in the core sub-store since ADR-0024
         // decision 2 — routing here keeps the bypass working without
         // resurrecting a manager field, and without touching the setter
         // contract the schema test pins (emits the wire key, never through

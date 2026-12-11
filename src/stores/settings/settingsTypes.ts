@@ -118,6 +118,24 @@ export const TECHNICALS_UPDATE_PRESETS = {
   },
 } as const;
 
+/**
+ * The update interval a technicals mode schedules with (FEAT-0706). An
+ * explicit `technicalsUpdateInterval` wins; otherwise the preset table is
+ * the one definition, with `balanced` as the fallback for a stale mode
+ * value. `activeTechnicalsManager` reads only this function, so the numbers
+ * cannot drift back into the scheduler.
+ */
+export function technicalsUpdateIntervalFor(
+  mode: TechnicalsUpdateMode | string | undefined,
+  override?: number,
+): number {
+  if (override) return override;
+  return (
+    TECHNICALS_UPDATE_PRESETS[mode as TechnicalsUpdateMode]?.interval ??
+    TECHNICALS_UPDATE_PRESETS.balanced.interval
+  );
+}
+
 export interface ApiKeys {
   key: string;
   secret: string;

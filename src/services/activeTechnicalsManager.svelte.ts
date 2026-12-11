@@ -26,7 +26,10 @@
 import { untrack } from "svelte";
 import { marketState } from "../stores/market.svelte";
 import { indicatorState } from "../stores/indicator.svelte";
-import { settingsState, TECHNICALS_UPDATE_PRESETS } from "../stores/settings.svelte";
+import {
+    settingsState,
+    technicalsUpdateIntervalFor,
+} from "../stores/settings.svelte";
 import { favoritesState } from "../stores/favorites.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { technicalsService } from "./technicalsService";
@@ -259,17 +262,12 @@ class ActiveTechnicalsManager {
             if (timeSinceSwitch < 200) {
                 delay = 200;
             } else {
-                // Use User Settings (e.g. 100ms for Realtime, 500ms for Balanced)
-                let userInterval = settingsState.technicalsUpdateInterval;
-                if (!userInterval) {
-                    // Derive from mode if interval not explicit (FEAT-0706:
-                    // the preset table is the one definition of these values).
-                    const mode = settingsState.technicalsUpdateMode || 'balanced';
-                    userInterval =
-                        TECHNICALS_UPDATE_PRESETS[mode]?.interval ??
-                        TECHNICALS_UPDATE_PRESETS.balanced.interval;
-                }
-                delay = userInterval;
+                // Use User Settings (e.g. 100ms for Realtime, 500ms for Balanced);
+                // without an override the preset table decides (FEAT-0706).
+                delay = technicalsUpdateIntervalFor(
+                    settingsState.technicalsUpdateMode || "balanced",
+                    settingsState.technicalsUpdateInterval,
+                );
             }
         } else if (isVisible) {
             // === TAKT 2: BACKGROUND / VISIBLE (Dashboard) ===

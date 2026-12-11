@@ -16,6 +16,7 @@ import {
   TECHNICALS_UPDATE_PRESETS,
   MAX_FAVORITE_SYMBOLS,
   defaultSettings,
+  technicalsUpdateIntervalFor,
 } from "./settingsTypes";
 import { MARKET_ANALYSIS_PRESETS } from "../../lib/marketAnalysisPresets";
 
@@ -76,8 +77,27 @@ describe("settingsTypes presets", () => {
     expect(defaultSettings.technicalsCacheSize).toBe(preset.cacheSize);
     expect(defaultSettings.technicalsCacheTTL).toBe(preset.cacheTTL);
     expect(defaultSettings.maxTechnicalsHistory).toBe(preset.historyLimit);
-    expect(
-      defaultSettings.technicalsUpdateInterval ?? preset.interval,
-    ).toBe(preset.interval);
+    // Not "equal to the preset interval": the field must stay unset, so the
+    // scheduler derives the value from the mode (FEAT-0706).
+    expect(defaultSettings.technicalsUpdateInterval).toBeUndefined();
+  });
+
+  it("derives the technicals interval from the preset table", () => {
+    for (const mode of [
+      "realtime",
+      "fast",
+      "balanced",
+      "conservative",
+    ] as const) {
+      expect(technicalsUpdateIntervalFor(mode)).toBe(
+        TECHNICALS_UPDATE_PRESETS[mode].interval,
+      );
+    }
+    // An explicit user override still wins.
+    expect(technicalsUpdateIntervalFor("balanced", 250)).toBe(250);
+    // A stale or unknown mode falls back to balanced, as before.
+    expect(technicalsUpdateIntervalFor("gone" as never)).toBe(
+      TECHNICALS_UPDATE_PRESETS.balanced.interval,
+    );
   });
 });
