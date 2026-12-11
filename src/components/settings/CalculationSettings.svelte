@@ -648,8 +648,8 @@
     }
 
     .timeframe-btn.selected {
-        border-color: var(--primary-color);
-        background: var(--primary-color);
-        color: white;
+        border-color: var(--btn-accent-bg);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 </style>

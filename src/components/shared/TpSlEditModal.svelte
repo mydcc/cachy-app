@@ -390,7 +390,7 @@
         {$_("common.cancel")}
       </button>
       <button
-        class="px-3 py-1.5 rounded text-xs font-bold text-white bg-[var(--accent-color)] hover:bg-opacity-90 disabled:opacity-50"
+        class="px-3 py-1.5 rounded text-xs font-bold text-[var(--btn-accent-text)] bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] disabled:opacity-50"
         onclick={handleSave}
         disabled={loading || confirming}
       >

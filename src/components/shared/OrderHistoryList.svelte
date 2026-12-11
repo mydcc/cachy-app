@@ -236,8 +236,8 @@
           <button
             type="button"
             class="px-2 py-0.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0"
-            class:bg-[var(--accent-color)]={activePreset === preset.id}
-            class:text-white={activePreset === preset.id}
+            class:bg-[var(--btn-accent-bg)]={activePreset === preset.id}
+            class:text-[var(--btn-accent-text)]={activePreset === preset.id}
             class:bg-[var(--bg-secondary)]={activePreset !== preset.id}
             class:text-[var(--text-secondary)]={activePreset !== preset.id}
             class:hover:text-[var(--text-primary)]={activePreset !== preset.id}
@@ -286,7 +286,7 @@
         </label>
         <button
           type="button"
-          class="px-1 py-0.5 text-xs font-bold bg-[var(--accent-color)] text-white rounded hover:opacity-90 transition-opacity shrink-0"
+          class="px-1 py-0.5 text-xs font-bold bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] rounded hover:bg-[var(--btn-accent-hover-bg)] transition-colors shrink-0"
           title={$_("dashboard.orderHistory.applyRange")}
           aria-label={$_("dashboard.orderHistory.applyRange")}
           onclick={applyCustomRange}
