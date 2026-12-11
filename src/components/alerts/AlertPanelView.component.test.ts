@@ -295,6 +295,35 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     }
   });
 
+  it.each([
+    ["an untouched grid", false],
+    ["an edited grid", true],
+  ])("Cancel in the grid editor asks only over input, %s — BUG-0938", async (_name, edit) => {
+    const confirm = vi.spyOn(alertPanelState, "confirmDiscard").mockResolvedValue(false);
+    try {
+      const el = render();
+      el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
+      await vi.waitFor(
+        () => expect(el.querySelector('[data-testid="grid-editor-cancel"]')).not.toBeNull(),
+        { timeout: 10_000 },
+      );
+      if (edit) {
+        el.querySelector('[data-testid="grid-body"] input')!.dispatchEvent(
+          new Event("input", { bubbles: true }),
+        );
+        flushSync();
+      }
+
+      el.querySelector<HTMLButtonElement>('[data-testid="grid-editor-cancel"]')!.click();
+      flushSync();
+
+      expect(confirm).toHaveBeenCalledTimes(edit ? 1 : 0);
+      expect(alertPanelState.gridMode).toBe(edit);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   /** The segment a header control currently has checked. */
   function checked(el: HTMLElement, testid: string): string | null {
     return (
