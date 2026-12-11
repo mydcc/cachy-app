@@ -56,6 +56,8 @@
     }
 
     function handleKeydown(e: KeyboardEvent) {
+        // Ending an IME composition is not an answer.
+        if (e.defaultPrevented || e.isComposing) return;
         // A focused button turns Enter into its own click; only the prompt
         // input needs the key here.
         if (e.key === "Enter" && inputElement && e.target === inputElement) {

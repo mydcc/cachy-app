@@ -81,6 +81,16 @@ describe("DialogView keyboard — BUG-0934", () => {
         expect(resolve).toHaveBeenCalledExactlyOnceWith(false);
     });
 
+    it("ignores Escape that ends an IME composition", () => {
+        const resolve = open("prompt");
+
+        document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }),
+        );
+
+        expect(resolve).not.toHaveBeenCalled();
+    });
+
     // Dragging the window or clicking the message moves the focus to the frame.
     it("answers Escape with the focus on the window frame", () => {
         const resolve = open("confirm");
