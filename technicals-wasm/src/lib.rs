@@ -2599,6 +2599,23 @@ mod tests {
         );
     }
 
+    /// BUG-0863: an unparseable high reads as 0, which puts the close far
+    /// outside a range of 1e-28; the quotient overflowed and tore down the
+    /// instance.
+    #[test]
+    fn initialize_survives_a_close_far_outside_its_window() {
+        let mut calc = TechnicalsCalculator::new();
+        let low = "0.0000000000000000000000000001";
+        calc.initialize(
+            series(&["0.5", "0.5"]),
+            series(&["x", "x"]),
+            series(&[low, low]),
+            series(&["1", "1"]),
+            &[0.0, 0.0],
+            r#"{"stoch":[{"k":1,"d":1,"smooth":1}],"williamsR":[{"length":1}]}"#,
+        );
+    }
+
     fn series(values: &[&str]) -> Vec<String> {
         values.iter().map(|v| v.to_string()).collect()
     }
