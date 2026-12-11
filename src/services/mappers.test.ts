@@ -262,4 +262,8 @@ describe("mapToOMSOrder traded amount", () => {
     ])("is 0 when dealAmount is %s", (_label, payload) => {
         expect(mapToOMSOrder({ orderId: "1", ...payload }).filledAmount.toString()).toBe("0");
     });
+
+    it("ignores an undocumented filledQty", () => {
+        expect(mapToOMSOrder({ orderId: "1", filledQty: "5" }).filledAmount.toString()).toBe("0");
+    });
 });

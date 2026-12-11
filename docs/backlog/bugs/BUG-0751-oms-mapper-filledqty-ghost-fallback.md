@@ -89,7 +89,8 @@ traded-amount field only.
 ## Implementation notes
 
 Option 1: the fallback is dropped. It is behaviour-preserving and adds no miss
-detection.
+detection. `filledAmount` does have a production reader since the item was
+written (`liveGridOmsBook.ts`, FEAT-0879); its input is unchanged.
 
 ## Acceptance criteria
 
