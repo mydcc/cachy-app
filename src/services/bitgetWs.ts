@@ -29,6 +29,7 @@ import { keysForActiveAccount } from "../stores/settings/accounts";
 import { getOptimalTimeframe } from "../utils/timeUtils";
 import { aggregateIntoSyntheticBucket, resetSyntheticCandles } from "../utils/syntheticKlines";
 import { BROKER_CAPABILITIES } from "../config/brokerCapabilities";
+import { normalizeBitgetOrderStatus } from "../utils/exchange/bitgetOrderStatus";
 
 // [ts, open, high, low, close, volume] — Bitget candle array entry.
 type BitgetCandleTuple = [string, string, string, string, string, string];
@@ -46,35 +47,6 @@ interface BitgetWSOrderData {
   size?: string;
   side?: string;
   orderType?: string;
-}
-
-/**
- * BUG-0858: Bitget's `orders` channel reports `live` / `partially_filled` /
- * `filled` / `canceled` (`07_websocket_private.md`, mismatch table 2), while
- * the account store speaks the canonical uppercase vocabulary and closes an
- * order only on `FILLED` / `CANCELED` / `PART_FILLED_CANCELED`. Translating
- * here keeps the store on one vocabulary; a verbatim pass-through left every
- * terminal Bitget order in the open-orders book. An undocumented value is
- * uppercased so it still lands in the store's casing, and an absent one stays
- * absent — `status: "new"` in the committed V1 snapshot
- * (`__fixtures__/bitget/order.json`) is carried by that fallback.
- *
- * `cancelled` is not documented for this channel; the venue spells it that way
- * on its plan-order surfaces. Accepting it costs one table row and means a
- * frame shaped like those cannot reintroduce the bug.
- */
-const BITGET_ORDER_STATUS: Readonly<Record<string, string>> = {
-  live: "NEW",
-  partially_filled: "PART_FILLED",
-  filled: "FILLED",
-  canceled: "CANCELED",
-  cancelled: "CANCELED",
-};
-
-export function normalizeBitgetOrderStatus(status: string | undefined): string | undefined {
-  if (!status) return status;
-  const lower = status.toLowerCase();
-  return BITGET_ORDER_STATUS[lower] ?? status.toUpperCase();
 }
 
 interface BitgetWSPositionData {
