@@ -2607,6 +2607,13 @@
       "title": "Chart-Einstellungen",
       "indicatorConfiguration": "Indikator-Konfiguration"
     },
+    "search": {
+      "label": "Einstellungen durchsuchen",
+      "placeholder": "Einstellungen suchen…",
+      "noResults": "Keine Einstellung passt zu \"{query}\"",
+      "results": "Suchergebnisse",
+      "clear": "Suche leeren"
+    },
     "tabs": {
       "label": "Einstellungsbereiche",
       "general": "Allgemein",

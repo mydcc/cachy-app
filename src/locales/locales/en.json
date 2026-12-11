@@ -2585,6 +2585,13 @@
       "title": "Chart Settings",
       "indicatorConfiguration": "Indicator Configuration"
     },
+    "search": {
+      "label": "Search settings",
+      "placeholder": "Search settings…",
+      "noResults": "No setting matches \"{query}\"",
+      "results": "Search results",
+      "clear": "Clear search"
+    },
     "tabs": {
       "label": "Settings sections",
       "general": "General",
