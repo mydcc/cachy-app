@@ -26,11 +26,13 @@ With unsaved edits in the desk's inspector, "New alert" discards them silently.
 
 ## Cause
 
-Only the close and row-selection paths ask `confirmDiscard`.
+`openBuilder` skips the question that `showAlertInDesk`, `startNewInDesk` and
+`startGridInDesk` (`openAlertPanel.ts`) and the inspector's close ask.
 
 ## Fix
 
-Ask the discard question in `openBuilder` before seeding.
+Ask the discard question in `openBuilder` before seeding, on the same
+condition as the other entry points (`wouldLoseDraft`).
 
 ## Acceptance criteria
 

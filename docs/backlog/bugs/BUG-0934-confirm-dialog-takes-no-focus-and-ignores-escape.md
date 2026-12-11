@@ -31,9 +31,10 @@ No element of a confirm or alert dialog is focused on open.
 ## Fix
 
 Focus the dialog on open, the dismissing button for a confirm so that Enter
-cannot accept a destructive question by accident. Check what the global Escape
-listener does with a dialog window: closing it must resolve the pending promise
-with "no".
+cannot accept a destructive question by accident. Focus alone is not enough:
+`handleKeydown` answers "yes" to any Enter that bubbles up, so the Enter branch
+needs to be limited to the prompt. `DialogWindow.destroy()` already resolves a
+closed dialog with "no".
 
 ## Acceptance criteria
 

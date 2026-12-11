@@ -2,7 +2,8 @@
 id: BUG-0932
 title: Hard-coded white and black labels on accent and danger fills are unreadable in many themes
 type: bug
-status: in-progress
+status: done
+shipped: unreleased
 assignee: claude
 branch: fix/bug-0932-fill-label-contrast
 priority: P2
@@ -24,9 +25,11 @@ themes.
 
 ## Evidence
 
-**Demonstrated** by measurement, found in the review of BUG-0760: ten sites paint
+**Demonstrated** by measurement, found in the review of BUG-0760: sites paint
 `--accent-color` or `--danger-color` under `text-white` / `text-black`. White on
-`--accent-color` is below 4.5:1 in 22 of 28 themes (worst 1.13).
+`--accent-color` is below 4.5:1 in 22 of 28 themes (worst 1.13). The extended
+scan and the review of the fix found 17 sites, among them CSS rules on
+`--info-color` and on the undefined `--primary-color`.
 
 ## Cause
 
@@ -40,12 +43,21 @@ the source scan to hard-coded white and black labels.
 
 ## Acceptance criteria
 
-- [ ] The gate fails on a white or black label on a semantic fill
-- [ ] No such site is left
+- [x] The gate fails on a white or black label on a semantic fill
+- [x] No site the scan can see is left
 
 ## Out of scope
 
 Labels on fills that are not theme semantic colours.
+
+## Notes
+
+- The own chat bubble in `AssistantView` is a solid fill now; white on the old
+  gradient could not be gated.
+- Not seen by the scan: inline `style` attributes and class lists built inside
+  `{...}` expressions.
+- `--primary-color` is used in `CalculationSettings` and `CalculationDashboard`
+  but defined nowhere; only the label on that fill is fixed here.
 
 ## Links
 

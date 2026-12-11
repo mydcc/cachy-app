@@ -489,8 +489,8 @@
     }
 
     .info-tag.score {
-        background: var(--info-color);
-        color: white;
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 
     .info-tag.condition {
@@ -509,8 +509,8 @@
     }
 
     .info-tag.condition.oversold {
-        background: var(--info-color);
-        color: white;
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 
     .empty-state {
