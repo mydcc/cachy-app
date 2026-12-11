@@ -157,7 +157,7 @@
                     type.v ||
                 (type.v === 'image' &&
                     settingsState.backgroundType === 'video')
-                    ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)]'
+                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)]'
                     : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'}"
                 onclick={() => {
                     if (type.v === "image") {
@@ -674,7 +674,7 @@
                         <!-- FEAT-0611 escape: segmented control — one choice among peers, not an action button. -->
                         <button
                             class="px-3 py-1.5 text-xs capitalize rounded border transition-colors {settingsState.tradeFlowSettings.flowMode === mode
-                                ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)]'
+                                ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)]'
                                 : 'bg-[var(--bg-tertiary)] border-[var(--border-color)]'}"
                             onclick={() => settingsState.tradeFlowSettings.flowMode = mode}
                         >
@@ -730,7 +730,7 @@
                             <button
                                 class="px-3 py-1.5 text-xs capitalize rounded border transition-colors {settingsState.tradeFlowSettings.colorMode ===
                                 mode
-                                    ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)]'
+                                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)]'
                                     : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'}"
                                 onclick={() =>
                                     (settingsState.tradeFlowSettings.colorMode =

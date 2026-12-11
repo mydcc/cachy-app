@@ -27,18 +27,17 @@
  * CSS composes — theme block over `:root`, following `var()` chains — and
  * fails below 4.5:1.
  *
- * The hover pair (`--btn-*-hover-bg` with the same label) is not gated for the
- * roles whose hover swaps a token; that, and a component that mixes a semantic
- * fill with a `--btn-*` text token, are measured in BUG-0760. `warning` is the
- * exception for the hover half (BUG-0759): its hover only lowers the button
- * opacity, so the composite over the surface the button sits on is pinned
- * here. A colour syntax this gate cannot read is reported, not guessed at:
+ * BUG-0760 added the hover pair (`--btn-*-hover-bg` with the same label) and
+ * bans the mixed shape: a semantic fill (`--accent-color`, ...) under a
+ * `--btn-*-text` label, which no theme promises to be readable. `warning` has no
+ * hover token (BUG-0759): its hover only lowers the button opacity, so the
+ * composite over the surface the button sits on is pinned here. A colour syntax this gate cannot read is reported, not guessed at:
  * `parseColorToRgb` harvests numeric runs, so an `hsl()` value would otherwise
  * be graded as if it were `rgb()`.
  */
 
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { THEME_BACKGROUNDS } from "./lib/themeBackgrounds";
@@ -58,6 +57,44 @@ type Scopes = ReturnType<typeof themeScopes>;
  * `--btn-warning-text` existed; the other four were gated by BUG-0728.
  */
 const ROLES = ["default", "accent", "danger", "success", "warning"] as const;
+
+/** Fill tokens per role; `warning` hovers by opacity instead. */
+function fillStates(role: (typeof ROLES)[number]): readonly string[] {
+    return role === "warning" ? ["bg"] : ["bg", "hover-bg"];
+}
+
+const SEMANTIC_FILL = String.raw`var\(--(?:accent|danger|success|warning)-color\)`;
+const ROLE_TEXT = String.raw`var\(--btn-[a-z]+-text\)`;
+
+/**
+ * Lines of utility classes and CSS rules that put a role label on a semantic
+ * fill. A tint (`bg-[…]/10`) is not a fill.
+ */
+function mixedPairs(path: string, source: string): string[] {
+    const found: string[] = [];
+    const utility = new RegExp(String.raw`bg-\[${SEMANTIC_FILL}\](?!/)`);
+    const label = new RegExp(String.raw`text-\[${ROLE_TEXT}\]`);
+    source.split("\n").forEach((line, index) => {
+        if (utility.test(line) && label.test(line)) found.push(`${path}:${index + 1}`);
+    });
+
+    const styles = path.endsWith(".css")
+        ? [source]
+        : Array.from(source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g), (m) => m[1]);
+    const background = new RegExp(
+        String.raw`(?:^|;)\s*background(?:-color)?\s*:[^;]*${SEMANTIC_FILL}`,
+    );
+    const colour = new RegExp(String.raw`(?:^|;)\s*color\s*:\s*${ROLE_TEXT}`);
+    for (const style of styles) {
+        const clean = style.replace(/\/\*[\s\S]*?\*\//g, "");
+        for (const [, selector, body] of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+            if (background.test(body) && colour.test(body)) {
+                found.push(`${path} ${selector.trim()}`);
+            }
+        }
+    }
+    return found;
+}
 
 /** WCAG 2.1 AA for normal text; the primitive renders at 14 px/700. */
 const MIN_CONTRAST = 4.5;
@@ -235,8 +272,10 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
 
         const failures: string[] = [];
         for (const marker of markers) {
-            for (const role of ROLES) {
-                const bgToken = `--btn-${role}-bg`;
+            for (const [role, state] of ROLES.flatMap((r) =>
+                fillStates(r).map((st) => [r, st] as const),
+            )) {
+                const bgToken = `--btn-${role}-${state}`;
                 const textToken = `--btn-${role}-text`;
                 const bgValue = marker.scope.get(bgToken);
                 const textValue = marker.scope.get(textToken);
@@ -295,6 +334,16 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
             `${failures.length} filled button pair problem(s) ` +
                 `(below ${MIN_CONTRAST}:1, unmeasurable, or undeclared)`,
         ).toEqual([]);
+    });
+
+    // BUG-0760: no theme promises a semantic fill under a role label.
+    it("lets no component put a role label on a semantic fill", () => {
+        const root = join(process.cwd(), "src");
+        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
+            .filter((path) => /\.(svelte|css)$/.test(path))
+            .flatMap((path) => mixedPairs(`src/${path}`, readFileSync(join(root, path), "utf-8")));
+
+        expect(found, "use --btn-<role>-bg under a --btn-<role>-text label").toEqual([]);
     });
 
     /**

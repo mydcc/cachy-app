@@ -98,13 +98,13 @@
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--blue-700);
-  --btn-default-hover-bg: var(--blue-600);
+  --btn-default-hover-bg: #3d495a;
   --btn-default-text: var(--blue-100);
   --btn-danger-bg: var(--red-800);
   --btn-danger-hover-bg: var(--red-900);
   --btn-danger-text: var(--blue-100);
   --btn-accent-bg: var(--sky-500);
-  --btn-accent-hover-bg: var(--sky-600);
+  --btn-accent-hover-bg: #30b2ec;
   --btn-accent-text: var(--blue-950);
   --btn-success-bg: var(--green-500);
   --btn-success-hover-bg: var(--green-600);
@@ -401,7 +401,7 @@ html[data-density="wide"] .input-field.input-field-sm {
   --btn-danger-hover-bg: var(--danger-color);
   --btn-danger-text: var(--pure-white);
   --btn-accent-bg: var(--indigo-600);
-  --btn-accent-hover-bg: var(--indigo-500);
+  --btn-accent-hover-bg: #443cc5;
   --btn-accent-text: var(--pure-white);
   --btn-success-bg: #166534;
   --btn-success-hover-bg: var(--green-700);
@@ -507,7 +507,7 @@ html[data-density="wide"] .input-field.input-field-sm {
   --btn-danger-hover-bg: var(--danger-hover-derived);
   --btn-danger-text: var(--galaxy-bg);
   --btn-accent-bg: var(--core-blue-pro);
-  --btn-accent-hover-bg: var(--accent-hover-derived);
+  --btn-accent-hover-bg: #2c43db;
   --btn-accent-text: var(--purple-light);
   --btn-success-bg: var(--core-green-free);
   --btn-success-hover-bg: var(--success-hover-derived);
@@ -615,7 +615,7 @@ html[data-density="wide"] .input-field.input-field-sm {
   --btn-danger-hover-bg: var(--danger-hover-derived);
   --btn-danger-text: var(--galaxy-bg);
   --btn-accent-bg: var(--core-blue-pro);
-  --btn-accent-hover-bg: var(--accent-hover-derived);
+  --btn-accent-hover-bg: #2c43db;
   --btn-accent-text: var(--blue-pro-light);
   --btn-success-bg: var(--core-green-free);
   --btn-success-hover-bg: var(--success-hover-derived);
@@ -1044,7 +1044,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--dark-purple-600);
-  --btn-default-hover-bg: var(--dark-purple-400);
+  --btn-default-hover-bg: #3a3d4d;
   --btn-default-text: var(--light-gray);
   --btn-danger-bg: var(--red);
   --btn-danger-hover-bg: var(--red-hover);
@@ -1118,7 +1118,7 @@ html[data-density="wide"] .input-field.input-field-sm {
   --btn-default-hover-bg: var(--base03);
   --btn-default-text: var(--base04);
   --btn-danger-bg: var(--red);
-  --btn-danger-hover-bg: var(--orange);
+  --btn-danger-hover-bg: #9f1818;
   --btn-danger-text: var(--base3);
   --btn-accent-bg: var(--blue);
   --btn-accent-hover-bg: var(--blue-dark);
@@ -1253,7 +1253,7 @@ html[data-density="wide"] .input-field.input-field-sm {
   --btn-default-hover-bg: var(--gruv-dark1);
   --btn-default-text: var(--gruv-light1);
   --btn-danger-bg: var(--gruv-red);
-  --btn-danger-hover-bg: var(--gruv-red-bright);
+  --btn-danger-hover-bg: #af1f19;
   --btn-danger-text: var(--slate-100);
   --btn-accent-bg: var(--gruv-aqua-bright);
   --btn-accent-hover-bg: var(--gruv-aqua);
@@ -1386,7 +1386,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--tokyo-comment);
-  --btn-default-hover-bg: var(--tokyo-comment-light);
+  --btn-default-hover-bg: #4a5276;
   --btn-default-text: var(--slate-50);
   --btn-danger-bg: var(--tokyo-red);
   --btn-danger-hover-bg: var(--tokyo-red-light);
@@ -1522,7 +1522,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--base02);
-  --btn-default-hover-bg: var(--base01);
+  --btn-default-hover-bg: #062e39;
   --btn-default-text: var(--base1);
   --btn-danger-bg: var(--red);
   --btn-danger-hover-bg: var(--orange);
@@ -1659,7 +1659,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--one-comment);
-  --btn-default-hover-bg: var(--one-comment-light);
+  --btn-default-hover-bg: #4f5560;
   --btn-default-text: var(--slate-100);
   --btn-danger-bg: var(--one-red);
   --btn-danger-hover-bg: var(--one-red-light);
@@ -1793,7 +1793,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--drac-soft-border);
-  --btn-default-hover-bg: var(--drac-soft-comment);
+  --btn-default-hover-bg: #3a3d4d;
   --btn-default-text: var(--drac-soft-fg);
   --btn-danger-bg: var(--drac-soft-red);
   --btn-danger-hover-bg: var(--drac-soft-red-light);
@@ -1862,7 +1862,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--ayu-border);
-  --btn-default-hover-bg: var(--ayu-border-light);
+  --btn-default-hover-bg: #334756;
   --btn-default-text: var(--text-primary);
   --btn-danger-bg: var(--ayu-error);
   --btn-danger-hover-bg: var(--ayu-error-light);
@@ -2003,7 +2003,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--owl-bg-lighter);
-  --btn-default-hover-bg: var(--owl-bg-lightest);
+  --btn-default-hover-bg: #193347;
   --btn-default-text: var(--owl-fg);
   --btn-danger-bg: var(--owl-red);
   --btn-danger-hover-bg: var(--owl-red-light);
@@ -2068,15 +2068,13 @@ html[data-density="wide"] .input-field.input-field-sm {
   --btn-default-hover-bg: var(--midnight-border);
   --btn-default-text: var(--midnight-text-primary);
   --btn-danger-bg: var(--midnight-error);
-  --btn-danger-hover-bg: color-mix(in srgb, var(--midnight-error) 80%, black);
+  --btn-danger-hover-bg: #bb2e2c;
   --btn-danger-text: #ffffff;
   --btn-accent-bg: var(--midnight-gold);
   --btn-accent-hover-bg: var(--midnight-gold-hover);
   --btn-accent-text: var(--midnight-bg-main);
   --btn-success-bg: var(--midnight-success);
-  --btn-success-hover-bg: color-mix(in srgb,
-      var(--midnight-success) 80%,
-      black);
+  --btn-success-hover-bg: #1e732e;
   --btn-success-text: #ffffff;
 
   /* --- Toggle & UI --- */
@@ -2134,7 +2132,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   /* --- Button Colors --- */
   --btn-default-bg: var(--ayu-light-border);
-  --btn-default-hover-bg: var(--ayu-light-border-hover);
+  --btn-default-hover-bg: #eaeaea;
   --btn-default-text: var(--ayu-light-fg);
   --btn-danger-bg: var(--ayu-light-red);
   --btn-danger-hover-bg: var(--ayu-light-red-light);
@@ -2276,10 +2274,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --btn-default-hover-bg: var(--gh-dark-btn-hover-bg);
   --btn-default-text: var(--gh-dark-fg);
   --btn-danger-bg: var(--gh-dark-btn-danger-bg);
-  --btn-danger-hover-bg: var(--gh-dark-btn-danger-hover-bg);
+  --btn-danger-hover-bg: #bb2e2c;
   --btn-danger-text: var(--gh-dark-white);
   --btn-accent-bg: var(--gh-dark-btn-accent-bg);
-  --btn-accent-hover-bg: var(--gh-dark-btn-accent-hover-bg);
+  --btn-accent-hover-bg: #1e732e;
   --btn-accent-text: var(--gh-dark-white);
   --btn-success-bg: var(--gh-dark-green);
   --btn-success-hover-bg: var(--gh-dark-green-light);
@@ -2625,14 +2623,14 @@ input[type="number"] {
 }
 
 .trade-type-switch button.long.active {
-  background-color: var(--success-color);
-  border-color: var(--success-color);
+  background-color: var(--btn-success-bg);
+  border-color: var(--btn-success-bg);
   color: var(--btn-success-text);
 }
 
 .trade-type-switch button.short.active {
-  background-color: var(--danger-color);
-  border-color: var(--danger-color);
+  background-color: var(--btn-danger-bg);
+  border-color: var(--btn-danger-bg);
   color: var(--btn-danger-text);
 }
 
@@ -2645,11 +2643,6 @@ input[type="number"] {
   background-color: var(--bg-tertiary);
   border: 1px solid var(--border-color);
   box-sizing: border-box;
-}
-
-/* Solarized Light: Use dark text on light green 'Long' button */
-.theme-solarized-light .trade-type-switch button.long.active {
-  color: var(--base04);
 }
 
 /* Themed Scrollbar Styles */
@@ -2880,7 +2873,7 @@ input[type="number"] {
 }
 
 .btn-base.btn-outline-accent:hover:not(:disabled):not([aria-disabled="true"]) {
-  background-color: var(--accent-color);
+  background-color: var(--btn-accent-bg);
   color: var(--btn-accent-text);
 }
 
@@ -3003,7 +2996,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 
 /* Pro Execute Button: Special styling for trade execution */
 .btn-primary-action.pro-execute {
-  background: linear-gradient(135deg, var(--accent-color) 0%, color-mix(in srgb, var(--accent-color) 80%, black) 100%);
+  background: linear-gradient(135deg, var(--btn-accent-bg) 0%, var(--btn-accent-hover-bg) 100%);
   color: var(--btn-accent-text) !important;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
   box-shadow: 0 4px 15px color-mix(in srgb, var(--accent-color) 40%, transparent);
@@ -3248,7 +3241,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 }
 
 .suggestion-item:hover {
-  background-color: var(--accent-color);
+  background-color: var(--btn-accent-bg);
   color: var(--btn-accent-text);
 }
 

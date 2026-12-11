@@ -233,7 +233,7 @@
                                     type="button"
                                     class="h-8 px-3 text-xs capitalize rounded border transition-colors flex items-center justify-center {settingsState.borderEffect ===
                                     'fire'
-                                        ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                        ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                         : 'bg-[var(--bg-tertiary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]'}"
                                     onclick={() =>
                                         (settingsState.borderEffect =
@@ -246,7 +246,7 @@
                                     type="button"
                                     class="h-8 px-3 text-xs capitalize rounded border transition-colors flex items-center justify-center {settingsState.borderEffect ===
                                     'glow'
-                                        ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                        ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                         : 'bg-[var(--bg-tertiary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]'}"
                                     onclick={() =>
                                         (settingsState.borderEffect =
@@ -270,7 +270,7 @@
                                         type="button"
                                         class="h-8 px-2 text-xs capitalize rounded border transition-colors flex items-center justify-center {settingsState.burningBordersIntensity ===
                                         intensity
-                                            ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                            ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                             : 'bg-[var(--bg-tertiary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]'}"
                                         onclick={() =>
                                             (settingsState.burningBordersIntensity =
@@ -300,7 +300,7 @@
                                         type="button"
                                         class="h-8 px-2 text-xs capitalize rounded border transition-colors flex items-center justify-center {settingsState.borderEffectColorMode ===
                                         mode
-                                            ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                            ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                             : 'bg-[var(--bg-tertiary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]'}"
                                         onclick={() =>
                                             (settingsState.borderEffectColorMode =
@@ -487,7 +487,7 @@
                                     type="button"
                                     class="w-full h-8 px-2 text-xs rounded border transition-colors flex items-center justify-center {settingsState.ambientToplineMode ===
                                     'symbol_orderflow'
-                                        ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                        ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                         : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--text-secondary)]'}"
                                     onclick={() =>
                                         (settingsState.ambientToplineMode =
@@ -509,7 +509,7 @@
                                     type="button"
                                     class="w-full h-8 px-2 text-xs rounded border transition-colors flex items-center justify-center {settingsState.ambientToplineMode ===
                                     'market_momentum'
-                                        ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                        ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                         : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--text-secondary)]'}"
                                     onclick={() =>
                                         (settingsState.ambientToplineMode =
@@ -531,7 +531,7 @@
                                     type="button"
                                     class="w-full h-8 px-2 text-xs rounded border transition-colors flex items-center justify-center {settingsState.ambientToplineMode ===
                                     'risk_health'
-                                        ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                        ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                         : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--text-secondary)]'}"
                                     onclick={() =>
                                         (settingsState.ambientToplineMode =
@@ -560,7 +560,7 @@
                                 type="button"
                                 class="h-8 px-2 text-xs rounded border transition-colors flex items-center justify-center {settingsState.ambientToplineIntensity ===
                                 'subtle'
-                                    ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                     : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--text-secondary)]'}"
                                 onclick={() =>
                                     (settingsState.ambientToplineIntensity =
@@ -575,7 +575,7 @@
                                 type="button"
                                 class="h-8 px-2 text-xs rounded border transition-colors flex items-center justify-center {settingsState.ambientToplineIntensity ===
                                 'standard'
-                                    ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                     : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--text-secondary)]'}"
                                 onclick={() =>
                                     (settingsState.ambientToplineIntensity =
@@ -590,7 +590,7 @@
                                 type="button"
                                 class="h-8 px-2 text-xs rounded border transition-colors flex items-center justify-center {settingsState.ambientToplineIntensity ===
                                 'vibrant'
-                                    ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
+                                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)] font-semibold'
                                     : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--text-secondary)]'}"
                                 onclick={() =>
                                     (settingsState.ambientToplineIntensity =

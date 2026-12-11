@@ -297,7 +297,7 @@
                             {#each pivotTypes as pType}
                                 <!-- FEAT-0611 escape: segmented control — one choice among peers, not an action button. -->
                                 <button
-                                    class="text-xs py-1.5 rounded border border-[var(--border-color)] transition-colors {indicatorState.pivots.type === pType.value ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)]' : 'bg-[var(--bg-tertiary)] hover:bg-[var(--bg-primary)]'}"
+                                    class="text-xs py-1.5 rounded border border-[var(--border-color)] transition-colors {indicatorState.pivots.type === pType.value ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)]' : 'bg-[var(--bg-tertiary)] hover:bg-[var(--bg-primary)]'}"
                                     onclick={() => indicatorState.pivots.type = pType.value as IndicatorSettings['pivots']['type']}
                                 >
                                     {pType.label}
