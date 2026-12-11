@@ -25,14 +25,11 @@ repository and is kept fresh by `npm run arch` and a CI freshness check.
 
 Add one entry to the site footer that opens the architecture diagram.
 
-Two delivery shapes are possible and the choice is open:
-
-- serve the committed HTML from a SvelteKit route (or a copy under `static/`)
-  so the visitor gets the rendered diagram, or
-- link to the file in the public repository.
-
-The first keeps the reader in the app; the second needs no new route, but hands
-a 854 KB raw file to the browser and depends on GitHub's renderer.
+Serve the committed HTML from a SvelteKit route (or a copy under `static/`) so
+the visitor gets the rendered diagram without leaving the app. Linking to the
+file in the public repository is not an option: it opens the HTML source view,
+not the rendered diagram, so it cannot satisfy the acceptance criteria below
+(review swarm, 2026-12-11).
 
 ## Acceptance criteria
 
@@ -51,8 +48,8 @@ a 854 KB raw file to the browser and depends on GitHub's renderer.
 
 ## Open questions
 
-- Route or repository link? A route needs a decision on how the 854 KB document is
-  served (static asset vs. inlined), and that decides CSP and caching.
+- How is the route served — static asset or inlined? That decides CSP and
+  caching for the 854 KB document.
 - Where in the footer: the legal row or the product links?
 - Does the link belong on the marketing/seo pages only, or also inside the app shell?
 
