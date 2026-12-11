@@ -798,6 +798,86 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
+        // Not every engine empties a search field by itself.
+        it("clears a filled search field on Escape and keeps the pane — BUG-0933", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+                const search = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+                search.value = "Bre";
+                search.dispatchEvent(new Event("input", { bubbles: true }));
+                flushSync();
+                const escape = () =>
+                    search.dispatchEvent(
+                        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+                    );
+
+                escape();
+                await tick();
+                expect(search.value).toBe("");
+                expect(pane()).not.toBeNull();
+
+                // Empty, the press belongs to the desk again.
+                escape();
+                await vi.waitFor(() => expect(pane()).toBeNull());
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        // BUG-0933: these presses already have an owner.
+        it.each([
+            ["ends an IME composition", { isComposing: true }, ".name-input"],
+            ["repeats a held key", { repeat: true }, ".name-input"],
+        ])("keeps the pane when Escape %s — BUG-0933", async (_label, init, selector) => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+                const field = target.querySelector<HTMLInputElement>(selector)!;
+                field.value = "Bre";
+                const event = new KeyboardEvent("keydown", {
+                    key: "Escape",
+                    bubbles: true,
+                    cancelable: true,
+                    ...init,
+                });
+
+                field.dispatchEvent(event);
+                await tick();
+
+                expect(pane()).not.toBeNull();
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        // BUG-0933: `WindowContainer` stops keydown, so inside a window the
+        // key never reaches `window`.
+        it("closes the pane on Escape from a focused field inside a window — BUG-0933", async () => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const wrapper = document.body.appendChild(document.createElement("div"));
+            wrapper.addEventListener("keydown", (event) => event.stopPropagation());
+            wrapper.appendChild(target);
+            try {
+                render();
+                selectAlarm("a");
+                const name = pane()!.querySelector<HTMLInputElement>(".name-input")!;
+                name.focus();
+
+                name.dispatchEvent(
+                    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+                );
+
+                await vi.waitFor(() => expect(pane()).toBeNull());
+            } finally {
+                document.body.appendChild(target);
+                wrapper.remove();
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
         it("does not close another rule on a late answer — BUG-0877", async () => {
             localStorage.setItem(
                 "cachy_rules_v1",

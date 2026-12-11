@@ -112,6 +112,8 @@
 
     function onKeydown(event: KeyboardEvent) {
         if (event.key !== "Escape" || event.defaultPrevented) return;
+        // A composition being cancelled and a held key are not a new press.
+        if (event.isComposing || event.repeat) return;
         if (!win?.isFocused) return;
         // Native dialogs and popovers own Escape while they are open. Closing
         // the desk underneath them would discard the trader's current work.
@@ -266,7 +268,13 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="control-center" bind:this={root}>
+<!--
+  BUG-0933: a window stops keydown at its wrapper, so a key pressed inside the
+  desk never reaches `window`. Controls in here that use Escape themselves stop
+  it or prevent its default.
+-->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="control-center" bind:this={root} onkeydown={onKeydown}>
     <div class="cc-header">
         <div class="cc-title-block">
             <div class="cc-title-row">

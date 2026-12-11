@@ -2,7 +2,10 @@
 id: BUG-0933
 title: Escape pressed on a focused element inside a window never reaches the global handlers
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: claude
+branch: fix/bug-0933-escape-propagation
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -32,14 +35,17 @@ propagation on every floating window, and a probe component showed a
 
 ## Fix
 
-Open. The wrapper keeps keys away from global hotkeys; letting Escape alone
-through changes behaviour for every window type, so each handler has to be
-checked first.
+The wrapper stays: letting Escape through would reach every `window` listener at
+once, so one key could close a second window. The desk handles the key on its
+own root element instead.
+
+Still open: other windows (among them the alert composer) do not close on Escape
+while one of their fields has the focus.
 
 ## Acceptance criteria
 
-- [ ] Escape from a focused element closes the desk's inspector, proven by a test through the window wrapper
-- [ ] Global hotkeys still do not fire from inside a window
+- [x] Escape from a focused element closes the desk's inspector, proven by a test with a wrapper that stops the key
+- [x] Global hotkeys still do not fire from inside a window
 
 ## Out of scope
 
