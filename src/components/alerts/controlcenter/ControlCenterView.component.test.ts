@@ -798,6 +798,36 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
+        // BUG-0933: these presses already have an owner.
+        it.each([
+            ["ends an IME composition", { isComposing: true }, ".name-input"],
+            ["repeats a held key", { repeat: true }, ".name-input"],
+            ["clears a filled search field", {}, 'input[type="search"]'],
+        ])("keeps the pane when Escape %s — BUG-0933", async (_label, init, selector) => {
+            localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            try {
+                render();
+                selectAlarm("a");
+                const field = target.querySelector<HTMLInputElement>(selector)!;
+                field.value = "Bre";
+                const event = new KeyboardEvent("keydown", {
+                    key: "Escape",
+                    bubbles: true,
+                    cancelable: true,
+                    ...init,
+                });
+
+                field.dispatchEvent(event);
+                await tick();
+
+                expect(pane()).not.toBeNull();
+                // The browser's own clearing of a search field must still run.
+                expect(event.defaultPrevented).toBe(false);
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
         // BUG-0933: `WindowContainer` stops keydown, so inside a window the
         // key never reaches `window`.
         it("closes the pane on Escape from a focused field inside a window — BUG-0933", async () => {

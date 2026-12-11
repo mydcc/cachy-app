@@ -44,7 +44,7 @@ while one of their fields has the focus.
 
 ## Acceptance criteria
 
-- [x] Escape from a focused element closes the desk's inspector, proven by a test through the window wrapper
+- [x] Escape from a focused element closes the desk's inspector, proven by a test with a wrapper that stops the key
 - [x] Global hotkeys still do not fire from inside a window
 
 ## Out of scope
