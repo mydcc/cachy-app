@@ -252,16 +252,10 @@
         };
     });
 
-    /**
-     * BUG-0938: the discard question, asked only over unsaved input. True when
-     * the trader keeps the draft.
-     */
-    async function keepsDraft(): Promise<boolean> {
-        return alertPanelState.hasUnsavedDraft && !(await alertPanelState.confirmDiscard());
-    }
-
+    // BUG-0938: both ask only over unsaved input. A clean draft is replaced
+    // within the click, without an await.
     async function newGrid() {
-        if (await keepsDraft()) return;
+        if (alertPanelState.hasUnsavedDraft && !(await alertPanelState.confirmDiscard())) return;
         alertPanelState.startGrid();
     }
 
@@ -343,7 +337,7 @@
     }
 
     async function startNew() {
-        if (await keepsDraft()) return;
+        if (alertPanelState.hasUnsavedDraft && !(await alertPanelState.confirmDiscard())) return;
         alertPanelState.startSignal(alertPanelState.draft.symbol);
     }
 

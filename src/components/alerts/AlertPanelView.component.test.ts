@@ -268,9 +268,7 @@ describe("FEAT-0389: AlertPanelView shell", () => {
 
       el.querySelector<HTMLButtonElement>('[data-testid="start-grid"]')!.click();
       await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-      flushSync();
-
-      expect(alertPanelState.gridMode).toBe(answer);
+      await vi.waitFor(() => expect(alertPanelState.gridMode).toBe(answer));
       expect(alertPanelState.draft.name === "Edited").toBe(!answer);
     } finally {
       confirm.mockRestore();
@@ -291,9 +289,7 @@ describe("FEAT-0389: AlertPanelView shell", () => {
 
       el.querySelector<HTMLButtonElement>('[data-testid="start-new"]')!.click();
       await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-      flushSync();
-
-      expect(alertPanelState.gridMode).toBe(!answer);
+      await vi.waitFor(() => expect(alertPanelState.gridMode).toBe(!answer));
     } finally {
       confirm.mockRestore();
     }
