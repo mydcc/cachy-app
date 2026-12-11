@@ -120,7 +120,7 @@
                             <button
                                 class="flex-1 px-3 py-2 text-xs font-bold rounded-lg border transition-all {settingsState.feePreference ===
                                 'maker'
-                                    ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] shadow-md'
+                                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)] shadow-md'
                                     : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-color)]'}"
                                 onclick={() =>
                                     (settingsState.feePreference = "maker")}
@@ -131,7 +131,7 @@
                             <button
                                 class="flex-1 px-3 py-2 text-xs font-bold rounded-lg border transition-all {settingsState.feePreference ===
                                 'taker'
-                                    ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)] border-[var(--accent-color)] shadow-md'
+                                    ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)] shadow-md'
                                     : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-color)]'}"
                                 onclick={() =>
                                     (settingsState.feePreference = "taker")}
@@ -417,7 +417,7 @@
                                 <button
                                     type="button"
                                     aria-pressed={settingsState.pnlViewMode === mode.value}
-                                    class="flex-1 text-xs py-1 rounded transition-colors {settingsState.pnlViewMode === mode.value ? 'bg-[var(--accent-color)] text-[var(--btn-accent-text)]' : 'text-[var(--text-secondary)]'}"
+                                    class="flex-1 text-xs py-1 rounded transition-colors {settingsState.pnlViewMode === mode.value ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)]' : 'text-[var(--text-secondary)]'}"
                                     onclick={() =>
                                         (settingsState.pnlViewMode =
                                             mode.value as PnlViewMode)}

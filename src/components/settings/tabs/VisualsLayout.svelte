@@ -1007,7 +1007,7 @@
         padding: 0.5rem 0.9rem;
         border-radius: var(--radius-lg);
         border: 1px solid var(--accent-color);
-        background: var(--accent-color);
+        background: var(--btn-accent-bg);
         color: var(--btn-accent-text);
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
