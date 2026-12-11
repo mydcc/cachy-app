@@ -2,7 +2,10 @@
 id: BUG-0934
 title: The confirm dialog takes no focus and cannot be dismissed with Escape
 type: bug
-status: specced
+status: done
+shipped: unreleased
+assignee: claude
+branch: fix/bug-0934-dialog-focus
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -38,8 +41,8 @@ closed dialog with "no".
 
 ## Acceptance criteria
 
-- [ ] Escape answers a confirm dialog with "no", proven by a test
-- [ ] Enter right after opening does not accept a confirm dialog
+- [x] Escape answers a confirm dialog with "no", proven by a test
+- [x] Enter right after opening does not accept a confirm dialog
 
 ## Out of scope
 

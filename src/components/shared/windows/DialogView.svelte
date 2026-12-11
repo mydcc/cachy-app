@@ -32,9 +32,12 @@
     let inputValue = $state(untrack(() => win.defaultValue || ""));
     let inputElement = $state<HTMLInputElement | null>(null);
 
-    // Setze Fokus programmatisch (A11y-konform)
+    let dismissButton = $state<HTMLButtonElement | null>(null);
+
+    // BUG-0934: the keys only reach the dialog with the focus inside it. A
+    // confirm starts on "no", so Enter cannot accept it by accident.
     $effect(() => {
-        inputElement?.focus();
+        (inputElement ?? dismissButton)?.focus();
     });
 
     function handleConfirm(result: boolean | string) {
@@ -43,12 +46,10 @@
     }
 
     function handleKeydown(e: KeyboardEvent) {
-        if (e.key === "Enter") {
-            if (win.type === "prompt") {
-                handleConfirm(inputValue);
-            } else {
-                handleConfirm(true);
-            }
+        // A focused button turns Enter into its own click; only the prompt
+        // input needs the key here.
+        if (e.key === "Enter" && inputElement && e.target === inputElement) {
+            handleConfirm(inputValue);
         }
         if (e.key === "Escape") {
             handleConfirm(false);
@@ -81,6 +82,7 @@
         {#if win.type === "confirm"}
             <button
                 class="px-5 py-2.5 rounded-lg bg-[var(--bg-tertiary)] hover:bg-[var(--bg-primary)] border border-[var(--border-color)] font-semibold transition-colors"
+                bind:this={dismissButton}
                 onclick={() => handleConfirm(false)}
                 use:trackClick={{
                     category: "Dialog",
@@ -118,6 +120,7 @@
             <!-- Alert -->
             <button
                 class="px-6 py-2.5 rounded-lg bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] text-[var(--btn-accent-text)] font-semibold shadow-lg shadow-[var(--accent-color)]/20 transition-all hover:scale-105 w-full sm:w-auto"
+                bind:this={dismissButton}
                 onclick={() => handleConfirm(true)}
                 use:trackClick={{
                     category: "Dialog",
