@@ -54,7 +54,7 @@ const trading = (
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     // Trading → Execution (sub-tab "market")
     trading("feePreference", "market", "settings.feePreference"),
-    trading("feeRates", "market", "settings.feeRatesMaker"),
+    trading("feeRates", "market", "settings.feeRatesLabel"),
     trading("spinButtons", "market", "settings.showSpinButtons"),
     trading("brokenAlertReport", "market", "settings.brokenAlertReport"),
     trading("autoUpdatePrice", "market", "settings.autoUpdatePriceInput"),

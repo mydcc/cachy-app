@@ -1918,6 +1918,7 @@ export type TranslationKey =
   | "settings.feePreference"
   | "settings.feePreferenceDesc"
   | "settings.feeRates"
+  | "settings.feeRatesLabel"
   | "settings.feeRatesMaker"
   | "settings.feeRatesTaker"
   | "settings.feeRatesDesc"

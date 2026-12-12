@@ -25,7 +25,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flushSync, mount, unmount } from "svelte";
+import { flushSync, mount, tick, unmount } from "svelte";
 import en from "../../locales/locales/en.json";
 
 vi.mock("../../locales/i18n", async () => {
@@ -125,6 +125,24 @@ describe("SettingsSearch", () => {
     expect(input().getAttribute("aria-activedescendant")).toBe(all[all.length - 1].id);
   });
 
+  it("scrolls the arrowed-to result into view", async () => {
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      type("e");
+      const all = options();
+      press("ArrowDown");
+      await tick();
+      await tick();
+      expect(scrolled).toEqual([all[1].id]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("hands the active id to the host on Enter and clears the field", () => {
     type("history");
     press("Enter");
@@ -144,13 +162,14 @@ describe("SettingsSearch", () => {
 
   it("hands over the clicked result, not the first one", () => {
     type("e");
-    const second = options()[1];
+    const [first, second] = options();
+    const firstId = first.dataset.resultId;
     second.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     flushSync();
     expect(onReveal).toHaveBeenCalledOnce();
     expect(second.dataset.resultId).toBeTruthy();
+    expect(second.dataset.resultId).not.toBe(firstId);
     expect(onReveal.mock.calls[0][0]).toBe(second.dataset.resultId);
-    expect(onReveal.mock.calls[0][0]).not.toBe(options()[0]?.dataset.resultId);
   });
 
   it("does nothing on Enter when nothing matches", () => {

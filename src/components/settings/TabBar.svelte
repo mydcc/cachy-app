@@ -71,7 +71,7 @@
   }
 
   const rail =
-    "flex flex-row md:flex-col overflow-x-auto md:overflow-x-visible md:overflow-y-auto w-full md:w-52 border-b md:border-b-0 md:border-r border-[var(--border-color)] shrink-0 bg-[var(--bg-secondary)] py-0 md:py-2 custom-scrollbar";
+    "flex flex-row md:flex-col overflow-x-auto md:overflow-x-visible md:overflow-y-auto md:flex-1 md:min-h-0 w-full md:w-52 border-b md:border-b-0 md:border-r border-[var(--border-color)] shrink-0 bg-[var(--bg-secondary)] py-0 md:py-2 custom-scrollbar";
   const pills =
     "flex gap-2 overflow-x-auto border-b border-[var(--border-color)] pb-2 shrink-0 custom-scrollbar";
 </script>

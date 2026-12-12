@@ -2174,6 +2174,7 @@
     "feePreference": "Gebühren-Präferenz",
     "feePreferenceDesc": "Wähle den Gebührensatz, der standardmäßig beim Synchronisieren von der API verwendet werden soll.",
     "feeRates": "Gebührenraten — {venue}",
+    "feeRatesLabel": "Gebührenraten",
     "feeRatesMaker": "Maker (%)",
     "feeRatesTaker": "Taker (%)",
     "feeRatesDesc": "Deine persönlichen Gebühren pro Venue für die simulierte Berechnung. Standardwerte: 0.014/0.042 — nutze, was dein Broker tatsächlich berechnet. Das Journal erfasst die berechneten Gebühren.",

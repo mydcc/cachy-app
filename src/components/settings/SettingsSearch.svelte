@@ -23,6 +23,7 @@
   query lives in this component and is not persisted.
 -->
 <script lang="ts">
+    import { tick } from "svelte";
     import { _ } from "../../locales/i18n";
     import type { TranslationKey } from "../../locales/schema";
     import {
@@ -79,6 +80,15 @@
         onReveal(id);
     }
 
+    // `aria-activedescendant` does not scroll: with more results than the list
+    // shows, the active option would move out of sight.
+    async function revealActive(): Promise<void> {
+        await tick();
+        document
+            .getElementById(optionId(Math.min(active, hits.length - 1)))
+            ?.scrollIntoView({ block: "nearest" });
+    }
+
     function onKeydown(event: KeyboardEvent): void {
         if (event.key === "Escape") {
             if (query) event.preventDefault();
@@ -89,9 +99,11 @@
         if (event.key === "ArrowDown") {
             event.preventDefault();
             active = (active + 1) % hits.length;
+            void revealActive();
         } else if (event.key === "ArrowUp") {
             event.preventDefault();
             active = (active - 1 + hits.length) % hits.length;
+            void revealActive();
         } else if (event.key === "Enter" && activeHit) {
             event.preventDefault();
             choose(activeHit.entry.id);

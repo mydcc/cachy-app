@@ -2173,6 +2173,7 @@
     "feePreference": "Fee Preference",
     "feePreferenceDesc": "Select which fee rate to use by default when syncing from API.",
     "feeRates": "Fee Rates — {venue}",
+    "feeRatesLabel": "Fee Rates",
     "feeRatesMaker": "Maker (%)",
     "feeRatesTaker": "Taker (%)",
     "feeRatesDesc": "Your personal fees per venue, used for the simulated calculation. Defaults: 0.014/0.042 — use what your broker actually charges. The journal records the charged fees.",

@@ -79,6 +79,8 @@ vi.mock("../OrderAuditSettings.svelte", async () => ({
 
 import TradingTab from "./TradingTab.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
+import { revealSetting } from "../../../lib/settings/revealSetting";
+import { settingsState } from "../../../stores/settings.svelte";
 
 const SUB_TABS = ["market", "chart"] as const;
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "trading");
@@ -124,6 +126,50 @@ describe("Trading tab and settings index", () => {
       expect(block?.textContent, entry.id).toContain(label);
     }
   });
+
+  it("the fee-rates block is indexed by its heading, not by one of its fields", () => {
+    const root = renderSubTab("market");
+    const entry = indexed.find((e) => e.id === "trading.feeRates")!;
+    const heading = root.querySelector('[data-setting-id="trading.feeRates"] label');
+    // The visible heading carries the venue ("Fee Rates — Bitunix"); the index
+    // label is the same text without the placeholder.
+    expect(heading?.textContent?.startsWith(lookup(en, entry.labelKey)!)).toBe(true);
+  });
+
+  it("marks no control itself, so a marker can never receive focus on a control", () => {
+    const controls = 'button, input, select, textarea, [role="button"], [role="switch"], [role="checkbox"]';
+    for (const subTab of SUB_TABS) {
+      const root = renderSubTab(subTab);
+      const marked = [...root.querySelectorAll("[data-setting-id]")];
+      expect(marked.length).toBeGreaterThan(0);
+      for (const el of marked) expect(el.matches(controls), el.getAttribute("data-setting-id")!).toBe(false);
+      unmount(component!);
+      component = null;
+      host?.remove();
+      host = null;
+    }
+  });
+
+  it.each(["trading.confirmDelete", "trading.autoTrading"])(
+    "revealing %s focuses the toggle's block and leaves the setting untouched",
+    async (id) => {
+      const root = renderSubTab("market");
+      const before = { confirmDelete: settingsState.confirmDelete, autoTrading: settingsState.autoTrading };
+      const ok = await revealSetting(id, { select: () => {}, warn: vi.fn() });
+      expect(ok).toBe(true);
+
+      const active = document.activeElement as HTMLElement;
+      expect(active).toBe(root.querySelector(`[data-setting-id="${id}"]`));
+      expect(active.matches('input, button, [role="switch"]')).toBe(false);
+
+      for (const key of ["Enter", " "]) {
+        active.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+        active.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true }));
+      }
+      expect(settingsState.confirmDelete).toBe(before.confirmDelete);
+      expect(settingsState.autoTrading).toBe(before.autoTrading);
+    },
+  );
 
   it("every indexed setting is findable by its label in both languages", () => {
     for (const entry of SETTINGS_INDEX) {
