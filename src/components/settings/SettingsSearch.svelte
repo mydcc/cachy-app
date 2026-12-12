@@ -94,6 +94,9 @@
     function onFocusOut(event: FocusEvent): void {
         const next = event.relatedTarget as Node | null;
         if (next && (event.currentTarget as HTMLElement).contains(next)) return;
+        // Switching to another window (Alt-Tab) also fires focusout, with no
+        // new target in this document: keep the query then.
+        if (!next && !document.hasFocus()) return;
         reset();
     }
 

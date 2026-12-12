@@ -168,6 +168,31 @@ describe("SettingsSearch", () => {
     expect(input().value).toBe("");
   });
 
+  it("keeps the query when the whole window loses focus", () => {
+    type("balance");
+    const spy = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      input().dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+      flushSync();
+      expect(input().value).toBe("balance");
+      expect(options().length).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("clears when focus goes nowhere while the window keeps focus", () => {
+    type("balance");
+    const spy = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      input().dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+      flushSync();
+      expect(input().value).toBe("");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("keeps the list open when focus moves within the search", () => {
     type("balance");
     input().dispatchEvent(

@@ -83,6 +83,11 @@ Steps:
 
 - Decided: indicators are indexed per indicator (about 25 entries), not per
   parameter (about 95 fields).
+- Open: a reveal that fails (indexed but not on the page) is only logged
+  (`logger.warn`, forced). Today that state means a wiring bug and
+  `SettingsContent.search.component.test.ts` guards the path. Once a target
+  loads lazily (Risk/Paper/Audit, Connections), add a bounded retry and a
+  message the trader can see.
 
 ## Links
 
