@@ -82,8 +82,10 @@ import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
 import { revealSetting } from "../../../lib/settings/revealSetting";
 import { settingsState } from "../../../stores/settings.svelte";
 
-const SUB_TABS = ["market", "chart"] as const;
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "trading");
+// Driven by the index: a sub-tab that gains entries is rendered and compared
+// without anyone remembering to extend a list here.
+const SUB_TABS = [...new Set(indexed.map((entry) => entry.subTab!))];
 
 let host: HTMLElement | null = null;
 let component: ReturnType<typeof mount> | null = null;
@@ -175,6 +177,9 @@ describe("Trading tab and settings index", () => {
     for (const entry of SETTINGS_INDEX) {
       expect(lookup(en, entry.labelKey), `en ${entry.labelKey}`).toBeTruthy();
       expect(lookup(de, entry.labelKey), `de ${entry.labelKey}`).toBeTruthy();
+      // The result list prints the tab name under each hit.
+      expect(lookup(en, `settings.tabs.${entry.tab}`), `en tab ${entry.tab}`).toBeTruthy();
+      expect(lookup(de, `settings.tabs.${entry.tab}`), `de tab ${entry.tab}`).toBeTruthy();
     }
   });
 

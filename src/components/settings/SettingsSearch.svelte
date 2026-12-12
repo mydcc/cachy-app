@@ -89,6 +89,14 @@
             ?.scrollIntoView({ block: "nearest" });
     }
 
+    // Leaving the field (Tab, click elsewhere) closes the list; otherwise it
+    // would keep covering the rail entries that receive focus next.
+    function onFocusOut(event: FocusEvent): void {
+        const next = event.relatedTarget as Node | null;
+        if (next && (event.currentTarget as HTMLElement).contains(next)) return;
+        reset();
+    }
+
     function onKeydown(event: KeyboardEvent): void {
         if (event.key === "Escape") {
             if (query) event.preventDefault();
@@ -111,7 +119,8 @@
     }
 </script>
 
-<div class="relative p-2 md:pb-1">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="relative p-2 md:pb-1" onfocusout={onFocusOut}>
     <input
         type="search"
         role="combobox"
@@ -120,7 +129,7 @@
         aria-label={$_("settings.search.label")}
         aria-autocomplete="list"
         aria-expanded={open && hits.length > 0}
-        aria-controls={LISTBOX_ID}
+        aria-controls={open && hits.length > 0 ? LISTBOX_ID : undefined}
         aria-activedescendant={open && hits.length > 0
             ? optionId(Math.min(active, hits.length - 1))
             : undefined}
@@ -132,7 +141,11 @@
     />
 
     {#if open}
+        <!-- Pressing the list must not move focus off the field, or the blur
+             handler would close the list before the click lands. -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
+            onmousedown={(event) => event.preventDefault()}
             class="absolute left-2 top-full z-20 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-lg"
         >
             {#if hits.length}

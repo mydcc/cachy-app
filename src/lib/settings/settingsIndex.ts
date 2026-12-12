@@ -23,6 +23,8 @@
  * API keys. Search runs over translated labels only, never over entered values.
  */
 
+import type { TranslationKey } from "../../locales/schema";
+
 export interface SettingsIndexEntry {
     /** Stable id; the UI element carries the same value in `data-setting-id`. */
     id: string;
@@ -31,7 +33,7 @@ export interface SettingsIndexEntry {
     /** Sub-tab inside the rail tab, when the tab has them. */
     subTab?: string;
     /** i18n key of the visible label. */
-    labelKey: string;
+    labelKey: TranslationKey;
 }
 
 export interface SettingsSearchHit {
@@ -43,7 +45,7 @@ export interface SettingsSearchHit {
 const trading = (
     id: string,
     subTab: string,
-    labelKey: string,
+    labelKey: TranslationKey,
 ): SettingsIndexEntry => ({ id: `trading.${id}`, tab: "trading", subTab, labelKey });
 
 /**

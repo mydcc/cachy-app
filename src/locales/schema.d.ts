@@ -2275,7 +2275,6 @@ export type TranslationKey =
   | "settings.search.placeholder"
   | "settings.search.noResults"
   | "settings.search.results"
-  | "settings.search.clear"
   | "settings.tabs.label"
   | "settings.tabs.general"
   | "settings.tabs.api"

@@ -2590,8 +2590,7 @@
       "label": "Search settings",
       "placeholder": "Search settings…",
       "noResults": "No setting matches \"{query}\"",
-      "results": "Search results",
-      "clear": "Clear search"
+      "results": "Search results"
     },
     "tabs": {
       "label": "Settings sections",

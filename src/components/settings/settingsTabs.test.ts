@@ -34,6 +34,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { SETTINGS_INDEX } from "../../lib/settings/settingsIndex";
 import {
   getSettingsTabEntries,
   getSettingsTabId,
@@ -196,6 +197,14 @@ describe("settings rail registry (FEAT-0735)", () => {
 
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((id) => !ids.includes(id))).toEqual([]);
+  });
+
+  it("every settings-search entry names a registered tab", () => {
+    // The search writes `entry.tab` into the store (settingsNavigation); an id
+    // no tab answers to would drop every result of that tab on the first tab.
+    const ids = getSettingsTabEntries().map(getSettingsTabId);
+    expect(SETTINGS_INDEX.length).toBeGreaterThan(0);
+    expect(SETTINGS_INDEX.filter((entry) => !ids.includes(entry.tab))).toEqual([]);
   });
 
   it("resolves a remembered tab id through the rail instead of trusting it", () => {

@@ -17,12 +17,16 @@
 
 import { describe, expect, it } from "vitest";
 import { searchSettings, type SettingsIndexEntry } from "./settingsIndex";
+import type { TranslationKey } from "../../locales/schema";
+
+// Fixture keys are not real dictionary keys; the cast is the test's own business.
+const k = (key: string) => key as TranslationKey;
 
 const ENTRIES: SettingsIndexEntry[] = [
-    { id: "risk.maxLoss", tab: "trading", subTab: "risk", labelKey: "k.maxLoss" },
-    { id: "chart.grid", tab: "chart", labelKey: "k.grid" },
-    { id: "ui.theme", tab: "visuals", subTab: "appearance", labelKey: "k.theme" },
-    { id: "ui.density", tab: "visuals", subTab: "layout", labelKey: "k.density" },
+    { id: "risk.maxLoss", tab: "trading", subTab: "risk", labelKey: k("k.maxLoss") },
+    { id: "chart.grid", tab: "chart", labelKey: k("k.grid") },
+    { id: "ui.theme", tab: "visuals", subTab: "appearance", labelKey: k("k.theme") },
+    { id: "ui.density", tab: "visuals", subTab: "layout", labelKey: k("k.density") },
 ];
 
 const DE: Record<string, string> = {
@@ -67,9 +71,31 @@ describe("searchSettings", () => {
         expect(searchSettings("verlust gitter", ENTRIES, t, tFallback)).toEqual([]);
     });
 
-    it("ranks a label that starts with the query above one that merely contains it", () => {
-        const ids = searchSettings("theme", ENTRIES, t, tFallback).map((r) => r.entry.id);
-        expect(ids[0]).toBe("ui.theme");
+    it("ranks a prefix match above a word-start match above a mid-word match", () => {
+        // Index order is deliberately the reverse of the expected ranking, so a
+        // missing sort cannot pass by accident.
+        const entries: SettingsIndexEntry[] = [
+            { id: "mid", tab: "chart", labelKey: k("k.mid") },
+            { id: "word", tab: "chart", labelKey: k("k.word") },
+            { id: "prefix", tab: "chart", labelKey: k("k.prefix") },
+        ];
+        const labels: Record<string, string> = {
+            "k.mid": "Untergitternetz",
+            "k.word": "Fadenkreuz am Gitternetz",
+            "k.prefix": "Gitternetz anzeigen",
+        };
+        const ids = searchSettings("gitter", entries, (k) => labels[k], () => "").map((r) => r.entry.id);
+        expect(ids).toEqual(["prefix", "word", "mid"]);
+    });
+
+    it("keeps index order between equally ranked matches", () => {
+        const entries: SettingsIndexEntry[] = [
+            { id: "second-in-alphabet", tab: "chart", labelKey: k("k.b") },
+            { id: "first-in-alphabet", tab: "chart", labelKey: k("k.a") },
+        ];
+        const labels: Record<string, string> = { "k.a": "Gitter A", "k.b": "Gitter B" };
+        const ids = searchSettings("gitter", entries, (k) => labels[k], () => "").map((r) => r.entry.id);
+        expect(ids).toEqual(["second-in-alphabet", "first-in-alphabet"]);
     });
 
     it("does not treat regex characters in the query as a pattern", () => {

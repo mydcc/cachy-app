@@ -143,6 +143,47 @@ describe("SettingsSearch", () => {
     }
   });
 
+  it("points aria-controls at the listbox only while the listbox exists", () => {
+    expect(input().hasAttribute("aria-controls")).toBe(false);
+    type("balance");
+    const id = input().getAttribute("aria-controls");
+    expect(id).toBeTruthy();
+    expect(host.querySelector(`[role="listbox"]#${id}`)).not.toBeNull();
+    type("zzzz");
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
+    expect(input().hasAttribute("aria-controls")).toBe(false);
+  });
+
+  it("closes the list and clears the field when focus leaves it", () => {
+    type("balance");
+    expect(options().length).toBe(1);
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    input().dispatchEvent(
+      new FocusEvent("focusout", { bubbles: true, relatedTarget: outside }),
+    );
+    flushSync();
+    outside.remove();
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
+    expect(input().value).toBe("");
+  });
+
+  it("keeps the list open when focus moves within the search", () => {
+    type("balance");
+    input().dispatchEvent(
+      new FocusEvent("focusout", { bubbles: true, relatedTarget: options()[0] }),
+    );
+    flushSync();
+    expect(options().length).toBe(1);
+  });
+
+  it("does not let a press on the list take focus from the field", () => {
+    type("balance");
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    options()[0].dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+  });
+
   it("hands the active id to the host on Enter and clears the field", () => {
     type("history");
     press("Enter");

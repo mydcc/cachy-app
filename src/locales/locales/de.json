@@ -2612,8 +2612,7 @@
       "label": "Einstellungen durchsuchen",
       "placeholder": "Einstellungen suchen…",
       "noResults": "Keine Einstellung passt zu \"{query}\"",
-      "results": "Suchergebnisse",
-      "clear": "Suche leeren"
+      "results": "Suchergebnisse"
     },
     "tabs": {
       "label": "Einstellungsbereiche",
