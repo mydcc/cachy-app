@@ -33,7 +33,7 @@ vi.mock("../locales/i18n", () => ({
 
 import { csvService } from "./csvService";
 
-describe("BUG-0950 — CSV export/import round-trip, precision, and error reporting", () => {
+describe("BUG-0951 — CSV export/import round-trip, precision, and error reporting", () => {
     it("preserves # tags, multiline/quoted notes, sub-cent Decimals, and bot/account attribution in round-trip", () => {
         const entry: JournalEntry = {
             id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",

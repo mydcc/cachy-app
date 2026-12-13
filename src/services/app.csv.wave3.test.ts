@@ -60,7 +60,7 @@ vi.mock("../stores/journal.svelte", () => ({
 
 import { app } from "./app";
 
-describe("BUG-0950 — app CSV export/import error handling and Blob download", () => {
+describe("BUG-0951 — app CSV export/import error handling and Blob download", () => {
     let originalFileReader: typeof FileReader;
     let originalCreateObjectURL: typeof URL.createObjectURL;
     let originalRevokeObjectURL: typeof URL.revokeObjectURL;

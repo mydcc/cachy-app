@@ -1,5 +1,5 @@
 ---
-id: BUG-0950
+id: BUG-0951
 title: Journal CSV export truncates on # characters, drops key trade fields, and import fails silently on errors (Wave 3)
 type: bug
 status: done
@@ -12,7 +12,7 @@ adr: none
 depends_on: []
 ---
 
-# BUG-0950 — Journal CSV export truncates on # characters, drops key trade fields, and import fails silently on errors (Wave 3)
+# BUG-0951 — Journal CSV export truncates on # characters, drops key trade fields, and import fails silently on errors (Wave 3)
 
 ## Symptom
 
