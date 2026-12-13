@@ -2,7 +2,7 @@
 id: FEAT-0957
 title: Defer journal network repairs to first Journal open and surface repair diagnostics in the drawer
 type: feature
-status: specced
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -34,11 +34,11 @@ depends_on: []
 
 ## Acceptance criteria
 
-- [ ] App boot (`new JournalManager()`) does not trigger network kline fetches (`repairMissingAtr` / `repairMfeMae`) until `ensureBackgroundRepair()` is called on Journal mount
-- [ ] `ensureBackgroundRepair()` remains single-flight per session and catches all rejections (`BUG-0852` contract preserved)
-- [ ] Editing `timeframe`, `symbol`, `entryDate`, or `exitDate` — or deleting/clearing trades — clears the corresponding entry from `cachy_repair_cooldown_v1`
-- [ ] `getRepairDiagnostic(trade)` checks live trade state (`isPaper`, open, missing timeframe, missing exitDate) before reading cooldown reasons
-- [ ] Changing `timeframe` in `TradeDetailDrawer.svelte` repairs only that single trade via `repairTradeAtr(tradeId)` and displays localized status/diagnostic text in both `en.json` and `de.json`
+- [x] App boot (`new JournalManager()`) does not trigger network kline fetches (`repairMissingAtr` / `repairMfeMae`) until `ensureBackgroundRepair()` is called on Journal mount
+- [x] `ensureBackgroundRepair()` remains single-flight per session and catches all rejections (`BUG-0852` contract preserved)
+- [x] Editing `timeframe`, `symbol`, `entryDate`, or `exitDate` — or deleting/clearing trades — clears the corresponding entry from `cachy_repair_cooldown_v1`
+- [x] `getRepairDiagnostic(trade)` checks live trade state (`isPaper`, open, missing timeframe, missing exitDate) before reading cooldown reasons
+- [x] Changing `timeframe` in `TradeDetailDrawer.svelte` repairs only that single trade via `repairTradeAtr(tradeId)` and displays localized status/diagnostic text in both `en.json` and `de.json`
 
 ## Out of scope
 

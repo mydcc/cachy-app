@@ -21,7 +21,11 @@
   import { Decimal } from "decimal.js";
   import type { JournalEntry } from "../../../stores/types";
   import { coerceJournalStatus } from "../../../lib/journalStatus";
-  import { calculateTradeRMultiple } from "../../../lib/calculators/stats";
+  import { isClosedTradeStatus, calculateTradeRMultiple } from "../../../lib/calculators/stats";
+  import {
+    dataRepairService,
+    type RepairMetricDiagnostic,
+  } from "../../../services/dataRepairService";
   import JournalEntryTags from "../JournalEntryTags.svelte";
   import SelectDropdown from "../SelectDropdown.svelte";
   import Button from "../Button.svelte";
@@ -62,12 +66,81 @@
   let localNotes = $state("");
   let showScreenshotModal = $state(false);
   let isEditingNotes = $state(false);
+  let atrRepairStatus = $state<"idle" | "loading" | "error">("idle");
+  let atrRepairGeneration = 0;
+  let lastTradeId: string | number | null = null;
 
   $effect(() => {
     if (trade) {
       localNotes = trade.notes || "";
+      if (trade.id !== lastTradeId) {
+        lastTradeId = trade.id;
+        atrRepairGeneration++;
+        atrRepairStatus = "idle";
+      }
+    } else {
+      lastTradeId = null;
+      atrRepairGeneration++;
+      atrRepairStatus = "idle";
     }
   });
+
+  let repairDiagnostic = $derived(
+    trade ? dataRepairService.getRepairDiagnostic(trade) : null,
+  );
+
+  function diagnosticLabel(d: RepairMetricDiagnostic): string | null {
+    switch (d.status) {
+      case "ok":
+        return null;
+      case "paper-trade":
+        return $_("journal.drawer.repairDiagnostics.paperTrade");
+      case "open-trade":
+        return $_("journal.drawer.repairDiagnostics.openTrade");
+      case "missing-timeframe":
+        return $_("journal.drawer.repairDiagnostics.missingTimeframe");
+      case "missing-exit-date":
+        return $_("journal.drawer.repairDiagnostics.missingExitDate");
+      case "invalid-date-range":
+        return $_("journal.drawer.repairDiagnostics.invalidDateRange");
+      case "pending":
+        return $_("journal.drawer.repairDiagnostics.pending");
+      case "failed":
+        if (d.reason === "api-error") {
+          return $_("journal.drawer.repairDiagnostics.apiError");
+        }
+        if (d.reason === "truncated-window") {
+          return $_("journal.drawer.repairDiagnostics.truncatedWindow");
+        }
+        return $_("journal.drawer.repairDiagnostics.noKlines");
+    }
+  }
+
+  async function triggerSingleTradeAtrRepair(tradeId: string | number) {
+    const gen = ++atrRepairGeneration;
+    atrRepairStatus = "loading";
+    try {
+      const res = await dataRepairService.repairTradeAtr(tradeId);
+      if (gen !== atrRepairGeneration || String(trade?.id) !== String(tradeId)) {
+        return;
+      }
+      if (res.ok) {
+        atrRepairStatus = "idle";
+      } else if (
+        res.reason === "no-klines" ||
+        res.reason === "api-error" ||
+        res.reason === "truncated-window"
+      ) {
+        atrRepairStatus = "error";
+      } else {
+        atrRepairStatus = "idle";
+      }
+    } catch {
+      if (gen === atrRepairGeneration && String(trade?.id) === String(tradeId)) {
+        atrRepairStatus = "error";
+      }
+    }
+  }
 
   function handleSaveNotes() {
     if (!trade) return;
@@ -324,10 +397,11 @@
                 const nextTf = v || undefined;
                 if (nextTf !== trade.timeframe) {
                   onUpdateTrade?.(trade.id, { timeframe: nextTf, atrValue: undefined });
-                  if (nextTf) {
-                    import("../../../services/dataRepairService")
-                      .then(({ dataRepairService }) => dataRepairService.repairMissingAtr(() => {}))
-                      .catch(() => {});
+                  if (nextTf && !trade.isPaper && isClosedTradeStatus(trade.status)) {
+                    void triggerSingleTradeAtrRepair(trade.id);
+                  } else {
+                    atrRepairGeneration++;
+                    atrRepairStatus = "idle";
                   }
                 }
               }}
@@ -355,14 +429,59 @@
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.atr")}</span>
             <span class="font-mono font-bold">{trade.atrValue ? formatDynamicDecimal(trade.atrValue, 4) : "—"}</span>
+            {#if !trade.atrValue}
+              {#if atrRepairStatus === "loading"}
+                <span class="block text-[10px] text-[var(--accent-color)] mt-0.5" aria-live="polite">
+                  {$_("journal.drawer.repairDiagnostics.loadingAtr")}
+                </span>
+              {:else if repairDiagnostic}
+                {@const atrDiagText = diagnosticLabel(repairDiagnostic.atr)}
+                {#if atrDiagText}
+                  <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span
+                      class="text-[10px] {repairDiagnostic.atr.status === 'failed' || atrRepairStatus === 'error'
+                        ? 'text-[var(--danger-color)]'
+                        : 'text-[var(--text-secondary)]'}"
+                    >
+                      {atrDiagText}
+                    </span>
+                    {#if (repairDiagnostic.atr.status === "failed" || atrRepairStatus === "error") && !trade.isPaper && isClosedTradeStatus(trade.status) && trade.timeframe}
+                      <button
+                        type="button"
+                        class="text-[10px] underline text-[var(--accent-color)] hover:opacity-80 cursor-pointer"
+                        onclick={() => triggerSingleTradeAtrRepair(trade.id)}
+                      >
+                        {$_("journal.drawer.repairDiagnostics.retryAtr")}
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+              {/if}
+            {/if}
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.mae")}</span>
             <span class="font-mono font-bold text-[var(--danger-color)]">{trade.mae ? formatDynamicDecimal(trade.mae, 2) : "—"}</span>
+            {#if !trade.mae && repairDiagnostic}
+              {@const maeDiagText = diagnosticLabel(repairDiagnostic.mfeMae)}
+              {#if maeDiagText}
+                <span class="block text-[10px] text-[var(--text-secondary)] mt-0.5">
+                  {maeDiagText}
+                </span>
+              {/if}
+            {/if}
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.mfe")}</span>
             <span class="font-mono font-bold text-[var(--success-color)]">{trade.mfe ? formatDynamicDecimal(trade.mfe, 2) : "—"}</span>
+            {#if !trade.mfe && repairDiagnostic}
+              {@const mfeDiagText = diagnosticLabel(repairDiagnostic.mfeMae)}
+              {#if mfeDiagText}
+                <span class="block text-[10px] text-[var(--text-secondary)] mt-0.5">
+                  {mfeDiagText}
+                </span>
+              {/if}
+            {/if}
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.efficiency")}</span>

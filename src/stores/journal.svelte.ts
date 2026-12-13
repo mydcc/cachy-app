@@ -22,6 +22,10 @@ import { serializationService } from "../services/serializationService";
 import { registerJournalRepairPort } from "../services/journalRepairPort";
 import { safeLocalStorage } from "../utils/storageWrapper";
 import { utcDayStart } from "../utils/utcDay";
+import {
+  clearAllRepairCooldowns,
+  clearRepairCooldownForTrade,
+} from "../services/repairCooldown";
 
 const JOURNAL_DISPLAY_LIMIT = 1000;
 
@@ -94,6 +98,7 @@ export class JournalManager {
   private beyondLimit: unknown[] = [];
   private unloadHandler: (() => void) | null = null;
   private autoRepairStarted = false;
+  private autoRepairPromise: Promise<void> | null = null;
 
   constructor() {
     if (browser) {
@@ -237,13 +242,6 @@ export class JournalManager {
           this.beyondLimit = overflow;
           this.entries = kept;
         }
-
-        // Auto-calculate missing ATR values for closed trades. Nobody awaits
-        // this, so its failure is caught here or it surfaces as an unhandled
-        // rejection (BUG-0852).
-        this.autoCalculateMissingAtr().catch((err) => {
-          console.warn("[Journal] ATR auto-calculation failed:", err);
-        });
       }
     } catch (e) {
       console.warn("Could not load journal from localStorage.", e);
@@ -251,13 +249,22 @@ export class JournalManager {
   }
 
   /**
-   * Automatically repairs invalid symbols, missing atrValue, and missing MFE/MAE
-   * for closed real trades sequentially in the background once per session/instance.
+   * Deferred background repair triggered on first Journal open (FEAT-0957).
+   * Single-flight per session and catches all rejections so callers never
+   * surface an unhandled rejection (BUG-0852).
    */
-  private async autoCalculateMissingAtr() {
-    if (!browser || this.autoRepairStarted) return;
+  ensureBackgroundRepair(): Promise<void> {
+    if (!browser) return Promise.resolve();
+    if (this.autoRepairPromise) return this.autoRepairPromise;
+    if (this.autoRepairStarted) return Promise.resolve();
     this.autoRepairStarted = true;
+    this.autoRepairPromise = this.runBackgroundRepair().catch((err) => {
+      console.warn("[Journal] ATR auto-calculation failed:", err);
+    });
+    return this.autoRepairPromise;
+  }
 
+  private async runBackgroundRepair() {
     // Import dynamically to avoid circular dependencies
     const { dataRepairService } = await import("../services/dataRepairService");
     const noop = () => {};
@@ -481,9 +488,24 @@ export class JournalManager {
         !CLOSED_JOURNAL_STATUSES.has(current.status) &&
         CLOSED_JOURNAL_STATUSES.has(coerceJournalStatus(updatedEntry.status)) &&
         !updatedEntry.exitDate;
-      this.entries[index] = closingNow
+      const nextEntry = closingNow
         ? { ...updatedEntry, exitDate: new Date().toISOString() }
         : updatedEntry;
+      this.entries[index] = nextEntry;
+
+      // Clear stale repair cooldowns when prerequisites are edited (FEAT-0957).
+      const affectsBoth =
+        current.symbol !== nextEntry.symbol ||
+        current.entryDate !== nextEntry.entryDate ||
+        current.exitDate !== nextEntry.exitDate ||
+        current.date !== nextEntry.date ||
+        closingNow;
+      if (affectsBoth) {
+        clearRepairCooldownForTrade(nextEntry.id, ["atr", "mfe"]);
+      } else if (current.timeframe !== nextEntry.timeframe) {
+        clearRepairCooldownForTrade(nextEntry.id, ["atr"]);
+      }
+
       this.scheduleSave();
     }
   }
@@ -502,6 +524,7 @@ export class JournalManager {
 
   deleteEntry(id: string | number) {
     this.entries = this.entries.filter((e) => String(e.id) !== String(id));
+    clearRepairCooldownForTrade(id);
     this.scheduleSave();
   }
 
@@ -519,6 +542,7 @@ export class JournalManager {
   /** Deliberately empties the journal, including the entries beyond the display limit. */
   clear() {
     this.beyondLimit = [];
+    clearAllRepairCooldowns();
     this.set([]);
   }
 

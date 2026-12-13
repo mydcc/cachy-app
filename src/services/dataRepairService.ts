@@ -26,71 +26,38 @@ import {
   normalizeRepairTimeframe,
 } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
+import {
+  clearRepairCooldown,
+  getRepairCooldownEntry,
+  isOnRepairCooldown,
+  markRepairCooldown,
+  type RepairFailureReason,
+} from "./repairCooldown";
 import pLimit from "p-limit";
 
 export { VALID_REPAIR_TIMEFRAMES, normalizeRepairTimeframe };
+export type { RepairFailureReason };
 
-const REPAIR_COOLDOWN_KEY = "cachy_repair_cooldown_v1";
-const REPAIR_COOLDOWN_MS = 24 * 60 * 60 * 1000;
-const cooldownMemory = new Map<string, number>();
+export type RepairMetricDiagnostic =
+  | { status: "ok" }
+  | { status: "paper-trade" }
+  | { status: "open-trade" }
+  | { status: "missing-timeframe" }
+  | { status: "missing-exit-date" }
+  | { status: "invalid-date-range" }
+  | { status: "failed"; reason: RepairFailureReason }
+  | { status: "pending" };
 
-function readCooldownStore(): Record<string, number> {
-  if (typeof localStorage === "undefined") return {};
-  try {
-    const raw = localStorage.getItem(REPAIR_COOLDOWN_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, number>) : {};
-  } catch {
-    return {};
-  }
+export interface TradeRepairDiagnostic {
+  atr: RepairMetricDiagnostic;
+  mfeMae: RepairMetricDiagnostic;
 }
 
-function isOnRepairCooldown(kind: "atr" | "mfe", id: string | number): boolean {
-  const key = `${kind}:${String(id)}`;
-  const now = Date.now();
-  const memTs = cooldownMemory.get(key);
-  if (memTs !== undefined && now - memTs < REPAIR_COOLDOWN_MS) return true;
-  const stored = readCooldownStore()[key];
-  if (typeof stored === "number" && now - stored < REPAIR_COOLDOWN_MS) {
-    cooldownMemory.set(key, stored);
-    return true;
-  }
-  return false;
-}
-
-function markRepairCooldown(kind: "atr" | "mfe", id: string | number): void {
-  const key = `${kind}:${String(id)}`;
-  const now = Date.now();
-  cooldownMemory.set(key, now);
-  if (typeof localStorage === "undefined") return;
-  try {
-    const store = readCooldownStore();
-    store[key] = now;
-    for (const [k, ts] of Object.entries(store)) {
-      if (typeof ts !== "number" || now - ts >= REPAIR_COOLDOWN_MS) {
-        delete store[k];
-      }
-    }
-    localStorage.setItem(REPAIR_COOLDOWN_KEY, JSON.stringify(store));
-  } catch {
-    // Ignore storage quota / private mode errors
-  }
-}
-
-function clearRepairCooldown(kind: "atr" | "mfe", id: string | number): void {
-  const key = `${kind}:${String(id)}`;
-  cooldownMemory.delete(key);
-  if (typeof localStorage === "undefined") return;
-  try {
-    const store = readCooldownStore();
-    if (key in store) {
-      delete store[key];
-      localStorage.setItem(REPAIR_COOLDOWN_KEY, JSON.stringify(store));
-    }
-  } catch {
-    // Ignore storage errors
-  }
+function isNotFoundError(e: unknown): boolean {
+  return (
+    (e instanceof Error && e.message === "apiErrors.symbolNotFound") ||
+    (e instanceof ApiStatusError && e.status === 404)
+  );
 }
 
 function patchJournalEntry(id: string | number, partial: Partial<JournalEntry>): void {
@@ -128,6 +95,10 @@ export function selectMfeMaeInterval(
   return "1h";
 }
 
+type SmartKlinesResult =
+  | { klines: Kline[]; provider: "bitunix" | "bitget" }
+  | { klines: null; failureReason: RepairFailureReason };
+
 // Helper to try multiple providers
 async function fetchSmartKlines(
   symbol: string,
@@ -136,7 +107,7 @@ async function fetchSmartKlines(
   start?: number,
   end?: number,
   knownProvider?: "bitunix" | "bitget" | "custom",
-): Promise<{ klines: Kline[]; provider: "bitunix" | "bitget" } | null> {
+): Promise<SmartKlinesResult> {
   // If "custom" or unknown string, default to checking list.
   // We prioritize known provider if set and valid.
   const candidates: ("bitunix" | "bitget")[] =
@@ -216,8 +187,15 @@ async function fetchSmartKlines(
     }
 
     return await Promise.any(promises);
-  } catch {
-    return null;
+  } catch (err: unknown) {
+    if (
+      err instanceof AggregateError &&
+      err.errors.length > 0 &&
+      err.errors.every((e) => isNotFoundError(e))
+    ) {
+      return { klines: null, failureReason: "no-klines" };
+    }
+    return { klines: null, failureReason: "api-error" };
   }
 }
 
@@ -235,9 +213,10 @@ async function fetchKlinesForRange(
   startTs: number,
   endTs: number,
   knownProvider?: "bitunix" | "bitget" | "custom",
-): Promise<{ klines: Kline[]; provider: "bitunix" | "bitget" } | null> {
+): Promise<SmartKlinesResult> {
   const byTime = new Map<number, Kline>();
   let provider: "bitunix" | "bitget" | undefined;
+  let lastFailureReason: RepairFailureReason = "no-klines";
   let pageEnd: number | undefined = endTs;
   for (let page = 0; page < REPAIR_FETCH_MAX_PAGES; page++) {
     const result = await fetchSmartKlines(
@@ -248,7 +227,10 @@ async function fetchKlinesForRange(
       pageEnd,
       provider ?? knownProvider
     );
-    if (!result || result.klines.length === 0) break;
+    if (!result.klines || result.klines.length === 0) {
+      if (!result.klines) lastFailureReason = result.failureReason;
+      break;
+    }
     if (!provider) provider = result.provider;
     let added = 0;
     for (const k of result.klines) {
@@ -267,7 +249,9 @@ async function fetchKlinesForRange(
     if (added === 0) break;
     pageEnd = oldest - 1;
   }
-  if (!provider || byTime.size === 0) return null;
+  if (!provider || byTime.size === 0) {
+    return { klines: null, failureReason: lastFailureReason };
+  }
   const klines = [...byTime.values()].sort((a, b) => Number(a.time) - Number(b.time));
   return { klines, provider };
 }
@@ -287,7 +271,310 @@ function repairWindowCovers(
   return first <= startTs && last + msPerCandle >= endTs;
 }
 
+export type SingleTradeRepairResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: RepairFailureReason | "missing-timeframe" | "not-found" | "not-eligible" | "stale";
+    };
+
+async function repairAtrTargets(
+  targets: JournalEntry[],
+  onProgress: (current: number, total: number, message: string) => void,
+): Promise<{ processed: number; failed: number; lastFailureReason?: RepairFailureReason | "stale" }> {
+  const total = targets.length;
+  if (total === 0) {
+    onProgress(0, 0, "Keine Trades zum Reparieren gefunden.");
+    return { processed: 0, failed: 0 };
+  }
+
+  let processed = 0;
+  let failed = 0;
+  let lastFailureReason: RepairFailureReason | "stale" | undefined;
+
+  const limit = pLimit(5); // Concurrency limit
+
+  const parseIntervalMs = (inv: string) => {
+    const unit = inv.slice(-1);
+    const val = parseInt(inv.slice(0, -1)) || 1;
+    switch (unit) {
+      case "m":
+        return val * 60 * 1000;
+      case "h":
+        return val * 60 * 60 * 1000;
+      case "d":
+        return val * 24 * 60 * 60 * 1000;
+      case "w":
+        return val * 7 * 24 * 60 * 60 * 1000;
+      default:
+        return 15 * 60 * 1000;
+    }
+  };
+
+  // Group by symbol, timeframe, and provider so each trade gets ATR on its own timeframe
+  const chunks: {
+    symbol: string;
+    timeframe: string;
+    provider?: "bitunix" | "bitget" | "custom";
+    startTs: number;
+    endTs: number;
+    trades: JournalEntry[];
+  }[] = [];
+
+  const symbolGroups = new Map<string, JournalEntry[]>();
+  for (const t of targets) {
+    const timeStr = t.entryDate || t.date;
+    const timestamp = new Date(timeStr).getTime();
+    if (isNaN(timestamp)) {
+      logger.warn(
+        "journal",
+        `[DataRepair] Invalid date for trade ${t.id}, skipping.`,
+      );
+      failed++;
+      processed++;
+      onProgress(processed, total, `Skipped ${t.symbol}...`);
+      continue;
+    }
+
+    const tf = normalizeRepairTimeframe(t.timeframe)!;
+    const k = `${t.symbol}_${tf}_${t.provider || "default"}`;
+    if (!symbolGroups.has(k)) symbolGroups.set(k, []);
+    symbolGroups.get(k)!.push(t);
+  }
+
+  for (const groupTrades of symbolGroups.values()) {
+    const timeframe = normalizeRepairTimeframe(groupTrades[0].timeframe)!;
+    const msPerCandle = parseIntervalMs(timeframe);
+    const MAX_SPAN_MS = 900 * msPerCandle;
+
+    groupTrades.sort((a, b) => {
+      const ta = new Date(a.entryDate || a.date).getTime();
+      const tb = new Date(b.entryDate || b.date).getTime();
+      return ta - tb;
+    });
+
+    let currentChunk: (typeof chunks)[0] | null = null;
+    for (const t of groupTrades) {
+      const timeStr = t.entryDate || t.date;
+      const s = new Date(timeStr).getTime();
+
+      const reqStart = s - 200 * msPerCandle;
+      const reqEnd = s;
+
+      if (!currentChunk) {
+        currentChunk = {
+          symbol: t.symbol,
+          timeframe,
+          provider: t.provider,
+          startTs: reqStart,
+          endTs: reqEnd,
+          trades: [t],
+        };
+      } else {
+        const proposedEnd = Math.max(currentChunk.endTs, reqEnd);
+        const proposedStart = Math.min(currentChunk.startTs, reqStart);
+        if (proposedEnd - proposedStart <= MAX_SPAN_MS) {
+          currentChunk.startTs = proposedStart;
+          currentChunk.endTs = proposedEnd;
+          currentChunk.trades.push(t);
+        } else {
+          chunks.push(currentChunk);
+          currentChunk = {
+            symbol: t.symbol,
+            timeframe,
+            provider: t.provider,
+            startTs: reqStart,
+            endTs: reqEnd,
+            trades: [t],
+          };
+        }
+      }
+    }
+    if (currentChunk) chunks.push(currentChunk);
+  }
+
+  const promises = chunks.map((chunk) =>
+    limit(async () => {
+      try {
+        // Page across provider per-call caps so the whole lookback window is
+        // covered, then verify per trade below (BUG-0479).
+        const result = await fetchKlinesForRange(
+          chunk.symbol,
+          chunk.timeframe,
+          chunk.startTs,
+          chunk.endTs,
+          chunk.provider,
+        );
+
+        if (result.klines && result.klines.length > 0) {
+          for (const trade of chunk.trades) {
+            try {
+              const timeStr = trade.entryDate || trade.date;
+              const timestamp = new Date(timeStr).getTime();
+
+              const tradeKlines = result.klines.filter(
+                (k) => Number(k.time) <= timestamp,
+              );
+              const recentKlines = tradeKlines.slice(-25);
+
+              if (recentKlines.length >= 14) {
+                const atr = calculator.calculateATR(recentKlines, 14);
+
+                if (atr && !atr.isNaN()) {
+                  // Re-verify latest trade state before writing so an older
+                  // in-flight fetch never overwrites a newer timeframe/symbol edit.
+                  const latest = journalRepairPort().entries.find(
+                    (e) => String(e.id) === String(trade.id),
+                  );
+                  if (
+                    !latest ||
+                    normalizeRepairTimeframe(latest.timeframe) !== chunk.timeframe ||
+                    latest.symbol !== chunk.symbol
+                  ) {
+                    lastFailureReason = "stale";
+                    failed++;
+                  } else {
+                    patchJournalEntry(trade.id, {
+                      atrValue: atr,
+                      provider: latest.provider || result.provider,
+                    });
+                    clearRepairCooldown("atr", trade.id);
+                  }
+                } else {
+                  markRepairCooldown("atr", trade.id, "no-klines");
+                  lastFailureReason = "no-klines";
+                  failed++;
+                }
+              } else {
+                markRepairCooldown("atr", trade.id, "no-klines");
+                lastFailureReason = "no-klines";
+                failed++;
+              }
+            } catch (err) {
+              const reason: RepairFailureReason = isNotFoundError(err)
+                ? "no-klines"
+                : "api-error";
+              markRepairCooldown("atr", trade.id, reason);
+              lastFailureReason = reason;
+              failed++;
+            } finally {
+              processed++;
+              onProgress(
+                processed,
+                total,
+                `Repariere ${trade.symbol} (${trade.date})...`,
+              );
+            }
+          }
+        } else {
+          const reason: RepairFailureReason = result.klines
+            ? "no-klines"
+            : result.failureReason;
+          for (const trade of chunk.trades) {
+            markRepairCooldown("atr", trade.id, reason);
+            lastFailureReason = reason;
+            failed++;
+            processed++;
+            onProgress(
+              processed,
+              total,
+              `Repariere ${trade.symbol} (${trade.date})...`,
+            );
+          }
+        }
+      } catch (e) {
+        logger.error(
+          "journal",
+          `[DataRepair] Failed to repair ${chunk.symbol}`,
+          e,
+        );
+        const reason: RepairFailureReason = isNotFoundError(e)
+          ? "no-klines"
+          : "api-error";
+        for (const trade of chunk.trades) {
+          markRepairCooldown("atr", trade.id, reason);
+          lastFailureReason = reason;
+          failed++;
+          processed++;
+          onProgress(
+            processed,
+            total,
+            `Repariere ${trade.symbol} (${trade.date})...`,
+          );
+        }
+      }
+    }),
+  );
+
+  await Promise.all(promises);
+
+  const successCount = total - failed;
+  onProgress(
+    total,
+    total,
+    failed > 0
+      ? `Reparatur abgeschlossen. ${successCount} erfolgreich, ${failed} fehlgeschlagen.`
+      : "Reparatur abgeschlossen.",
+  );
+
+  return { processed, failed, lastFailureReason };
+}
+
 export const dataRepairService = {
+  /**
+   * Returns truthful per-metric repair diagnostics for a trade, always checking
+   * live trade prerequisites before falling back to stored cooldown reasons.
+   */
+  getRepairDiagnostic(trade: JournalEntry): TradeRepairDiagnostic {
+    if (trade.isPaper) {
+      return {
+        atr: { status: "paper-trade" },
+        mfeMae: { status: "paper-trade" },
+      };
+    }
+    if (!isClosedTradeStatus(trade.status)) {
+      return {
+        atr: { status: "open-trade" },
+        mfeMae: { status: "open-trade" },
+      };
+    }
+
+    let atr: RepairMetricDiagnostic;
+    if (trade.atrValue !== undefined && trade.atrValue !== null) {
+      atr = { status: "ok" };
+    } else if (!normalizeRepairTimeframe(trade.timeframe)) {
+      atr = { status: "missing-timeframe" };
+    } else if (
+      !Number.isFinite(new Date(trade.entryDate || trade.date).getTime())
+    ) {
+      atr = { status: "invalid-date-range" };
+    } else {
+      const cd = getRepairCooldownEntry("atr", trade.id);
+      atr = cd
+        ? { status: "failed", reason: cd.reason }
+        : { status: "pending" };
+    }
+
+    let mfeMae: RepairMetricDiagnostic;
+    if (trade.mfe !== undefined && trade.mae !== undefined) {
+      mfeMae = { status: "ok" };
+    } else if (!trade.entryDate || !trade.exitDate) {
+      mfeMae = { status: "missing-exit-date" };
+    } else {
+      const s = new Date(trade.entryDate).getTime();
+      const e = new Date(trade.exitDate).getTime();
+      if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) {
+        mfeMae = { status: "invalid-date-range" };
+      } else {
+        const cd = getRepairCooldownEntry("mfe", trade.id);
+        mfeMae = cd
+          ? { status: "failed", reason: cd.reason }
+          : { status: "pending" };
+      }
+    }
+
+    return { atr, mfeMae };
+  },
   /**
    * Scans the journal for closed trades that have a known `timeframe` but are
    * missing `atrValue`. Trades without a `timeframe` are skipped (fail-closed).
@@ -358,182 +645,38 @@ export const dataRepairService = {
         (!respectCooldown || !isOnRepairCooldown("atr", t.id)),
     );
 
-    const total = targets.length;
-    if (total === 0) {
-      onProgress(0, 0, "Keine Trades zum Reparieren gefunden.");
-      return;
-    }
+    await repairAtrTargets(targets, onProgress);
+  },
 
-    let processed = 0;
-    let failed = 0;
-
-    const limit = pLimit(5); // Concurrency limit
-
-    // Helper to parse interval to ms
-    const parseIntervalMs = (inv: string) => {
-      const unit = inv.slice(-1);
-      const val = parseInt(inv.slice(0, -1)) || 1;
-      switch(unit) {
-        case 'm': return val * 60 * 1000;
-        case 'h': return val * 60 * 60 * 1000;
-        case 'd': return val * 24 * 60 * 60 * 1000;
-        case 'w': return val * 7 * 24 * 60 * 60 * 1000;
-        default: return 15 * 60 * 1000;
-      }
-    };
-
-    // Group by symbol, timeframe, and provider so each trade gets ATR on its own timeframe
-    const chunks: { symbol: string, timeframe: string, provider?: "bitunix" | "bitget" | "custom", startTs: number, endTs: number, trades: typeof targets }[] = [];
-
-    const symbolGroups = new Map<string, typeof targets>();
-    for (const t of targets) {
-      const timeStr = t.entryDate || t.date;
-      const timestamp = new Date(timeStr).getTime();
-      if (isNaN(timestamp)) {
-        logger.warn(
-          "journal",
-          `[DataRepair] Invalid date for trade ${t.id}, skipping.`,
-        );
-        failed++;
-        processed++;
-        onProgress(processed, total, `Skipped ${t.symbol}...`);
-        continue;
-      }
-
-      const tf = normalizeRepairTimeframe(t.timeframe)!;
-      const k = `${t.symbol}_${tf}_${t.provider || 'default'}`;
-      if (!symbolGroups.has(k)) symbolGroups.set(k, []);
-      symbolGroups.get(k)!.push(t);
-    }
-
-    for (const groupTrades of symbolGroups.values()) {
-      const timeframe = normalizeRepairTimeframe(groupTrades[0].timeframe)!;
-      const msPerCandle = parseIntervalMs(timeframe);
-      const MAX_SPAN_MS = 900 * msPerCandle;
-
-      groupTrades.sort((a, b) => {
-          const ta = new Date(a.entryDate || a.date).getTime();
-          const tb = new Date(b.entryDate || b.date).getTime();
-          return ta - tb;
-      });
-
-      let currentChunk: typeof chunks[0] | null = null;
-      for (const t of groupTrades) {
-        const timeStr = t.entryDate || t.date;
-        const s = new Date(timeStr).getTime();
-
-        const reqStart = s - (200 * msPerCandle);
-        const reqEnd = s;
-
-        if (!currentChunk) {
-          currentChunk = { symbol: t.symbol, timeframe, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
-        } else {
-          const proposedEnd = Math.max(currentChunk.endTs, reqEnd);
-          const proposedStart = Math.min(currentChunk.startTs, reqStart);
-          if (proposedEnd - proposedStart <= MAX_SPAN_MS) {
-            currentChunk.startTs = proposedStart;
-            currentChunk.endTs = proposedEnd;
-            currentChunk.trades.push(t);
-          } else {
-            chunks.push(currentChunk);
-            currentChunk = { symbol: t.symbol, timeframe, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
-          }
-        }
-      }
-      if (currentChunk) chunks.push(currentChunk);
-    }
-
-    const promises = chunks.map((chunk) => limit(async () => {
-      try {
-        // Page across provider per-call caps so the whole lookback window is
-        // covered, then verify per trade below (BUG-0479).
-        const result = await fetchKlinesForRange(
-          chunk.symbol,
-          chunk.timeframe,
-          chunk.startTs,
-          chunk.endTs,
-          chunk.provider
-        );
-
-        if (result && result.klines.length > 0) {
-          for (const trade of chunk.trades) {
-            try {
-              const timeStr = trade.entryDate || trade.date;
-              const timestamp = new Date(timeStr).getTime();
-
-              const tradeKlines = result.klines.filter(k => Number(k.time) <= timestamp);
-              const recentKlines = tradeKlines.slice(-25);
-
-              if (recentKlines.length >= 14) {
-                const atr = calculator.calculateATR(recentKlines, 14);
-
-                if (atr && !atr.isNaN()) {
-                  patchJournalEntry(trade.id, {
-                    atrValue: atr,
-                    provider: trade.provider || result.provider,
-                  });
-                  clearRepairCooldown("atr", trade.id);
-                } else {
-                  markRepairCooldown("atr", trade.id);
-                  failed++;
-                }
-              } else {
-                markRepairCooldown("atr", trade.id);
-                failed++;
-              }
-            } catch {
-              markRepairCooldown("atr", trade.id);
-              failed++;
-            } finally {
-              processed++;
-              onProgress(
-                processed,
-                total,
-                `Repariere ${trade.symbol} (${trade.date})...`,
-              );
-            }
-          }
-        } else {
-          for (const trade of chunk.trades) {
-            markRepairCooldown("atr", trade.id);
-            failed++;
-            processed++;
-            onProgress(
-              processed,
-              total,
-              `Repariere ${trade.symbol} (${trade.date})...`,
-            );
-          }
-        }
-      } catch (e) {
-        logger.error(
-          "journal",
-          `[DataRepair] Failed to repair ${chunk.symbol}`,
-          e,
-        );
-        for (const trade of chunk.trades) {
-          markRepairCooldown("atr", trade.id);
-          failed++;
-          processed++;
-          onProgress(
-            processed,
-            total,
-            `Repariere ${trade.symbol} (${trade.date})...`,
-          );
-        }
-      }
-    }));
-
-    await Promise.all(promises);
-
-    const successCount = total - failed;
-    onProgress(
-      total,
-      total,
-      failed > 0
-        ? `Reparatur abgeschlossen. ${successCount} erfolgreich, ${failed} fehlgeschlagen.`
-        : "Reparatur abgeschlossen.",
+  /**
+   * Repairs ATR(14) for a single closed real trade without scanning or fetching
+   * the rest of the journal (e.g. after editing `timeframe` in the drawer).
+   */
+  async repairTradeAtr(
+    tradeId: string | number,
+  ): Promise<SingleTradeRepairResult> {
+    const trade = journalRepairPort().entries.find(
+      (t) => String(t.id) === String(tradeId),
     );
+    if (!trade) {
+      return { ok: false, reason: "not-found" };
+    }
+    if (trade.isPaper || !isClosedTradeStatus(trade.status)) {
+      return { ok: false, reason: "not-eligible" };
+    }
+    if (!normalizeRepairTimeframe(trade.timeframe)) {
+      return { ok: false, reason: "missing-timeframe" };
+    }
+
+    clearRepairCooldown("atr", trade.id);
+    const result = await repairAtrTargets([trade], () => {});
+    if (result.failed === 0) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      reason: result.lastFailureReason ?? "no-klines",
+    };
   },
 
   /**
@@ -693,7 +836,7 @@ export const dataRepairService = {
           chunk.provider
         );
 
-        if (result && result.klines.length > 0) {
+        if (result.klines && result.klines.length > 0) {
           for (const trade of chunk.trades) {
             try {
               const startTs = new Date(trade.entryDate!).getTime();
@@ -737,11 +880,15 @@ export const dataRepairService = {
                 });
                 clearRepairCooldown("mfe", trade.id);
               } else {
-                markRepairCooldown("mfe", trade.id);
+                markRepairCooldown("mfe", trade.id, "truncated-window");
                 failed++;
               }
-            } catch {
-              markRepairCooldown("mfe", trade.id);
+            } catch (err) {
+              markRepairCooldown(
+                "mfe",
+                trade.id,
+                isNotFoundError(err) ? "no-klines" : "api-error",
+              );
               failed++;
             } finally {
               processed++;
@@ -749,8 +896,11 @@ export const dataRepairService = {
             }
           }
         } else {
+          const reason: RepairFailureReason = result.klines
+            ? "no-klines"
+            : result.failureReason;
           for (const trade of chunk.trades) {
-            markRepairCooldown("mfe", trade.id);
+            markRepairCooldown("mfe", trade.id, reason);
             failed++;
             processed++;
             onProgress(processed, total, `MFE/MAE für ${trade.symbol}...`);
@@ -765,8 +915,11 @@ export const dataRepairService = {
             e,
           );
         }
+        const reason: RepairFailureReason = isNotFoundError(e)
+          ? "no-klines"
+          : "api-error";
         for (const trade of chunk.trades) {
-          markRepairCooldown("mfe", trade.id);
+          markRepairCooldown("mfe", trade.id, reason);
           failed++;
           processed++;
           onProgress(processed, total, `MFE/MAE für ${trade.symbol}...`);
