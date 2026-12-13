@@ -17,7 +17,14 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { calculatePerformanceStats, getTagData, getCalendarData, getDurationStats } from "./stats";
+import { getJournalContext } from "./aggregator";
+import {
+    calculateJournalStats,
+    calculatePerformanceStats,
+    getTagData,
+    getCalendarData,
+    getDurationStats,
+} from "./stats";
 import { Decimal } from "decimal.js";
 import type { JournalEntry } from "../../stores/types";
 
@@ -69,7 +76,7 @@ describe("calculatePerformanceStats (Summary)", () => {
         expect(stats.avgWin.toNumber()).toBe(250);
         expect(stats.avgLossOnly.toNumber()).toBe(100);
         expect(stats.avgRR.toNumber()).toBe(0.75);
-        expect(stats.avgRMultiple.toNumber()).toBe(0.75);
+        expect(stats.avgRMultiple?.toNumber()).toBe(0.75);
         expect(stats.maxDrawdown.toNumber()).toBe(100);
     });
 
@@ -210,5 +217,173 @@ describe("Decimal precision (BUG-0594)", () => {
         expect(calendar).toHaveLength(1);
         expect(calendar[0].pnl).toBeInstanceOf(Decimal);
         expect((calendar[0].pnl as Decimal).toString()).toBe("9007199254740993");
+    });
+});
+
+describe("BUG-0950 — R-multiple, realized loss, Closed status, and null-denominator handling", () => {
+    it("computes avgRMultiple from stopLossPrice/exitPrice or totalRR when riskAmount is missing", () => {
+        const trades = [
+            createTrade({
+                id: 1,
+                status: "Won",
+                tradeType: "long",
+                entryPrice: new Decimal(100),
+                exitPrice: new Decimal(120),
+                stopLossPrice: new Decimal(90),
+                riskAmount: new Decimal(0),
+                totalRR: new Decimal(0),
+                totalNetProfit: new Decimal(200),
+            }),
+            createTrade({
+                id: 2,
+                status: "Lost",
+                tradeType: "long",
+                entryPrice: new Decimal(100),
+                exitPrice: new Decimal(95),
+                stopLossPrice: new Decimal(90),
+                riskAmount: new Decimal(0),
+                totalRR: new Decimal(0),
+                totalNetProfit: new Decimal(-50),
+            }),
+        ];
+
+        const stats = calculatePerformanceStats(trades);
+        expect(stats).not.toBeNull();
+        // Trade 1 = +2R, Trade 2 = -0.5R -> avg = 0.75R (previously 0.0R)
+        expect(stats!.avgRMultiple?.toNumber()).toBeCloseTo(0.75, 4);
+    });
+
+    it("computes actual negative R-multiple on losses instead of hardcoding -1R", () => {
+        const trades = [
+            createTrade({
+                id: 1,
+                status: "Lost",
+                totalNetProfit: new Decimal(-50),
+                riskAmount: new Decimal(100),
+                totalRR: new Decimal(-0.5),
+            }),
+            createTrade({
+                id: 2,
+                status: "Lost",
+                totalNetProfit: new Decimal(-200),
+                riskAmount: new Decimal(100),
+                totalRR: new Decimal(-2),
+            }),
+        ];
+
+        const stats = calculatePerformanceStats(trades);
+        expect(stats).not.toBeNull();
+        // (-0.5 + -2.0) / 2 = -1.25 (previously hardcoded -1)
+        expect(stats!.avgRMultiple?.toNumber()).toBeCloseTo(-1.25, 4);
+    });
+
+    it("uses realized pnl.abs() for totalLoss instead of riskAmount so profitFactor is finite", () => {
+        const trades = [
+            createTrade({
+                id: 1,
+                status: "Won",
+                totalNetProfit: new Decimal(300),
+                riskAmount: new Decimal(0),
+            }),
+            createTrade({
+                id: 2,
+                status: "Lost",
+                totalNetProfit: new Decimal(-150),
+                riskAmount: new Decimal(0),
+            }),
+        ];
+
+        const stats = calculatePerformanceStats(trades);
+        expect(stats).not.toBeNull();
+        // 300 / 150 = 2.0 (previously Infinity because riskAmount was 0)
+        expect(stats!.avgLossOnly.toNumber()).toBe(150);
+        expect(stats!.profitFactor.isFinite()).toBe(true);
+        expect(stats!.profitFactor.toNumber()).toBe(2);
+    });
+
+    it("includes status === 'Closed' trades in both calculateJournalStats and calculatePerformanceStats", () => {
+        const trades = [
+            createTrade({ id: 1, status: "Closed", totalNetProfit: new Decimal(120) }),
+            createTrade({ id: 2, status: "Closed", totalNetProfit: new Decimal(-60) }),
+        ];
+
+        const journalStats = calculateJournalStats(trades);
+        expect(journalStats.wonTrades).toBe(1);
+        expect(journalStats.lostTrades).toBe(1);
+        expect(journalStats.totalNetProfit.toNumber()).toBe(60);
+        expect(journalStats.profitFactor.toNumber()).toBe(2);
+
+        const perfStats = calculatePerformanceStats(trades);
+        expect(perfStats).not.toBeNull();
+        expect(perfStats!.totalTrades).toBe(2);
+        expect(perfStats!.winRate).toBe(50);
+        expect(perfStats!.profitFactor.toNumber()).toBe(2);
+    });
+
+    it("returns null avgRMultiple when no trade has any risk/SL/RR/ATR basis", () => {
+        const trades = [
+            createTrade({
+                id: 1,
+                status: "Won",
+                totalNetProfit: new Decimal(100),
+                riskAmount: new Decimal(0),
+                stopLossPrice: new Decimal(0),
+                totalRR: new Decimal(0),
+                atrValue: undefined,
+                exitPrice: undefined,
+            }),
+        ];
+
+        const stats = calculatePerformanceStats(trades);
+        expect(stats).not.toBeNull();
+        expect(stats!.avgRMultiple).toBeNull();
+    });
+
+    it("computes R-multiple from pnl / riskAmount when totalRR is 0", () => {
+        const trades = [
+            createTrade({
+                id: 1,
+                status: "Lost",
+                totalNetProfit: new Decimal(-50),
+                riskAmount: new Decimal(100),
+                totalRR: new Decimal(0),
+            }),
+            createTrade({
+                id: 2,
+                status: "Won",
+                totalNetProfit: new Decimal(250),
+                riskAmount: new Decimal(100),
+                totalRR: new Decimal(0),
+            }),
+        ];
+
+        const stats = calculatePerformanceStats(trades);
+        expect(stats).not.toBeNull();
+        // (-0.5 + 2.5) / 2 = 1.0R
+        expect(stats!.avgRMultiple?.toNumber()).toBeCloseTo(1.0, 4);
+    });
+
+    it("reports winning streak for status === 'Closed' winning trades", () => {
+        const trades = [
+            createTrade({ id: 1, date: "2026-01-01T10:00:00Z", status: "Closed", totalNetProfit: new Decimal(50) }),
+            createTrade({ id: 2, date: "2026-01-02T10:00:00Z", status: "Closed", totalNetProfit: new Decimal(80) }),
+        ];
+
+        const stats = calculatePerformanceStats(trades);
+        expect(stats).not.toBeNull();
+        expect(stats!.currentStreakText).toBe("W2");
+    });
+
+    it("does not count Closed breakeven (pnl = 0) as a win and includes Closed in getJournalContext", () => {
+        const trades = [
+            createTrade({ id: 1, date: "2026-01-01T10:00:00Z", status: "Closed", totalNetProfit: new Decimal(100) }),
+            createTrade({ id: 2, date: "2026-01-02T10:00:00Z", status: "Closed", totalNetProfit: new Decimal(0) }),
+        ];
+
+        const ctx = getJournalContext(trades);
+        expect(ctx.closedTrades).toHaveLength(2);
+        expect(ctx.performanceStats?.totalTrades).toBe(2);
+        expect(ctx.journalStats.wonTrades).toBe(1);
+        expect(ctx.journalStats.winRate.toNumber()).toBe(50);
     });
 });

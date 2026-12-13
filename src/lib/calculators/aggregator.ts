@@ -13,6 +13,7 @@ import { sortByDateAsc } from "./core";
 import {
   calculateJournalStats,
   calculatePerformanceStats,
+  isClosedTradeStatus,
 } from "./stats";
 
 export function getJournalContext(journal: JournalEntry[]): JournalContext {
@@ -22,12 +23,11 @@ export function getJournalContext(journal: JournalEntry[]): JournalContext {
 
   // Filter pass
   for (const t of journal) {
-    if (t.status === "Won" || t.status === "Lost") {
+    if (isClosedTradeStatus(t.status)) {
       closedTrades.push(t);
     } else if (t.status === "Open") {
       openTrades.push(t);
     }
-    // Ignore others? (e.g. Cancelled, BreakEven if not Won/Lost)
   }
 
   // Sort closed trades by date once

@@ -21,12 +21,16 @@
     import { settingsState } from "../../stores/settings.svelte";
     import { _ } from "../../locales/i18n";
     import Button from "../shared/Button.svelte";
+    import SelectDropdown from "../shared/SelectDropdown.svelte";
 
     let missingAtrCount = $state(0);
     let missingMfeMaeCount = $state(0);
     let invalidSymbolCount = $state(0);
 
-    const timeframes = ["1m", "5m", "15m", "1h", "4h", "1d"];
+    const timeframeOptions = ["1m", "5m", "15m", "1h", "4h", "1d"].map((tf) => ({
+        value: tf,
+        label: tf,
+    }));
 
     let isScanning = $state(false);
     let isRepairing = $state(false);
@@ -134,10 +138,10 @@
     </div>
 
     <div
-        class="mb-6 p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)] flex items-center justify-between"
+        class="mb-6 p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)] flex flex-wrap items-center justify-between gap-3"
         data-setting-id="system.data.repairTimeframe"
     >
-        <div>
+        <div class="min-w-0 flex-1">
             <h4 class="font-medium text-[var(--text-primary)]">
                 {$_("settings.data.repairTimeframe")}
             </h4>
@@ -145,15 +149,17 @@
                 {$_("settings.data.repairTimeframeDesc")}
             </p>
         </div>
-        <select
-            bind:value={settingsState.repairTimeframe}
-            class="bg-[var(--bg-secondary)] border border-[var(--input-border-color)] rounded px-3 py-1.5 text-sm outline-none focus:border-[var(--accent-color)]"
-            disabled={isRepairing}
-        >
-            {#each timeframes as tf}
-                <option value={tf}>{tf}</option>
-            {/each}
-        </select>
+        <div class="w-24 shrink-0">
+            <SelectDropdown
+                id="data-maintenance-atr-timeframe"
+                label={$_("settings.data.repairTimeframe")}
+                value={settingsState.repairTimeframe || "15m"}
+                options={timeframeOptions}
+                onSelect={(v) => {
+                    if (!isRepairing) settingsState.repairTimeframe = v;
+                }}
+            />
+        </div>
     </div>
 
     <div class="space-y-4">

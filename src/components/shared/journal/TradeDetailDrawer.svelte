@@ -21,6 +21,7 @@
   import { Decimal } from "decimal.js";
   import type { JournalEntry } from "../../../stores/types";
   import { coerceJournalStatus } from "../../../lib/journalStatus";
+  import { calculateTradeRMultiple } from "../../../lib/calculators/stats";
   import JournalEntryTags from "../JournalEntryTags.svelte";
   import SelectDropdown from "../SelectDropdown.svelte";
   import Button from "../Button.svelte";
@@ -130,36 +131,7 @@
 
   let isLong = $derived(trade?.tradeType === "long");
 
-  let rrVal = $derived.by(() => {
-    if (trade?.totalRR && !(trade.totalRR instanceof Decimal ? trade.totalRR.isZero() : new Decimal(trade.totalRR).isZero())) {
-      return trade.totalRR instanceof Decimal ? trade.totalRR : new Decimal(trade.totalRR);
-    }
-    const pnl = netPnlVal;
-    const risk = trade?.riskAmount ? new Decimal(trade.riskAmount) : null;
-    if (pnl && risk && risk.gt(0)) {
-      return pnl.div(risk);
-    }
-    if (trade?.entryPrice && trade?.exitPrice && trade?.stopLossPrice) {
-      const entry = new Decimal(trade.entryPrice);
-      const exit = new Decimal(trade.exitPrice);
-      const sl = new Decimal(trade.stopLossPrice);
-      const riskDist = entry.minus(sl).abs();
-      if (riskDist.gt(0)) {
-        const gainDist = isLong ? exit.minus(entry) : entry.minus(exit);
-        return gainDist.div(riskDist);
-      }
-    }
-    if (trade?.entryPrice && trade?.exitPrice && trade?.atrValue) {
-      const entry = new Decimal(trade.entryPrice);
-      const exit = new Decimal(trade.exitPrice);
-      const atr = new Decimal(trade.atrValue);
-      if (atr.gt(0)) {
-        const gainDist = isLong ? exit.minus(entry) : entry.minus(exit);
-        return gainDist.div(atr.times(1.5));
-      }
-    }
-    return null;
-  });
+  let rrVal = $derived(trade ? calculateTradeRMultiple(trade) : null);
 
   function formatDuration(startStr?: string, endStr?: string, fallbackDate?: string): string {
     const start = new Date(startStr || fallbackDate || "").getTime();

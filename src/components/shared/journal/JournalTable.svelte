@@ -36,6 +36,7 @@
     );
     import { formatDynamicDecimal } from "../../../utils/utils";
     import { sortJournalEntries } from "../../../lib/journalSort";
+    import { calculateTradeRMultiple } from "../../../lib/calculators/stats";
     import { Decimal } from "decimal.js";
     import type { JournalEntry, JournalTableRow, JournalGroupSummary } from "../../../stores/types";
     import { icons } from "../../../lib/constants";
@@ -251,42 +252,10 @@
     }
 
     function getTradeRR(trade: JournalTableRow): Decimal | null {
-        if (isGroupRow(trade)) return null;
-        if (trade.totalRR && !(trade.totalRR instanceof Decimal ? trade.totalRR.isZero() : new Decimal(trade.totalRR).isZero())) {
-            return trade.totalRR instanceof Decimal ? trade.totalRR : new Decimal(trade.totalRR);
+        if (isGroupRow(trade)) {
+            return trade.totalRR && !trade.totalRR.isZero() ? trade.totalRR : null;
         }
-        // Fallback 1: netProfit / riskAmount
-        const pnl = trade.totalNetProfit || trade.realizedPnl;
-        const risk = trade.riskAmount;
-        if (pnl && risk) {
-            const pnlDec = pnl instanceof Decimal ? pnl : new Decimal(pnl);
-            const riskDec = risk instanceof Decimal ? risk : new Decimal(risk);
-            if (riskDec.gt(0)) {
-                return pnlDec.div(riskDec);
-            }
-        }
-        // Fallback 2: Price distance vs StopLoss
-        if (trade.entryPrice && trade.exitPrice && trade.stopLossPrice) {
-            const entry = trade.entryPrice instanceof Decimal ? trade.entryPrice : new Decimal(trade.entryPrice);
-            const exit = trade.exitPrice instanceof Decimal ? trade.exitPrice : new Decimal(trade.exitPrice);
-            const sl = trade.stopLossPrice instanceof Decimal ? trade.stopLossPrice : new Decimal(trade.stopLossPrice);
-            const riskDist = entry.minus(sl).abs();
-            if (riskDist.gt(0)) {
-                const gainDist = trade.tradeType === "long" ? exit.minus(entry) : entry.minus(exit);
-                return gainDist.div(riskDist);
-            }
-        }
-        // Fallback 3: Using ATR if SL is not present
-        if (trade.entryPrice && trade.exitPrice && trade.atrValue) {
-            const entry = trade.entryPrice instanceof Decimal ? trade.entryPrice : new Decimal(trade.entryPrice);
-            const exit = trade.exitPrice instanceof Decimal ? trade.exitPrice : new Decimal(trade.exitPrice);
-            const atr = trade.atrValue instanceof Decimal ? trade.atrValue : new Decimal(trade.atrValue);
-            if (atr.gt(0)) {
-                const gainDist = trade.tradeType === "long" ? exit.minus(entry) : entry.minus(exit);
-                return gainDist.div(atr.times(1.5));
-            }
-        }
-        return null;
+        return calculateTradeRMultiple(trade);
     }
 
     let activeHoverScreenshot: { url: string; symbol: string; x: number; y: number } | null = $state(null);
@@ -625,13 +594,14 @@
                                 </td>
                             {/if}
                             {#if visibility.totalFees}
+                                {@const feesVal = getTotalFees(item)}
                                 <td class="font-mono text-xs text-right text-[var(--warning-color)] whitespace-nowrap">
-                                    -{formatDynamicDecimal(getTotalFees(item), 2)}
+                                    {feesVal.isZero() ? "—" : `-${formatDynamicDecimal(feesVal, 2)}`}
                                 </td>
                             {/if}
                             {#if visibility.funding && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap" class:text-[var(--danger-color)]={entryItem?.fundingFee?.gt(0)} class:text-[var(--success-color)]={entryItem?.fundingFee?.lt(0)}>
-                                    {entryItem?.fundingFee ? formatDynamicDecimal(entryItem.fundingFee, 2) : "0.00"}
+                                    {entryItem?.fundingFee !== undefined && entryItem?.fundingFee !== null ? formatDynamicDecimal(entryItem.fundingFee, 2) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.rr && !groupBySymbol}

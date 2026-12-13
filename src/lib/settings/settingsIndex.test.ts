@@ -177,8 +177,8 @@ describe("the real index and dictionaries", () => {
         ["privacy", "system.performance.telemetry", en],
         ["history", "ai.behavior.historyLimit", en],
         ["Verlauf", "ai.behavior.historyLimit", de],
-        ["Berechnungs-Timeframe", "system.data.repairTimeframe", de],
-        ["Calculation Timeframe", "system.data.repairTimeframe", en],
+        ["ATR-Fallback-Timeframe", "system.data.repairTimeframe", de],
+        ["ATR Fallback Timeframe", "system.data.repairTimeframe", en],
     ])("searching %s finds %s", (query, id, dict) => {
         expect(find(query, dict)).toContain(id);
     });
