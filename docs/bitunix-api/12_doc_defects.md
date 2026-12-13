@@ -75,36 +75,36 @@ Seconds is the better-supported reading — four independent sources on the
 dedicated page against one example on the shared page — and is the one the
 REST/WS split implies. Recorded rather than silently normalised.
 
-## ⚠️ Two private channel names: code and vendor disagree, nothing settles it
-
-The most consequential finding, because it is a live-code question rather than
-a documentation one.
+## Two private channel names: balance settled live 2026-12-13, TP/SL still open
 
 | Channel | Vendor's `ch` value | This mirror | Cachy subscribes with |
 |---|---|---|---|
-| Balance | **`balance`** | `wallet` | `wallet` |
+| Balance | **`balance`** | `balance` (corrected 2026-12-13) | `balance` |
 | TP/SL | **`tpsl`** | `tp_sl` | `tp_sl` |
 
-The vendor states each name twice — in the Description and again in the `ch` row
-— and both statements agree. The code and the mirror agree with each other and
-disagree with the vendor, and **nothing corroborates either side**:
+**Balance — resolved.** A credentialed live check on 2026-12-13 (account
+holder transferred 1 USDT Futures→Spot; no order) produced a private-socket
+push `{ch:"balance", ts, data:{coin, available, frozen, isolationFrozen,
+crossFrozen, margin, isolationMargin, crossMargin, expMoney}}`, and the UI
+available balance moved by exactly −1.0 USDT. The vendor was right: the
+mirror's `wallet` was a silent repair of the vendor page to match the code,
+the code cited the mirror, and no balance push could ever arrive on
+`wallet`. The same session proved a second, independent defect: the login
+reply is `{op:"login", data:{nonce, result:true}}` (documented in
+`08_websocket.md`, Login reply), while the code waited for `event:"login"` —
+so `subscribePrivate()` never ran at all. Both fixed in BUG-0579's PR.
+Caveat recorded there: the probe subscribed both spellings, so
+auto-subscribe-after-login vs explicit subscribe is untested; Cachy now
+subscribes explicitly, which works either way.
 
-- The comment justifying `tp_sl`'s use in `subscribePrivate`
-  ([bitunixWs.ts](../../src/services/bitunixWs.ts)) cites **this documentation
-  set** as its source. That is circular: the code and the mirror cannot both be
-  evidence for each other.
-- The channel list carries no citation at all.
-- The vendor's WebSocket connect page publishes no authoritative list of private
-  channel names, so there is no third source to break the tie.
-
-If the vendor is right, both subscribes are rejected and **no balance update and
-no TP/SL update ever arrives** — silently, because a rejected subscription is a
-push that does not come. A client treating the socket as the live balance source
-would show a stale figure indefinitely, and a trader would see a stop they
-believe is managed disappear from the display.
-
-**This needs a credentialed check against the live gateway. Documentation
-cannot settle it.** Recorded in `08_websocket.md` at both channels.
+**TP/SL — still open.** `tpsl` (vendor, stated twice) vs `tp_sl` (mirror +
+code) has no live evidence either way. Settling it needs a TP/SL event,
+which needs an order — so it needs the account holder's explicit permission
+for that action, never an agent placing one on spec. Carried in FEAT-0949.
+Until then the code comment in `subscribePrivate` names the unverified
+status instead of citing this set (the old citation,
+`08_websocket.md:294-326`, had already gone stale and pointed at the
+Position Channel section).
 
 ## ⚠️ The mirror repairs vendor bugs silently, in both directions
 
@@ -131,6 +131,7 @@ which.
 | `04_market.md` | kline volumes described *"for the kline period"* | *"(last 24h)"* | A kline bar is a period, not 24 h |
 | `08_websocket.md` | TP/SL `status` is `NEW`/`CANCELED`/`SYSTEM_CANCELED`/`FILLED`/`FAILED`, and the page **explicitly disclaims** `INIT`, `PENDING_CANCEL`, `TRIGGER_WAIT_PLACE` and says *"Do not document `PART_FILLED` on this channel"* | `INIT`, `NEW`, `PART_FILLED`, `CANCELED`, `FILLED` | Documented a status that cannot occur; omitted two that can, including `SYSTEM_CANCELED` — which is how a venue-initiated cancel is told from a user-initiated one |
 | `08_websocket.md` | TP/SL quantities are *"Omitted if unused"* | *"At least one of `tpQty`/`slQty` is required"* | **Invented requirement.** Removed |
+| `08_websocket.md` | Balance channel `ch` is **`balance`** (stated twice) | `wallet` | **Would break code.** Silent repair matching Cachy's subscribe name; no balance push could ever arrive. Proven live 2026-12-13 (BUG-0579), corrected with note |
 
 The policy this set should have followed, and now states in its front matter:
 **transcribe verbatim, and mark every repair.** A reader who cannot tell which

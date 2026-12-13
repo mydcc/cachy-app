@@ -310,7 +310,9 @@ export function dispatchMessage(parsed: ParseOutcome, context: DispatchContext) 
           omsService.updateOrder(mapToOMSOrder(safeItem));
         }
       }
-    } else if (validatedChannel === "wallet") {
+    // BUG-0579: the venue pushes balance updates on ch "balance"
+    // (proven live 2026-12-13); "wallet" is the legacy alias.
+    } else if (validatedChannel === "balance" || validatedChannel === "wallet") {
       const data = (validatedMessage as Record<string, unknown>).data as Record<string, unknown>;
       if (data) {
         if (Array.isArray(data)) data.forEach((item: Record<string, unknown>) => accountState.updateBalanceFromWs(item));

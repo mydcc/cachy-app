@@ -1106,8 +1106,23 @@ export class BitunixWebSocketService {
 
       if (parsed.type === "validated") {
         const validatedMessage = parsed.message;
-        if (validatedMessage.event === "login") {
-          if (validatedMessage.code === 0 || validatedMessage.code === "0" || validatedMessage.msg === "success") {
+        // BUG-0579: the venue's login reply, observed live 2026-12-13, is
+        // {op:"login", data:{nonce, result:true}} — it carries no
+        // event/code/msg, so the legacy check below never fired and
+        // subscribePrivate() never ran. Fail closed: an op-login reply
+        // subscribes only on an explicit result:true.
+        const loginData = validatedMessage.data;
+        const loginResult =
+          loginData && typeof loginData === "object" && !Array.isArray(loginData)
+            ? (loginData as Record<string, unknown>).result
+            : undefined;
+        const isLoginReply = validatedMessage.op === "login" || validatedMessage.event === "login";
+        if (isLoginReply) {
+          const loginSucceeded =
+            loginResult === true ||
+            (validatedMessage.op !== "login" &&
+              (validatedMessage.code === 0 || validatedMessage.code === "0" || validatedMessage.msg === "success"));
+          if (loginSucceeded) {
             if (settingsState.enableNetworkLogs) logger.log("network", "Login successful");
             this.isAuthenticated = true;
             this.backoffDelayPrivate = INITIAL_BACKOFF_DELAY;
@@ -1117,7 +1132,7 @@ export class BitunixWebSocketService {
             // Back after a gap: what the venue sent meanwhile is unknown here.
             announcePrivateStreamGap();
           } else {
-            logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code}`);
+            logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code || loginResult}`);
             this.cleanup("private");
           }
           return;
@@ -1363,11 +1378,16 @@ export class BitunixWebSocketService {
 
   private subscribePrivate() {
     if (!this.isAuthenticated || !this.wsPrivate) return;
-    // "tp_sl" carries bracket TP/SL leg attach/detach as its own event,
-    // independent of "order" — Bitunix attaches the two legs to a resting
-    // order asynchronously and does not reliably echo both back on the same
-    // "order" push (docs/bitunix-api/08_websocket.md:294-326).
-    const channels = ["position", "order", "wallet", "tp_sl"];
+    // "tp_sl" is kept as its own event, independent of "order": the two
+    // legs attach asynchronously and are not reliably echoed on the same
+    // "order" push. The channel NAME itself is unverified against the
+    // live gateway (BUG-0579, carried in FEAT-0949).
+    // BUG-0579: "balance" is the venue-proven name (live push
+    // {ch:"balance", data:{coin, available, ...}} observed 2026-12-13);
+    // "wallet" never matched. "tp_sl" remains unverified against the
+    // live gateway — tracked in FEAT-0949, do not rename on doc
+    // evidence alone.
+    const channels = ["position", "order", "balance", "tp_sl"];
     const args = channels.map((ch) => ({ ch }));
     const payload = { op: "subscribe", args: args };
     try {

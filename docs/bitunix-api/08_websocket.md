@@ -139,6 +139,22 @@ Request example:
 }
 ```
 
+#### Login reply — observed live 2026-12-13 (not in the vendor pages)
+
+The vendor pages document the login *request* only. On the private socket
+the venue first sends a connect acknowledgement, then the login reply:
+
+```json
+{ "op": "connect", "data": { "result": true } }
+{ "op": "login", "data": { "nonce": "<echoed nonce>", "result": true } }
+```
+
+There is no `event`, `code`, or `msg` field. Cachy waited for
+`event:"login"` until BUG-0579 (2026-12-13), so `subscribePrivate()` never
+ran and no private channel was ever subscribed. Success must key on
+`op:"login"` + `data.result:true`; a reply with `result:false` is a failed
+login. The failure-reply shape beyond `result:false` was not observed.
+
 ### Login signature code examples
 
 **Go:**
@@ -195,27 +211,28 @@ Source: https://www.bitunix.com/api-docs/futures/websocket/private/Balance%20Cha
 ### Description
 Balance updates.
 
-> #### ⚠️ The wire channel name is disputed: this mirror says `wallet`, the vendor says `balance`
+> #### ✅ Resolved 2026-12-13 (BUG-0579): the wire channel name is `balance`
 >
-> The vendor's `ch` row reads **"Channel name: `balance`"**. This mirror records
-> `wallet`, and Cachy subscribes with `wallet`
-> ([`subscribePrivate` in bitunixWs.ts](../../src/services/bitunixWs.ts)) — so
-> the code and this mirror agree with each other and disagree with the vendor.
+> The vendor's `ch` row reads **"Channel name: `balance`"**. This mirror
+> previously recorded `wallet` — a silent repair of the vendor page to match
+> Cachy's code — and Cachy subscribed with `wallet`
+> ([`subscribePrivate` in bitunixWs.ts](../../src/services/bitunixWs.ts)).
 >
-> Unlike the `tp_sl` case there is no comment in the code justifying the choice,
-> and the vendor's WebSocket connect page publishes no authoritative list of
-> private channel names — so **nothing outside this mirror corroborates
-> `wallet`**.
->
-> If `balance` is the correct name, the subscribe is rejected and **no balance
-> update ever arrives**, silently. A client that treats the WebSocket as the
-> live balance source would show a stale figure indefinitely. **Resolving this
-> needs a credentialed check against the live gateway.**
+> **Correction (2026-12-13):** a credentialed live check settled it. After
+> the account holder transferred 1 USDT Futures→Spot (no order), the venue
+> pushed `{ch:"balance", ts, data:{coin, available, frozen,
+> isolationFrozen, crossFrozen, margin, isolationMargin, crossMargin,
+> expMoney}}` on the private socket, and the UI available balance moved by
+> exactly −1.0 USDT. The vendor was right; `wallet` never matched and no
+> balance push could arrive on it. Cachy now subscribes to `balance`
+> (BUG-0579). Whether an explicit subscribe is required or the venue
+> auto-subscribes after login remains untested — the check subscribed both
+> spellings. The `tp_sl` dispute below is still open (FEAT-0949).
 
 ### Push Parameters
 | Parameter         | Type     | Description |
 |-------------------|----------|-------------|
-| ch                | String   | Channel name — vendor says `balance`, this mirror says `wallet` (see above) |
+| ch                | String   | Channel name: `balance` — vendor wording; corrected 2026-12-13 (was `wallet`, see above) |
 | ts                | Int64    | Timestamp |
 | data              | Object   | |
 | > coin            | String   | Coin |
@@ -880,5 +897,5 @@ Push data example:
 This file documents the full exchange surface. Cachy wires a subset:
 
 - Public: `ticker`, `trade`, `depth_book5`, `market_kline_*` (natively for `1min, 5min, 15min, 30min, 60min, 4h, 1day, 1week, 1month`; the rest synthesized — see `timeframes.md`), `price`. `mark_kline_*`, `tickers` batch, `depth_books/book1/book15` are intentionally unwired.
-- Private: `position`, `order`, `wallet`, `tp_sl` (see Private Channels above).
+- Private: `position`, `order`, `balance`, `tp_sl` (see Private Channels above; `balance` corrected 2026-12-13, BUG-0579).
 - Funding rate: REST batch returns percent and is divided by 100 in `apiService.fetchBitunixFundingRates`; the REST history endpoint returns a fraction and is not divided. WS `price.fr` is no longer normalised because that path is unused — see `QUICK_REFERENCE.md`.

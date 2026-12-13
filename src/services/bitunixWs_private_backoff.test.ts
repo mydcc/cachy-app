@@ -129,4 +129,33 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
     expect(internals.wsPrivate).toBeNull();
     expect(internals.reconnectTimerPrivate).toBeNull();
   });
+
+  it("subscribes to the private channels including balance on the observed op-login reply (BUG-0579)", () => {
+    // Live reply observed 2026-12-13 on dev.cachy.app:
+    // {op:"login", data:{nonce, result:true}} — no event/code/msg fields.
+    internals.backoffDelayPrivate = 22500;
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
+
+    expect(internals.backoffDelayPrivate).toBe(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(send.mock.calls[0][0] as string);
+    expect(payload.op).toBe("subscribe");
+    const channels = payload.args.map((a: { ch: string }) => a.ch);
+    expect(channels).toEqual(expect.arrayContaining(["position", "order", "balance", "tp_sl"]));
+    expect(channels).not.toContain("wallet");
+  });
+
+  it("does not subscribe and cleans up when the op-login reply reports result:false (BUG-0579)", () => {
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: false } }, "private");
+
+    expect(send).not.toHaveBeenCalled();
+    expect(internals.wsPrivate).toBeNull();
+    expect(internals.reconnectTimerPrivate).toBeNull();
+  });
 });
