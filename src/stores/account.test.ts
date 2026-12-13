@@ -221,8 +221,22 @@ describe('AccountManager', () => {
             }),
         ).not.toThrow();
 
-        expect(accountState.assets).toHaveLength(1);
-        expect(accountState.assets[0].total.toString()).toBe('0');
+        // Review-swarm PR #4944: an unparseable `available` must never
+        // manufacture a live "0 balance" — refuse the frame entirely
+        // (no asset created) instead of zero-filling every field.
+        expect(accountState.assets).toHaveLength(0);
+        expect(accountState.balanceWsAt).toBe(0);
+    });
+
+    it('keeps the previous balance when a push lacks available', () => {
+        accountState.updateBalanceFromWs({ coin: 'USDT', available: '100', margin: '5', frozen: '1' });
+        expect(accountState.assets[0]?.available.toString()).toBe('100');
+        const wsAt = accountState.balanceWsAt;
+
+        accountState.updateBalanceFromWs({ coin: 'USDT', margin: '5' });
+
+        expect(accountState.assets[0]?.available.toString()).toBe('100');
+        expect(accountState.balanceWsAt).toBe(wsAt);
     });
 
     // The wallet channel (08_websocket.md's Balance Channel) also carries

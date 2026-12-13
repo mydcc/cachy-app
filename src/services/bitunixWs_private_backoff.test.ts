@@ -18,6 +18,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { bitunixWs } from "./bitunixWs";
+import { logger } from "./logger";
 
 vi.mock("./logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), log: vi.fn(), debug: vi.fn() },
@@ -30,6 +31,8 @@ type WsInternals = {
   reconnectTimerPrivate: ReturnType<typeof setTimeout> | null;
   isReconnectingPrivate: boolean;
   handleMessage: (message: unknown, type: "public" | "private") => void;
+  isAuthenticated: boolean;
+  isDestroyed: boolean;
   cleanup: (type: "public" | "private") => void;
   destroy: () => void;
   wsPrivate: WebSocket | null;
@@ -128,5 +131,78 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
 
     expect(internals.wsPrivate).toBeNull();
     expect(internals.reconnectTimerPrivate).toBeNull();
+  });
+
+  it("subscribes to the private channels including balance on the observed op-login reply (BUG-0579)", () => {
+    // Live reply observed 2026-12-13 on dev.cachy.app:
+    // {op:"login", data:{nonce, result:true}} — no event/code/msg fields.
+    internals.backoffDelayPrivate = 22500;
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
+
+    expect(internals.backoffDelayPrivate).toBe(1000);
+    expect(send).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(send.mock.calls[0][0] as string);
+    expect(payload.op).toBe("subscribe");
+    const channels = payload.args.map((a: { ch: string }) => a.ch);
+    expect(channels).toEqual(expect.arrayContaining(["position", "order", "balance", "tpsl"]));
+    expect(channels).not.toContain("wallet");
+    expect(channels).not.toContain("tp_sl");
+  });
+
+  it("does not subscribe and cleans up when the op-login reply reports result:false (BUG-0579)", () => {
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: false } }, "private");
+
+    expect(send).not.toHaveBeenCalled();
+    expect(internals.wsPrivate).toBeNull();
+    expect(internals.reconnectTimerPrivate).toBeNull();
+  });
+
+  it("retries under backoff instead of dying when the op-login reply shape is unrecognized (swarm #1)", () => {
+    // The destroy() test above leaves the singleton flagged destroyed;
+    // scheduleReconnect() rightly refuses while destroyed.
+    internals.isDestroyed = false;
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+
+    // No result field at all (shape drift): fail closed on subscribing,
+    // but do NOT leave the private stream dead for the session.
+    internals.handleMessage({ op: "login", data: { nonce: "abc123" } }, "private");
+
+    expect(send).not.toHaveBeenCalled();
+    expect(internals.wsPrivate).toBeNull();
+    expect(internals.reconnectTimerPrivate).not.toBeNull();
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      "network",
+      expect.stringContaining("not recognized"),
+    );
+  });
+
+  it("does not authenticate on a login reply arriving on the public socket (swarm #4)", () => {
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+    internals.isAuthenticated = false;
+
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "public");
+
+    expect(internals.isAuthenticated).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("subscribes only once when the login ack repeats on the same connection (swarm #5)", () => {
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+    internals.cleanup("private");
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
+
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

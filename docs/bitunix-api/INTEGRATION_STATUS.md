@@ -149,8 +149,8 @@ exchange.
 | `trade` (public trades) | public | ✅ | |
 | `order` | private | ✅ | |
 | `position` | private | ✅ | |
-| `wallet` (balance) | private | ✅ | Fields `expMoney`, `isolationFrozen`, `crossFrozen` are received and shown in `AccountSummary`/`AccountTooltip` |
-| `tp_sl` (TP/SL channel) | private | ✅ | Each leg (TP/SL) arrives as its own push, not atomically together — `tpSlState.updateFromWs()` updates per leg |
+| `balance` (was `wallet`) | private | ✅ | Wire name proven live 2026-12-13 (BUG-0579). Fields `expMoney`, `isolationFrozen`, `crossFrozen` are received and shown in `AccountSummary`/`AccountTooltip` |
+| `tpsl` (TP/SL channel; was `tp_sl`) | private | ✅ | Wire name proven live 2026-12-13 (BUG-0579): CREATE carried the TP leg, the later CLOSE frame carried TP and SL fields together — `tpSlState.updateFromWs()` updates per push |
 
 Important documentation note (from `07_trade.md`/`06_tp_sl.md`): a successful
 REST response on an order-changing endpoint does **not** guarantee the operation
@@ -176,7 +176,7 @@ All of these are surfaced today:
   `tradeService.fetchPositionTiers`
 - Trading pair limits (precision, min/max order sizes, max leverage) — order
   panel and `tradeService.placeOrder`
-- `expMoney`, `isolationFrozen`, `crossFrozen` from the wallet channel —
+- `expMoney`, `isolationFrozen`, `crossFrozen` from the balance channel —
   `AccountSummary` and `AccountTooltip`
 
 ---
@@ -198,7 +198,7 @@ All of these are surfaced today:
 5. ~~**Native endpoints instead of client loops**~~ — done:
    `cancel_all_orders`, `close_all_position`, `flash_close_position`,
    `modify_order`
-6. ~~**Subscribe to the private TP/SL WS channel**~~ — done: `tp_sl` channel
-   subscribed, `tpSlState.updateFromWs()` processes pushes live instead of only
+6. ~~**Subscribe to the private TP/SL WS channel**~~ — done: `tpsl` channel
+   subscribed (name corrected 2026-12-13, BUG-0579), `tpSlState.updateFromWs()` processes pushes live instead of only
    via the 30s REST cache
 7. Nice-to-have: `tickers` batch channel (best bid/ask)

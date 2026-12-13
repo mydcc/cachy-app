@@ -475,7 +475,7 @@ To balance **Responsiveness** vs. **Rate Limits**, Cachy uses a hybrid approach:
    - Fetches recent Kline history (for RSI/ATR calculation).
 2. **Real-Time (WebSocket)**:
    - **Public Channels**: `ticker`, `trade`, `depth_book5` (plus `price`). Used for charting and price updates.
-   - **Private Channels** (Bitunix): `order`, `position`, `wallet` (plus `tp_sl`). Used to update the User Dashboard. Bitget's private socket is not used (ADR-0023).
+   - **Private Channels** (Bitunix): `order`, `position`, `balance` (plus `tpsl`). Used to update the User Dashboard. Bitget's private socket is not used (ADR-0023).
    - _Heartbeat Logic_: A "Watchdog" timer in `BitunixWebSocketService` kills and restarts the connection if no "Pong" is received within 20 seconds, to keep the stream alive.
 
 ### The "Safe Swap" Synchronization Protocol

@@ -21,6 +21,7 @@ import { dispatchMessage, type DispatchContext } from "./channelDispatch";
 import { setTpSlWsUpdateHandler } from "../tpslNormalize";
 import { marketState } from "../../stores/market.svelte";
 import { tpSlState, type RawWsTpSl } from "../../stores/tpsl.svelte";
+import { accountState } from "../../stores/account.svelte";
 
 vi.mock("../../stores/market.svelte", () => ({
   marketState: {
@@ -290,6 +291,28 @@ describe("dispatchMessage tp_sl channel", () => {
     );
   });
 
+  it("forwards the venue-proven tpsl push to tpSlState.updateFromWs (BUG-0579)", () => {
+    const ctx = makeContext();
+    // Live frame observed 2026-12-13: {ch:"tpsl", data:{event:"CREATE",
+    // status:"NEW", tpPrice, tpStopType, tpOrderType, ...}} — the venue
+    // name has no underscore; "tp_sl" never matched.
+    dispatchMessage(
+      {
+        type: "validated",
+        message: {
+          ch: "tpsl",
+          data: { event: "CREATE", orderId: "42", positionId: "9", symbol: "SOLUSDT", status: "NEW", tpPrice: "56.8", tpStopType: "MARK_PRICE", tpOrderType: "MARKET" },
+        },
+      },
+      ctx,
+    );
+
+    expect(tpSlState.updateFromWs).toHaveBeenCalledTimes(1);
+    expect(tpSlState.updateFromWs).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: "42", tpPrice: "56.8" }),
+    );
+  });
+
   it("forwards each item of an array push individually", () => {
     const ctx = makeContext();
 
@@ -308,5 +331,34 @@ describe("dispatchMessage tp_sl channel", () => {
     );
 
     expect(tpSlState.updateFromWs).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("dispatchMessage balance channel (BUG-0579)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("forwards the venue-proven balance push to accountState.updateBalanceFromWs", () => {
+    const ctx = makeContext();
+    // Live frame observed 2026-12-13 after a 1 USDT Futures->Spot transfer:
+    // {ch:"balance", ts, data:{coin, available, frozen, isolationFrozen,
+    // crossFrozen, margin, isolationMargin, crossMargin, expMoney}}
+    const data = {
+      coin: "USDT",
+      available: "148.4730924865305693",
+      frozen: "0",
+      isolationFrozen: "0",
+      crossFrozen: "0",
+      margin: "0",
+      isolationMargin: "0",
+      crossMargin: "0",
+      expMoney: "148.4730924865305693",
+    };
+
+    dispatchMessage({ type: "validated", message: { ch: "balance", ts: 1765639620000, data } }, ctx);
+
+    expect(accountState.updateBalanceFromWs).toHaveBeenCalledTimes(1);
+    expect(accountState.updateBalanceFromWs).toHaveBeenCalledWith(data);
   });
 });
