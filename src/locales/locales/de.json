@@ -1542,6 +1542,8 @@
       "tagLabel": "Tag",
       "searchLabel": "Suche",
       "dateRangeLabel": "Zeitraum",
+      "filterButton": "Filter",
+      "customRange": "Benutzerdefiniert",
       "noMatchingTrades": "Keine Trades entsprechen den aktiven Filtern."
     },
     "drawer": {

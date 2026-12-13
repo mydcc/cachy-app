@@ -1346,6 +1346,8 @@ export type TranslationKey =
   | "journal.filters.tagLabel"
   | "journal.filters.searchLabel"
   | "journal.filters.dateRangeLabel"
+  | "journal.filters.filterButton"
+  | "journal.filters.customRange"
   | "journal.filters.noMatchingTrades"
   | "journal.drawer.title"
   | "journal.drawer.close"

@@ -132,12 +132,23 @@ afterAll(() => {
 });
 
 describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
-    it("renders zero native <select> elements in Tab I and keeps visible labels on filter dropdowns", () => {
+    it("renders zero native <select> elements in Tab I and keeps visible labels on filter dropdowns inside the filter popover", () => {
         render();
 
         const tableView = host.querySelector('[data-testid="journal-table-view"]');
         expect(tableView).not.toBeNull();
         expect(tableView!.querySelectorAll("select").length).toBe(0);
+
+        // Popovers are collapsed by default so the toolbar stays on a single row
+        expect(host.querySelector('[data-testid="filter-popover"]')).toBeNull();
+
+        const filterBtn = host.querySelector<HTMLButtonElement>("#journal-filter-popover-btn");
+        expect(filterBtn).not.toBeNull();
+        filterBtn!.click();
+        flushSync();
+
+        const popover = host.querySelector('[data-testid="filter-popover"]');
+        expect(popover).not.toBeNull();
 
         for (const id of [
             "journal-filter-symbol",
@@ -146,16 +157,26 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
             "journal-filter-status",
             "journal-filter-tag",
         ]) {
-            const trigger = host.querySelector(`#${id}`);
-            const label = host.querySelector(`label[for="${id}"]`);
+            const trigger = popover!.querySelector(`#${id}`);
+            const label = popover!.querySelector(`label[for="${id}"]`);
             expect(trigger).not.toBeNull();
             expect(label).not.toBeNull();
             expect(label!.textContent?.trim().length).toBeGreaterThan(0);
         }
+
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        flushSync();
+        expect(host.querySelector('[data-testid="filter-popover"]')).toBeNull();
     });
 
-    it("groups date-range inputs with quick presets and highlights the active preset", () => {
+    it("groups date-range inputs with quick presets inside the timeframe popover and highlights the active preset", () => {
         render();
+
+        expect(host.querySelector('[data-testid="date-range-bar"]')).toBeNull();
+        const timeframeBtn = host.querySelector<HTMLButtonElement>("#journal-timeframe-popover-btn");
+        expect(timeframeBtn).not.toBeNull();
+        timeframeBtn!.click();
+        flushSync();
 
         const bar = host.querySelector('[data-testid="date-range-bar"]');
         expect(bar).not.toBeNull();

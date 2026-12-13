@@ -1542,6 +1542,8 @@
       "tagLabel": "Tag",
       "searchLabel": "Search",
       "dateRangeLabel": "Period",
+      "filterButton": "Filters",
+      "customRange": "Custom",
       "noMatchingTrades": "No trades match the active filters."
     },
     "drawer": {
