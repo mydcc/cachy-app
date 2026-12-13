@@ -73,24 +73,37 @@ than attempt 1.
   rejection and its body carries the venue's code and message, which the
   client keeps as `rawMessage`.
 
-Still sending unrounded prices (not built by the calculator, open here):
+Price paths outside the calculator, checked (2026-12-13):
 
-- Live grid stops (`gridRange.ts` → `liveGridOps.ts` → `placePositionTpSl`,
-  no `tickSize`): live money; a venue rejection halts that direction.
-- Bot entries (`botOrders.ts` `stopPriceFor`): paper-only today (ADR-0028).
+- Live grid stops: **already safe.** `liveGridEnvironment.ts` rounds every
+  stop with `atTick` before it reaches `placePositionTpSl` — long up, short
+  down, from the symbol's `priceStep` (= 10^-`quotePrecision`). Pinned by the
+  test "puts the stop at the symbol's tick, toward the position": a `38000.04`
+  range stop is sent as `38000.1`. A live grid refuses to start without steps
+  (`SYMBOL_STEPS_UNKNOWN`). A running grid whose metadata was evicted falls
+  back to the computed price, which the venue may reject — that refusal halts
+  the grid's openings; it does not widen the stop.
+- Live grid openings: already rounded by `gridLines` when `priceStep` is known
+  (BUG-0898); a live grid does not start without steps.
+- Bot entries (`botOrders.ts` `stopPriceFor`): unrounded, but paper-only today
+  (ADR-0028). Must round before FEAT-0035 makes bots live: BUG-0963.
 - A `LIMIT`/trigger entry price finer than the tick is now refused, not rounded
   and not sent.
 - Missing `quotePrecision`: refused before sizing (fail closed). Missing
   `symbolMeta` altogether was already refused by BUG-0501.
 - The cache is venue-independent, so a provider switch reuses the other
   venue's precision: BUG-0961 (fixed in its own PR).
+- Grid stops and grid openings audited the same day: both already round to the
+  symbol's tick on the live path. The earlier note that grid stops were sent
+  unrounded was wrong — see the checked list above.
 
 ## State (2026-12-13)
 
 The branch `fix/bracket-order-price-precision` merged as #4964. That covers the
-bracket-price precision part; the live capture, the UI surfacing of a venue
-rejection and the open grid-stop path are criteria that remain unchecked, so the
-item is **not** done.
+bracket-price precision part; the live capture and the UI surfacing of a venue
+rejection are criteria that remain unchecked, so the item is **not** done. The
+grid-stop and bot-entry paths were audited, not changed: the grid path already
+rounds, the bot path is paper-only and tracked as BUG-0963.
 
 The `in-progress` claim was dropped after that merge: a merged branch with a
 live claim fails `npm run backlog:check:stale` for every open PR and stops other
@@ -108,8 +121,8 @@ Done in `fix/bracket-order-price-precision` (ADR-0035):
 4. A target that would round below one tick is refused.
 5. The TP input mask and its spin step follow `quotePrecision`.
 
-Still open, separate paths: live grid stops (real money), bot entries (paper),
-and the venue response capture that would prove the cause.
+Still open: the venue response capture that would prove the cause, and
+bot-entry precision before bots may trade live (BUG-0963).
 
 ## Acceptance criteria
 
