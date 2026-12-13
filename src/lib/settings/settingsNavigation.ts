@@ -21,6 +21,8 @@ import type { SettingsIndexEntry } from "./settingsIndex";
 export interface SettingsNavState {
     settingsTab: string;
     settingsTradingSubTab: string;
+    /** The indicator panel's category pills inside the Chart tab. */
+    settingsIndicatorCategory: string;
     settingsVisualsSubTab: string;
     settingsAiSubTab: string;
     settingsConnectionsSubTab: string;
@@ -30,6 +32,7 @@ export interface SettingsNavState {
 /** Rail tab id -> the `uiState` key that remembers its sub-tab. */
 const SUB_TAB_KEY = {
     trading: "settingsTradingSubTab",
+    chart: "settingsIndicatorCategory",
     visuals: "settingsVisualsSubTab",
     ai: "settingsAiSubTab",
     connections: "settingsConnectionsSubTab",
