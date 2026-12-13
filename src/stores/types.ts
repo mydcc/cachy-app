@@ -213,6 +213,12 @@ export interface JournalEntry {
    * a back-filled guess would be worse than leaving history unchanged.
    */
   exitOrigin?: "bot" | "manual";
+  /**
+   * Optional chart/strategy timeframe (e.g. "15m", "1h", "4h") the trade was
+   * planned or evaluated on. Absent means unknown (e.g. venue-synced or legacy
+   * entries); ATR repair is fail-closed and only computes when known.
+   */
+  timeframe?: string;
 }
 
 export interface JournalGroupSummary {

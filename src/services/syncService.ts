@@ -589,7 +589,7 @@ export const syncService = {
           }
 
           // MAE/MFE & ATR
-          let mae, mfe, efficiency, atrValue;
+          let mae, mfe, efficiency, atrValue, syncedTimeframe;
           try {
             if (posTime > 0 && closeTime > posTime) {
               const interval = calculateInterval(posTime, closeTime);
@@ -598,6 +598,7 @@ export const syncService = {
               const klines = klineCache.getKlines(p.symbol, interval, posTime, closeTime);
 
               if (klines?.length > 0) {
+                syncedTimeframe = interval;
                 let maxHigh = new Decimal(0),
                   minLow = new Decimal(Infinity);
                 klines.forEach((k: Kline) => {
@@ -698,6 +699,7 @@ export const syncService = {
             tags: [],
             fundingFee: funding,
             atrValue,
+            timeframe: syncedTimeframe,
             exitDate: new Date(closeTime).toISOString(),
           };
         });

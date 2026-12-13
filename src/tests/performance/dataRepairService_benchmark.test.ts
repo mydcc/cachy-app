@@ -28,12 +28,6 @@ vi.mock('../../services/apiService', () => ({
   }
 }));
 
-vi.mock('../../stores/settings.svelte', () => ({
-  settingsState: {
-    repairTimeframe: '15m',
-  }
-}));
-
 vi.mock('../../lib/calculator', () => ({
   calculator: {
     calculateATR: vi.fn(() => ({ isNaN: () => false })),
@@ -68,6 +62,7 @@ describe('DataRepairService fetchSmartKlines Concurrency Benchmark', () => {
         id: '1',
         symbol: 'BTCUSDT',
         status: 'Won',
+        timeframe: '15m',
         date: '2023-01-01T00:00:00Z',
         provider: 'custom',
       }

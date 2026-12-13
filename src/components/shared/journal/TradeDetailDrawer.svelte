@@ -32,6 +32,13 @@
     { value: "Lost", label: $_("journal.filterLost") },
     { value: "Closed", label: $_("journal.filterClosed") },
   ]);
+  let timeframeOptions = $derived([
+    { value: "", label: $_("journal.drawer.timeframeUnknown") },
+    ...["1m", "5m", "15m", "30m", "1h", "4h", "1d"].map((tf) => ({
+      value: tf,
+      label: tf,
+    })),
+  ]);
   interface Props {
     trade: JournalEntry | null;
     currency?: string;
@@ -305,6 +312,26 @@
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("dashboard.generalInputs.leverage")}</span>
             <span class="font-mono font-bold">{trade.leverage ? `${trade.leverage}x` : "—"}</span>
+          </div>
+          <div>
+            <span class="text-[var(--text-secondary)] block mb-1">{$_("journal.drawer.timeframe")}</span>
+            <SelectDropdown
+              id="drawer-trade-timeframe"
+              label={$_("journal.drawer.timeframe")}
+              value={trade.timeframe || ""}
+              options={timeframeOptions}
+              onSelect={(v) => {
+                const nextTf = v || undefined;
+                if (nextTf !== trade.timeframe) {
+                  onUpdateTrade?.(trade.id, { timeframe: nextTf, atrValue: undefined });
+                  if (nextTf) {
+                    import("../../../services/dataRepairService")
+                      .then(({ dataRepairService }) => dataRepairService.repairMissingAtr(() => {}))
+                      .catch(() => {});
+                  }
+                }
+              }}
+            />
           </div>
           {#if trade.atrValue}
             <div>

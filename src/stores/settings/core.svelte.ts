@@ -171,7 +171,6 @@ export class CoreSettingsStore {
   );
   chartHistoryLimit = $state<number>(defaultSettings.chartHistoryLimit);
   chartRenderIntervalMs = $state<number>(defaultSettings.chartRenderIntervalMs);
-  repairTimeframe = $state<string>(defaultSettings.repairTimeframe);
   // Chart view state
   chartPriceScaleMode = $state<ChartPriceScaleMode>(
     defaultSettings.chartPriceScaleMode,

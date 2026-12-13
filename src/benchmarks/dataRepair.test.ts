@@ -13,19 +13,13 @@ vi.mock("../services/apiService", () => {
   };
 });
 
-vi.mock("../stores/settings.svelte", () => ({
-  settingsState: {
-    repairTimeframe: "15m",
-  },
-}));
-
 vi.mock("../lib/calculator", () => ({
   calculator: {
     calculateATR: vi.fn(() => ({ isNaN: () => false, toString: () => "123" })),
   },
 }));
 
-// Also mock logger to suppress noise
+// Logger mock to suppress noise
 vi.mock("../services/logger", () => ({
   logger: {
     warn: vi.fn(),
@@ -42,6 +36,7 @@ describe("dataRepairService performance", () => {
         id: i,
         symbol: "BTCUSDT",
         status: "Won",
+        timeframe: "15m",
         entryDate: new Date().toISOString(),
         tradeType: "Long",
         entryPrice: 50000,

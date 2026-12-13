@@ -154,6 +154,10 @@ describe("FEAT-0895 — journal main tabs", () => {
 
         expect(host.querySelector('[data-testid="journal-table-view"]')).not.toBeNull();
         expect(host.querySelector('[data-testid="journal-bot-cards"]')).toBeNull();
+
+        requireEl<HTMLElement>("#journal-filter-popover-btn").click();
+        flushSync();
+
         expect(
             requireEl<HTMLElement>('[data-testid="origin-filter"]').getAttribute(
                 "data-value",

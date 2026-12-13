@@ -18,19 +18,13 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { dataRepairService } from "../../services/dataRepairService";
-    import { settingsState } from "../../stores/settings.svelte";
     import { _ } from "../../locales/i18n";
     import Button from "../shared/Button.svelte";
-    import SelectDropdown from "../shared/SelectDropdown.svelte";
 
     let missingAtrCount = $state(0);
+    let blockedAtrCount = $state(0);
     let missingMfeMaeCount = $state(0);
     let invalidSymbolCount = $state(0);
-
-    const timeframeOptions = ["1m", "5m", "15m", "1h", "4h", "1d"].map((tf) => ({
-        value: tf,
-        label: tf,
-    }));
 
     let isScanning = $state(false);
     let isRepairing = $state(false);
@@ -42,13 +36,18 @@
         isScanning = true;
         try {
             missingAtrCount = dataRepairService.scanForMissingAtr();
+            blockedAtrCount = dataRepairService.scanForBlockedAtr();
             missingMfeMaeCount = dataRepairService.scanForMissingMfeMae();
             invalidSymbolCount = dataRepairService.scanForInvalidSymbols();
 
             const totalIssues =
                 missingAtrCount + missingMfeMaeCount + invalidSymbolCount;
 
-            if (totalIssues === 0) {
+            if (totalIssues === 0 && blockedAtrCount > 0) {
+                statusMessage = $_("settings.data.atrBlockedStatus", {
+                    values: { count: blockedAtrCount },
+                });
+            } else if (totalIssues === 0) {
                 statusMessage = $_("settings.data.statusClean");
             } else {
                 statusMessage = $_("settings.data.statusIssues", { values: { count: totalIssues } });
@@ -137,31 +136,6 @@
         </Button>
     </div>
 
-    <div
-        class="mb-6 p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)] flex flex-wrap items-center justify-between gap-3"
-        data-setting-id="system.data.repairTimeframe"
-    >
-        <div class="min-w-0 flex-1">
-            <h4 class="font-medium text-[var(--text-primary)]">
-                {$_("settings.data.repairTimeframe")}
-            </h4>
-            <p class="text-sm text-[var(--text-secondary)]">
-                {$_("settings.data.repairTimeframeDesc")}
-            </p>
-        </div>
-        <div class="w-24 shrink-0">
-            <SelectDropdown
-                id="data-maintenance-atr-timeframe"
-                label={$_("settings.data.repairTimeframe")}
-                value={settingsState.repairTimeframe || "15m"}
-                options={timeframeOptions}
-                onSelect={(v) => {
-                    if (!isRepairing) settingsState.repairTimeframe = v;
-                }}
-            />
-        </div>
-    </div>
-
     <div class="space-y-4">
         <div
             class="flex items-center justify-between p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)]"
@@ -173,6 +147,13 @@
                 <p class="text-sm text-[var(--text-secondary)]">
                     {$_("settings.data.atrDesc")}
                 </p>
+                {#if blockedAtrCount > 0}
+                    <p class="text-xs text-[var(--warning-color)] mt-1">
+                        {$_("settings.data.atrBlockedHint", {
+                            values: { count: blockedAtrCount },
+                        })}
+                    </p>
+                {/if}
             </div>
             <div class="flex gap-2">
                 {#if missingAtrCount > 0 && !isRepairing}
@@ -186,7 +167,13 @@
                     </Button>
                 {:else}
                     <div class="text-[var(--text-secondary)] italic px-4 py-2">
-                        {isScanning ? "..." : missingAtrCount === 0 ? "OK" : ""}
+                        {isScanning
+                            ? "..."
+                            : missingAtrCount === 0
+                              ? blockedAtrCount > 0
+                                  ? `${blockedAtrCount}`
+                                  : "OK"
+                              : ""}
                     </div>
                 {/if}
             </div>

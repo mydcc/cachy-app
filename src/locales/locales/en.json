@@ -1450,8 +1450,7 @@
       "net": "Net",
       "screenshotAlt": "Trade Screenshot",
       "mostProfitableStrategy": "Best Strategy",
-      "topAsset": "Top Asset",
-      "maintenance": "Maintenance"
+      "topAsset": "Top Asset"
     },
     "placeholder": {
       "notes": "Add notes..."
@@ -1542,12 +1541,16 @@
       "tagLabel": "Tag",
       "searchLabel": "Search",
       "dateRangeLabel": "Period",
+      "filterButton": "Filters",
+      "customRange": "Custom",
       "noMatchingTrades": "No trades match the active filters."
     },
     "drawer": {
       "title": "Trade Details",
       "close": "Close",
       "details": "Details",
+      "timeframe": "Timeframe",
+      "timeframeUnknown": "Unknown",
       "feeBreakdown": "Fee Breakdown",
       "entryFee": "Entry Fee",
       "exitFee": "Exit Fee",
@@ -2667,10 +2670,10 @@
       "scanning": "Scanning...",
       "repair": "Repair",
       "correct": "Correct",
-      "repairTimeframe": "ATR Fallback Timeframe",
-      "repairTimeframeDesc": "Used to compute missing ATR values. MFE/MAE automatically adapts to each trade's duration.",
       "atrTitle": "Volatility Matrix (ATR)",
-      "atrDesc": "Checks for trades without ATR value and fetches it automatically.",
+      "atrDesc": "Computes missing ATR values for trades with a known timeframe.",
+      "atrBlockedStatus": "{count} trades without ATR — set a timeframe in the trade drawer.",
+      "atrBlockedHint": "{count} trades without ATR are waiting for a timeframe in the trade drawer.",
       "mfeMaeTitle": "Execution Metrics (MFE/MAE)",
       "mfeMaeDesc": "Calculates Maximum Favorable Excursion (MFE) and Maximum Adverse Excursion (MAE).",
       "symbolsTitle": "Clean Symbols",
@@ -2679,8 +2682,7 @@
       "statusIssues": "{count} issues found.",
       "repairingAtr": "Starting ATR repair...",
       "repairingMfeMae": "Starting MFE/MAE repair...",
-      "repairingSymbols": "Starting symbol cleanup...",
-      "maintenanceTitle": "Data Maintenance"
+      "repairingSymbols": "Starting symbol cleanup..."
     },
     "enableCmcContext": "Enable CMC Context",
     "enableGlassmorphism": "Enable Glassmorphism",

@@ -262,6 +262,7 @@ export const app = {
       uiState.showError("errors.invalidTrade");
       return;
     }
+    const { normalizeRepairTimeframe } = await import("../lib/journalEntry");
     const newTrade = {
       ...currentAppState.currentTradeData,
       notes: currentAppState.tradeNotes,
@@ -269,6 +270,7 @@ export const app = {
       id: generateId(),
       date: new Date().toISOString(),
       entryDate: new Date().toISOString(),
+      timeframe: normalizeRepairTimeframe(currentAppState.atrTimeframe),
       /*
        * FEAT-0812 — the trader typed this one. History written before
        * attribution existed stays unattributed, which is the honest answer

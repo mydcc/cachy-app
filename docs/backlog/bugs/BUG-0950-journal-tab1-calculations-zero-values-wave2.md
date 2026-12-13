@@ -75,3 +75,8 @@ Multiple independent R-multiple and PnL/loss formulas evolved across `stats.ts`,
 - `src/components/shared/journal/TradeDetailDrawer.svelte`
 - `src/services/dataRepairService.ts`
 - `src/components/settings/DataMaintenance.svelte`
+
+## Follow-up (PR #4950 / ADR-0034)
+
+- Replaced the global `repairTimeframe` fallback with per-trade `JournalEntry.timeframe` (fail-closed in `dataRepairService.ts`, populated at trade creation/sync/bot/CSV/drawer, and surfaced via `scanForBlockedAtr()` in `DataMaintenance.svelte`).
+

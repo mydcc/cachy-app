@@ -1450,8 +1450,7 @@
       "net": "Netto",
       "screenshotAlt": "Trade Screenshot",
       "mostProfitableStrategy": "Beste Strategie",
-      "topAsset": "Top Asset",
-      "maintenance": "Wartung"
+      "topAsset": "Top Asset"
     },
     "placeholder": {
       "notes": "Notizen hinzufügen..."
@@ -1542,12 +1541,16 @@
       "tagLabel": "Tag",
       "searchLabel": "Suche",
       "dateRangeLabel": "Zeitraum",
+      "filterButton": "Filter",
+      "customRange": "Benutzerdefiniert",
       "noMatchingTrades": "Keine Trades entsprechen den aktiven Filtern."
     },
     "drawer": {
       "title": "Trade-Details",
       "close": "Schließen",
       "details": "Details",
+      "timeframe": "Zeitrahmen",
+      "timeframeUnknown": "Unbekannt",
       "feeBreakdown": "Gebühren-Aufschlüsselung",
       "entryFee": "Einstiegsgebühr",
       "exitFee": "Ausstiegsgebühr",
@@ -3018,10 +3021,10 @@
       "scanning": "Scanne...",
       "repair": "Reparieren",
       "correct": "Korrigieren",
-      "repairTimeframe": "ATR-Fallback-Timeframe",
-      "repairTimeframeDesc": "Wird für die Berechnung fehlender ATR-Werte genutzt. MFE/MAE passt sich automatisch an die Trade-Dauer an.",
       "atrTitle": "Volatilitäts-Matrix (ATR)",
-      "atrDesc": "Prüft auf Trades ohne ATR-Wert und lädt diesen automatisch nach.",
+      "atrDesc": "Berechnet fehlende ATR-Werte für Trades mit bekanntem Zeitrahmen.",
+      "atrBlockedStatus": "{count} Trades ohne ATR — Zeitrahmen im Trade-Drawer setzen.",
+      "atrBlockedHint": "{count} Trades ohne ATR warten auf einen Zeitrahmen im Trade-Drawer.",
       "mfeMaeTitle": "Exekutions-Metriken (MFE/MAE)",
       "mfeMaeDesc": "Berechnet maximalen Gewinn (MFE) und Verlust (MAE) während des Trades.",
       "symbolsTitle": "Symbole bereinigen",
@@ -3030,8 +3033,7 @@
       "statusIssues": "{count} Probleme gefunden.",
       "repairingAtr": "Starte ATR Reparatur...",
       "repairingMfeMae": "Starte MFE/MAE Reparatur...",
-      "repairingSymbols": "Starte Symbol-Bereinigung...",
-      "maintenanceTitle": "Datenwartung"
+      "repairingSymbols": "Starte Symbol-Bereinigung..."
     },
     "enableCmcContext": "CMC-Kontext aktivieren",
     "enableGlassmorphism": "Glassmorphismus aktivieren",

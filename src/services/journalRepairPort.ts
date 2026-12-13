@@ -36,6 +36,8 @@ export interface JournalRepairPort {
   readonly entries: readonly JournalEntry[];
   /** Persists one repaired entry. */
   updateEntry(entry: JournalEntry): void;
+  /** Atomically merges partial fields into the current entry by ID to avoid stale-snapshot overwrites. */
+  patchEntry?(id: string | number, partial: Partial<JournalEntry>): void;
 }
 
 let registered: JournalRepairPort | null = null;

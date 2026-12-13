@@ -21,8 +21,89 @@ import { isClosedTradeStatus } from "../lib/calculators/stats";
 import { normalizeSymbol } from "../utils/symbolUtils";
 import { logger } from "./logger";
 import { journalRepairPort } from "./journalRepairPort";
-import { settingsState } from "../stores/settings.svelte";
+import {
+  VALID_REPAIR_TIMEFRAMES,
+  normalizeRepairTimeframe,
+} from "../lib/journalEntry";
+import type { JournalEntry } from "../stores/types";
 import pLimit from "p-limit";
+
+export { VALID_REPAIR_TIMEFRAMES, normalizeRepairTimeframe };
+
+const REPAIR_COOLDOWN_KEY = "cachy_repair_cooldown_v1";
+const REPAIR_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const cooldownMemory = new Map<string, number>();
+
+function readCooldownStore(): Record<string, number> {
+  if (typeof localStorage === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(REPAIR_COOLDOWN_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function isOnRepairCooldown(kind: "atr" | "mfe", id: string | number): boolean {
+  const key = `${kind}:${String(id)}`;
+  const now = Date.now();
+  const memTs = cooldownMemory.get(key);
+  if (memTs !== undefined && now - memTs < REPAIR_COOLDOWN_MS) return true;
+  const stored = readCooldownStore()[key];
+  if (typeof stored === "number" && now - stored < REPAIR_COOLDOWN_MS) {
+    cooldownMemory.set(key, stored);
+    return true;
+  }
+  return false;
+}
+
+function markRepairCooldown(kind: "atr" | "mfe", id: string | number): void {
+  const key = `${kind}:${String(id)}`;
+  const now = Date.now();
+  cooldownMemory.set(key, now);
+  if (typeof localStorage === "undefined") return;
+  try {
+    const store = readCooldownStore();
+    store[key] = now;
+    for (const [k, ts] of Object.entries(store)) {
+      if (typeof ts !== "number" || now - ts >= REPAIR_COOLDOWN_MS) {
+        delete store[k];
+      }
+    }
+    localStorage.setItem(REPAIR_COOLDOWN_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+function clearRepairCooldown(kind: "atr" | "mfe", id: string | number): void {
+  const key = `${kind}:${String(id)}`;
+  cooldownMemory.delete(key);
+  if (typeof localStorage === "undefined") return;
+  try {
+    const store = readCooldownStore();
+    if (key in store) {
+      delete store[key];
+      localStorage.setItem(REPAIR_COOLDOWN_KEY, JSON.stringify(store));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function patchJournalEntry(id: string | number, partial: Partial<JournalEntry>): void {
+  const port = journalRepairPort();
+  if (typeof port.patchEntry === "function") {
+    port.patchEntry(id, partial);
+    return;
+  }
+  const latest = port.entries.find((e) => String(e.id) === String(id));
+  if (latest) {
+    port.updateEntry({ ...latest, ...partial });
+  }
+}
 
 /**
  * Selects an MFE/MAE candle resolution from a trade's actual duration so
@@ -208,14 +289,25 @@ function repairWindowCovers(
 
 export const dataRepairService = {
   /**
-   * Scans the journal for trades that are "Won" or "Lost" but missing 'atrValue'.
-   * @returns The number of trades needing repair.
+   * Scans the journal for closed trades that have a known `timeframe` but are
+   * missing `atrValue`. Trades without a `timeframe` are skipped (fail-closed).
+   * @returns The number of repairable trades needing ATR calculation.
    */
-  scanForMissingAtr(): number {
+  /**
+   * Scans the journal for closed real trades that are missing an ATR value AND
+   * have a valid `timeframe` stored (fail-closed: never guesses a timeframe).
+   */
+  scanForMissingAtr(respectCooldown = false): number {
     const trades = journalRepairPort().entries;
     let count = 0;
     for (const t of trades) {
-      if (isClosedTradeStatus(t.status) && !t.atrValue) {
+      if (
+        !t.isPaper &&
+        isClosedTradeStatus(t.status) &&
+        !t.atrValue &&
+        Boolean(normalizeRepairTimeframe(t.timeframe)) &&
+        (!respectCooldown || !isOnRepairCooldown("atr", t.id))
+      ) {
         count++;
       }
     }
@@ -223,20 +315,47 @@ export const dataRepairService = {
   },
 
   /**
-   * Iterates through trades and attempts to fetch historical data
-   * to calculate the ATR. Updates the journalState directly.
+   * Scans for closed real trades missing an ATR value that cannot be repaired
+   * automatically because they have no valid `timeframe` set yet.
+   */
+  scanForBlockedAtr(): number {
+    const trades = journalRepairPort().entries;
+    let count = 0;
+    for (const t of trades) {
+      if (
+        !t.isPaper &&
+        isClosedTradeStatus(t.status) &&
+        !t.atrValue &&
+        !normalizeRepairTimeframe(t.timeframe)
+      ) {
+        count++;
+      }
+    }
+    return count;
+  },
+
+  /**
+   * Iterates through closed real trades with a known `timeframe` and fetches
+   * historical klines on each trade's own timeframe to calculate ATR(14).
+   * Fail-closed: trades without a valid `timeframe` are never guessed.
    *
    * @param onProgress Callback (current, total, message)
    * @param force If true, recalculates even if atrValue already exists
+   * @param respectCooldown If true, skips trades that recently failed repair
    */
   async repairMissingAtr(
     onProgress: (current: number, total: number, message: string) => void,
     force: boolean = false,
+    respectCooldown: boolean = false,
   ) {
     const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
       (t) =>
-        isClosedTradeStatus(t.status) && (force || !t.atrValue),
+        !t.isPaper &&
+        isClosedTradeStatus(t.status) &&
+        (force || !t.atrValue) &&
+        Boolean(normalizeRepairTimeframe(t.timeframe)) &&
+        (!respectCooldown || !isOnRepairCooldown("atr", t.id)),
     );
 
     const total = targets.length;
@@ -247,9 +366,6 @@ export const dataRepairService = {
 
     let processed = 0;
     let failed = 0;
-
-    // Use configured timeframe
-    const interval = settingsState.repairTimeframe || "15m";
 
     const limit = pLimit(5); // Concurrency limit
 
@@ -262,14 +378,12 @@ export const dataRepairService = {
         case 'h': return val * 60 * 60 * 1000;
         case 'd': return val * 24 * 60 * 60 * 1000;
         case 'w': return val * 7 * 24 * 60 * 60 * 1000;
-        default: return 15 * 60 * 1000; // default 15m for ATR
+        default: return 15 * 60 * 1000;
       }
     };
-    const msPerCandle = parseIntervalMs(interval);
-    const MAX_SPAN_MS = 900 * msPerCandle;
 
-    // Group by symbol and provider, similar to repairMfeMae
-    const chunks: { symbol: string, provider?: "bitunix" | "bitget" | "custom", startTs: number, endTs: number, trades: typeof targets }[] = [];
+    // Group by symbol, timeframe, and provider so each trade gets ATR on its own timeframe
+    const chunks: { symbol: string, timeframe: string, provider?: "bitunix" | "bitget" | "custom", startTs: number, endTs: number, trades: typeof targets }[] = [];
 
     const symbolGroups = new Map<string, typeof targets>();
     for (const t of targets) {
@@ -286,12 +400,17 @@ export const dataRepairService = {
         continue;
       }
 
-      const k = `${t.symbol}_${t.provider || 'default'}`;
+      const tf = normalizeRepairTimeframe(t.timeframe)!;
+      const k = `${t.symbol}_${tf}_${t.provider || 'default'}`;
       if (!symbolGroups.has(k)) symbolGroups.set(k, []);
       symbolGroups.get(k)!.push(t);
     }
 
     for (const groupTrades of symbolGroups.values()) {
+      const timeframe = normalizeRepairTimeframe(groupTrades[0].timeframe)!;
+      const msPerCandle = parseIntervalMs(timeframe);
+      const MAX_SPAN_MS = 900 * msPerCandle;
+
       groupTrades.sort((a, b) => {
           const ta = new Date(a.entryDate || a.date).getTime();
           const tb = new Date(b.entryDate || b.date).getTime();
@@ -303,18 +422,11 @@ export const dataRepairService = {
         const timeStr = t.entryDate || t.date;
         const s = new Date(timeStr).getTime();
 
-        // Ensure we fetch a bit more history to account for missing candles (e.g. gaps/weekends)
-        // A generous lookback window for the 25 candles (14 days = 14*24*60*60*1000 ms roughly for 15m)
-        // Actually, just fetching up to 1000 candles before the timestamp is safer.
-        // We can just fetch 1000 candles leading up to 's' directly, but then we wouldn't batch efficiently
-        // if trades are far apart.
-        // To batch, let's just make sure the chunk covers the trades' timestamps and goes back far enough.
-        // Let's set reqStart to (s - 200 * msPerCandle) to safely cover 25 candles even with gaps.
         const reqStart = s - (200 * msPerCandle);
         const reqEnd = s;
 
         if (!currentChunk) {
-          currentChunk = { symbol: t.symbol, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
+          currentChunk = { symbol: t.symbol, timeframe, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
         } else {
           const proposedEnd = Math.max(currentChunk.endTs, reqEnd);
           const proposedStart = Math.min(currentChunk.startTs, reqStart);
@@ -324,7 +436,7 @@ export const dataRepairService = {
             currentChunk.trades.push(t);
           } else {
             chunks.push(currentChunk);
-            currentChunk = { symbol: t.symbol, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
+            currentChunk = { symbol: t.symbol, timeframe, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
           }
         }
       }
@@ -337,7 +449,7 @@ export const dataRepairService = {
         // covered, then verify per trade below (BUG-0479).
         const result = await fetchKlinesForRange(
           chunk.symbol,
-          interval,
+          chunk.timeframe,
           chunk.startTs,
           chunk.endTs,
           chunk.provider
@@ -356,18 +468,21 @@ export const dataRepairService = {
                 const atr = calculator.calculateATR(recentKlines, 14);
 
                 if (atr && !atr.isNaN()) {
-                  journalRepairPort().updateEntry({
-                    ...trade,
+                  patchJournalEntry(trade.id, {
                     atrValue: atr,
-                    provider: result.provider,
+                    provider: trade.provider || result.provider,
                   });
+                  clearRepairCooldown("atr", trade.id);
                 } else {
+                  markRepairCooldown("atr", trade.id);
                   failed++;
                 }
               } else {
+                markRepairCooldown("atr", trade.id);
                 failed++;
               }
             } catch {
+              markRepairCooldown("atr", trade.id);
               failed++;
             } finally {
               processed++;
@@ -380,6 +495,7 @@ export const dataRepairService = {
           }
         } else {
           for (const trade of chunk.trades) {
+            markRepairCooldown("atr", trade.id);
             failed++;
             processed++;
             onProgress(
@@ -396,6 +512,7 @@ export const dataRepairService = {
           e,
         );
         for (const trade of chunk.trades) {
+          markRepairCooldown("atr", trade.id);
           failed++;
           processed++;
           onProgress(
@@ -420,17 +537,24 @@ export const dataRepairService = {
   },
 
   /**
-   * Scans for trades that are closed (Won/Lost) but missing MFE or MAE.
+   * Scans for closed real trades with valid entry/exit timestamps that are missing MFE or MAE.
    */
-  scanForMissingMfeMae(): number {
+  scanForMissingMfeMae(respectCooldown = false): number {
     const trades = journalRepairPort().entries;
     let count = 0;
     for (const t of trades) {
       if (
+        !t.isPaper &&
         isClosedTradeStatus(t.status) &&
-        (t.mfe === undefined || t.mae === undefined)
+        (t.mfe === undefined || t.mae === undefined) &&
+        Boolean(t.entryDate && t.exitDate) &&
+        (!respectCooldown || !isOnRepairCooldown("mfe", t.id))
       ) {
-        count++;
+        const s = new Date(t.entryDate!).getTime();
+        const e = new Date(t.exitDate!).getTime();
+        if (Number.isFinite(s) && Number.isFinite(e) && e > s) {
+          count++;
+        }
       }
     }
     return count;
@@ -441,12 +565,16 @@ export const dataRepairService = {
    */
   async repairMfeMae(
     onProgress: (current: number, total: number, message: string) => void,
+    respectCooldown: boolean = false,
   ) {
     const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
       (t) =>
+        !t.isPaper &&
         isClosedTradeStatus(t.status) &&
-        (t.mfe === undefined || t.mae === undefined),
+        (t.mfe === undefined || t.mae === undefined) &&
+        Boolean(t.entryDate && t.exitDate) &&
+        (!respectCooldown || !isOnRepairCooldown("mfe", t.id)),
     );
 
     const total = targets.length;
@@ -602,16 +730,18 @@ export const dataRepairService = {
                   mae = highest.minus(entryPrice);
                 }
 
-                journalRepairPort().updateEntry({
-                  ...trade,
+                patchJournalEntry(trade.id, {
                   mfe: mfe,
                   mae: mae,
-                  provider: result.provider,
+                  provider: trade.provider || result.provider,
                 });
+                clearRepairCooldown("mfe", trade.id);
               } else {
+                markRepairCooldown("mfe", trade.id);
                 failed++;
               }
             } catch {
+              markRepairCooldown("mfe", trade.id);
               failed++;
             } finally {
               processed++;
@@ -620,6 +750,7 @@ export const dataRepairService = {
           }
         } else {
           for (const trade of chunk.trades) {
+            markRepairCooldown("mfe", trade.id);
             failed++;
             processed++;
             onProgress(processed, total, `MFE/MAE für ${trade.symbol}...`);
@@ -635,6 +766,7 @@ export const dataRepairService = {
           );
         }
         for (const trade of chunk.trades) {
+          markRepairCooldown("mfe", trade.id);
           failed++;
           processed++;
           onProgress(processed, total, `MFE/MAE für ${trade.symbol}...`);
@@ -655,12 +787,13 @@ export const dataRepairService = {
   },
 
   /**
-   * Scans for symbols that do not match the clean format (e.g. uppercase, no separators).
+   * Scans for symbols on real trades that do not match the clean format (e.g. uppercase, no separators).
    */
   scanForInvalidSymbols(): number {
     const trades = journalRepairPort().entries;
     let count = 0;
     for (const t of trades) {
+      if (t.isPaper) continue;
       const clean = normalizeSymbol(t.symbol, "default");
       if (t.symbol !== clean) {
         count++;
@@ -670,14 +803,14 @@ export const dataRepairService = {
   },
 
   /**
-   * Normalizes symbols to standard format (e.g. BTCUSDT).
+   * Normalizes symbols on real trades to standard format (e.g. BTCUSDT).
    */
   async repairSymbols(
     onProgress: (current: number, total: number, message: string) => void,
   ) {
     const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
-      (t) => t.symbol !== normalizeSymbol(t.symbol, "default"),
+      (t) => !t.isPaper && t.symbol !== normalizeSymbol(t.symbol, "default"),
     );
 
     const total = targets.length;
@@ -690,8 +823,7 @@ export const dataRepairService = {
       const clean = normalizeSymbol(trade.symbol, "default");
 
       if (clean !== trade.symbol) {
-        journalRepairPort().updateEntry({
-          ...trade,
+        patchJournalEntry(trade.id, {
           symbol: clean,
         });
       }
