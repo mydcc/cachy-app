@@ -144,7 +144,7 @@
   }
 </script>
 
-<section class="settings-section">
+<section class="settings-section" data-setting-id="trading.risk.notifications">
   <h3 class="section-title mb-3">{$_("settings.notifications.title")}</h3>
 
   <p class="text-[11px] mb-2 text-[var(--text-secondary)]">
@@ -173,7 +173,7 @@
 
   <ul class="space-y-2">
     {#each rows as row (row.category)}
-      <li class="rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3">
+      <li class="rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3" data-setting-id={`trading.risk.notifications.${row.category}`}>
         <span class="block text-sm font-semibold text-[var(--text-primary)]">{row.label}</span>
         <div class="mt-2 flex flex-wrap gap-4">
           {#each row.channels as ch (ch.channel)}
@@ -215,7 +215,7 @@
   </ul>
 
 
-  <div class="mt-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3">
+  <div class="mt-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3" data-setting-id="trading.risk.notifications.sound">
     <span class="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
       {$_("settings.notifications.soundTitle")}
       <InfoTip text={$_("settings.notifications.soundIntro")} />

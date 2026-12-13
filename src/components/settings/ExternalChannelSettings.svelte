@@ -83,7 +83,7 @@
     "mt-1 w-full rounded-lg border border-[var(--input-border-color)] bg-[var(--bg-primary)] px-2 py-1 text-xs text-[var(--text-primary)]";
 </script>
 
-<section class="settings-section">
+<section class="settings-section" data-setting-id="trading.risk.externalChannels">
   <div class="flex items-center gap-1.5 mb-3">
     <h3 class="section-title">{$_("settings.externalChannels.title")}</h3>
     <InfoTip text={$_("settings.externalChannels.intro")} />
@@ -105,6 +105,7 @@
 
   <ExternalChannelCard
     channel="email"
+    settingId="trading.risk.externalChannels.email"
     title={$_("settings.externalChannels.email.title")}
     hint={$_("settings.externalChannels.email.hint")}
     enabled={config.email.enabled}
@@ -165,6 +166,7 @@
 
   <ExternalChannelCard
     channel="discord"
+    settingId="trading.risk.externalChannels.discord"
     title={$_("settings.externalChannels.discord.title")}
     hint={$_("settings.externalChannels.discord.hint")}
     enabled={config.discord.enabled}
@@ -207,6 +209,7 @@
 
   <ExternalChannelCard
     channel="telegram"
+    settingId="trading.risk.externalChannels.telegram"
     title={$_("settings.externalChannels.telegram.title")}
     hint={$_("settings.externalChannels.telegram.hint")}
     enabled={config.telegram.enabled}
