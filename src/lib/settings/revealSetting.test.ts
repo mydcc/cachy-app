@@ -37,6 +37,28 @@ function mountSetting(): { container: HTMLElement; toggle: HTMLInputElement } {
     return { container, toggle: document.getElementById("t") as HTMLInputElement };
 }
 
+/**
+ * The setting inside a 300 px scrollport, taller than the scrollport when
+ * `height` says so. happy-dom has no layout, so the metrics are defined.
+ */
+function mountScrolled(height: number): {
+    container: HTMLElement;
+    scrollIntoView: ReturnType<typeof vi.fn>;
+} {
+    document.body.innerHTML = `
+        <div id="scroller" style="overflow-y: auto">
+            <div data-setting-id="risk.confirm"><label>Confirm orders</label></div>
+        </div>`;
+    const scroller = document.getElementById("scroller")!;
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2000 });
+    const container = document.querySelector<HTMLElement>("[data-setting-id]")!;
+    Object.defineProperty(container, "offsetHeight", { configurable: true, value: height });
+    const scrollIntoView = vi.fn();
+    container.scrollIntoView = scrollIntoView;
+    return { container, scrollIntoView };
+}
+
 describe("revealSetting", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => {
@@ -76,6 +98,18 @@ describe("revealSetting", () => {
         await revealSetting(ENTRY.id, { entries: [ENTRY], select: vi.fn(), warn: vi.fn() });
         vi.advanceTimersByTime(HIGHLIGHT_MS + 1);
         expect(container.hasAttribute(HIGHLIGHT_ATTR)).toBe(false);
+    });
+
+    it("aligns a setting taller than its scrollport to the top, keeping its heading visible", async () => {
+        const { scrollIntoView } = mountScrolled(2000);
+        await revealSetting(ENTRY.id, { entries: [ENTRY], select: vi.fn(), warn: vi.fn() });
+        expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
+    });
+
+    it("centers a setting that fits its scrollport", async () => {
+        const { scrollIntoView } = mountScrolled(120);
+        await revealSetting(ENTRY.id, { entries: [ENTRY], select: vi.fn(), warn: vi.fn() });
+        expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "center" }));
     });
 
     it("reports a setting that is indexed but not on the page instead of pretending", async () => {

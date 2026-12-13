@@ -54,6 +54,7 @@ import ConnectionsTab from "./ConnectionsTab.svelte";
 import SystemTab from "./SystemTab.svelte";
 import CloudTab from "./CloudTab.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
+import { revealSetting } from "../../../lib/settings/revealSetting";
 import { settingsState } from "../../../stores/settings.svelte";
 import { uiState } from "../../../stores/ui.svelte";
 
@@ -109,6 +110,9 @@ let before: {
   debugMode: boolean;
   hotkeyMode: typeof settingsState.hotkeyMode;
   cloudEnabled: boolean;
+  aiSubTab: typeof uiState.settingsAiSubTab;
+  connectionsSubTab: typeof uiState.settingsConnectionsSubTab;
+  systemSubTab: typeof uiState.settingsSystemSubTab;
 };
 
 beforeEach(() => {
@@ -117,6 +121,9 @@ beforeEach(() => {
     debugMode: settingsState.debugMode,
     hotkeyMode: settingsState.hotkeyMode,
     cloudEnabled: settingsState.cloudEnabled,
+    aiSubTab: uiState.settingsAiSubTab,
+    connectionsSubTab: uiState.settingsConnectionsSubTab,
+    systemSubTab: uiState.settingsSystemSubTab,
   };
 });
 
@@ -125,6 +132,9 @@ afterEach(() => {
   component = undefined;
   host?.remove();
   Object.assign(settingsState, before);
+  uiState.settingsAiSubTab = before.aiSubTab;
+  uiState.settingsConnectionsSubTab = before.connectionsSubTab;
+  uiState.settingsSystemSubTab = before.systemSubTab;
 });
 
 describe("AI, Connections, System and Cloud tabs and settings index", () => {
@@ -142,16 +152,41 @@ describe("AI, Connections, System and Cloud tabs and settings index", () => {
     expect(idsOf(render(tab, subTab))).toEqual(expectedIds(tab, subTab));
   });
 
-  it.each(VIEWS)("%s/%s: blocks show their label and are not controls", (tab, subTab) => {
+  it.each(VIEWS)("%s/%s: blocks show their label and are containers", (tab, subTab) => {
     const root = render(tab, subTab);
-    const controls =
-      'button, input, select, textarea, a, summary, label[for], [role="button"], [role="switch"], [role="checkbox"]';
+    // Focus goes to the marked block itself, so the block must be an element
+    // that Enter and Space cannot activate. `label` and `details` qualify
+    // (their controls are activated by their own focus, not the container's),
+    // which is why this is a whitelist rather than a control blacklist.
+    const containers = new Set(["DIV", "SECTION", "LABEL", "DETAILS"]);
     for (const entry of indexed.filter((e) => e.tab === tab && (e.subTab ?? "") === subTab)) {
       const block = root.querySelector(`[data-setting-id="${entry.id}"]`)!;
       expect(block.textContent?.trim().startsWith(lookup(en, entry.labelKey)!), entry.id).toBe(true);
-      expect(block.matches(controls), entry.id).toBe(false);
+      expect(containers.has(block.tagName), `${entry.id} is a ${block.tagName}`).toBe(true);
     }
   });
+
+  it.each([
+    ["cloud", "", "cloud.enable", () => settingsState.cloudEnabled],
+    ["ai", "behavior", "ai.behavior.shareTradeContext", () => settingsState.aiShareTradeContext],
+    ["system", "performance", "system.performance.englishTerms", () => settingsState.forceEnglishTechnicalTerms],
+  ] as const)(
+    "revealing %s/%s and pressing Enter or Space changes nothing",
+    async (tab, subTab, id, read) => {
+      render(tab, subTab);
+      const value = read();
+      const ok = await revealSetting(id, { select: () => {}, warn: vi.fn() });
+      expect(ok).toBe(true);
+
+      const active = document.activeElement as HTMLElement;
+      expect(active.getAttribute("data-setting-id")).toBe(id);
+      for (const key of ["Enter", " "]) {
+        active.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+        active.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true }));
+      }
+      expect(read()).toBe(value);
+    },
+  );
 
   it("a custom AI provider adds no anchor of its own", () => {
     const root = render("ai", "intelligence");
@@ -194,6 +229,23 @@ describe("AI, Connections, System and Cloud tabs and settings index", () => {
     for (const entry of indexed) {
       expect(lookup(en, entry.labelKey), `en ${entry.labelKey}`).toBeTruthy();
       expect(lookup(de, entry.labelKey), `de ${entry.labelKey}`).toBeTruthy();
+    }
+  });
+
+  it("every keyword list resolves in both languages and carries no empty term", () => {
+    const withKeywords = indexed.filter((entry) => entry.keywordsKey);
+    expect(withKeywords.length, "keyword lists exist").toBeGreaterThan(0);
+    for (const entry of withKeywords) {
+      for (const [name, dict] of [
+        ["en", en],
+        ["de", de],
+      ] as const) {
+        const list = lookup(dict, entry.keywordsKey!);
+        expect(list, `${name} ${entry.keywordsKey}`).toBeTruthy();
+        for (const term of list!.split(",")) {
+          expect(term.trim(), `${name} ${entry.keywordsKey}`).not.toBe("");
+        }
+      }
     }
   });
 });

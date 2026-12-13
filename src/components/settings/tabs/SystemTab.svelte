@@ -564,8 +564,10 @@
                 </div>
 
                 <SettingsGrid gap="gap-4">
-                    <!-- The search anchors wrap the two cards: focus must land
-                         beside the action, never on it. -->
+                    <!-- The search anchors wrap the two cards: focus lands on
+                         the wrapper, never on the action inside it. The grid
+                         class stretches the card to the row height set by
+                         SettingsGrid. -->
                     <div class="grid" data-setting-id="system.data.backup">
                     <!-- FEAT-0611 escape: action card — a multi-line clickable surface, not a button control. -->
                     <button

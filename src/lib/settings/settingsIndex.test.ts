@@ -16,8 +16,10 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { searchSettings, type SettingsIndexEntry } from "./settingsIndex";
+import { searchSettings, SETTINGS_INDEX, type SettingsIndexEntry } from "./settingsIndex";
 import type { TranslationKey } from "../../locales/schema";
+import en from "../../locales/locales/en.json";
+import de from "../../locales/locales/de.json";
 
 // Fixture keys are not real dictionary keys; the cast is the test's own business.
 const k = (key: string) => key as TranslationKey;
@@ -107,5 +109,86 @@ describe("searchSettings", () => {
         const [hit] = searchSettings("daily", ENTRIES, t, tFallback);
         expect(hit.entry.id).toBe("risk.maxLoss");
         expect(hit.label).toBe("Maximaler Verlust pro Tag");
+    });
+
+    it("finds an entry by its keywords when the label does not name it", () => {
+        const entries: SettingsIndexEntry[] = [
+            {
+                id: "system.telemetry",
+                tab: "system",
+                subTab: "performance",
+                labelKey: k("k.usage"),
+                keywordsKey: k("k.usageKeywords"),
+            },
+        ];
+        const texts: Record<string, string> = {
+            "k.usage": "Nutzungsstatistiken",
+            "k.usageKeywords": "Telemetrie, Tracking, Datenschutz",
+        };
+        const find = (query: string) =>
+            searchSettings(query, entries, (key) => texts[key] ?? "", () => "").map((r) => r.entry.id);
+        expect(find("telemetrie")).toEqual(["system.telemetry"]);
+        expect(find("tracking datenschutz")).toEqual(["system.telemetry"]);
+    });
+
+    it("ranks a label hit above a keyword-only hit", () => {
+        const entries: SettingsIndexEntry[] = [
+            { id: "by-keyword", tab: "system", labelKey: k("k.sentence"), keywordsKey: k("k.words") },
+            { id: "by-label", tab: "system", labelKey: k("k.named") },
+        ];
+        // Index order puts the keyword hit first, so the penalty is what decides.
+        const texts: Record<string, string> = {
+            "k.sentence": "Anzahl der letzten Trades",
+            "k.words": "Limit",
+            "k.named": "Limit",
+        };
+        const ids = searchSettings("limit", entries, (key) => texts[key], () => "").map((r) => r.entry.id);
+        expect(ids).toEqual(["by-label", "by-keyword"]);
+    });
+});
+
+/** Resolve a dotted key in a dictionary; undefined when it does not exist. */
+function lookup(dict: unknown, key: string): string | undefined {
+    const value = key
+        .split(".")
+        .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], dict);
+    return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * The real index against the real dictionaries: the review found words a
+ * trader would type that returned nothing, because the label is a sentence,
+ * a provider name or a euphemism. The keyword lists exist for those; this
+ * pins the words, so a later copy edit cannot silently lose them again.
+ */
+describe("the real index and dictionaries", () => {
+    const find = (query: string, dict: unknown) => {
+        const translate = (key: string) => lookup(dict, key) ?? "";
+        const translateEn = (key: string) => lookup(en, key) ?? "";
+        return searchSettings(query, SETTINGS_INDEX, translate, translateEn).map((r) => r.entry.id);
+    };
+
+    it.each([
+        ["API Key", "connections.data.cmc", en],
+        ["API-Schlüssel", "connections.data.cmc", de],
+        ["Schlüssel", "connections.data.cryptopanic", de],
+        ["telemetry", "system.performance.telemetry", en],
+        ["Telemetrie", "system.performance.telemetry", de],
+        ["privacy", "system.performance.telemetry", en],
+        ["history", "ai.behavior.historyLimit", en],
+        ["Verlauf", "ai.behavior.historyLimit", de],
+        ["Berechnungs-Timeframe", "system.data.repairTimeframe", de],
+        ["Calculation Timeframe", "system.data.repairTimeframe", en],
+    ])("searching %s finds %s", (query, id, dict) => {
+        expect(find(query, dict)).toContain(id);
+    });
+
+    it("keyword hits never outrank a label hit with the same word", () => {
+        // "Token" is a keyword on the provider cards and part of the
+        // access-token card's own label; that card must come first.
+        const ids = find("Token", en);
+        expect(ids.indexOf("connections.exchanges.appAccessToken")).toBeLessThan(
+            ids.indexOf("connections.data.cmc"),
+        );
     });
 });

@@ -41,6 +41,19 @@ function clearHighlight(): void {
 }
 
 /**
+ * Nearest ancestor that scrolls vertically. Null when the page itself scrolls.
+ * Used only to notice a setting taller than the box it is shown in.
+ */
+function scrollContainer(el: HTMLElement): HTMLElement | null {
+    for (let node = el.parentElement; node; node = node.parentElement) {
+        const { overflowY } = getComputedStyle(node);
+        const scrolls = overflowY === "auto" || overflowY === "scroll";
+        if (scrolls && node.scrollHeight > node.clientHeight) return node;
+    }
+    return null;
+}
+
+/**
  * Take the trader to a setting: open its tab, scroll to it, highlight it.
  *
  * Focus goes to the setting's container and never to its control, so pressing
@@ -70,7 +83,15 @@ export async function revealSetting(
     }
 
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
+    // A block taller than its scrollport cannot be shown whole. Centering it
+    // would leave its heading — the words the trader searched — above the
+    // viewport, so it is aligned to the top instead.
+    const scroller = scrollContainer(el);
+    const tallerThanScrollport = scroller !== null && el.offsetHeight > scroller.clientHeight;
+    el.scrollIntoView({
+        block: tallerThanScrollport ? "start" : "center",
+        behavior: reduceMotion ? "auto" : "smooth",
+    });
     if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
     el.focus({ preventScroll: true });
 
