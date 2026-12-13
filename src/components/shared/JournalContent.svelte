@@ -41,7 +41,6 @@
 
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
-    import ConfirmActionModal from "./ConfirmActionModal.svelte";
     import ModalFrame from "./ModalFrame.svelte";
     import DataMaintenance from "../settings/DataMaintenance.svelte";
     import { Decimal } from "decimal.js";
@@ -1160,33 +1159,76 @@
     />
 
     {#if pendingDeleteTrade}
-        <ConfirmActionModal
+        {@const deleteFacts = [
+            { label: $_("journal.symbol"), value: pendingDeleteTrade.symbol, tone: "neutral" as const },
+            {
+                label: $_("journal.table.type"),
+                value: pendingDeleteTrade.tradeType.toUpperCase(),
+                tone: "neutral" as const,
+            },
+            {
+                label: $_("journal.table.pnl"),
+                value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${pendingDeleteTrade.totalNetProfit.toFixed(2)} ${pendingDeleteTrade.accountCurrency ?? "USDT"}`,
+                tone: pendingDeleteTrade.totalNetProfit.gte(0) ? ("success" as const) : ("danger" as const),
+            },
+            {
+                label: $_("journal.table.date"),
+                value: new Date(pendingDeleteTrade.date).toLocaleDateString(),
+                tone: "neutral" as const,
+            },
+        ]}
+        <ModalFrame
             isOpen={true}
-            action={{
-                title: $_("journal.delete"),
-                label: $_("journal.delete"),
-                tone: "danger",
-            }}
-            facts={[
-                { label: $_("journal.symbol"), value: pendingDeleteTrade.symbol },
-                {
-                    label: $_("journal.table.type"),
-                    value: pendingDeleteTrade.tradeType.toUpperCase(),
-                },
-                {
-                    label: $_("journal.table.pnl"),
-                    value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${pendingDeleteTrade.totalNetProfit.toFixed(2)} ${pendingDeleteTrade.accountCurrency ?? "USDT"}`,
-                    tone: pendingDeleteTrade.totalNetProfit.gte(0) ? "success" : "danger",
-                },
-                {
-                    label: $_("journal.table.date"),
-                    value: new Date(pendingDeleteTrade.date).toLocaleDateString(),
-                },
-            ]}
-            irreversible={true}
-            onconfirm={() => executeDeleteTrade()}
-            oncancel={() => (pendingDeleteTradeId = null)}
-        />
+            title={$_("journal.delete")}
+            onclose={() => (pendingDeleteTradeId = null)}
+            width={420}
+            height={380}
+            compact
+        >
+            <div class="flex h-full flex-col gap-4 p-1">
+                <dl class="space-y-2">
+                    {#each deleteFacts as fact (fact.label)}
+                        <div
+                            class="flex items-baseline justify-between gap-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2"
+                        >
+                            <dt class="text-[11px] text-[var(--text-secondary)]">{fact.label}</dt>
+                            <dd
+                                class="font-mono text-sm font-bold tabular-nums"
+                                style:color={fact.tone === "danger"
+                                    ? "var(--danger-color)"
+                                    : fact.tone === "success"
+                                      ? "var(--success-color)"
+                                      : "var(--text-primary)"}
+                            >
+                                {fact.value}
+                            </dd>
+                        </div>
+                    {/each}
+                </dl>
+
+                <p class="text-[11px] font-semibold text-[var(--danger-color)]">
+                    {$_("settings.confirmations.dialog.irreversible")}
+                </p>
+
+                <div class="mt-auto flex gap-2">
+                    <button
+                        type="button"
+                        class="flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-2 text-xs font-bold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-color)]"
+                        onclick={() => (pendingDeleteTradeId = null)}
+                    >
+                        {$_("settings.confirmations.dialog.cancel")}
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="confirm-delete-trade-btn"
+                        class="bg-danger-paired flex-1 rounded-lg border border-[var(--danger-color)] px-4 py-2 text-xs font-bold transition-colors"
+                        onclick={() => executeDeleteTrade()}
+                    >
+                        {$_("journal.delete")}
+                    </button>
+                </div>
+            </div>
+        </ModalFrame>
     {/if}
 
     {#if showMaintenanceModal}

@@ -186,23 +186,27 @@ describe("FEAT-0948 — Trading Journal Tab I UI/UX Wave 1", () => {
         expect(headers.some((h) => h === "MFE")).toBe(false);
     });
 
-    it("uses ConfirmActionModal instead of window.confirm() when deleting a trade", () => {
+    it("uses an in-app confirmation modal instead of window.confirm() when deleting a trade", () => {
         const confirmSpy = vi.spyOn(window, "confirm");
         render();
 
         const deleteBtn = host.querySelector<HTMLButtonElement>(
-            'td.col-action button[title="Delete"], td.col-action button[aria-label="Delete"], td.col-action button:last-of-type',
+            'td.col-action button[title="Delete"], td.col-action button[aria-label="Delete"]',
         );
         expect(deleteBtn).not.toBeNull();
         deleteBtn!.click();
         flushSync();
 
         expect(confirmSpy).not.toHaveBeenCalled();
-        // ConfirmActionModal renders inside WindowContainer
-        const confirmBtn = Array.from(windowHost.querySelectorAll("button")).find(
-            (btn) => btn.className.includes("bg-danger-paired"),
+        expect(windowHost.textContent).not.toContain("[object Object]");
+        expect(windowHost.textContent).not.toContain("settings.confirmations.actions");
+        expect(windowHost.textContent).toContain("Delete");
+
+        const confirmBtn = windowHost.querySelector<HTMLButtonElement>(
+            '[data-testid="confirm-delete-trade-btn"]',
         );
-        expect(confirmBtn).toBeDefined();
+        expect(confirmBtn).not.toBeNull();
+        expect(confirmBtn!.textContent?.trim()).toBe("Delete");
         confirmBtn!.click();
         flushSync();
 
@@ -210,11 +214,16 @@ describe("FEAT-0948 — Trading Journal Tab I UI/UX Wave 1", () => {
         confirmSpy.mockRestore();
     });
 
-    it("surfaces Data Maintenance directly in Tab I with an issue badge", () => {
+    it("surfaces Data Maintenance directly in Tab I with localized label and issue badge", () => {
         render();
 
         const badge = host.querySelector('[data-testid="maintenance-issue-badge"]');
         expect(badge).not.toBeNull();
         expect(Number(badge!.textContent?.trim())).toBeGreaterThan(0);
+
+        const maintenanceBtn = badge!.closest("button");
+        expect(maintenanceBtn).not.toBeNull();
+        expect(maintenanceBtn!.getAttribute("title")).toBe("Data Maintenance");
+        expect(maintenanceBtn!.getAttribute("aria-label")).toBe("Data Maintenance");
     });
 });

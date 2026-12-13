@@ -3026,7 +3026,8 @@
       "statusIssues": "{count} Probleme gefunden.",
       "repairingAtr": "Starte ATR Reparatur...",
       "repairingMfeMae": "Starte MFE/MAE Reparatur...",
-      "repairingSymbols": "Starte Symbol-Bereinigung..."
+      "repairingSymbols": "Starte Symbol-Bereinigung...",
+      "maintenanceTitle": "Datenwartung"
     },
     "enableCmcContext": "CMC-Kontext aktivieren",
     "enableGlassmorphism": "Glassmorphismus aktivieren",
