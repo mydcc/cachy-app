@@ -71,18 +71,27 @@
   let atrRepairErrorReason = $state<RepairFailureReason | "invalid-date-range" | null>(null);
   let atrRepairGeneration = 0;
   let lastTradeId: string | number | null = null;
+  let lastPrereqKey = "";
 
   $effect(() => {
     if (trade) {
+      const prereqKey = `${trade.symbol}|${trade.entryDate ?? ""}|${trade.exitDate ?? ""}|${trade.date}|${trade.status}|${Boolean(trade.isPaper)}`;
       if (trade.id !== lastTradeId) {
         lastTradeId = trade.id;
+        lastPrereqKey = prereqKey;
         localNotes = trade.notes || "";
+        atrRepairGeneration++;
+        atrRepairStatus = "idle";
+        atrRepairErrorReason = null;
+      } else if (prereqKey !== lastPrereqKey) {
+        lastPrereqKey = prereqKey;
         atrRepairGeneration++;
         atrRepairStatus = "idle";
         atrRepairErrorReason = null;
       }
     } else {
       lastTradeId = null;
+      lastPrereqKey = "";
       localNotes = "";
       atrRepairGeneration++;
       atrRepairStatus = "idle";
@@ -463,6 +472,7 @@
                       {atrDiagText}
                     </span>
                     {#if (effectiveAtrDiag.status === "failed" || atrRepairStatus === "error") && !trade.isPaper && isClosedTradeStatus(trade.status) && trade.timeframe}
+                      <!-- FEAT-0613 escape: inline text link beside the ATR value, not a control-height button -->
                       <button
                         type="button"
                         class="text-[10px] underline text-[var(--accent-color)] hover:opacity-80 cursor-pointer"

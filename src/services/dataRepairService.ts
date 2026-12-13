@@ -27,12 +27,11 @@ import {
 } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import {
-  beginCooldownBatch,
   clearRepairCooldown,
-  flushCooldownBatch,
   getRepairCooldownEntry,
   isOnRepairCooldown,
   markRepairCooldown,
+  withCooldownBatch,
   type RepairFailureReason,
 } from "./repairCooldown";
 import pLimit from "p-limit";
@@ -308,8 +307,7 @@ async function repairAtrTargets(
     | "stale"
     | undefined;
 
-  beginCooldownBatch();
-  try {
+  await withCooldownBatch(async () => {
 
   const limit = pLimit(5); // Concurrency limit
 
@@ -541,9 +539,7 @@ async function repairAtrTargets(
   );
 
   await Promise.all(promises);
-  } finally {
-    flushCooldownBatch();
-  }
+  });
 
   const successCount = total - failed;
   onProgress(
@@ -967,12 +963,7 @@ export const dataRepairService = {
       }
     }));
 
-    beginCooldownBatch();
-    try {
-      await Promise.all(promises);
-    } finally {
-      flushCooldownBatch();
-    }
+    await withCooldownBatch(() => Promise.all(promises));
 
     const successCount = total - failed;
     onProgress(

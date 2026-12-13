@@ -83,7 +83,7 @@ const EXPECTED_ESCAPES: Record<string, number> = {
   "src/components/shared/JournalContent.svelte": 4,
   "src/components/shared/journal/JournalFilters.svelte": 3,
   "src/components/shared/journal/JournalTable.svelte": 2,
-  "src/components/shared/journal/TradeDetailDrawer.svelte": 2,
+  "src/components/shared/journal/TradeDetailDrawer.svelte": 3,
   "src/components/shared/JournalEntryTags.svelte": 2,
   "src/components/shared/journal/JournalDeepDive.svelte": 1,
   // FEAT-0812 — the per-bot card head is a selection card, not a button.

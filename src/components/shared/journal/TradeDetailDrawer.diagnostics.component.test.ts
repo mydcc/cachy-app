@@ -220,5 +220,23 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
 
     expect(host.textContent).toContain("journal.drawer.repairDiagnostics.apiError");
     expect(host.textContent).not.toContain("journal.drawer.repairDiagnostics.pending");
+
+    // Editing symbol on the same trade clears the stale error overlay
+    unmount(mounted);
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: {
+        trade: makeTrade({
+          symbol: "ETHUSDT",
+          exitDate: "2026-02-01T11:00:00.000Z",
+          mae: new Decimal(10),
+          mfe: new Decimal(50),
+        }),
+        isOpen: true,
+        onClose: vi.fn(),
+      },
+    });
+    flushSync();
+    expect(host.textContent).not.toContain("journal.drawer.repairDiagnostics.apiError");
   });
 });

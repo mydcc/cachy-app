@@ -116,15 +116,11 @@ function commitCooldownStore(store: Record<string, RepairCooldownEntry>): void {
   writeCooldownStoreNow(store);
 }
 
-/**
- * Defers `localStorage` serialization during multi-trade repair runs so a
- * batch writes once at the end instead of once per trade.
- */
-export function beginCooldownBatch(): void {
+function beginCooldownBatch(): void {
   batchDepth++;
 }
 
-export function flushCooldownBatch(now = Date.now()): void {
+function flushCooldownBatch(now = Date.now()): void {
   if (batchDepth > 0) batchDepth--;
   if (batchDepth === 0 && batchDirty) {
     batchDirty = false;
@@ -134,6 +130,21 @@ export function flushCooldownBatch(now = Date.now()): void {
       }
     }
     writeCooldownStoreNow(cachedStore);
+  }
+}
+
+/**
+ * Defers `localStorage` serialization during multi-trade repair runs so a
+ * batch writes once at the end, guaranteed even when `fn` throws.
+ */
+export async function withCooldownBatch<T>(
+  fn: () => Promise<T> | T,
+): Promise<T> {
+  beginCooldownBatch();
+  try {
+    return await fn();
+  } finally {
+    flushCooldownBatch();
   }
 }
 
@@ -209,6 +220,7 @@ export function clearRepairCooldownForTrade(
 export function clearAllRepairCooldowns(): void {
   cachedStore = {};
   cachedRaw = null;
+  batchDepth = 0;
   batchDirty = false;
   if (typeof localStorage === "undefined") return;
   try {

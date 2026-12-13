@@ -12,12 +12,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   REPAIR_COOLDOWN_KEY,
   REPAIR_COOLDOWN_MS,
-  beginCooldownBatch,
   clearAllRepairCooldowns,
-  flushCooldownBatch,
   getRepairCooldownEntry,
   isOnRepairCooldown,
   markRepairCooldown,
+  withCooldownBatch,
 } from "./repairCooldown";
 
 describe("FEAT-0957 — repairCooldown cache, legacy migration, future-ts bounds, and batching", () => {
@@ -66,18 +65,18 @@ describe("FEAT-0957 — repairCooldown cache, legacy migration, future-ts bounds
     expect(getRepairCooldownEntry("atr", "x")).toBeNull();
   });
 
-  it("batches multiple cooldown marks into a single localStorage write on flush", () => {
+  it("batches multiple cooldown marks into a single localStorage write on flush", async () => {
     const setItemSpy = vi.spyOn(localStorage, "setItem");
     setItemSpy.mockClear();
-    const now = 1_700_000_000_000;
+    const now = Date.now();
 
-    beginCooldownBatch();
-    markRepairCooldown("atr", "b-1", "no-klines", now);
-    markRepairCooldown("atr", "b-2", "api-error", now);
-    markRepairCooldown("mfe", "b-3", "truncated-window", now);
-    expect(setItemSpy).not.toHaveBeenCalled();
+    await withCooldownBatch(() => {
+      markRepairCooldown("atr", "b-1", "no-klines", now);
+      markRepairCooldown("atr", "b-2", "api-error", now);
+      markRepairCooldown("mfe", "b-3", "truncated-window", now);
+      expect(setItemSpy).not.toHaveBeenCalled();
+    });
 
-    flushCooldownBatch(now);
     expect(setItemSpy).toHaveBeenCalledTimes(1);
     expect(getRepairCooldownEntry("atr", "b-2", now)?.reason).toBe("api-error");
   });
