@@ -19,7 +19,10 @@
     import { uiState } from "../../stores/ui.svelte";
     import type { Component } from "svelte";
     import SettingsTabBar from "./SettingsTabBar.svelte";
+    import SettingsSearch from "./SettingsSearch.svelte";
     import { logger } from "../../services/logger";
+    import { revealSetting } from "../../lib/settings/revealSetting";
+    import { selectSettingsEntry } from "../../lib/settings/settingsNavigation";
     import {
         getSettingsTabEntries,
         getSettingsTabId,
@@ -81,16 +84,28 @@
         }
     });
 
+    // A search result that cannot be shown is reported (forced: the `ui`
+    // category is off by default) instead of silently going nowhere.
+    function onReveal(id: string): void {
+        void revealSetting(id, {
+            select: (entry) => selectSettingsEntry(uiState, entry),
+            warn: (message, detail) => logger.warn("ui", message, detail, true),
+        });
+    }
 </script>
 
 <div
     class="flex flex-col md:flex-row flex-1 w-full h-full overflow-hidden bg-[var(--bg-primary)]"
 >
-    <!-- Sidebar Navigation -->
-    <SettingsTabBar
-        active={activeTab}
-        onSelect={(id) => (uiState.settingsTab = id)}
-    />
+    <!-- Sidebar: search above the tab rail. The result list is an overlay, so
+         typing never moves the rail. -->
+    <div class="relative flex shrink-0 flex-col bg-[var(--bg-secondary)] md:min-h-0 md:w-52">
+        <SettingsSearch {onReveal} />
+        <SettingsTabBar
+            active={activeTab}
+            onSelect={(id) => (uiState.settingsTab = id)}
+        />
+    </div>
 
     <!-- Tab Content Area -->
     <!-- Container queries below measure THIS width (the settings window),
@@ -112,5 +127,25 @@
     .custom-scrollbar::-webkit-scrollbar-thumb {
         background: var(--border-color);
         border-radius: 10px;
+    }
+
+    /* The setting a search result just opened (see `revealSetting`). The
+       marker sits on the setting's own block; focus is there too, so the ring
+       is not suppressed. */
+    :global([data-setting-highlight]) {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 4px;
+        border-radius: 0.5rem;
+        animation: setting-highlight-pulse 0.9s ease-out 2;
+    }
+    @keyframes setting-highlight-pulse {
+        50% {
+            outline-color: transparent;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        :global([data-setting-highlight]) {
+            animation: none;
+        }
     }
 </style>
