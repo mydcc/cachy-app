@@ -267,7 +267,7 @@
                 </h3>
 
                 <!-- Provider Switcher -->
-                <div class="field-group mb-6">
+                <div class="field-group mb-6" data-setting-id="ai.intelligence.provider">
                     <span
                         class="text-xs font-semibold color-[var(--text-secondary)] mb-1"
                         >{$_("settings.apiProvider")}</span
@@ -323,7 +323,7 @@
                     {$_("settings.ai.behavior")}
                 </h3>
 
-                <div class="field-group mb-6">
+                <div class="field-group mb-6" data-setting-id="ai.behavior.systemPrompt">
                     <label for="sys-prompt"
                         >{$_("settings.ai.customSystemPrompt")}</label
                     >
@@ -337,7 +337,7 @@
 
                 <SettingsGrid gap="gap-4">
                     <!-- Context Toggles -->
-                    <label class="toggle-card border-l-4 border-l-[var(--accent-color)] gap-3">
+                    <label class="toggle-card border-l-4 border-l-[var(--accent-color)] gap-3" data-setting-id="ai.behavior.shareTradeContext">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.ai.shareTradeContext")}</span
@@ -357,7 +357,7 @@
                       two admit different payloads in different directions.
                       The accent border marks both as Class A egress consent.
                     -->
-                    <label class="toggle-card border-l-4 border-l-[var(--accent-color)] gap-3">
+                    <label class="toggle-card border-l-4 border-l-[var(--accent-color)] gap-3" data-setting-id="ai.behavior.ruleAuthoringEgress">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.ai.ruleAuthoringEgress")}</span
@@ -371,7 +371,7 @@
                         />
                     </label>
 
-                    <label class="toggle-card gap-3">
+                    <label class="toggle-card gap-3" data-setting-id="ai.behavior.newsAnalysis">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.enableNewsAnalysis")}</span
@@ -384,7 +384,7 @@
                             bind:checked={settingsState.enableNewsAnalysis}
                         />
                     </label>
-                    <label class="toggle-card gap-3">
+                    <label class="toggle-card gap-3" data-setting-id="ai.behavior.cmcContext">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.enableCmcContext")}</span
@@ -397,7 +397,7 @@
                     </label>
 
                     <!-- Safety & Confirmation -->
-                    <label class="toggle-card gap-3">
+                    <label class="toggle-card gap-3" data-setting-id="ai.behavior.confirmActions">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.ai.confirmActions")}</span
@@ -409,7 +409,7 @@
                         <Toggle bind:checked={settingsState.aiConfirmActions} />
                     </label>
 
-                    <label class="toggle-card gap-3">
+                    <label class="toggle-card gap-3" data-setting-id="ai.behavior.allowSettingsChanges">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.ai.allowSettingsChanges")}</span
@@ -421,7 +421,7 @@
                         <Toggle bind:checked={settingsState.aiAllowSettingsChanges} />
                     </label>
 
-                    <details class="permissions-dropdown col-span-full">
+                    <details class="permissions-dropdown col-span-full" data-setting-id="ai.behavior.permissions">
                         <summary class="permissions-summary">
                             <span class="text-sm font-medium"
                                 >{$_("settings.ai.permissions.label")}</span
@@ -469,7 +469,7 @@
                         </div>
                     </details>
 
-                    <label class="toggle-card gap-3">
+                    <label class="toggle-card gap-3" data-setting-id="ai.behavior.confirmClearHistory">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.ai.confirmClearHistory")}</span
@@ -482,7 +482,7 @@
                     </label>
 
                     <!-- History Limit -->
-                    <div class="field-group">
+                    <div class="field-group" data-setting-id="ai.behavior.historyLimit">
                         <label for="history-limit">{$_("settings.ai.historyDesc")}</label>
                         <input
                             id="history-limit"
@@ -495,7 +495,7 @@
                     </div>
 
                     <!-- Analysis Depth -->
-                    <div class="field-group">
+                    <div class="field-group" data-setting-id="ai.behavior.analysisDepth">
                         <label for="analysis-depth"
                             >{$_("settings.ai.depth.label")}: {$_(
                                 `settings.ai.depth.${settingsState.analysisDepth || "standard"}`,
@@ -523,12 +523,13 @@
                 </h3>
 
                 <!-- Discord Bot -->
+                <div data-setting-id="ai.agents.discord">
                 <h4
                     class="text-xs font-bold text-[var(--text-secondary)] uppercase mb-2"
                 >
                     {$_("settings.ai.discord.title")}
                 </h4>
-                <div class="field-group mb-4">
+                <div class="field-group mb-4" data-setting-id="ai.agents.discordToken">
                     <label for="discord-token">{$_("settings.ai.discord.token")}</label>
                     <input
                         id="discord-token"
@@ -581,6 +582,7 @@
                     >
                         {$_("settings.ai.discord.addChannel")}
                     </Button>
+                </div>
                 </div>
             </section>
         {/if}

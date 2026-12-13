@@ -68,6 +68,19 @@ const visuals = (
     labelKey: TranslationKey,
 ): SettingsIndexEntry => ({ id: `visuals.${subTab}.${id}`, tab: "visuals", subTab, labelKey });
 
+/** The AI, Connections and System tabs; `subTab` is one of their pill tabs. */
+const piped =
+    (tab: "ai" | "connections" | "system") =>
+    (id: string, subTab: string, labelKey: TranslationKey): SettingsIndexEntry => ({
+        id: `${tab}.${subTab}.${id}`,
+        tab,
+        subTab,
+        labelKey,
+    });
+const ai = piped("ai");
+const connections = piped("connections");
+const system = piped("system");
+
 /**
  * Filled tab by tab; each tab adds its entries together with `data-setting-id`.
  * Trading → Risk, Paper and Audit are not indexed yet: money-path tabs, they
@@ -177,6 +190,59 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     visuals("show", "duck", "settings.visuals.duck.show"),
     visuals("notifications", "duck", "settings.visuals.duck.notifications"),
     visuals("reactToTrades", "duck", "settings.visuals.duck.reactToTrades"),
+    // AI. The fields below the provider switcher depend on the selected
+    // provider, so the switcher is the single anchor of that sub-tab.
+    ai("provider", "intelligence", "settings.apiProvider"),
+    ai("systemPrompt", "behavior", "settings.ai.customSystemPrompt"),
+    ai("shareTradeContext", "behavior", "settings.ai.shareTradeContext"),
+    ai("ruleAuthoringEgress", "behavior", "settings.ai.ruleAuthoringEgress"),
+    ai("newsAnalysis", "behavior", "settings.enableNewsAnalysis"),
+    ai("cmcContext", "behavior", "settings.enableCmcContext"),
+    ai("confirmActions", "behavior", "settings.ai.confirmActions"),
+    ai("allowSettingsChanges", "behavior", "settings.ai.allowSettingsChanges"),
+    ai("permissions", "behavior", "settings.ai.permissions.label"),
+    ai("confirmClearHistory", "behavior", "settings.ai.confirmClearHistory"),
+    ai("historyLimit", "behavior", "settings.ai.historyDesc"),
+    ai("analysisDepth", "behavior", "settings.ai.depth.label"),
+    ai("discord", "agents", "settings.ai.discord.title"),
+    ai("discordToken", "agents", "settings.ai.discord.token"),
+    // Connections. Only labels are indexed, never the entered keys or URLs.
+    // The access-token card renders on two sub-tabs; it is indexed once.
+    connections("section", "exchanges", "settings.connections.exchanges"),
+    connections("appAccessToken", "exchanges", "settings.connections.appAccessToken"),
+    connections("addAccount", "exchanges", "settings.connections.accounts.addLabel"),
+    connections("cryptopanic", "data", "settings.connections.providers.cryptopanic"),
+    connections("cmc", "data", "settings.connections.labels.cmc"),
+    connections("newsapi", "data", "settings.connections.labels.newsapi"),
+    connections("imgbb", "data", "settings.connections.labels.imgbb"),
+    connections("imgbbExpiration", "data", "settings.imgbbExpiration"),
+    connections("apiQuota", "data", "settings.apiQuota.title"),
+    connections("feeds", "rss", "settings.connections.rss"),
+    connections("customFeeds", "rss", "settings.connections.customFeeds"),
+    // System. The dashboard sub-tab only displays measurements; the hotkey
+    // rows depend on the hotkey mode, so the mode field is indexed.
+    system("profiles", "performance", "settings.calculation.profiles"),
+    system("analysisInterval", "performance", "settings.calculation.analysisInterval"),
+    system("analyzeFavorites", "performance", "settings.calculation.analyzeFavorites"),
+    system("pauseOnBlur", "performance", "settings.calculation.pauseOnBlur"),
+    system("cacheSize", "performance", "settings.calculation.cacheSize"),
+    system("timeframes", "performance", "settings.calculation.timeframes"),
+    system("enableNews", "performance", "settings.calculation.enableNews"),
+    system("networkLogs", "performance", "settings.system.networkLogs"),
+    system("debugMode", "performance", "settings.system.debugMode"),
+    system("telemetry", "performance", "settings.system.telemetry"),
+    system("quickActions", "performance", "settings.system.quickActions"),
+    system("englishTerms", "performance", "settings.system.englishTechnicalTerms"),
+    system("autoBackup", "data", "settings.system.autoBackupTitle"),
+    system("fileTarget", "data", "settings.system.fileTargetTitle"),
+    system("backup", "data", "settings.system.backup"),
+    system("restore", "data", "settings.system.restore"),
+    system("maintenance", "data", "settings.data.title"),
+    system("onboarding", "maintenance", "settings.system.startOnboardingTour"),
+    system("factoryReset", "maintenance", "settings.system.factoryReset"),
+    system("hotkeys", "controls", "settings.profile.hotkeysTitle"),
+    // Cloud. Everything else on the tab exists only while the opt-in is on.
+    { id: "cloud.enable", tab: "cloud", labelKey: "cloud.enableLabel" },
 ];
 
 /** Lower-case, strip diacritics, so "Oberflache" finds "Oberfläche". */

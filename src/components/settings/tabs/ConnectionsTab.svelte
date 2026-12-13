@@ -167,7 +167,7 @@
 
         <!-- Exchanges -->
         {#if activeSubTab === "exchanges"}
-            <section class="settings-section animate-fade-in">
+            <section class="settings-section animate-fade-in" data-setting-id="connections.exchanges.section">
                 <h3 class="section-title mb-4">
                     {$_("settings.connections.exchanges")}
                 </h3>
@@ -178,7 +178,7 @@
                         <span class="status-dot {settingsState.appAccessToken ? "connected" : ""}"></span>
                     </div>
                     <div class="body">
-                        <div class="field-group">
+                        <div class="field-group" data-setting-id="connections.exchanges.appAccessToken">
                             <label for="app-access-token">{$_("settings.connections.appAccessToken")}</label>
                             <div class="input-wrapper relative">
                                 <input
@@ -265,7 +265,7 @@
                 </div>
                 <SettingsGrid gap="gap-6">
                     <!-- CryptoPanic -->
-                    <div class="api-card">
+                    <div class="api-card" data-setting-id="connections.data.cryptopanic">
                         <div class="header">
                             <span class="font-bold text-sm">{$_("settings.connections.providers.cryptopanic")}</span>
                         </div>
@@ -349,7 +349,7 @@
 
                     <!-- Other APIs -->
                     <div class="flex flex-col gap-4">
-                        <div class="api-card compact">
+                        <div class="api-card compact" data-setting-id="connections.data.cmc">
                             <label for="cmc-key">{$_("settings.connections.labels.cmc")}</label>
                             <input
                                 id="cmc-key"
@@ -358,7 +358,7 @@
                                 class="api-input"
                             />
                         </div>
-                        <div class="api-card compact">
+                        <div class="api-card compact" data-setting-id="connections.data.newsapi">
                             <label for="news-key">{$_("settings.connections.labels.newsapi")}</label>
                             <input
                                 id="news-key"
@@ -367,7 +367,7 @@
                                 class="api-input"
                             />
                         </div>
-                        <div class="api-card">
+                        <div class="api-card" data-setting-id="connections.data.imgbb">
                             <div class="header">
                                 <span class="font-bold text-sm">{$_("settings.connections.labels.imgbb")}</span>
                                 <span class="status-dot {settingsState.imgbbApiKey ? "connected" : ""}"></span>
@@ -405,7 +405,7 @@
                                         </button>
                                     </div>
                                 </div>
-                                <div class="field-group mt-3">
+                                <div class="field-group mt-3" data-setting-id="connections.data.imgbbExpiration">
                                     <label for="imgbb-expiration">{$_("settings.imgbbExpiration")}</label>
                                     <select
                                         id="imgbb-expiration"
@@ -429,7 +429,7 @@
                 </SettingsGrid>
 
                 <!-- API Quota Status -->
-                <div class="mt-6">
+                <div class="mt-6" data-setting-id="connections.data.apiQuota">
                     <ApiQuotaStatus />
                 </div>
             </section>
@@ -438,6 +438,7 @@
         <!-- RSS Feeds -->
         {#if activeSubTab === "rss"}
             <section class="settings-section animate-fade-in">
+                <div data-setting-id="connections.rss.feeds">
                 <h3 class="section-title mb-4">
                     {$_("settings.connections.rss")}
                 </h3>
@@ -479,8 +480,10 @@
                         </div>
                     {/each}
                 </SettingsGrid>
+                </div>
 
                 <!-- Custom Feeds -->
+                <div data-setting-id="connections.rss.customFeeds">
                 <h4
                     class="text-xs font-bold text-[var(--text-secondary)] uppercase mb-2"
                 >
@@ -546,6 +549,7 @@
                             {customFeedLimitHint}
                         </p>
                     {/if}
+                </div>
                 </div>
             </section>
         {/if}

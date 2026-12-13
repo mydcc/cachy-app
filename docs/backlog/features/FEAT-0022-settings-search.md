@@ -88,8 +88,13 @@ Steps:
 - Open: a reveal that fails (indexed but not on the page) is only logged
   (`logger.warn`, forced). Today that state means a wiring bug and
   `SettingsContent.search.component.test.ts` guards the path. Once a target
-  loads lazily (Risk/Paper/Audit, Connections), add a bounded retry and a
-  message the trader can see.
+  loads lazily (Risk/Paper/Audit), add a bounded retry and a message the trader
+  can see.
+- State: every rail tab is indexed except Trading → Risk (including
+  confirmations, notifications and external channels), Paper and Audit. The
+  System dashboard only displays measurements and has no entry. Step 5 is not
+  built yet: the tests compare markers with entries per view, they do not find
+  a control that has neither.
 
 ## Links
 

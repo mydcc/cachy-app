@@ -201,7 +201,7 @@
         </div>
     {/each}
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2" data-setting-id="connections.exchanges.addAccount">
         <span class="text-xs text-[var(--text-secondary)]"
             >{$_("settings.connections.accounts.addLabel")}</span
         >

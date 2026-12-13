@@ -111,7 +111,7 @@
 
 <div class="calculation-settings">
     <!-- Presets Section -->
-    <section class="presets-section">
+    <section class="presets-section" data-setting-id="system.performance.profiles">
         <h3>{$_("settings.calculation.profiles")}</h3>
         <p class="description">
             {$_("settings.calculation.profilesDesc")}
@@ -146,7 +146,7 @@
         <h3>{$_("settings.calculation.advanced")}</h3>
 
         <!-- Market Analysis Interval -->
-        <div class="setting-group">
+        <div class="setting-group" data-setting-id="system.performance.analysisInterval">
             <label for="marketAnalysisInterval">
                 <span class="label-text">{$_("settings.calculation.analysisInterval")}</span>
                 <span class="current-value"
@@ -177,7 +177,7 @@
         </div>
 
         <!-- Analyze All Favorites -->
-        <div class="setting-group">
+        <div class="setting-group" data-setting-id="system.performance.analyzeFavorites">
             <label class="checkbox-label">
                 <input
                     type="checkbox"
@@ -204,7 +204,7 @@
         </div>
 
         <!-- Pause on Blur -->
-        <div class="setting-group">
+        <div class="setting-group" data-setting-id="system.performance.pauseOnBlur">
             <label class="checkbox-label">
                 <input
                     type="checkbox"
@@ -220,7 +220,7 @@
         </div>
 
         <!-- Market Cache Size -->
-        <div class="setting-group">
+        <div class="setting-group" data-setting-id="system.performance.cacheSize">
             <label for="marketCacheSize">
                 <span class="label-text">{$_("settings.calculation.cacheSize")}</span>
                 <span class="current-value"
@@ -249,7 +249,7 @@
         </div>
 
         <!-- Timeframes Selection -->
-        <div class="setting-group">
+        <div class="setting-group" data-setting-id="system.performance.timeframes">
             <div class="label-row">
                 <span class="label-text">{$_("settings.calculation.timeframes")}</span>
                 <span class="current-value"
@@ -313,7 +313,7 @@
         </div>
 
         <!-- Enable News Analysis -->
-        <div class="setting-group">
+        <div class="setting-group" data-setting-id="system.performance.enableNews">
             <label class="checkbox-label">
                 <input
                     type="checkbox"
