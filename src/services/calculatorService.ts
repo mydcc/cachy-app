@@ -65,6 +65,16 @@ interface UiManager {
   hideError: () => void;
 }
 
+/**
+ * BUG-0953 — the symbol's price step, or undefined while its metadata is
+ * missing. Lives here because this service already owns the store imports
+ * (the architecture ratchet counts every new service→store edge).
+ */
+export function bracketPricePrecision(symbol: string): number | undefined {
+  const venue = settingsState.apiProvider || "bitunix";
+  return marketState.symbolMeta[normalizeSymbol(symbol, venue)]?.quotePrecision;
+}
+
 export class CalculatorService {
   constructor(
     private calculator: Calculator,
@@ -461,9 +471,7 @@ export class CalculatorService {
    * entry: the stop distance can only shrink against what was sized.
    */
   private roundBracketPrices(values: TradeValues, state: TradeStateSnapshot): void {
-    const venue = settingsState.apiProvider || "bitunix";
-    const precision =
-      marketState.symbolMeta[normalizeSymbol(state.symbol || "", venue)]?.quotePrecision;
+    const precision = bracketPricePrecision(state.symbol || "");
     if (precision === undefined) return;
 
     const long = state.tradeType === CONSTANTS.TRADE_TYPE_LONG;

@@ -9,9 +9,7 @@
 
 import { untrack } from "svelte";
 import { tradeState } from "../stores/trade.svelte";
-import { marketState } from "../stores/market.svelte";
-import { settingsState } from "../stores/settings.svelte";
-import { normalizeSymbol } from "../utils/symbolUtils";
+import { bracketPricePrecision } from "./calculatorService";
 
 /**
  * The exact input surface the calculator consumes, as one comparable key.
@@ -64,9 +62,7 @@ export function inputKey(s: typeof tradeState): string {
     s.lockedPositionSize,
     targets,
     // BUG-0953: bracket prices round to this; it can arrive after the inputs.
-    marketState.symbolMeta[
-      normalizeSymbol(s.symbol || "", settingsState.apiProvider || "bitunix")
-    ]?.quotePrecision,
+    bracketPricePrecision(s.symbol || ""),
   ];
 
   // Stop loss is an input only in manual mode; with ATR it is a result.
