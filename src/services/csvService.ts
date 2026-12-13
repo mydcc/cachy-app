@@ -186,6 +186,7 @@ export const csvService = {
       "Strategy Hash",
       "Account ID",
       "Provider",
+      "Timeframe",
       ...Array.from({ length: 5 }, (_, i) => [
         `TP${i + 1} Preis`,
         `TP${i + 1} %`,
@@ -261,6 +262,7 @@ export const csvService = {
         this.quoteCSVField(trade.strategyHash),
         this.quoteCSVField(trade.accountId),
         this.quoteCSVField(trade.provider),
+        this.quoteCSVField(trade.timeframe),
         ...tpData,
       ].join(",");
     });
@@ -401,6 +403,7 @@ export const csvService = {
       "Strategy Hash": "Strategy Hash",
       "Account ID": "Account ID",
       Provider: "Provider",
+      Timeframe: "Timeframe",
     };
 
     const requiredKeys = [
@@ -601,6 +604,7 @@ export const csvService = {
               entry.Provider === "custom"
                 ? entry.Provider
                 : undefined,
+            timeframe: entry.Timeframe?.trim() || undefined,
             calculatedTpDetails: [],
           };
           return normalizeJournalEntry(importedTrade);

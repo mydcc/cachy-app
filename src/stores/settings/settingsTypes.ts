@@ -637,7 +637,6 @@ export interface Settings {
   enableIndicatorOptimization: boolean; // Only calculate enabled indicators
   chartHistoryLimit: number; // Max candles to load on chart (200-20000)
   chartRenderIntervalMs: number; // Candle chart render update interval in ms (20-500)
-  repairTimeframe: string; // Timeframe used for ATR/MFE/MAE repair (default: 15m)
 
   // Chart view appearance/behavior (Settings → Chart). Stored profiles keep
   // their saved values; the shipped default is the linear price scale.
@@ -936,7 +935,6 @@ export const defaultSettings: Settings = {
   enableIndicatorOptimization: true,
   chartHistoryLimit: 2000,
   chartRenderIntervalMs: 0,
-  repairTimeframe: "15m",
 
   // Chart view defaults
   chartPriceScaleMode: "linear",

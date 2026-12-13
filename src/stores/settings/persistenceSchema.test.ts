@@ -242,7 +242,6 @@ describe("persistence schema exactness", () => {
             "logSettings",
             "newsOpenBehavior",
             "ollamaBaseUrl",
-            "repairTimeframe",
             "rssPresets",
         ]);
     });

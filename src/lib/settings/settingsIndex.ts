@@ -388,9 +388,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     system("backup", "data", "settings.system.backup"),
     system("restore", "data", "settings.system.restore"),
     system("maintenance", "data", "settings.data.title"),
-    // The timeframe select inside the maintenance panel; the panel's heading
-    // does not name it.
-    system("repairTimeframe", "data", "settings.data.repairTimeframe"),
     system("onboarding", "maintenance", "settings.system.startOnboardingTour"),
     system("factoryReset", "maintenance", "settings.system.factoryReset"),
     system("hotkeys", "controls", "settings.profile.hotkeysTitle"),

@@ -1245,12 +1245,6 @@ export class SettingsManager {
   set chartRenderIntervalMs(v: CoreSettingsStore["chartRenderIntervalMs"]) {
     this.core.chartRenderIntervalMs = v;
   }
-  get repairTimeframe(): CoreSettingsStore["repairTimeframe"] {
-    return this.core.repairTimeframe;
-  }
-  set repairTimeframe(v: CoreSettingsStore["repairTimeframe"]) {
-    this.core.repairTimeframe = v;
-  }
 
   get chartPriceScaleMode(): CoreSettingsStore["chartPriceScaleMode"] {
     return this.core.chartPriceScaleMode;

@@ -21,7 +21,6 @@ import { isClosedTradeStatus } from "../lib/calculators/stats";
 import { normalizeSymbol } from "../utils/symbolUtils";
 import { logger } from "./logger";
 import { journalRepairPort } from "./journalRepairPort";
-import { settingsState } from "../stores/settings.svelte";
 import pLimit from "p-limit";
 
 /**
@@ -208,14 +207,15 @@ function repairWindowCovers(
 
 export const dataRepairService = {
   /**
-   * Scans the journal for trades that are "Won" or "Lost" but missing 'atrValue'.
-   * @returns The number of trades needing repair.
+   * Scans the journal for closed trades that have a known `timeframe` but are
+   * missing `atrValue`. Trades without a `timeframe` are skipped (fail-closed).
+   * @returns The number of repairable trades needing ATR calculation.
    */
   scanForMissingAtr(): number {
     const trades = journalRepairPort().entries;
     let count = 0;
     for (const t of trades) {
-      if (isClosedTradeStatus(t.status) && !t.atrValue) {
+      if (isClosedTradeStatus(t.status) && !t.atrValue && Boolean(t.timeframe?.trim())) {
         count++;
       }
     }
@@ -223,8 +223,9 @@ export const dataRepairService = {
   },
 
   /**
-   * Iterates through trades and attempts to fetch historical data
-   * to calculate the ATR. Updates the journalState directly.
+   * Iterates through closed trades with a known `timeframe` and fetches
+   * historical klines on each trade's own timeframe to calculate ATR(14).
+   * Fail-closed: trades without `timeframe` are never guessed.
    *
    * @param onProgress Callback (current, total, message)
    * @param force If true, recalculates even if atrValue already exists
@@ -236,7 +237,9 @@ export const dataRepairService = {
     const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
       (t) =>
-        isClosedTradeStatus(t.status) && (force || !t.atrValue),
+        isClosedTradeStatus(t.status) &&
+        (force || !t.atrValue) &&
+        Boolean(t.timeframe?.trim()),
     );
 
     const total = targets.length;
@@ -247,9 +250,6 @@ export const dataRepairService = {
 
     let processed = 0;
     let failed = 0;
-
-    // Use configured timeframe
-    const interval = settingsState.repairTimeframe || "15m";
 
     const limit = pLimit(5); // Concurrency limit
 
@@ -262,14 +262,12 @@ export const dataRepairService = {
         case 'h': return val * 60 * 60 * 1000;
         case 'd': return val * 24 * 60 * 60 * 1000;
         case 'w': return val * 7 * 24 * 60 * 60 * 1000;
-        default: return 15 * 60 * 1000; // default 15m for ATR
+        default: return 15 * 60 * 1000;
       }
     };
-    const msPerCandle = parseIntervalMs(interval);
-    const MAX_SPAN_MS = 900 * msPerCandle;
 
-    // Group by symbol and provider, similar to repairMfeMae
-    const chunks: { symbol: string, provider?: "bitunix" | "bitget" | "custom", startTs: number, endTs: number, trades: typeof targets }[] = [];
+    // Group by symbol, timeframe, and provider so each trade gets ATR on its own timeframe
+    const chunks: { symbol: string, timeframe: string, provider?: "bitunix" | "bitget" | "custom", startTs: number, endTs: number, trades: typeof targets }[] = [];
 
     const symbolGroups = new Map<string, typeof targets>();
     for (const t of targets) {
@@ -286,12 +284,17 @@ export const dataRepairService = {
         continue;
       }
 
-      const k = `${t.symbol}_${t.provider || 'default'}`;
+      const tf = t.timeframe!.trim();
+      const k = `${t.symbol}_${tf}_${t.provider || 'default'}`;
       if (!symbolGroups.has(k)) symbolGroups.set(k, []);
       symbolGroups.get(k)!.push(t);
     }
 
     for (const groupTrades of symbolGroups.values()) {
+      const timeframe = groupTrades[0].timeframe!.trim();
+      const msPerCandle = parseIntervalMs(timeframe);
+      const MAX_SPAN_MS = 900 * msPerCandle;
+
       groupTrades.sort((a, b) => {
           const ta = new Date(a.entryDate || a.date).getTime();
           const tb = new Date(b.entryDate || b.date).getTime();
@@ -303,18 +306,11 @@ export const dataRepairService = {
         const timeStr = t.entryDate || t.date;
         const s = new Date(timeStr).getTime();
 
-        // Ensure we fetch a bit more history to account for missing candles (e.g. gaps/weekends)
-        // A generous lookback window for the 25 candles (14 days = 14*24*60*60*1000 ms roughly for 15m)
-        // Actually, just fetching up to 1000 candles before the timestamp is safer.
-        // We can just fetch 1000 candles leading up to 's' directly, but then we wouldn't batch efficiently
-        // if trades are far apart.
-        // To batch, let's just make sure the chunk covers the trades' timestamps and goes back far enough.
-        // Let's set reqStart to (s - 200 * msPerCandle) to safely cover 25 candles even with gaps.
         const reqStart = s - (200 * msPerCandle);
         const reqEnd = s;
 
         if (!currentChunk) {
-          currentChunk = { symbol: t.symbol, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
+          currentChunk = { symbol: t.symbol, timeframe, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
         } else {
           const proposedEnd = Math.max(currentChunk.endTs, reqEnd);
           const proposedStart = Math.min(currentChunk.startTs, reqStart);
@@ -324,7 +320,7 @@ export const dataRepairService = {
             currentChunk.trades.push(t);
           } else {
             chunks.push(currentChunk);
-            currentChunk = { symbol: t.symbol, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
+            currentChunk = { symbol: t.symbol, timeframe, provider: t.provider, startTs: reqStart, endTs: reqEnd, trades: [t] };
           }
         }
       }
@@ -337,7 +333,7 @@ export const dataRepairService = {
         // covered, then verify per trade below (BUG-0479).
         const result = await fetchKlinesForRange(
           chunk.symbol,
-          interval,
+          chunk.timeframe,
           chunk.startTs,
           chunk.endTs,
           chunk.provider

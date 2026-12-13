@@ -13,12 +13,6 @@ vi.mock("./apiService", () => {
   };
 });
 
-vi.mock("../stores/settings.svelte", () => ({
-  settingsState: {
-    repairTimeframe: "5m",
-  },
-}));
-
 vi.mock("../lib/calculator", () => ({
   calculator: {
     calculateATR: vi.fn(() => ({ isNaN: () => false, toString: () => "123" })),
@@ -171,6 +165,7 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
         id: "atr-trade-1",
         symbol: "BTCUSDT",
         status: "Won",
+        timeframe: "5m",
         entryDate: new Date(entryTs).toISOString(),
         date: new Date(entryTs).toISOString(),
         tradeType: "Long",
@@ -181,6 +176,61 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
 
     await dataRepairService.repairMissingAtr(noop, true);
 
+    expect(apiService.fetchBitunixKlines).toHaveBeenCalled();
     expect(journalState.updateEntry).not.toHaveBeenCalled();
+  });
+
+  it("is fail-closed on timeframe: skips trades without timeframe and uses each trade's own timeframe", async () => {
+    const entryTs = Date.parse("2026-09-10T00:00:00.000Z");
+    const available = buildSeries(entryTs, 30);
+
+    vi.mocked(apiService.fetchBitunixKlines).mockImplementation(mockWindowedEndpoint(available));
+
+    journalState.entries = [
+      {
+        id: "no-tf-trade",
+        symbol: "BTCUSDT",
+        status: "Won",
+        entryDate: new Date(entryTs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 50000,
+        provider: "bitunix",
+      },
+      {
+        id: "4h-trade",
+        symbol: "BTCUSDT",
+        status: "Closed",
+        timeframe: "4h",
+        entryDate: new Date(entryTs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 50000,
+        provider: "bitunix",
+      },
+      {
+        id: "15m-trade",
+        symbol: "ETHUSDT",
+        status: "Lost",
+        timeframe: "15m",
+        entryDate: new Date(entryTs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "short",
+        entryPrice: 3000,
+        provider: "bitunix",
+      },
+    ] as never[];
+
+    expect(dataRepairService.scanForMissingAtr()).toBe(2);
+
+    await dataRepairService.repairMissingAtr(noop);
+
+    const calls = vi.mocked(apiService.fetchBitunixKlines).mock.calls;
+    expect(calls.some(([sym, tf]) => sym === "BTCUSDT" && tf === "4h")).toBe(true);
+    expect(calls.some(([sym, tf]) => sym === "ETHUSDT" && tf === "15m")).toBe(true);
+    expect(journalState.updateEntry).toHaveBeenCalledTimes(2);
+    const updatedIds = vi.mocked(journalState.updateEntry).mock.calls.map(([e]) => e.id);
+    expect(updatedIds).toEqual(expect.arrayContaining(["4h-trade", "15m-trade"]));
+    expect(updatedIds).not.toContain("no-tf-trade");
   });
 });

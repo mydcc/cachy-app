@@ -184,8 +184,6 @@ describe("the real index and dictionaries", () => {
         ["privacy", "system.performance.telemetry", en],
         ["history", "ai.behavior.historyLimit", en],
         ["Verlauf", "ai.behavior.historyLimit", de],
-        ["ATR-Fallback-Timeframe", "system.data.repairTimeframe", de],
-        ["ATR Fallback Timeframe", "system.data.repairTimeframe", en],
         ["risk", "trading.risk.limits", en],
         ["Risiko", "trading.risk.limits", de],
         ["paper", "trading.paper.mode", en],

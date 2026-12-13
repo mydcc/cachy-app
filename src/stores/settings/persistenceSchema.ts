@@ -246,7 +246,6 @@ export const PERSISTENCE_SCHEMA: readonly FieldSchema[] = Object.freeze(([
     { key: "enableIndicatorOptimization", save: "direct", load: "coalesce", section: "core" },
     { key: "chartHistoryLimit", save: "direct", load: "coalesce", section: "core" },
     { key: "chartRenderIntervalMs", save: "direct", load: "coalesce", section: "core" },
-    { key: "repairTimeframe", save: "direct", load: "or", section: "core" },
     { key: "chartPriceScaleMode", save: "direct", load: "custom", section: "core" },
     { key: "chartAutoScale", save: "direct", load: "coalesce", section: "core" },
     { key: "chartInvertScale", save: "direct", load: "coalesce", section: "core" },
