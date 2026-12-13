@@ -652,6 +652,16 @@ export function registerLiveGridAdmission(fn: LiveGridAdmission | null): void {
 /** Whether a running live grid holds the side a manual order would add to. */
 export type LiveGridHold = (intent: OrderIntent) => boolean;
 
+/**
+ * BUG-0947 — the balance a live open may size against, or null while none is
+ * confirmed for the account on screen. Registered by `liveBalanceSync`.
+ */
+let balanceBasis: (() => Decimal | null) | null = null;
+
+export function registerBalanceBasis(fn: (() => Decimal | null) | null): void {
+    balanceBasis = fn;
+}
+
 let liveGridHold: LiveGridHold | null = null;
 
 /** The live grid runtime registers its hold here (FEAT-0879). */
@@ -1369,7 +1379,11 @@ class OrderGate {
      */
     private checkExposure(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         if (intent.kind !== "open" && intent.kind !== "add" && intent.kind !== "grid") return null;
-        return this.checkAccountState(intent, checked) ?? this.checkMargin(intent, checked);
+        return (
+            this.checkAccountState(intent, checked) ??
+            this.checkBalanceBasis(intent, checked) ??
+            this.checkMargin(intent, checked)
+        );
     }
 
     /** The registered risk limits (FEAT-0013). */
@@ -1742,6 +1756,43 @@ class OrderGate {
      * There is deliberately no locking here — the venue's matching engine
      * owns that race, not this gate.
      */
+    /**
+     * BUG-0947 — a live order that adds risk is sized against a confirmed
+     * balance of this account, or not at all. Closes, stops and cancels never
+     * reach this: reducing risk must work while the balance is unknown.
+     *
+     * Bot orders are exempt: they size from their own configuration, not from
+     * the field, and the live grid measures the wallet itself. A background
+     * tab throttles the poll, which would otherwise stall a running bot.
+     */
+    private checkBalanceBasis(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        const { kind, displayed } = intent;
+        if ((kind !== "open" && kind !== "add") || displayed.paperMode === true) return null;
+        if (intent.origin === "bot") return null;
+        if (balanceBasis === null) return null;
+
+        checked.push("balanceBasis");
+        const basis = balanceBasis();
+        if (basis === null) {
+            return {
+                field: "accountSize",
+                reason: "stale",
+                messageKey: "orderGate.liveBalanceUnconfirmed",
+                values: {},
+            };
+        }
+        const size = displayed.accountSize;
+        if (size !== undefined && !size.lte(basis)) {
+            return {
+                field: "accountSize",
+                reason: "riskLimit",
+                messageKey: "orderGate.accountSizeAboveBalance",
+                values: { limit: basis.toString(), actual: size.toString() },
+            };
+        }
+        return null;
+    }
+
     private checkMargin(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         const { payload, displayed } = intent;
 

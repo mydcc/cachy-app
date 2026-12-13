@@ -80,7 +80,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     trading("spinButtons", "market", "settings.showSpinButtons"),
     trading("brokenAlertReport", "market", "settings.brokenAlertReport"),
     trading("autoUpdatePrice", "market", "settings.autoUpdatePriceInput"),
-    trading("autoFetchBalance", "market", "settings.autoFetchBalance"),
     trading("confirmDelete", "market", "settings.trading.confirmDelete"),
     trading("confirmBulkDelete", "market", "settings.trading.confirmBulkDelete"),
     trading("stalePriceBadge", "market", "settings.stalePriceBadge"),

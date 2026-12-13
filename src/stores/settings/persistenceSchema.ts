@@ -100,7 +100,6 @@ export const PERSISTENCE_SCHEMA: readonly FieldSchema[] = Object.freeze(([
     { key: "pauseAnalysisOnBlur", save: "direct", load: "coalesce", section: "core" },
     { key: "analysisTimeframes", save: "snapshot", load: "coalesce", section: "core" },
     { key: "autoUpdatePriceInput", save: "direct", load: "assign", section: "core" },
-    { key: "autoFetchBalance", save: "direct", load: "assign", section: "core" },
     { key: "showSidebars", save: "direct", load: "assign", section: "core" },
     { key: "showTooltips", save: "direct", load: "coalesce", section: "core" },
     { key: "showTechnicals", save: "direct", load: "assign", section: "core" },

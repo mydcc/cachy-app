@@ -85,7 +85,6 @@ describe("HotkeyService", () => {
       hotkeyMode: "mode1", // Default to Direct Mode for testing
       apiProvider: "bitunix",
       autoUpdatePriceInput: true,
-      autoFetchBalance: false,
       showSidebars: true,
       showTechnicals: true,
       showIndicatorParams: false,

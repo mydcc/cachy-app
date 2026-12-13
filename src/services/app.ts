@@ -45,6 +45,7 @@ import { connectionManager } from "./connectionManager";
 import { tradeCalculator } from "./tradeCalculator.svelte";
 import { marketAnalyst } from "./marketAnalyst";
 import { logger } from "./logger";
+import { liveBalanceSync } from "../stores/liveBalanceSync.svelte";
 import { setupRealtimeUpdatesEffect } from "./appEffects.svelte";
 import { rmsService } from "./rmsService";
 import { installOrderNotifications } from "./notificationService.svelte";
@@ -55,6 +56,7 @@ import { safeLocalStorage } from "../utils/storageWrapper";
 const calculatorService = new CalculatorService(calculator, uiState);
 
 let realtimeUpdatesCleanup: (() => void) | null = null;
+let balanceSyncCleanup: (() => void) | null = null;
 let isInitialized = false;
 
 /**
@@ -224,6 +226,8 @@ export const app = {
     }
 
     realtimeUpdatesCleanup = setupRealtimeUpdatesEffect(app);
+    balanceSyncCleanup?.();
+    balanceSyncCleanup = liveBalanceSync.start();
   },
 
   setupPriceUpdates: () => {

@@ -378,7 +378,6 @@ export interface Settings {
   apiProvider: "bitunix" | "bitget";
   appAccessToken?: string;
   autoUpdatePriceInput: boolean;
-  autoFetchBalance: boolean;
   showSidebars: boolean;
   showTooltips: boolean;
   showTechnicals: boolean;
@@ -700,7 +699,6 @@ export const defaultSettings: Settings = {
   pauseAnalysisOnBlur: MARKET_ANALYSIS_PRESETS.balanced.pauseAnalysisOnBlur,
   analysisTimeframes: [...MARKET_ANALYSIS_PRESETS.balanced.analysisTimeframes],
   autoUpdatePriceInput: true,
-  autoFetchBalance: false,
   showSidebars: true,
   showTooltips: true,
   showTechnicals: false,

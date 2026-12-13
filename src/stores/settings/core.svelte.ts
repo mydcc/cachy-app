@@ -58,7 +58,6 @@ export class CoreSettingsStore {
   pauseAnalysisOnBlur = $state<boolean>(defaultSettings.pauseAnalysisOnBlur);
   analysisTimeframes = $state<string[]>(structuredClone(defaultSettings.analysisTimeframes));
   autoUpdatePriceInput = $state<boolean>(defaultSettings.autoUpdatePriceInput);
-  autoFetchBalance = $state<boolean>(defaultSettings.autoFetchBalance);
   showSidebars = $state<boolean>(defaultSettings.showSidebars);
   showTooltips = $state<boolean>(defaultSettings.showTooltips);
   showTechnicals = $state<boolean>(defaultSettings.showTechnicals);

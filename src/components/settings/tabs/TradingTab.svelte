@@ -314,22 +314,6 @@
                         />
                     </label>
 
-                    <!-- Auto Fetch Balance -->
-                    <label data-setting-id="trading.autoFetchBalance" class="toggle-card gap-3">
-                        <div class="flex flex-col min-w-0 flex-1">
-                            <span class="text-sm font-medium"
-                                >{$_("settings.autoFetchBalance")}</span
-                            >
-                            <span
-                                class="text-[10px] text-[var(--text-secondary)]"
-                                >{$_("settings.autoFetchBalanceDesc")}</span
-                            >
-                        </div>
-                        <Toggle
-                            bind:checked={settingsState.autoFetchBalance}
-                        />
-                    </label>
-
                     <!-- Confirm Deletions -->
                     <label data-setting-id="trading.confirmDelete" class="toggle-card gap-3">
                         <div class="flex flex-col min-w-0 flex-1">

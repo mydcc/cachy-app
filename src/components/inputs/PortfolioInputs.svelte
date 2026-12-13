@@ -23,21 +23,16 @@
   import { _ } from "../../locales/i18n";
   import { onboardingService } from "../../services/onboardingService";
   import { effectiveRiskAmount, effectiveRiskPercentage } from "../../lib/risk";
-  import { onMount } from "svelte";
   import { tradeState } from "../../stores/trade.svelte";
   import { marketState } from "../../stores/market.svelte";
   import { settingsState } from "../../stores/settings.svelte";
   import { keysForActiveAccount } from "../../stores/settings/accounts";
   import Button from "../shared/Button.svelte";
-  import { accountEpoch } from "../../services/accountEpoch.svelte";
   import { uiState } from "../../stores/ui.svelte";
-  import { safeJsonParse } from "../../utils/safeJson";
   import { mapApiErrorToLabel } from "../../utils/errorUtils";
-  import { appFetch } from "../../lib/appAuth";
-  import { exchangeSignedFetch } from "../../utils/exchange/browserSigning";
-  import { buildBalanceQueryParams } from "../../utils/exchange/venueQueries";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import { paperState } from "../../stores/paperTrading.svelte";
+  import { liveBalanceSync } from "../../stores/liveBalanceSync.svelte";
 
   interface Props {
     accountSize: string | null;
@@ -63,6 +58,12 @@
   );
   let hasApiKeys = $derived(Boolean(activeKeys.key) && Boolean(activeKeys.secret));
   let isFetchingBalance = $state(false);
+  // BUG-0947 — what the number in the field currently stands on.
+  const followsLive = $derived(hasApiKeys && !paperState.enabled);
+  const unconfirmed = $derived(
+    followsLive && (liveBalanceSync.status === "loading" || liveBalanceSync.status === "stale"),
+  );
+  const isManual = $derived(followsLive && liveBalanceSync.manual !== null);
 
   function handleLockClick() {
     ontoggleriskamountlock?.();
@@ -180,6 +181,7 @@
     // BUG-0683 — a number the trader put here is theirs; the paper mirror
     // stops overwriting it while it is still the value in the field.
     userAccountSize = value;
+    liveBalanceSync.manual = validated ?? "0";
     tradeState.update((s) => ({
       ...s,
       accountSize: validated ?? "0",
@@ -213,7 +215,7 @@
   }
 
 
-  async function handleFetchBalance(silent = false) {
+  async function handleFetchBalance() {
     /*
      * FEAT-0327 — the read seam. While paper mode is on, the account this
      * field sizes against is the simulated one.
@@ -230,82 +232,29 @@
       // to the account, so whatever the trader typed stops being protected.
       userAccountSize = null;
       tradeState.update((s) => ({ ...s, accountSize: paper.balance() }));
-      if (!silent) uiState.showFeedback("save");
+      uiState.showFeedback("save");
       return;
     }
 
-    const settings = settingsState;
-    const provider = settings.apiProvider;
-    const keys = keysForActiveAccount(settings.accounts, settings.activeAccountId, provider);
-
-    if (!keys.key || !keys.secret) {
-      if (!silent) {
-        uiState.showError("settings.missingApiKeys");
-      }
+    if (!hasApiKeys) {
+      uiState.showError("settings.missingApiKeys");
       return;
     }
 
-    // FEAT-0026. `accountSize` is the denominator every position size is
-    // derived from, so a balance that arrives after a switch would size
-    // account B's orders off account A's equity.
-    const session = accountEpoch.current();
-
+    // BUG-0947 — one read fills this field and Market Activity alike.
     isFetchingBalance = true;
-    try {
-      // FEAT-0405 A4 — signed in the browser; the route rebuilds the query
-      // through the same builder, so the two sides cannot disagree about it.
-      const res = await exchangeSignedFetch({
-        cachyPath: "/api/balance",
-        keys: { apiKey: keys.key, apiSecret: keys.secret, passphrase: keys.passphrase },
-        venue: provider,
-        payload: { exchange: provider },
-        queryParams: buildBalanceQueryParams(provider),
-        headers: { "X-Provider": provider },
-        fetchFn: appFetch,
-      });
-
-      const text = await res.text();
-      const data = safeJsonParse(text);
-
-      if (!res.ok) {
-        throw new Error(data.error || $_("dashboard.portfolioInputs.fetchBalanceError"));
-      }
-
-      if (!accountEpoch.isCurrent(session)) return;
-
-      if (typeof data.balance === "number" || typeof data.balance === "string") {
-        // BUG-0683 — same hand-back as the paper branch above.
-        userAccountSize = null;
-        tradeState.update((s) => ({ ...s, accountSize: String(data.balance) }));
-        if (!silent) {
-          uiState.showFeedback("save"); // Show success feedback
-        }
-      } else {
-        throw new Error($_("dashboard.portfolioInputs.invalidBalanceData"));
-      }
-    } catch (e) {
-      if (!silent) {
-        // [HARDENING] Map technical errors to friendly labels
-        const mappedKey = mapApiErrorToLabel(e);
-        if (mappedKey) {
-            uiState.showError(mappedKey);
-        } else {
-            uiState.showError((e instanceof Error ? e.message : null) || $_("dashboard.portfolioInputs.fetchBalanceError"));
-        }
-      } else {
-        console.warn("Auto-fetch balance failed:", e);
-      }
-    } finally {
-      isFetchingBalance = false;
+    const confirmed = await liveBalanceSync.refreshAndFollow();
+    isFetchingBalance = false;
+    if (confirmed) uiState.showFeedback("save");
+    else {
+      const e = liveBalanceSync.lastError;
+      uiState.showError(
+        mapApiErrorToLabel(e) ||
+          (e instanceof Error ? e.message : "") ||
+          $_("dashboard.portfolioInputs.fetchBalanceError"),
+      );
     }
   }
-
-  onMount(() => {
-    const settings = settingsState;
-    if (settings.autoFetchBalance) {
-      handleFetchBalance(true);
-    }
-  });
 </script>
 
 <div class="mb-4">
@@ -338,7 +287,8 @@
             handleAccountSizeInput,
             onboardingService.trackFirstInput,
           )}
-          class="input-field w-full px-3 rounded-md text-sm"
+          class="input-field w-full px-3 rounded-md text-sm {unconfirmed ? 'opacity-50' : ''}"
+          aria-describedby={unconfirmed || isManual ? "account-size-state" : undefined}
           placeholder={$_("dashboard.portfolioInputs.accountSizePlaceholder")}
         />
         <Button
@@ -347,7 +297,7 @@
           extraClasses="price-fetch-btn absolute top-1/2 right-2 -translate-y-1/2 {isFetchingBalance
             ? 'animate-spin'
             : ''}"
-          onClick={() => handleFetchBalance(false)}
+          onClick={() => handleFetchBalance()}
           title={!hasApiKeys && !paperState.enabled
             ? $_("dashboard.alerts.noApiKeys")
             : paperState.enabled
@@ -358,6 +308,17 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 5.5A10 10 0 1 1 11.99 2.02"/></svg>
         </Button>
       </div>
+      {#if unconfirmed || isManual}
+        <span
+          id="account-size-state"
+          role="status"
+          class="block text-[10px] text-[var(--text-secondary)] truncate"
+        >
+          {unconfirmed
+            ? $_("dashboard.portfolioInputs.balanceUnconfirmed")
+            : $_("dashboard.portfolioInputs.balanceManual")}
+        </span>
+      {/if}
     </div>
 
     <div class="flex-[0.75] min-w-0">
