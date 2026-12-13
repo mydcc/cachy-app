@@ -39,9 +39,11 @@ jobs:
           node-version: '20'
 
       - name: Install Dependencies
-        # Only `tsx` is needed to run the sync script; skip devDependencies
-        # (playwright, puppeteer, eslint, vitest, ...) to keep this fast.
-        run: npm ci --omit=dev
+        # `tsx` is a devDependency: install from the lockfile so this job, which
+        # holds write tokens, never runs a version `npx` fetched on the fly.
+        # No lifecycle scripts: `prepare` (svelte-kit sync) needs the app's
+        # toolchain and is irrelevant here.
+        run: npm ci --ignore-scripts
 
       - name: Run Sync Script
         env:
