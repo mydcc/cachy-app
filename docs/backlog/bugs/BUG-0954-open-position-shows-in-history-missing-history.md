@@ -4,6 +4,7 @@ title: "Open Bitunix position appears in History, Positions tab stays empty, old
 type: bug
 status: in-progress
 assignee: claude
+branch: fix/positions-tab-and-history
 priority: P1
 area: exchange
 created: "2026-12-13"
