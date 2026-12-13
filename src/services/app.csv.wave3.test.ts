@@ -192,4 +192,52 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         );
         expect(mockJournalSet).toHaveBeenCalledTimes(1);
     });
+
+    it("exportToCSV exports allStoredEntries including beyondLimit when provided", async () => {
+        const overflowEntry = {
+            id: "overflow-1",
+            date: "2025-01-01T00:00:00.000Z",
+            symbol: "ETHUSDT",
+            tradeType: "long",
+            status: "Won",
+            accountSize: new Decimal(1000),
+            riskPercentage: new Decimal(1),
+            leverage: new Decimal(5),
+            fees: new Decimal(0),
+            entryPrice: new Decimal(2000),
+            stopLossPrice: new Decimal(1900),
+            totalRR: new Decimal(2),
+            totalNetProfit: new Decimal(200),
+            riskAmount: new Decimal(100),
+            totalFees: new Decimal(0),
+            maxPotentialProfit: new Decimal(200),
+            notes: "overflow-row",
+            targets: [],
+            calculatedTpDetails: [],
+        } as unknown as JournalEntry;
+
+        const { journalState } = await import("../stores/journal.svelte");
+        (journalState as { allStoredEntries?: () => JournalEntry[] }).allStoredEntries = () => [
+            overflowEntry,
+            ...mockEntries,
+        ];
+
+        const capturedBlobs: Blob[] = [];
+        URL.createObjectURL = vi.fn((blob: Blob) => {
+            capturedBlobs.push(blob);
+            return "blob:test";
+        });
+        URL.revokeObjectURL = vi.fn();
+        globalThis.document = {
+            createElement: vi.fn(() => ({ href: "", download: "", click: vi.fn() })),
+        } as unknown as Document;
+
+        app.exportToCSV();
+        expect(capturedBlobs).toHaveLength(1);
+        const csvText = await capturedBlobs[0].text();
+        expect(csvText).toContain("overflow-1");
+        expect(csvText).toContain("ETHUSDT");
+
+        delete (journalState as { allStoredEntries?: () => JournalEntry[] }).allStoredEntries;
+    });
 });

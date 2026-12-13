@@ -497,9 +497,10 @@ export const syncService = {
 
       // --- Process History (Optimized Parallel Batching) ---
       const currentJournal = journalState.entries;
-      const existingHistoryIds = new Set(
-        currentJournal.map((j) => String(j.tradeId || j.id)),
-      );
+      const existingHistoryIds =
+        typeof journalState.allStoredTradeIds === "function"
+          ? journalState.allStoredTradeIds()
+          : new Set(currentJournal.map((j) => String(j.tradeId || j.id)));
 
       // Also exclude positions already tracked as pending to avoid duplicates
       // when the same positionId appears in both pending and history responses
