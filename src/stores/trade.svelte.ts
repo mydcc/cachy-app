@@ -26,6 +26,9 @@ import { z } from "zod";
 import type { CurrentTradeData } from "./types";
 import { safeLocalStorage } from "../utils/storageWrapper";
 import { normalizeTradeDirection } from "../lib/tradeDirection";
+import { get } from "svelte/store";
+import { _ } from "../locales/i18n";
+import { toastService } from "../services/toastService.svelte";
 
 // Re-using types might require importing AppState or redefining what we need
 // Ideally we import AppState, but let's define the shape here for clarity/independence or import if needed.
@@ -292,6 +295,12 @@ class TradeManager {
   exitFees = $state<Decimal | undefined>(INITIAL_TRADE_STATE.exitFees);
   // Number in the browser, Timeout under Node — ReturnType covers both.
   private notifyTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * BUG-0962: a draft that could not be written must be announced once, not on
+   * every debounce tick. The store keeps the last state in memory either way;
+   * there is nothing to retry into a full quota.
+   */
+  private draftSaveFailureSurfaced = false;
 
   constructor() {
     if (browser) {
@@ -457,13 +466,27 @@ class TradeManager {
       if (toSave.lockedPositionSize instanceof Decimal) {
         toSave.lockedPositionSize = toSave.lockedPositionSize.toString();
       }
-      safeLocalStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(toSave));
+      // `safeLocalStorage` catches the browser's exception and reports the
+      // failure through its return value; a try/catch here only sees JSON
+      // errors.
+      const saved = safeLocalStorage.setItem(
+        LOCAL_STORAGE_KEY,
+        JSON.stringify(toSave),
+      );
+      if (!saved) this.reportDraftSaveFailure();
     } catch (e) {
       if (import.meta.env.DEV) {
         console.error("Failed to save trade state", e);
       }
+      this.reportDraftSaveFailure();
     }
   }, 1000);
+
+  private reportDraftSaveFailure() {
+    if (this.draftSaveFailureSurfaced) return;
+    this.draftSaveFailureSurfaced = true;
+    toastService.error(get(_)("errors.tradeDraftSaveFailed"));
+  }
 
   private save() {
     // Legacy sync save if needed, or alias to immediate execution

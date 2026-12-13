@@ -3958,6 +3958,7 @@ export type TranslationKey =
   | "errors.atrFetchFailed"
   | "errors.atrNotEnoughData"
   | "errors.saveFailed"
+  | "errors.tradeDraftSaveFailed"
   | "errors.modifyFailed"
   | "errors.createFailed"
   | "modals.editTP.title"

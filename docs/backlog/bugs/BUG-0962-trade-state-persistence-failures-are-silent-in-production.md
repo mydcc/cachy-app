@@ -2,7 +2,7 @@
 id: BUG-0962
 title: "Trade-state persistence failures are logged only in dev; a full localStorage loses state silently in production"
 type: bug
-status: ready
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,7 @@ area: persistence
 data_class: A
 adr: none
 depends_on: []
+branch: fix/bug-0962-persist-signal
 ---
 
 # BUG-0962 — silent trade-state persistence failure in production
@@ -40,9 +41,23 @@ the device to "save" it.
 
 ## Acceptance criteria
 
-- [ ] A failed save is visible to the trader in production
-- [ ] No retry loop on quota exhaustion
-- [ ] Unit test: a throwing `localStorage.setItem` surfaces the failure once
+- [x] A failed save is visible to the trader in production — a toast, once per
+      session, independent of `import.meta.env.DEV`
+- [x] No retry loop on quota exhaustion — the path stays one debounced write;
+      the store's state in memory is untouched
+- [x] Unit test: a throwing `localStorage.setItem` surfaces the failure once —
+      `src/stores/tradePersistence.test.ts` (fails without the fix, 0 messages;
+      passes with 1, a second failed save stays silent)
+
+## Result
+
+`saveDebounced` now reads the return value of `safeLocalStorage.setItem` (the
+wrapper catches the browser exception and reports it as `false`) and calls
+`reportDraftSaveFailure()`. That shows `errors.tradeDraftSaveFailed` through the
+toast service the first time a write fails in the session; later failures stay
+silent and the state remains in memory. The DEV-only console line for a JSON
+error stays, and the failure also reports through the same path. No retry, no
+serialisation change, no data leaves the device.
 
 ## Out of scope
 
