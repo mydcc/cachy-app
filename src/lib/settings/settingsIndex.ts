@@ -148,8 +148,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     indicator("vwap", "volume", "settings.technicals.vwap"),
     indicator("volumeProfile", "volume", "settings.technicals.volumeProfile"),
     indicator("chartPanes", "chart", "settings.technicals.chartPanes.title"),
-    // Visuals -> Appearance. One entry per top-level block; the sliders inside
-    // a card only render while its toggle is on, so the toggle is the target.
+    // Visuals -> Appearance. One entry per top-level block; the controls inside
+    // a card only exist while its toggle is on, so the card is the target.
     visuals("language", "appearance", "settings.language"),
     visuals("theme", "appearance", "settings.theme"),
     visuals("fontFamily", "appearance", "settings.fontFamily"),
@@ -166,6 +166,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     visuals("dockingCentered", "layout", "settings.dockingCentered"),
     visuals("dockingPosition", "layout", "settings.dockingPosition"),
     visuals("focusFollowsMouse", "layout", "settings.focusFollowsMouse"),
+    // Window rules are user-created and dynamic: the section heading is the
+    // single anchor, individual rules are not indexed.
     visuals("windowRules", "layout", "settings.windowRulesTitle"),
     // Visuals -> Duck
     visuals("show", "duck", "settings.visuals.duck.show"),

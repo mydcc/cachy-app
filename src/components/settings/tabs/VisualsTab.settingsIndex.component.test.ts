@@ -22,7 +22,8 @@
  * Same contract as the Chart tab: per sub-tab, the marked blocks and the index
  * entries are the same set, each block shows its indexed label, and no marker
  * sits on a control (focus lands on the block, so Enter cannot flip a toggle).
- * Background is indexed in its own change: its scene settings are conditional.
+ * Background is not indexed yet: its controls depend on the scene type
+ * (image / video / animation / threejs / tradeflow), so it needs its own change.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -62,8 +63,8 @@ import { uiState } from "../../../stores/ui.svelte";
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "visuals");
 const SUB_TABS = [...new Set(indexed.map((entry) => entry.subTab!))];
 
-let host: HTMLElement;
-let component: ReturnType<typeof mount>;
+let host: HTMLElement | undefined;
+let component: ReturnType<typeof mount> | undefined;
 
 function render(subTab: string): HTMLElement {
   uiState.settingsVisualsSubTab = subTab;
@@ -75,11 +76,19 @@ function render(subTab: string): HTMLElement {
 }
 
 afterEach(() => {
-  unmount(component);
-  host.remove();
+  if (component) unmount(component);
+  host?.remove();
 });
 
 describe("Visuals tab and settings index", () => {
+  it("indexes exactly the intended sub-tabs", () => {
+    // Pinned, not derived: a guard that reads its groups from the index stays
+    // green when a whole sub-tab drops out of both sides at once. Background
+    // is deliberately absent until its scene settings are indexed.
+    expect(indexed.length).toBeGreaterThan(0);
+    expect(new Set(SUB_TABS)).toEqual(new Set(["appearance", "layout", "duck"]));
+  });
+
   it.each(SUB_TABS)("sub-tab %s: marked blocks and index entries are the same set", (subTab) => {
     const onPage = [...render(subTab).querySelectorAll("[data-setting-id]")]
       .map((el) => el.getAttribute("data-setting-id")!)
@@ -91,13 +100,26 @@ describe("Visuals tab and settings index", () => {
 
   it.each(SUB_TABS)("sub-tab %s: blocks show their label and are not controls", (subTab) => {
     const root = render(subTab);
+    // `label[for]` is a control caption, not a block: toggle cards are bare
+    // labels, so this catches a marker that slipped from a field onto its label.
     const controls =
-      'button, input, select, textarea, [role="button"], [role="switch"], [role="checkbox"]';
+      'button, input, select, textarea, label[for], [role="button"], [role="switch"], [role="checkbox"]';
     for (const entry of indexed.filter((e) => e.subTab === subTab)) {
       const block = root.querySelector(`[data-setting-id="${entry.id}"]`)!;
-      expect(block.textContent, entry.id).toContain(lookup(en, entry.labelKey)!);
+      // Leading text, not "somewhere inside": a block also contains help text,
+      // so `toContain` would accept a description as the setting's label.
+      expect(block.textContent?.trim().startsWith(lookup(en, entry.labelKey)!), entry.id).toBe(
+        true,
+      );
       expect(block.matches(controls), entry.id).toBe(false);
     }
+  });
+
+  it("the density block is marked at the field, not at its caption", () => {
+    const block = render("layout").querySelector('[data-setting-id="visuals.layout.density"]')!;
+    // The marker must cover the control it names; on the caption the highlight
+    // and focus would sit on a label instead of the setting.
+    expect(block.querySelector("select#density-mode"), "density").not.toBeNull();
   });
 
   it("a pill click switches the mounted sub-tab", () => {
