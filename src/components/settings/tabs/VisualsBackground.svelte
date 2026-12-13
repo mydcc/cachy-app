@@ -148,10 +148,16 @@
 </script>
 
 <section class="settings-section animate-fade-in">
-    <!-- Type Selector. Every scene control below exists for exactly one
-         background type, so this group is the panel's search anchor. -->
-    <div data-setting-id="visuals.background.type" class="flex gap-2 mb-4 flex-wrap">
-        <h3 class="w-full text-sm font-semibold text-[var(--text-primary)]">
+    <!-- Type Selector. Every block below is gated on the current background
+         type (the URL field serves both image and video), so this group is the
+         panel's search anchor. -->
+    <div
+        data-setting-id="visuals.background.type"
+        role="group"
+        aria-labelledby="bg-type-label"
+        class="flex gap-2 mb-4 flex-wrap"
+    >
+        <h3 id="bg-type-label" class="w-full text-sm font-semibold text-[var(--text-primary)]">
             {$_("settings.visuals.backgroundType")}
         </h3>
         {#each [{ v: "none" as const, l: $_("settings.profile.background.typeNone") }, { v: "image" as const, l: $_("settings.profile.background.typeMedia") }, { v: "animation" as const, l: $_("settings.profile.background.typeAnimation") }, { v: "threejs" as const, l: $_("settings.visuals.bgGalaxy") }, { v: "tradeflow" as const, l: $_("settings.profile.background.typeTradeFlow") }] as type}

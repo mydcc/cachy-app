@@ -22,12 +22,12 @@
  * Same contract as the Chart tab: per sub-tab, the marked blocks and the index
  * entries are the same set, each block shows its indexed label, and no marker
  * sits on a control (focus lands on the block, so Enter cannot flip a toggle).
- * Background is indexed at its type selector only: each scene control below it
- * exists for exactly one background type, so the selector is the one block a
- * hit can always reveal.
+ * Background is indexed at its type selector only: every block below it is
+ * gated on the current background type (the URL field serves image and video),
+ * so the selector is the one block a hit can always reveal.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
@@ -73,11 +73,30 @@ function render(subTab: string): HTMLElement {
   return host;
 }
 
+type TradeFlowState = Pick<
+  typeof settingsState.tradeFlowSettings,
+  "flowMode" | "colorMode" | "enableAtmosphere"
+>;
+
+let backgroundTypeBefore: BackgroundType;
+let tradeFlowBefore: TradeFlowState;
+
+beforeEach(() => {
+  backgroundTypeBefore = settingsState.backgroundType;
+  tradeFlowBefore = {
+    flowMode: settingsState.tradeFlowSettings.flowMode,
+    colorMode: settingsState.tradeFlowSettings.colorMode,
+    enableAtmosphere: settingsState.tradeFlowSettings.enableAtmosphere,
+  };
+});
+
 afterEach(() => {
   if (component) unmount(component);
   host?.remove();
-  // The background test walks every scene type; leave the default behind.
-  settingsState.backgroundType = "none";
+  // The background test switches type and TradeFlow sub-modes; restore the
+  // values it found rather than a hardcoded default.
+  settingsState.backgroundType = backgroundTypeBefore;
+  Object.assign(settingsState.tradeFlowSettings, tradeFlowBefore);
 });
 
 describe("Visuals tab and settings index", () => {
@@ -116,11 +135,26 @@ describe("Visuals tab and settings index", () => {
     }
   });
 
-  it("background anchors only the type selector, for every scene type", () => {
+  it("background anchors only the type selector, in every state of the panel", () => {
+    // One control per type proves the panel actually switched; `none` renders
+    // none of them, which is the other half of the assertion.
+    const sceneControl: Record<BackgroundType, string> = {
+      none: "#bg-opacity",
+      image: "#bg-url",
+      video: "#bg-url",
+      animation: "#anim-preset",
+      threejs: "#galaxy-count",
+      tradeflow: "#tf-width",
+    };
+    const idsOf = (root: HTMLElement) =>
+      [...root.querySelectorAll("[data-setting-id]")].map((el) =>
+        el.getAttribute("data-setting-id"),
+      );
+
     const root = render("background");
-    // The scene controls below the selector exist only for their own type, so
-    // the selector must stay the single anchor: a hit can never point at a
-    // block the current type does not render.
+    // Every block below the selector is gated on the current type, so the
+    // selector must stay the single anchor: a hit can never point at a block
+    // the current type does not render.
     for (const type of [
       "none",
       "image",
@@ -131,11 +165,27 @@ describe("Visuals tab and settings index", () => {
     ] as BackgroundType[]) {
       settingsState.backgroundType = type;
       flushSync();
-      const ids = [...root.querySelectorAll("[data-setting-id]")].map((el) =>
-        el.getAttribute("data-setting-id"),
+      expect(idsOf(root), type).toEqual(["visuals.background.type"]);
+      expect(root.querySelector(sceneControl[type]) !== null, type).toBe(
+        type !== "none",
       );
-      expect(ids, type).toEqual(["visuals.background.type"]);
     }
+
+    // The TradeFlow block gates further blocks on its own mode fields; none of
+    // those may carry a marker either.
+    settingsState.tradeFlowSettings.flowMode = "sonar";
+    settingsState.tradeFlowSettings.colorMode = "custom";
+    settingsState.tradeFlowSettings.enableAtmosphere = true;
+    flushSync();
+    expect(idsOf(root), "tradeflow sub-states").toEqual([
+      "visuals.background.type",
+    ]);
+
+    settingsState.tradeFlowSettings.flowMode = "galaxy";
+    flushSync();
+    expect(idsOf(root), "tradeflow galaxy").toEqual([
+      "visuals.background.type",
+    ]);
   });
 
   it("the density block is marked at the field, not at its caption", () => {

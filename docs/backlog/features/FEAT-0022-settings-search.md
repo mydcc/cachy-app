@@ -81,9 +81,10 @@ Steps:
 
 - Decided: indicators are indexed per indicator (about 25 entries), not per
   parameter (about 95 fields).
-- Decided: when controls only exist for one mode, the field that selects the
-  mode is indexed, not the controls (Chart's decimals mode, Background's type
-  selector).
+- Decided: a block that only exists for some values of a mode field is not
+  indexed; the mode field is (Chart's decimals mode for its fixed-decimals
+  slider, Background's type selector for every block below it, including the
+  image/video URL field and the non-`none` opacity and blur controls).
 - Open: a reveal that fails (indexed but not on the page) is only logged
   (`logger.warn`, forced). Today that state means a wiring bug and
   `SettingsContent.search.component.test.ts` guards the path. Once a target
