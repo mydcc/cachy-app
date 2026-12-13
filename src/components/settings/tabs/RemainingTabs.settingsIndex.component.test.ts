@@ -84,17 +84,33 @@ const VIEWS: [string, string][] = [
   ["cloud", ""],
 ];
 
-/** Controls that act on settings or credentials instead of holding one. */
+/**
+ * Controls that act on settings or hold credentials instead of being a
+ * setting, and blocks the feature deliberately leaves unindexed. One list per
+ * test file; keep each selector narrow enough that it names one control or one
+ * documented block.
+ */
 const CONTROL_EXCEPTIONS: ControlException[] = [
-  { selector: '[role="tablist"]', reason: "sub-tab navigation, not a setting" },
-  { selector: "#ai-add-provider-select", reason: "creates a provider; the provider cards are indexed" },
-  { selector: "#ai-add-provider-button", reason: "creates a provider; the provider cards are indexed" },
-  { selector: "#hotkeys-switch-to-custom", reason: "switches the mode; the mode selectors are indexed" },
+  { selector: '[role="tab"]', reason: "sub-tab navigation, not a setting" },
+  // The provider manager is out of FEAT-0022's scope (see the item). The
+  // provider switcher block is indexed; this section adds no anchor.
+  { selector: "#ai-provider-manager", reason: "provider manager, out of scope per FEAT-0022" },
   // The access-token card renders on both Connections sub-tabs; it is indexed
   // once (exchanges), so the data-tab copy is the same field, not a second one.
   { selector: "#app-access-token-data", reason: "same field as the indexed exchanges card" },
   { selector: "#connections-token-visibility-data", reason: "visibility toggle of that same field" },
   { selector: "#connections-token-create-data", reason: "creates the token for that same field" },
+  // The cloud panel only exists while the opt-in is on. The opt-in is the
+  // single anchor (FEAT-0022 decision), so its fields are covered there.
+  { selector: "#cloud-host-input", reason: "renders only while the cloud opt-in is on" },
+  { selector: "#cloud-db-input", reason: "renders only while the cloud opt-in is on" },
+  { selector: "#cloud-token-input", reason: "renders only while the cloud opt-in is on" },
+  { selector: "#cloud-connect", reason: "connects the opt-in; an action, not a setting" },
+  { selector: "#cloud-erase", reason: "erasure action on the opt-in, not a setting" },
+  { selector: "#cloud-message-input", reason: "chat composer of the opt-in, not a setting" },
+  { selector: "#cloud-send", reason: "chat send action of the opt-in, not a setting" },
+  // Diagnostics, not a setting: the debug switch is the indexed setting.
+  { selector: "#engine-debug-panel", reason: "diagnostic panel behind the debug switch" },
 ];
 
 let host: HTMLElement | undefined;
@@ -169,6 +185,31 @@ describe("AI, Connections, System and Cloud tabs and settings index", () => {
     }
   });
 
+  it("renders every sub-tab it tests", () => {
+    for (const tab of ["ai", "connections", "system"]) {
+      const subTab = VIEWS.find(([name]) => name === tab)![1];
+      const root = render(tab, subTab);
+      const rendered = root.querySelectorAll('[role="tab"]').length;
+      const tested = VIEWS.filter(([name]) => name === tab).length;
+      // The dashboard sub-tab has entries none (it only displays measurements)
+      // and is checked for unanchored controls by its own test below.
+      const displayOnly = tab === "system" ? 1 : 0;
+      expect(rendered, tab).toBe(tested + displayOnly);
+      unmount(component!);
+      component = undefined;
+      host?.remove();
+      host = undefined;
+    }
+    // Cloud has no sub-tabs.
+    const cloud = render("cloud", "");
+    expect(cloud.querySelectorAll('[role="tab"]').length).toBe(0);
+  });
+
+  it("the display-only dashboard view has no unanchored control", () => {
+    const root = render("system", "dashboard");
+    expectEveryControlIndexed(root, "system/dashboard", CONTROL_EXCEPTIONS);
+  });
+
   it.each(VIEWS)("%s/%s: marked blocks and index entries are the same set", (tab, subTab) => {
     expect(idsOf(render(tab, subTab))).toEqual(expectedIds(tab, subTab));
   });
@@ -216,6 +257,7 @@ describe("AI, Connections, System and Cloud tabs and settings index", () => {
     // The provider manager replaced the built-in card.
     expect(root.textContent).toContain(lookup(en, "settings.ai.customProviders.empty"));
     expect(idsOf(root)).toEqual(expectedIds("ai", "intelligence"));
+    expectEveryControlIndexed(root, "ai/intelligence/custom-provider", CONTROL_EXCEPTIONS);
   });
 
   it("debug mode adds no anchor on the performance view", () => {
@@ -224,6 +266,7 @@ describe("AI, Connections, System and Cloud tabs and settings index", () => {
     flushSync();
     expect(root.textContent).toContain(lookup(en, "settings.system.debug.panelTitle"));
     expect(idsOf(root)).toEqual(expectedIds("system", "performance"));
+    expectEveryControlIndexed(root, "system/performance/debug", CONTROL_EXCEPTIONS);
   });
 
   it("the custom hotkey mode adds no anchor", () => {
@@ -234,6 +277,7 @@ describe("AI, Connections, System and Cloud tabs and settings index", () => {
     flushSync();
     expect(root.textContent).not.toContain(lookup(en, "settings.hotkeys.activePreset"));
     expect(idsOf(root)).toEqual(expectedIds("system", "controls"));
+    expectEveryControlIndexed(root, "system/controls/custom-hotkeys", CONTROL_EXCEPTIONS);
   });
 
   it("the cloud tab anchors only the opt-in, on and off", () => {
@@ -244,6 +288,7 @@ describe("AI, Connections, System and Cloud tabs and settings index", () => {
     flushSync();
     expect(root.textContent).toContain(lookup(en, "cloud.hostLabel"));
     expect(idsOf(root)).toEqual(["cloud.enable"]);
+    expectEveryControlIndexed(root, "cloud/enabled", CONTROL_EXCEPTIONS);
   });
 
   it("every entry resolves in both languages", () => {

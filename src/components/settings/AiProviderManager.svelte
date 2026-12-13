@@ -83,7 +83,7 @@
   }
 </script>
 
-<section class="settings-section mt-6">
+<section class="settings-section mt-6" id="ai-provider-manager">
   <div class="flex items-center justify-between mb-2">
     <div class="flex items-center gap-1.5">
       <h3 class="section-title">

@@ -512,7 +512,11 @@
                 </SettingsGrid>
 
                 <SettingsGrid>
-                    <label data-setting-id="trading.marketTiles" class="toggle-card mb-4 gap-3 col-span-full">
+                    <!-- One anchor for the whole card: the footer only exists
+                         while Market Tiles is on, and a search hit for a link
+                         inside a hidden footer would go nowhere. -->
+                    <div class="col-span-full" data-setting-id="trading.marketTiles">
+                    <label class="toggle-card mb-4 gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.trading.marketTiles")}</span
@@ -530,7 +534,7 @@
                     <!-- Market Tile Links Configuration -->
                     {#if settingsState.showMarketOverview}
                         <div
-                            class="p-4 bg-[var(--bg-secondary)] rounded-lg mb-4 border border-[var(--border-color)] col-span-full"
+                            class="p-4 bg-[var(--bg-secondary)] rounded-lg mb-4 border border-[var(--border-color)]"
                         >
                             <h4
                                 class="text-xs font-bold text-[var(--text-secondary)] uppercase mb-3"
@@ -542,7 +546,6 @@
                                 <!-- Master Toggle -->
                                 <label
                                     class="flex items-center justify-between cursor-pointer"
-                                    data-setting-id="trading.marketOverviewLinks"
                                 >
                                     <span class="text-sm"
                                         >{$_("settings.trading.showLinks")}</span
@@ -563,7 +566,6 @@
                                     <SettingsGrid cols={3} gap="gap-2">
                                         <label
                                             class="flex items-center gap-2 cursor-pointer"
-                                            data-setting-id="trading.showTvLink"
                                         >
                                             <input
                                                 type="checkbox"
@@ -577,7 +579,6 @@
                                         </label>
                                         <label
                                             class="flex items-center gap-2 cursor-pointer"
-                                            data-setting-id="trading.showCgHeatLink"
                                         >
                                             <input
                                                 type="checkbox"
@@ -589,7 +590,6 @@
                                         </label>
                                         <label
                                             class="flex items-center gap-2 cursor-pointer"
-                                            data-setting-id="trading.showBrokerLink"
                                         >
                                             <input
                                                 type="checkbox"
@@ -608,7 +608,6 @@
                                         >
                                             <label
                                                 class="flex flex-col gap-1.5"
-                                                data-setting-id="trading.heatmapMode"
                                             >
                                                 <span
                                                     class="text-xs font-semibold text-[var(--text-secondary)]"
@@ -653,6 +652,7 @@
                             </div>
                         </div>
                     {/if}
+                    </div>
 
                     <label data-setting-id="trading.marketSentiment" class="toggle-card mb-4 gap-3">
                         <div class="flex flex-col min-w-0 flex-1">

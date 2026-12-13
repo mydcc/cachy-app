@@ -80,9 +80,10 @@ import {
 } from "../../../tests/helpers/settingsCompleteness";
 
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "trading");
-// Driven by the index: a sub-tab that gains entries is rendered and compared
-// without anyone remembering to extend a list here.
-const SUB_TABS = [...new Set(indexed.map((entry) => entry.subTab!))];
+// Pinned, not derived: a sub-tab added to the component without entries would
+// otherwise never be rendered by these tests (its controls would go unchecked),
+// and a sub-tab dropped from the index would silently leave the matrix.
+const SUB_TABS = ["market", "chart", "risk", "paper", "audit"];
 
 /**
  * Controls that are not settings. Each entry names one control and says what
@@ -90,14 +91,8 @@ const SUB_TABS = [...new Set(indexed.map((entry) => entry.subTab!))];
  * marked block.
  */
 const CONTROL_EXCEPTIONS: ControlException[] = [
-  { selector: '[role="tablist"]', reason: "sub-tab navigation, not a setting" },
+  { selector: '[role="tab"]', reason: "sub-tab navigation, not a setting" },
   { selector: "#trading-manage-performance", reason: "navigates to System → Performance" },
-  { selector: "#risk-engage-kill-switch", reason: "the kill-switch action itself; the section is indexed" },
-  { selector: "#risk-release-kill-switch", reason: "the kill-switch release action" },
-  { selector: "#risk-close-all-positions", reason: "closes every position; the close-all section is indexed" },
-  { selector: "#risk-reset-limits", reason: "clears every limit at once; the limits section is indexed" },
-  { selector: "#paper-switch-mode", reason: "switches paper/live; the mode setting is indexed" },
-  { selector: "#paper-reset-book", reason: "resets the paper book, an action on the panel" },
 ];
 
 let host: HTMLElement | null = null;
@@ -140,6 +135,15 @@ describe("Trading tab and settings index", () => {
       const label = lookup(en, entry.labelKey)!;
       expect(ownText(block!), entry.id).toContain(label);
     }
+  });
+
+  it("renders every sub-tab it tests", () => {
+    const root = renderSubTab("market");
+    const rendered = [...root.querySelectorAll('[role="tab"]')].map((el) =>
+      (el.textContent ?? "").trim(),
+    );
+    expect(rendered).toHaveLength(SUB_TABS.length);
+    expect(new Set(indexed.map((entry) => entry.subTab)).size).toBe(SUB_TABS.length);
   });
 
   it.each(SUB_TABS)("sub-tab %s: every control sits inside an indexed block", (subTab) => {

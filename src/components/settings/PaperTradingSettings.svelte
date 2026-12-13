@@ -116,8 +116,8 @@
 
 <div class="space-y-6">
   <!-- Mode -->
-  <section class="settings-section">
-    <div class="flex items-center gap-1.5 mb-3" data-setting-id="trading.paper.mode">
+  <section class="settings-section" data-setting-id="trading.paper.mode">
+    <div class="flex items-center gap-1.5 mb-3">
       <h3 class="section-title">{$_("settings.paper.modeTitle")}</h3>
       <InfoTip text={$_("settings.paper.modeDescription")} />
     </div>

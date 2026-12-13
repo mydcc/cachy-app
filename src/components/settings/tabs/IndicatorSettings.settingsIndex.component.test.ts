@@ -80,7 +80,7 @@ afterEach(() => {
 describe("Indicator panel and settings index", () => {
   it.each(CATEGORIES)("category %s: every control sits inside an indexed block", (category) => {
     expectEveryControlIndexed(render(category), `indicators/${category}`, [
-      { selector: '[role="tablist"]', reason: "category navigation, not a setting" },
+      { selector: '[role="tab"]', reason: "category navigation, not a setting" },
     ]);
   });
 

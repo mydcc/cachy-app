@@ -187,6 +187,9 @@
         {/each}
     </div>
 
+    <!-- Everything below is gated on the background type; the type selector is
+         the search anchor, so these controls are excepted as one block. -->
+    <div id="visuals-background-options">
     {#if settingsState.backgroundType === "image" || settingsState.backgroundType === "video"}
         <div class="field-group mb-4">
             <label for="bg-url"
@@ -1288,6 +1291,7 @@
             </div>
         </SettingsGrid>
     {/if}
+</div>
 </section>
 
 <style>

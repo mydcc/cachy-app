@@ -526,8 +526,11 @@
              One rule per window type and scope: a chart may hold a type-wide
              rule plus one per symbol. A rule applies on the next open, and
              only "Apply now" touches a window that is already open. -->
-        <div class="col-span-full border-t border-[var(--border-color)] pt-4">
-            <div data-setting-id="visuals.layout.windowRules" class="flex items-center gap-1.5 mb-3">
+        <div
+            class="col-span-full border-t border-[var(--border-color)] pt-4"
+            data-setting-id="visuals.layout.windowRules"
+        >
+            <div class="flex items-center gap-1.5 mb-3">
                 <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase">
                     {$_("settings.windowRulesTitle")}
                 </h4>

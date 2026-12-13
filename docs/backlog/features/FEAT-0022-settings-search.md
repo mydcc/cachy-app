@@ -66,27 +66,36 @@ Steps:
 
 ## Acceptance criteria
 
-- [x] Typing filters settings across every tab — `SettingsSearch.component.test.ts`
-      (listing, ranking, arrow keys) over the whole `SETTINGS_INDEX`
+- [x] Typing filters settings across every tab — `settingsIndex.test.ts`
+      (label/keyword matching, ranking, every entry findable in both languages)
+      plus `SettingsSearch.component.test.ts` (list, ARIA, arrow keys) over a
+      small fixture
 - [x] Selecting a result navigates to it and highlights it —
-      `SettingsContent.search.component.test.ts` (real panels, tab switch and
-      highlight after one tick)
+      `SettingsContent.search.component.test.ts` switches the tab and waits for
+      the highlight; the panels it mounts are real except the ones stubbed for
+      speed
 - [x] Every setting is reachable by searching its visible label, or its
       maintained keyword list where the label does not name it, in both
       languages — `settingsIndex.test.ts` (own-label findability per language,
       German-only dictionary cases, keyword lists)
 - [x] No behaviour change to any setting itself — the reveal tests snapshot the
-      affected values around Enter/Space; the diff only adds markers and ids
+      affected values around Enter/Space; the diff adds markers, ids and the
+      index entries that go with them, no setting logic
 - [x] Entered values (API keys, secrets) are never searched or shown in results
-      — the index carries keys and keyword lists, never a store value; the
-      credential fields are outside every index entry
+      — an index entry is an id, a label key and a keyword list; no store value
+      is read or rendered. Credential fields sit inside their card's block, but
+      the block is only an anchor: the result shows the label, never the value
 - [x] Selecting a result never changes a setting's value —
       `TradingTab.settingsIndex.component.test.ts` (four settings, including
       kill-switch and confirmation flags) and `RemainingTabs…` (three more)
-- [x] A control without an index entry fails the completeness test — every view
-      is walked by `settingsCompleteness.ts`; removing the anchor of the
-      paper-trades switch, the TradingView link switch or the heatmap selector
-      turns it red
+- [x] A control without an index entry fails the completeness test — every
+      view the tests render is walked by `settingsCompleteness.ts`, including
+      the conditional branches they enter (cloud on, custom hotkeys, debug,
+      custom provider, every background type). It also fails when a view
+      renders no control at all. Removing the anchor of the paper-trades
+      switch, the Market Tiles card, the duck reset or the window-rules group,
+      and removing the background or provider-manager exception, each turns it
+      red
 
 ## Out of scope
 
@@ -131,11 +140,16 @@ Steps:
   Audit have entries. The System dashboard and the order-audit log only display
   data and have none; the audit panel holds the retention note and the actions
   and has exactly one entry, `trading.audit.panel`. The completeness test walks
-  every rendered view and fails on a control that is neither inside an indexed
-  block nor in that view's exception list. It found real gaps: the paper-trades
-  switch, the four market-tile link switches and the heatmap selector had no
-  anchor at all, and the chart-visibility anchor now wraps its toggles instead
-  of sitting on the intro paragraph.
+  every view the tests render, including their conditional states, and fails on
+  a control that is neither inside an indexed block nor in the exception list
+  of that test file (one list per file, view-specific selectors). It found real
+  gaps: the paper-trades switch and the Market Tiles card had no anchor, the
+  duck reset card had none, the window-rules anchor covered the heading but not
+  the rule cards, and the chart-visibility anchor now wraps its toggles instead
+  of sitting on the intro paragraph. The market-tile footer is not indexed as
+  separate settings: it only exists while the tile switch is on, so the card is
+  the single anchor - the same rule as the background type panel and the cloud
+  opt-in.
 
 ## Links
 

@@ -20,23 +20,25 @@
  *
  * Those tests prove that every index entry has a block and every block has an
  * entry. They say nothing about a control that has neither: a field added to a
- * tab without a `data-setting-id` around it is silently unsearchable, and both
- * existing tests stay green.
+ * tab without a `data-setting-id` around it is silently unsearchable, and the
+ * marker tests stay green.
  *
- * The rule is the one the feature states: every control sits inside an indexed
- * `[data-setting-id]` block. A control that is deliberately not a setting
- * ("add provider", a sub-tab pill, a test button belonging to one card) is an
- * exception with a reason, listed next to the view that renders it — never a
- * silent pass.
+ * The rule: every control sits inside an indexed `[data-setting-id]` block. A
+ * block may be a single field or a card/section that owns several controls —
+ * that is the feature's granularity model (an indicator's parameters belong to
+ * the indicator, a confirmation row's columns belong to the row). A control
+ * that is deliberately not a setting ("add provider", a sub-tab pill, a test
+ * button belonging to one card) is an exception with a reason, listed next to
+ * the view that renders it.
  */
 
 import { expect } from "vitest";
 
 export interface ControlException {
   /**
-   * CSS selector, matched against the control itself or an ancestor below the
-   * view root. Keep it narrow: `button[data-action="add-provider"]` pins one
-   * control, `button` would switch the rule off.
+   * CSS selector. A selector naming one control excepts that control; a
+   * selector naming a wrapper excepts its subtree, which only fits a block the
+   * feature deliberately does not index (a gated panel). Keep it narrow.
    */
   selector: string;
   /** Why this control is not a setting and carries no index entry. */
@@ -49,6 +51,8 @@ const CONTROL_SELECTOR = [
   "select",
   "textarea",
   "button",
+  "summary",
+  "[role='button']",
   "[role='switch']",
   "[role='checkbox']",
   "[role='radio']",
@@ -68,37 +72,60 @@ function describeElement(el: Element): string {
   return `<${el.tagName.toLowerCase()}${attrs ? ` ${attrs}` : ""}>${text ? ` ${text}` : ""}`;
 }
 
+/** Every control in the view, including the root when the root is one. */
+function controlsIn(root: ParentNode): Element[] {
+  const found = [...root.querySelectorAll<Element>(CONTROL_SELECTOR)];
+  if (root instanceof Element && root.matches(CONTROL_SELECTOR)) found.unshift(root);
+  return found;
+}
+
+function isExcepted(
+  control: Element,
+  root: ParentNode,
+  exceptions: ControlException[],
+): boolean {
+  return exceptions.some((exception) => {
+    if (control.matches(exception.selector)) return true;
+    const ancestor = control.closest(exception.selector);
+    if (!ancestor) return false;
+    // A wrapper only excepts inside this view; `closest` itself walks up to
+    // the document, where a stray match (`body`, the test host) would be an
+    // escape for everything.
+    const container = root as unknown as Node;
+    return typeof container.contains === "function" && container.contains(ancestor);
+  });
+}
+
 /**
  * Every control in `root` that is neither inside an indexed block nor covered
  * by an exception, as readable descriptors. Empty means the view is complete.
  */
 export function unindexedControls(
-  root: HTMLElement,
+  root: ParentNode,
   exceptions: ControlException[] = [],
 ): string[] {
-  const offenders: string[] = [];
-  for (const control of root.querySelectorAll<HTMLElement>(CONTROL_SELECTOR)) {
-    if (control.closest("[data-setting-id]")) continue;
-    const excepted = exceptions.some(
-      (exception) =>
-        control.matches(exception.selector) || control.closest(exception.selector) !== null,
-    );
-    if (excepted) continue;
-    offenders.push(describeElement(control));
-  }
-  return offenders;
+  return controlsIn(root)
+    .filter((control) => !control.closest("[data-setting-id]"))
+    .filter((control) => !isExcepted(control, root, exceptions))
+    .map(describeElement);
 }
 
 /**
- * Fails when the view has a control without an index anchor. The message names
- * the view and every offender, so the fix (a marker plus an index entry, or a
- * justified exception) is visible from the failure alone.
+ * Fails when the view has a control without an index anchor, and also when the
+ * view rendered no control at all — an empty scan would otherwise pass without
+ * checking anything. The message names the view and every offender, so the fix
+ * (a marker plus an index entry, or a justified exception) is visible from the
+ * failure alone.
  */
 export function expectEveryControlIndexed(
-  root: HTMLElement,
+  root: ParentNode,
   view: string,
   exceptions: ControlException[] = [],
 ): void {
+  expect(
+    controlsIn(root).length,
+    `no controls rendered in ${view}: the completeness guard would pass without checking anything`,
+  ).toBeGreaterThan(0);
   const offenders = unindexedControls(root, exceptions);
   expect(offenders, `controls without an index anchor in ${view}:\n${offenders.join("\n")}`).toEqual(
     [],
