@@ -1450,8 +1450,7 @@
       "net": "Net",
       "screenshotAlt": "Trade Screenshot",
       "mostProfitableStrategy": "Best Strategy",
-      "topAsset": "Top Asset",
-      "maintenance": "Maintenance"
+      "topAsset": "Top Asset"
     },
     "placeholder": {
       "notes": "Add notes..."
@@ -2673,6 +2672,8 @@
       "correct": "Correct",
       "atrTitle": "Volatility Matrix (ATR)",
       "atrDesc": "Computes missing ATR values for trades with a known timeframe.",
+      "atrBlockedStatus": "{count} trades without ATR — set a timeframe in the trade drawer.",
+      "atrBlockedHint": "{count} trades without ATR are waiting for a timeframe in the trade drawer.",
       "mfeMaeTitle": "Execution Metrics (MFE/MAE)",
       "mfeMaeDesc": "Calculates Maximum Favorable Excursion (MFE) and Maximum Adverse Excursion (MAE).",
       "symbolsTitle": "Clean Symbols",
@@ -2681,8 +2682,7 @@
       "statusIssues": "{count} issues found.",
       "repairingAtr": "Starting ATR repair...",
       "repairingMfeMae": "Starting MFE/MAE repair...",
-      "repairingSymbols": "Starting symbol cleanup...",
-      "maintenanceTitle": "Data Maintenance"
+      "repairingSymbols": "Starting symbol cleanup..."
     },
     "enableCmcContext": "Enable CMC Context",
     "enableGlassmorphism": "Enable Glassmorphism",

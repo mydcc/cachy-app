@@ -110,8 +110,8 @@
         };
 
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.defaultPrevented) return;
             if (event.key === "Escape") {
-                event.stopPropagation();
                 openPopover = null;
                 returnFocusToTrigger(activeKind);
             }
@@ -332,7 +332,8 @@
                     id="journal-timeframe-popover-btn"
                     variant={hasDateFilter ? "accent" : "outline"}
                     size="sm"
-                    ariaPressed={openPopover === "timeframe"}
+                    ariaExpanded={openPopover === "timeframe"}
+                    ariaControls="journal-timeframe-popover"
                     extraClasses="whitespace-nowrap"
                     onClick={() => togglePopover("timeframe")}
                 >
@@ -345,9 +346,10 @@
 
                 {#if openPopover === "timeframe"}
                     <div
+                        id="journal-timeframe-popover"
                         class="popover-panel popover-panel-timeframe"
                         data-testid="date-range-bar"
-                        role="dialog"
+                        role="region"
                         aria-label={$_("journal.filters.dateRangeLabel")}
                     >
                         <div class="popover-section-title">{$_("journal.filters.dateRangeLabel")}</div>
@@ -408,7 +410,8 @@
                     id="journal-filter-popover-btn"
                     variant={activeDropdownFilterCount > 0 ? "accent" : "outline"}
                     size="sm"
-                    ariaPressed={openPopover === "filters"}
+                    ariaExpanded={openPopover === "filters"}
+                    ariaControls="journal-filter-popover"
                     extraClasses="whitespace-nowrap"
                     onClick={() => togglePopover("filters")}
                 >
@@ -423,9 +426,10 @@
 
                 {#if openPopover === "filters"}
                     <div
+                        id="journal-filter-popover"
                         class="popover-panel popover-panel-filters"
                         data-testid="filter-popover"
-                        role="dialog"
+                        role="region"
                         aria-label={$_("journal.filters.filterButton")}
                     >
                         <div class="popover-fields-grid">
@@ -655,6 +659,8 @@
     }
 
     .popover-panel-filters {
+        left: auto;
+        right: 0;
         width: min(24rem, 90vw);
         display: flex;
         flex-direction: column;

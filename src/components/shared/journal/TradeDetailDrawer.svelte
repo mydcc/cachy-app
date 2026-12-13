@@ -320,7 +320,17 @@
               label={$_("journal.drawer.timeframe")}
               value={trade.timeframe || ""}
               options={timeframeOptions}
-              onSelect={(v) => onUpdateTrade?.(trade.id, { timeframe: v || undefined })}
+              onSelect={(v) => {
+                const nextTf = v || undefined;
+                if (nextTf !== trade.timeframe) {
+                  onUpdateTrade?.(trade.id, { timeframe: nextTf, atrValue: undefined });
+                  if (nextTf) {
+                    import("../../../services/dataRepairService")
+                      .then(({ dataRepairService }) => dataRepairService.repairMissingAtr(() => {}))
+                      .catch(() => {});
+                  }
+                }
+              }}
             />
           </div>
           {#if trade.atrValue}

@@ -145,4 +145,22 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
             csvService.parseCSVContentDetailed(unclosedCsv, { useUtcDateParsing: true }),
         ).toThrow(/unclosed quoted field/i);
     });
+
+    it("round-trips valid Timeframe values and drops unknown timeframe strings fail-closed", () => {
+        const csv = [
+            "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Timeframe",
+            "t-tf1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000,4h",
+            "t-tf2,2026-02-01,11:00:00,ETHUSDT,Short,Lost,3000,bogus-tf",
+        ].join("\n");
+
+        const parsed = csvService.parseCSVContentDetailed(csv, { useUtcDateParsing: true });
+        expect(parsed.entries).toHaveLength(2);
+        expect(parsed.entries[0].timeframe).toBe("4h");
+        expect(parsed.entries[1].timeframe).toBeUndefined();
+
+        const exported = csvService.generateCSVContent(parsed.entries);
+        const reimported = csvService.parseCSVContentDetailed(exported, { useUtcDateParsing: true });
+        expect(reimported.entries[0].timeframe).toBe("4h");
+        expect(reimported.entries[1].timeframe).toBeUndefined();
+    });
 });

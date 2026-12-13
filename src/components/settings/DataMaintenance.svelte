@@ -22,6 +22,7 @@
     import Button from "../shared/Button.svelte";
 
     let missingAtrCount = $state(0);
+    let blockedAtrCount = $state(0);
     let missingMfeMaeCount = $state(0);
     let invalidSymbolCount = $state(0);
 
@@ -35,13 +36,18 @@
         isScanning = true;
         try {
             missingAtrCount = dataRepairService.scanForMissingAtr();
+            blockedAtrCount = dataRepairService.scanForBlockedAtr();
             missingMfeMaeCount = dataRepairService.scanForMissingMfeMae();
             invalidSymbolCount = dataRepairService.scanForInvalidSymbols();
 
             const totalIssues =
                 missingAtrCount + missingMfeMaeCount + invalidSymbolCount;
 
-            if (totalIssues === 0) {
+            if (totalIssues === 0 && blockedAtrCount > 0) {
+                statusMessage = $_("settings.data.atrBlockedStatus", {
+                    values: { count: blockedAtrCount },
+                });
+            } else if (totalIssues === 0) {
                 statusMessage = $_("settings.data.statusClean");
             } else {
                 statusMessage = $_("settings.data.statusIssues", { values: { count: totalIssues } });
@@ -141,6 +147,13 @@
                 <p class="text-sm text-[var(--text-secondary)]">
                     {$_("settings.data.atrDesc")}
                 </p>
+                {#if blockedAtrCount > 0}
+                    <p class="text-xs text-[var(--warning-color)] mt-1">
+                        {$_("settings.data.atrBlockedHint", {
+                            values: { count: blockedAtrCount },
+                        })}
+                    </p>
+                {/if}
             </div>
             <div class="flex gap-2">
                 {#if missingAtrCount > 0 && !isRepairing}
@@ -154,7 +167,13 @@
                     </Button>
                 {:else}
                     <div class="text-[var(--text-secondary)] italic px-4 py-2">
-                        {isScanning ? "..." : missingAtrCount === 0 ? "OK" : ""}
+                        {isScanning
+                            ? "..."
+                            : missingAtrCount === 0
+                              ? blockedAtrCount > 0
+                                  ? `${blockedAtrCount}`
+                                  : "OK"
+                              : ""}
                     </div>
                 {/if}
             </div>

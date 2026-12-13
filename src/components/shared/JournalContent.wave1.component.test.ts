@@ -144,11 +144,14 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
 
         const filterBtn = host.querySelector<HTMLButtonElement>("#journal-filter-popover-btn");
         expect(filterBtn).not.toBeNull();
+        expect(filterBtn!.getAttribute("aria-expanded")).toBe("false");
         filterBtn!.click();
         flushSync();
 
+        expect(filterBtn!.getAttribute("aria-expanded")).toBe("true");
         const popover = host.querySelector('[data-testid="filter-popover"]');
         expect(popover).not.toBeNull();
+        expect(popover!.querySelectorAll("select").length).toBe(0);
 
         for (const id of [
             "journal-filter-symbol",
@@ -251,5 +254,6 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
     it("does not clutter Tab I with a manual Data Maintenance modal button", () => {
         render();
         expect(host.querySelector('[data-testid="maintenance-issue-badge"]')).toBeNull();
+        expect(host.querySelector("#journal-maintenance-btn")).toBeNull();
     });
 });

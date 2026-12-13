@@ -72,3 +72,8 @@ Trading Journal Tab I (`activeMainTab === "table"` and its shared header KPI bar
 - `src/components/settings/DataMaintenance.svelte`
 - `src/components/shared/SelectDropdown.svelte`
 - `src/components/shared/ConfirmActionModal.svelte`
+
+## Follow-up (PR #4950)
+
+- Compacted the Tab I filter bar into a single-row toolbar with `Period` and `Filters` popovers, and replaced the manual Tab I Data Maintenance modal trigger with sequential background auto-repair on journal load (`src/stores/journal.svelte.ts`).
+

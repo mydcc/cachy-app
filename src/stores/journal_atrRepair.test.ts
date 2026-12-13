@@ -21,8 +21,12 @@ vi.mock("./ui.svelte", () => ({ uiState: { showError: vi.fn(), showFeedback: vi.
 vi.mock("./settings.svelte", () => ({ settingsState: { journalPaperTrades: true } }));
 
 const repair = vi.hoisted(() => ({
+  scanForInvalidSymbols: vi.fn((): number => 0),
+  repairSymbols: vi.fn(async () => {}),
   scanForMissingAtr: vi.fn((): number => 0),
   repairMissingAtr: vi.fn(async () => {}),
+  scanForMissingMfeMae: vi.fn((): number => 0),
+  repairMfeMae: vi.fn(async () => {}),
 }));
 vi.mock("../services/dataRepairService", () => ({ dataRepairService: repair }));
 
@@ -66,5 +70,27 @@ describe("JournalManager — background ATR repair (BUG-0852)", () => {
       "[Journal] ATR auto-calculation failed:",
       expect.objectContaining({ message: "scan failed" }),
     );
+  });
+
+  it("runs symbol, ATR, and MFE/MAE repairs sequentially in order", async () => {
+    const order: string[] = [];
+    repair.scanForInvalidSymbols.mockReturnValue(1);
+    repair.repairSymbols.mockImplementation(async () => {
+      order.push("symbols");
+    });
+    repair.scanForMissingAtr.mockReturnValue(1);
+    repair.repairMissingAtr.mockImplementation(async () => {
+      order.push("atr");
+    });
+    repair.scanForMissingMfeMae.mockReturnValue(1);
+    repair.repairMfeMae.mockImplementation(async () => {
+      order.push("mfe");
+    });
+
+    const manager = new JournalManager();
+    await settle();
+    manager.destroy();
+
+    expect(order).toEqual(["symbols", "atr", "mfe"]);
   });
 });

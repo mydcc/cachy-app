@@ -1450,8 +1450,7 @@
       "net": "Netto",
       "screenshotAlt": "Trade Screenshot",
       "mostProfitableStrategy": "Beste Strategie",
-      "topAsset": "Top Asset",
-      "maintenance": "Wartung"
+      "topAsset": "Top Asset"
     },
     "placeholder": {
       "notes": "Notizen hinzufügen..."
@@ -3024,6 +3023,8 @@
       "correct": "Korrigieren",
       "atrTitle": "Volatilitäts-Matrix (ATR)",
       "atrDesc": "Berechnet fehlende ATR-Werte für Trades mit bekanntem Zeitrahmen.",
+      "atrBlockedStatus": "{count} Trades ohne ATR — Zeitrahmen im Trade-Drawer setzen.",
+      "atrBlockedHint": "{count} Trades ohne ATR warten auf einen Zeitrahmen im Trade-Drawer.",
       "mfeMaeTitle": "Exekutions-Metriken (MFE/MAE)",
       "mfeMaeDesc": "Berechnet maximalen Gewinn (MFE) und Verlust (MAE) während des Trades.",
       "symbolsTitle": "Symbole bereinigen",
@@ -3032,8 +3033,7 @@
       "statusIssues": "{count} Probleme gefunden.",
       "repairingAtr": "Starte ATR Reparatur...",
       "repairingMfeMae": "Starte MFE/MAE Reparatur...",
-      "repairingSymbols": "Starte Symbol-Bereinigung...",
-      "maintenanceTitle": "Datenwartung"
+      "repairingSymbols": "Starte Symbol-Bereinigung..."
     },
     "enableCmcContext": "CMC-Kontext aktivieren",
     "enableGlassmorphism": "Glassmorphismus aktivieren",

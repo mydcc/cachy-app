@@ -233,4 +233,63 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
     expect(updatedIds).toEqual(expect.arrayContaining(["4h-trade", "15m-trade"]));
     expect(updatedIds).not.toContain("no-tf-trade");
   });
+
+  it("preserves explicit provider='custom', excludes paper trades, and keeps both ATR and MFE/MAE across sequential repairs", async () => {
+    const entryTs = Date.parse("2026-09-10T00:00:00.000Z");
+    const exitTs = entryTs + 30 * 60_000;
+    const available = buildSeries(exitTs, 60);
+
+    vi.mocked(apiService.fetchBitunixKlines).mockImplementation(mockWindowedEndpoint(available));
+    vi.mocked(apiService.fetchBitgetKlines).mockImplementation(mockWindowedEndpoint(available));
+    vi.mocked(journalState.updateEntry).mockImplementation((updated) => {
+      const idx = journalState.entries.findIndex((e: { id: string }) => e.id === updated.id);
+      if (idx !== -1) journalState.entries[idx] = updated;
+    });
+
+    journalState.entries = [
+      {
+        id: "real-custom",
+        symbol: "BTCUSDT",
+        status: "Won",
+        timeframe: "5m",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(exitTs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        provider: "custom",
+        isPaper: false,
+      },
+      {
+        id: "paper-trade",
+        symbol: "btc/usdt",
+        status: "Won",
+        timeframe: "5m",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(exitTs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: true,
+      },
+    ] as never[];
+
+    expect(dataRepairService.scanForMissingAtr()).toBe(1);
+    expect(dataRepairService.scanForMissingMfeMae()).toBe(1);
+    expect(dataRepairService.scanForInvalidSymbols()).toBe(0);
+
+    await dataRepairService.repairMissingAtr(noop);
+    await dataRepairService.repairMfeMae(noop);
+
+    const repaired = journalState.entries[0] as {
+      atrValue?: unknown;
+      mfe?: unknown;
+      mae?: unknown;
+      provider?: string;
+    };
+    expect(repaired.atrValue).toBeDefined();
+    expect(repaired.mfe).toBeDefined();
+    expect(repaired.mae).toBeDefined();
+    expect(repaired.provider).toBe("custom");
+  });
 });

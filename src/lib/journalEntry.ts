@@ -22,6 +22,36 @@ import {
 } from "./journalStatus";
 import { generateId, parseDecimal } from "../utils/utils";
 
+export const VALID_REPAIR_TIMEFRAMES = new Set([
+  "1m",
+  "3m",
+  "5m",
+  "15m",
+  "30m",
+  "1h",
+  "2h",
+  "4h",
+  "6h",
+  "8h",
+  "12h",
+  "1d",
+  "3d",
+  "1w",
+]);
+
+/**
+ * Validates and normalizes a trade timeframe string against supported exchange
+ * kline intervals. Returns `undefined` for empty or unknown values so callers
+ * fail closed instead of silently guessing a 15m interval.
+ */
+export function normalizeRepairTimeframe(raw?: string): string | undefined {
+  if (!raw || typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+  return VALID_REPAIR_TIMEFRAMES.has(lower) ? lower : undefined;
+}
+
 /**
  * Normalizes a plain object into a properly typed JournalEntry with Decimal instances.
  * This is crucial for data loaded from localStorage or imported via CSV.
@@ -125,6 +155,9 @@ export function normalizeJournalEntry(trade: any): JournalEntry {
   // Default flags and arrays
   if (newTrade.isManual === undefined) newTrade.isManual = true;
   if (!Array.isArray(newTrade.tags)) newTrade.tags = [];
+  if (newTrade.timeframe !== undefined) {
+    newTrade.timeframe = normalizeRepairTimeframe(newTrade.timeframe);
+  }
 
   // BUG-0499: a status no counter understands must not flow through as a
   // string the union never named — coerce it to the legacy terminal status

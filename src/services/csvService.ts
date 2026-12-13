@@ -22,7 +22,7 @@ import {
   parseDateString,
   generateId,
 } from "../utils/utils";
-import { normalizeJournalEntry } from "../lib/journalEntry";
+import { normalizeJournalEntry, normalizeRepairTimeframe } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import {
   coerceJournalStatus,
@@ -604,7 +604,7 @@ export const csvService = {
               entry.Provider === "custom"
                 ? entry.Provider
                 : undefined,
-            timeframe: entry.Timeframe?.trim() || undefined,
+            timeframe: normalizeRepairTimeframe(entry.Timeframe),
             calculatedTpDetails: [],
           };
           return normalizeJournalEntry(importedTrade);
