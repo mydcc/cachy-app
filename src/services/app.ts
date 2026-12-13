@@ -430,7 +430,7 @@ export const app = {
 
   exportToCSV: () => {
     if (!browser) return; // SSR-Guard
-    const journalData = journalState.entries;
+    const journalData = journalState.allStoredEntries();
     if (journalData.length === 0) return;
     const csvContent = csvService.generateCSVContent(journalData);
     const blob = new Blob(["\uFEFF" + csvContent], {

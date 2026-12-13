@@ -41,10 +41,26 @@ vi.mock("../stores/settings.svelte", () => ({
 const journalSetMock = vi.hoisted(() => vi.fn());
 const journalFlushMock = vi.hoisted(() => vi.fn(async () => {}));
 const journalEntriesMock = vi.hoisted(() => ({ current: [] as unknown[] }));
+const journalBeyondLimitMock = vi.hoisted(() => ({ current: [] as unknown[] }));
 vi.mock("../stores/journal.svelte", () => ({
     journalState: {
         get entries() {
             return journalEntriesMock.current;
+        },
+        allStoredEntries: () => [
+            ...journalBeyondLimitMock.current,
+            ...journalEntriesMock.current,
+        ],
+        allStoredTradeIds: () => {
+            const ids = new Set<string>();
+            for (const item of [...journalBeyondLimitMock.current, ...journalEntriesMock.current]) {
+                const rec = item as { tradeId?: unknown; venuePositionId?: unknown; id?: unknown } | null;
+                if (!rec) continue;
+                if (typeof rec.tradeId === "string" && rec.tradeId) ids.add(rec.tradeId);
+                if (typeof rec.venuePositionId === "string" && rec.venuePositionId) ids.add(rec.venuePositionId);
+                if (typeof rec.id === "string" && rec.id) ids.add(rec.id);
+            }
+            return ids;
         },
         set: journalSetMock,
         flush: journalFlushMock,
@@ -351,5 +367,62 @@ describe("FEAT-0879 review 3 R13 — a grid's round trip the position id never r
         } finally {
             parse.mockRestore();
         }
+    });
+});
+
+describe("BUG-0956 — syncService deduplicates beyondLimit tradeIds and bot venuePositionIds", () => {
+    beforeEach(() => {
+        journalEntriesMock.current = [];
+        journalBeyondLimitMock.current = [];
+        journalSetMock.mockClear();
+        appFetchMock.mockReset();
+    });
+
+    it("does not re-import history positions whose tradeId or venuePositionId only exists in beyondLimit", async () => {
+        journalBeyondLimitMock.current = [
+            { id: "old-1", tradeId: "HIST-100", symbol: "BTCUSDT", tradeType: "long", status: "Won" },
+            { id: "live:o-1:0.1", venuePositionId: "BOT-POS-200", symbol: "ETHUSDT", tradeType: "long", status: "Won" },
+        ];
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-history") {
+                return okResponse({
+                    data: [
+                        {
+                            positionId: "HIST-100",
+                            symbol: "BTCUSDT",
+                            side: "BUY",
+                            entryPrice: "50000",
+                            closePrice: "51000",
+                            realizedPNL: "100",
+                            fee: "0",
+                            qty: "0.1",
+                            ctime: String(Date.now() - 10 * 86_400_000),
+                            mtime: String(Date.now() - 10 * 86_400_000),
+                        },
+                        {
+                            positionId: "BOT-POS-200",
+                            symbol: "ETHUSDT",
+                            side: "BUY",
+                            entryPrice: "3000",
+                            closePrice: "3100",
+                            realizedPNL: "50",
+                            fee: "0",
+                            qty: "1",
+                            ctime: String(Date.now() - 10 * 86_400_000),
+                            mtime: String(Date.now() - 10 * 86_400_000),
+                        },
+                    ],
+                });
+            }
+            return okResponse({ data: [] });
+        });
+
+        await syncService.syncBitunixPositions();
+
+        const importedIds = journalSetMock.mock.calls
+            .flatMap(([entries]) => entries as { tradeId?: string }[])
+            .map((e) => e.tradeId);
+        expect(importedIds).not.toContain("HIST-100");
+        expect(importedIds).not.toContain("BOT-POS-200");
     });
 });

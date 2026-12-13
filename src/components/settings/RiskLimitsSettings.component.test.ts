@@ -101,7 +101,7 @@ vi.mock("../../stores/modal.svelte", () => ({
     modalState: { show: vi.fn(async () => false) },
 }));
 vi.mock("../../stores/journal.svelte", () => ({
-    journalState: { entries: [] },
+    journalState: { entries: [], allStoredEntries: () => [] },
 }));
 vi.mock("../../stores/closeAllFlow", () => ({
     confirmAndCloseAllPositions: vi.fn(async () => {}),

@@ -53,6 +53,7 @@ vi.mock("../stores/journal.svelte", () => ({
         get entries() {
             return mockEntries;
         },
+        allStoredEntries: () => mockEntries,
         set: mockJournalSet,
         flush: mockJournalFlush,
     },
@@ -191,5 +192,69 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
             "warning",
         );
         expect(mockJournalSet).toHaveBeenCalledTimes(1);
+    });
+
+    it("exportToCSV exports allStoredEntries including beyondLimit from a real JournalManager", async () => {
+        const actualJournal = await vi.importActual<typeof import("../stores/journal.svelte")>(
+            "../stores/journal.svelte",
+        );
+        const { normalizeJournalEntry } = await import("../lib/journalEntry");
+        const realManager = new actualJournal.JournalManager();
+        for (let i = 0; i < 1005; i++) {
+            realManager.addEntry(
+                normalizeJournalEntry({
+                    id: i === 0 ? "overflow-oldest-1" : `trade-${i}`,
+                    date: new Date(Date.UTC(2025, 0, 1) + i * 60_000).toISOString(),
+                    exitDate: new Date(Date.UTC(2025, 0, 1) + i * 60_000).toISOString(),
+                    symbol: i === 0 ? "ETHUSDT" : "BTCUSDT",
+                    tradeType: "long",
+                    status: "Won",
+                    accountSize: "1000",
+                    riskPercentage: "1",
+                    leverage: "5",
+                    fees: "0",
+                    entryPrice: "2000",
+                    stopLossPrice: "1900",
+                    totalRR: "2",
+                    totalNetProfit: "200",
+                    riskAmount: "100",
+                    totalFees: "0",
+                    maxPotentialProfit: "200",
+                    notes: i === 0 ? "overflow-row" : "",
+                    targets: [],
+                    calculatedTpDetails: [],
+                }),
+            );
+        }
+        expect(realManager.entries).toHaveLength(1000);
+        expect(realManager.allStoredEntries()).toHaveLength(1005);
+
+        const { journalState } = await import("../stores/journal.svelte");
+        const prevAllStored = journalState.allStoredEntries;
+        (journalState as { allStoredEntries: () => JournalEntry[] }).allStoredEntries = () =>
+            realManager.allStoredEntries();
+
+        const capturedBlobs: Blob[] = [];
+        URL.createObjectURL = vi.fn((blob: Blob) => {
+            capturedBlobs.push(blob);
+            return "blob:test";
+        });
+        URL.revokeObjectURL = vi.fn();
+        globalThis.document = {
+            createElement: vi.fn(() => ({ href: "", download: "", click: vi.fn() })),
+        } as unknown as Document;
+
+        try {
+            app.exportToCSV();
+            expect(capturedBlobs).toHaveLength(1);
+            const csvText = await capturedBlobs[0].text();
+            expect(csvText).toContain("overflow-oldest-1");
+            expect(csvText).toContain("ETHUSDT");
+            expect(csvText).toContain("trade-1004");
+        } finally {
+            (journalState as { allStoredEntries: () => JournalEntry[] }).allStoredEntries =
+                prevAllStored;
+            realManager.destroy();
+        }
     });
 });

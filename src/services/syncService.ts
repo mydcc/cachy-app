@@ -403,8 +403,9 @@ export const syncService = {
       // FEAT-0879 review #8: a live grid journals its own position fill by
       // fill, fees included. Imported again as one position, its loss would
       // count twice against the day's limit, so the sync leaves it alone.
+      const allStoredJournal = journalState.allStoredEntries();
       const gridPositionIds = new Set(
-        journalState.entries
+        allStoredJournal
           .map((j) => j.venuePositionId)
           .filter((id): id is string => typeof id === "string" && id !== ""),
       );
@@ -496,10 +497,7 @@ export const syncService = {
       }
 
       // --- Process History (Optimized Parallel Batching) ---
-      const currentJournal = journalState.entries;
-      const existingHistoryIds = new Set(
-        currentJournal.map((j) => String(j.tradeId || j.id)),
-      );
+      const existingHistoryIds = journalState.allStoredTradeIds();
 
       // Also exclude positions already tracked as pending to avoid duplicates
       // when the same positionId appears in both pending and history responses
@@ -509,7 +507,7 @@ export const syncService = {
       for (const id of gridPositionIds) existingHistoryIds.add(id);
 
       const liveGridJournal = createLiveGridJournalIndex(
-        currentJournal,
+        allStoredJournal,
         settingsState.activeAccountId ?? undefined,
       );
       const filteredHistory = historyPositions.filter((p: RawSyncPosition) => {

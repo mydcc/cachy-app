@@ -21,6 +21,53 @@ import { safeJsonParse } from "../utils/safeJson";
 import { serializationService } from "../services/serializationService";
 import { registerJournalRepairPort } from "../services/journalRepairPort";
 import { safeLocalStorage } from "../utils/storageWrapper";
+import { utcDayStart } from "../utils/utcDay";
+
+const JOURNAL_DISPLAY_LIMIT = 1000;
+
+/**
+ * Raw-object timestamp helper for chronological partition without normalizing
+ * every `beyondLimit` entry on boot.
+ */
+function rawEntryTimestamp(raw: unknown): number {
+  if (!raw || typeof raw !== "object") return 0;
+  const rec = raw as { exitDate?: unknown; date?: unknown };
+  if (typeof rec.exitDate === "string" && rec.exitDate) {
+    const ts = Date.parse(rec.exitDate);
+    if (Number.isFinite(ts)) return ts;
+  }
+  if (typeof rec.date === "string" && rec.date) {
+    const ts = Date.parse(rec.date);
+    if (Number.isFinite(ts)) return ts;
+  }
+  return 0;
+}
+
+/**
+ * Raw-object protection check so `load()` can partition without allocating
+ * ~25 Decimals per `beyondLimit` entry.
+ */
+function isRawRmsProtectedEntry(raw: unknown, dayStartMs: number): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const rec = raw as { isPaper?: unknown; status?: unknown; exitDate?: unknown };
+  if (rec.isPaper === true) return false;
+  const status = coerceJournalStatus(
+    typeof rec.status === "string" ? rec.status : undefined,
+  );
+  if (!CLOSED_JOURNAL_STATUSES.has(status)) return true;
+  if (typeof rec.exitDate !== "string" || !rec.exitDate) return true;
+  const ts = Date.parse(rec.exitDate);
+  return !Number.isFinite(ts) || ts >= dayStartMs;
+}
+
+/**
+ * Entries that must remain protected so `rmsService.assessDailyLoss()`
+ * never loses sight of open real positions, today's real closed trades, or
+ * closed real trades missing `exitDate`.
+ */
+function isRmsProtectedEntry(e: JournalEntry, dayStartMs: number): boolean {
+  return isRawRmsProtectedEntry(e, dayStartMs);
+}
 
 export class JournalManager {
   entries = $state<JournalEntry[]>([]);
@@ -124,16 +171,72 @@ export class JournalManager {
       this.unreadableText = this.readsAsJournal(d) ? null : d;
       const parsedData = safeJsonParse(d);
       if (Array.isArray(parsedData)) {
-        // Enforce limit to prevent TBT/Crash on huge journals
-        // Taking last 1000 entries (assuming chronological order append)
-        // Ideally we should reverse logic if they are appended, but usually latest are last.
-        // Actually, users might prefer seeing latest.
-        // If we just slice, we keep first 1000. If we want latest, we might need to check sorting.
-        // Assuming append-only: latest are at the end.
-        const limit = 1000;
-        const sliced = parsedData.length > limit ? parsedData.slice(-limit) : parsedData;
-        this.beyondLimit = parsedData.length > limit ? parsedData.slice(0, -limit) : [];
-        this.entries = sliced.map((trade) => normalizeJournalEntry(trade));
+        const normalizeSafely = (
+          raw: unknown,
+          kept: JournalEntry[],
+          quarantine: unknown[],
+        ) => {
+          try {
+            kept.push(normalizeJournalEntry(raw));
+          } catch (err) {
+            console.warn("[Journal] Quarantining corrupt entry during load:", err);
+            quarantine.push(raw);
+          }
+        };
+
+        if (parsedData.length <= JOURNAL_DISPLAY_LIMIT) {
+          const kept: JournalEntry[] = [];
+          const quarantine: unknown[] = [];
+          for (const raw of parsedData) {
+            normalizeSafely(raw, kept, quarantine);
+          }
+          this.beyondLimit = quarantine;
+          this.entries = kept;
+        } else {
+          const dayStartMs = utcDayStart(Date.now());
+          const protectedIndices: number[] = [];
+          const unprotectedIndices: number[] = [];
+          for (let i = 0; i < parsedData.length; i++) {
+            if (isRawRmsProtectedEntry(parsedData[i], dayStartMs)) {
+              protectedIndices.push(i);
+            } else {
+              unprotectedIndices.push(i);
+            }
+          }
+
+          // Chronological selection (newest first) regardless of stored array order;
+          // tie-break by higher index (more recently appended).
+          const byNewest = (a: number, b: number) => {
+            const diff =
+              rawEntryTimestamp(parsedData[b]) - rawEntryTimestamp(parsedData[a]);
+            return diff !== 0 ? diff : b - a;
+          };
+          protectedIndices.sort(byNewest);
+          unprotectedIndices.sort(byNewest);
+
+          const keptSet = new Set<number>();
+          for (const idx of protectedIndices) {
+            if (keptSet.size >= JOURNAL_DISPLAY_LIMIT) break;
+            keptSet.add(idx);
+          }
+          for (const idx of unprotectedIndices) {
+            if (keptSet.size >= JOURNAL_DISPLAY_LIMIT) break;
+            keptSet.add(idx);
+          }
+
+          const kept: JournalEntry[] = [];
+          const overflow: unknown[] = [];
+          for (let i = 0; i < parsedData.length; i++) {
+            if (keptSet.has(i)) {
+              normalizeSafely(parsedData[i], kept, overflow);
+            } else {
+              overflow.push(parsedData[i]);
+            }
+          }
+
+          this.beyondLimit = overflow;
+          this.entries = kept;
+        }
 
         // Auto-calculate missing ATR values for closed trades. Nobody awaits
         // this, so its failure is caught here or it surfaces as an unhandled
@@ -323,8 +426,45 @@ export class JournalManager {
     }
     this.entries.push(entry);
     this.scheduleSave();
-    if (this.entries.length > 1000) {
-      this.beyondLimit.push($state.snapshot(this.entries.shift()));
+    if (this.entries.length > JOURNAL_DISPLAY_LIMIT) {
+      const dayStartMs = utcDayStart(Date.now());
+      const newIdx = this.entries.length - 1;
+      const pickOldest = (
+        predicate: (e: JournalEntry, idx: number) => boolean,
+      ): number => {
+        let bestIdx = -1;
+        let bestTs = Infinity;
+        for (let i = 0; i < this.entries.length; i++) {
+          if (!predicate(this.entries[i], i)) continue;
+          const ts = rawEntryTimestamp(this.entries[i]);
+          if (ts < bestTs) {
+            bestTs = ts;
+            bestIdx = i;
+          }
+        }
+        return bestIdx;
+      };
+
+      // Prefer evicting oldest unprotected paper/real entry other than the newly added one;
+      // fall back to the newly added unprotected entry or oldest entry to strictly enforce BUG-0893.
+      let evictIdx = pickOldest(
+        (e, i) => i !== newIdx && e.isPaper === true && !isRmsProtectedEntry(e, dayStartMs),
+      );
+      if (evictIdx === -1) {
+        evictIdx = pickOldest(
+          (e, i) => i !== newIdx && !isRmsProtectedEntry(e, dayStartMs),
+        );
+      }
+      if (evictIdx === -1 && !isRmsProtectedEntry(this.entries[newIdx], dayStartMs)) {
+        evictIdx = newIdx;
+      }
+      if (evictIdx === -1) {
+        evictIdx = pickOldest((_e, i) => i !== newIdx);
+      }
+      if (evictIdx !== -1) {
+        const [evicted] = this.entries.splice(evictIdx, 1);
+        this.beyondLimit.push($state.snapshot(evicted));
+      }
     }
     return true;
   }
@@ -389,6 +529,60 @@ export class JournalManager {
     const ids = new Set(shown.map((e) => String(e.id)));
     const older = this.beyondLimit.filter((e) => !ids.has(String((e as { id?: unknown })?.id)));
     return [...older, ...shown];
+  }
+
+  /**
+   * Returns all stored entries (`beyondLimit` + active `entries`) normalized as
+   * `JournalEntry[]` so CSV backups never silently omit older trades (BUG-0956).
+   */
+  allStoredEntries(): JournalEntry[] {
+    if (this.beyondLimit.length === 0) return this.entries;
+    const shownIds = new Set(this.entries.map((e) => String(e.id)));
+    const older: JournalEntry[] = [];
+    for (const raw of this.beyondLimit) {
+      if (!raw || typeof raw !== "object") continue;
+      const rawId = (raw as { id?: unknown }).id;
+      if (
+        (typeof rawId === "string" && rawId !== "" || typeof rawId === "number") &&
+        shownIds.has(String(rawId))
+      ) {
+        continue;
+      }
+      try {
+        older.push(normalizeJournalEntry(raw));
+      } catch (err) {
+        console.warn("[Journal] Skipping corrupt beyondLimit entry:", err);
+      }
+    }
+    return [...older, ...this.entries];
+  }
+
+  /**
+   * Returns all stored trade/entry/venuePosition IDs across `beyondLimit` and
+   * `entries` so exchange sync deduplication never double-books older trades (BUG-0956).
+   */
+  allStoredTradeIds(): Set<string> {
+    const ids = new Set<string>();
+    const addNonEmpty = (val: unknown) => {
+      if (typeof val === "string" && val !== "") {
+        ids.add(val);
+      } else if (typeof val === "number" && Number.isFinite(val)) {
+        ids.add(String(val));
+      }
+    };
+    for (const raw of this.beyondLimit) {
+      if (!raw || typeof raw !== "object") continue;
+      const rec = raw as { tradeId?: unknown; venuePositionId?: unknown; id?: unknown };
+      addNonEmpty(rec.tradeId);
+      addNonEmpty(rec.venuePositionId);
+      addNonEmpty(rec.id);
+    }
+    for (const e of this.entries) {
+      addNonEmpty(e.tradeId);
+      addNonEmpty(e.venuePositionId);
+      addNonEmpty(e.id);
+    }
+    return ids;
   }
 
   // Legacy support

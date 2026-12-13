@@ -553,7 +553,7 @@ class RiskManagementService {
         };
         let hasSyncedSource = false;
 
-        for (const entry of journalState.entries) {
+        for (const entry of journalState.allStoredEntries()) {
             if (entry.isPaper === true) continue;
             // Provably outside today: neither the sum nor the completeness
             // verdict may see this entry. `exitDate` alone decides — the open

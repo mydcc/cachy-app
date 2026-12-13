@@ -196,10 +196,12 @@ export const csvService = {
     const rows = journalData.map((trade) => {
       const date = new Date(trade.date);
       // Use ISO format (UTC) for robustness instead of locale-specific "de-DE"
-      // YYYY-MM-DD and HH:mm:ss
-      const isoString = date.toISOString();
-      const dateStr = isoString.split("T")[0];
-      const timeStr = isoString.split("T")[1].split(".")[0];
+      // YYYY-MM-DD and HH:mm:ss; guard invalid dates so one corrupt beyondLimit
+      // row never crashes the entire export.
+      const validDate = Number.isFinite(date.getTime());
+      const isoString = validDate ? date.toISOString() : "";
+      const dateStr = validDate ? isoString.split("T")[0] : "";
+      const timeStr = validDate ? isoString.split("T")[1].split(".")[0] : "";
 
       const escape = (val: string | undefined | null) =>
         this.escapeCSVValue(val);

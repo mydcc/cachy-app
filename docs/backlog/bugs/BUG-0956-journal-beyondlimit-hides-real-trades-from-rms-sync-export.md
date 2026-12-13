@@ -2,7 +2,7 @@
 id: BUG-0956
 title: Journal beyondLimit slice can hide real trades from daily loss RMS, sync dedup, and CSV export
 type: bug
-status: specced
+status: done
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -47,10 +47,10 @@ When a journal exceeds 1,000 stored entries, `JournalManager` keeps only the las
 
 ## Acceptance criteria
 
-- [ ] A failing-first test proves that adding >1,000 paper or older imported trades cannot evict a today's real closed loss from `rmsService.assessDailyLoss()`
-- [ ] A failing-first test proves `app.exportToCSV()` exports entries across both `beyondLimit` and `entries` (all 1,001+ rows)
-- [ ] A failing-first test proves `syncService` deduplication recognizes `tradeId`s stored in `beyondLimit` and does not double-book them
-- [ ] Existing `src/stores/journal_limit.test.ts` (`BUG-0893`) invariants remain green
+- [x] A failing-first test proves that adding >1,000 paper or older imported trades cannot evict a today's real closed loss from `rmsService.assessDailyLoss()`
+- [x] A failing-first test proves `app.exportToCSV()` exports entries across both `beyondLimit` and `entries` (all 1,001+ rows)
+- [x] A failing-first test proves `syncService` deduplication recognizes `tradeId`s stored in `beyondLimit` and does not double-book them
+- [x] Existing `src/stores/journal_limit.test.ts` (`BUG-0893`) invariants remain green
 
 ## Out of scope
 
