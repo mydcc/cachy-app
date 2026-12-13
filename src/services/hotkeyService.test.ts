@@ -201,9 +201,13 @@ describe("HotkeyService", () => {
     // We test handleGlobalKeydown directly
   });
 
-  it("should ignore hotkeys when input is focused", () => {
-    // Mock input being focused
-    const inputElement = { ...mockElement, tagName: "INPUT" };
+  it("should ignore hotkeys when a text field is focused", () => {
+    // A real field, with `isContentEditable` as a browser reports it (`false`).
+    // A hand-made object leaves it `undefined`, which made this test pass while
+    // the guard ANDed the tag check away — see BUG-0955.
+    const inputElement = document.createElement("input");
+    Object.defineProperty(inputElement, "isContentEditable", { value: false });
+    document.body.appendChild(inputElement);
     // @ts-expect-error -- document.activeElement is readonly; assigned directly to simulate focus
     global.document.activeElement = inputElement;
 
@@ -213,6 +217,24 @@ describe("HotkeyService", () => {
     HotkeyModule.handleGlobalKeydown(event);
 
     expect(preventDefaultSpy).not.toHaveBeenCalled();
+    expect(document.getElementById).not.toHaveBeenCalled();
+    inputElement.remove();
+  });
+
+  it("should ignore hotkeys inside a contenteditable host", () => {
+    const host = document.createElement("div");
+    Object.defineProperty(host, "isContentEditable", { value: true });
+    document.body.appendChild(host);
+    // @ts-expect-error -- document.activeElement is readonly; assigned directly to simulate focus
+    global.document.activeElement = host;
+
+    const event = new KeyboardEvent("keydown", { key: "t" });
+    const preventDefaultSpy = vi.spyOn(event, "preventDefault");
+
+    HotkeyModule.handleGlobalKeydown(event);
+
+    expect(preventDefaultSpy).not.toHaveBeenCalled();
+    host.remove();
   });
 
   it("should handle Direct Mode (Mode 1) hotkeys", () => {
