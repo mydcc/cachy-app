@@ -220,7 +220,7 @@ describe("Decimal precision (BUG-0594)", () => {
     });
 });
 
-describe("BUG-0949 — R-multiple, realized loss, Closed status, and null-denominator handling", () => {
+describe("BUG-0950 — R-multiple, realized loss, Closed status, and null-denominator handling", () => {
     it("computes avgRMultiple from stopLossPrice/exitPrice or totalRR when riskAmount is missing", () => {
         const trades = [
             createTrade({

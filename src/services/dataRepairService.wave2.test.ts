@@ -71,7 +71,7 @@ function makeClosedEntry(overrides: Partial<JournalEntry> = {}): JournalEntry {
     };
 }
 
-describe("BUG-0949 — dataRepairService Closed status & duration-aware interval", () => {
+describe("BUG-0950 — dataRepairService Closed status & duration-aware interval", () => {
     beforeEach(() => {
         mockEntries.length = 0;
     });

@@ -36,7 +36,7 @@ afterEach(() => {
     host.remove();
 });
 
-describe("BUG-0949 — JournalStatistics null/Infinity display", () => {
+describe("BUG-0950 — JournalStatistics null/Infinity display", () => {
     it("renders — instead of 0 / 0.0R / Infinity when metrics lack a valid basis or there are 0 trades", () => {
         component = mount(JournalStatistics, {
             target: host,

@@ -1,5 +1,5 @@
 ---
-id: BUG-0949
+id: BUG-0950
 title: Journal Tab I KPIs and table show unexplained 0 / 0.0R values and miscalculate losses and R-multiples (Wave 2)
 type: bug
 status: done
@@ -12,7 +12,7 @@ adr: none
 depends_on: []
 ---
 
-# BUG-0949 — Journal Tab I KPIs and table show unexplained 0 / 0.0R values and miscalculate losses and R-multiples (Wave 2)
+# BUG-0950 — Journal Tab I KPIs and table show unexplained 0 / 0.0R values and miscalculate losses and R-multiples (Wave 2)
 
 ## Symptom
 
