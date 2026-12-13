@@ -127,6 +127,10 @@ export const csvService = {
       }
     }
 
+    if (inQuotes) {
+      throw new Error("CSV contains an unclosed quoted field");
+    }
+
     if (current.trim() !== "") {
       records.push(current);
     }
@@ -262,18 +266,6 @@ export const csvService = {
     });
 
     return headers.join(",") + "\n" + rows.join("\n");
-  },
-
-  /**
-   * @deprecated Use `generateCSVContent` + `Blob` for downloads.
-   * Generates a data-URI CSV string from an array of JournalEntry objects.
-   * Escapes `#` as `%23` so browsers do not truncate at fragment identifiers.
-   */
-  generateCSV(journalData: JournalEntry[]): string {
-    return (
-      "data:text/csv;charset=utf-8," +
-      this.generateCSVContent(journalData).replace(/#/g, "%23")
-    );
   },
 
   /**

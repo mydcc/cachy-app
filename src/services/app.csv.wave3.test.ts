@@ -28,7 +28,9 @@ vi.mock("./connectionManager", () => ({ connectionManager: {} }));
 vi.mock("../locales/i18n", () => ({
     _: {
         subscribe: (fn: (val: (key: string, opts?: unknown) => string) => void) => {
-            fn((key: string) => key);
+            fn((key: string, opts?: unknown) =>
+                opts ? `${key}:${JSON.stringify(opts)}` : key,
+            );
             return () => {};
         },
     },
@@ -84,7 +86,7 @@ describe("BUG-0950 — app CSV export/import error handling and Blob download", 
         }
     });
 
-    it("exportToCSV downloads via Blob + ObjectURL instead of data URI", () => {
+    it("exportToCSV downloads via Blob + ObjectURL instead of data URI", async () => {
         mockEntries.push({
             id: "t-blob-1",
             date: "2026-02-10T12:00:00.000Z",
@@ -118,6 +120,10 @@ describe("BUG-0950 — app CSV export/import error handling and Blob download", 
         app.exportToCSV();
 
         expect(capturedBlob).not.toBeNull();
+        const bytes = Array.from(new Uint8Array(await capturedBlob!.arrayBuffer()).slice(0, 3));
+        expect(bytes).toEqual([0xef, 0xbb, 0xbf]);
+        const blobText = await capturedBlob!.text();
+        expect(blobText).toContain("#hashtag");
         expect(anchorMock.href).toBe("blob:mock-journal-csv");
         expect(anchorMock.download).toBe("Journal.csv");
         expect(clickSpy).toHaveBeenCalledTimes(1);
@@ -180,7 +186,10 @@ describe("BUG-0950 — app CSV export/import error handling and Blob download", 
         app.importFromCSV(new File([csvWithSkipped], "partial.csv", { type: "text/csv" }));
         await new Promise((r) => setTimeout(r, 10));
 
-        expect(mockShowToast).toHaveBeenCalledWith("journal.csvSkippedRows", "warning");
+        expect(mockShowToast).toHaveBeenCalledWith(
+            'journal.csvSkippedRows:{"values":{"count":1}}',
+            "warning",
+        );
         expect(mockJournalSet).toHaveBeenCalledTimes(1);
     });
 });

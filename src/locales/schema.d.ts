@@ -1226,6 +1226,8 @@ export type TranslationKey =
   | "journal.csvTooManyLines"
   | "journal.csvEmpty"
   | "journal.csvMissingColumns"
+  | "journal.csvReadError"
+  | "journal.csvSkippedRows"
   | "journal.csvParseError"
   | "journal.clearJournalTitle"
   | "journal.clearAll"

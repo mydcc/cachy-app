@@ -37,7 +37,7 @@ describe("BUG-0950 — CSV export/import round-trip, precision, and error report
     it("preserves # tags, multiline/quoted notes, sub-cent Decimals, and bot/account attribution in round-trip", () => {
         const entry: JournalEntry = {
             id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-            date: "2026-02-10T14:30:00.000Z",
+            date: "2026-02-10T10:00:00.000Z",
             entryDate: "2026-02-10T12:00:00.000Z",
             exitDate: "2026-02-10T14:30:00.000Z",
             symbol: "PEPEUSDT",
@@ -121,5 +121,28 @@ describe("BUG-0950 — CSV export/import round-trip, precision, and error report
         expect(result.entries[0].symbol).toBe("BTCUSDT");
         expect(result.entries[0].entryDate).toBeUndefined();
         expect(result.skippedCount).toBe(1);
+    });
+
+    it("strips leading formula-injection apostrophe on import and fails closed on unclosed quotes", () => {
+        const csvFormula = [
+            "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Notizen",
+            "t-f1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000,'=SUM(1+1)",
+        ].join("\n");
+
+        const parsed = csvService.parseCSVContentDetailed(csvFormula, {
+            useUtcDateParsing: true,
+        });
+        expect(parsed.entries).toHaveLength(1);
+        expect(parsed.entries[0].notes).toBe("=SUM(1+1)");
+
+        const unclosedCsv = [
+            "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Notizen",
+            't-u1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000,"unclosed note',
+            "t-u2,2026-02-02,10:00:00,ETHUSDT,Short,Lost,3000,ok",
+        ].join("\n");
+
+        expect(() =>
+            csvService.parseCSVContentDetailed(unclosedCsv, { useUtcDateParsing: true }),
+        ).toThrow(/unclosed quoted field/i);
     });
 });

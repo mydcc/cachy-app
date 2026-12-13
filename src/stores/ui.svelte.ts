@@ -479,12 +479,13 @@ class UiManager {
     this.tooltip.visible = false;
   }
 
-  showToast(message: string, type: "success" | "error" | "info" = "info") {
+  showToast(message: string, type: "success" | "error" | "info" | "warning" = "info") {
     if (type === "error") {
       this.showError(message);
       toastService.error(message);
     } else {
       if (type === "success") toastService.success(message);
+      else if (type === "warning") toastService.warning(message);
       else toastService.info(message);
 
       this.toastMessage = message;
