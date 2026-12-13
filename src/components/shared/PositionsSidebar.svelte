@@ -155,7 +155,7 @@
     isolationUnrealizedPNL: 0,
   });
 
-  // BUG-0957 — a stamp, not a boolean: two effects used to write the flag in
+  // BUG-0960 — a stamp, not a boolean: two effects used to write the flag in
   // an order Svelte does not define. A read is only good for the epoch it
   // belongs to; a rotation makes the old stamp stale without a second write.
   let accountReadSeq = $state(-1);

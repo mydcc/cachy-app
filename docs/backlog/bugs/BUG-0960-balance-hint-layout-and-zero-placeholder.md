@@ -1,5 +1,5 @@
 ---
-id: BUG-0957
+id: BUG-0960
 title: "Balance state hint shifts the layout; 0 USDT shows before the first read"
 type: bug
 status: done
@@ -12,7 +12,7 @@ adr: none
 depends_on: []
 ---
 
-# BUG-0957 — Balance hint shifts the layout; `0 USDT` before the first read
+# BUG-0960 — Balance hint shifts the layout; `0 USDT` before the first read
 
 ## Symptom
 
