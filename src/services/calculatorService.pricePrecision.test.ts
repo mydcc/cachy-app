@@ -17,9 +17,10 @@
  */
 
 /*
- * BUG-0953 — bracket levels leave the calculator at the symbol's price
- * precision. The venue rejects the whole order otherwise. Rounding goes
- * towards the entry, so the sized risk is never exceeded.
+ * BUG-0953 — bracket levels leave the calculator at the symbol's decimal
+ * precision (`quotePrecision`), so the venue is not handed a finer price. The
+ * captured `10002` is consistent with this, not proof. Rounding goes towards
+ * the entry, so a locked position size cannot derive a larger risk.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -28,8 +29,11 @@ import { tradeState, INITIAL_TRADE_STATE } from "../stores/trade.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { marketState, type TradingPairInfo } from "../stores/market.svelte";
 import { app } from "./app";
+import { resultsState } from "../stores/results.svelte";
+import { uiState } from "../stores/ui.svelte";
 import { inputKey } from "./tradeCalculator.svelte";
 import { describeStaleness } from "../lib/tradeStaleness";
+import { formatApiNum } from "../utils/utils";
 
 vi.mock("../stores/ui.svelte", () => ({
   uiState: {
@@ -118,8 +122,10 @@ describe("BUG-0953 — bracket prices at symbol precision", () => {
     // Sized from the price that is actually sent, so the order gate agrees.
     // 100 risk / 0.6 distance, cut to the base precision of 4.
     expect(data().positionSize.toString()).toBe("166.6666");
-    // Loss at the sent stop, before fees, stays within the 100 risked.
-    expect(data().positionSize.times("0.6").lte(new Decimal("100"))).toBe(true);
+    // The wire formatter does not add the unrounded decimals back.
+    expect(formatApiNum(tradeState.stopLossPrice)).toBe("57.8");
+    // The formula names the stop that is sent; the operands stay unrounded.
+    expect(resultsState.atrFormulaText).toContain("≈ 57.8");
   });
 
   it("rounds a long's ATR stop and target towards the entry", () => {
@@ -139,7 +145,55 @@ describe("BUG-0953 — bracket prices at symbol precision", () => {
     expect(describeStaleness(tradeState.currentTradeData, tradeState).stale).toBe(false);
   });
 
-  it("recalculates when the symbol's precision arrives late", () => {
+  it("rounds a locked-size stop towards the entry, so the risk cannot grow", () => {
+    // 50000 - 49499.996 = 500.004 risk at size 1. Inverted rounding would
+    // give 49499.99 and 500.01 — more than was sized.
+    seed({
+      stopLossPrice: "49499.996",
+      isPositionSizeLocked: true,
+      lockedPositionSize: "1",
+      targets: [],
+    });
+    app.calculateAndDisplay();
+
+    expect(tradeState.stopLossPrice).toBe("49500");
+    expect(data().positionSize.toString()).toBe("1");
+    const distance = new Decimal("50000").minus(tradeState.stopLossPrice);
+    expect(distance.lte(new Decimal("500.004"))).toBe(true);
+  });
+
+  it("refuses to calculate without the venue's price precision", () => {
+    marketState.setSymbolMeta("BTCUSDT", {
+      symbol: "BTCUSDT",
+      basePrecision: 4,
+    } as TradingPairInfo);
+    seed();
+
+    app.calculateAndDisplay();
+
+    expect(tradeState.currentTradeData).toBeNull();
+    expect(vi.mocked(uiState.showError)).toHaveBeenCalled();
+  });
+
+  it("refuses a limit entry finer than the venue tick instead of moving it", () => {
+    seed({ entryOrderType: "limit", entryPrice: "50000.123" });
+
+    app.calculateAndDisplay();
+
+    expect(tradeState.currentTradeData).toBeNull();
+    expect(vi.mocked(uiState.showError)).toHaveBeenCalled();
+  });
+
+  it("refuses a target that would round below the smallest tick", () => {
+    seed({ targets: target("0.001") });
+
+    app.calculateAndDisplay();
+
+    expect(tradeState.currentTradeData).toBeNull();
+    expect(vi.mocked(uiState.showError)).toHaveBeenCalled();
+  });
+
+  it("changes the key when the symbol's precision arrives late", () => {
     marketState.reset();
     seed({ ...atr, tradeType: "short" });
     const before = inputKey(tradeState);

@@ -72,7 +72,12 @@ interface UiManager {
  */
 export function bracketPricePrecision(symbol: string): number | undefined {
   const venue = settingsState.apiProvider || "bitunix";
-  return marketState.symbolMeta[normalizeSymbol(symbol, venue)]?.quotePrecision;
+  const raw = marketState.symbolMeta[normalizeSymbol(symbol, venue)]?.quotePrecision;
+  // A malformed value would throw inside decimal.js and surface as a generic
+  // calculation error; treat it as missing and let the caller refuse.
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 0
+    ? raw
+    : undefined;
 }
 
 export class CalculatorService {
@@ -465,23 +470,37 @@ export class CalculatorService {
   }
 
   /**
-   * BUG-0953 — the venue rejects a bracket price finer than the symbol's price
-   * step (an ATR stop has 18 decimals). Rounded here, before sizing, so size,
-   * display, order gate and wire all carry one number. Always towards the
-   * entry: the stop distance can only shrink against what was sized.
+   * BUG-0953 — Bitunix takes a bracket price only to the symbol's decimal
+   * precision (`quotePrecision`). The captured `10002` is consistent with a
+   * finer price, not proof of the cause. Rounded before sizing, so size,
+   * display, order gate and wire carry one number — including a manual stop
+   * and user-entered TP legs. Rounded towards the entry, so the sent stop is
+   * never farther from entry than the ATR stop and a locked position size
+   * cannot derive a larger risk.
    */
-  private roundBracketPrices(values: TradeValues, state: TradeStateSnapshot): void {
-    const precision = bracketPricePrecision(state.symbol || "");
-    if (precision === undefined) return;
-
+  private roundBracketPrices(
+    values: TradeValues,
+    state: TradeStateSnapshot,
+    precision: number,
+  ): { changed: boolean; zeroedTarget: number | null } {
     const long = state.tradeType === CONSTANTS.TRADE_TYPE_LONG;
     const round = (price: Decimal, up: boolean) =>
       price.gt(0)
         ? price.toDecimalPlaces(precision, up ? Decimal.ROUND_UP : Decimal.ROUND_DOWN)
         : price;
 
-    values.stopLossPrice = round(values.stopLossPrice, long);
-    values.targets = values.targets.map((tp) => ({ ...tp, price: round(tp.price, !long) }));
+    const stop = round(values.stopLossPrice, long);
+    let changed = !stop.eq(values.stopLossPrice);
+    let zeroedTarget: number | null = null;
+    values.targets = values.targets.map((tp, index) => {
+      if (!tp.price.gt(0)) return tp;
+      const rounded = round(tp.price, !long);
+      if (rounded.isZero()) zeroedTarget = index;
+      if (!rounded.eq(tp.price)) changed = true;
+      return { ...tp, price: rounded };
+    });
+    values.stopLossPrice = stop;
+    return { changed, zeroedTarget };
   }
 
   private handleCalculationError(error: unknown): void {
@@ -565,6 +584,39 @@ export class CalculatorService {
       return { status: CONSTANTS.STATUS_INCOMPLETE };
     }
 
+    const $t = get(_);
+    const precision = bracketPricePrecision(currentTradeState.symbol || "");
+    if (precision === undefined) {
+      // Fail closed: without the venue's price step neither the stop nor the
+      // targets can be rounded, and the venue rejects a finer price.
+      return {
+        status: CONSTANTS.STATUS_INVALID,
+        message: $t("calculator.errors.pricePrecisionMissing", {
+          values: { symbol: currentTradeState.symbol || "" },
+        }),
+        fields: ["symbol"],
+      };
+    }
+
+    if (
+      currentTradeState.entryOrderType !== "market" &&
+      values.entryPrice.gt(0) &&
+      values.entryPrice.decimalPlaces() > precision
+    ) {
+      // Never move a limit/trigger price silently: that changes the fill
+      // probability. Refuse and let the trader round it.
+      return {
+        status: CONSTANTS.STATUS_INVALID,
+        message: $t("calculator.errors.entryPricePrecision", {
+          values: {
+            price: values.entryPrice.toString(),
+            decimals: precision,
+          },
+        }),
+        fields: ["entryPrice"],
+      };
+    }
+
     if (!values.useAtrSl) {
       newResults.showAtrFormulaDisplay = false;
       newResults.atrFormulaText = "";
@@ -583,8 +635,23 @@ export class CalculatorService {
       return { status: CONSTANTS.STATUS_INCOMPLETE };
     }
 
-    this.roundBracketPrices(values, currentTradeState);
-    // Built after rounding, so the formula states the stop that is sent.
+    const rounding = this.roundBracketPrices(values, currentTradeState, precision);
+    if (rounding.zeroedTarget !== null) {
+      // Writing 0 would leave the gate with a "missing" leg forever; writing
+      // the old price would send something below the smallest tick. Refuse.
+      return {
+        status: CONSTANTS.STATUS_INVALID,
+        message: $t("calculator.errors.targetBelowTick", {
+          values: {
+            price: currentTradeState.targets[rounding.zeroedTarget]?.price ?? "",
+          },
+        }),
+        fields: ["targets"],
+      };
+    }
+    // Built after rounding, so the formula states the stop that is sent. The
+    // operands are shown at four decimals, so the equation is approximate
+    // whenever rounding moved the stop.
     if (newResults.showAtrFormulaDisplay) {
       const operator =
         currentTradeState.tradeType === CONSTANTS.TRADE_TYPE_LONG ? "-" : "+";
@@ -597,7 +664,7 @@ export class CalculatorService {
       )} × ${formatDynamicDecimal(
         values.atrMultiplier,
         2,
-      )}) = ${formatDynamicDecimal(values.stopLossPrice, 4)}`;
+      )}) ${rounding.changed ? "≈" : "="} ${formatDynamicDecimal(values.stopLossPrice, 4)}`;
     }
 
     newResults.isAtrSlInvalid = values.useAtrSl && values.stopLossPrice.lte(0);
@@ -605,8 +672,6 @@ export class CalculatorService {
     if (values.stopLossPrice.lte(0) && !newResults.isAtrSlInvalid) {
       return { status: CONSTANTS.STATUS_INCOMPLETE };
     }
-
-    const $t = get(_);
 
     if (
       currentTradeState.tradeType === CONSTANTS.TRADE_TYPE_LONG &&

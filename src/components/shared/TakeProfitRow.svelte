@@ -22,12 +22,9 @@
   import { _ } from "../../locales/i18n";
   import { trackClick } from "../../actions/tracking";
   import { tradeState } from "../../stores/trade.svelte";
-  import { marketState } from "../../stores/market.svelte";
-  import { settingsState } from "../../stores/settings.svelte";
-  import { normalizeSymbol } from "../../utils/symbolUtils";
+  import { bracketPricePrecision } from "../../services/calculatorService";
   import { app } from "../../services/app";
   import type { IndividualTpResult } from "../../stores/types";
-  import { parseDecimal } from "../../utils/utils";
   import type { Decimal } from "decimal.js";
 
   interface Props {
@@ -50,11 +47,10 @@
     onremove,
   }: Props = $props();
 
-  // More decimals than the venue takes would be rounded away while typing.
+  // The input refuses digits past the symbol's price precision (4 while
+  // metadata is missing); the calculator rounds the final value.
   const pricePrecision = $derived(
-    marketState.symbolMeta[
-      normalizeSymbol(tradeState.symbol || "", settingsState.apiProvider || "bitunix")
-    ]?.quotePrecision ?? 4,
+    bracketPricePrecision(tradeState.symbol || "") ?? 4,
   );
 
   function toggleLock() {
@@ -99,13 +95,9 @@
     }
   }
 
-  let priceStep = $derived.by(() => {
-    if (!price) return 0.01;
-    const p = parseDecimal(price).toNumber();
-    if (p > 1000) return 0.5;
-    if (p > 100) return 0.1;
-    return 0.01;
-  });
+  // One venue tick per step: wheel and spin controls bypass `numberInput`,
+  // so a coarse step would write prices the mask itself refuses.
+  let priceStep = $derived(10 ** -pricePrecision);
 
   function formatProfit(val: Decimal): string {
     if (!val || val.isZero()) return "0";
