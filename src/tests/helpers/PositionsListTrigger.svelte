@@ -8,6 +8,7 @@
     onadd,
     onadjustMargin,
     onflashClose,
+    error = "",
   }: {
     positions?: OMSPosition[];
     onclose?: (pos: OMSPosition) => void;
@@ -15,6 +16,7 @@
     onadd?: (pos: OMSPosition) => void;
     onadjustMargin?: (pos: OMSPosition) => void;
     onflashClose?: (pos: OMSPosition) => void;
+    error?: string;
   } = $props();
 </script>
 
@@ -23,6 +25,9 @@
   sidebar decided not to offer this control" from "the button is somewhere
   else in the tree" (FEAT-0023).
 -->
+<!-- BUG-0954: the real list replaces its rows with this. -->
+<span data-testid="list-error">{error}</span>
+
 {#each positions as pos (pos.positionId)}
   <button
     type="button"

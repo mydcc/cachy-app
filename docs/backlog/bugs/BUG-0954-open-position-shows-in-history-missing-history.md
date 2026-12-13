@@ -2,7 +2,8 @@
 id: BUG-0954
 title: "Open Bitunix position appears in History, Positions tab stays empty, older History trades missing"
 type: bug
-status: specced
+status: in-progress
+assignee: claude
 priority: P1
 area: exchange
 created: "2026-12-13"
@@ -50,6 +51,25 @@ venue pushed `position OPEN` for this position on the private socket —
 but the deployed app never subscribes (login-reply defect), so no
 push can reach the store; whatever REST path should have populated
 Positions apparently ran only on chart mount.
+
+## Holder correction (2026-12-13)
+
+- Point 1 is **not a defect**: History correctly listed the one short
+  entry order that existed at that time. Only the unmapped type badge
+  (`UNBEKANNT`) was wrong.
+- Point 2 (position missing under Positionen) and point 3 (older trades
+  missing) stand.
+
+## Progress (branch `fix/positions-tab-and-history`)
+
+- Point 2: fixed. Positions were REST-read only on mount, key/account
+  change and WS push; the visible panel now also reconciles every 5 s.
+- Badge: the history/pending mapping now falls back to `orderType`, the
+  name in the venue's response table. Inferred from docs, not yet seen on
+  the wire.
+- Point 3: **open**. Venue docs: history reaches back 90 days at most
+  (3 days for cancelled orders) and the request sends no `skip`. Age of
+  the missing trades is unknown.
 
 ## Cause
 
