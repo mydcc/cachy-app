@@ -1401,8 +1401,11 @@ export function gridRuntimeEnvironment(
         readFeeds: (symbol) => deps.externalFeedStore.readFeeds(symbol),
         onDroppedTrendFilter: deps.onDroppedTrendFilter,
         ensureSymbolMeta: async (symbol) => {
-            const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
-            if (marketState.symbolMeta?.[key]) return;
+            const venue = settingsState.apiProvider === "bitget" ? "bitget" : "bitunix";
+            const key = normalizeSymbol(symbol, venue);
+            // BUG-0961: the key is venue-independent, so the cached entry may
+            // belong to the other venue; ask the store whether a read is due.
+            if (!marketState.shouldFetchMeta(key, venue)) return;
             try {
                 await deps.tradeService.fetchTradingPairInfo(symbol);
             } catch (e) {

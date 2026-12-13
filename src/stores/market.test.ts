@@ -67,27 +67,57 @@ describe('MarketManager', () => {
   // "fetched, none available", so a transient failure retries instead of
   // permanently reading as "no precision".
   it('treats a missing entry with no attempt as due for a fetch', () => {
-    expect(market.shouldFetchMeta('BTCUSDT')).toBe(true);
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix')).toBe(true);
   });
 
-  it('treats a cached entry as fresh', () => {
-    market.setSymbolMeta('BTCUSDT', { symbol: 'BTCUSDT', basePrecision: 4 });
-    market.noteMetaFetch('BTCUSDT', true);
-    expect(market.shouldFetchMeta('BTCUSDT')).toBe(false);
+  it('treats a cached entry from the same venue as fresh', () => {
+    market.setSymbolMeta('BTCUSDT', { symbol: 'BTCUSDT', venue: 'bitunix', basePrecision: 4 });
+    market.noteMetaFetch('BTCUSDT', true, 'bitunix');
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix')).toBe(false);
   });
 
   it('blocks a retry within the cooldown after a failure, then allows it', () => {
     const at = Date.now();
-    market.noteMetaFetch('BTCUSDT', false, at);
-    expect(market.shouldFetchMeta('BTCUSDT', at + 1_000)).toBe(false);
-    expect(market.shouldFetchMeta('BTCUSDT', at + 60_000)).toBe(true);
+    market.noteMetaFetch('BTCUSDT', false, 'bitunix', at);
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix', at + 1_000)).toBe(false);
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix', at + 60_000)).toBe(true);
   });
 
   it('refetches a successful entry that was evicted since', () => {
-    market.setSymbolMeta('BTCUSDT', { symbol: 'BTCUSDT', basePrecision: 4 });
-    market.noteMetaFetch('BTCUSDT', true);
+    market.setSymbolMeta('BTCUSDT', { symbol: 'BTCUSDT', venue: 'bitunix', basePrecision: 4 });
+    market.noteMetaFetch('BTCUSDT', true, 'bitunix');
     delete market.symbolMeta['BTCUSDT'];
-    expect(market.shouldFetchMeta('BTCUSDT')).toBe(true);
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix')).toBe(true);
+  });
+
+  // BUG-0961 — the cache key is venue-independent (BUG-0599), the entry is
+  // not. A switch must read the new venue instead of rounding with the old
+  // one's precision; the old entry stays until the new one lands.
+  it('refetches when the cached entry belongs to the other venue', () => {
+    market.setSymbolMeta('BTCUSDT', {
+      symbol: 'BTCUSDT',
+      venue: 'bitunix',
+      basePrecision: 8,
+      quotePrecision: 2,
+    });
+    market.noteMetaFetch('BTCUSDT', true, 'bitunix');
+
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitget')).toBe(true);
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix')).toBe(false);
+  });
+
+  it('treats an entry without a venue as due, so a pre-BUG-0961 cache refetches', () => {
+    market.setSymbolMeta('BTCUSDT', { symbol: 'BTCUSDT', basePrecision: 4 });
+    market.noteMetaFetch('BTCUSDT', true, 'bitunix');
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix')).toBe(true);
+  });
+
+  it("does not let the other venue's cooldown silence the first read", () => {
+    const at = Date.now();
+    market.noteMetaFetch('BTCUSDT', false, 'bitunix', at);
+    // Bitunix is cooling down; that says nothing about Bitget.
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitget', at + 1_000)).toBe(true);
+    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix', at + 1_000)).toBe(false);
   });
 
   it('prunes symbolMeta and positionTiers when a symbol is evicted', () => {

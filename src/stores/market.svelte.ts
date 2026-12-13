@@ -28,6 +28,7 @@ import { updatePrice, updateTicker, updateDepth, updateKline } from "./market/le
 import type {
   MarketData,
   TradingPairInfo,
+  MetaVenue,
   PositionTier,
   WSStatus,
   MarketUpdatePayload,
@@ -79,26 +80,42 @@ export class MarketManager {
    * none available", so a transient failure retries instead of permanently
    * presenting an unguarded size — and a failed fetch never writes a stub
    * entry that would read as "no precision".
+   *
+   * BUG-0961: the attempt carries its venue. The key is venue-independent
+   * (BUG-0599), so without this a Bitunix cooldown would silence the first
+   * Bitget read for the same contract after a provider switch.
    */
-  metaFetchState = $state<Record<string, { ok: boolean; at: number }>>({});
+  metaFetchState = $state<Record<string, { ok: boolean; at: number; venue: MetaVenue }>>({});
 
   setSymbolMeta(symbol: string, info: TradingPairInfo) {
     this.symbolMeta[symbol] = info;
   }
 
-  noteMetaFetch(key: string, ok: boolean, now = Date.now()) {
-    this.metaFetchState[key] = { ok, at: now };
+  noteMetaFetch(key: string, ok: boolean, venue: MetaVenue, now = Date.now()) {
+    this.metaFetchState[key] = { ok, at: now, venue };
   }
 
   /**
-   * Whether a metadata fetch is due: no entry cached, never attempted, or a
-   * failed attempt older than the cooldown. A successful fetch whose entry
-   * was evicted since refetches — the entry is the cache, not the attempt.
+   * Whether a metadata fetch is due: no entry cached, an entry from another
+   * venue (BUG-0961 — the key no longer carries the venue), never attempted,
+   * or a failed attempt older than the cooldown. A successful fetch whose
+   * entry was evicted since refetches — the entry is the cache, not the
+   * attempt. The old entry stays in place until the new one lands, so a
+   * switch never opens a window with no precision at all.
    */
-  shouldFetchMeta(key: string, now = Date.now(), cooldownMs = META_FETCH_RETRY_MS): boolean {
-    if (this.symbolMeta[key] !== undefined) return false;
+  shouldFetchMeta(
+    key: string,
+    venue: MetaVenue,
+    now = Date.now(),
+    cooldownMs = META_FETCH_RETRY_MS,
+  ): boolean {
+    const cached = this.symbolMeta[key];
+    if (cached !== undefined && cached.venue === venue) return false;
     const last = this.metaFetchState[key];
     if (!last) return true;
+    // Another venue's cooldown says nothing about this read; a successful
+    // attempt whose entry is gone (or came from the other venue) is due.
+    if (last.venue !== venue) return true;
     if (last.ok) return true;
     return now - last.at >= cooldownMs;
   }

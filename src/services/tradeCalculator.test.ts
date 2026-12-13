@@ -260,6 +260,34 @@ describe("TradeCalculator trigger", () => {
     expect(calc).not.toHaveBeenCalled();
   });
 
+  // BUG-0961 — the recalc key reads the precision from the cached entry, so
+  // after a venue switch it must follow the new venue's step. Otherwise a
+  // bracket price rounded to the old precision would survive until some other
+  // input changed.
+  it("recalculates when a venue switch changes the precision under the same symbol", async () => {
+    const calc = vi.fn();
+    tradeCalculator.init(calc);
+    await flush();
+    marketState.setSymbolMeta("BTCUSDT", {
+      symbol: "BTCUSDT",
+      venue: "bitunix",
+      basePrecision: 4,
+      quotePrecision: 2,
+    } as TradingPairInfo);
+    await flush();
+    calc.mockClear();
+
+    marketState.setSymbolMeta("BTCUSDT", {
+      symbol: "BTCUSDT",
+      venue: "bitget",
+      basePrecision: 4,
+      quotePrecision: 1,
+    } as TradingPairInfo);
+    await flush();
+
+    expect(calc).toHaveBeenCalledTimes(1);
+  });
+
   it("recalculates when the symbol's price precision arrives late", async () => {
     // The key changing is only the trigger's precondition; without a follow-up
     // run the panel would keep the unrounded stop until some input changes.

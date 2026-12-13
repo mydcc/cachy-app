@@ -164,8 +164,11 @@ class TradeService {
 
     /** Pair metadata. The loader owns the in-flight bookkeeping. */
     private readonly pairMeta = createPairMetaLoader({
-        shouldFetchMeta: (key) => marketState.shouldFetchMeta(key),
-        noteMetaFetch: (key, ok) => marketState.noteMetaFetch(key, ok),
+        // BUG-0961: the venue travels with the key. The store's cache key is
+        // venue-independent (BUG-0599), so without it a provider switch would
+        // keep rounding with the previous venue's precision.
+        shouldFetchMeta: (key, venue) => marketState.shouldFetchMeta(key, venue),
+        noteMetaFetch: (key, ok, venue) => marketState.noteMetaFetch(key, ok, venue),
         setSymbolMeta: (key, info) => marketState.setSymbolMeta(key, info),
     });
 

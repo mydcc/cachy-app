@@ -2,7 +2,9 @@
 id: BUG-0961
 title: "symbolMeta cache is venue-independent; a venue switch reuses the other venue's quotePrecision"
 type: bug
-status: ready
+status: done
+assignee: opencode
+branch: fix/venue-aware-symbol-meta
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -33,18 +35,34 @@ Found in the review of #4964, not reproduced live:
 - `bracketPricePrecision` and the calculator trust that number for every
   bracket price and for the TP mask.
 
-## Fix (proposed)
+## Fix
 
-Key the cache by venue again, or refetch when the cached entry's venue differs
-from the active provider. A refetch must keep the old entry until the new one
-lands (fail closed, no flicker, no empty-precision window).
+The cache key stays venue-independent (BUG-0599); the entry and the fetch
+attempt carry the venue instead:
+
+- `TradingPairInfo.venue` records which venue wrote the entry. An entry
+  without one (a cache written before this fix) counts as stale and refetches.
+- `shouldFetchMeta(key, venue)` is due when the entry is missing, belongs to
+  the other venue, or the same venue's last attempt failed and its cooldown
+  passed. The other venue's cooldown never silences the first read.
+- A provider switch in the realtime effect issues one read for the active
+  symbol. The order panel and the grid runtime now ask the store whether a
+  read is due instead of treating any cached entry as current, so a failed
+  switch read retries after its cooldown.
+- The previous entry stays until the new one lands: no window without a
+  precision. During that window the old venue's step is still used, which can
+  have the venue reject an order (fail closed) but never moves a level in the
+  risk-growing direction.
 
 ## Acceptance criteria
 
-- [ ] A provider switch refetches `symbolMeta` for the active symbol
-- [ ] No bracket price is rounded with the previous venue's precision
-- [ ] Unit test: switch provider, assert refetch and the new precision in the
-      recalc key
+- [x] A provider switch refetches `symbolMeta` for the active symbol
+      (`app_realtimeUpdates.test.ts`; RED without the trigger)
+- [x] No bracket price is rounded with the previous venue's precision: the
+      entry records its venue, a mismatch is due for a refetch
+      (`market.test.ts`, `pairMeta.test.ts`)
+- [x] Unit test: the recalc key follows the new venue's precision after a
+      switch (`tradeCalculator.test.ts`)
 
 ## Out of scope
 

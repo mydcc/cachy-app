@@ -212,6 +212,10 @@ vi.mock("../../stores/market.svelte", () => ({
         get symbolMeta() {
             return metaStore;
         },
+        // BUG-0961: the panel asks the store whether a read is due;
+        // these fixtures keep the old entry-existence semantics.
+        shouldFetchMeta: (symbol: string) =>
+            (metaStore as Record<string, unknown>)[symbol] === undefined,
         get data() {
             return {};
         },

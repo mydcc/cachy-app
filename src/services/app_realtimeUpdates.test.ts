@@ -38,6 +38,8 @@ vi.mock("./connectionManager", () => ({
 }));
 
 import { app } from "./app";
+import { tradeService } from "./tradeService";
+import { tradeState } from "../stores/trade.svelte";
 import { connectionManager } from "./connectionManager";
 import { settingsState } from "../stores/settings.svelte";
 import { accountState } from "../stores/account.svelte";
@@ -74,6 +76,25 @@ describe("app.setupRealtimeUpdates - init race", () => {
       expect(connectionManager.switchProvider).toHaveBeenCalledTimes(1);
     });
     expect(connectionManager.switchProvider).toHaveBeenCalledWith("bitget", { force: true });
+  });
+
+  // BUG-0961 — the metadata cache is keyed per contract, not per venue, so
+  // the switch is the only signal that tells the app to read the new venue's
+  // precision. One read per switch; the loader's gate keeps it from repeating.
+  it("refetches pair metadata for the active symbol on a venue switch", async () => {
+    const fetchMeta = vi.spyOn(tradeService, "fetchTradingPairInfo").mockResolvedValue();
+    tradeState.symbol = "SOLUSDT";
+    app.setupRealtimeUpdates();
+    flushSync();
+    expect(fetchMeta).not.toHaveBeenCalled();
+
+    settingsState.apiProvider = "bitget";
+    flushSync();
+
+    await vi.waitFor(() => {
+      expect(fetchMeta).toHaveBeenCalledWith("SOLUSDT");
+    });
+    fetchMeta.mockRestore();
   });
 
   it("calls switchProvider exactly once when only the API keys change", async () => {

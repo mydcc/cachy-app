@@ -75,9 +75,9 @@ describe("createPairMetaLoader", () => {
         expect(appFetch.mock.calls[0]?.[0]).toContain("/api/trading-pairs");
         expect(sink.setSymbolMeta).toHaveBeenCalledWith(
             "BTCUSDT",
-            expect.objectContaining({ basePrecision: 8, maxLeverage: 100 }),
+            expect.objectContaining({ venue: "bitunix", basePrecision: 8, maxLeverage: 100 }),
         );
-        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", true);
+        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", true, "bitunix");
     });
 
     it("maps Bitget V2 'normal' onto the Bitunix vocabulary", async () => {
@@ -89,7 +89,33 @@ describe("createPairMetaLoader", () => {
         expect(appFetch.mock.calls[0]?.[0]).toContain("/api/bitget/contracts");
         expect(sink.setSymbolMeta).toHaveBeenCalledWith(
             "BTCUSDT",
-            expect.objectContaining({ symbolStatus: "OPEN", quotePrecision: 1, maxLeverage: 75 }),
+            expect.objectContaining({
+                venue: "bitget",
+                symbolStatus: "OPEN",
+                quotePrecision: 1,
+                maxLeverage: 75,
+            }),
+        );
+    });
+
+    // BUG-0961 — one cache key, two venues: the venue switch must reach the
+    // venue and overwrite the previous precision. Whether the read is due is
+    // the store's decision (see market.test.ts); this pins that the loader
+    // carries the venue through to the entry it writes.
+    it("loads the same contract again for the other venue and writes its precision", async () => {
+        const sink = makeSink();
+        const loader = createPairMetaLoader(sink);
+
+        appFetch.mockImplementation(() => jsonResponse(BITUNIX_ROW));
+        await loader.fetchTradingPairInfo("BTCUSDT", "bitunix");
+        appFetch.mockImplementation(() => jsonResponse(BITGET_ROWS));
+        await loader.fetchTradingPairInfo("BTCUSDT", "bitget");
+
+        expect(appFetch).toHaveBeenCalledTimes(2);
+        expect(appFetch.mock.calls[1]?.[0]).toContain("/api/bitget/contracts");
+        expect(sink.setSymbolMeta).toHaveBeenLastCalledWith(
+            "BTCUSDT",
+            expect.objectContaining({ venue: "bitget", quotePrecision: 1 }),
         );
     });
 
@@ -123,6 +149,22 @@ describe("createPairMetaLoader", () => {
         expect(appFetch).toHaveBeenCalledTimes(2);
     });
 
+    // The coalescing key is per venue (BUG-0961): sharing a flight across a
+    // provider switch would let the old venue's answer stand in for the new
+    // one's, and the store would not mark the new venue as read.
+    it("does not merge an in-flight load for the other venue", async () => {
+        const sink = makeSink();
+        const loader = createPairMetaLoader(sink);
+        appFetch.mockImplementation(() => jsonResponse(BITUNIX_ROW));
+
+        await Promise.all([
+            loader.fetchTradingPairInfo("BTCUSDT", "bitunix"),
+            loader.fetchTradingPairInfo("BTCUSDT", "bitget"),
+        ]);
+
+        expect(appFetch).toHaveBeenCalledTimes(2);
+    });
+
     it("does not request a symbol the market store is still cooling down on", async () => {
         appFetch.mockImplementation(() => jsonResponse(BITUNIX_ROW));
         const sink = makeSink({ shouldFetchMeta: vi.fn(() => false) });
@@ -141,7 +183,7 @@ describe("createPairMetaLoader", () => {
 
         await createPairMetaLoader(sink).fetchTradingPairInfo("BTCUSDT", "bitunix");
 
-        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", false);
+        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", false, "bitunix");
         expect(sink.setSymbolMeta).not.toHaveBeenCalled();
     });
 
@@ -151,7 +193,7 @@ describe("createPairMetaLoader", () => {
 
         await createPairMetaLoader(sink).fetchTradingPairInfo("BTCUSDT", "bitunix");
 
-        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", false);
+        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", false, "bitunix");
         expect(sink.setSymbolMeta).not.toHaveBeenCalled();
     });
 
@@ -174,7 +216,7 @@ describe("createPairMetaLoader", () => {
 
         await createPairMetaLoader(sink).fetchTradingPairInfo("BTCUSDT", "bitunix");
 
-        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", false);
+        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", false, "bitunix");
         expect(sink.setSymbolMeta).not.toHaveBeenCalled();
     });
 

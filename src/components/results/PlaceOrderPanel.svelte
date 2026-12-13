@@ -441,11 +441,15 @@
   $effect(() => {
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- bare read registers the retry driver as an effect dependency
     metaRetryTick;
+    const venue = exchange === "bitget" ? "bitget" : "bitunix";
     const needed = tradeState.symbol || data?.symbol;
     if (!needed || exchange !== "bitunix") return;
-    // Read the store directly: `meta` follows the calculator output, which
-    // is null while the guard refuses — the entry may still be cached.
-    if (marketState.symbolMeta[normalizeSymbol(needed, exchange || "bitunix")] !== undefined) return;
+    // Ask the store, not the entry (BUG-0961): the cache key no longer carries
+    // the venue, so an entry from the other venue must still be refetched, and
+    // a failed attempt has to retry once its cooldown passed instead of being
+    // masked by the previous precision.
+    const key = normalizeSymbol(needed, venue);
+    if (!marketState.shouldFetchMeta(key, venue)) return;
     void activeExchange().account.fetchTradingPairInfo(needed);
     const timer = setTimeout(() => {
       metaRetryTick += 1;

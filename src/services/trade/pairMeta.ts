@@ -26,21 +26,19 @@ import {
     BitunixTradingPairResponseSchema,
     BitgetContractsResponseSchema,
 } from "../../types/apiSchemas";
-import type { TradingPairInfo } from "../../stores/market/types";
-
-/** The venue whose metadata is being read. */
-export type MetaVenue = "bitunix" | "bitget";
+import type { MetaVenue, TradingPairInfo } from "../../stores/market/types";
 
 /**
  * The market-state writes this module performs.
  *
  * Supplied rather than imported: `shouldFetchMeta` decides whether a read is
- * worth making at all (cooldown), `noteMetaFetch` records the attempt, and
- * `setSymbolMeta` publishes the result.
+ * worth making at all (cooldown, and BUG-0961: an entry from the other venue),
+ * `noteMetaFetch` records the attempt and its venue, and `setSymbolMeta`
+ * publishes the result.
  */
 export interface PairMetaSink {
-    shouldFetchMeta(key: string): boolean;
-    noteMetaFetch(key: string, ok: boolean): void;
+    shouldFetchMeta(key: string, venue: MetaVenue): boolean;
+    noteMetaFetch(key: string, ok: boolean, venue: MetaVenue): void;
     setSymbolMeta(key: string, info: TradingPairInfo): void;
 }
 
@@ -58,23 +56,31 @@ export interface PairMetaLoader {
 export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
     const metaFetchInflight: Record<string, Promise<void>> = {};
 
-    async function fetchKeyedMeta(key: string, load: () => Promise<boolean>): Promise<void> {
-        if (!sink.shouldFetchMeta(key)) return;
-        const running = metaFetchInflight[key];
+    async function fetchKeyedMeta(
+        key: string,
+        venue: MetaVenue,
+        load: () => Promise<boolean>,
+    ): Promise<void> {
+        if (!sink.shouldFetchMeta(key, venue)) return;
+        // Coalesce per venue, not per contract: the cache key is
+        // venue-independent, and sharing a flight across a switch would let
+        // the old venue's answer stand in for the new one's.
+        const flightKey = `${venue}:${key}`;
+        const running = metaFetchInflight[flightKey];
         if (running) {
             await running;
             return;
         }
         const flight = (async () => {
             try {
-                sink.noteMetaFetch(key, await load());
+                sink.noteMetaFetch(key, await load(), venue);
             } catch {
-                sink.noteMetaFetch(key, false);
+                sink.noteMetaFetch(key, false, venue);
             } finally {
-                delete metaFetchInflight[key];
+                delete metaFetchInflight[flightKey];
             }
         })();
-        metaFetchInflight[key] = flight;
+        metaFetchInflight[flightKey] = flight;
         await flight;
     }
 
@@ -95,6 +101,7 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
 
             sink.setSymbolMeta(key, {
                 symbol: entry.symbol,
+                venue: "bitunix",
                 basePrecision: entry.basePrecision,
                 quotePrecision: entry.quotePrecision,
                 minTradeVolume: entry.minTradeVolume ?? null,
@@ -147,6 +154,7 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
 
             sink.setSymbolMeta(key, {
                 symbol: row.symbol,
+                venue: "bitget",
                 basePrecision: toInt(row.volumePlace),
                 quotePrecision: toInt(row.pricePlace),
                 minTradeVolume: toDecimalOrNull(row.minTradeNum),
@@ -171,13 +179,14 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
 
     // BUG-0501: venue-dispatched internally — Bitunix reads market/
     // trading_pairs, Bitget reads V2 mix contracts — but one method, so the
-    // adapter table keeps a single verb to declare. The entry is keyed
-    // venue-normalized, and every miss path records the attempt instead of
-    // writing a stub: a failed fetch retries after the cooldown, never reads
-    // as "no precision".
+    // adapter table keeps a single verb to declare. Every miss path records
+    // the attempt instead of writing a stub: a failed fetch retries after the
+    // cooldown, never reads as "no precision". BUG-0961: since the key no
+    // longer carries the venue, the entry and the attempt do, so a provider
+    // switch refetches instead of reusing the other venue's precision.
     async function fetchTradingPairInfo(symbol: string, venue: MetaVenue): Promise<void> {
         const key = normalizeSymbol(symbol, venue);
-        await fetchKeyedMeta(key, () =>
+        await fetchKeyedMeta(key, venue, () =>
             venue === "bitget"
                 ? loadBitgetInstrumentInfo(key, symbol)
                 : loadBitunixPairInfo(key, symbol),

@@ -8,6 +8,7 @@ import { connectionManager } from "./connectionManager";
 import { accountSession } from "./accountSession.svelte";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { fundingRateService } from "./fundingRateService.svelte";
+import { tradeService } from "./tradeService";
 import { normalizeSymbol } from "../utils/symbolUtils";
 import { paperTradingService } from "./paperTradingService";
 import { Decimal } from "decimal.js";
@@ -97,6 +98,15 @@ export function setupRealtimeUpdatesEffect(app: any) {
           }
 
           connectionManager.switchProvider(provider || "bitunix", { force: true });
+
+          // BUG-0961: the metadata cache is keyed per contract, not per venue
+          // (BUG-0599), so a switch would otherwise keep the previous venue's
+          // quotePrecision until the symbol changes. Read-only public
+          // endpoint; the loader decides whether the read is due, so this is
+          // one request per switch, not per keystroke in the keys field.
+          if (providerChanged && tradeState.symbol) {
+            void tradeService.fetchTradingPairInfo(tradeState.symbol);
+          }
         }
       });
     });
