@@ -726,8 +726,8 @@
 
         <!-- Controls (moved from Trading; device controls live with system maintenance) -->
         {#if activeSubTab === "controls"}
-            <section class="settings-section animate-fade-in">
-                <div class="flex justify-between items-center gap-2 mb-4" data-setting-id="system.controls.hotkeys">
+            <section class="settings-section animate-fade-in" data-setting-id="system.controls.hotkeys">
+                <div class="flex justify-between items-center gap-2 mb-4">
                     <h3 class="section-title mb-0">
                         {$_("settings.profile.hotkeysTitle")}
                     </h3>
@@ -761,6 +761,7 @@
                                 ? $_("settings.hotkeys.mode1Desc")
                                 : $_("settings.hotkeys.mode2Desc")}
                             <Button
+                                id="hotkeys-switch-to-custom"
                                 variant="ghost"
                                 size="sm"
                                 extraClasses="ml-2"

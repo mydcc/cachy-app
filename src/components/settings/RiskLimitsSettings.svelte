@@ -380,8 +380,8 @@
 
 <div class="space-y-6">
   <!-- Kill switch -->
-  <section class="settings-section">
-    <div class="flex items-center gap-1.5 mb-3" data-setting-id="trading.risk.killSwitch">
+  <section class="settings-section" data-setting-id="trading.risk.killSwitch">
+    <div class="flex items-center gap-1.5 mb-3">
       <h3 class="section-title">{$_("settings.risk.killSwitch.title")}</h3>
       <InfoTip text={$_("settings.risk.killSwitch.description")} />
     </div>
@@ -530,6 +530,7 @@
       <div class="mt-3">
         {#if riskState.isKillSwitchEngaged}
           <Button
+            id="risk-release-kill-switch"
             variant="outline"
             size="sm"
             onClick={release}
@@ -538,6 +539,7 @@
           </Button>
         {:else}
           <Button
+            id="risk-engage-kill-switch"
             variant="danger"
             size="sm"
             onClick={engage}
@@ -550,8 +552,8 @@
   </section>
 
   <!-- Daily loss status -->
-  <section class="settings-section">
-    <div class="flex items-center gap-1.5 mb-3" data-setting-id="trading.risk.closeAll">
+  <section class="settings-section" data-setting-id="trading.risk.closeAll">
+    <div class="flex items-center gap-1.5 mb-3">
       <h3 class="section-title">{$_("settings.risk.closeAll.title")}</h3>
       <InfoTip text={$_("settings.risk.closeAll.description")} />
     </div>
@@ -563,6 +565,7 @@
       </p>
       <div class="mt-3">
         <Button
+          id="risk-close-all-positions"
           variant="danger"
           size="sm"
           disabled={closingAll}
@@ -597,8 +600,8 @@
   </section>
 
   <!-- Limits -->
-  <section class="settings-section">
-    <div class="flex items-center gap-1.5 mb-3" data-setting-id="trading.risk.limits">
+  <section class="settings-section" data-setting-id="trading.risk.limits">
+    <div class="flex items-center gap-1.5 mb-3">
       <h3 class="section-title">{$_("settings.risk.limitsTitle")}</h3>
       <InfoTip text={$_("settings.risk.limitsDescription")} />
     </div>
@@ -662,6 +665,7 @@
     </p>
 
     <Button
+      id="risk-reset-limits"
       variant="outline"
       size="sm"
       extraClasses="mt-4"

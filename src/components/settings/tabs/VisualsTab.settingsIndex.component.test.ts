@@ -54,12 +54,16 @@ vi.mock("../../../locales/i18n", async () => {
 
 import VisualsTab from "./VisualsTab.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
+import {
+  expectEveryControlIndexed,
+  type ControlException,
+} from "../../../tests/helpers/settingsCompleteness";
 import { settingsState } from "../../../stores/settings.svelte";
 import { uiState } from "../../../stores/ui.svelte";
 import type { BackgroundType } from "../../../stores/settings/settingsTypes";
 
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "visuals");
-const SUB_TABS = [...new Set(indexed.map((entry) => entry.subTab!))];
+const SUB_TABS = ["appearance", "layout", "background", "duck"];
 
 let host: HTMLElement | undefined;
 let component: ReturnType<typeof mount> | undefined;
@@ -80,9 +84,11 @@ type TradeFlowState = Pick<
 
 let backgroundTypeBefore: BackgroundType;
 let tradeFlowBefore: TradeFlowState;
+let windowRulesBefore: typeof settingsState.windowRules;
 
 beforeEach(() => {
   backgroundTypeBefore = settingsState.backgroundType;
+  windowRulesBefore = settingsState.windowRules;
   tradeFlowBefore = {
     flowMode: settingsState.tradeFlowSettings.flowMode,
     colorMode: settingsState.tradeFlowSettings.colorMode,
@@ -96,10 +102,25 @@ afterEach(() => {
   // The background test switches type and TradeFlow sub-modes; restore the
   // values it found rather than a hardcoded default.
   settingsState.backgroundType = backgroundTypeBefore;
+  settingsState.windowRules = windowRulesBefore;
   Object.assign(settingsState.tradeFlowSettings, tradeFlowBefore);
 });
 
 describe("Visuals tab and settings index", () => {
+  const EXCEPTIONS: ControlException[] = [
+    { selector: '[role="tab"]', reason: "sub-tab navigation, not a setting" },
+    // The background panel's type-gated blocks are not indexed as settings of
+    // their own (FEAT-0022 decision); the type selector is their anchor.
+    {
+      selector: "#visuals-background-options",
+      reason: "gated by the background type; the type selector is the anchor",
+    },
+  ];
+
+  it.each(SUB_TABS)("sub-tab %s: every control sits inside an indexed block", (subTab) => {
+    expectEveryControlIndexed(render(subTab), `visuals/${subTab}`, EXCEPTIONS);
+  });
+
   it("indexes exactly the intended sub-tabs", () => {
     // Pinned, not derived: a guard that reads its groups from the index stays
     // green when a whole sub-tab drops out of both sides at once.
@@ -166,6 +187,7 @@ describe("Visuals tab and settings index", () => {
       settingsState.backgroundType = type;
       flushSync();
       expect(idsOf(root), type).toEqual(["visuals.background.type"]);
+      expectEveryControlIndexed(root, `visuals/background/${type}`, EXCEPTIONS);
       expect(root.querySelector(sceneControl[type]) !== null, type).toBe(
         type !== "none",
       );
@@ -180,12 +202,23 @@ describe("Visuals tab and settings index", () => {
     expect(idsOf(root), "tradeflow sub-states").toEqual([
       "visuals.background.type",
     ]);
+    expectEveryControlIndexed(root, "visuals/background/tradeflow-substates", EXCEPTIONS);
 
     settingsState.tradeFlowSettings.flowMode = "galaxy";
     flushSync();
     expect(idsOf(root), "tradeflow galaxy").toEqual([
       "visuals.background.type",
     ]);
+  });
+
+  it("the window-rules anchor covers a rendered rule card", () => {
+    // The default state has no rule, so the card's controls are only reachable
+    // through this state; the anchor must cover them, not just the heading.
+    const rule = { windowType: "journal", enabled: true } as (typeof settingsState.windowRules)[number];
+    settingsState.windowRules = [rule];
+    const root = render("layout");
+    expect(root.querySelector(".rule-card"), "rule card rendered").not.toBeNull();
+    expectEveryControlIndexed(root, "visuals/layout/window-rule", EXCEPTIONS);
   });
 
   it("the density block is marked at the field, not at its caption", () => {

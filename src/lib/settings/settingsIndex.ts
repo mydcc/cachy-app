@@ -122,6 +122,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     trading("pnlMode", "market", "settings.technicals.pnlMode"),
     trading("autoTrading", "market", "settings.trading.autoTrading"),
     trading("multiAccount", "market", "settings.trading.multiAccount"),
+    trading("journalPaperTrades", "market", "settings.trading.journalPaperTrades"),
     // Trading → Chart (sub-tab "chart")
     trading("historyLength", "chart", "settings.trading.historyLength"),
     trading("chartUpdateInterval", "chart", "settings.trading.chartUpdateInterval"),
@@ -334,6 +335,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     visuals("show", "duck", "settings.visuals.duck.show"),
     visuals("notifications", "duck", "settings.visuals.duck.notifications"),
     visuals("reactToTrades", "duck", "settings.visuals.duck.reactToTrades"),
+    visuals("reset", "duck", "settings.visuals.duck.reset"),
     // AI. The fields below the provider switcher depend on the selected
     // provider, so the switcher is the single anchor of that sub-tab.
     ai("provider", "intelligence", "settings.apiProvider"),

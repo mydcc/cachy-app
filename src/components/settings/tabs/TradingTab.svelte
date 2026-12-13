@@ -275,7 +275,10 @@
                         so a label would forward it to the switch and flip the
                         setting while the trader only wanted the explanation.
                     -->
-                    <div class="toggle-card toggle-card-static gap-3">
+                    <div
+                        class="toggle-card toggle-card-static gap-3"
+                        data-setting-id="trading.journalPaperTrades"
+                    >
                         <div class="flex flex-col min-w-0 flex-1">
                             <div class="flex items-center gap-1.5">
                                 <label
@@ -446,6 +449,7 @@
                         {$_("settings.trading.chartTitle")}
                     </h3>
                     <Button
+                        id="trading-manage-performance"
                         variant="ghost"
                         size="sm"
                         extraClasses="flex items-center gap-1"
@@ -508,7 +512,11 @@
                 </SettingsGrid>
 
                 <SettingsGrid>
-                    <label data-setting-id="trading.marketTiles" class="toggle-card mb-4 gap-3 col-span-full">
+                    <!-- One anchor for the whole card: the footer only exists
+                         while Market Tiles is on, and a search hit for a link
+                         inside a hidden footer would go nowhere. -->
+                    <div class="col-span-full" data-setting-id="trading.marketTiles">
+                    <label class="toggle-card mb-4 gap-3">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.trading.marketTiles")}</span
@@ -526,7 +534,7 @@
                     <!-- Market Tile Links Configuration -->
                     {#if settingsState.showMarketOverview}
                         <div
-                            class="p-4 bg-[var(--bg-secondary)] rounded-lg mb-4 border border-[var(--border-color)] col-span-full"
+                            class="p-4 bg-[var(--bg-secondary)] rounded-lg mb-4 border border-[var(--border-color)]"
                         >
                             <h4
                                 class="text-xs font-bold text-[var(--text-secondary)] uppercase mb-3"
@@ -644,6 +652,7 @@
                             </div>
                         </div>
                     {/if}
+                    </div>
 
                     <label data-setting-id="trading.marketSentiment" class="toggle-card mb-4 gap-3">
                         <div class="flex flex-col min-w-0 flex-1">

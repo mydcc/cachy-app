@@ -106,7 +106,7 @@
     );
 </script>
 
-<div class="debug-panel">
+<div class="debug-panel" id="engine-debug-panel">
     <div class="panel-header">
         <h4 class="panel-title">{$_("settings.system.debug.panelTitle")}</h4>
         <Button type="button" variant="ghost" size="sm" onClick={refresh} title={$_("settings.system.debug.refresh")} ariaLabel={$_("settings.system.debug.refresh")}>🔄</Button>

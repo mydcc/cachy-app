@@ -54,6 +54,7 @@ vi.mock("./IndicatorAlertAction.svelte", async () => ({
 
 import IndicatorSettings from "./IndicatorSettings.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
+import { expectEveryControlIndexed } from "../../../tests/helpers/settingsCompleteness";
 import { uiState } from "../../../stores/ui.svelte";
 
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "chart" && entry.subTab);
@@ -77,6 +78,12 @@ afterEach(() => {
 });
 
 describe("Indicator panel and settings index", () => {
+  it.each(CATEGORIES)("category %s: every control sits inside an indexed block", (category) => {
+    expectEveryControlIndexed(render(category), `indicators/${category}`, [
+      { selector: '[role="tab"]', reason: "category navigation, not a setting" },
+    ]);
+  });
+
   it("covers every category pill", () => {
     const root = render("general");
     expect(root.querySelectorAll('[role="tab"]').length).toBe(CATEGORIES.length);

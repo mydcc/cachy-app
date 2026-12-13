@@ -98,6 +98,7 @@
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
         <div
             class="p-4 border border-[var(--border-color)] bg-[var(--bg-secondary)] rounded-lg flex items-center justify-between gap-4"
+            data-setting-id="visuals.duck.reset"
         >
             <div>
                 <div class="font-bold text-sm">
