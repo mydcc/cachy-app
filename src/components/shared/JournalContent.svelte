@@ -1168,7 +1168,7 @@
             },
             {
                 label: $_("journal.table.pnl"),
-                value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${pendingDeleteTrade.totalNetProfit.toFixed(2)} ${pendingDeleteTrade.accountCurrency ?? "USDT"}`,
+                value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${pendingDeleteTrade.totalNetProfit.toFixed(2)} USDT`,
                 tone: pendingDeleteTrade.totalNetProfit.gte(0) ? ("success" as const) : ("danger" as const),
             },
             {

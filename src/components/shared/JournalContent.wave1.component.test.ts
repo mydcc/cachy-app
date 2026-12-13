@@ -198,10 +198,23 @@ describe("FEAT-0948 — Trading Journal Tab I UI/UX Wave 1", () => {
         flushSync();
 
         expect(confirmSpy).not.toHaveBeenCalled();
+        expect(mockDeleteTrade).not.toHaveBeenCalled();
         expect(windowHost.textContent).not.toContain("[object Object]");
         expect(windowHost.textContent).not.toContain("settings.confirmations.actions");
         expect(windowHost.textContent).toContain("Delete");
 
+        // Cancel closes the modal without deleting
+        const cancelBtn = Array.from(windowHost.querySelectorAll("button")).find(
+            (btn) => btn.textContent?.trim() === "Cancel",
+        );
+        expect(cancelBtn).toBeDefined();
+        cancelBtn!.click();
+        flushSync();
+        expect(mockDeleteTrade).not.toHaveBeenCalled();
+
+        // Re-open and confirm
+        deleteBtn!.click();
+        flushSync();
         const confirmBtn = windowHost.querySelector<HTMLButtonElement>(
             '[data-testid="confirm-delete-trade-btn"]',
         );
