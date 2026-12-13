@@ -1381,11 +1381,11 @@ export class BitunixWebSocketService {
     // "tp_sl" is kept as its own event, independent of "order": the two
     // legs attach asynchronously and are not reliably echoed on the same
     // "order" push. The channel NAME itself is unverified against the
-    // live gateway (BUG-0579, carried in FEAT-0949).
+    // live gateway (BUG-0579, carried in FEAT-0952).
     // BUG-0579: "balance" is the venue-proven name (live push
     // {ch:"balance", data:{coin, available, ...}} observed 2026-12-13);
     // "wallet" never matched. "tp_sl" remains unverified against the
-    // live gateway — tracked in FEAT-0949, do not rename on doc
+    // live gateway — tracked in FEAT-0952, do not rename on doc
     // evidence alone.
     const channels = ["position", "order", "balance", "tp_sl"];
     const args = channels.map((ch) => ({ ch }));

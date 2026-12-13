@@ -163,11 +163,11 @@ spellings on the authenticated private socket and listened for a push.
   required or the venue auto-subscribes after login is untested — the
   probe subscribed both spellings. The fix subscribes explicitly, which
   works either way. **Mandatory follow-up, must not be forgotten:**
-  FEAT-0949 protocol B (no-subscribe phase, then explicit-only phase).
+  FEAT-0952 protocol B (no-subscribe phase, then explicit-only phase).
 - **`tp_sl` vs `tpsl`:** no TP/SL event occurred (that needs an order,
   which needs the account holder's explicit permission). Still
   unverified. **Mandatory follow-up, must not be forgotten:**
-  FEAT-0949 protocol A — the account holder opens the test order
+  FEAT-0952 protocol A — the account holder opens the test order
   himself (confirmed willing 2026-12-13); the agent only observes.
 
 Fix in this item's PR: parse `{op:"login", data.result}` (fail-closed —
@@ -182,7 +182,7 @@ notes, circular citation replaced.
       channel spellings are subscribed
 - [x] The venue's response is recorded verbatim in the bug for `balance`
       (push frame above; no subscribe ack observed). `tp_sl`/`tpsl` not
-      triggered — see FEAT-0949
+      triggered — see FEAT-0952
 - [x] `subscribePrivate` corrected to the spelling the venue confirmed
       (`balance`); `tp_sl` left unchanged pending verification
 - [x] The fix is accompanied by tests asserting the subscribed channel
@@ -195,8 +195,8 @@ notes, circular citation replaced.
 - [x] The circular citation in `subscribePrivate` is replaced with the
       observed evidence / unverified status
 - [ ] `tp_sl` vs `tpsl` settled with a credentialed TP/SL event — open,
-      FEAT-0949 protocol A (account holder opens the test order himself)
-- [ ] Auto-subscribe vs explicit subscribe settled — open, FEAT-0949
+      FEAT-0952 protocol A (account holder opens the test order himself)
+- [ ] Auto-subscribe vs explicit subscribe settled — open, FEAT-0952
       protocol B (no-subscribe phase, then explicit-only phase)
 
 ## Links
@@ -206,6 +206,6 @@ notes, circular citation replaced.
   the mirror, both sides of the disagreement
 - [`docs/bitunix-api/12_doc_defects.md`](../../bitunix-api/12_doc_defects.md) —
   the house rules this bug exists to enforce
-- FEAT-0949 — recurring control of both venue doc mirrors; carries the
+- FEAT-0952 — recurring control of both venue doc mirrors; carries the
   open `tp_sl`/`tpsl` verification forward
 - BUG-0001 — never guess an exchange's wire format for a call that moves money

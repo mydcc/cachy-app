@@ -227,7 +227,7 @@ Balance updates.
 > balance push could arrive on it. Cachy now subscribes to `balance`
 > (BUG-0579). Whether an explicit subscribe is required or the venue
 > auto-subscribes after login remains untested — the check subscribed both
-> spellings. The `tp_sl` dispute below is still open (FEAT-0949).
+> spellings. The `tp_sl` dispute below is still open (FEAT-0952).
 
 ### Push Parameters
 | Parameter         | Type     | Description |

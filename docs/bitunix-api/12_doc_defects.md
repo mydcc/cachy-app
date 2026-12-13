@@ -100,7 +100,7 @@ subscribes explicitly, which works either way.
 **TP/SL — still open.** `tpsl` (vendor, stated twice) vs `tp_sl` (mirror +
 code) has no live evidence either way. Settling it needs a TP/SL event,
 which needs an order — so it needs the account holder's explicit permission
-for that action, never an agent placing one on spec. Carried in FEAT-0949.
+for that action, never an agent placing one on spec. Carried in FEAT-0952.
 Until then the code comment in `subscribePrivate` names the unverified
 status instead of citing this set (the old citation,
 `08_websocket.md:294-326`, had already gone stale and pointed at the
