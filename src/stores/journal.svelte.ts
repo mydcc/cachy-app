@@ -147,29 +147,45 @@ export class JournalManager {
   }
 
   /**
-   * Automatically calculates and fills missing atrValue for closed trades (Won/Lost)
-   * This runs asynchronously in the background after journal load
+   * Automatically repairs invalid symbols, missing atrValue, and missing MFE/MAE
+   * for closed trades in the background after journal load so users do not need
+   * to open a manual maintenance modal.
    */
   private async autoCalculateMissingAtr() {
     if (!browser) return;
 
     // Import dynamically to avoid circular dependencies
     const { dataRepairService } = await import("../services/dataRepairService");
+    const noop = () => {};
+
+    if (
+      typeof dataRepairService.scanForInvalidSymbols === "function" &&
+      typeof dataRepairService.repairSymbols === "function" &&
+      dataRepairService.scanForInvalidSymbols() > 0
+    ) {
+      dataRepairService.repairSymbols(noop).catch((err) => {
+        console.warn("[Journal] Symbol auto-repair failed:", err);
+      });
+    }
 
     // Check if there are any trades needing ATR calculation
     const count = dataRepairService.scanForMissingAtr();
 
     if (count > 0) {
       // Run repair in background without blocking UI
-      dataRepairService
-        .repairMissingAtr(() => {
-          // Progress callback is required by repairMissingAtr but intentionally
-          // does nothing: this repair runs silently in the background with no
-          // UI feedback. Failures surface via the .catch() below.
-        })
-        .catch((err) => {
-          console.warn("[Journal] ATR auto-calculation failed:", err);
-        });
+      dataRepairService.repairMissingAtr(noop).catch((err) => {
+        console.warn("[Journal] ATR auto-calculation failed:", err);
+      });
+    }
+
+    if (
+      typeof dataRepairService.scanForMissingMfeMae === "function" &&
+      typeof dataRepairService.repairMfeMae === "function" &&
+      dataRepairService.scanForMissingMfeMae() > 0
+    ) {
+      dataRepairService.repairMfeMae(noop).catch((err) => {
+        console.warn("[Journal] MFE/MAE auto-repair failed:", err);
+      });
     }
   }
 

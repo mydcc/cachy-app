@@ -22,7 +22,6 @@
     import { paperState } from "../../stores/paperTrading.svelte";
     import { uiState } from "../../stores/ui.svelte";
     import { app } from "../../services/app";
-    import { dataRepairService } from "../../services/dataRepairService";
     import { imgbbService } from "../../services/imgbbService";
     import { calculator } from "../../lib/calculator";
     import { calculateTradeRMultiple } from "../../lib/calculators/stats";
@@ -43,7 +42,6 @@
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
     import ModalFrame from "./ModalFrame.svelte";
-    import DataMaintenance from "../settings/DataMaintenance.svelte";
     import { Decimal } from "decimal.js";
     import { onMount, untrack } from "svelte";
 
@@ -715,16 +713,6 @@
             : null,
     );
 
-    let showMaintenanceModal = $state(false);
-    let repairableCount = $derived.by(() => {
-        void journalState.entries.length;
-        return (
-            dataRepairService.scanForMissingAtr() +
-            dataRepairService.scanForMissingMfeMae() +
-            dataRepairService.scanForInvalidSymbols()
-        );
-    });
-
     function confirmDeleteTrade(tradeId: number | string) {
         pendingDeleteTradeId = tradeId;
     }
@@ -873,25 +861,6 @@
             onSync={app.syncBitunixHistory}
         />
     {/if}
-    <Button
-        variant="outline"
-        size="sm"
-        extraClasses="gap-1.5"
-        onClick={() => (showMaintenanceModal = true)}
-        title={$_("settings.data.maintenanceTitle")}
-        ariaLabel={$_("settings.data.maintenanceTitle")}
-    >
-        <span class="inline-flex items-center w-3.5 h-3.5" aria-hidden="true">{@html icons.broom}</span>
-        <span class="hidden sm:inline">{$_("journal.labels.maintenance")}</span>
-        {#if repairableCount > 0}
-            <span
-                class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-[var(--warning-color)] text-[var(--bg-primary)]"
-                data-testid="maintenance-issue-badge"
-            >
-                {repairableCount}
-            </span>
-        {/if}
-    </Button>
 {/snippet}
 
 <div
@@ -1256,19 +1225,6 @@
                         {$_("journal.delete")}
                     </Button>
                 </div>
-            </div>
-        </ModalFrame>
-    {/if}
-
-    {#if showMaintenanceModal}
-        <ModalFrame
-            isOpen={true}
-            title={$_("settings.data.maintenanceTitle")}
-            width={640}
-            onclose={() => (showMaintenanceModal = false)}
-        >
-            <div class="p-4">
-                <DataMaintenance />
             </div>
         </ModalFrame>
     {/if}

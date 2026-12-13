@@ -248,16 +248,8 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
         confirmSpy.mockRestore();
     });
 
-    it("surfaces Data Maintenance directly in Tab I with localized label and issue badge", () => {
+    it("does not clutter Tab I with a manual Data Maintenance modal button", () => {
         render();
-
-        const badge = host.querySelector('[data-testid="maintenance-issue-badge"]');
-        expect(badge).not.toBeNull();
-        expect(Number(badge!.textContent?.trim())).toBeGreaterThan(0);
-
-        const maintenanceBtn = badge!.closest("button");
-        expect(maintenanceBtn).not.toBeNull();
-        expect(maintenanceBtn!.getAttribute("title")).toBe("Data Maintenance");
-        expect(maintenanceBtn!.getAttribute("aria-label")).toBe("Data Maintenance");
+        expect(host.querySelector('[data-testid="maintenance-issue-badge"]')).toBeNull();
     });
 });
