@@ -26,6 +26,7 @@ function state(): SettingsNavState {
         settingsAiSubTab: "intelligence",
         settingsConnectionsSubTab: "exchanges",
         settingsSystemSubTab: "performance",
+        settingsIndicatorCategory: "general",
     };
 }
 
@@ -57,5 +58,12 @@ describe("selectSettingsEntry", () => {
         selectSettingsEntry(s, { id: "x", tab: "cloud", subTab: "whatever", labelKey: "k" });
         expect(s.settingsTab).toBe("cloud");
         expect(Object.keys(s)).not.toContain("settingsCloudSubTab");
+    });
+
+    it("opens the indicator category of an indicator entry", () => {
+        const s = state();
+        selectSettingsEntry(s, { id: "indicator.macd", tab: "chart", subTab: "trend", labelKey: "settings.technicals.macd.title" });
+        expect(s.settingsTab).toBe("chart");
+        expect(s.settingsIndicatorCategory).toBe("trend");
     });
 });

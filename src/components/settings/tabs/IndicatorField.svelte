@@ -26,6 +26,8 @@
         min?: number;
         max?: number;
         step?: number;
+        /** Anchor of the settings search (FEAT-0022). */
+        settingId?: string;
     }
 
     let {
@@ -36,10 +38,11 @@
         min,
         max,
         step,
+        settingId,
     }: Props = $props();
 </script>
 
-<div class="flex flex-col gap-1 flex-1 items-start">
+<div class="flex flex-col gap-1 flex-1 items-start" data-setting-id={settingId}>
     <label for={id} class="text-xs text-[var(--text-secondary)]">
         {label}
     </label>

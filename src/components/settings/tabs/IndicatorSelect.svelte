@@ -26,12 +26,14 @@
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         value: any;
         options: string[] | {value: string, label: string}[];
+        /** Anchor of the settings search (FEAT-0022). */
+        settingId?: string;
     }
 
-    let { label, id, value = $bindable(), options }: Props = $props();
+    let { label, id, value = $bindable(), options, settingId }: Props = $props();
 </script>
 
-<div class="flex flex-col gap-1 flex-1">
+<div class="flex flex-col gap-1 flex-1" data-setting-id={settingId}>
     <label for={id} class="text-xs text-[var(--text-secondary)]">
         {label}
     </label>

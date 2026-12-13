@@ -43,7 +43,7 @@ vi.mock("../../locales/i18n", async () => {
 
 // Tab bodies other than Trading carry no assertion here; the panels Trading
 // embeds drag whole service graphs in.
-vi.mock("./tabs/ChartTab.svelte", async () => ({
+vi.mock("./tabs/IndicatorAlertAction.svelte", async () => ({
   default: (await import("../../tests/helpers/EmptySvelteComponent.svelte")).default,
 }));
 vi.mock("./tabs/VisualsTab.svelte", async () => ({
@@ -120,5 +120,36 @@ describe("SettingsContent search", () => {
     expect(marked.getAttribute("data-setting-id")).toBe("trading.historyLength");
     expect(document.activeElement).toBe(marked);
     await tick();
+  });
+
+  it("opens the indicator category inside the Chart tab", async () => {
+    uiState.settingsTab = "trading";
+    uiState.settingsIndicatorCategory = "general";
+    component = mount(SettingsContent, { target: host });
+    flushSync();
+
+    const field = host.querySelector<HTMLInputElement>("input[type=search]")!;
+    field.value = "macd";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(host.querySelector("[data-setting-highlight]")).not.toBeNull());
+
+    expect(uiState.settingsTab).toBe("chart");
+    expect(uiState.settingsIndicatorCategory).toBe("trend");
+    expect(host.querySelector("[data-setting-highlight]")!.getAttribute("data-setting-id")).toBe("indicator.macd");
+
+    // A second reveal in the same window: the Chart tab is mounted now, so
+    // the category has to change through the store, not only at mount time.
+    field.value = "data precision";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector("[data-setting-highlight]")?.getAttribute("data-setting-id"),
+      ).toBe("indicator.precision"),
+    );
+    expect(uiState.settingsIndicatorCategory).toBe("general");
   });
 });

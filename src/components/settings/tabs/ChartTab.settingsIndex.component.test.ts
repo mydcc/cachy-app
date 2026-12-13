@@ -60,7 +60,8 @@ vi.mock("./IndicatorSettings.svelte", async () => ({
 import ChartTab from "./ChartTab.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
 
-const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "chart");
+// The indicator panel (entries with a category) has its own test.
+const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "chart" && !entry.subTab);
 
 let host: HTMLElement;
 let component: ReturnType<typeof mount>;
