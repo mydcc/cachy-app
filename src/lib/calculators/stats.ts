@@ -297,7 +297,10 @@ export function calculatePerformanceStats(
   // Current Streak Text
   let currentStreakText = "N/A";
   if (totalTrades > 0) {
-      const lastIsWin = sortedTrades[sortedTrades.length - 1].status === "Won";
+      const lastTrade = sortedTrades[sortedTrades.length - 1];
+      const lastIsWin =
+          lastTrade.status === "Won" ||
+          (lastTrade.status === "Closed" && getTradePnL(lastTrade).gte(0));
       if (lastIsWin) {
           currentStreakText = `W${currentWinningStreak}`;
       } else {

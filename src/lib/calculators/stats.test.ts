@@ -337,4 +337,39 @@ describe("BUG-0949 — R-multiple, realized loss, Closed status, and null-denomi
         expect(stats).not.toBeNull();
         expect(stats!.avgRMultiple).toBeNull();
     });
+
+    it("computes R-multiple from pnl / riskAmount when totalRR is 0", () => {
+        const trades = [
+            createTrade({
+                id: 1,
+                status: "Lost",
+                totalNetProfit: new Decimal(-50),
+                riskAmount: new Decimal(100),
+                totalRR: new Decimal(0),
+            }),
+            createTrade({
+                id: 2,
+                status: "Won",
+                totalNetProfit: new Decimal(250),
+                riskAmount: new Decimal(100),
+                totalRR: new Decimal(0),
+            }),
+        ];
+
+        const stats = calculatePerformanceStats(trades);
+        expect(stats).not.toBeNull();
+        // (-0.5 + 2.5) / 2 = 1.0R
+        expect(stats!.avgRMultiple?.toNumber()).toBeCloseTo(1.0, 4);
+    });
+
+    it("reports winning streak for status === 'Closed' winning trades", () => {
+        const trades = [
+            createTrade({ id: 1, date: "2026-01-01T10:00:00Z", status: "Closed", totalNetProfit: new Decimal(50) }),
+            createTrade({ id: 2, date: "2026-01-02T10:00:00Z", status: "Closed", totalNetProfit: new Decimal(80) }),
+        ];
+
+        const stats = calculatePerformanceStats(trades);
+        expect(stats).not.toBeNull();
+        expect(stats!.currentStreakText).toBe("W2");
+    });
 });

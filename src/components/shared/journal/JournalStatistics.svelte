@@ -127,8 +127,8 @@
                 <!-- Max DD -->
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.maxDrawdown")}</span>
-                    <span class="mini-value" class:negative={maxDdVal !== null}>
-                        {maxDdVal === null ? "—" : `-${maxDdVal.toFixed(0)} ${currency}`}
+                    <span class="mini-value" class:negative={maxDdVal !== null && maxDdVal > 0}>
+                        {maxDdVal === null || maxDdVal <= 0 ? "—" : `-${maxDdVal.toFixed(0)} ${currency}`}
                     </span>
                 </div>
             </div>
@@ -195,8 +195,8 @@
                 <!-- Max Drawdown -->
                 <div class="stat-card">
                     <div class="stat-label">{$_("journal.stats.maxDrawdown")}</div>
-                    <div class="stat-value" class:negative={maxDdVal !== null}>
-                        {maxDdVal === null ? "—" : `-${maxDdVal.toFixed(2)} ${currency}`}
+                    <div class="stat-value" class:negative={maxDdVal !== null && maxDdVal > 0}>
+                        {maxDdVal === null || maxDdVal <= 0 ? "—" : `-${maxDdVal.toFixed(2)} ${currency}`}
                     </div>
                 </div>
             </div>

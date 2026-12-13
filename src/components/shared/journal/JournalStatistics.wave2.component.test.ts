@@ -88,7 +88,7 @@ describe("BUG-0949 — JournalStatistics null/Infinity display", () => {
         const values = Array.from(host.querySelectorAll(".mini-value")).map((el) =>
             el.textContent?.trim(),
         );
-        expect(values).toEqual(["+200 USDT", "100%", "—", "2", "—", "-0 USDT"]);
+        expect(values).toEqual(["+200 USDT", "100%", "—", "2", "—", "—"]);
         expect(host.textContent).not.toContain("Infinity");
     });
 });
