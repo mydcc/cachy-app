@@ -72,10 +72,72 @@ function safeScreenshotUrl(raw: string | undefined): string | undefined {
 
 export const csvService = {
   /**
-   * Generates a CSV string from an array of JournalEntry objects.
-   * Includes protection against CSV Injection (Formula Injection).
+   * Formats a Decimal/number preserving full precision when it exceeds `minDecimals`.
    */
-  generateCSV(journalData: JournalEntry[]): string {
+  formatCsvDecimal(
+    val: Decimal | number | string | undefined | null,
+    minDecimals: number,
+  ): string {
+    if (val === undefined || val === null || val === "") return "";
+    const d = val instanceof Decimal ? val : new Decimal(val);
+    if (!d.isFinite()) return "";
+    return d.decimalPlaces() > minDecimals ? d.toString() : d.toFixed(minDecimals);
+  },
+
+  /**
+   * RFC-4180 field quoting with CSV formula injection protection.
+   */
+  quoteCSVField(val: string | number | undefined | null): string {
+    const escaped = this.escapeCSVValue(val);
+    if (escaped === "") return "";
+    if (/[",\n\r]/.test(escaped)) {
+      return `"${escaped.replace(/"/g, '""')}"`;
+    }
+    return escaped;
+  },
+
+  /**
+   * Splits CSV text into logical records on newlines outside quoted fields.
+   */
+  splitCSVRecords(text: string): string[] {
+    const records: string[] = [];
+    let current = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === '"') {
+        if (inQuotes && text[i + 1] === '"') {
+          current += '""';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+          current += ch;
+        }
+      } else if ((ch === "\n" || ch === "\r") && !inQuotes) {
+        if (ch === "\r" && text[i + 1] === "\n") {
+          i++;
+        }
+        if (current.trim() !== "") {
+          records.push(current);
+        }
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+
+    if (current.trim() !== "") {
+      records.push(current);
+    }
+    return records;
+  },
+
+  /**
+   * Generates raw CSV content (without data: URI prefix) from JournalEntry objects.
+   * Includes protection against CSV Injection (Formula Injection) and preserves full Decimal precision.
+   */
+  generateCSVContent(journalData: JournalEntry[]): string {
     const headers = [
       "ID",
       "Datum",
@@ -101,7 +163,7 @@ export const csvService = {
       "Notizen",
       "Tags",
       "Screenshot",
-      // New headers
+      // Extended & round-trip headers
       "Trade ID",
       "Order ID",
       "Funding Fee",
@@ -109,6 +171,17 @@ export const csvService = {
       "Realized PnL",
       "Is Manual",
       "Entry Date",
+      "Exit Date",
+      "Position Size",
+      "ATR",
+      "Entry Fee",
+      "Exit Fee",
+      "Is Paper",
+      "Origin",
+      "Bot ID",
+      "Strategy Hash",
+      "Account ID",
+      "Provider",
       ...Array.from({ length: 5 }, (_, i) => [
         `TP${i + 1} Preis`,
         `TP${i + 1} %`,
@@ -127,62 +200,76 @@ export const csvService = {
         this.escapeCSVValue(val);
 
       const notes = trade.notes
-        ? `"${escape(trade.notes)?.replace(/"/g, '""').replace(/\n/g, " ")}"`
+        ? `"${escape(trade.notes).replace(/"/g, '""')}"`
         : "";
       const tags =
         trade.tags && trade.tags.length > 0
-          ? `"${escape(trade.tags.join(";"))}"`
+          ? `"${escape(trade.tags.join(";")).replace(/"/g, '""')}"`
           : "";
-      const screenshot = escape(trade.screenshot) || "";
+      const screenshot = this.quoteCSVField(trade.screenshot);
 
       const tpData = Array.from({ length: 5 }, (_, i) => [
-        (trade.targets?.[i]?.price || new Decimal(0)).toFixed(4),
-        (trade.targets?.[i]?.percent || new Decimal(0)).toFixed(2),
+        this.formatCsvDecimal(trade.targets?.[i]?.price || new Decimal(0), 4),
+        this.formatCsvDecimal(trade.targets?.[i]?.percent || new Decimal(0), 2),
       ]).flat();
 
       return [
-        trade.id,
+        this.quoteCSVField(String(trade.id)),
         dateStr,
         timeStr,
-        escape(trade.symbol),
-        escape(trade.tradeType),
-        escape(trade.status),
-        (trade.accountSize || new Decimal(0)).toFixed(2),
-        (trade.riskPercentage || new Decimal(0)).toFixed(2),
-        (trade.leverage || new Decimal(0)).toFixed(2),
-        (trade.fees || new Decimal(0)).toFixed(2),
-        (trade.entryPrice || new Decimal(0)).toFixed(4),
-        trade.exitPrice ? trade.exitPrice.toFixed(4) : "",
-        trade.mae ? trade.mae.toFixed(4) : "",
-        trade.mfe ? trade.mfe.toFixed(4) : "",
-        trade.efficiency ? trade.efficiency.toFixed(2) : "",
-        (trade.stopLossPrice || new Decimal(0)).toFixed(4),
-        (trade.totalRR || new Decimal(0)).toFixed(2),
-        (trade.totalNetProfit || new Decimal(0)).toFixed(2),
-        (trade.riskAmount || new Decimal(0)).toFixed(2),
-        (trade.totalFees || new Decimal(0)).toFixed(2),
-        (trade.maxPotentialProfit || new Decimal(0)).toFixed(2),
+        this.quoteCSVField(trade.symbol),
+        this.quoteCSVField(trade.tradeType),
+        this.quoteCSVField(trade.status),
+        this.formatCsvDecimal(trade.accountSize || new Decimal(0), 2),
+        this.formatCsvDecimal(trade.riskPercentage || new Decimal(0), 2),
+        this.formatCsvDecimal(trade.leverage || new Decimal(0), 2),
+        this.formatCsvDecimal(trade.fees || new Decimal(0), 2),
+        this.formatCsvDecimal(trade.entryPrice || new Decimal(0), 4),
+        trade.exitPrice ? this.formatCsvDecimal(trade.exitPrice, 4) : "",
+        trade.mae ? this.formatCsvDecimal(trade.mae, 4) : "",
+        trade.mfe ? this.formatCsvDecimal(trade.mfe, 4) : "",
+        trade.efficiency ? this.formatCsvDecimal(trade.efficiency, 2) : "",
+        this.formatCsvDecimal(trade.stopLossPrice || new Decimal(0), 4),
+        this.formatCsvDecimal(trade.totalRR || new Decimal(0), 2),
+        this.formatCsvDecimal(trade.totalNetProfit || new Decimal(0), 2),
+        this.formatCsvDecimal(trade.riskAmount || new Decimal(0), 2),
+        this.formatCsvDecimal(trade.totalFees || new Decimal(0), 2),
+        this.formatCsvDecimal(trade.maxPotentialProfit || new Decimal(0), 2),
         notes,
         tags,
         screenshot,
-        // New values
-        escape(trade.tradeId) || "",
-        escape(trade.orderId) || "",
-        (trade.fundingFee || new Decimal(0)).toFixed(4),
-        (trade.tradingFee || new Decimal(0)).toFixed(4),
-        (trade.realizedPnl || new Decimal(0)).toFixed(4),
+        // Extended & round-trip values
+        this.quoteCSVField(trade.tradeId),
+        this.quoteCSVField(trade.orderId),
+        this.formatCsvDecimal(trade.fundingFee || new Decimal(0), 4),
+        this.formatCsvDecimal(trade.tradingFee || new Decimal(0), 4),
+        this.formatCsvDecimal(trade.realizedPnl || new Decimal(0), 4),
         trade.isManual !== false ? "true" : "false",
         trade.entryDate || "",
+        trade.exitDate || "",
+        trade.positionSize ? this.formatCsvDecimal(trade.positionSize, 4) : "",
+        trade.atrValue ? this.formatCsvDecimal(trade.atrValue, 4) : "",
+        trade.entryFee ? this.formatCsvDecimal(trade.entryFee, 4) : "",
+        trade.exitFee ? this.formatCsvDecimal(trade.exitFee, 4) : "",
+        trade.isPaper !== undefined ? String(trade.isPaper) : "",
+        this.quoteCSVField(trade.origin),
+        this.quoteCSVField(trade.botId),
+        this.quoteCSVField(trade.strategyHash),
+        this.quoteCSVField(trade.accountId),
+        this.quoteCSVField(trade.provider),
         ...tpData,
       ].join(",");
     });
 
-    return (
-      "data:text/csv;charset=utf-8," +
-      headers.join(",") +
-      "\n" +
-      rows.join("\n")
-    );
+    return headers.join(",") + "\n" + rows.join("\n");
+  },
+
+  /**
+   * Generates a data-URI CSV string from an array of JournalEntry objects.
+   * Kept for backwards compatibility; prefer generateCSVContent + Blob for downloads.
+   */
+  generateCSV(journalData: JournalEntry[]): string {
+    return "data:text/csv;charset=utf-8," + this.generateCSVContent(journalData);
   },
 
   /**
@@ -216,23 +303,22 @@ export const csvService = {
       val = val.slice(1, -1);
       val = val.replace(/""/g, '"');
     }
-    // Remove potential CSV injection escape character
-    if (val.startsWith("'")) {
+    // Only strip the CSV-injection guard quote when followed by formula-trigger chars
+    if (/^'[=+\-@]/.test(val)) {
       return val.substring(1);
     }
     return val;
   },
 
   /**
-   * Parses CSV content string into JournalEntry objects.
-   * Returns a list of normalized trades.
+   * Parses CSV content string into JournalEntry objects and skipped row count.
    * Throws errors if format is invalid or limits are exceeded.
    */
-  parseCSVContent(
+  parseCSVContentDetailed(
     text: string,
     options: { useUtcDateParsing: boolean },
-  ): JournalEntry[] {
-    const lines = text.split("\n").filter((line) => line.trim() !== "");
+  ): { entries: JournalEntry[]; skippedCount: number } {
+    const lines = this.splitCSVRecords(text);
 
     // Validation: Maximum 1000 trades per import
     const MAX_IMPORT_LINES = 1001; // 1 header + 1000 trades
@@ -308,6 +394,17 @@ export const csvService = {
       "Order ID": "Order ID",
       "Entry Date": "Einstiegsdatum",
       Einstiegsdatum: "Einstiegsdatum",
+      "Exit Date": "Exit Date",
+      "Position Size": "Position Size",
+      ATR: "ATR",
+      "Entry Fee": "Entry Fee",
+      "Exit Fee": "Exit Fee",
+      "Is Paper": "Is Paper",
+      Origin: "Origin",
+      "Bot ID": "Bot ID",
+      "Strategy Hash": "Strategy Hash",
+      "Account ID": "Account ID",
+      Provider: "Provider",
     };
 
     const requiredKeys = [
@@ -318,7 +415,6 @@ export const csvService = {
       "Typ",
       "Status",
       "Einstieg",
-      "Stop Loss",
     ];
 
     const presentMappedKeys = new Set(
@@ -340,7 +436,7 @@ export const csvService = {
 
     const { useUtcDateParsing } = options;
 
-    const entries = lines
+    const parsedRows = lines
       .slice(1)
       .map((line, lineIndex) => {
         const values = this.splitCSV(line);
@@ -420,17 +516,23 @@ export const csvService = {
 
           const rowStatus = coerceJournalStatus(entry.Status);
 
+          const parseOptionalIsoDate = (raw?: string): string | undefined => {
+            if (!raw) return undefined;
+            const d = new Date(raw);
+            return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+          };
+
+          const parsedExitDate = parseOptionalIsoDate(entry["Exit Date"]);
+          const parsedEntryDate = parseOptionalIsoDate(entry["Einstiegsdatum"]);
+
           const importedTrade: JournalEntry = {
             id: internalId,
             date: rowDate,
-            // BUG-0499: an import row carries no separate close time, so a
-            // closed row's date doubles as its close day — the same
-            // attribution the gate used implicitly before, now explicit and
-            // measurable. Open rows get none: they have no close day yet,
-            // and stamping one would confuse duration stats.
-            exitDate: CLOSED_JOURNAL_STATUSES.has(rowStatus)
-              ? rowDate
-              : undefined,
+            // BUG-0499: an import row without Exit Date falls back to its close day
+            // for closed statuses; Open rows get none.
+            exitDate:
+              parsedExitDate ??
+              (CLOSED_JOURNAL_STATUSES.has(rowStatus) ? rowDate : undefined),
             symbol: entry.Symbol,
             tradeType: normalizeTradeType(entry.Typ),
             status: rowStatus,
@@ -445,7 +547,7 @@ export const csvService = {
             efficiency: entry.Efficiency
               ? parseDecimal(entry.Efficiency)
               : undefined,
-            stopLossPrice: parseDecimal(entry["Stop Loss"]),
+            stopLossPrice: parseDecimal(entry["Stop Loss"] || "0"),
             totalRR: parseDecimal(entry["Gewichtetes R/R"] || "0"),
             totalNetProfit: parseDecimal(entry["Gesamt Netto-Gewinn"] || "0"),
             riskAmount: parseDecimal(
@@ -473,9 +575,36 @@ export const csvService = {
             tradingFee: parseDecimal(entry["Trading Fee"] || "0"),
             realizedPnl: parseDecimal(entry["Realized PnL"] || "0"),
             isManual: entry["Is Manual"] ? entry["Is Manual"] === "true" : true,
-            entryDate: entry["Einstiegsdatum"]
-              ? new Date(entry["Einstiegsdatum"]).toISOString()
+            entryDate: parsedEntryDate,
+            positionSize: entry["Position Size"]
+              ? parseDecimal(entry["Position Size"])
               : undefined,
+            atrValue: entry.ATR ? parseDecimal(entry.ATR) : undefined,
+            entryFee: entry["Entry Fee"]
+              ? parseDecimal(entry["Entry Fee"])
+              : undefined,
+            exitFee: entry["Exit Fee"]
+              ? parseDecimal(entry["Exit Fee"])
+              : undefined,
+            isPaper:
+              entry["Is Paper"] === "true"
+                ? true
+                : entry["Is Paper"] === "false"
+                  ? false
+                  : undefined,
+            origin:
+              entry.Origin === "bot" || entry.Origin === "manual"
+                ? entry.Origin
+                : undefined,
+            botId: entry["Bot ID"] || undefined,
+            strategyHash: entry["Strategy Hash"] || undefined,
+            accountId: entry["Account ID"] || undefined,
+            provider:
+              entry.Provider === "bitunix" ||
+              entry.Provider === "bitget" ||
+              entry.Provider === "custom"
+                ? entry.Provider
+                : undefined,
             calculatedTpDetails: [],
           };
           return normalizeJournalEntry(importedTrade);
@@ -485,9 +614,25 @@ export const csvService = {
           console.warn(`Skipping CSV row ${lineIndex + 2}:`, err);
           return null;
         }
-      })
-      .filter((entry): entry is JournalEntry => entry !== null);
+      });
 
-    return entries;
+    const entries = parsedRows.filter(
+      (entry): entry is JournalEntry => entry !== null,
+    );
+    const skippedCount = parsedRows.length - entries.length;
+
+    return { entries, skippedCount };
+  },
+
+  /**
+   * Parses CSV content string into JournalEntry objects.
+   * Returns a list of normalized trades.
+   * Throws errors if format is invalid or limits are exceeded.
+   */
+  parseCSVContent(
+    text: string,
+    options: { useUtcDateParsing: boolean },
+  ): JournalEntry[] {
+    return this.parseCSVContentDetailed(text, options).entries;
   },
 };
