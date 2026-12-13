@@ -31,16 +31,19 @@
         title,
         enabled = $bindable(),
         alertKey = null,
+        settingId = undefined,
         children,
     }: {
         title: string;
         enabled?: boolean;
         alertKey?: string | null;
+        /** Anchor of the settings search (FEAT-0022). */
+        settingId?: string;
         children: Snippet;
     } = $props();
 </script>
 
-<div class="indicator-card">
+<div class="indicator-card" data-setting-id={settingId}>
     <div class="card-header">
         <span class="title">{title}</span>
         {#if alertKey}

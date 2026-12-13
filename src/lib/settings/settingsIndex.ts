@@ -54,6 +54,13 @@ const chart = (id: string, labelKey: TranslationKey): SettingsIndexEntry => ({
     labelKey,
 });
 
+/** The indicator panel inside the Chart tab; `subTab` is its category pill. */
+const indicator = (
+    id: string,
+    subTab: string,
+    labelKey: TranslationKey,
+): SettingsIndexEntry => ({ id: `indicator.${id}`, tab: "chart", subTab, labelKey });
+
 /**
  * Filled tab by tab; each tab adds its entries together with `data-setting-id`.
  * Trading → Risk, Paper and Audit are not indexed yet: money-path tabs, they
@@ -95,6 +102,45 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     chart("crosshairStyle", "settings.chart.crosshairStyle"),
     chart("fixEdges", "settings.chart.fixEdges"),
     chart("countdownEnabled", "settings.chart.countdownEnabled"),
+    // Chart -> indicator panel: one entry per indicator (its card), not per
+    // parameter.
+    indicator("panelConfiguration", "general", "settings.technicals.panelConfiguration"),
+    indicator("historyLimit", "general", "settings.technicals.historyLimit"),
+    indicator("engine", "general", "settings.technicals.engine"),
+    indicator("syncRsi", "general", "settings.technicals.syncRsi"),
+    indicator("precision", "general", "settings.technicals.precision"),
+    indicator("lineWidth", "general", "settings.technicals.lineWidth"),
+    indicator("favorites", "general", "settings.technicals.favorites"),
+    indicator("fullHeight", "general", "settings.technicals.fullHeight"),
+    indicator("rsi", "oscillators", "settings.technicals.rsi.title"),
+    indicator("stochRsi", "oscillators", "settings.technicals.stochRsi.title"),
+    indicator("stochastic", "oscillators", "settings.technicals.stochasticTitle"),
+    indicator("williamsR", "oscillators", "settings.technicals.williamsR"),
+    indicator("cci", "oscillators", "settings.technicals.cci"),
+    indicator("momentum", "oscillators", "settings.technicals.momentum"),
+    indicator("ao", "oscillators", "settings.technicals.awesomeOsc"),
+    indicator("mfi", "oscillators", "settings.technicals.mfi"),
+    indicator("macd", "trend", "settings.technicals.macd.title"),
+    indicator("adx", "trend", "settings.technicals.adx"),
+    indicator("superTrend", "trend", "settings.technicals.superTrend.title"),
+    indicator("ichimoku", "trend", "settings.technicals.ichimoku"),
+    indicator("parabolicSar", "trend", "settings.technicals.parabolicSar"),
+    indicator("pivots", "trend", "settings.technicals.pivotsTitle"),
+    indicator("ema", "trend", "settings.technicals.emaTitle"),
+    indicator("sma", "trend", "settings.technicals.smaTitle"),
+    indicator("wma", "trend", "settings.technicals.wma"),
+    indicator("vwma", "trend", "settings.technicals.vwma"),
+    indicator("hma", "trend", "settings.technicals.hma"),
+    indicator("bollingerBands", "volatility", "settings.technicals.bollingerBands.title"),
+    indicator("atr", "volatility", "settings.technicals.atr"),
+    indicator("choppiness", "volatility", "settings.technicals.choppiness"),
+    indicator("atrTrailingStop", "volatility", "settings.technicals.atrStop.title"),
+    indicator("volume", "volume", "settings.technicals.volume"),
+    indicator("volumeMa", "volume", "settings.technicals.volumeMa.title"),
+    indicator("obv", "volume", "settings.technicals.obv"),
+    indicator("vwap", "volume", "settings.technicals.vwap"),
+    indicator("volumeProfile", "volume", "settings.technicals.volumeProfile"),
+    indicator("chartPanes", "chart", "settings.technicals.chartPanes.title"),
 ];
 
 /** Lower-case, strip diacritics, so "Oberflache" finds "Oberfläche". */
