@@ -222,9 +222,6 @@ async function settleUntil(condition: () => boolean, budgetMs = 3000): Promise<v
     throw new Error("settleUntil: condition never held");
 }
 
-function text(testid: string): string {
-    return host.querySelector(`[data-testid="${testid}"]`)?.textContent?.trim() ?? "";
-}
 
 beforeEach(() => {
     vi.clearAllMocks();
