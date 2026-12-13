@@ -41,7 +41,11 @@ jobs:
           node-version: '20'
 
       - name: Install Dependencies
-        run: npm ci --omit=dev
+        # `tsx` is a devDependency: install from the lockfile so this job, which
+        # holds write tokens, never runs a version `npx` fetched on the fly.
+        # No lifecycle scripts: `prepare` (svelte-kit sync) needs the app's
+        # toolchain and is irrelevant here.
+        run: npm ci --ignore-scripts
 
       - name: Run Sync Script (full resync)
         env:
