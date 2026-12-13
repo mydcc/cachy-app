@@ -57,11 +57,14 @@ attempt carry the venue instead:
   (`isActiveVenue`), so the new venue's entry cannot be replaced by the old
   one's precision. Switching back and forth cannot leave the inactive venue's
   entry in place.
-- Consumers that round prices fail closed during the switch window instead of
-  rounding with a foreign step: `bracketPricePrecision` returns `undefined`
-  (the calculator refuses, ADR-0035 rule 5) and `symbolSteps` returns no step
-  (a live grid refuses to start, `SYMBOL_STEPS_UNKNOWN`). The window lasts
-  one read, and its consequence is a visible refusal, not a foreign tick.
+- The two consumers on the order path fail closed during the switch window:
+  `bracketPricePrecision` returns `undefined` (the calculator refuses,
+  ADR-0035 rule 5) and `symbolSteps` returns no step (a live grid refuses to
+  start, `SYMBOL_STEPS_UNKNOWN`). The window lasts one read, and its
+  consequence is a visible refusal, not a foreign tick. Readers that only
+  display or validate with the tick (entry-price stepping, the TP/SL modals,
+  the editor's preview) still read the cached number during that window; no
+  orderable size exists then, so nothing is submitted with it.
 
 ## Acceptance criteria
 

@@ -89,7 +89,10 @@ vi.mock("../../services/exchange", () => ({
             fetchTradingPairInfo: async (symbol: string) => {
                 fetchCalls.push(symbol);
                 // A failed read: the loader records the attempt and writes no
-                // entry, exactly as `fetchKeyedMeta` does on a miss.
+                // entry, exactly as `fetchKeyedMeta` does on a miss. The
+                // microtask keeps the production order — timer armed, failure
+                // lands afterwards — rather than writing inside the effect.
+                await Promise.resolve();
                 recordFailure.note(symbol);
             },
         },

@@ -57,6 +57,12 @@ export interface PairMetaLoader {
 /** In-flight metadata loads, so concurrent callers share one request. */
 export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
     const metaFetchInflight: Record<string, Promise<void>> = {};
+    /**
+     * Misses already warned about. The order panel asks again every cooldown
+     * for the lifetime of the mount, and a symbol the venue does not list is
+     * not a surprise worth a `warn` every 30 s per venue.
+     */
+    const warnedMisses = new Set<string>();
 
     async function fetchKeyedMeta(
         key: string,
@@ -78,13 +84,15 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
                 const info = await load();
                 if (info === null) {
                     // Every miss path lands here: an HTTP error, a body that
-                    // fails its schema, or a row the venue did not list. One
-                    // line with the venue, because the only other symptom is a
-                    // price rounded differently far away from here.
-                    logger.warn(
-                        "network",
-                        `[TradeService] No trading-pair metadata for ${key} (${venue})`,
-                    );
+                    // fails its schema, or a row the venue did not list. The
+                    // first miss is a warning (it refuses order sizing); the
+                    // retries are debug, or a free-text typo would sing.
+                    const message = `[TradeService] No trading-pair metadata for ${key} (${venue})`;
+                    if (warnedMisses.has(flightKey)) logger.debug("network", message);
+                    else {
+                        warnedMisses.add(flightKey);
+                        logger.warn("network", message);
+                    }
                     sink.noteMetaFetch(key, false, venue);
                     return;
                 }
@@ -101,12 +109,14 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
                 }
                 sink.setSymbolMeta(key, info);
                 sink.noteMetaFetch(key, true, venue);
+                warnedMisses.delete(flightKey);
             } catch (e) {
-                logger.warn(
-                    "network",
-                    `[TradeService] Trading-pair metadata read failed for ${key} (${venue})`,
-                    e,
-                );
+                const message = `[TradeService] Trading-pair metadata read failed for ${key} (${venue})`;
+                if (warnedMisses.has(flightKey)) logger.debug("network", message, e);
+                else {
+                    warnedMisses.add(flightKey);
+                    logger.warn("network", message, e);
+                }
                 sink.noteMetaFetch(key, false, venue);
             } finally {
                 delete metaFetchInflight[flightKey];

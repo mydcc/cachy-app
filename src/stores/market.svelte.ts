@@ -139,8 +139,10 @@ export class MarketManager {
     if (this.shouldFetchMeta(key, venue, now, cooldownMs)) return 0;
     const cached = this.symbolMeta[key];
     if (cached !== undefined && cached.venue === venue) return null;
+    // A failed attempt of this venue must exist here: the branches above
+    // already answered the current-entry and due cases.
     const last = this.metaFetchState[`${venue}:${key}`];
-    if (!last || last.ok) return null;
+    if (!last) return null;
     return Math.max(0, last.at + cooldownMs - now);
   }
 
@@ -183,9 +185,11 @@ export class MarketManager {
       delete this.data[symbol];
       delete this.symbolMeta[symbol];
       delete this.positionTiers[symbol];
-      // The fetch attempt outlives the entry it produced, or an eviction
-      // would permanently read as "already fetched" (BUG-0501).
-      delete this.metaFetchState[symbol];
+      // The attempt is keyed `venue:key` (BUG-0961), so eviction must drop
+      // both venues' records — otherwise an evicted symbol keeps its old
+      // cooldown and the attempt map grows without the cache.
+      delete this.metaFetchState[`bitunix:${symbol}`];
+      delete this.metaFetchState[`bitget:${symbol}`];
       // FEAT-0387: the rule loop keeps a high-water mark per series, which
       // would otherwise outlive every symbol this cache ever held.
       ruleEvaluationLoop.forgetSymbol(symbol);

@@ -132,6 +132,8 @@ describe('MarketManager', () => {
         isApiSupported: true,
       });
       market.setPositionTiers(sym, tiers);
+      market.noteMetaFetch(sym, false, 'bitunix', 1_000);
+      market.noteMetaFetch(sym, false, 'bitget', 1_000);
       market.touchSymbol(sym);
     }
     // metadata.size = 3 > marketCacheSize = 2 → LRU 'AAA' (first inserted) is evicted
@@ -139,6 +141,10 @@ describe('MarketManager', () => {
 
     expect(market.symbolMeta['AAA']).toBeUndefined();
     expect(market.positionTiers['AAA']).toBeUndefined();
+    // BUG-0961: the attempt records are keyed per venue; eviction must not
+    // leave either behind (a stale cooldown, and an unbounded map).
+    expect(market.metaFetchState['bitunix:AAA']).toBeUndefined();
+    expect(market.metaFetchState['bitget:AAA']).toBeUndefined();
     expect(market.symbolMeta['BBB']).toBeDefined();
     expect(market.positionTiers['CCC']).toBeDefined();
     settingsState.marketCacheSize = 20; // restore default for shared settingsState
