@@ -155,8 +155,11 @@
     isolationUnrealizedPNL: 0,
   });
 
-  // Until a read lands, the zeros above are placeholders, not the account.
-  let accountRead = $state(false);
+  // BUG-0957 — a stamp, not a boolean: two effects used to write the flag in
+  // an order Svelte does not define. A read is only good for the epoch it
+  // belongs to; a rotation makes the old stamp stale without a second write.
+  let accountReadSeq = $state(-1);
+  const accountRead = $derived(accountReadSeq === accountEpoch.seq);
 
   // Loading State
   let loadingPositions = $state(false);
@@ -752,7 +755,7 @@
       errorAccount = "";
       const info = paper.accountInfo();
       accountInfo = info;
-      accountRead = true;
+      accountReadSeq = accountEpoch.seq;
       accountState.hydrateBalance(
         {
           available: info.available,
@@ -867,7 +870,7 @@
           } else {
             errorAccount = "";
             accountInfo = data;
-            accountRead = true;
+            accountReadSeq = accountEpoch.seq;
             // available/margin/frozen also flow into accountState so
             // AccountSummary can prefer the WS-live balance channel over this
             // snapshot once it starts pushing (see activeAsset below); the
@@ -1336,7 +1339,6 @@
     void accountEpoch.seq;
     untrack(() => {
       historyOrders = [];
-      accountRead = false;
       accountInfo = {
         available: 0,
         margin: 0,
@@ -1491,11 +1493,11 @@
     <!-- Account Summary -->
     <AccountSummary
       available={activeAsset ? activeAsset.available : accountRead ? accountInfo.available : null}
-      margin={activeAsset ? activeAsset.margin : accountInfo.margin}
+      margin={activeAsset ? activeAsset.margin : accountRead ? accountInfo.margin : null}
       pnl={totalUnrealizedPnl}
       pnlStale={totalPnlStale}
       currency={accountInfo.marginCoin}
-      frozen={activeAsset ? activeAsset.frozen : accountInfo.frozen}
+      frozen={activeAsset ? activeAsset.frozen : accountRead ? accountInfo.frozen : null}
       transfer={accountInfo.transfer}
       bonus={accountInfo.bonus}
       positionMode={accountInfo.positionMode}

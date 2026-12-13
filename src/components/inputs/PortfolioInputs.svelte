@@ -276,7 +276,10 @@
           <span
             id="account-size-state"
             role="status"
-            class="text-[10px] leading-none text-[var(--text-secondary)] truncate min-w-0"
+            title={unconfirmed
+              ? $_("dashboard.portfolioInputs.balanceUnconfirmed")
+              : $_("dashboard.portfolioInputs.balanceManual")}
+            class="text-[10px] leading-none text-[var(--text-secondary)] whitespace-nowrap shrink-0"
           >
             {unconfirmed
               ? $_("dashboard.portfolioInputs.balanceUnconfirmed")

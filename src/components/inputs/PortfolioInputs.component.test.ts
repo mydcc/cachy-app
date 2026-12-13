@@ -497,16 +497,18 @@ describe("account balance state hint", () => {
         liveBalanceSync.status = "off";
     });
 
-    it("sits in the label row, so showing it does not move the layout", () => {
+    it("sits in the label's line, directly before the field", () => {
         liveBalanceSync.status = "loading";
         render();
 
         const hint = host.querySelector("#account-size-state");
+        const label = host.querySelector('label[for="account-size"]');
         expect(hint).not.toBeNull();
-        // Above the field, in the label's line: nothing below can move.
+        // Adjacent to the label and above the input. A real "does not move the
+        // layout" needs a browser (Playwright); this test pins the structure.
+        expect(hint!.previousElementSibling).toBe(label);
         expect(
             hint!.compareDocumentPosition(input("account-size")) & Node.DOCUMENT_POSITION_FOLLOWING,
         ).toBeTruthy();
-        expect(hint!.parentElement?.querySelector('label[for="account-size"]')).not.toBeNull();
     });
 });

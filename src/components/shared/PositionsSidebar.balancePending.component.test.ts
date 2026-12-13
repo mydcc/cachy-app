@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { accountState } from "../../stores/account.svelte";
+import { accountEpoch } from "../../services/accountEpoch.svelte";
 import { resetAccountFetchSingleflightForTest } from "../../services/accountFetchSingleflight";
 import en from "../../locales/locales/en.json";
 
@@ -267,5 +268,37 @@ describe("account balance before the first read", () => {
 
         release();
         await settleUntil(() => headline().includes("148.54"));
+    });
+
+    it("shows a real zero once the read lands, not a permanent dash", async () => {
+        routeFetch();
+        mounted.push(mount(PositionsSidebar, { target: host, props: {} }) as never);
+
+        await settleUntil(() => headline().includes("0 USDT"));
+    });
+
+    it("drops the old figure when the epoch rotates", async () => {
+        routeFetch();
+        const base = appFetchMock.getMockImplementation()!;
+        appFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (String(url) !== "/api/account") return base(url, init);
+            return {
+                ok: true,
+                json: async () => ({
+                    success: true,
+                    data: { positionMode: "ONE_WAY", available: "148.54", margin: "0", frozen: "0" },
+                }),
+            } as Response;
+        });
+        mounted.push(mount(PositionsSidebar, { target: host, props: {} }) as never);
+        await settleUntil(() => headline().includes("148.54"));
+
+        // The production switch resets the shared book and rotates the epoch;
+        // the stale snapshot must not masquerade as the new account's balance.
+        accountState.reset();
+        accountEpoch.rotate("account-switch");
+        flushSync();
+
+        expect(headline()).toContain("- USDT");
     });
 });
