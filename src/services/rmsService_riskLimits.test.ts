@@ -45,6 +45,7 @@ vi.mock("../stores/journal.svelte", () => ({
         get entries() {
             return journal.entries;
         },
+        allStoredEntries: () => journal.entries,
     },
 }));
 

@@ -21,26 +21,52 @@ import { safeJsonParse } from "../utils/safeJson";
 import { serializationService } from "../services/serializationService";
 import { registerJournalRepairPort } from "../services/journalRepairPort";
 import { safeLocalStorage } from "../utils/storageWrapper";
+import { utcDayStart } from "../utils/utcDay";
 
 const JOURNAL_DISPLAY_LIMIT = 1000;
 
-function utcDayStartMs(nowMs = Date.now()): number {
-  const d = new Date(nowMs);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+/**
+ * Raw-object timestamp helper for chronological partition without normalizing
+ * every `beyondLimit` entry on boot.
+ */
+function rawEntryTimestamp(raw: unknown): number {
+  if (!raw || typeof raw !== "object") return 0;
+  const rec = raw as { exitDate?: unknown; date?: unknown };
+  if (typeof rec.exitDate === "string" && rec.exitDate) {
+    const ts = Date.parse(rec.exitDate);
+    if (Number.isFinite(ts)) return ts;
+  }
+  if (typeof rec.date === "string" && rec.date) {
+    const ts = Date.parse(rec.date);
+    if (Number.isFinite(ts)) return ts;
+  }
+  return 0;
 }
 
 /**
- * Entries that must remain in `entries` so `rmsService.assessDailyLoss()`
+ * Raw-object protection check so `load()` can partition without allocating
+ * ~25 Decimals per `beyondLimit` entry.
+ */
+function isRawRmsProtectedEntry(raw: unknown, dayStartMs: number): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const rec = raw as { isPaper?: unknown; status?: unknown; exitDate?: unknown };
+  if (rec.isPaper === true) return false;
+  const status = coerceJournalStatus(
+    typeof rec.status === "string" ? rec.status : undefined,
+  );
+  if (!CLOSED_JOURNAL_STATUSES.has(status)) return true;
+  if (typeof rec.exitDate !== "string" || !rec.exitDate) return true;
+  const ts = Date.parse(rec.exitDate);
+  return !Number.isFinite(ts) || ts >= dayStartMs;
+}
+
+/**
+ * Entries that must remain protected so `rmsService.assessDailyLoss()`
  * never loses sight of open real positions, today's real closed trades, or
  * closed real trades missing `exitDate`.
  */
 function isRmsProtectedEntry(e: JournalEntry, dayStartMs: number): boolean {
-  if (e.isPaper === true) return false;
-  const status = coerceJournalStatus(e.status);
-  if (!CLOSED_JOURNAL_STATUSES.has(status)) return true;
-  if (!e.exitDate) return true;
-  const ts = Date.parse(e.exitDate);
-  return !Number.isFinite(ts) || ts >= dayStartMs;
+  return isRawRmsProtectedEntry(e, dayStartMs);
 }
 
 export class JournalManager {
@@ -145,29 +171,66 @@ export class JournalManager {
       this.unreadableText = this.readsAsJournal(d) ? null : d;
       const parsedData = safeJsonParse(d);
       if (Array.isArray(parsedData)) {
-        if (parsedData.length <= JOURNAL_DISPLAY_LIMIT) {
-          this.beyondLimit = [];
-          this.entries = parsedData.map((trade) => normalizeJournalEntry(trade));
-        } else {
-          const dayStartMs = utcDayStartMs();
-          const normalized = parsedData.map((trade) => normalizeJournalEntry(trade));
-          const protectedFlags = normalized.map((e) => isRmsProtectedEntry(e, dayStartMs));
-          const protectedCount = protectedFlags.filter(Boolean).length;
-          const nonProtectedToKeep = Math.max(0, JOURNAL_DISPLAY_LIMIT - protectedCount);
+        const normalizeSafely = (
+          raw: unknown,
+          kept: JournalEntry[],
+          quarantine: unknown[],
+        ) => {
+          try {
+            kept.push(normalizeJournalEntry(raw));
+          } catch (err) {
+            console.warn("[Journal] Quarantining corrupt entry during load:", err);
+            quarantine.push(raw);
+          }
+        };
 
-          let nonProtectedRemaining = normalized.length - protectedCount;
+        if (parsedData.length <= JOURNAL_DISPLAY_LIMIT) {
+          const kept: JournalEntry[] = [];
+          const quarantine: unknown[] = [];
+          for (const raw of parsedData) {
+            normalizeSafely(raw, kept, quarantine);
+          }
+          this.beyondLimit = quarantine;
+          this.entries = kept;
+        } else {
+          const dayStartMs = utcDayStart(Date.now());
+          const protectedIndices: number[] = [];
+          const unprotectedIndices: number[] = [];
+          for (let i = 0; i < parsedData.length; i++) {
+            if (isRawRmsProtectedEntry(parsedData[i], dayStartMs)) {
+              protectedIndices.push(i);
+            } else {
+              unprotectedIndices.push(i);
+            }
+          }
+
+          // Chronological selection (newest first) regardless of stored array order;
+          // tie-break by higher index (more recently appended).
+          const byNewest = (a: number, b: number) => {
+            const diff =
+              rawEntryTimestamp(parsedData[b]) - rawEntryTimestamp(parsedData[a]);
+            return diff !== 0 ? diff : b - a;
+          };
+          protectedIndices.sort(byNewest);
+          unprotectedIndices.sort(byNewest);
+
+          const keptSet = new Set<number>();
+          for (const idx of protectedIndices) {
+            if (keptSet.size >= JOURNAL_DISPLAY_LIMIT) break;
+            keptSet.add(idx);
+          }
+          for (const idx of unprotectedIndices) {
+            if (keptSet.size >= JOURNAL_DISPLAY_LIMIT) break;
+            keptSet.add(idx);
+          }
+
           const kept: JournalEntry[] = [];
           const overflow: unknown[] = [];
-
-          for (let i = 0; i < normalized.length; i++) {
-            if (protectedFlags[i]) {
-              kept.push(normalized[i]);
-            } else if (nonProtectedRemaining > nonProtectedToKeep) {
-              overflow.push(parsedData[i]);
-              nonProtectedRemaining--;
+          for (let i = 0; i < parsedData.length; i++) {
+            if (keptSet.has(i)) {
+              normalizeSafely(parsedData[i], kept, overflow);
             } else {
-              kept.push(normalized[i]);
-              nonProtectedRemaining--;
+              overflow.push(parsedData[i]);
             }
           }
 
@@ -364,12 +427,39 @@ export class JournalManager {
     this.entries.push(entry);
     this.scheduleSave();
     if (this.entries.length > JOURNAL_DISPLAY_LIMIT) {
-      const dayStartMs = utcDayStartMs();
-      let evictIdx = this.entries.findIndex(
-        (e) => e.isPaper === true && !isRmsProtectedEntry(e, dayStartMs),
+      const dayStartMs = utcDayStart(Date.now());
+      const newIdx = this.entries.length - 1;
+      const pickOldest = (
+        predicate: (e: JournalEntry, idx: number) => boolean,
+      ): number => {
+        let bestIdx = -1;
+        let bestTs = Infinity;
+        for (let i = 0; i < this.entries.length; i++) {
+          if (!predicate(this.entries[i], i)) continue;
+          const ts = rawEntryTimestamp(this.entries[i]);
+          if (ts < bestTs) {
+            bestTs = ts;
+            bestIdx = i;
+          }
+        }
+        return bestIdx;
+      };
+
+      // Prefer evicting oldest unprotected paper/real entry other than the newly added one;
+      // fall back to the newly added unprotected entry or oldest entry to strictly enforce BUG-0893.
+      let evictIdx = pickOldest(
+        (e, i) => i !== newIdx && e.isPaper === true && !isRmsProtectedEntry(e, dayStartMs),
       );
       if (evictIdx === -1) {
-        evictIdx = this.entries.findIndex((e) => !isRmsProtectedEntry(e, dayStartMs));
+        evictIdx = pickOldest(
+          (e, i) => i !== newIdx && !isRmsProtectedEntry(e, dayStartMs),
+        );
+      }
+      if (evictIdx === -1 && !isRmsProtectedEntry(this.entries[newIdx], dayStartMs)) {
+        evictIdx = newIdx;
+      }
+      if (evictIdx === -1) {
+        evictIdx = pickOldest((_e, i) => i !== newIdx);
       }
       if (evictIdx !== -1) {
         const [evicted] = this.entries.splice(evictIdx, 1);
@@ -448,26 +538,49 @@ export class JournalManager {
   allStoredEntries(): JournalEntry[] {
     if (this.beyondLimit.length === 0) return this.entries;
     const shownIds = new Set(this.entries.map((e) => String(e.id)));
-    const older = this.beyondLimit
-      .filter((e) => !shownIds.has(String((e as { id?: unknown })?.id)))
-      .map((e) => normalizeJournalEntry(e));
+    const older: JournalEntry[] = [];
+    for (const raw of this.beyondLimit) {
+      if (!raw || typeof raw !== "object") continue;
+      const rawId = (raw as { id?: unknown }).id;
+      if (
+        (typeof rawId === "string" && rawId !== "" || typeof rawId === "number") &&
+        shownIds.has(String(rawId))
+      ) {
+        continue;
+      }
+      try {
+        older.push(normalizeJournalEntry(raw));
+      } catch (err) {
+        console.warn("[Journal] Skipping corrupt beyondLimit entry:", err);
+      }
+    }
     return [...older, ...this.entries];
   }
 
   /**
-   * Returns all stored trade/entry IDs across `beyondLimit` and `entries` so
-   * exchange sync deduplication never double-books older trades (BUG-0956).
+   * Returns all stored trade/entry/venuePosition IDs across `beyondLimit` and
+   * `entries` so exchange sync deduplication never double-books older trades (BUG-0956).
    */
   allStoredTradeIds(): Set<string> {
     const ids = new Set<string>();
-    for (const raw of this.beyondLimit) {
-      const rec = raw as { tradeId?: unknown; id?: unknown } | null;
-      if (rec && (rec.tradeId !== undefined || rec.id !== undefined)) {
-        ids.add(String(rec.tradeId || rec.id));
+    const addNonEmpty = (val: unknown) => {
+      if (typeof val === "string" && val !== "") {
+        ids.add(val);
+      } else if (typeof val === "number" && Number.isFinite(val)) {
+        ids.add(String(val));
       }
+    };
+    for (const raw of this.beyondLimit) {
+      if (!raw || typeof raw !== "object") continue;
+      const rec = raw as { tradeId?: unknown; venuePositionId?: unknown; id?: unknown };
+      addNonEmpty(rec.tradeId);
+      addNonEmpty(rec.venuePositionId);
+      addNonEmpty(rec.id);
     }
     for (const e of this.entries) {
-      ids.add(String(e.tradeId || e.id));
+      addNonEmpty(e.tradeId);
+      addNonEmpty(e.venuePositionId);
+      addNonEmpty(e.id);
     }
     return ids;
   }

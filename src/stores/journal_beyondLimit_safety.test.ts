@@ -58,6 +58,8 @@ const localStorageMock = (() => {
 Object.defineProperty(global, "localStorage", { value: localStorageMock });
 
 import { JournalManager, journalState } from "./journal.svelte";
+import { rmsService } from "../services/rmsService";
+import { csvService } from "../services/csvService";
 import type { JournalEntry } from "./types";
 import { CONSTANTS } from "../lib/constants";
 
@@ -69,6 +71,7 @@ function makeEntry(
     isPaper?: boolean;
     status?: "Won" | "Lost" | "Closed" | "Open";
     tradeId?: string;
+    venuePositionId?: string;
   } = {},
 ): JournalEntry {
   const isoDate = opts.isoDate ?? "2026-01-10T10:00:00.000Z";
@@ -76,6 +79,7 @@ function makeEntry(
   return {
     id,
     tradeId: opts.tradeId,
+    venuePositionId: opts.venuePositionId,
     date: isoDate,
     entryDate: isoDate,
     exitDate: status === "Open" ? undefined : isoDate,
@@ -147,5 +151,86 @@ describe("BUG-0956 — beyondLimit never hides real today/open trades, sync IDs,
     expect(journal.allStoredEntries()).toHaveLength(1005);
     expect(journal.allStoredTradeIds().has("venue-old-0")).toBe(true);
     journal.destroy();
+  });
+
+  it("proves real journalState singleton + rmsService.assessDailyLoss() never misses today's real loss even when >1000 protected trades exist", () => {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const stored = Array.from({ length: 1005 }, (_, i) =>
+      makeEntry(`real-today-${i}`, {
+        isoDate: new Date(nowMs - i * 1000).toISOString(),
+        pnl: "-10",
+        isPaper: false,
+        tradeId: `t-${i}`,
+      }),
+    );
+    localStorageMock.setItem(KEY, JSON.stringify(stored));
+    (journalState as unknown as { load: () => void }).load();
+
+    // BUG-0893 UI cap stays strictly <= 1000
+    expect(journalState.entries).toHaveLength(1000);
+    expect(journalState.allStoredEntries()).toHaveLength(1005);
+
+    // P0 money-first invariant: RMS gate sees all 1005 real losses (-10050), not just 1000
+    const assessment = rmsService.assessDailyLoss(nowMs + 1000);
+    expect(assessment.complete).toBe(true);
+    expect(assessment.loss.toNumber()).toBe(-10050);
+
+    // Adding another real trade still enforces <= 1000 in entries while RMS sees 1006
+    journalState.addEntry(
+      makeEntry("real-today-extra", { isoDate: nowIso, pnl: "-50", isPaper: false }),
+    );
+    expect(journalState.entries).toHaveLength(1000);
+    expect(rmsService.assessDailyLoss(nowMs + 2000).loss.toNumber()).toBe(-10100);
+  });
+
+  it("keeps the newest entries when stored descending (syncService order) and exposes beyondLimit venuePositionId", () => {
+    const stored = [
+      makeEntry("newest-0", {
+        isoDate: "2026-01-20T10:00:00.000Z",
+        pnl: "10",
+        isPaper: false,
+      }),
+      ...Array.from({ length: 1003 }, (_, i) =>
+        makeEntry(`mid-${i}`, {
+          isoDate: new Date(Date.UTC(2026, 0, 19) - i * 60_000).toISOString(),
+          pnl: "10",
+          isPaper: false,
+        }),
+      ),
+      makeEntry("oldest-bot", {
+        isoDate: "2025-01-01T10:00:00.000Z",
+        pnl: "5",
+        isPaper: false,
+        venuePositionId: "BOT-POS-OLDEST",
+      }),
+    ];
+    localStorageMock.setItem(KEY, JSON.stringify(stored));
+
+    const journal = new JournalManager();
+    const idsInEntries = new Set(journal.entries.map((e) => e.id));
+    expect(journal.entries).toHaveLength(1000);
+    expect(idsInEntries.has("newest-0")).toBe(true);
+    expect(idsInEntries.has("oldest-bot")).toBe(false);
+    expect(journal.allStoredTradeIds().has("BOT-POS-OLDEST")).toBe(true);
+    journal.destroy();
+  });
+
+  it("quarantines a corrupt entry during load() instead of wiping the journal, and csvService tolerates invalid dates", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const valid = makeEntry("valid-1", { isoDate: "2026-01-10T10:00:00.000Z", pnl: "25" });
+      const corrupt = { ...makeEntry("corrupt-1"), targets: [null] };
+      localStorageMock.setItem(KEY, JSON.stringify([valid, corrupt]));
+
+      const journal = new JournalManager();
+      expect(journal.entries.map((e) => e.id)).toEqual(["valid-1"]);
+
+      const invalidDateEntry = { ...valid, date: "not-a-date" } as unknown as JournalEntry;
+      expect(() => csvService.generateCSVContent([invalidDateEntry])).not.toThrow();
+      journal.destroy();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
