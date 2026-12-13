@@ -615,6 +615,7 @@
                     </div>
 
                     <div class="grid" data-setting-id="system.data.restore">
+                    <!-- FEAT-0611 escape: action card — a multi-line clickable surface, not a button control. -->
                     <button
                         type="button"
                         class="flex items-center gap-3 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors text-left group cursor-pointer"
