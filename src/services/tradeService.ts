@@ -170,6 +170,9 @@ class TradeService {
         shouldFetchMeta: (key, venue) => marketState.shouldFetchMeta(key, venue),
         noteMetaFetch: (key, ok, venue) => marketState.noteMetaFetch(key, ok, venue),
         setSymbolMeta: (key, info) => marketState.setSymbolMeta(key, info),
+        // A response that the switch overtook must not replace the new
+        // venue's entry with the old venue's precision (BUG-0961).
+        isActiveVenue: (venue) => (settingsState.apiProvider || "bitunix") === venue,
     });
 
     /**

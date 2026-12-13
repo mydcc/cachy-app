@@ -75,6 +75,7 @@ function seedTrade(over: Record<string, unknown> = {}) {
 function seedMeta(key: string, over: Partial<TradingPairInfo> = {}) {
     marketState.setSymbolMeta(key, {
         symbol: key,
+        venue: "bitunix",
         basePrecision: 4,
         quotePrecision: 2,
         minTradeVolume: new Decimal("0.0001"),
@@ -117,6 +118,7 @@ describe("BUG-0501 — no metadata, no orderable size", () => {
     it("emits no size when the entry lacks a precision", () => {
         marketState.setSymbolMeta("BTCUSDT", {
             symbol: "BTCUSDT",
+            venue: "bitunix",
             minTradeVolume: new Decimal("0.0001"),
         } as TradingPairInfo);
         app.calculateAndDisplay();
@@ -166,7 +168,7 @@ describe("BUG-0501 — venue-aware metadata", () => {
         // BUG-0599: the key is the bare pair now. It used to be seeded as
         // `BTCUSDT_UMCBL`, reachable only because normalizeSymbol appended the
         // V1 suffix for Bitget — nothing produces that key any more.
-        seedMeta("BTCUSDT", { basePrecision: 4 });
+        seedMeta("BTCUSDT", { venue: "bitget", basePrecision: 4 });
         // 100 risk / 810 distance = 0.12345679… → 0.1234 down, never 0.1235.
         seedTrade({ entryPrice: "50000", stopLossPrice: "49190" });
         app.calculateAndDisplay();
@@ -175,16 +177,10 @@ describe("BUG-0501 — venue-aware metadata", () => {
         expect(showError()).not.toHaveBeenCalled();
     });
 
-    it("addresses metadata by one canonical key, so no venue-shaped key can be missed", () => {
-        // BUG-0599 replaced the two divergence tests this used to hold — "does
-        // not serve a Bitunix entry for a Bitget symbol" and its mirror — because
-        // both are now impossible by construction: with a single canonical key
-        // there is no venue-shaped entry to keep apart, and the suffixed key they
-        // relied on is unreachable. They are replaced rather than deleted because
-        // the thing worth pinning is the property that replaced them.
-        //
-        // One seeded entry serves both venues, which is the assertion that fails
-        // if anyone reintroduces per-venue key shapes.
+    it("addresses metadata by one canonical key, whatever the venue", () => {
+        // BUG-0599 removed the venue from the key and BUG-0961 puts it on the
+        // entry. The key shape is what this pins: both venues normalize to the
+        // same string, so there is no venue-shaped key that could be missed.
         seedMeta("BTCUSDT", { basePrecision: 4 });
         seedTrade({ entryPrice: "50000", stopLossPrice: "49190" });
 
@@ -192,10 +188,13 @@ describe("BUG-0501 — venue-aware metadata", () => {
         app.calculateAndDisplay();
         expect(resultsState.positionSize).toBe("0.1234");
 
+        // One entry serves exactly the venue that wrote it. Asking for the
+        // other one is a miss until that venue's read lands (BUG-0961), and a
+        // missing precision refuses rather than rounding with a foreign step.
         settingsState.apiProvider = "bitget";
         app.calculateAndDisplay();
-        expect(resultsState.positionSize).toBe("0.1234");
-        expect(showError()).not.toHaveBeenCalled();
+        expect(resultsState.positionSize).toBe("-");
+        expect(showError()).toHaveBeenCalled();
     });
 });
 

@@ -296,6 +296,7 @@ beforeEach(() => {
     confirmationPolicyStore.setRequired("cancel-order", false);
     rmsService.installGateHooks();
     marketState.symbolMeta["BTCUSDT"] = {
+        venue: "bitunix",
         symbol: "BTCUSDT",
         basePrecision: 3,
         quotePrecision: 1,

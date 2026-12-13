@@ -58,9 +58,26 @@ function makeSink(overrides: Partial<PairMetaSink> = {}) {
         shouldFetchMeta: vi.fn(() => true),
         noteMetaFetch: vi.fn(),
         setSymbolMeta: vi.fn(),
+        isActiveVenue: vi.fn(() => true),
         ...overrides,
     };
     return sink;
+}
+
+/** A response object the test can resolve later, for ordering a race. */
+function deferredResponse(body: unknown) {
+    let resolve!: (value: Response) => void;
+    const response = new Promise<Response>((r) => {
+        resolve = r;
+    });
+    return {
+        respond: () =>
+            resolve({
+                ok: true,
+                json: () => Promise.resolve(body),
+            } as Response),
+        response,
+    };
 }
 
 describe("createPairMetaLoader", () => {
@@ -155,7 +172,11 @@ describe("createPairMetaLoader", () => {
     it("does not merge an in-flight load for the other venue", async () => {
         const sink = makeSink();
         const loader = createPairMetaLoader(sink);
-        appFetch.mockImplementation(() => jsonResponse(BITUNIX_ROW));
+        appFetch.mockImplementation((url: string) =>
+            String(url).includes("/api/bitget/")
+                ? jsonResponse(BITGET_ROWS)
+                : jsonResponse(BITUNIX_ROW),
+        );
 
         await Promise.all([
             loader.fetchTradingPairInfo("BTCUSDT", "bitunix"),
@@ -163,6 +184,47 @@ describe("createPairMetaLoader", () => {
         ]);
 
         expect(appFetch).toHaveBeenCalledTimes(2);
+        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", true, "bitget");
+        expect(sink.setSymbolMeta).toHaveBeenCalledWith(
+            "BTCUSDT",
+            expect.objectContaining({ venue: "bitget", quotePrecision: 1 }),
+        );
+    });
+
+    // BUG-0961 — a response the switch overtook answers a question nobody asks
+    // any more. Writing it would replace the new venue's precision with the
+    // old one's; nothing is recorded, so the next gate read is due.
+    it("drops a response for a venue that is no longer active", async () => {
+        const sink = makeSink();
+        let active: "bitunix" | "bitget" = "bitunix";
+        sink.isActiveVenue = vi.fn((venue: "bitunix" | "bitget") => venue === active);
+        const pending = deferredResponse(BITUNIX_ROW);
+        appFetch.mockImplementation(() => pending.response);
+
+        const flight = createPairMetaLoader(sink).fetchTradingPairInfo("BTCUSDT", "bitunix");
+        active = "bitget";
+        pending.respond();
+        await flight;
+
+        expect(sink.setSymbolMeta).not.toHaveBeenCalled();
+        expect(sink.noteMetaFetch).not.toHaveBeenCalled();
+    });
+
+    // The row is matched by contract, not by position: a proxy that answers
+    // with another pair must not cache its precision under this key.
+    it("ignores a Bitunix response that names another contract", async () => {
+        appFetch.mockImplementation(() =>
+            jsonResponse({
+                ...BITUNIX_ROW,
+                data: [{ ...BITUNIX_ROW.data[0], symbol: "ETHUSDT" }],
+            }),
+        );
+        const sink = makeSink();
+
+        await createPairMetaLoader(sink).fetchTradingPairInfo("BTCUSDT", "bitunix");
+
+        expect(sink.setSymbolMeta).not.toHaveBeenCalled();
+        expect(sink.noteMetaFetch).toHaveBeenCalledWith("BTCUSDT", false, "bitunix");
     });
 
     it("does not request a symbol the market store is still cooling down on", async () => {

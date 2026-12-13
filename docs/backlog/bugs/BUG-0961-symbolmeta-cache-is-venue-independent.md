@@ -40,19 +40,28 @@ Found in the review of #4964, not reproduced live:
 The cache key stays venue-independent (BUG-0599); the entry and the fetch
 attempt carry the venue instead:
 
-- `TradingPairInfo.venue` records which venue wrote the entry. An entry
-  without one (a cache written before this fix) counts as stale and refetches.
+- `TradingPairInfo.venue` is required and records which venue wrote the
+  entry; the cache is in memory only, so no legacy entry can lack it.
 - `shouldFetchMeta(key, venue)` is due when the entry is missing, belongs to
   the other venue, or the same venue's last attempt failed and its cooldown
-  passed. The other venue's cooldown never silences the first read.
+  passed. Attempts are keyed `venue:key`, so one venue's cooldown never
+  silences the other's first read.
 - A provider switch in the realtime effect issues one read for the active
-  symbol. The order panel and the grid runtime now ask the store whether a
-  read is due instead of treating any cached entry as current, so a failed
-  switch read retries after its cooldown.
-- The previous entry stays until the new one lands: no window without a
-  precision. During that window the old venue's step is still used, which can
-  have the venue reject an order (fail closed) but never moves a level in the
-  risk-growing direction.
+  symbol, through the adapter table. `metaRetryDelay(key, venue)` returns
+  `0` (due), the remaining cooldown, or `null` (entry current). The order
+  panel schedules from it, so a failed read re-arms the timer after the
+  write that re-runs the effect — the boolean check it replaced died in its
+  own cooldown. The panel drives both venues; the grid runtime asks the same
+  gate.
+- A response that the switch overtook is dropped before it is written
+  (`isActiveVenue`), so the new venue's entry cannot be replaced by the old
+  one's precision. Switching back and forth cannot leave the inactive venue's
+  entry in place.
+- Consumers that round prices fail closed during the switch window instead of
+  rounding with a foreign step: `bracketPricePrecision` returns `undefined`
+  (the calculator refuses, ADR-0035 rule 5) and `symbolSteps` returns no step
+  (a live grid refuses to start, `SYMBOL_STEPS_UNKNOWN`). The window lasts
+  one read, and its consequence is a visible refusal, not a foreign tick.
 
 ## Acceptance criteria
 
@@ -62,7 +71,14 @@ attempt carry the venue instead:
       entry records its venue, a mismatch is due for a refetch
       (`market.test.ts`, `pairMeta.test.ts`)
 - [x] Unit test: the recalc key follows the new venue's precision after a
-      switch (`tradeCalculator.test.ts`)
+      switch (`tradeCalculator.test.ts`, `bracketPricePrecision` asserted)
+- [x] A failed read retries after its cooldown (store test + component test
+      against the real store; RED with the retry branch removed)
+- [x] A response from the venue that was active before a switch is dropped
+      (`pairMeta.test.ts`)
+- [x] During the window, bracket prices and live-grid steps refuse rather
+      than rounding with the foreign step (`metaGuards.test.ts`,
+      `gridRuntime.test.ts`)
 
 ## Out of scope
 

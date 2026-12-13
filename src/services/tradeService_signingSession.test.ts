@@ -214,6 +214,7 @@ beforeEach(() => {
     registerAuditRecorder(null);
     marketState.setSymbolMeta("BTCUSDT", {
         symbol: "BTCUSDT",
+        venue: "bitunix",
         basePrecision: 4,
         quotePrecision: 2,
         minTradeVolume: null,

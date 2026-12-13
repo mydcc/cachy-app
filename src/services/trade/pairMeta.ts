@@ -29,17 +29,19 @@ import {
 import type { MetaVenue, TradingPairInfo } from "../../stores/market/types";
 
 /**
- * The market-state writes this module performs.
+ * The market-state reads and writes this module performs.
  *
  * Supplied rather than imported: `shouldFetchMeta` decides whether a read is
  * worth making at all (cooldown, and BUG-0961: an entry from the other venue),
- * `noteMetaFetch` records the attempt and its venue, and `setSymbolMeta`
- * publishes the result.
+ * `noteMetaFetch` records the attempt and its venue, `setSymbolMeta` publishes
+ * the result, and `isActiveVenue` drops a response that the switch overtook.
  */
 export interface PairMetaSink {
     shouldFetchMeta(key: string, venue: MetaVenue): boolean;
     noteMetaFetch(key: string, ok: boolean, venue: MetaVenue): void;
     setSymbolMeta(key: string, info: TradingPairInfo): void;
+    /** Whether requests would currently be signed for `venue`. */
+    isActiveVenue(venue: MetaVenue): boolean;
 }
 
 export interface PairMetaLoader {
@@ -59,7 +61,7 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
     async function fetchKeyedMeta(
         key: string,
         venue: MetaVenue,
-        load: () => Promise<boolean>,
+        load: () => Promise<TradingPairInfo | null>,
     ): Promise<void> {
         if (!sink.shouldFetchMeta(key, venue)) return;
         // Coalesce per venue, not per contract: the cache key is
@@ -73,8 +75,38 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
         }
         const flight = (async () => {
             try {
-                sink.noteMetaFetch(key, await load(), venue);
-            } catch {
+                const info = await load();
+                if (info === null) {
+                    // Every miss path lands here: an HTTP error, a body that
+                    // fails its schema, or a row the venue did not list. One
+                    // line with the venue, because the only other symptom is a
+                    // price rounded differently far away from here.
+                    logger.warn(
+                        "network",
+                        `[TradeService] No trading-pair metadata for ${key} (${venue})`,
+                    );
+                    sink.noteMetaFetch(key, false, venue);
+                    return;
+                }
+                // BUG-0961: a response for a venue that is no longer active
+                // answers a question nobody asks any more. Writing it would
+                // replace the new venue's precision with the old one's. No
+                // attempt is recorded, so the next gate read is due.
+                if (!sink.isActiveVenue(venue)) {
+                    logger.debug(
+                        "api",
+                        `[TradeService] Discarded ${venue} metadata for ${key}: the active venue moved`,
+                    );
+                    return;
+                }
+                sink.setSymbolMeta(key, info);
+                sink.noteMetaFetch(key, true, venue);
+            } catch (e) {
+                logger.warn(
+                    "network",
+                    `[TradeService] Trading-pair metadata read failed for ${key} (${venue})`,
+                    e,
+                );
                 sink.noteMetaFetch(key, false, venue);
             } finally {
                 delete metaFetchInflight[flightKey];
@@ -84,22 +116,31 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
         await flight;
     }
 
-    /** Loads one Bitunix row; true when an entry was written. */
-    async function loadBitunixPairInfo(key: string, symbol: string): Promise<boolean> {
+    /** Loads one Bitunix row; `null` when the response names no usable entry. */
+    async function loadBitunixPairInfo(key: string, symbol: string): Promise<TradingPairInfo | null> {
         try {
             const response = await appFetch(`/api/trading-pairs?symbols=${encodeURIComponent(symbol)}`);
-            if (!response.ok) return false;
+            if (!response.ok) {
+                logger.debug("api", `[TradeService] trading-pairs answered ${response.status} for ${symbol}`);
+                return null;
+            }
             const json = await response.json();
 
             const validation = BitunixTradingPairResponseSchema.safeParse(json);
             if (!validation.success) {
                 logger.error("network", "[TradeService] Invalid trading-pairs response", validation.error.issues);
-                return false;
+                return null;
             }
-            const entry = validation.data.data?.[0];
-            if (!entry) return false;
+            // Match the contract, not the first row: a proxy that answers with
+            // more than one row must not cache another pair's precision under
+            // this key — and now that the entry carries a venue, a wrong row
+            // would be trusted as this venue's for good.
+            const entry = validation.data.data?.find(
+                (r) => normalizeSymbol(r.symbol, "bitunix") === key,
+            );
+            if (!entry) return null;
 
-            sink.setSymbolMeta(key, {
+            return {
                 symbol: entry.symbol,
                 venue: "bitunix",
                 basePrecision: entry.basePrecision,
@@ -113,16 +154,15 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
                 priceProtectScope: entry.priceProtectScope ?? null,
                 symbolStatus: entry.symbolStatus,
                 isApiSupported: entry.isApiSupported,
-            });
-            return true;
+            };
         } catch (e) {
             logger.debug("api", "[TradeService] fetchTradingPairInfo failed", e);
-            return false;
+            return null;
         }
     }
 
-    /** Loads one Bitget V2 contracts row; true when an entry was written. */
-    async function loadBitgetInstrumentInfo(key: string, symbol: string): Promise<boolean> {
+    /** Loads one Bitget V2 contracts row; `null` when the response names no usable entry. */
+    async function loadBitgetInstrumentInfo(key: string, symbol: string): Promise<TradingPairInfo | null> {
         const toInt = (v: string | undefined): number | undefined => {
             if (v === undefined) return undefined;
             const n = parseInt(v, 10);
@@ -139,20 +179,27 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
         };
         try {
             const response = await appFetch(`/api/bitget/contracts?symbols=${encodeURIComponent(symbol)}`);
-            if (!response.ok) return false;
+            if (!response.ok) {
+                logger.debug("api", `[TradeService] bitget/contracts answered ${response.status} for ${symbol}`);
+                return null;
+            }
             const json = await response.json();
 
             const validation = BitgetContractsResponseSchema.safeParse(json);
-            if (!validation.success || validation.data.code !== "00000") {
-                logger.error("network", "[TradeService] Invalid bitget contracts response");
-                return false;
+            if (!validation.success) {
+                logger.error("network", "[TradeService] Invalid bitget contracts response", validation.error.issues);
+                return null;
+            }
+            if (validation.data.code !== "00000") {
+                logger.error("network", `[TradeService] bitget contracts refused: code ${validation.data.code}`);
+                return null;
             }
             const row = validation.data.data?.find(
                 (r) => normalizeSymbol(r.symbol, "bitget") === key,
             );
-            if (!row) return false;
+            if (!row) return null;
 
-            sink.setSymbolMeta(key, {
+            return {
                 symbol: row.symbol,
                 venue: "bitget",
                 basePrecision: toInt(row.volumePlace),
@@ -169,11 +216,10 @@ export function createPairMetaLoader(sink: PairMetaSink): PairMetaLoader {
                 // anything else passes through raw and refuses closed.
                 symbolStatus: row.symbolStatus === "normal" ? "OPEN" : row.symbolStatus,
                 isApiSupported: undefined,
-            });
-            return true;
+            };
         } catch (e) {
             logger.debug("api", "[TradeService] fetchBitgetInstrumentInfo failed", e);
-            return false;
+            return null;
         }
     }
 

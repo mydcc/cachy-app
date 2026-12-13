@@ -130,10 +130,15 @@ vi.mock("../../stores/market.svelte", () => ({
         get symbolMeta() {
             return mockSymbolMetaStore.symbolMeta;
         },
-        // BUG-0961: the panel asks the store whether a read is due;
-        // these fixtures keep the old entry-existence semantics.
-        shouldFetchMeta: (symbol: string) =>
-            (mockSymbolMetaStore.symbolMeta as Record<string, unknown>)[symbol] === undefined,
+        // BUG-0961: the panel asks the store for the wait. A cached entry
+        // for the other venue reads as "due"; a current one has nothing to retry.
+        metaRetryDelay: (symbol: string, venue?: string) => {
+            const entry = (mockSymbolMetaStore.symbolMeta as Record<string, { venue?: string } | undefined>)[symbol];
+            // Fixtures may omit the venue; production entries always carry one.
+            return entry === undefined || (entry.venue !== undefined && entry.venue !== venue)
+                ? 0
+                : null;
+        },
         get data() {
             return {};
         },

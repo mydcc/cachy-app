@@ -86,8 +86,8 @@ export type MetaVenue = "bitunix" | "bitget";
 
 export interface TradingPairInfo {
   symbol: string;
-  /** Absent only for entries written before BUG-0961; such an entry refetches. */
-  venue?: MetaVenue;
+  /** Which venue wrote this entry; a consumer must compare it to the active one. */
+  venue: MetaVenue;
   basePrecision?: number;
   quotePrecision?: number;
   minTradeVolume?: Decimal | null;

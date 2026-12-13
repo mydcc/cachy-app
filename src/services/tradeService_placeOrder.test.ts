@@ -90,6 +90,7 @@ beforeEach(() => {
     registerAuditRecorder(null);
     marketState.setSymbolMeta("BTCUSDT", {
         symbol: "BTCUSDT",
+        venue: "bitunix",
         basePrecision: 4,
         quotePrecision: 2,
         minTradeVolume: null,
@@ -369,6 +370,7 @@ describe("FEAT-0067 — trading pair metadata rounding and limits in placeOrder"
     it("rounds quantity to basePrecision and price to quotePrecision", async () => {
         marketState.setSymbolMeta("BTCUSDT", {
             symbol: "BTCUSDT",
+            venue: "bitunix",
             basePrecision: 2,
             quotePrecision: 1,
             minTradeVolume: null,
@@ -407,6 +409,7 @@ describe("FEAT-0067 — trading pair metadata rounding and limits in placeOrder"
     it("refuses an order below minTradeVolume with a limit message", async () => {
         marketState.setSymbolMeta("BTCUSDT", {
             symbol: "BTCUSDT",
+            venue: "bitunix",
             basePrecision: 4,
             quotePrecision: 2,
             minTradeVolume: "0.1",
@@ -429,6 +432,7 @@ describe("FEAT-0067 — trading pair metadata rounding and limits in placeOrder"
     it("refuses an order above maxLimitOrderVolume", async () => {
         marketState.setSymbolMeta("BTCUSDT", {
             symbol: "BTCUSDT",
+            venue: "bitunix",
             basePrecision: 4,
             quotePrecision: 2,
             minTradeVolume: null,
@@ -451,6 +455,7 @@ describe("FEAT-0067 — trading pair metadata rounding and limits in placeOrder"
     it("refuses an order when symbolStatus is not OPEN", async () => {
         marketState.setSymbolMeta("BTCUSDT", {
             symbol: "BTCUSDT",
+            venue: "bitunix",
             basePrecision: 4,
             quotePrecision: 2,
             minTradeVolume: null,
@@ -473,6 +478,7 @@ describe("FEAT-0067 — trading pair metadata rounding and limits in placeOrder"
     it("refuses an order when isApiSupported is false", async () => {
         marketState.setSymbolMeta("BTCUSDT", {
             symbol: "BTCUSDT",
+            venue: "bitunix",
             basePrecision: 4,
             quotePrecision: 2,
             minTradeVolume: null,

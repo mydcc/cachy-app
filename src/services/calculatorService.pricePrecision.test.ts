@@ -56,6 +56,7 @@ vi.mock("./apiService", () => ({
 function seedMeta() {
   marketState.setSymbolMeta("BTCUSDT", {
     symbol: "BTCUSDT",
+    venue: "bitunix",
     basePrecision: 4,
     quotePrecision: 2,
     minTradeVolume: new Decimal("0.0001"),
@@ -165,6 +166,7 @@ describe("BUG-0953 — bracket prices at symbol precision", () => {
   it("refuses to calculate without the venue's price precision", () => {
     marketState.setSymbolMeta("BTCUSDT", {
       symbol: "BTCUSDT",
+      venue: "bitunix",
       basePrecision: 4,
     } as TradingPairInfo);
     seed();

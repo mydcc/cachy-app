@@ -39,6 +39,7 @@ let component: ReturnType<typeof mount> | undefined;
 function meta(quotePrecision: number | undefined): TradingPairInfo {
   return {
     symbol: "BTCUSDT",
+    venue: "bitunix",
     basePrecision: 4,
     quotePrecision,
   } as TradingPairInfo;

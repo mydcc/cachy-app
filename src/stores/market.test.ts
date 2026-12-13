@@ -45,6 +45,7 @@ describe('MarketManager', () => {
   it('stores trading-pair metadata per symbol', () => {
     market.setSymbolMeta('BTCUSDT', {
       symbol: 'BTCUSDT',
+      venue: "bitunix",
       basePrecision: 4,
       minLeverage: 1,
       maxLeverage: 125,
@@ -106,11 +107,6 @@ describe('MarketManager', () => {
     expect(market.shouldFetchMeta('BTCUSDT', 'bitunix')).toBe(false);
   });
 
-  it('treats an entry without a venue as due, so a pre-BUG-0961 cache refetches', () => {
-    market.setSymbolMeta('BTCUSDT', { symbol: 'BTCUSDT', basePrecision: 4 });
-    market.noteMetaFetch('BTCUSDT', true, 'bitunix');
-    expect(market.shouldFetchMeta('BTCUSDT', 'bitunix')).toBe(true);
-  });
 
   it("does not let the other venue's cooldown silence the first read", () => {
     const at = Date.now();
@@ -128,6 +124,7 @@ describe('MarketManager', () => {
     for (const sym of ['AAA', 'BBB', 'CCC']) {
       market.setSymbolMeta(sym, {
         symbol: sym,
+        venue: "bitunix",
         basePrecision: 4,
         minLeverage: 1,
         maxLeverage: 125,

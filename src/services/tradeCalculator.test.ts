@@ -24,7 +24,9 @@ vi.mock("$app/env", () => ({
 }));
 
 import { tradeCalculator } from "./tradeCalculator.svelte";
+import { bracketPricePrecision } from "./calculatorService";
 import { tradeState } from "../stores/trade.svelte";
+import { settingsState } from "../stores/settings.svelte";
 import { marketState, type TradingPairInfo } from "../stores/market.svelte";
 
 /**
@@ -59,12 +61,14 @@ describe("TradeCalculator trigger", () => {
     tradeState.isPositionSizeLocked = false;
     tradeState.useAtrSl = false;
     tradeState.targets = [{ price: null, percent: "100", isLocked: false }];
+    settingsState.apiProvider = "bitunix";
     tradeCalculator.destroy();
   });
 
   afterEach(() => {
     tradeCalculator.destroy();
     marketState.reset();
+    settingsState.apiProvider = "bitunix";
     vi.useRealTimers();
   });
 
@@ -275,8 +279,13 @@ describe("TradeCalculator trigger", () => {
       quotePrecision: 2,
     } as TradingPairInfo);
     await flush();
+    expect(bracketPricePrecision("BTCUSDT")).toBe(2);
     calc.mockClear();
 
+    // The switch is both halves: the setting and the entry the new venue
+    // writes. The key follows the entry, so the panel recalculates with the
+    // new step instead of keeping the old rounding.
+    settingsState.apiProvider = "bitget";
     marketState.setSymbolMeta("BTCUSDT", {
       symbol: "BTCUSDT",
       venue: "bitget",
@@ -285,6 +294,7 @@ describe("TradeCalculator trigger", () => {
     } as TradingPairInfo);
     await flush();
 
+    expect(bracketPricePrecision("BTCUSDT")).toBe(1);
     expect(calc).toHaveBeenCalledTimes(1);
   });
 
@@ -298,6 +308,7 @@ describe("TradeCalculator trigger", () => {
 
     marketState.setSymbolMeta("BTCUSDT", {
       symbol: "BTCUSDT",
+      venue: "bitunix",
       basePrecision: 4,
       quotePrecision: 2,
     } as TradingPairInfo);

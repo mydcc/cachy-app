@@ -443,17 +443,20 @@
     metaRetryTick;
     const venue = exchange === "bitget" ? "bitget" : "bitunix";
     const needed = tradeState.symbol || data?.symbol;
-    if (!needed || exchange !== "bitunix") return;
-    // Ask the store, not the entry (BUG-0961): the cache key no longer carries
-    // the venue, so an entry from the other venue must still be refetched, and
-    // a failed attempt has to retry once its cooldown passed instead of being
-    // masked by the previous precision.
+    if (!needed) return;
+    // Ask the store for the wait, not for a boolean (BUG-0961). A failed
+    // attempt writes its state, which re-runs this effect after the cleanup
+    // cleared the timer; `metaRetryDelay` then answers with the remaining
+    // cooldown, so the retry is re-armed instead of ending in a cooldown with
+    // no timer. `null` means the cached entry belongs to the active venue and
+    // there is nothing left to do.
     const key = normalizeSymbol(needed, venue);
-    if (!marketState.shouldFetchMeta(key, venue)) return;
-    void activeExchange().account.fetchTradingPairInfo(needed);
+    const wait = marketState.metaRetryDelay(key, venue);
+    if (wait === null) return;
+    if (wait === 0) void activeExchange().account.fetchTradingPairInfo(needed);
     const timer = setTimeout(() => {
       metaRetryTick += 1;
-    }, META_FETCH_RETRY_MS);
+    }, wait > 0 ? wait : META_FETCH_RETRY_MS);
     return () => clearTimeout(timer);
   });
 
