@@ -265,11 +265,15 @@ export const csvService = {
   },
 
   /**
+   * @deprecated Use `generateCSVContent` + `Blob` for downloads.
    * Generates a data-URI CSV string from an array of JournalEntry objects.
-   * Kept for backwards compatibility; prefer generateCSVContent + Blob for downloads.
+   * Escapes `#` as `%23` so browsers do not truncate at fragment identifiers.
    */
   generateCSV(journalData: JournalEntry[]): string {
-    return "data:text/csv;charset=utf-8," + this.generateCSVContent(journalData);
+    return (
+      "data:text/csv;charset=utf-8," +
+      this.generateCSVContent(journalData).replace(/#/g, "%23")
+    );
   },
 
   /**

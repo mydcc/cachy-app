@@ -1,0 +1,186 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import Decimal from "decimal.js";
+import type { JournalEntry } from "../stores/types";
+
+const {
+    mockShowToast,
+    mockModalShow,
+    mockJournalSet,
+    mockJournalFlush,
+    mockEntries,
+} = vi.hoisted(() => ({
+    mockShowToast: vi.fn(),
+    mockModalShow: vi.fn(async () => true),
+    mockJournalSet: vi.fn(),
+    mockJournalFlush: vi.fn(async () => {}),
+    mockEntries: [] as JournalEntry[],
+}));
+
+vi.mock("$app/env", () => ({ browser: true }));
+vi.mock("./storageService", () => ({
+    storageService: {
+        getItem: vi.fn(async () => null),
+        setItem: vi.fn(async () => {}),
+    },
+}));
+vi.mock("./marketWatcher", () => ({ marketWatcher: {} }));
+vi.mock("./connectionManager", () => ({ connectionManager: {} }));
+vi.mock("../locales/i18n", () => ({
+    _: {
+        subscribe: (fn: (val: (key: string, opts?: unknown) => string) => void) => {
+            fn((key: string) => key);
+            return () => {};
+        },
+    },
+}));
+vi.mock("../stores/ui.svelte", () => ({
+    uiState: { showToast: mockShowToast },
+}));
+vi.mock("../stores/modal.svelte", () => ({
+    modalState: { show: mockModalShow },
+}));
+vi.mock("../stores/settings.svelte", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../stores/settings.svelte")>();
+    return {
+        ...actual,
+        settingsState: { useUtcDateParsing: true },
+    };
+});
+vi.mock("../stores/journal.svelte", () => ({
+    journalState: {
+        get entries() {
+            return mockEntries;
+        },
+        set: mockJournalSet,
+        flush: mockJournalFlush,
+    },
+}));
+
+import { app } from "./app";
+
+describe("BUG-0950 — app CSV export/import error handling and Blob download", () => {
+    let originalFileReader: typeof FileReader;
+    let originalCreateObjectURL: typeof URL.createObjectURL;
+    let originalRevokeObjectURL: typeof URL.revokeObjectURL;
+    let originalDocument: typeof document | undefined;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockEntries.length = 0;
+        originalFileReader = globalThis.FileReader;
+        originalCreateObjectURL = URL.createObjectURL;
+        originalRevokeObjectURL = URL.revokeObjectURL;
+        originalDocument = globalThis.document;
+    });
+
+    afterEach(() => {
+        globalThis.FileReader = originalFileReader;
+        URL.createObjectURL = originalCreateObjectURL;
+        URL.revokeObjectURL = originalRevokeObjectURL;
+        if (originalDocument === undefined) {
+            delete (globalThis as { document?: Document }).document;
+        } else {
+            globalThis.document = originalDocument;
+        }
+    });
+
+    it("exportToCSV downloads via Blob + ObjectURL instead of data URI", () => {
+        mockEntries.push({
+            id: "t-blob-1",
+            date: "2026-02-10T12:00:00.000Z",
+            symbol: "BTCUSDT",
+            tradeType: "long",
+            status: "Won",
+            entryPrice: new Decimal("50000"),
+            stopLossPrice: new Decimal("49000"),
+            totalNetProfit: new Decimal("100"),
+            riskAmount: new Decimal("50"),
+            totalRR: new Decimal("2"),
+            notes: "Note with #hashtag",
+            tags: ["#tag1"],
+            targets: [],
+            calculatedTpDetails: [],
+        } as unknown as JournalEntry);
+
+        let capturedBlob: Blob | null = null;
+        const clickSpy = vi.fn();
+        const anchorMock = { href: "", download: "", click: clickSpy };
+
+        URL.createObjectURL = vi.fn((blob: Blob | MediaSource) => {
+            capturedBlob = blob as Blob;
+            return "blob:mock-journal-csv";
+        });
+        URL.revokeObjectURL = vi.fn();
+        (globalThis as { document: { createElement: (tag: string) => unknown } }).document = {
+            createElement: vi.fn(() => anchorMock),
+        };
+
+        app.exportToCSV();
+
+        expect(capturedBlob).not.toBeNull();
+        expect(anchorMock.href).toBe("blob:mock-journal-csv");
+        expect(anchorMock.download).toBe("Journal.csv");
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("importFromCSV surfaces reader.onerror via uiState.showToast", () => {
+        class MockErrorFileReader {
+            onerror: (() => void) | null = null;
+            onload: ((e: ProgressEvent<FileReader>) => void) | null = null;
+            readAsText() {
+                this.onerror?.();
+            }
+        }
+        globalThis.FileReader = MockErrorFileReader as unknown as typeof FileReader;
+
+        app.importFromCSV(new File(["bad"], "bad.csv", { type: "text/csv" }));
+
+        expect(mockShowToast).toHaveBeenCalledWith("journal.csvReadError", "error");
+    });
+
+    it("importFromCSV surfaces parse errors via catch toast", async () => {
+        class MockInvalidCsvFileReader {
+            onerror: (() => void) | null = null;
+            onload: ((e: ProgressEvent<FileReader>) => void) | null = null;
+            readAsText() {
+                this.onload?.({
+                    target: { result: "ColA,ColB\n1,2" },
+                } as unknown as ProgressEvent<FileReader>);
+            }
+        }
+        globalThis.FileReader = MockInvalidCsvFileReader as unknown as typeof FileReader;
+
+        app.importFromCSV(new File(["ColA,ColB\n1,2"], "invalid.csv", { type: "text/csv" }));
+        await Promise.resolve();
+
+        expect(mockShowToast).toHaveBeenCalledWith(
+            expect.stringContaining("journal.csvMissingColumns"),
+            "error",
+        );
+    });
+
+    it("importFromCSV shows skipped rows warning toast when invalid rows are skipped", async () => {
+        const csvWithSkipped = [
+            "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg",
+            "t-1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000",
+            "t-2,invalid-date,10:00:00,ETHUSDT,Short,Lost,3000",
+        ].join("\n");
+
+        class MockSkippedCsvFileReader {
+            onerror: (() => void) | null = null;
+            onload: ((e: ProgressEvent<FileReader>) => void) | null = null;
+            readAsText() {
+                this.onload?.({
+                    target: { result: csvWithSkipped },
+                } as unknown as ProgressEvent<FileReader>);
+            }
+        }
+        globalThis.FileReader = MockSkippedCsvFileReader as unknown as typeof FileReader;
+
+        app.importFromCSV(new File([csvWithSkipped], "partial.csv", { type: "text/csv" }));
+        await new Promise((r) => setTimeout(r, 10));
+
+        expect(mockShowToast).toHaveBeenCalledWith("journal.csvSkippedRows", "warning");
+        expect(mockJournalSet).toHaveBeenCalledTimes(1);
+    });
+});
