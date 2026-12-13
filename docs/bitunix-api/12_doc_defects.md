@@ -106,10 +106,13 @@ with **no subscribe sent** (probe in no-subscribe mode; the deployed app
 never subscribes because of the login defect above) recorded, in order:
 `balance` ×2, `order` CREATE→CLOSE, `position` OPEN→UPDATE, then
 `{ch:"tpsl", data:{event:"CREATE", status:"NEW", tpPrice, tpStopType,
-tpOrderType, …}}`. The position was closed by the holder afterwards; the
-close frames were not captured (the browser window was closed mid-test
-and the re-armed probe logged in after the close — a gap, recorded as
-such, not evidence either way).
+tpOrderType, …}}`. The position stayed open across a browser-window
+close mid-test (it showed in History but not Positionen — BUG-0954);
+when the holder closed it after the probe re-armed, the close frames
+**were** captured: `order` CREATE (reductionOnly close), `balance`,
+`position` CLOSE, and `{ch:"tpsl", data:{event:"CLOSE",
+status:"SYSTEM_CANCELED", tpPrice, tpStopType, tpOrderType, slPrice,
+slStopType, slOrderType}}` — both legs in one frame.
 
 **Auto-subscribe — proven in the same capture.** All four private channels
 pushed after login with zero explicit `subscribe` frames from probe or
@@ -117,9 +120,10 @@ app. The venue auto-subscribes after login; Cachy's explicit subscribe
 after the login fix is harmless and works either way (FEAT-0952 protocol
 B closed by this observation — the no-subscribe phase *was* the test).
 
-**Still unobserved:** an SL-leg frame (the captured CREATE carried TP-leg
-fields only), and the login *failure* reply beyond `result:false`. Both
-stay marked unverified in `08_websocket.md` until a frame shows them.
+**Still unobserved:** `tpQty`/`slQty` and `tpOrderPrice`/`slOrderPrice`
+in any captured frame, and the login *failure* reply beyond
+`result:false`. Those stay marked unverified in `08_websocket.md` until
+a frame shows them.
 
 ## ⚠️ The mirror repairs vendor bugs silently, in both directions
 

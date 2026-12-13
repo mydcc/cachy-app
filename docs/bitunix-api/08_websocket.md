@@ -370,14 +370,16 @@ TP/SL order updates.
 > pushed after login with zero explicit `subscribe` frames sent. Explicit
 > subscribe (what Cachy does after the login fix) works either way.
 >
-> **What that means for the fields below.** The TP leg's field names above
-> (`tpPrice`, `tpStopType`, `tpOrderType`) are now confirmed by an observed
-> frame. The SL leg's names (`slStopType`, `slOrderType`, `slQty`,
-> `slOrderPrice`) were **not** in the captured CREATE frame — only the TP
-> leg's fields were observed — so they remain transcribed vendor prose
-> until an SL-leg frame is captured. An unused leg's *quantity* is omitted
-> rather than sent as `null` per the vendor; the other fields' omission
-> behaviour is unstated.
+> **What that means for the fields below.** Both legs' price/type fields
+> are now confirmed by observed frames: the CREATE frame carried the TP
+> leg (`tpPrice`, `tpStopType`, `tpOrderType`), and the later CLOSE frame
+> (`status:"SYSTEM_CANCELED"`, after the holder closed the position)
+> carried TP **and** SL fields in one frame (`tpPrice`/`tpStopType`/
+> `tpOrderType` plus `slPrice`/`slStopType`/`slOrderType`). Still not
+> observed in any captured frame: `tpQty`/`slQty` and
+> `tpOrderPrice`/`slOrderPrice` — those remain transcribed vendor prose.
+> An unused leg's *quantity* is omitted rather than sent as `null` per
+> the vendor; the other fields' omission behaviour is unstated.
 
 ### Push Parameters
 | Parameter      | Type   | Description |

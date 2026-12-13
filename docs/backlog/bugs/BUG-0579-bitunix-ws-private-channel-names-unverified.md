@@ -188,13 +188,16 @@ proves auto-subscribe by itself:
   phase was the test).
 - `{ch:"tpsl", data:{event:"CREATE", status:"NEW", tpPrice, tpStopType,
   tpOrderType, …}}` — **the channel is `tpsl`**; `tp_sl` never matched
-  (FEAT-0952 protocol A). Only the TP leg's fields were in the captured
-  frame; an SL-leg frame remains unobserved and is marked as such in
-  the mirror.
-- The holder closed the position himself afterwards. Close frames were
-  **not** captured: the browser window was closed mid-test and the
-  re-armed probe logged in after the close (reconnect gap). Recorded
-  as a gap, not as evidence either way.
+  (FEAT-0952 protocol A).
+- The position stayed open across a browser-window close mid-test
+  (BUG-0954: it appeared in History, not Positionen). When the holder
+  closed it after the probe re-armed, the close frames **were**
+  captured: `order` CREATE (reductionOnly), `balance`, `position`
+  CLOSE, and `{ch:"tpsl", data:{event:"CLOSE",
+  status:"SYSTEM_CANCELED", tpPrice, …, slPrice, slStopType,
+  slOrderType}}` — both legs' fields in one frame. Still unobserved:
+  `tpQty`/`slQty`, `tpOrderPrice`/`slOrderPrice` (marked as such in
+  the mirror).
 
 Fix updated in this item's PR: subscribe `tpsl` (dispatch/whitelist keep
 `tp_sl` as legacy alias, like `wallet`), same test pattern as `balance`.
