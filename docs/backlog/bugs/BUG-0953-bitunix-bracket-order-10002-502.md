@@ -83,6 +83,8 @@ Still sending unrounded prices (not built by the calculator, open here):
   and not sent.
 - Missing `quotePrecision`: refused before sizing (fail closed). Missing
   `symbolMeta` altogether was already refused by BUG-0501.
+- The cache is venue-independent, so a provider switch reuses the other
+  venue's precision: BUG-0961.
 
 ## Fix
 
