@@ -18,6 +18,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { bitunixWs } from "./bitunixWs";
+import { logger } from "./logger";
 
 vi.mock("./logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), log: vi.fn(), debug: vi.fn() },
@@ -30,6 +31,8 @@ type WsInternals = {
   reconnectTimerPrivate: ReturnType<typeof setTimeout> | null;
   isReconnectingPrivate: boolean;
   handleMessage: (message: unknown, type: "public" | "private") => void;
+  isAuthenticated: boolean;
+  isDestroyed: boolean;
   cleanup: (type: "public" | "private") => void;
   destroy: () => void;
   wsPrivate: WebSocket | null;
@@ -158,5 +161,48 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
     expect(send).not.toHaveBeenCalled();
     expect(internals.wsPrivate).toBeNull();
     expect(internals.reconnectTimerPrivate).toBeNull();
+  });
+
+  it("retries under backoff instead of dying when the op-login reply shape is unrecognized (swarm #1)", () => {
+    // The destroy() test above leaves the singleton flagged destroyed;
+    // scheduleReconnect() rightly refuses while destroyed.
+    internals.isDestroyed = false;
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+
+    // No result field at all (shape drift): fail closed on subscribing,
+    // but do NOT leave the private stream dead for the session.
+    internals.handleMessage({ op: "login", data: { nonce: "abc123" } }, "private");
+
+    expect(send).not.toHaveBeenCalled();
+    expect(internals.wsPrivate).toBeNull();
+    expect(internals.reconnectTimerPrivate).not.toBeNull();
+    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+      "network",
+      expect.stringContaining("not recognized"),
+    );
+  });
+
+  it("does not authenticate on a login reply arriving on the public socket (swarm #4)", () => {
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+    internals.isAuthenticated = false;
+
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "public");
+
+    expect(internals.isAuthenticated).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("subscribes only once when the login ack repeats on the same connection (swarm #5)", () => {
+    const send = vi.fn();
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+    internals.cleanup("private");
+    internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
+
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
+
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

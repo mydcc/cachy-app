@@ -49,7 +49,7 @@ import type { Decimal } from "decimal.js";
  *
  * Public channels only. `positions` and `orders` are private: the service
  * subscribes to them itself once its authenticated socket has logged in
- * (`subscribePrivate`, which asks for "position"/"order"/"wallet"/"tp_sl").
+ * (`subscribePrivate`, which asks for "position"/"order"/"balance"/"tpsl").
  * Claiming them here would be the BUG-0001 shape — a subscription the venue
  * accepts and then never delivers on, or worse, delivers twice.
  */

@@ -165,6 +165,12 @@ modified, or cancelled by an agent.
 - [ ] Every code divergence found is filed as its own backlog item and
       linked from here; none is silently fixed inside this item
 - [ ] `npm run backlog:check` green; all relative links resolve
+- [ ] From review-swarm on PR #4944 (2026-12-13): legacy aliases
+      `wallet`/`tp_sl` in dispatch/whitelist marked `@deprecated` with
+      a removal date or dropped; capture fixtures/docs use amounts
+      rounded to cents (no full-precision balances in git history);
+      `08_websocket.md` line citations replaced by section-name anchors
+      (`§Tp Sl Channel`) so inserts cannot silently re-point them
 
 ## Out of scope
 
@@ -180,7 +186,8 @@ modified, or cancelled by an agent.
 ## Links
 
 - BUG-0579 — Bitunix private channel names; balance proven live
-  2026-12-13, `tp_sl` open (this item carries it forward)
+  2026-12-13, both channel names + auto-subscribe proven live; this
+  item carries the remaining mirror control forward
 - FEAT-0578 — the one-off Bitunix fidelity audit this item turns into
   recurring control
 - FEAT-0525 — the Bitget mirror, same exposure class

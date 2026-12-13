@@ -216,7 +216,8 @@ notes, circular citation replaced.
       (push frame above; no subscribe ack observed). `tp_sl`/`tpsl` not
       triggered — see FEAT-0952
 - [x] `subscribePrivate` corrected to the spelling the venue confirmed
-      (`balance`); `tp_sl` left unchanged pending verification
+      (`balance`); `tp_sl` likewise corrected to `tpsl` in Live
+      evidence II, same PR
 - [x] The fix is accompanied by tests asserting the subscribed channel
       names, the observed login-reply shape (success and `result:false`),
       and dispatch of a `balance` push to `updateBalanceFromWs`
@@ -239,6 +240,7 @@ notes, circular citation replaced.
   the mirror, both sides of the disagreement
 - [`docs/bitunix-api/12_doc_defects.md`](../../bitunix-api/12_doc_defects.md) —
   the house rules this bug exists to enforce
-- FEAT-0952 — recurring control of both venue doc mirrors; carries the
-  open `tp_sl`/`tpsl` verification forward
+- FEAT-0952 — recurring control of both venue doc mirrors; its
+  protocols A/B executed the `tp_sl`/`tpsl` and auto-subscribe checks
+  recorded above
 - BUG-0001 — never guess an exchange's wire format for a call that moves money

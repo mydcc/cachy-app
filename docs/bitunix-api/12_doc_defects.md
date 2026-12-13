@@ -93,9 +93,8 @@ the code cited the mirror, and no balance push could ever arrive on
 reply is `{op:"login", data:{nonce, result:true}}` (documented in
 `08_websocket.md`, Login reply), while the code waited for `event:"login"` —
 so `subscribePrivate()` never ran at all. Both fixed in BUG-0579's PR.
-Caveat recorded there: the probe subscribed both spellings, so
-auto-subscribe-after-login vs explicit subscribe is untested; Cachy now
-subscribes explicitly, which works either way.
+That first probe subscribed both spellings; the auto-subscribe
+question it left open was settled later the same day — see TP/SL below.
 
 **TP/SL — resolved the same day.** The mirror's `tp_sl` was the identical
 silent-repair pattern. Protocol (FEAT-0952 A): the account holder opened a

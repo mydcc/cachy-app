@@ -470,7 +470,7 @@ Um **Reaktionsfähigkeit** vs. **Ratenbegrenzungen** auszubalancieren, verwendet
     - Ruft jüngste Kerzenhistorie ab (für RSI/ATR-Berechnung).
 2. **Echtzeit (WebSocket)**:
     - **Öffentliche Kanäle**: `ticker`, `trade`, `depth_book5` (plus `price`). Verwendet für Charting und Preisaktualisierungen.
-    - **Private Kanäle** (Bitunix): `order`, `position`, `wallet` (plus `tp_sl`). Verwendet zur Aktualisierung des Benutzer-Dashboards. Der private Bitget-Socket wird nicht genutzt (ADR-0023).
+    - **Private Kanäle** (Bitunix): `order`, `position`, `balance` (plus `tpsl`). Verwendet zur Aktualisierung des Benutzer-Dashboards. Der private Bitget-Socket wird nicht genutzt (ADR-0023).
     - _Heartbeat-Logik_: Ein "Watchdog"-Timer im `BitunixWebSocketService` beendet und startet die Verbindung neu, wenn innerhalb von 20 Sekunden kein "Pong" empfangen wird, um den Stream am Leben zu halten.
 
 ### Das "Safe Swap" Synchronisations-Protokoll

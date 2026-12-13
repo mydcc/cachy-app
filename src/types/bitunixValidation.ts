@@ -108,7 +108,8 @@ export const ALLOWED_CHANNELS = [
   "order",
   // BUG-0579: venue-proven channel name (live push 2026-12-13).
   // "wallet" kept as a legacy alias so a push under the old name still
-  // reaches updateBalanceFromWs, which validates coin/amounts itself.
+  // reaches updateBalanceFromWs (which refuses frames without a
+  // parseable `available` — see account.svelte.ts).
   "balance",
   "wallet",
   "trade",
