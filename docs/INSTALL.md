@@ -81,6 +81,9 @@ Without a `.env`, plain `node server.js` (or `npm start`) works too.
 > If you change anything in `.env` later, **restart the process**. The running
 > server reads its configuration once, at startup.
 
+To run Cachy permanently — supervised across crashes and reboots — see
+[Alternative: systemd instead of aaPanel's Node project](../DEPLOYMENT.md#alternative-systemd-instead-of-aapanels-node-project).
+
 ---
 
 ## 5. First steps in the app

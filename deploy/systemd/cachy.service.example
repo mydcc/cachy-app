@@ -1,0 +1,44 @@
+# Cachy systemd unit template — for hosts that do not run aaPanel.
+#
+#   sudo cp deploy/systemd/cachy.service.example /etc/systemd/system/cachy.service
+#   sudoedit /etc/systemd/system/cachy.service   # replace <APP_USER> and <APP_DIR>
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now cachy.service
+#
+# See "Alternative: systemd instead of aaPanel's Node project" in DEPLOYMENT.md.
+
+[Unit]
+Description=Cachy (self-hosted)
+Documentation=https://github.com/mydcc/cachy-app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+
+# Unprivileged user that owns the checkout. Do not run Cachy as root.
+User=<APP_USER>
+Group=<APP_USER>
+WorkingDirectory=<APP_DIR>
+
+# server.js is the documented production entry point. It does not read .env
+# on its own, hence --env-file. PORT comes from .env, unless pinned here.
+Environment=NODE_ENV=production
+# Adjust the path if `command -v node` reports a different location on the host.
+ExecStart=/usr/bin/node --env-file=.env server.js
+
+# on-failure, not always — see below.
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=20
+LimitNOFILE=51200
+
+# ProtectHome is deliberately not set: many self-hosters keep the checkout
+# under /home.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

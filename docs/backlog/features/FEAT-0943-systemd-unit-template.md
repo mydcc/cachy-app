@@ -2,8 +2,10 @@
 id: FEAT-0943
 title: Ship a systemd unit template for self-hosting without aaPanel
 type: feature
-status: specced
+status: done
 priority: P3
+assignee: opencode
+branch: docs/feat-0943-systemd-unit
 milestone: none
 editions: [community, pro, private]
 area: deploy
@@ -50,11 +52,11 @@ recorded in #4691.
 
 ## Acceptance criteria
 
-- [ ] `systemd-analyze verify` passes on a copy with placeholders replaced
-- [ ] Template contains no absolute path of a specific host, no username, no domain
-- [ ] `DEPLOYMENT.md` explains `enable --now`, `restart` after a build, and `journalctl`
-- [ ] `docs/INSTALL.md` links to the new section
-- [ ] No change to `deploy.sh`, `server.js` or any runtime behaviour
+- [x] `systemd-analyze verify` passes on a copy with placeholders replaced
+- [x] Template contains no absolute path of a specific host, no username, no domain
+- [x] `DEPLOYMENT.md` explains `enable --now`, `restart` after a build, and `journalctl`
+- [x] `docs/INSTALL.md` links to the new section
+- [x] No change to `deploy.sh`, `server.js` or any runtime behaviour
 
 ## Out of scope
 

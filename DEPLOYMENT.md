@@ -199,6 +199,47 @@ deprecated and known-weak.
 
 ---
 
+## Alternative: systemd instead of aaPanel's Node project
+
+Only needed if the host does not run aaPanel. Requires Node 22.19+ and a
+checkout built with `npm ci && npm run build` (see
+[`docs/INSTALL.md`](docs/INSTALL.md)).
+
+```bash
+sudo cp deploy/systemd/cachy.service.example /etc/systemd/system/cachy.service
+sudoedit /etc/systemd/system/cachy.service   # set <APP_USER>, <APP_DIR>; check the node path
+sudo systemctl daemon-reload
+sudo systemctl enable --now cachy.service
+```
+
+`<APP_USER>` is the unprivileged user that owns the checkout — never `root`.
+`<APP_DIR>` is the checkout directory from step 1. The unit starts `server.js`
+with `--env-file=.env` from that directory, so `PORT` comes from `.env` like in
+the aaPanel setup.
+
+Logs:
+
+```bash
+journalctl -u cachy.service -f
+```
+
+After every build, restart the service:
+
+```bash
+sudo systemctl restart cachy.service
+```
+
+Skipping that restart serves the old HTML with 404s for the new hashed assets —
+the failure described under [§6](#6-manual-updates).
+
+The unit uses `Restart=on-failure`, not `always`: `deploy.sh` stops the service
+with `SIGTERM` before swapping the build and starts it again itself. With
+`always`, systemd would re-bind the port inside that window. Crashes and
+reboots are still covered. Do not switch it to `always` while `deploy.sh`
+manages the restart.
+
+---
+
 ## 3. Automated Deployment (`deploy.sh`)
 
 There is **one** script, and it defaults to production:
