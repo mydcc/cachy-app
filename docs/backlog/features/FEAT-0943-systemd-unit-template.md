@@ -12,6 +12,7 @@ area: deploy
 data_class: none
 adr: none
 depends_on: []
+shipped: PR #4930
 ---
 
 # FEAT-0943 — Ship a systemd unit template for self-hosting without aaPanel
@@ -40,15 +41,13 @@ Three small additions, no runtime code changes:
 
 | File | Change |
 | --- | --- |
-| `deploy/systemd/cachy.service.example` | New unit template with placeholders (`<APP_USER>`, `<APP_DIR>`), no host-specific paths; starts `server.js` via `node --env-file=.env`, `Restart=on-failure` |
-| `DEPLOYMENT.md` | New section "Alternative: systemd instead of aaPanel's Node project" after §2: install, `enable --now`, restart after every build, `journalctl` |
+| `deploy/systemd/cachy.service.example` | New unit template with placeholders (`<APP_USER>`, `<APP_DIR>`), no host-specific paths; starts `server.js` via `node --env-file-if-exists=.env`, `Restart=on-failure` |
+| `DEPLOYMENT.md` | New section "2a. Alternative: systemd instead of aaPanel's Node project" after §2: install, `enable --now`, restart after every build, `journalctl` |
 | `docs/INSTALL.md` | One line in §4 linking to that section |
 
-`Restart=on-failure`, not `always`: `deploy.sh` stops the process with
-`SIGTERM` before swapping the build, then restarts it itself — with
-`always` systemd would re-bind the port inside that window. Verified on a
-two-app host (SIGTERM → inactive, port free; SIGKILL → auto-restart),
-recorded in #4691.
+`Restart=on-failure`, not `always`: the rationale and its `deploy.sh`
+interaction are documented in `DEPLOYMENT.md` §2a — "Alternative: systemd
+instead of aaPanel's Node project".
 
 ## Acceptance criteria
 
@@ -67,5 +66,5 @@ recorded in #4691.
 ## Links
 
 - GitHub #4691 — originating issue with the full unit draft and rationale
-- `DEPLOYMENT.md` §2 (aaPanel) and §6 (manual updates)
+- `DEPLOYMENT.md` §2 (aaPanel), §2a (systemd) and §6 (manual updates)
 - `docs/INSTALL.md` §4

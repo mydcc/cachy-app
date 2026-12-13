@@ -1,6 +1,8 @@
-# Deployment Guide for aaPanel (Node.js)
+# Deployment Guide (aaPanel and systemd)
 
-This guide walks you through installing **Cachy** on a server running **aaPanel**. Since the app uses server-side functions (API proxies), it is deployed as a Node.js application.
+This guide walks you through installing **Cachy** on a server — with **aaPanel**
+(§2) or **systemd** (§2a). Since the app uses server-side functions (API
+proxies), it is deployed as a Node.js application.
 
 It is the single deployment guide for the project — the former `DEPLOY.md` was
 merged into it (roadmap item 10), because two guides drifted apart and disagreed
@@ -8,8 +10,8 @@ about how to invoke `deploy.sh`.
 
 ## Prerequisites
 
-- A server with **aaPanel** installed.
-- **Node.js Version Manager** (installed via aaPanel App Store). Required: Node v22.19 or newer (matches `engines` in `package.json`).
+- A server with **aaPanel** installed, or a plain Linux host with systemd (§2a).
+- **Node.js Version Manager** (installed via aaPanel App Store, for the aaPanel path). Required: the Node version from `engines` in `package.json` (see [`docs/INSTALL.md`](docs/INSTALL.md) §1).
 - Domains pointing to the server IP (e.g., `cachy.app` and `dev.cachy.app`).
 - **`START_COMMAND` must not contain a redundant `sudo -u www` if `deploy.sh` itself already runs as
   `www`.** There are two valid ways to run `deploy.sh`, and the right `START_COMMAND` depends on which one
@@ -68,7 +70,9 @@ It is recommended to run two separate environments:
     - Runs on a dedicated port (e.g., 3001).
 
 These two branch names are what `deploy.sh` enforces per mode, via
-`BRANCH_STABLE` / `BRANCH_BETA` in `.deploy.conf`.
+`BRANCH_STABLE` / `BRANCH_BETA` in `.deploy.conf`. Each environment needs its
+own checkout, `.env` and port; on the systemd path, give each one its own unit
+(for example `cachy.service` and `cachy-beta.service`).
 
 ---
 
@@ -199,11 +203,11 @@ deprecated and known-weak.
 
 ---
 
-## Alternative: systemd instead of aaPanel's Node project
+## 2a. Alternative: systemd instead of aaPanel's Node project
 
-Only needed if the host does not run aaPanel. Requires Node 22.19+ and a
-checkout built with `npm ci && npm run build` (see
-[`docs/INSTALL.md`](docs/INSTALL.md)).
+Only needed if the host does not run aaPanel. Requires the Node version from
+`engines` in `package.json` (see [`docs/INSTALL.md`](docs/INSTALL.md) §1) and a
+checkout built with `npm ci && npm run build`.
 
 ```bash
 sudo cp deploy/systemd/cachy.service.example /etc/systemd/system/cachy.service
@@ -213,14 +217,21 @@ sudo systemctl enable --now cachy.service
 ```
 
 `<APP_USER>` is the unprivileged user that owns the checkout — never `root`.
-`<APP_DIR>` is the checkout directory from step 1. The unit starts `server.js`
-with `--env-file=.env` from that directory, so `PORT` comes from `.env` like in
-the aaPanel setup.
+`<APP_DIR>` is the checkout directory from [`docs/INSTALL.md`](docs/INSTALL.md)
+§2 (`git clone`), not `/www/wwwroot/…`. The unit starts `server.js` with
+`--env-file-if-exists=.env` from that directory, so `.env` stays optional and
+must be readable by `<APP_USER>`; `PORT` comes from it (3001 when unset).
+
+This replaces only the Node process, not the web server: keep a TLS-terminating
+reverse proxy in front and set `HOST=127.0.0.1` in `.env` — with `HOST` unset,
+`server.js` listens on every interface. The proxy header rules in
+[§2 Step 5](#step-5-reverse-proxy-headers-required-behind-nginx) apply unchanged;
+domain and certificate setup depend on your proxy.
 
 Logs:
 
 ```bash
-journalctl -u cachy.service -f
+sudo journalctl -u cachy.service -f
 ```
 
 After every build, restart the service:
@@ -229,14 +240,34 @@ After every build, restart the service:
 sudo systemctl restart cachy.service
 ```
 
-Skipping that restart serves the old HTML with 404s for the new hashed assets —
-the failure described under [§6](#6-manual-updates).
+Skipping that restart keeps the old HTML in memory; it references hashed assets
+the build has already deleted, so the browser gets 404s — the failure described
+under [§6](#6-manual-updates).
 
-The unit uses `Restart=on-failure`, not `always`: `deploy.sh` stops the service
-with `SIGTERM` before swapping the build and starts it again itself. With
-`always`, systemd would re-bind the port inside that window. Crashes and
-reboots are still covered. Do not switch it to `always` while `deploy.sh`
-manages the restart.
+The unit uses `Restart=on-failure`, not `always`: `deploy.sh` swaps `build/` and
+`node_modules`, then sends `SIGTERM` and starts the process again itself via
+`START_COMMAND`. With `always`, systemd would start its own copy inside that
+stop→start window and re-bind the port. The no-restart guarantee covers the
+normal path (clean `SIGTERM` exit, code 0). If draining exceeds
+`SHUTDOWN_TIMEOUT` (default 9 s) and the process exits 1, or `deploy.sh`
+escalates to `SIGKILL`, systemd treats it as a failure and restarts after
+`RestartSec`. Keep `SHUTDOWN_TIMEOUT` below `deploy.sh`'s 10 s grace.
+
+If `deploy.sh` should manage the unit, point its start command at systemd in
+`.deploy.conf` — the defaults are aaPanel vhost scripts:
+
+```bash
+STABLE_START_COMMAND="sudo systemctl restart cachy.service"
+# BETA_START_COMMAND="sudo systemctl restart cachy-beta.service"
+```
+
+The deploy user must be able to signal the `<APP_USER>`-owned process
+(`deploy.sh` stops by port) and needs a passwordless sudo rule for that command
+(see the `START_COMMAND` notes in Prerequisites); `STABLE_PORT`/`BETA_PORT` must
+match `PORT` in the unit's `.env`. Never point `START_COMMAND` at `node
+server.js`: the process escapes the unit's cgroup and you end up with two
+supervisors. If you update manually instead, restart the unit as above —
+`on-failure` and `always` behave the same there.
 
 ---
 

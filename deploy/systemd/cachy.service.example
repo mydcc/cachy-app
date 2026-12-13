@@ -1,11 +1,7 @@
 # Cachy systemd unit template — for hosts that do not run aaPanel.
 #
-#   sudo cp deploy/systemd/cachy.service.example /etc/systemd/system/cachy.service
-#   sudoedit /etc/systemd/system/cachy.service   # replace <APP_USER> and <APP_DIR>
-#   sudo systemctl daemon-reload
-#   sudo systemctl enable --now cachy.service
-#
-# See "Alternative: systemd instead of aaPanel's Node project" in DEPLOYMENT.md.
+# Install instructions: DEPLOYMENT.md §2a, "Alternative: systemd instead of
+# aaPanel's Node project". Replace <APP_USER> and <APP_DIR> below.
 
 [Unit]
 Description=Cachy (self-hosted)
@@ -13,25 +9,35 @@ Documentation=https://github.com/mydcc/cachy-app
 After=network-online.target
 Wants=network-online.target
 
+# Stop after repeated failures instead of restarting forever.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
 [Service]
 Type=simple
 
 # Unprivileged user that owns the checkout. Do not run Cachy as root.
+# Group omitted on purpose: systemd uses <APP_USER>'s primary group.
 User=<APP_USER>
-Group=<APP_USER>
 WorkingDirectory=<APP_DIR>
 
-# server.js is the documented production entry point. It does not read .env
-# on its own, hence --env-file. PORT comes from .env, unless pinned here.
+# Node does not read .env by itself — --env-file-if-exists is load-bearing
+# (DEPLOYMENT.md §7). .env stays optional but must be readable by <APP_USER>.
+# PORT comes from .env; unset, server.js listens on 3001. Set HOST=127.0.0.1
+# in .env behind a reverse proxy; unset binds every interface.
+# Environment= wins over .env.
 Environment=NODE_ENV=production
 # Adjust the path if `command -v node` reports a different location on the host.
-ExecStart=/usr/bin/node --env-file=.env server.js
+ExecStart=/usr/bin/node --env-file-if-exists=.env server.js
 
-# on-failure, not always — see below.
+# on-failure, not always: regular deploys stop the process themselves and
+# start it again; see DEPLOYMENT.md §2a.
 Restart=on-failure
 RestartSec=3
 KillSignal=SIGTERM
+# Above SHUTDOWN_TIMEOUT from .env (default 9 s).
 TimeoutStopSec=20
+# Soft default is often 1024; headroom for many concurrent connections.
 LimitNOFILE=51200
 
 # ProtectHome is deliberately not set: many self-hosters keep the checkout
@@ -39,6 +45,12 @@ LimitNOFILE=51200
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+PrivateDevices=true
 
 [Install]
 WantedBy=multi-user.target
