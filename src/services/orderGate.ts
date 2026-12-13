@@ -1716,47 +1716,6 @@ class OrderGate {
     }
 
     /**
-     * Whether the account can fund the add or open — FEAT-0334, BUG-0549.
-     *
-     * `qty × price / leverage` against the free margin the UI showed.
-     * For an add this is the one ceiling: a reduce is bounded by the position
-     * and an open by its risk inputs, but an add is bounded only by what the
-     * account can pay for. An open keeps its risk-derived size check too, but
-     * the calculator can display a required margin the account cannot fund —
-     * that order is refused here rather than left to the venue.
-     *
-     * Deliberately gross of fees and of any maintenance buffer. The venue is
-     * the authority on what it will fund, and a threshold that guessed at the
-     * taker fee would refuse orders the venue would have accepted. This
-     * catches the case where the answer is already plainly no — which is the
-     * case a trader scaling in under pressure most needs caught.
-     *
-     * Every input absent means the check is skipped rather than guessed, and
-     * `checked` records which ones were actually compared, so the audit shows
-     * a decision rather than an omission — with one exception (BUG-0511): an
-     * add with no balance to measure against is refused, not skipped. An add
-     * is the one intent whose only ceiling is available margin; skipping the
-     * check leaves it with no ceiling at all, while an open keeps its
-     * risk-derived size check. The open's skip is still recorded as
-     * `availableMarginUnmeasured` (IDEA-0563, decided P2: warn, don't block).
-     *
-     * Two mechanics this relies on, stated so they survive refactoring: a
-     * null `qty` or non-positive `price` skips because `verify` refuses
-     * those intents before this check ever runs — the skip is not a second
-     * opinion. With no usable leverage the required margin falls back to
-     * the full notional, which can only refuse more, never less. The balance
-     * itself carries no freshness timestamp (leverage has
-     * MAX_ACCOUNT_STATE_AGE_MS, the balance does not): a stale-high reading
-     * approves and the venue rejects, a stale-low reading refuses early.
-     * Staleness cannot create funds — the venue stays the final authority —
-     * but "can only refuse" would be the wrong shorthand, so this says what
-     * actually happens. Sequential opens are each measured against the same
-     * balance with no reservation between verify and send; two opens that
-     * each fit can together exceed it, and only the venue sees the total.
-     * There is deliberately no locking here — the venue's matching engine
-     * owns that race, not this gate.
-     */
-    /**
      * BUG-0947 — a live order that adds risk is sized against a confirmed
      * balance of this account, or not at all. Closes, stops and cancels never
      * reach this: reducing risk must work while the balance is unknown.
@@ -1793,6 +1752,48 @@ class OrderGate {
         return null;
     }
 
+    /**
+     * Whether the account can fund the add or open — FEAT-0334, BUG-0549.
+     *
+     * `qty × price / leverage` against the free margin the UI showed.
+     * For an add this is the one ceiling: a reduce is bounded by the position
+     * and an open by its risk inputs, but an add is bounded only by what the
+     * account can pay for. An open keeps its risk-derived size check too, but
+     * the calculator can display a required margin the account cannot fund —
+     * that order is refused here rather than left to the venue.
+     *
+     * Deliberately gross of fees and of any maintenance buffer. The venue is
+     * the authority on what it will fund, and a threshold that guessed at the
+     * taker fee would refuse orders the venue would have accepted. This
+     * catches the case where the answer is already plainly no — which is the
+     * case a trader scaling in under pressure most needs caught.
+     *
+     * Every input absent means the check is skipped rather than guessed, and
+     * `checked` records which ones were actually compared, so the audit shows
+     * a decision rather than an omission — with one exception (BUG-0511): an
+     * add with no balance to measure against is refused, not skipped. An add
+     * is the one intent whose only ceiling is available margin; skipping the
+     * check leaves it with no ceiling at all, while an open keeps its
+     * risk-derived size check. The open's skip is still recorded as
+     * `availableMarginUnmeasured`; a manual live open is refused earlier by
+     * `checkBalanceBasis`, which replaces IDEA-0563 for that case.
+     *
+     * Two mechanics this relies on, stated so they survive refactoring: a
+     * null `qty` or non-positive `price` skips because `verify` refuses
+     * those intents before this check ever runs — the skip is not a second
+     * opinion. With no usable leverage the required margin falls back to
+     * the full notional, which can only refuse more, never less. The balance
+     * itself carries no freshness timestamp (leverage has
+     * MAX_ACCOUNT_STATE_AGE_MS, the balance does not): a stale-high reading
+     * approves and the venue rejects, a stale-low reading refuses early.
+     * Staleness cannot create funds — the venue stays the final authority —
+     * but "can only refuse" would be the wrong shorthand, so this says what
+     * actually happens. Sequential opens are each measured against the same
+     * balance with no reservation between verify and send; two opens that
+     * each fit can together exceed it, and only the venue sees the total.
+     * There is deliberately no locking here — the venue's matching engine
+     * owns that race, not this gate.
+     */
     private checkMargin(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         const { payload, displayed } = intent;
 

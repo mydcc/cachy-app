@@ -181,7 +181,7 @@
     // BUG-0683 — a number the trader put here is theirs; the paper mirror
     // stops overwriting it while it is still the value in the field.
     userAccountSize = value;
-    liveBalanceSync.manual = validated ?? "0";
+    liveBalanceSync.adopt(validated ?? "0");
     tradeState.update((s) => ({
       ...s,
       accountSize: validated ?? "0",
@@ -245,8 +245,9 @@
     isFetchingBalance = true;
     const confirmed = await liveBalanceSync.refreshAndFollow();
     isFetchingBalance = false;
+    // null: the account changed while reading, which is no failure to report.
     if (confirmed) uiState.showFeedback("save");
-    else {
+    else if (confirmed === false) {
       const e = liveBalanceSync.lastError;
       uiState.showError(
         mapApiErrorToLabel(e) ||

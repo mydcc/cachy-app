@@ -397,6 +397,9 @@ export const app = {
         }
       }
 
+      // BUG-0947 — a preset's own account size is a chosen budget, which the
+      // live balance must not replace.
+      if (p.accountSize) liveBalanceSync.adopt(String(p.accountSize));
       tradeState.update((s) => ({
         ...s,
         ...p,

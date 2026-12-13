@@ -5119,6 +5119,7 @@
       "maxPositionSizePercent": "das Positionsgrößen-Limit (Anteil am Kapital)",
       "minTradeVolume": "das Mindesthandelsvolumen",
       "mode": "der Paper/Live-Modus",
+      "accountSize": "das Feld Kontoguthaben",
       "availableMargin": "die verfügbare Margin",
       "order": "die Order",
       "orderId": "die Order-ID",

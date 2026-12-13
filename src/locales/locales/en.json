@@ -5191,6 +5191,7 @@
       "maxPositionSizePercent": "the position size limit (share of equity)",
       "minTradeVolume": "the minimum trade volume",
       "mode": "the paper/live mode",
+      "accountSize": "the account balance field",
       "availableMargin": "the available margin",
       "order": "the order",
       "orderId": "the order ID",

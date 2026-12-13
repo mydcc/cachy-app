@@ -156,6 +156,8 @@ Decisions taken by the user:
 - After an account, venue or mode change no number is shown until the new read
   lands. During a short outage the last value of the same session is greyed
   and new opens are refused.
+- A typed or preset value survives a reload; an account, venue or mode switch
+  drops it.
 - `autoFetchBalance` is removed.
 
 This lifts IDEA-0563 (warn, don't block) for manual live opens. Bot orders are

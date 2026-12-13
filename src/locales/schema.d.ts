@@ -4364,6 +4364,7 @@ export type TranslationKey =
   | "orderGate.fields.maxPositionSizePercent"
   | "orderGate.fields.minTradeVolume"
   | "orderGate.fields.mode"
+  | "orderGate.fields.accountSize"
   | "orderGate.fields.availableMargin"
   | "orderGate.fields.order"
   | "orderGate.fields.orderId"

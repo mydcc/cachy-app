@@ -50,6 +50,26 @@ export const BALANCE_MAX_AGE_MS = 10_000;
 const IDENTITY_DEBOUNCE_MS = 400;
 /** A read older than this no longer blocks the next one. */
 const IN_FLIGHT_TIMEOUT_MS = 8_000;
+/** The trader's own budget, so a reload does not replace it with the wallet. */
+const MANUAL_KEY = "cachy_balance_manual";
+
+function storedManual(): { accountId: string; value: string } | null {
+    try {
+        const stored = JSON.parse(localStorage.getItem(MANUAL_KEY) ?? "null");
+        return typeof stored?.accountId === "string" && typeof stored?.value === "string" ? stored : null;
+    } catch {
+        return null;
+    }
+}
+
+function storeManual(value: string | null): void {
+    try {
+        if (value === null) localStorage.removeItem(MANUAL_KEY);
+        else localStorage.setItem(MANUAL_KEY, JSON.stringify({ accountId: settingsState.activeAccountId ?? "", value }));
+    } catch (error) {
+        logger.debug("api", "liveBalanceSync: could not store the typed balance", error instanceof Error ? error : undefined);
+    }
+}
 
 export interface AccountSnapshot {
     available: string;
@@ -64,14 +84,16 @@ export interface AccountSnapshot {
  * What a new position may be sized against (decision D2): the wallet, reduced
  * by unrealised losses and never raised by unrealised gains.
  *
- * A venue that states `equity` (Bitget UTA) already includes PnL, and its
- * `available` is not a wallet component, so gains are subtracted from equity.
+ * Bitget UTA states `equity`, which already includes PnL, and its `available`
+ * is not a wallet component, so gains are subtracted from equity. A Bitget
+ * answer without it is unreadable rather than summed the Bitunix way.
  */
-export function sizingBasis(snapshot: AccountSnapshot): Decimal | null {
+export function sizingBasis(snapshot: AccountSnapshot, venue: string): Decimal | null {
     try {
         const pnl = new Decimal(snapshot.totalUnrealizedPnL || "0");
-        const basis = snapshot.equity
-            ? new Decimal(snapshot.equity).minus(Decimal.max(0, pnl))
+        if (venue === "bitget" && !snapshot.equity) return null;
+        const basis = venue === "bitget"
+            ? new Decimal(snapshot.equity!).minus(Decimal.max(0, pnl))
             : new Decimal(snapshot.available)
                   .plus(snapshot.margin || "0")
                   .plus(snapshot.frozen || "0")
@@ -98,6 +120,8 @@ class LiveBalanceSync {
     private appliedSeq = 0;
     private inFlightSince = 0;
     private wasPaper = false;
+    private identity: string | null = null;
+    private hadCredentials = false;
 
     /** The basis a live order may use right now, or null. */
     confirmedBasis(): Decimal | null {
@@ -113,14 +137,24 @@ class LiveBalanceSync {
         return { provider, keys };
     }
 
-    /** Reads the account now. Resolves false when nothing was confirmed. */
-    async refresh(): Promise<boolean> {
+    /** A value the trader chose (typed or from a preset) overrides the account. */
+    adopt(value: string): void {
+        this.manual = value;
+        storeManual(value);
+    }
+
+    /**
+     * Reads the account now. Resolves false when the read failed, and null when
+     * the account changed underneath it.
+     */
+    async refresh(): Promise<boolean | null> {
         const creds = this.credentials();
         if (!creds) return false;
         const { provider, keys } = creds;
         const session = accountEpoch.current();
         const seq = ++this.readSeq;
         const ticket = accountReadOrder.begin();
+        const wsAt = accountState.balanceWsAt;
         this.inFlightSince = Date.now(); // audit: safe — epoch-ms timestamp
         try {
             const response = await exchangeSignedFetch({
@@ -133,17 +167,20 @@ class LiveBalanceSync {
                 fetchFn: appFetch,
             });
             const { data, message } = unwrapApiEnvelope<AccountSnapshot>(await response.json());
-            const basis = data ? sizingBasis(data) : null;
+            const basis = data ? sizingBasis(data, provider) : null;
             // A response from another session, or older than one already
             // applied, describes nothing that is on screen now.
-            if (!accountEpoch.isCurrent(session) || seq < this.appliedSeq) return false;
+            if (!accountEpoch.isCurrent(session) || seq < this.appliedSeq) return null;
             if (!data || !basis) {
                 this.lastError = message ? new Error(message) : null;
                 this.markStale();
                 return false;
             }
+            // A newer read already landed; it is the better answer.
+            if (!accountReadOrder.mayApply(ticket)) return this.confirmedBasis() ? true : null;
             this.appliedSeq = seq;
-            if (accountReadOrder.mayApply(ticket)) {
+            // A wallet push that arrived while this was in flight is newer.
+            if (accountState.balanceWsAt === wsAt) {
                 accountState.hydrateBalance(
                     {
                         available: String(data.available),
@@ -152,11 +189,14 @@ class LiveBalanceSync {
                     },
                     "live",
                 );
-                accountState.setPositionMode(data.positionMode ?? "");
             }
+            // Bitget states no mode here; writing nothing would erase the one
+            // its positions supplied, and closes are built from it.
+            if (data.positionMode) accountState.setPositionMode(data.positionMode);
             this.basis = basis;
             this.epoch = session.seq;
             this.readAt = Date.now(); // audit: safe — epoch-ms timestamp
+            this.lastError = null;
             this.status = "live";
             return true;
         } catch (error) {
@@ -164,16 +204,19 @@ class LiveBalanceSync {
             if (accountEpoch.isCurrent(session)) {
                 this.lastError = error;
                 this.markStale();
+                return false;
             }
-            return false;
+            return null;
         } finally {
             if (seq === this.readSeq) this.inFlightSince = 0;
         }
     }
 
     /** An explicit read hands the field back to the account. */
-    async refreshAndFollow(): Promise<boolean> {
+    async refreshAndFollow(): Promise<boolean | null> {
         this.manual = null;
+        this.written = tradeState.accountSize;
+        storeManual(null);
         return this.refresh();
     }
 
@@ -187,19 +230,40 @@ class LiveBalanceSync {
         void this.refresh();
     }
 
-    /** The account on screen changed: forget everything about the old one. */
+    /**
+     * The session rotated or the credentials changed. A different account, venue
+     * or mode drops every number from the old one; an edited key on the same
+     * account only withdraws the confirmation.
+     */
     private reset(hasCredentials: boolean): void {
+        const identity = `${settingsState.apiProvider}|${settingsState.activeAccountId}|${paperState.enabled}`;
+        const switched = this.identity !== null && identity !== this.identity;
+        const gained = hasCredentials && !this.hadCredentials;
+        const lost = !hasCredentials && this.hadCredentials;
         const leavingPaper = this.wasPaper && !paperState.enabled;
-        this.wasPaper = paperState.enabled;
         const carried = this.written !== null && tradeState.accountSize === this.written;
+        this.identity = identity;
+        this.hadCredentials = hasCredentials;
+        this.wasPaper = paperState.enabled;
+
         this.basis = null;
         this.readAt = 0;
-        this.manual = null;
-        this.written = null;
         this.inFlightSince = 0;
         this.status = hasCredentials ? "loading" : "off";
+        if (!switched && !gained && !(lost && carried)) return;
+
+        const stored = storedManual();
+        const restored =
+            !switched &&
+            hasCredentials &&
+            stored !== null &&
+            stored.accountId === settingsState.activeAccountId &&
+            stored.value === tradeState.accountSize;
+        this.manual = restored ? stored.value : null;
+        this.written = null;
+        if (switched) storeManual(null);
         // No number from another account or from the simulator survives.
-        if (!paperState.enabled && (hasCredentials || leavingPaper || carried)) {
+        if (!restored && !paperState.enabled && (hasCredentials || leavingPaper || carried)) {
             tradeState.update((s) => ({ ...s, accountSize: "" }));
         }
     }
@@ -223,9 +287,10 @@ class LiveBalanceSync {
 
                 let poll: ReturnType<typeof setInterval> | undefined;
                 const settle = setTimeout(() => {
-                    void this.refresh();
                     // Positions and orders were cleared with the session too.
+                    // Asked first, so this read holds the newer ticket.
                     accountState.requestSync();
+                    void this.refresh();
                     poll = setInterval(() => this.tick(), BALANCE_POLL_MS);
                 }, IDENTITY_DEBOUNCE_MS);
 

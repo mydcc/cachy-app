@@ -68,9 +68,11 @@ beforeEach(() => {
     signedFetch.mockReset();
     signedFetch.mockImplementation(async () => answer("149.47"));
     settingsState.apiProvider = "bitunix";
+    settingsState.accounts = settingsState.accounts.filter((a) => a.id !== "second");
     saveKeys("", "");
     paperState.setEnabled(false);
     tradeState.update((s) => ({ ...s, accountSize: "1000" }));
+    localStorage.clear();
     stop = liveBalanceSync.start();
     flushSync();
 });
@@ -83,17 +85,21 @@ afterEach(() => {
 describe("sizingBasis", () => {
     it("counts unrealised losses and ignores unrealised gains", () => {
         const wallet = { available: "80", margin: "15", frozen: "5" };
-        expect(sizingBasis({ ...wallet, totalUnrealizedPnL: "-10" })!.toString()).toBe("90");
-        expect(sizingBasis({ ...wallet, totalUnrealizedPnL: "10" })!.toString()).toBe("100");
+        expect(sizingBasis({ ...wallet, totalUnrealizedPnL: "-10" }, "bitunix")!.toString()).toBe("90");
+        expect(sizingBasis({ ...wallet, totalUnrealizedPnL: "10" }, "bitunix")!.toString()).toBe("100");
     });
 
     it("takes the gain out of a venue-stated equity", () => {
         const bitget = { available: "110", margin: "1", equity: "110", totalUnrealizedPnL: "10" };
-        expect(sizingBasis(bitget)!.toString()).toBe("100");
+        expect(sizingBasis(bitget, "bitget")!.toString()).toBe("100");
+    });
+
+    it("never sums a Bitget answer that lacks equity", () => {
+        expect(sizingBasis({ available: "110", margin: "1" }, "bitget")).toBeNull();
     });
 
     it("answers null for an unreadable snapshot", () => {
-        expect(sizingBasis({ available: "abc", margin: "0" })).toBeNull();
+        expect(sizingBasis({ available: "abc", margin: "0" }, "bitunix")).toBeNull();
     });
 });
 
@@ -138,6 +144,11 @@ describe("liveBalanceSync", () => {
         await settle();
 
         signedFetch.mockImplementation(async () => answer("7"));
+        settingsState.accounts = [
+            ...settingsState.accounts,
+            { id: "second", name: "Second", exchange: "bitunix", keys: { key: "k2", secret: "s2" } },
+        ];
+        settingsState.activeAccountId = "second";
         accountEpoch.rotate("account-switch");
         flushSync();
         expect(tradeState.accountSize).toBe("");
@@ -157,7 +168,7 @@ describe("liveBalanceSync", () => {
     it("keeps a typed value across polls and hands the field back on request", async () => {
         saveKeys();
         await settle();
-        liveBalanceSync.manual = "50";
+        liveBalanceSync.adopt("50");
         tradeState.update((s) => ({ ...s, accountSize: "50" }));
         await settle(BALANCE_POLL_MS);
         expect(tradeState.accountSize).toBe("50");
@@ -165,6 +176,37 @@ describe("liveBalanceSync", () => {
         await liveBalanceSync.refreshAndFollow();
         flushSync();
         expect(tradeState.accountSize).toBe("149.47");
+    });
+
+    it("keeps a typed budget across a reload", async () => {
+        saveKeys();
+        await settle();
+        liveBalanceSync.adopt("50");
+        tradeState.update((s) => ({ ...s, accountSize: "50" }));
+        stop();
+        stop = liveBalanceSync.start();
+        await settle();
+        expect(tradeState.accountSize).toBe("50");
+    });
+
+    it("does not blank the field while a key is being edited", async () => {
+        saveKeys();
+        await settle();
+        saveKeys("k2", "s");
+        flushSync();
+        expect(tradeState.accountSize).toBe("149.47");
+        expect(balanceRefusal(open(100))).toBe("orderGate.liveBalanceUnconfirmed");
+    });
+
+    it("keeps a wallet push that overtook the poll", async () => {
+        saveKeys();
+        await settle();
+        signedFetch.mockImplementation(async () => {
+            accountState.updateBalanceFromWs({ coin: "USDT", available: "120", margin: "0", frozen: "0" });
+            return answer("149.47");
+        });
+        await settle(BALANCE_POLL_MS);
+        expect(accountState.readUsdtBalance("live")?.available.toString()).toBe("120");
     });
 
     it("refuses an open until the balance is confirmed, and above it", async () => {
