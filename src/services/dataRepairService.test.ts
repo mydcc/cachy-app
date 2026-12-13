@@ -292,4 +292,127 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
     expect(repaired.mae).toBeDefined();
     expect(repaired.provider).toBe("custom");
   });
+
+  it("getRepairDiagnostic checks live trade facts before cooldown reasons", async () => {
+    const { clearAllRepairCooldowns, markRepairCooldown } = await import("./repairCooldown");
+    clearAllRepairCooldowns();
+
+    markRepairCooldown("atr", "diag-1", "api-error");
+    markRepairCooldown("mfe", "diag-1", "truncated-window");
+
+    // Missing timeframe beats stored atr cooldown
+    const missingTf = dataRepairService.getRepairDiagnostic({
+      id: "diag-1",
+      symbol: "BTCUSDT",
+      status: "Won",
+      date: "2026-01-10T10:00:00.000Z",
+      entryDate: "2026-01-10T10:00:00.000Z",
+      isPaper: false,
+    } as never);
+    expect(missingTf.atr).toEqual({ status: "missing-timeframe" });
+    expect(missingTf.mfeMae).toEqual({ status: "missing-exit-date" });
+
+    // With all prerequisites present, stored cooldown reason surfaces
+    const withPrereqs = dataRepairService.getRepairDiagnostic({
+      id: "diag-1",
+      symbol: "BTCUSDT",
+      status: "Won",
+      timeframe: "15m",
+      date: "2026-01-10T10:00:00.000Z",
+      entryDate: "2026-01-10T10:00:00.000Z",
+      exitDate: "2026-01-10T11:00:00.000Z",
+      isPaper: false,
+    } as never);
+    expect(withPrereqs.atr).toEqual({ status: "failed", reason: "api-error" });
+    expect(withPrereqs.mfeMae).toEqual({ status: "failed", reason: "truncated-window" });
+
+    // Paper & Open always take precedence
+    expect(
+      dataRepairService.getRepairDiagnostic({
+        id: "diag-1",
+        status: "Open",
+        isPaper: true,
+      } as never).atr,
+    ).toEqual({ status: "paper-trade" });
+    expect(
+      dataRepairService.getRepairDiagnostic({
+        id: "diag-1",
+        status: "Open",
+        isPaper: false,
+      } as never).atr,
+    ).toEqual({ status: "open-trade" });
+  });
+
+  it("repairTradeAtr repairs only the requested trade and discards stale results if timeframe changes mid-flight", async () => {
+    const entryTs = Date.UTC(2026, 2, 1, 10, 0, 0);
+    const stepMs = 5 * 60_000;
+    const candles = buildSeries(entryTs, 210);
+
+    journalState.entries = [
+      {
+        id: "target-1",
+        symbol: "BTCUSDT",
+        status: "Won",
+        timeframe: "5m",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(entryTs + stepMs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: false,
+      },
+      {
+        id: "other-2",
+        symbol: "ETHUSDT",
+        status: "Won",
+        timeframe: "15m",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(entryTs + stepMs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: false,
+      },
+    ] as never[];
+
+    vi.mocked(apiService.fetchBitunixKlines).mockResolvedValue(candles as never);
+    vi.mocked(apiService.fetchBitgetKlines).mockResolvedValue([]);
+
+    const res = await dataRepairService.repairTradeAtr("target-1");
+    expect(res).toEqual({ ok: true });
+    expect(journalState.updateEntry).toHaveBeenCalledTimes(1);
+    expect(journalState.updateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "target-1",
+        atrValue: expect.anything(),
+      }),
+    );
+
+    // Stale fetch: timeframe changes while fetch is pending -> must not overwrite atrValue
+    vi.mocked(journalState.updateEntry).mockClear();
+    vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => {
+      (journalState.entries[0] as { timeframe?: string }).timeframe = "1h";
+      return candles as never;
+    });
+    const staleTfRes = await dataRepairService.repairTradeAtr("target-1");
+    expect(staleTfRes).toEqual({ ok: false, reason: "stale" });
+    expect(journalState.updateEntry).not.toHaveBeenCalled();
+
+    // Stale fetch: entryDate changes while fetch is pending -> must not overwrite atrValue
+    vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => {
+      (journalState.entries[0] as { entryDate?: string }).entryDate = new Date(
+        entryTs - 3600_000,
+      ).toISOString();
+      return candles as never;
+    });
+    const staleDateRes = await dataRepairService.repairTradeAtr("target-1");
+    expect(staleDateRes).toEqual({ ok: false, reason: "stale" });
+    expect(journalState.updateEntry).not.toHaveBeenCalled();
+
+    // Invalid entryDate returns invalid-date-range instead of falling back to no-klines
+    (journalState.entries[0] as { entryDate?: string; date?: string }).entryDate = "invalid";
+    (journalState.entries[0] as { date?: string }).date = "invalid";
+    const invalidDateRes = await dataRepairService.repairTradeAtr("target-1");
+    expect(invalidDateRes).toEqual({ ok: false, reason: "invalid-date-range" });
+  });
 });
