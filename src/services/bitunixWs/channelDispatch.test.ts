@@ -291,6 +291,28 @@ describe("dispatchMessage tp_sl channel", () => {
     );
   });
 
+  it("forwards the venue-proven tpsl push to tpSlState.updateFromWs (BUG-0579)", () => {
+    const ctx = makeContext();
+    // Live frame observed 2026-12-13: {ch:"tpsl", data:{event:"CREATE",
+    // status:"NEW", tpPrice, tpStopType, tpOrderType, ...}} — the venue
+    // name has no underscore; "tp_sl" never matched.
+    dispatchMessage(
+      {
+        type: "validated",
+        message: {
+          ch: "tpsl",
+          data: { event: "CREATE", orderId: "42", positionId: "9", symbol: "SOLUSDT", status: "NEW", tpPrice: "56.8", tpStopType: "MARK_PRICE", tpOrderType: "MARKET" },
+        },
+      },
+      ctx,
+    );
+
+    expect(tpSlState.updateFromWs).toHaveBeenCalledTimes(1);
+    expect(tpSlState.updateFromWs).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: "42", tpPrice: "56.8" }),
+    );
+  });
+
   it("forwards each item of an array push individually", () => {
     const ctx = makeContext();
 

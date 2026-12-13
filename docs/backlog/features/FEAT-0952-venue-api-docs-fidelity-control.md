@@ -81,24 +81,21 @@ For **both** `docs/bitunix-api/` and `docs/bitget-api/`:
    envelopes for the private sockets of both venues are documented from
    observed frames where obtainable without orders; where not obtainable,
    marked unverified rather than inferred from other venues.
-4. **Remaining BUG-0579 open point: `tp_sl` vs `tpsl` — mandatory, must
-   not be forgotten.** Settle it with a credentialed check (test
-   protocol A below). A balance-style transfer cannot trigger a TP/SL
-   event; a TP/SL event needs an order, and that order is opened by the
-   account holder personally — an agent never places, modifies, or
-   cancels orders on spec, not even "test" ones. The account holder
-   confirmed on 2026-12-13 that he is willing to open such a test order
-   himself. Until the check runs, the name stays marked unverified in
-   code, mirror, and this item, and BUG-0579 stays open.
-5. **Auto-subscribe vs explicit subscribe — mandatory, must not be
-   forgotten.** The 2026-12-13 probe subscribed both spellings, so it
-   proved the channel *name* `balance` but not whether the venue
-   auto-subscribes all private channels after login or requires an
-   explicit `subscribe`. Settle it with test protocol B below and record
-   the outcome in the mirror; if explicit subscribe turns out to be
-   required, the BUG-0579 fix is validated as-is, if auto-subscribe is
-   the rule, the explicit subscribe stays (harmless, observed working)
-   and the mirror says so.
+4. **BUG-0579 open point `tp_sl` vs `tpsl` — DONE 2026-12-13 (protocol
+   A).** The account holder opened a small SOL position with a TP
+   bracket directly on Bitunix (Cachy's order path rejected every
+   attempt — BUG-0953); the venue pushed `{ch:"tpsl", data:{event:
+   "CREATE", status:"NEW", tpPrice, …}}`. Venue name is `tpsl`; code,
+   dispatch, whitelist, and mirror corrected in BUG-0579's PR. An agent
+   never places, modifies, or cancels orders — the holder did every
+   value-moving action himself, the agent only observed frames.
+5. **Auto-subscribe vs explicit subscribe — DONE 2026-12-13 (protocol
+   B, same capture).** The probe listened in no-subscribe mode (and the
+   deployed app sends no subscribe either, due to the login defect):
+   `balance`, `order`, `position`, and `tpsl` all pushed after login
+   with zero subscribe frames. The venue auto-subscribes after login;
+   Cachy's explicit subscribe stays (harmless, works either way) and
+   the mirror says so.
 6. **Repeatable control, not a one-off.** Add a dated re-check procedure
    (vendor changelog pages in both mirrors, crawl-date stamps in each
    `README.md`, and a checklist in `12_doc_defects.md`) so the next audit
@@ -110,7 +107,7 @@ For **both** `docs/bitunix-api/` and `docs/bitget-api/`:
    AGENTS.md) — this item controls the *docs*; code fixes ride their own
    items/PRs like BUG-0579's did.
 
-## Test protocols (mandatory follow-ups from BUG-0579)
+## Test protocols (executed 2026-12-13 — outcomes in scope points 4–5)
 
 Both protocols run credentialed in the account holder's own browser
 session on the private Bitunix socket. The agent only *observes* frames
@@ -154,13 +151,12 @@ modified, or cancelled by an agent.
 - [ ] Private-socket reply envelopes (login/connect/subscribe/error) for
       both venues documented from observed frames, or explicitly marked
       unverified with the missing trigger named
-- [ ] `tp_sl` vs `tpsl` settled via protocol A (account holder opens the
-      test order himself; agent observes only), or recorded as still
-      open with the exact missing trigger — this criterion may not be
-      dropped silently
-- [ ] Auto-subscribe vs explicit subscribe settled via protocol B
-      (no-subscribe phase, then explicit-only phase), outcome recorded
-      in the mirror — this criterion may not be dropped silently
+- [x] `tp_sl` vs `tpsl` settled via protocol A (2026-12-13): venue
+      name `tpsl`, holder-opened Bitunix-direct order, agent observed
+      only; code/mirror corrected in BUG-0579's PR
+- [x] Auto-subscribe vs explicit subscribe settled via protocol B
+      (2026-12-13, same capture): venue auto-subscribes after login —
+      pushes arrived with zero subscribe frames; outcome in the mirror
 - [ ] All corrections to transcribed vendor values carry explicit
       correction notes; no silent repairs remain undeclared in either
       `12_doc_defects.md`

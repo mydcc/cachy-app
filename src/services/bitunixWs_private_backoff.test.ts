@@ -144,8 +144,9 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
     const payload = JSON.parse(send.mock.calls[0][0] as string);
     expect(payload.op).toBe("subscribe");
     const channels = payload.args.map((a: { ch: string }) => a.ch);
-    expect(channels).toEqual(expect.arrayContaining(["position", "order", "balance", "tp_sl"]));
+    expect(channels).toEqual(expect.arrayContaining(["position", "order", "balance", "tpsl"]));
     expect(channels).not.toContain("wallet");
+    expect(channels).not.toContain("tp_sl");
   });
 
   it("does not subscribe and cleans up when the op-login reply reports result:false (BUG-0579)", () => {

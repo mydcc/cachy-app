@@ -318,7 +318,9 @@ export function dispatchMessage(parsed: ParseOutcome, context: DispatchContext) 
         if (Array.isArray(data)) data.forEach((item: Record<string, unknown>) => accountState.updateBalanceFromWs(item));
         else accountState.updateBalanceFromWs(data);
       }
-    } else if (validatedChannel === "tp_sl") {
+    // BUG-0579: the venue pushes TP/SL updates on ch "tpsl" (proven live
+    // 2026-12-13); "tp_sl" is the legacy alias.
+    } else if (validatedChannel === "tpsl" || validatedChannel === "tp_sl") {
       const data = (validatedMessage as Record<string, unknown>).data as Record<string, unknown>;
       if (data) {
         if (Array.isArray(data)) data.forEach((item: Record<string, unknown>) => notifyTpSlWsUpdate(item));

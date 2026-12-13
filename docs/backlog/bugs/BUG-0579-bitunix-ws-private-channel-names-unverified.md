@@ -2,9 +2,11 @@
 id: BUG-0579
 title: "Bitunix private WebSocket channel names are unverified and may be silently dead"
 type: bug
-status: specced
+status: done
 priority: P1
 area: exchange
+assignee: opencode
+branch: fix/bitunix-balance-channel
 created: "2026-09-28"
 milestone: none
 editions: ["community", "pro", "private"]
@@ -170,6 +172,33 @@ spellings on the authenticated private socket and listened for a push.
   FEAT-0952 protocol A — the account holder opens the test order
   himself (confirmed willing 2026-12-13); the agent only observes.
 
+## Live evidence II (2026-12-13, later session — both follow-ups closed)
+
+*Demonstrated*, credentialed, agent placed no order. Cachy's own bracket
+order path rejected every attempt (venue 10002, then proxy 502 — filed
+as BUG-0953), so the account holder opened a small SOL position with a
+TP bracket directly on Bitunix web UI. The probe listened on an
+authenticated private socket in **no-subscribe mode** (the deployed app
+also sends no subscribe — the login defect above), so any push arriving
+proves auto-subscribe by itself:
+
+- `balance` ×2, `order` CREATE→CLOSE, `position` OPEN→UPDATE — all
+  pushed with zero explicit subscribe frames sent by probe or app.
+  **Auto-subscribe proven** (FEAT-0952 protocol B; the no-subscribe
+  phase was the test).
+- `{ch:"tpsl", data:{event:"CREATE", status:"NEW", tpPrice, tpStopType,
+  tpOrderType, …}}` — **the channel is `tpsl`**; `tp_sl` never matched
+  (FEAT-0952 protocol A). Only the TP leg's fields were in the captured
+  frame; an SL-leg frame remains unobserved and is marked as such in
+  the mirror.
+- The holder closed the position himself afterwards. Close frames were
+  **not** captured: the browser window was closed mid-test and the
+  re-armed probe logged in after the close (reconnect gap). Recorded
+  as a gap, not as evidence either way.
+
+Fix updated in this item's PR: subscribe `tpsl` (dispatch/whitelist keep
+`tp_sl` as legacy alias, like `wallet`), same test pattern as `balance`.
+
 Fix in this item's PR: parse `{op:"login", data.result}` (fail-closed —
 subscribe only on explicit `result:true`), subscribe `balance`, dispatch
 and whitelist `balance` (`wallet` kept as legacy alias in dispatch/
@@ -194,10 +223,11 @@ notes, circular citation replaced.
       undeclared-repair table
 - [x] The circular citation in `subscribePrivate` is replaced with the
       observed evidence / unverified status
-- [ ] `tp_sl` vs `tpsl` settled with a credentialed TP/SL event — open,
-      FEAT-0952 protocol A (account holder opens the test order himself)
-- [ ] Auto-subscribe vs explicit subscribe settled — open, FEAT-0952
-      protocol B (no-subscribe phase, then explicit-only phase)
+- [x] `tp_sl` vs `tpsl` settled — venue name is `tpsl` (protocol A,
+      holder-opened Bitunix-direct order, 2026-12-13; see Live evidence II)
+- [x] Auto-subscribe vs explicit subscribe settled — venue auto-
+      subscribes after login (protocol B, same capture: pushes with zero
+      subscribe frames); explicit subscribe kept, works either way
 
 ## Links
 

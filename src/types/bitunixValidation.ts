@@ -112,6 +112,9 @@ export const ALLOWED_CHANNELS = [
   "balance",
   "wallet",
   "trade",
+  // BUG-0579: venue-proven name (live push 2026-12-13); "tp_sl" kept as
+  // a legacy alias like "wallet" above.
+  "tpsl",
   "tp_sl",
 ] as const;
 

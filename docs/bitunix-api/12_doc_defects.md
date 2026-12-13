@@ -75,12 +75,12 @@ Seconds is the better-supported reading — four independent sources on the
 dedicated page against one example on the shared page — and is the one the
 REST/WS split implies. Recorded rather than silently normalised.
 
-## Two private channel names: balance settled live 2026-12-13, TP/SL still open
+## Two private channel names: both settled live 2026-12-13
 
 | Channel | Vendor's `ch` value | This mirror | Cachy subscribes with |
 |---|---|---|---|
 | Balance | **`balance`** | `balance` (corrected 2026-12-13) | `balance` |
-| TP/SL | **`tpsl`** | `tp_sl` | `tp_sl` |
+| TP/SL | **`tpsl`** | `tpsl` (corrected 2026-12-13) | `tpsl` |
 
 **Balance — resolved.** A credentialed live check on 2026-12-13 (account
 holder transferred 1 USDT Futures→Spot; no order) produced a private-socket
@@ -97,14 +97,29 @@ Caveat recorded there: the probe subscribed both spellings, so
 auto-subscribe-after-login vs explicit subscribe is untested; Cachy now
 subscribes explicitly, which works either way.
 
-**TP/SL — still open.** `tpsl` (vendor, stated twice) vs `tp_sl` (mirror +
-code) has no live evidence either way. Settling it needs a TP/SL event,
-which needs an order — so it needs the account holder's explicit permission
-for that action, never an agent placing one on spec. Carried in FEAT-0952.
-Until then the code comment in `subscribePrivate` names the unverified
-status instead of citing this set (the old citation,
-`08_websocket.md:294-326`, had already gone stale and pointed at the
-Position Channel section).
+**TP/SL — resolved the same day.** The mirror's `tp_sl` was the identical
+silent-repair pattern. Protocol (FEAT-0952 A): the account holder opened a
+small SOL position with a TP bracket directly on Bitunix — Cachy's own
+order path was rejecting every attempt (10002, then proxy 502; separate
+item BUG-0953) — and a probe listening on an authenticated private socket
+with **no subscribe sent** (probe in no-subscribe mode; the deployed app
+never subscribes because of the login defect above) recorded, in order:
+`balance` ×2, `order` CREATE→CLOSE, `position` OPEN→UPDATE, then
+`{ch:"tpsl", data:{event:"CREATE", status:"NEW", tpPrice, tpStopType,
+tpOrderType, …}}`. The position was closed by the holder afterwards; the
+close frames were not captured (the browser window was closed mid-test
+and the re-armed probe logged in after the close — a gap, recorded as
+such, not evidence either way).
+
+**Auto-subscribe — proven in the same capture.** All four private channels
+pushed after login with zero explicit `subscribe` frames from probe or
+app. The venue auto-subscribes after login; Cachy's explicit subscribe
+after the login fix is harmless and works either way (FEAT-0952 protocol
+B closed by this observation — the no-subscribe phase *was* the test).
+
+**Still unobserved:** an SL-leg frame (the captured CREATE carried TP-leg
+fields only), and the login *failure* reply beyond `result:false`. Both
+stay marked unverified in `08_websocket.md` until a frame shows them.
 
 ## ⚠️ The mirror repairs vendor bugs silently, in both directions
 
@@ -132,6 +147,7 @@ which.
 | `08_websocket.md` | TP/SL `status` is `NEW`/`CANCELED`/`SYSTEM_CANCELED`/`FILLED`/`FAILED`, and the page **explicitly disclaims** `INIT`, `PENDING_CANCEL`, `TRIGGER_WAIT_PLACE` and says *"Do not document `PART_FILLED` on this channel"* | `INIT`, `NEW`, `PART_FILLED`, `CANCELED`, `FILLED` | Documented a status that cannot occur; omitted two that can, including `SYSTEM_CANCELED` — which is how a venue-initiated cancel is told from a user-initiated one |
 | `08_websocket.md` | TP/SL quantities are *"Omitted if unused"* | *"At least one of `tpQty`/`slQty` is required"* | **Invented requirement.** Removed |
 | `08_websocket.md` | Balance channel `ch` is **`balance`** (stated twice) | `wallet` | **Would break code.** Silent repair matching Cachy's subscribe name; no balance push could ever arrive. Proven live 2026-12-13 (BUG-0579), corrected with note |
+| `08_websocket.md` | TP/SL channel `ch` is **`tpsl`** (stated twice) | `tp_sl` | **Would break code.** Same pattern: silent repair matching Cachy's subscribe name; no TP/SL update could ever arrive. Proven live 2026-12-13 (BUG-0579), corrected with note |
 
 The policy this set should have followed, and now states in its front matter:
 **transcribe verbatim, and mark every repair.** A reader who cannot tell which

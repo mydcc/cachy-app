@@ -225,9 +225,9 @@ Balance updates.
 > expMoney}}` on the private socket, and the UI available balance moved by
 > exactly −1.0 USDT. The vendor was right; `wallet` never matched and no
 > balance push could arrive on it. Cachy now subscribes to `balance`
-> (BUG-0579). Whether an explicit subscribe is required or the venue
-> auto-subscribes after login remains untested — the check subscribed both
-> spellings. The `tp_sl` dispute below is still open (FEAT-0952).
+> (BUG-0579). Auto-subscribe after login was proven the same day (see
+> Tp Sl Channel below: pushes arrived with zero subscribe frames sent).
+> The `tpsl` correction is below.
 
 ### Push Parameters
 | Parameter         | Type     | Description |
@@ -345,40 +345,44 @@ Source: https://www.bitunix.com/api-docs/futures/websocket/private/Tp%20Sl%20Cha
 ### Description
 TP/SL order updates.
 
-> #### ⚠️ The wire channel name is disputed: this mirror says `tp_sl`, the vendor says `tpsl`
+> #### ✅ Resolved 2026-12-13 (BUG-0579): the wire channel name is `tpsl`
 >
 > The vendor's page states the channel name **twice**, in the Description and
 > again in the `ch` row of the Push Parameters table, and both say **`tpsl`** —
-> no underscore. This mirror records `tp_sl`.
+> no underscore. This mirror previously recorded `tp_sl`, and Cachy
+> subscribed with `tp_sl`
+> ([`subscribePrivate` in bitunixWs.ts](../../src/services/bitunixWs.ts)) —
+> the same silent-repair circle as `wallet`/`balance` above.
 >
-> Cachy subscribes with `tp_sl`
-> ([`subscribePrivate` in bitunixWs.ts](../../src/services/bitunixWs.ts)), so the
-> code and this mirror agree with each other and disagree with the vendor.
+> **Correction (2026-12-13):** a credentialed live check settled it. The
+> account holder opened a small SOL position with a TP bracket directly on
+> Bitunix (Cachy's own order path was rejecting with 10002/502, see
+> BUG-0953); on an authenticated private socket with **no subscribe sent at
+> all** (neither by the probe nor by the app, whose login check never
+> fired) the venue pushed, in order: `balance` (×2), `order`
+> CREATE→CLOSE, `position` OPEN→UPDATE, then
+> `{ch:"tpsl", data:{event:"CREATE", status:"NEW", tpPrice, tpStopType,
+> tpOrderType, …}}`. The vendor was right; `tp_sl` never matched and no
+> TP/SL update could arrive on it. Cachy now subscribes to `tpsl`
+> (BUG-0579).
 >
-> **Neither side is verified, and the code's own justification is circular.** The
-> comment above the subscription cites *this file* as the source for `tp_sl`'s
-> behaviour, and the channel list itself carries no citation at all. So there is
-> no observation of working traffic recorded anywhere — only this mirror, and
-> the vendor's page contradicting it.
+> **Auto-subscribe proven at the same time:** all four private channels
+> pushed after login with zero explicit `subscribe` frames sent. Explicit
+> subscribe (what Cachy does after the login fix) works either way.
 >
-> If `tpsl` is the correct name, the subscribe is rejected and **no TP/SL update
-> ever arrives** — silently, because a rejected subscription is a push that does
-> not come. That is the same failure shape as the Bitget WebSocket field-name
-> mismatch in [`docs/TODO.md`](../TODO.md). **Resolving this needs a
-> credentialed check against the live gateway; documentation cannot settle it.**
->
-> **What that means for the fields below.** They are transcribed vendor prose,
-> not observed frames. Cachy's push handler reads `tpStopType`/`slStopType`,
-> `tpOrderType`/`slOrderType`, `tpQty`/`slQty` and
-> `tpOrderPrice`/`slOrderPrice` as of BUG-0698, but no frame has confirmed any
-> of them. An unused leg's *quantity* is omitted rather than sent as `null`;
-> the other fields' omission behaviour is unstated. If the channel name is
-> wrong, none of these names ever arrive either.
+> **What that means for the fields below.** The TP leg's field names above
+> (`tpPrice`, `tpStopType`, `tpOrderType`) are now confirmed by an observed
+> frame. The SL leg's names (`slStopType`, `slOrderType`, `slQty`,
+> `slOrderPrice`) were **not** in the captured CREATE frame — only the TP
+> leg's fields were observed — so they remain transcribed vendor prose
+> until an SL-leg frame is captured. An unused leg's *quantity* is omitted
+> rather than sent as `null` per the vendor; the other fields' omission
+> behaviour is unstated.
 
 ### Push Parameters
 | Parameter      | Type   | Description |
 |----------------|--------|-------------|
-| ch             | String | Channel name — vendor says `tpsl`, this mirror says `tp_sl` (see above) |
+| ch             | String | Channel name: `tpsl` — vendor wording; corrected 2026-12-13 (was `tp_sl`, see above) |
 | ts             | Int64  | Gateway send time, Unix milliseconds. **Do not use this field to order business events** |
 | data           | Object | Subscription data. **Always an object, never an array** |
 | > event        | String | `CREATE`/`UPDATE`/`CLOSE` |
@@ -897,5 +901,5 @@ Push data example:
 This file documents the full exchange surface. Cachy wires a subset:
 
 - Public: `ticker`, `trade`, `depth_book5`, `market_kline_*` (natively for `1min, 5min, 15min, 30min, 60min, 4h, 1day, 1week, 1month`; the rest synthesized — see `timeframes.md`), `price`. `mark_kline_*`, `tickers` batch, `depth_books/book1/book15` are intentionally unwired.
-- Private: `position`, `order`, `balance`, `tp_sl` (see Private Channels above; `balance` corrected 2026-12-13, BUG-0579).
+- Private: `position`, `order`, `balance`, `tpsl` (see Private Channels above; both names corrected 2026-12-13, BUG-0579). The venue auto-subscribes these after login; Cachy also subscribes explicitly.
 - Funding rate: REST batch returns percent and is divided by 100 in `apiService.fetchBitunixFundingRates`; the REST history endpoint returns a fraction and is not divided. WS `price.fr` is no longer normalised because that path is unused — see `QUICK_REFERENCE.md`.
