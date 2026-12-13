@@ -25,6 +25,7 @@ vi.mock("$app/env", () => ({
 
 import { tradeCalculator } from "./tradeCalculator.svelte";
 import { tradeState } from "../stores/trade.svelte";
+import { marketState, type TradingPairInfo } from "../stores/market.svelte";
 
 /**
  * The watcher no longer throttles on time. It reacts to a change of the
@@ -63,6 +64,7 @@ describe("TradeCalculator trigger", () => {
 
   afterEach(() => {
     tradeCalculator.destroy();
+    marketState.reset();
     vi.useRealTimers();
   });
 
@@ -256,5 +258,23 @@ describe("TradeCalculator trigger", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(calc).not.toHaveBeenCalled();
+  });
+
+  it("recalculates when the symbol's price precision arrives late", async () => {
+    // The key changing is only the trigger's precondition; without a follow-up
+    // run the panel would keep the unrounded stop until some input changes.
+    const calc = vi.fn();
+    tradeCalculator.init(calc);
+    await flush();
+    calc.mockClear();
+
+    marketState.setSymbolMeta("BTCUSDT", {
+      symbol: "BTCUSDT",
+      basePrecision: 4,
+      quotePrecision: 2,
+    } as TradingPairInfo);
+    await flush();
+
+    expect(calc).toHaveBeenCalledTimes(1);
   });
 });

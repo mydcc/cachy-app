@@ -2,14 +2,16 @@
 id: BUG-0953
 title: "Bitunix bracket market order rejected (10002, then proxy 502) with an unrounded slPrice"
 type: bug
-status: specced
+status: in-progress
+assignee: claude
+branch: fix/bracket-order-price-precision
 priority: P1
 area: exchange
 created: "2026-12-13"
 milestone: none
 editions: ["community", "pro", "private"]
 data_class: none
-adr: none
+adr: ADR-0035
 depends_on: []
 ---
 
@@ -19,9 +21,9 @@ depends_on: []
 
 Placing a Bitunix market order with attached TP/SL from the order panel
 fails; no position is opened. First form is benign (fail-closed: nothing
-traded), but the core bracket-order feature is unusable on this path, and
-the error surfaced to the trader is either a bare `10002 Parameter error`
-or a generic proxy failure with no venue detail.
+traded), but the core bracket-order feature is unusable on this path. The
+venue's `10002 Parameter error` reaches the client; whether the UI maps it to
+something useful is still open.
 
 ## Evidence
 
@@ -40,8 +42,8 @@ holder's browser (path + body only):
    recomputed; a manual `57.8` was not applied) → console:
    `POST /api/orders?action=place-order 502 (Bad Gateway)`, then
    `BitunixApiError: … at signedRequest / gatedRequest / placeOrder /
-   placeEntryGroup`. The venue payload behind the 502 was not captured —
-   which is itself part of the defect (error detail lost at the proxy).
+   placeEntryGroup`. The venue body behind that 502 was not captured in the
+   browser; the proxy does return the venue's code and message (see Progress).
 3. Control: the same account placed a SOL market position with TP
    directly on Bitunix web UI without error, minutes later. The account,
    keys, and symbol are fine; the defect is in Cachy's request/proxy.
@@ -53,21 +55,50 @@ unrounded (full Decimal expansion) against a 2-decimal symbol precision;
 (b) MARKET order combined with bracket TP/SL fields needs a field this
 body lacks or forbids (check `docs/bitunix-api/07_trade.md` place-order —
 note FEAT-0949: mirror claims need provenance, this item must verify
-against the venue response, not the mirror alone); (c) the dev proxy
-maps the venue's error to a bare 502, hiding which parameter Bitunix
-rejected — attempts 2 may be a different failure than attempt 1.
+against the venue response, not the mirror alone). Candidate (c) is ruled
+out: 502 is Cachy's own status for a venue rejection and the body carries
+the venue's code and message; attempts 2 may still be a different failure
+than attempt 1.
+
+## Progress (branch `fix/bracket-order-price-precision`)
+
+- The unrounded ATR mechanism is reproduced in a unit test (18 decimal
+  places; 20 significant digits in the capture). The captured request is the
+  symptom, not the fixture. The ATR stop (`entry ± atr × multiplier`) was
+  never rounded. It now is, towards the entry, before sizing; targets too.
+  Rule: ADR-0035.
+- **Inferred, not proven:** that this precision is what the venue rejected.
+  `10002 Parameter error` names no parameter. A live bracket order by the
+  account holder after deploy settles it.
+- Candidate (c) is wrong: the 502 is Cachy's own status for a venue
+  rejection and its body carries the venue's code and message, which the
+  client keeps as `rawMessage`.
+
+Still sending unrounded prices (not built by the calculator, open here):
+
+- Live grid stops (`gridRange.ts` → `liveGridOps.ts` → `placePositionTpSl`,
+  no `tickSize`): live money; a venue rejection halts that direction.
+- Bot entries (`botOrders.ts` `stopPriceFor`): paper-only today (ADR-0028).
+- A `LIMIT`/trigger entry price finer than the tick is now refused, not rounded
+  and not sent.
+- Missing `quotePrecision`: refused before sizing (fail closed). Missing
+  `symbolMeta` altogether was already refused by BUG-0501.
+- The cache is venue-independent, so a provider switch reuses the other
+  venue's precision: BUG-0961.
 
 ## Fix
 
-1. Capture the proxy response body for a failing attempt (dev only) and
-   name the rejected parameter from the venue's own error — do not guess
-   from the mirror.
-2. Format bracket prices (`tpPrice`/`slPrice`) to the symbol's price
-   precision before submission, everywhere the venue body is built.
-3. Preserve venue error code/message through the `/api/orders` proxy
-   instead of collapsing to a bare 502/generic error.
-4. Regression test with the captured failing body (fixture, no live
-   order in CI).
+Done in `fix/bracket-order-price-precision` (ADR-0035):
+
+1. Stop and targets round to `quotePrecision`, towards the entry, before
+   sizing; the rounded values are written back into the form.
+2. Missing or malformed `quotePrecision` refuses the calculation.
+3. A limit/trigger entry finer than the tick is refused, never moved.
+4. A target that would round below one tick is refused.
+5. The TP input mask and its spin step follow `quotePrecision`.
+
+Still open, separate paths: live grid stops (real money), bot entries (paper),
+and the venue response capture that would prove the cause.
 
 ## Acceptance criteria
 
@@ -75,10 +106,12 @@ rejected — attempts 2 may be a different failure than attempt 1.
       rejected parameter is named in this item
 - [ ] Root cause is identified from that response (not inferred from
       the mirror), and the fix addresses exactly it
-- [ ] Bracket prices are sent at symbol precision; a unit test asserts
-      the formatted `venueBody` for a SOL-like precision-2 symbol
+- [x] Bracket prices are formatted at symbol precision; a unit test asserts
+      the wire form for a precision-2 symbol (`formatApiNum`)
+- [ ] A full `venueBody` assertion waits for the live capture
 - [ ] A venue rejection surfaces its code/message in the UI instead of
-      only `apiErrors.generic` / bare 502
+      only `apiErrors.generic` (the client already receives `rawMessage`; the
+      mapping is unverified)
 - [ ] Targeted tests green; human review before merge (money path)
 
 ## Out of scope
@@ -94,3 +127,4 @@ rejected — attempts 2 may be a different failure than attempt 1.
   request discipline (bodies only, no credentials/signatures)
 - BUG-0001 — never guess an exchange's wire format for a call that
   moves money
+- ADR-0035 — bracket prices round towards the entry; entry prices never move

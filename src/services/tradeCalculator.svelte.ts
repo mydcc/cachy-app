@@ -9,17 +9,21 @@
 
 import { untrack } from "svelte";
 import { tradeState } from "../stores/trade.svelte";
+import { bracketPricePrecision } from "./calculatorService";
 
 /**
  * The exact input surface the calculator consumes, as one comparable key.
  *
- * The calculation still writes one derived field back into the store: in
- * ATR mode the stop loss is derived from the ATR inputs. That write-back
- * must not re-trigger the watcher, which used to be the job of a 250 ms
- * throttle. The key removes that failure mode by construction: in ATR mode
- * it contains the ATR inputs and never the stop, so the derived stop cannot
- * schedule its own recalculation. (The risk pair used to need the same
- * treatment; since the lens it holds no write-back at all — see below.)
+ * The calculation writes derived prices back into the store: in ATR mode the
+ * stop loss is derived from the ATR inputs, and BUG-0953 rounds the stop and
+ * the targets to the venue's price precision. That write-back must not
+ * re-trigger the watcher, which used to be the job of a 250 ms throttle. The
+ * key removes the ATR failure mode by construction: in ATR mode it contains
+ * the ATR inputs and never the stop, so the derived stop cannot schedule its
+ * own recalculation. The rounding write-back does change the key once, because
+ * the rounded targets are inputs; the next run is idempotent, so it converges.
+ * (The risk pair used to need the same treatment; since the lens it holds no
+ * write-back at all — see below.)
  *
  * The two-way risk pair is the subtle part. Only the side the trader actually
  * edits is an input:
@@ -33,12 +37,13 @@ import { tradeState } from "../stores/trade.svelte";
  * calculation holds no write-back into these fields at all. If a mode is
  * added here, it must be added there.
  *
- * One deliberate exception: when the calculation flips a *mode* the key does
- * track — the position-size lock auto-reset on a failed sizing — the key
- * changes and exactly one extra run follows, with the new mode's semantics.
- * That run is required, not a loop: the flip is one-way, so it converges.
+ * Two deliberate exceptions: when the calculation flips a *mode* the key does
+ * track — the position-size lock auto-reset on a failed sizing — and when it
+ * rounds a bracket price into the form. In both cases the key changes and
+ * exactly one extra run follows. That run is required, not a loop: both
+ * changes are one-way, so they converge.
  */
-function inputKey(s: typeof tradeState): string {
+export function inputKey(s: typeof tradeState): string {
   const targets = s.targets
     .map((t) => `${t.price ?? ""}|${t.percent ?? ""}|${t.isLocked ? 1 : 0}`)
     .join(",");
@@ -60,6 +65,8 @@ function inputKey(s: typeof tradeState): string {
     s.isPositionSizeLocked,
     s.lockedPositionSize,
     targets,
+    // BUG-0953: bracket prices round to this; it can arrive after the inputs.
+    bracketPricePrecision(s.symbol || ""),
   ];
 
   // Stop loss is an input only in manual mode; with ATR it is a result.
@@ -192,8 +199,9 @@ class TradeCalculator {
             $effect(() => {
                 // Reading every input here — inside `inputKey` — is what
                 // subscribes this effect to them. A re-run caused by anything
-                // else (including the calculation's own write-backs) produces
-                // the same key and stops here instead of chaining another run.
+                // else produces the same key and stops here instead of
+                // chaining another run; only the first rounding write-back
+                // changes the key, and that run converges.
                 const key = inputKey(tradeState);
                 if (key === this.lastInputKey) return;
                 this.lastInputKey = key;

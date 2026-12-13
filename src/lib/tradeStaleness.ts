@@ -90,8 +90,9 @@ export interface CalculationStaleness {
 }
 
 /**
- * The delta the calculator itself treats as "did not change"
- * (`calculatorService.ts:429`). Named so the two cannot drift apart quietly.
+ * The tolerance used to compare a calculated price with the one in the form.
+ * It absorbs representation noise; the calculator writes any real change back
+ * (BUG-0953), so this only keeps a stale calculation from blocking forever.
  */
 const UNPERSISTED_PRICE_DELTA = new Decimal("0.000001");
 
@@ -123,11 +124,10 @@ function stated(value: string | null | undefined): string | null {
 }
 
 /*
- * The calculator skips the store write-back when the derived stop moved
- * less than the delta above and assigns `currentTradeData` regardless — so
- * the calculation can hold a stop the store never received. Comparing
- * exactly would refuse that order forever, with no input that helps. Same
- * tolerance, so "agree" means what the calculator meant by "changed".
+ * The calculation can still hold a price the form never received — a restored
+ * snapshot, or a change made after the last run. Comparing exactly would
+ * refuse that order forever, with no input that helps. Same tolerance, so
+ * "agree" means the two numbers are the same at the calculator's resolution.
  */
 function priceAgrees(
   calculated: Decimal | null | undefined,
