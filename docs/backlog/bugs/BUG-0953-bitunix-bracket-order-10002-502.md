@@ -2,8 +2,7 @@
 id: BUG-0953
 title: "Bitunix bracket market order rejected (10002, then proxy 502) with an unrounded slPrice"
 type: bug
-status: in-progress
-assignee: claude
+status: ready
 branch: fix/bracket-order-price-precision
 priority: P1
 area: exchange
@@ -85,6 +84,18 @@ Still sending unrounded prices (not built by the calculator, open here):
   `symbolMeta` altogether was already refused by BUG-0501.
 - The cache is venue-independent, so a provider switch reuses the other
   venue's precision: BUG-0961.
+
+## State (2026-12-13)
+
+The branch `fix/bracket-order-price-precision` merged as #4964. That covers the
+bracket-price precision part; the live capture, the UI surfacing of a venue
+rejection and the open grid-stop path are criteria that remain unchecked, so the
+item is **not** done.
+
+The `in-progress` claim was dropped after that merge: a merged branch with a
+live claim fails `npm run backlog:check:stale` for every open PR and stops other
+agents from picking the item up. Whoever continues starts from the open criteria
+above, not from the branch.
 
 ## Fix
 
