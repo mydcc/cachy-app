@@ -797,7 +797,7 @@ export function getVisualRiskRadarData(journal: JournalEntry[], context?: Journa
   // Expectancy (in R). perf.expectancy itself is per-trade in $, not R, so
   // avgRMultiple is used below instead.
   // audit: radar scores are 0-100 display values — f64 per ADR-0021
-  const avgR = perf?.avgRMultiple.toNumber() || 0;
+  const avgR = perf?.avgRMultiple?.toNumber() || 0;
   // Benchmark 0.5R per trade = 100?
   const expScore = Math.min(Math.max(avgR, 0), 1) * 100;
 

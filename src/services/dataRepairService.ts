@@ -17,11 +17,35 @@
 
 import { apiService, ApiStatusError, type Kline } from "./apiService";
 import { calculator } from "../lib/calculator";
+import { isClosedTradeStatus } from "../lib/calculators/stats";
 import { normalizeSymbol } from "../utils/symbolUtils";
 import { logger } from "./logger";
 import { journalRepairPort } from "./journalRepairPort";
 import { settingsState } from "../stores/settings.svelte";
 import pLimit from "p-limit";
+
+/**
+ * Selects an MFE/MAE candle resolution from a trade's actual duration so
+ * short scalps get fine-grained 1m/5m excursions and multi-day swings stay
+ * within candle fetch limits, without requiring a global timeframe setting.
+ */
+export function selectMfeMaeInterval(
+  entryDate?: string,
+  exitDate?: string,
+): "1m" | "5m" | "15m" | "1h" {
+  if (!entryDate || !exitDate) return "5m";
+  const start = new Date(entryDate).getTime();
+  const end = new Date(exitDate).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return "5m";
+  }
+  const durationMs = end - start;
+  const HOUR_MS = 60 * 60 * 1000;
+  if (durationMs <= 2 * HOUR_MS) return "1m";
+  if (durationMs <= 24 * HOUR_MS) return "5m";
+  if (durationMs <= 7 * 24 * HOUR_MS) return "15m";
+  return "1h";
+}
 
 // Helper to try multiple providers
 async function fetchSmartKlines(
@@ -191,7 +215,7 @@ export const dataRepairService = {
     const trades = journalRepairPort().entries;
     let count = 0;
     for (const t of trades) {
-      if ((t.status === "Won" || t.status === "Lost") && !t.atrValue) {
+      if (isClosedTradeStatus(t.status) && !t.atrValue) {
         count++;
       }
     }
@@ -212,7 +236,7 @@ export const dataRepairService = {
     const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
       (t) =>
-        (t.status === "Won" || t.status === "Lost") && (force || !t.atrValue),
+        isClosedTradeStatus(t.status) && (force || !t.atrValue),
     );
 
     const total = targets.length;
@@ -403,7 +427,7 @@ export const dataRepairService = {
     let count = 0;
     for (const t of trades) {
       if (
-        (t.status === "Won" || t.status === "Lost") &&
+        isClosedTradeStatus(t.status) &&
         (t.mfe === undefined || t.mae === undefined)
       ) {
         count++;
@@ -421,7 +445,7 @@ export const dataRepairService = {
     const allTrades = journalRepairPort().entries;
     const targets = allTrades.filter(
       (t) =>
-        (t.status === "Won" || t.status === "Lost") &&
+        isClosedTradeStatus(t.status) &&
         (t.mfe === undefined || t.mae === undefined),
     );
 
@@ -434,10 +458,6 @@ export const dataRepairService = {
     let processed = 0;
     let failed = 0;
     const Decimal = (await import("decimal.js")).default;
-
-    // Use configured timeframe (requested by user to be configurable)
-    // Default to 5m for MFE/MAE if not set, or use the repairTimeframe
-    const interval = settingsState.repairTimeframe || "5m";
 
     const limit = pLimit(5); // Concurrency limit
 
@@ -453,13 +473,19 @@ export const dataRepairService = {
         default: return 5 * 60 * 1000; // default 5m
       }
     };
-    const msPerCandle = parseIntervalMs(interval);
-    const MAX_SPAN_MS = 900 * msPerCandle; // safe limit < 1000
 
-    // Group by symbol and provider
-    const chunks: { symbol: string, provider?: "bitunix" | "bitget" | "custom", startTs: number, endTs: number, trades: typeof targets }[] = [];
+    // Group by symbol, provider, and duration-derived interval
+    const chunks: {
+      symbol: string;
+      provider?: "bitunix" | "bitget" | "custom";
+      interval: string;
+      msPerCandle: number;
+      startTs: number;
+      endTs: number;
+      trades: typeof targets;
+    }[] = [];
 
-    const symbolGroups = new Map<string, typeof targets>();
+    const symbolGroups = new Map<string, { interval: string; trades: typeof targets }>();
     for (const t of targets) {
       if (!t.entryDate || !t.exitDate) {
         failed++;
@@ -475,12 +501,18 @@ export const dataRepairService = {
         onProgress(processed, total, `Skipped ${t.symbol}...`);
         continue;
       }
-      const k = `${t.symbol}_${t.provider || 'default'}`;
-      if (!symbolGroups.has(k)) symbolGroups.set(k, []);
-      symbolGroups.get(k)!.push(t);
+      const tradeInterval = selectMfeMaeInterval(t.entryDate, t.exitDate);
+      const k = `${t.symbol}_${t.provider || 'default'}_${tradeInterval}`;
+      if (!symbolGroups.has(k)) {
+        symbolGroups.set(k, { interval: tradeInterval, trades: [] });
+      }
+      symbolGroups.get(k)!.trades.push(t);
     }
 
-    for (const groupTrades of symbolGroups.values()) {
+    for (const { interval: chunkInterval, trades: groupTrades } of symbolGroups.values()) {
+      const msPerCandle = parseIntervalMs(chunkInterval);
+      const MAX_SPAN_MS = 900 * msPerCandle; // safe limit < 1000
+
       // Sort by entry time
       groupTrades.sort((a, b) => new Date(a.entryDate!).getTime() - new Date(b.entryDate!).getTime());
 
@@ -490,7 +522,15 @@ export const dataRepairService = {
         const e = new Date(t.exitDate!).getTime();
 
         if (!currentChunk) {
-          currentChunk = { symbol: t.symbol, provider: t.provider, startTs: s, endTs: e, trades: [t] };
+          currentChunk = {
+            symbol: t.symbol,
+            provider: t.provider,
+            interval: chunkInterval,
+            msPerCandle,
+            startTs: s,
+            endTs: e,
+            trades: [t],
+          };
         } else {
           const proposedEnd = Math.max(currentChunk.endTs, e);
           if (proposedEnd - currentChunk.startTs <= MAX_SPAN_MS) {
@@ -498,7 +538,15 @@ export const dataRepairService = {
             currentChunk.trades.push(t);
           } else {
             chunks.push(currentChunk);
-            currentChunk = { symbol: t.symbol, provider: t.provider, startTs: s, endTs: e, trades: [t] };
+            currentChunk = {
+              symbol: t.symbol,
+              provider: t.provider,
+              interval: chunkInterval,
+              msPerCandle,
+              startTs: s,
+              endTs: e,
+              trades: [t],
+            };
           }
         }
       }
@@ -511,7 +559,7 @@ export const dataRepairService = {
         // response are fully assembled; never trust a partial window (BUG-0479).
         const result = await fetchKlinesForRange(
           chunk.symbol,
-          interval,
+          chunk.interval,
           chunk.startTs,
           chunk.endTs,
           chunk.provider
@@ -525,12 +573,12 @@ export const dataRepairService = {
 
               const tradeKlines = result.klines.filter(k => {
                 const kt = Number(k.time);
-                return kt + msPerCandle > startTs && kt <= endTs;
+                return kt + chunk.msPerCandle > startTs && kt <= endTs;
               });
 
               // Abort instead of persisting a truncated calculation: a partial
               // window would stamp the journal with wrong MFE/MAE forever.
-              if (tradeKlines.length > 0 && repairWindowCovers(tradeKlines, startTs, endTs, msPerCandle)) {
+              if (tradeKlines.length > 0 && repairWindowCovers(tradeKlines, startTs, endTs, chunk.msPerCandle)) {
                 let highest = new Decimal(0);
                 let lowest = new Decimal(tradeKlines[0].low);
 

@@ -25,6 +25,7 @@
     import { dataRepairService } from "../../services/dataRepairService";
     import { imgbbService } from "../../services/imgbbService";
     import { calculator } from "../../lib/calculator";
+    import { calculateTradeRMultiple } from "../../lib/calculators/stats";
     import { sortJournalRows } from "../../lib/journalSort";
     import {
         isJournalDateInRange,
@@ -641,22 +642,46 @@
         groupBySymbol
             ? Object.entries(
                   calculator.calculateSymbolPerformance(processedTrades),
-              ).map(([symbol, data]) => ({
-                  id: `group-${symbol}`,
-                  symbol,
-                  isGroup: true as const,
-                  totalTrades: data.totalTrades,
-                  wonTrades: data.wonTrades,
-                  totalProfitLoss: data.totalProfitLoss,
-                  date: new Date().toISOString(),
-                  tradeType: "group" as const,
-                  entryPrice: new Decimal(0),
-                  totalNetProfit: data.totalProfitLoss,
-                  totalRR: new Decimal(0),
-                  totalFees: new Decimal(0),
-                  status: "Group" as const,
-                  trades: processedTrades.filter((t) => t.symbol === symbol),
-              }))
+              ).map(([symbol, data]) => {
+                  const symbolTrades = processedTrades.filter((t) => t.symbol === symbol);
+                  let totalFees = new Decimal(0);
+                  let rrSum = new Decimal(0);
+                  let rrCount = 0;
+
+                  for (const t of symbolTrades) {
+                      const fee =
+                          t.totalFees ??
+                          t.fees ??
+                          (t.entryFee || t.exitFee
+                              ? new Decimal(t.entryFee || 0).plus(t.exitFee || 0)
+                              : new Decimal(0));
+                      totalFees = totalFees.plus(
+                          fee instanceof Decimal ? fee : new Decimal(fee),
+                      );
+                      const rVal = calculateTradeRMultiple(t);
+                      if (rVal !== null) {
+                          rrSum = rrSum.plus(rVal);
+                          rrCount++;
+                      }
+                  }
+
+                  return {
+                      id: `group-${symbol}`,
+                      symbol,
+                      isGroup: true as const,
+                      totalTrades: data.totalTrades,
+                      wonTrades: data.wonTrades,
+                      totalProfitLoss: data.totalProfitLoss,
+                      date: new Date().toISOString(),
+                      tradeType: "group" as const,
+                      entryPrice: new Decimal(0),
+                      totalNetProfit: data.totalProfitLoss,
+                      totalRR: rrCount > 0 ? rrSum.div(rrCount) : new Decimal(0),
+                      totalFees,
+                      status: "Group" as const,
+                      trades: symbolTrades,
+                  };
+              })
             : [],
     );
 
@@ -754,26 +779,30 @@
     }
 
     let filteredPerformance = $derived(
-        calculator.calculatePerformanceStats(processedTrades) || {
-            totalTrades: 0,
-            winRate: 0,
-            profitFactor: new Decimal(0),
-            maxDrawdown: new Decimal(0),
-            avgRMultiple: new Decimal(0),
-        },
+        calculator.calculatePerformanceStats(processedTrades),
     );
     let filteredJournal = $derived(
         calculator.calculateJournalStats(processedTrades),
     );
 
     let performanceData = $derived({
-        ...filteredPerformance,
-        totalPnl: filteredJournal.totalNetProfit?.toNumber() || 0,
-        profitFactor: filteredPerformance.profitFactor?.toNumber() || 0,
-        maxDrawdown: filteredPerformance.maxDrawdown?.toNumber() || 0,
+        totalTrades: filteredPerformance?.totalTrades ?? 0,
+        winRate: filteredPerformance ? filteredPerformance.winRate : null,
+        totalPnl: filteredPerformance
+            ? (filteredJournal.totalNetProfit?.toNumber() ?? 0)
+            : null,
+        profitFactor:
+            filteredPerformance && filteredPerformance.profitFactor.isFinite()
+                ? filteredPerformance.profitFactor.toNumber()
+                : null,
+        maxDrawdown: filteredPerformance
+            ? filteredPerformance.maxDrawdown.toNumber()
+            : null,
     });
     let qualityData = $derived({
-        avgR: filteredPerformance.avgRMultiple?.toNumber() || 0,
+        avgR: filteredPerformance?.avgRMultiple
+            ? filteredPerformance.avgRMultiple.toNumber()
+            : null,
     });
 
     async function handleScreenshotUpload(id: number | string, file: File) {

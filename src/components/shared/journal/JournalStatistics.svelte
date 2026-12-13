@@ -19,15 +19,15 @@
     import { _ } from "../../../locales/i18n";
 
     interface PerformanceData {
-        totalPnl?: number;
-        winRate?: number;
-        profitFactor?: number;
-        totalTrades?: number;
-        maxDrawdown?: number;
+        totalPnl?: number | null;
+        winRate?: number | null;
+        profitFactor?: number | null;
+        totalTrades?: number | null;
+        maxDrawdown?: number | null;
     }
 
     interface QualityData {
-        avgR?: number;
+        avgR?: number | null;
     }
 
     interface Props {
@@ -45,6 +45,33 @@
         minimal = false,
         currency = "USDT",
     }: Props = $props();
+
+    let hasTrades = $derived((performanceData?.totalTrades ?? 0) > 0);
+    let pnlVal = $derived(
+        hasTrades && performanceData?.totalPnl != null && Number.isFinite(performanceData.totalPnl)
+            ? performanceData.totalPnl
+            : null,
+    );
+    let winRateVal = $derived(
+        hasTrades && performanceData?.winRate != null && Number.isFinite(performanceData.winRate)
+            ? performanceData.winRate
+            : null,
+    );
+    let pfVal = $derived(
+        hasTrades && performanceData?.profitFactor != null && Number.isFinite(performanceData.profitFactor)
+            ? performanceData.profitFactor
+            : null,
+    );
+    let avgRVal = $derived(
+        hasTrades && qualityData?.avgR != null && Number.isFinite(qualityData.avgR)
+            ? qualityData.avgR
+            : null,
+    );
+    let maxDdVal = $derived(
+        hasTrades && performanceData?.maxDrawdown != null && Number.isFinite(performanceData.maxDrawdown)
+            ? performanceData.maxDrawdown
+            : null,
+    );
 </script>
 
 {#if isPro}
@@ -56,12 +83,12 @@
                     <span class="mini-label">{$_("journal.stats.totalPnL")}</span>
                     <span
                         class="mini-value"
-                        class:positive={(performanceData?.totalPnl ?? 0) >= 0}
-                        class:negative={(performanceData?.totalPnl ?? 0) < 0}
+                        class:positive={pnlVal !== null && pnlVal >= 0}
+                        class:negative={pnlVal !== null && pnlVal < 0}
                     >
-                        {(performanceData?.totalPnl ?? 0) >= 0 ? "+" : ""}{(
-                            performanceData?.totalPnl ?? 0
-                        ).toFixed(0)} {currency}
+                        {pnlVal === null
+                            ? "—"
+                            : `${pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(0)} ${currency}`}
                     </span>
                 </div>
 
@@ -69,7 +96,7 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.winRate")}</span>
                     <span class="mini-value">
-                        {(performanceData?.winRate ?? 0).toFixed(0)}%
+                        {winRateVal === null ? "—" : `${winRateVal.toFixed(0)}%`}
                     </span>
                 </div>
 
@@ -77,7 +104,7 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.profitFactor")}</span>
                     <span class="mini-value">
-                        {(performanceData?.profitFactor ?? 0).toFixed(1)}
+                        {pfVal === null ? "—" : pfVal.toFixed(1)}
                     </span>
                 </div>
 
@@ -93,15 +120,15 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.avgRR")}</span>
                     <span class="mini-value">
-                        {(qualityData?.avgR ?? 0).toFixed(1)}R
+                        {avgRVal === null ? "—" : `${avgRVal.toFixed(1)}R`}
                     </span>
                 </div>
 
                 <!-- Max DD -->
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.maxDrawdown")}</span>
-                    <span class="mini-value negative">
-                        -{(performanceData?.maxDrawdown ?? 0).toFixed(0)} {currency}
+                    <span class="mini-value" class:negative={maxDdVal !== null}>
+                        {maxDdVal === null ? "—" : `-${maxDdVal.toFixed(0)} ${currency}`}
                     </span>
                 </div>
             </div>
@@ -112,12 +139,12 @@
                     <div class="stat-label">{$_("journal.stats.totalPnL")}</div>
                     <div
                         class="stat-value"
-                        class:positive={(performanceData?.totalPnl ?? 0) >= 0}
-                        class:negative={(performanceData?.totalPnl ?? 0) < 0}
+                        class:positive={pnlVal !== null && pnlVal >= 0}
+                        class:negative={pnlVal !== null && pnlVal < 0}
                     >
-                        {(performanceData?.totalPnl ?? 0) >= 0 ? "+" : ""}{(
-                            performanceData?.totalPnl ?? 0
-                        ).toFixed(2)} {currency}
+                        {pnlVal === null
+                            ? "—"
+                            : `${pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(2)} ${currency}`}
                     </div>
                 </div>
 
@@ -126,10 +153,10 @@
                     <div class="stat-label">{$_("journal.stats.winRate")}</div>
                     <div
                         class="stat-value"
-                        class:positive={(performanceData?.winRate ?? 0) >= 50}
-                        class:neutral={(performanceData?.winRate ?? 0) < 50}
+                        class:positive={winRateVal !== null && winRateVal >= 50}
+                        class:neutral={winRateVal === null || winRateVal < 50}
                     >
-                        {(performanceData?.winRate ?? 0).toFixed(1)}%
+                        {winRateVal === null ? "—" : `${winRateVal.toFixed(1)}%`}
                     </div>
                 </div>
 
@@ -138,10 +165,10 @@
                     <div class="stat-label">{$_("journal.stats.profitFactor")}</div>
                     <div
                         class="stat-value"
-                        class:positive={(performanceData?.profitFactor ?? 0) >= 1.5}
-                        class:neutral={(performanceData?.profitFactor ?? 0) < 1.5}
+                        class:positive={pfVal !== null && pfVal >= 1.5}
+                        class:neutral={pfVal === null || pfVal < 1.5}
                     >
-                        {(performanceData?.profitFactor ?? 0).toFixed(2)}
+                        {pfVal === null ? "—" : pfVal.toFixed(2)}
                     </div>
                 </div>
 
@@ -158,18 +185,18 @@
                     <div class="stat-label">{$_("journal.stats.avgRR")}</div>
                     <div
                         class="stat-value"
-                        class:positive={(qualityData?.avgR ?? 0) >= 1}
-                        class:neutral={(qualityData?.avgR ?? 0) < 1}
+                        class:positive={avgRVal !== null && avgRVal >= 1}
+                        class:neutral={avgRVal === null || avgRVal < 1}
                     >
-                        {(qualityData?.avgR ?? 0).toFixed(2)}R
+                        {avgRVal === null ? "—" : `${avgRVal.toFixed(2)}R`}
                     </div>
                 </div>
 
                 <!-- Max Drawdown -->
                 <div class="stat-card">
                     <div class="stat-label">{$_("journal.stats.maxDrawdown")}</div>
-                    <div class="stat-value negative">
-                        -{(performanceData?.maxDrawdown ?? 0).toFixed(2)} {currency}
+                    <div class="stat-value" class:negative={maxDdVal !== null}>
+                        {maxDdVal === null ? "—" : `-${maxDdVal.toFixed(2)} ${currency}`}
                     </div>
                 </div>
             </div>
