@@ -2,8 +2,7 @@
 id: BUG-0954
 title: "Open Bitunix position appears in History, Positions tab stays empty, older History trades missing"
 type: bug
-status: in-progress
-assignee: claude
+status: ready
 branch: fix/positions-tab-and-history
 priority: P1
 area: exchange
@@ -71,6 +70,17 @@ Positions apparently ran only on chart mount.
 - Point 3: **open**. Venue docs: history reaches back 90 days at most
   (3 days for cancelled orders) and the request sends no `skip`. Age of
   the missing trades is unknown.
+
+## State (2026-12-13)
+
+The branch `fix/positions-tab-and-history` merged as #4956, which covers point 2
+(REST reconciliation every 5 s). Point 3 and most acceptance criteria are still
+open (see Progress and Acceptance criteria), so the item is **not** done.
+
+The `in-progress` claim was dropped after that merge: a merged branch with a
+live claim fails `npm run backlog:check:stale` for every open PR and stops other
+agents from picking the item up. Whoever continues this starts from the
+remaining criteria above, not from the branch.
 
 ## Cause
 
