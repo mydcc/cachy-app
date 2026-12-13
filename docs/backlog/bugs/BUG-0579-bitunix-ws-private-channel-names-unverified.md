@@ -162,10 +162,13 @@ spellings on the authenticated private socket and listened for a push.
   per-channel confirm in 20 s idle). Whether explicit subscribe is
   required or the venue auto-subscribes after login is untested — the
   probe subscribed both spellings. The fix subscribes explicitly, which
-  works either way.
+  works either way. **Mandatory follow-up, must not be forgotten:**
+  FEAT-0949 protocol B (no-subscribe phase, then explicit-only phase).
 - **`tp_sl` vs `tpsl`:** no TP/SL event occurred (that needs an order,
   which needs the account holder's explicit permission). Still
-  unverified; carried forward in FEAT-0949.
+  unverified. **Mandatory follow-up, must not be forgotten:**
+  FEAT-0949 protocol A — the account holder opens the test order
+  himself (confirmed willing 2026-12-13); the agent only observes.
 
 Fix in this item's PR: parse `{op:"login", data.result}` (fail-closed —
 subscribe only on explicit `result:true`), subscribe `balance`, dispatch
@@ -192,8 +195,9 @@ notes, circular citation replaced.
 - [x] The circular citation in `subscribePrivate` is replaced with the
       observed evidence / unverified status
 - [ ] `tp_sl` vs `tpsl` settled with a credentialed TP/SL event — open,
-      tracked in FEAT-0949 (needs explicit account-holder permission if
-      an order is required)
+      FEAT-0949 protocol A (account holder opens the test order himself)
+- [ ] Auto-subscribe vs explicit subscribe settled — open, FEAT-0949
+      protocol B (no-subscribe phase, then explicit-only phase)
 
 ## Links
 

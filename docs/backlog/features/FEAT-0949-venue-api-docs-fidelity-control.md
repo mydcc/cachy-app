@@ -81,22 +81,70 @@ For **both** `docs/bitunix-api/` and `docs/bitget-api/`:
    envelopes for the private sockets of both venues are documented from
    observed frames where obtainable without orders; where not obtainable,
    marked unverified rather than inferred from other venues.
-4. **Remaining BUG-0579 open point: `tp_sl` vs `tpsl`.** Settle it with a
-   credentialed check. A balance-style transfer cannot trigger a TP/SL
-   event; if an order (or TP/SL attach) is required, that needs the
-   account holder's explicit permission for that specific action — orders
-   are never placed by an agent on spec. Until then the name stays marked
-   unverified in code, mirror, and this item.
-5. **Repeatable control, not a one-off.** Add a dated re-check procedure
+4. **Remaining BUG-0579 open point: `tp_sl` vs `tpsl` — mandatory, must
+   not be forgotten.** Settle it with a credentialed check (test
+   protocol A below). A balance-style transfer cannot trigger a TP/SL
+   event; a TP/SL event needs an order, and that order is opened by the
+   account holder personally — an agent never places, modifies, or
+   cancels orders on spec, not even "test" ones. The account holder
+   confirmed on 2026-12-13 that he is willing to open such a test order
+   himself. Until the check runs, the name stays marked unverified in
+   code, mirror, and this item, and BUG-0579 stays open.
+5. **Auto-subscribe vs explicit subscribe — mandatory, must not be
+   forgotten.** The 2026-12-13 probe subscribed both spellings, so it
+   proved the channel *name* `balance` but not whether the venue
+   auto-subscribes all private channels after login or requires an
+   explicit `subscribe`. Settle it with test protocol B below and record
+   the outcome in the mirror; if explicit subscribe turns out to be
+   required, the BUG-0579 fix is validated as-is, if auto-subscribe is
+   the rule, the explicit subscribe stays (harmless, observed working)
+   and the mirror says so.
+6. **Repeatable control, not a one-off.** Add a dated re-check procedure
    (vendor changelog pages in both mirrors, crawl-date stamps in each
    `README.md`, and a checklist in `12_doc_defects.md`) so the next audit
    is a diff, not an excavation. Note explicitly what cannot be controlled
    without credentials.
-6. **Code divergences filed, not silently fixed here.** Where the control
+7. **Code divergences filed, not silently fixed here.** Where the control
    pass finds code consuming a wrong/undocumented wire shape, file or link
    a bug item per divergence (money paths: human review before merge, per
    AGENTS.md) — this item controls the *docs*; code fixes ride their own
    items/PRs like BUG-0579's did.
+
+## Test protocols (mandatory follow-ups from BUG-0579)
+
+Both protocols run credentialed in the account holder's own browser
+session on the private Bitunix socket. The agent only *observes* frames
+(probe subscribed to both spellings where stated); the account holder
+performs every value-moving action himself. No order is ever placed,
+modified, or cancelled by an agent.
+
+### Protocol A — `tp_sl` vs `tpsl`
+
+1. Agent arms the frame probe on the private socket and confirms
+   "listening" (login reply observed, probe subscribed to
+   `position, order, wallet, tp_sl, balance, tpsl`).
+2. Account holder opens his smallest test position/order himself, with a
+   TP/SL bracket attached, at a pre-agreed minute.
+3. Agent records every private push verbatim: subscribe ack/none per
+   spelling, and the literal `ch` of any TP/SL attach/detach, fill, or
+   cancel push.
+4. Account holder closes/cancels and removes TP/SL himself immediately
+   after the frames were seen.
+5. Outcome recorded in BUG-0579, `08_websocket.md`, and
+   `12_doc_defects.md`; if the venue name differs from `tp_sl`, code +
+   dispatch + whitelist are corrected in their own PR (human review).
+
+### Protocol B — auto-subscribe vs explicit subscribe
+
+1. Fresh private login; probe sends **no** `subscribe` at all.
+2. Account holder triggers a balance change himself (1 USDT
+   Futures→Spot transfer, as on 2026-12-13).
+3. Push arrives without any subscribe → venue auto-subscribes after
+   login. No push within ~60 s → repeat with an explicit
+   `subscribe {ch:"balance"}` only; push then proves explicit subscribe
+   is required. Record ack/none per phase.
+4. Outcome recorded in the mirror (Login section) and BUG-0579; code
+   keeps the explicit subscribe either way unless the venue punishes it.
 
 ## Acceptance criteria
 
@@ -106,22 +154,27 @@ For **both** `docs/bitunix-api/` and `docs/bitget-api/`:
 - [ ] Private-socket reply envelopes (login/connect/subscribe/error) for
       both venues documented from observed frames, or explicitly marked
       unverified with the missing trigger named
-- [ ] `tp_sl` vs `tpsl` settled with a credentialed check, or recorded as
-      still open with the exact permission/trigger it needs (no order
-      placed without explicit account-holder permission)
+- [ ] `tp_sl` vs `tpsl` settled via protocol A (account holder opens the
+      test order himself; agent observes only), or recorded as still
+      open with the exact missing trigger — this criterion may not be
+      dropped silently
+- [ ] Auto-subscribe vs explicit subscribe settled via protocol B
+      (no-subscribe phase, then explicit-only phase), outcome recorded
+      in the mirror — this criterion may not be dropped silently
 - [ ] All corrections to transcribed vendor values carry explicit
       correction notes; no silent repairs remain undeclared in either
       `12_doc_defects.md`
 - [ ] Both `README.md` files carry a current crawl/re-check date and the
-      repeatable re-check procedure from step 5
+      repeatable re-check procedure from step 6
 - [ ] Every code divergence found is filed as its own backlog item and
       linked from here; none is silently fixed inside this item
 - [ ] `npm run backlog:check` green; all relative links resolve
 
 ## Out of scope
 
-- Placing orders (or attaching TP/SL) to manufacture test events without
-  the account holder's explicit permission for that action.
+- Placing, modifying, or cancelling orders by an agent, even test ones.
+  In protocol A the account holder opens/closes any test order himself;
+  the agent only observes wire frames.
 - Entering or handling API credentials beyond what a credentialed check
   in the account holder's own browser session already provides.
 - Changing integration code (except doc comments/citations that point at
