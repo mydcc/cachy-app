@@ -65,14 +65,20 @@ const IDs = {
 
 // --- Helper Functions ---
 
+/**
+ * True while the keystroke belongs to a field, so typing never acts.
+ *
+ * Both halves are needed and neither may be ANDed away: a form field is not
+ * `contenteditable` (browsers report `false` there), and a rich-text host is
+ * not an `input`. The old conjunction asked for both at once, which was never
+ * true in a browser, so every direct-mode binding fired while the trader typed.
+ */
 function isInputActive(): boolean {
-  const activeElement = document.activeElement;
+  const activeElement = document.activeElement as HTMLElement | null;
   if (!activeElement) return false;
   const tagName = activeElement.tagName.toLowerCase();
-  return (
-    (tagName === "input" || tagName === "textarea" || tagName === "select") &&
-    (activeElement as HTMLElement).isContentEditable !== false
-  );
+  if (tagName === "input" || tagName === "textarea" || tagName === "select") return true;
+  return activeElement.isContentEditable === true;
 }
 
 function focusElement(id: string) {
