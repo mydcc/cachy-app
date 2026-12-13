@@ -55,7 +55,7 @@
 <section class="settings-section animate-fade-in">
     <SettingsGrid cols={3}>
         <!-- Language -->
-        <div class="field-group">
+        <div data-setting-id="visuals.appearance.language" class="field-group">
             <label for="lang-select"
                 >{$_("settings.language")}</label
             >
@@ -71,7 +71,7 @@
         </div>
 
         <!-- Theme -->
-        <div class="field-group">
+        <div data-setting-id="visuals.appearance.theme" class="field-group">
             <label for="theme-select">{$_("settings.theme")}</label>
             <select
                 id="theme-select"
@@ -89,7 +89,7 @@
         </div>
 
         <!-- Font -->
-        <div class="field-group">
+        <div data-setting-id="visuals.appearance.fontFamily" class="field-group">
             <label for="font-select"
                 >{$_("settings.fontFamily")}</label
             >
@@ -109,7 +109,7 @@
 
     <!-- Tooltips -->
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
-        <label class="toggle-card">
+        <label data-setting-id="visuals.appearance.tooltips" class="toggle-card">
             <div class="flex flex-col">
                 <span class="text-sm font-medium">
                     {$_("settings.showTooltips")}
@@ -124,7 +124,7 @@
 
     <!-- Glassmorphism -->
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
-        <div class="toggle-card flex-col items-start gap-4">
+        <div data-setting-id="visuals.appearance.glassmorphism" class="toggle-card flex-col items-start gap-4">
             <div class="flex justify-between items-center w-full">
                 <div class="flex flex-col">
                     <span class="text-sm font-medium">
@@ -200,7 +200,7 @@
 
     <!-- Burning Borders -->
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
-        <div class="toggle-card flex-col items-start gap-4">
+        <div data-setting-id="visuals.appearance.burningBorders" class="toggle-card flex-col items-start gap-4">
             <div class="flex justify-between items-center w-full">
                 <div class="flex flex-col">
                     <span class="text-sm font-medium">
@@ -443,7 +443,7 @@
 
     <!-- Sentiment Topline (Three.js WebGL) -->
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
-        <div class="toggle-card flex-col items-start gap-4">
+        <div data-setting-id="visuals.appearance.ambientTopline" class="toggle-card flex-col items-start gap-4">
             <div class="flex justify-between items-center w-full">
                 <div class="flex flex-col">
                     <span class="text-sm font-medium">
@@ -631,7 +631,7 @@
     </div>
     <!-- Rendering -->
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
-        <div class="field-group">
+        <div data-setting-id="visuals.appearance.visualQuality" class="field-group">
             <label for="visual-quality-select"
                 >{$_("settings.visuals.visualQuality")}</label
             >

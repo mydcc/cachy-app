@@ -346,7 +346,7 @@
 
 <section class="settings-section animate-fade-in">
     <SettingsGrid gap="gap-4">
-        <label class="toggle-card gap-3">
+        <label data-setting-id="visuals.layout.sidebars" class="toggle-card gap-3">
             <div class="flex flex-col min-w-0 flex-1">
                 <span class="text-sm font-medium"
                     >{$_("settings.showSidebars")}</span
@@ -359,7 +359,7 @@
             <Toggle bind:checked={settingsState.showSidebars} />
         </label>
 
-        <label class="toggle-card gap-3">
+        <label data-setting-id="visuals.layout.sidePanel" class="toggle-card gap-3">
             <div class="flex flex-col min-w-0 flex-1">
                 <span class="text-sm font-medium"
                     >{$_("settings.enableSidePanel")}</span
@@ -384,7 +384,7 @@
             <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase mb-2">
                 {$_("settings.newsArticlesTitle")}
             </h4>
-            <div class="toggle-card news-card flex-col items-start gap-2">
+            <div data-setting-id="visuals.layout.newsOpenBehavior" class="toggle-card news-card flex-col items-start gap-2">
                 <div class="flex justify-between items-center w-full">
                     <div class="flex flex-col min-w-0 flex-1">
                         <span class="text-sm font-medium">{$_("settings.newsOpenBehavior")}</span>
@@ -462,7 +462,7 @@
             <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase mb-2">
                 {$_("settings.densityTitle")}
             </h4>
-            <div class="field-group">
+            <div data-setting-id="visuals.layout.density" class="field-group">
                 <label for="density-mode">{$_("settings.densityLabel")}</label>
                 <select
                     id="density-mode"
@@ -485,7 +485,7 @@
             <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase mb-2">
                 {$_("settings.dockingTitle")}
             </h4>
-            <label class="toggle-card mb-4 gap-3">
+            <label data-setting-id="visuals.layout.dockingCentered" class="toggle-card mb-4 gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium">{$_("settings.dockingCentered")}</span>
                     <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.dockingCenteredDesc")}</span>
@@ -495,7 +495,7 @@
                     bind:checked={settingsState.enableDockingCentered}
                 />
             </label>
-            <div class="field-group">
+            <div data-setting-id="visuals.layout.dockingPosition" class="field-group">
                 <label for="docking-position">{$_("settings.dockingPosition")}</label>
                 <select id="docking-position" bind:value={settingsState.dockingPosition} class="input-field w-full">
                     <option value="top">{$_("settings.dockingTop")}</option>
@@ -510,7 +510,7 @@
             <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase mb-2">
                 {$_("settings.windowBehaviorTitle")}
             </h4>
-            <label class="toggle-card gap-3">
+            <label data-setting-id="visuals.layout.focusFollowsMouse" class="toggle-card gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium">{$_("settings.focusFollowsMouse")}</span>
                     <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.focusFollowsMouseDesc")}</span>
@@ -527,7 +527,7 @@
              rule plus one per symbol. A rule applies on the next open, and
              only "Apply now" touches a window that is already open. -->
         <div class="col-span-full border-t border-[var(--border-color)] pt-4">
-            <div class="flex items-center gap-1.5 mb-3">
+            <div data-setting-id="visuals.layout.windowRules" class="flex items-center gap-1.5 mb-3">
                 <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase">
                     {$_("settings.windowRulesTitle")}
                 </h4>
