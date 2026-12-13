@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
+import { Decimal } from "decimal.js";
+
+const mockDeleteTrade = vi.fn();
+
+vi.mock("../../services/app", () => ({
+    app: {
+        importFromCSV: vi.fn(),
+        deleteTrade: (...args: unknown[]) => mockDeleteTrade(...args),
+        updateTrade: vi.fn(),
+        syncBitunixHistory: vi.fn(),
+        exportToCSV: vi.fn(),
+        clearJournal: vi.fn(),
+    },
+}));
+
+import JournalContent from "./JournalContent.svelte";
+import WindowContainer from "./windows/WindowContainer.svelte";
+import { journalState } from "../../stores/journal.svelte";
+import { marketState } from "../../stores/market.svelte";
+import { windowManager } from "../../lib/windows/WindowManager.svelte";
+import type { JournalEntry } from "../../stores/types";
+
+function makeEntry(overrides: Partial<JournalEntry> = {}): JournalEntry {
+    return {
+        id: "e-wave1",
+        date: "2026-01-02T00:00:00.000Z",
+        entryDate: "2026-01-02T00:00:00.000Z",
+        exitDate: "2026-01-02T06:00:00.000Z",
+        symbol: "BTCUSDT",
+        tradeType: "long",
+        status: "Won",
+        accountSize: new Decimal(10000),
+        riskPercentage: new Decimal(1),
+        leverage: new Decimal(1),
+        fees: new Decimal(0),
+        entryPrice: new Decimal(100),
+        stopLossPrice: new Decimal(90),
+        totalRR: new Decimal("1"),
+        totalNetProfit: new Decimal("100"),
+        riskAmount: new Decimal(100),
+        totalFees: new Decimal(0),
+        maxPotentialProfit: new Decimal(0),
+        notes: "",
+        targets: [],
+        calculatedTpDetails: [],
+        isPaper: false,
+        origin: "bot",
+        botId: "bot-1",
+        ruleId: "bot-1",
+        strategyHash: "a".repeat(64),
+        exitOrigin: "bot",
+        tags: ["breakout"],
+        ...overrides,
+    };
+}
+
+let host: HTMLElement;
+let windowHost: HTMLElement;
+let component: ReturnType<typeof mount> | null = null;
+let windowContainer: ReturnType<typeof mount> | null = null;
+
+function render() {
+    localStorage.clear();
+    windowContainer = mount(WindowContainer, { target: windowHost });
+    component = mount(JournalContent, { target: host });
+    flushSync();
+}
+
+beforeEach(() => {
+    if (typeof globalThis.ResizeObserver === "undefined") {
+        globalThis.ResizeObserver = class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        } as unknown as typeof ResizeObserver;
+    }
+    if (typeof globalThis.IntersectionObserver === "undefined") {
+        globalThis.IntersectionObserver = class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        } as unknown as typeof IntersectionObserver;
+    }
+    mockDeleteTrade.mockReset();
+    host = document.createElement("div");
+    windowHost = document.createElement("div");
+    document.body.appendChild(host);
+    document.body.appendChild(windowHost);
+    journalState.entries = [makeEntry()];
+});
+
+afterEach(() => {
+    if (component !== null) {
+        unmount(component);
+        component = null;
+    }
+    if (windowContainer !== null) {
+        unmount(windowContainer);
+        windowContainer = null;
+    }
+    for (const w of [...windowManager.windows]) {
+        windowManager.close(w.id);
+    }
+    host.remove();
+    windowHost.remove();
+    journalState.entries = [];
+    localStorage.clear();
+});
+
+afterAll(() => {
+    marketState.destroy();
+});
+
+describe("FEAT-0948 — Trading Journal Tab I UI/UX Wave 1", () => {
+    it("renders zero native <select> elements in Tab I and keeps visible labels on filter dropdowns", () => {
+        render();
+
+        const tableView = host.querySelector('[data-testid="journal-table-view"]');
+        expect(tableView).not.toBeNull();
+        expect(tableView!.querySelectorAll("select").length).toBe(0);
+
+        for (const id of [
+            "journal-filter-symbol",
+            "journal-filter-origin",
+            "journal-filter-bot",
+            "journal-filter-status",
+            "journal-filter-tag",
+        ]) {
+            const trigger = host.querySelector(`#${id}`);
+            const label = host.querySelector(`label[for="${id}"]`);
+            expect(trigger).not.toBeNull();
+            expect(label).not.toBeNull();
+            expect(label!.textContent?.trim().length).toBeGreaterThan(0);
+        }
+    });
+
+    it("groups date-range inputs with quick presets and highlights the active preset", () => {
+        render();
+
+        const bar = host.querySelector('[data-testid="date-range-bar"]');
+        expect(bar).not.toBeNull();
+
+        const allBtn = bar!.querySelector('[data-testid="quick-date-all"]');
+        const todayBtn = bar!.querySelector<HTMLButtonElement>('[data-testid="quick-date-today"]');
+        expect(allBtn?.getAttribute("aria-pressed")).toBe("true");
+        expect(todayBtn).not.toBeNull();
+
+        todayBtn!.click();
+        flushSync();
+
+        expect(todayBtn!.getAttribute("aria-pressed")).toBe("true");
+        expect(allBtn?.getAttribute("aria-pressed")).toBe("false");
+    });
+
+    it("defaults columnVisibility to the standard preset rather than all 24 columns", () => {
+        render();
+
+        const headers = Array.from(host.querySelectorAll("thead th")).map((th) =>
+            th.textContent?.replace(/[▲▼]/g, "").trim(),
+        );
+        // Standard preset hides ATR/MAE/MFE/Notes by default while keeping PnL/R/R/Status visible
+        expect(headers.some((h) => h?.includes("R/R"))).toBe(true);
+        expect(host.querySelector("th.col-pnl")).not.toBeNull();
+        expect(headers.some((h) => h === "ATR")).toBe(false);
+        expect(headers.some((h) => h === "MAE")).toBe(false);
+        expect(headers.some((h) => h === "MFE")).toBe(false);
+    });
+
+    it("uses ConfirmActionModal instead of window.confirm() when deleting a trade", () => {
+        const confirmSpy = vi.spyOn(window, "confirm");
+        render();
+
+        const deleteBtn = host.querySelector<HTMLButtonElement>(
+            'td.col-action button[title="Delete"], td.col-action button[aria-label="Delete"], td.col-action button:last-of-type',
+        );
+        expect(deleteBtn).not.toBeNull();
+        deleteBtn!.click();
+        flushSync();
+
+        expect(confirmSpy).not.toHaveBeenCalled();
+        // ConfirmActionModal renders inside WindowContainer
+        const confirmBtn = Array.from(windowHost.querySelectorAll("button")).find(
+            (btn) => btn.className.includes("bg-danger-paired"),
+        );
+        expect(confirmBtn).toBeDefined();
+        confirmBtn!.click();
+        flushSync();
+
+        expect(mockDeleteTrade).toHaveBeenCalledWith("e-wave1");
+        confirmSpy.mockRestore();
+    });
+
+    it("surfaces Data Maintenance directly in Tab I with an issue badge", () => {
+        render();
+
+        const badge = host.querySelector('[data-testid="maintenance-issue-badge"]');
+        expect(badge).not.toBeNull();
+        expect(Number(badge!.textContent?.trim())).toBeGreaterThan(0);
+    });
+});
