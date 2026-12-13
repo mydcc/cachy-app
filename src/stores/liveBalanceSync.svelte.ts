@@ -41,6 +41,7 @@ import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
 import { buildAccountQueryParams } from "../utils/exchange/venueQueries";
 import { unwrapApiEnvelope } from "../utils/utils";
 import { logger } from "../services/logger";
+import { presetBudget } from "../services/presetBudget";
 
 /** Reconciliation interval (decision D3). */
 export const BALANCE_POLL_MS = 5_000;
@@ -53,10 +54,9 @@ const IN_FLIGHT_TIMEOUT_MS = 8_000;
 /** The trader's own budget, so a reload does not replace it with the wallet. */
 const MANUAL_KEY = "cachy_balance_manual";
 
-function storedManual(): { accountId: string; value: string } | null {
+function storedManual(): string | null {
     try {
-        const stored = JSON.parse(localStorage.getItem(MANUAL_KEY) ?? "null");
-        return typeof stored?.accountId === "string" && typeof stored?.value === "string" ? stored : null;
+        return localStorage.getItem(MANUAL_KEY);
     } catch {
         return null;
     }
@@ -65,7 +65,7 @@ function storedManual(): { accountId: string; value: string } | null {
 function storeManual(value: string | null): void {
     try {
         if (value === null) localStorage.removeItem(MANUAL_KEY);
-        else localStorage.setItem(MANUAL_KEY, JSON.stringify({ accountId: settingsState.activeAccountId ?? "", value }));
+        else localStorage.setItem(MANUAL_KEY, value);
     } catch (error) {
         logger.debug("api", "liveBalanceSync: could not store the typed balance", error instanceof Error ? error : undefined);
     }
@@ -253,13 +253,8 @@ class LiveBalanceSync {
         if (!switched && !gained && !(lost && carried)) return;
 
         const stored = storedManual();
-        const restored =
-            !switched &&
-            hasCredentials &&
-            stored !== null &&
-            stored.accountId === settingsState.activeAccountId &&
-            stored.value === tradeState.accountSize;
-        this.manual = restored ? stored.value : null;
+        const restored = !switched && hasCredentials && stored !== null && stored === tradeState.accountSize;
+        this.manual = restored ? stored : null;
         this.written = null;
         if (switched) storeManual(null);
         // No number from another account or from the simulator survives.
@@ -270,6 +265,7 @@ class LiveBalanceSync {
 
     start(): () => void {
         registerBalanceBasis(() => this.confirmedBasis());
+        presetBudget.adopt = (value) => this.adopt(value);
 
         const stop = $effect.root(() => {
             $effect(() => {
@@ -325,6 +321,7 @@ class LiveBalanceSync {
         return () => {
             stop();
             registerBalanceBasis(null);
+            presetBudget.adopt = null;
         };
     }
 }
