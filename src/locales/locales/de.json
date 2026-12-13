@@ -1448,7 +1448,8 @@
       "net": "Netto",
       "screenshotAlt": "Trade Screenshot",
       "mostProfitableStrategy": "Beste Strategie",
-      "topAsset": "Top Asset"
+      "topAsset": "Top Asset",
+      "maintenance": "Wartung"
     },
     "placeholder": {
       "notes": "Notizen hinzufügen..."
@@ -1534,7 +1535,12 @@
       "reset": "Filter zurücksetzen",
       "filterTags": "Nach Tag filtern...",
       "allSymbols": "Alle Symbole",
-      "searchNotesTags": "Notizen oder Tags suchen..."
+      "searchNotesTags": "Notizen oder Tags suchen...",
+      "botLabel": "Bot",
+      "tagLabel": "Tag",
+      "searchLabel": "Suche",
+      "dateRangeLabel": "Zeitraum",
+      "noMatchingTrades": "Keine Trades entsprechen den aktiven Filtern."
     },
     "drawer": {
       "title": "Trade-Details",
@@ -3020,7 +3026,8 @@
       "statusIssues": "{count} Probleme gefunden.",
       "repairingAtr": "Starte ATR Reparatur...",
       "repairingMfeMae": "Starte MFE/MAE Reparatur...",
-      "repairingSymbols": "Starte Symbol-Bereinigung..."
+      "repairingSymbols": "Starte Symbol-Bereinigung...",
+      "maintenanceTitle": "Datenwartung"
     },
     "enableCmcContext": "CMC-Kontext aktivieren",
     "enableGlassmorphism": "Glassmorphismus aktivieren",

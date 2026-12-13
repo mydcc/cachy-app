@@ -154,12 +154,16 @@ describe("FEAT-0895 — journal main tabs", () => {
 
         expect(host.querySelector('[data-testid="journal-table-view"]')).not.toBeNull();
         expect(host.querySelector('[data-testid="journal-bot-cards"]')).toBeNull();
-        expect(requireEl<HTMLSelectElement>('[data-testid="origin-filter"]').value).toBe(
-            "bots",
-        );
-        expect(requireEl<HTMLSelectElement>('[data-testid="bot-filter"]').value).toBe(
-            BOT_ID,
-        );
+        expect(
+            requireEl<HTMLElement>('[data-testid="origin-filter"]').getAttribute(
+                "data-value",
+            ),
+        ).toBe("bots");
+        expect(
+            requireEl<HTMLElement>('[data-testid="bot-filter"]').getAttribute(
+                "data-value",
+            ),
+        ).toBe(BOT_ID);
     });
 
     it("clears the bot filter without leaving the bot tab", () => {

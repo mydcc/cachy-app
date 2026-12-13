@@ -38,8 +38,17 @@
     import { sortJournalEntries } from "../../../lib/journalSort";
     import { Decimal } from "decimal.js";
     import type { JournalEntry, JournalTableRow, JournalGroupSummary } from "../../../stores/types";
+    import { icons } from "../../../lib/constants";
+    import SelectDropdown from "../SelectDropdown.svelte";
+    import Button from "../Button.svelte";
 
-  import Button from "../Button.svelte";
+    const itemsPerPageOptions = [
+        { value: "5", label: "5" },
+        { value: "10", label: "10" },
+        { value: "25", label: "25" },
+        { value: "50", label: "50" },
+        { value: "100", label: "100" },
+    ];
     interface Props {
         trades?: JournalTableRow[];
         sortField?: string;
@@ -697,7 +706,7 @@
                                                 loading="lazy"
                                             />
                                             <div class="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                                <span class="text-[10px] text-white">🔍</span>
+                                                <span class="text-white inline-flex items-center">{@html icons.eye}</span>
                                             </div>
                                         </button>
                                     {:else}
@@ -746,7 +755,7 @@
                                                 title={$_("journal.drawer.title")}
                                                 ariaLabel={$_("journal.drawer.title")}
                                             >
-                                                🔍
+                                                <span class="inline-flex items-center">{@html icons.eye}</span>
                                             </Button>
                                             <Button
                                                 variant="outline"
@@ -756,7 +765,7 @@
                                                 title={$_("journal.delete")}
                                                 ariaLabel={$_("journal.delete")}
                                             >
-                                                🗑️
+                                                <span class="inline-flex items-center w-3.5 h-3.5">{@html icons.remove}</span>
                                             </Button>
                                         {/if}
                                     </div>
@@ -935,7 +944,7 @@
                                                         loading="lazy"
                                                     />
                                                     <div class="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                                        <span class="text-[10px] text-white">🔍</span>
+                                                        <span class="text-white inline-flex items-center">{@html icons.eye}</span>
                                                     </div>
                                                 </button>
                                             {:else}
@@ -978,7 +987,7 @@
                                                 title={$_("journal.drawer.title")}
                                                 ariaLabel={$_("journal.drawer.title")}
                                             >
-                                                🔍
+                                                <span class="inline-flex items-center">{@html icons.eye}</span>
                                             </Button>
                                         </td>
                                     {/if}
@@ -995,17 +1004,19 @@
     <div class="table-pagination flex flex-wrap items-center justify-between gap-3 p-3 border-t border-[var(--border-color)] bg-[var(--bg-secondary)] text-xs">
         <div class="flex items-center gap-2">
             <span class="text-[var(--text-secondary)]">{$_("journal.table.itemsPerPage")}:</span>
-            <select
-                bind:value={itemsPerPage}
-                onchange={handleItemsPerPageChange}
-                class="py-1 px-2 rounded border border-[var(--input-border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
-            >
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-            </select>
+            <div class="w-20">
+                <SelectDropdown
+                    id="journal-items-per-page"
+                    testId="items-per-page-select"
+                    label={$_("journal.table.itemsPerPage")}
+                    value={String(itemsPerPage)}
+                    options={itemsPerPageOptions}
+                    onSelect={(v) => {
+                        itemsPerPage = Number(v); // audit: safe — pagination page-size integer, not a financial value
+                        handleItemsPerPageChange();
+                    }}
+                />
+            </div>
         </div>
 
         <div class="flex items-center gap-3">

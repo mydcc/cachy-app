@@ -16,6 +16,7 @@
 -->
 
 <script lang="ts">
+    import { onMount } from "svelte";
     import { dataRepairService } from "../../services/dataRepairService";
     import { settingsState } from "../../stores/settings.svelte";
     import { _ } from "../../locales/i18n";
@@ -61,12 +62,14 @@
         totalToRepair = missingAtrCount;
         statusMessage = $_("settings.data.repairingAtr");
 
-        await dataRepairService.repairMissingAtr((curr, total, msg) => {
-            progress = curr;
-            statusMessage = msg;
-        });
-
-        isRepairing = false;
+        try {
+            await dataRepairService.repairMissingAtr((curr, total, msg) => {
+                progress = curr;
+                statusMessage = msg;
+            });
+        } finally {
+            isRepairing = false;
+        }
         // Re-scan to confirm
         scan();
     }
@@ -78,12 +81,14 @@
         totalToRepair = missingMfeMaeCount;
         statusMessage = $_("settings.data.repairingMfeMae");
 
-        await dataRepairService.repairMfeMae((curr, total, msg) => {
-            progress = curr;
-            statusMessage = msg;
-        });
-
-        isRepairing = false;
+        try {
+            await dataRepairService.repairMfeMae((curr, total, msg) => {
+                progress = curr;
+                statusMessage = msg;
+            });
+        } finally {
+            isRepairing = false;
+        }
         scan();
     }
 
@@ -94,14 +99,20 @@
         totalToRepair = invalidSymbolCount;
         statusMessage = $_("settings.data.repairingSymbols");
 
-        await dataRepairService.repairSymbols((curr, total, msg) => {
-            progress = curr;
-            statusMessage = msg;
-        });
-
-        isRepairing = false;
+        try {
+            await dataRepairService.repairSymbols((curr, total, msg) => {
+                progress = curr;
+                statusMessage = msg;
+            });
+        } finally {
+            isRepairing = false;
+        }
         scan();
     }
+
+    onMount(() => {
+        scan();
+    });
 </script>
 
 <div

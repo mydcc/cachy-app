@@ -22,8 +22,15 @@
   import type { JournalEntry } from "../../../stores/types";
   import { coerceJournalStatus } from "../../../lib/journalStatus";
   import JournalEntryTags from "../JournalEntryTags.svelte";
-
+  import SelectDropdown from "../SelectDropdown.svelte";
   import Button from "../Button.svelte";
+
+  let statusOptions = $derived([
+    { value: "Open", label: $_("journal.filterOpen") },
+    { value: "Won", label: $_("journal.filterWon") },
+    { value: "Lost", label: $_("journal.filterLost") },
+    { value: "Closed", label: $_("journal.filterClosed") },
+  ]);
   interface Props {
     trade: JournalEntry | null;
     currency?: string;
@@ -122,12 +129,6 @@
   );
 
   let isLong = $derived(trade?.tradeType === "long");
-  let isWon = $derived(
-    trade?.status === "Won" || (trade?.status === "Closed" && netPnlVal.gte(0))
-  );
-  let isLost = $derived(
-    trade?.status === "Lost" || (trade?.status === "Closed" && netPnlVal.lt(0))
-  );
 
   let rrVal = $derived.by(() => {
     if (trade?.totalRR && !(trade.totalRR instanceof Decimal ? trade.totalRR.isZero() : new Decimal(trade.totalRR).isZero())) {
@@ -238,19 +239,16 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <select
-          value={trade.status}
-          onchange={(e) => onUpdateTrade?.(trade.id, { status: coerceJournalStatus((e.target as HTMLSelectElement).value) })}
-          class="text-xs px-2.5 py-1 rounded-full font-bold border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)] cursor-pointer hover:border-[var(--accent-color)] transition-colors"
-          class:text-[var(--success-color)]={isWon}
-          class:text-[var(--danger-color)]={isLost}
-          aria-label={$_("journal.table.status")}
-        >
-          <option value="Open">{$_("journal.filterOpen")}</option>
-          <option value="Won">{$_("journal.filterWon")}</option>
-          <option value="Lost">{$_("journal.filterLost")}</option>
-          <option value="Closed">{$_("journal.filterClosed")}</option>
-        </select>
+        <div class="w-28">
+          <SelectDropdown
+            id="trade-detail-status"
+            testId="trade-detail-status"
+            label={$_("journal.table.status")}
+            value={trade.status}
+            options={statusOptions}
+            onSelect={(v) => onUpdateTrade?.(trade.id, { status: coerceJournalStatus(v) })}
+          />
+        </div>
         <Button
           variant="ghost-muted"
           size="xs"

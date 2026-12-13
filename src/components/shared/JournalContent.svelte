@@ -22,6 +22,7 @@
     import { paperState } from "../../stores/paperTrading.svelte";
     import { uiState } from "../../stores/ui.svelte";
     import { app } from "../../services/app";
+    import { dataRepairService } from "../../services/dataRepairService";
     import { imgbbService } from "../../services/imgbbService";
     import { calculator } from "../../lib/calculator";
     import { sortJournalRows } from "../../lib/journalSort";
@@ -40,6 +41,8 @@
 
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
+    import ModalFrame from "./ModalFrame.svelte";
+    import DataMaintenance from "../settings/DataMaintenance.svelte";
     import { Decimal } from "decimal.js";
     import { onMount, untrack } from "svelte";
 
@@ -222,32 +225,68 @@
         journalState.entries.filter((t) => t.isPaper).length,
     );
 
-    // Column Visibility State - all columns visible by default
-    let columnVisibility: Record<string, boolean> = $state({
+    const COLUMN_VISIBILITY_STORAGE_KEY = "cachy_journal_columns_v1";
+
+    const STANDARD_COLUMN_VISIBILITY: Record<string, boolean> = {
         date: true,
         symbol: true,
         type: true,
         entry: true,
         exit: true,
         sl: true,
-        slAtr: true,
-        atr: true,
+        slAtr: false,
+        atr: false,
         size: true,
-        entryFee: true,
-        exitFee: true,
+        entryFee: false,
+        exitFee: false,
         totalFees: true,
-        funding: true,
+        funding: false,
         pnl: true,
         rr: true,
-        mae: true,
-        mfe: true,
-        efficiency: true,
-        duration: true,
+        mae: false,
+        mfe: false,
+        efficiency: false,
+        duration: false,
         status: true,
-        screenshot: true,
-        tags: true,
-        notes: true,
+        screenshot: false,
+        tags: false,
+        notes: false,
         action: true,
+    };
+
+    function loadInitialColumnVisibility(): Record<string, boolean> {
+        if (!browser) return { ...STANDARD_COLUMN_VISIBILITY };
+        try {
+            const raw = localStorage.getItem(COLUMN_VISIBILITY_STORAGE_KEY);
+            if (!raw) return { ...STANDARD_COLUMN_VISIBILITY };
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const next: Record<string, boolean> = { ...STANDARD_COLUMN_VISIBILITY };
+            for (const key of Object.keys(STANDARD_COLUMN_VISIBILITY)) {
+                if (typeof parsed[key] === "boolean") {
+                    next[key] = parsed[key];
+                }
+            }
+            return next;
+        } catch {
+            return { ...STANDARD_COLUMN_VISIBILITY };
+        }
+    }
+
+    // Column Visibility State - defaults to standard preset (persisted in localStorage)
+    let columnVisibility: Record<string, boolean> = $state(
+        loadInitialColumnVisibility(),
+    );
+
+    $effect(() => {
+        if (!browser) return;
+        try {
+            localStorage.setItem(
+                COLUMN_VISIBILITY_STORAGE_KEY,
+                JSON.stringify(columnVisibility),
+            );
+        } catch {
+            // Ignore storage quota / private mode failures
+        }
     });
 
     const columnVisibilityKeys = Object.keys(columnVisibility);
@@ -646,14 +685,47 @@
         }
     }
 
+    let pendingDeleteTradeId = $state<number | string | null>(null);
+    let pendingDeleteTrade = $derived(
+        pendingDeleteTradeId !== null
+            ? (journalState.entries.find((e) => e.id === pendingDeleteTradeId) ?? null)
+            : null,
+    );
+
+    let showMaintenanceModal = $state(false);
+    let repairableCount = $derived.by(() => {
+        void journalState.entries.length;
+        return (
+            dataRepairService.scanForMissingAtr() +
+            dataRepairService.scanForMissingMfeMae() +
+            dataRepairService.scanForInvalidSymbols()
+        );
+    });
+
     function confirmDeleteTrade(tradeId: number | string) {
-        if (confirm($_("journal.confirmDelete"))) {
-            app.deleteTrade(tradeId);
-            if (activeTradeIdForDetail === tradeId) {
-                isDrawerOpen = false;
-                activeTradeIdForDetail = null;
-            }
+        pendingDeleteTradeId = tradeId;
+    }
+
+    function executeDeleteTrade() {
+        if (pendingDeleteTradeId === null) return;
+        const tradeId = pendingDeleteTradeId;
+        pendingDeleteTradeId = null;
+        app.deleteTrade(tradeId);
+        if (activeTradeIdForDetail === tradeId) {
+            isDrawerOpen = false;
+            activeTradeIdForDetail = null;
         }
+    }
+
+    function resetTableFilters() {
+        tradeState.journalSearchQuery = "";
+        tradeState.journalFilterStatus = "all";
+        filterDateStart = "";
+        filterDateEnd = "";
+        selectedTag = "";
+        selectedSymbol = "";
+        originFilter = "all";
+        selectedBotId = "";
     }
 
     $effect(() => {
@@ -774,6 +846,25 @@
             onSync={app.syncBitunixHistory}
         />
     {/if}
+    <Button
+        variant="outline"
+        size="sm"
+        extraClasses="gap-1.5"
+        onClick={() => (showMaintenanceModal = true)}
+        title={$_("settings.data.maintenanceTitle")}
+        ariaLabel={$_("settings.data.maintenanceTitle")}
+    >
+        <span class="inline-flex items-center w-3.5 h-3.5" aria-hidden="true">{@html icons.broom}</span>
+        <span class="hidden sm:inline">{$_("journal.labels.maintenance")}</span>
+        {#if repairableCount > 0}
+            <span
+                class="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-[var(--warning-color)] text-[var(--bg-primary)]"
+                data-testid="maintenance-issue-badge"
+            >
+                {repairableCount}
+            </span>
+        {/if}
+    </Button>
 {/snippet}
 
 <div
@@ -789,7 +880,7 @@
                 class:active={activeMainTab === "table"}
                 onclick={() => (activeMainTab = "table")}
             >
-                <span class="tab-icon">📋</span>
+                <span class="tab-icon inline-flex items-center" aria-hidden="true">{@html icons.book}</span>
                 <span class="tab-label-long">{$_("journal.presets.table")}</span>
                 <span class="tab-label-short">{$_("journal.presets.tableShort")}</span>
                 <span class="tab-badge">{processedTrades.length}</span>
@@ -800,7 +891,7 @@
                 class:active={activeMainTab === "overview"}
                 onclick={() => (activeMainTab = "overview")}
             >
-                <span class="tab-icon">📊</span>
+                <span class="tab-icon inline-flex items-center" aria-hidden="true">{@html icons.chart}</span>
                 <span class="tab-label-long">{$_("journal.presets.overview")}</span>
                 <span class="tab-label-short">{$_("journal.presets.overviewShort")}</span>
             </button>
@@ -810,7 +901,7 @@
                 class:active={activeMainTab === "deepDive"}
                 onclick={() => (activeMainTab = "deepDive")}
             >
-                <span class="tab-icon">🔬</span>
+                <span class="tab-icon inline-flex items-center" aria-hidden="true">{@html icons.eye}</span>
                 <span class="tab-label-long">{$_("journal.presets.deepDive")}</span>
                 <span class="tab-label-short">{$_("journal.presets.deepDiveShort")}</span>
             </button>
@@ -821,7 +912,7 @@
                 data-testid="journal-main-tab-bots"
                 onclick={() => (activeMainTab = "bots")}
             >
-                <span class="tab-icon">🤖</span>
+                <span class="tab-icon inline-flex items-center" aria-hidden="true">{@html icons.monitor}</span>
                 <span class="tab-label-long">{$_("journal.presets.botTrackRecord")}</span>
                 <span class="tab-label-short">{$_("journal.presets.botTrackRecordShort")}</span>
             </button>
@@ -962,6 +1053,22 @@
                     onPageChange={(page) => (currentPage = page)}
                     onOpenTradeDetail={openTradeDetail}
                 />
+                {#if processedTrades.length === 0 && journalState.entries.length > 0}
+                    <div
+                        class="flex flex-wrap items-center justify-center gap-3 px-4 py-3 border-t border-[var(--border-color)] bg-[var(--bg-secondary)] text-xs text-[var(--text-secondary)]"
+                        data-testid="journal-empty-filter-cta"
+                    >
+                        <span>{$_("journal.filters.noMatchingTrades")}</span>
+                        <Button
+                            variant="outline"
+                            size="xs"
+                            extraClasses=""
+                            onClick={resetTableFilters}
+                        >
+                            ✕ {$_("journal.filters.reset")}
+                        </Button>
+                    </div>
+                {/if}
             </div>
 
             <!-- Bottom Action Toolbar (Export / Import / Clear) -->
@@ -1050,6 +1157,94 @@
         onUpdateTrade={(id: number | string, data: Partial<JournalEntry>) => app.updateTrade(id, data)}
         onUploadScreenshot={(id: number | string, file: File) => handleScreenshotUpload(id, file)}
     />
+
+    {#if pendingDeleteTrade}
+        {@const deleteFacts = [
+            { label: $_("journal.symbol"), value: pendingDeleteTrade.symbol, tone: "neutral" as const },
+            {
+                label: $_("journal.table.type"),
+                value: pendingDeleteTrade.tradeType.toUpperCase(),
+                tone: "neutral" as const,
+            },
+            {
+                label: $_("journal.table.pnl"),
+                value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${pendingDeleteTrade.totalNetProfit.toFixed(2)} USDT`,
+                tone: pendingDeleteTrade.totalNetProfit.gte(0) ? ("success" as const) : ("danger" as const),
+            },
+            {
+                label: $_("journal.table.date"),
+                value: new Date(pendingDeleteTrade.date).toLocaleDateString(),
+                tone: "neutral" as const,
+            },
+        ]}
+        <ModalFrame
+            isOpen={true}
+            title={$_("journal.delete")}
+            onclose={() => (pendingDeleteTradeId = null)}
+            width={420}
+            height={380}
+            compact
+        >
+            <div class="flex h-full flex-col gap-4 p-1">
+                <dl class="space-y-2">
+                    {#each deleteFacts as fact (fact.label)}
+                        <div
+                            class="flex items-baseline justify-between gap-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2"
+                        >
+                            <dt class="text-[11px] text-[var(--text-secondary)]">{fact.label}</dt>
+                            <dd
+                                class="font-mono text-sm font-bold tabular-nums"
+                                style:color={fact.tone === "danger"
+                                    ? "var(--danger-color)"
+                                    : fact.tone === "success"
+                                      ? "var(--success-color)"
+                                      : "var(--text-primary)"}
+                            >
+                                {fact.value}
+                            </dd>
+                        </div>
+                    {/each}
+                </dl>
+
+                <p class="text-[11px] font-semibold text-[var(--danger-color)]">
+                    {$_("settings.confirmations.dialog.irreversible")}
+                </p>
+
+                <div class="mt-auto flex gap-2">
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        extraClasses="flex-1"
+                        onClick={() => (pendingDeleteTradeId = null)}
+                    >
+                        {$_("settings.confirmations.dialog.cancel")}
+                    </Button>
+                    <Button
+                        id="confirm-delete-trade-btn"
+                        variant="danger"
+                        size="sm"
+                        extraClasses="flex-1"
+                        onClick={() => executeDeleteTrade()}
+                    >
+                        {$_("journal.delete")}
+                    </Button>
+                </div>
+            </div>
+        </ModalFrame>
+    {/if}
+
+    {#if showMaintenanceModal}
+        <ModalFrame
+            isOpen={true}
+            title={$_("settings.data.maintenanceTitle")}
+            width={640}
+            onclose={() => (showMaintenanceModal = false)}
+        >
+            <div class="p-4">
+                <DataMaintenance />
+            </div>
+        </ModalFrame>
+    {/if}
 </div>
 
 <style>
