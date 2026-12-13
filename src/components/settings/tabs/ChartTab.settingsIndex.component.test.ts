@@ -59,9 +59,17 @@ vi.mock("./IndicatorSettings.svelte", async () => ({
 
 import ChartTab from "./ChartTab.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
+import {
+  expectEveryControlIndexed,
+  type ControlException,
+} from "../../../tests/helpers/settingsCompleteness";
 
 // The indicator panel (entries with a category) has its own test.
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "chart" && !entry.subTab);
+
+const CONTROL_EXCEPTIONS: ControlException[] = [
+  { selector: "#chart-reset-settings", reason: "resets every chart setting at once" },
+];
 
 let host: HTMLElement;
 let component: ReturnType<typeof mount>;
@@ -80,6 +88,10 @@ afterEach(() => {
 });
 
 describe("Chart tab and settings index", () => {
+  it("every control sits inside an indexed block", () => {
+    expectEveryControlIndexed(render(), "chart", CONTROL_EXCEPTIONS);
+  });
+
   it("marked blocks and index entries are the same set", () => {
     const onPage = [...render().querySelectorAll("[data-setting-id]")]
       .map((el) => el.getAttribute("data-setting-id")!)

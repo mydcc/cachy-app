@@ -54,6 +54,7 @@ vi.mock("../../../locales/i18n", async () => {
 
 import VisualsTab from "./VisualsTab.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
+import { expectEveryControlIndexed } from "../../../tests/helpers/settingsCompleteness";
 import { settingsState } from "../../../stores/settings.svelte";
 import { uiState } from "../../../stores/ui.svelte";
 import type { BackgroundType } from "../../../stores/settings/settingsTypes";
@@ -100,6 +101,18 @@ afterEach(() => {
 });
 
 describe("Visuals tab and settings index", () => {
+  it.each(SUB_TABS)("sub-tab %s: every control sits inside an indexed block", (subTab) => {
+    expectEveryControlIndexed(render(subTab), `visuals/${subTab}`, [
+      { selector: '[role="tablist"]', reason: "sub-tab navigation, not a setting" },
+      // The draft controls of the "add rule" row: they build a new rule, the
+      // saved rules are the settings and each has its own block.
+      { selector: "#window-rule-add-type", reason: "draft selector for a new rule" },
+      { selector: "#window-rule-add-symbol", reason: "draft input for a new rule" },
+      { selector: "#window-rule-add", reason: "creates the rule from the draft" },
+      { selector: "#duck-reset-button", reason: "resets duck progress; an action on the panel" },
+    ]);
+  });
+
   it("indexes exactly the intended sub-tabs", () => {
     // Pinned, not derived: a guard that reads its groups from the index stays
     // green when a whole sub-tab drops out of both sides at once.

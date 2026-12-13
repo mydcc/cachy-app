@@ -93,6 +93,7 @@
     </div>
     <div class="flex items-center gap-2">
       <select
+        id="ai-add-provider-select"
         bind:value={selectedPresetId}
         class="input-field"
         aria-label={$_("settings.ai.customProviders.add")}
@@ -103,6 +104,7 @@
         {/each}
       </select>
       <Button
+        id="ai-add-provider-button"
         type="button"
         variant="outline-accent"
         size="sm"

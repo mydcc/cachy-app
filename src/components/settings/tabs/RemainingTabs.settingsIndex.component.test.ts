@@ -57,6 +57,10 @@ import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
 import { revealSetting } from "../../../lib/settings/revealSetting";
 import { settingsState } from "../../../stores/settings.svelte";
 import { uiState } from "../../../stores/ui.svelte";
+import {
+  expectEveryControlIndexed,
+  type ControlException,
+} from "../../../tests/helpers/settingsCompleteness";
 
 const TABS: Record<string, Component> = {
   ai: AiTab,
@@ -78,6 +82,19 @@ const VIEWS: [string, string][] = [
   ["system", "maintenance"],
   ["system", "controls"],
   ["cloud", ""],
+];
+
+/** Controls that act on settings or credentials instead of holding one. */
+const CONTROL_EXCEPTIONS: ControlException[] = [
+  { selector: '[role="tablist"]', reason: "sub-tab navigation, not a setting" },
+  { selector: "#ai-add-provider-select", reason: "creates a provider; the provider cards are indexed" },
+  { selector: "#ai-add-provider-button", reason: "creates a provider; the provider cards are indexed" },
+  { selector: "#hotkeys-switch-to-custom", reason: "switches the mode; the mode selectors are indexed" },
+  // The access-token card renders on both Connections sub-tabs; it is indexed
+  // once (exchanges), so the data-tab copy is the same field, not a second one.
+  { selector: "#app-access-token-data", reason: "same field as the indexed exchanges card" },
+  { selector: "#connections-token-visibility-data", reason: "visibility toggle of that same field" },
+  { selector: "#connections-token-create-data", reason: "creates the token for that same field" },
 ];
 
 let host: HTMLElement | undefined;
@@ -138,6 +155,10 @@ afterEach(() => {
 });
 
 describe("AI, Connections, System and Cloud tabs and settings index", () => {
+  it.each(VIEWS)("%s/%s: every control sits inside an indexed block", (tab, subTab) => {
+    expectEveryControlIndexed(render(tab, subTab), `${tab}/${subTab || "(single)"}`, CONTROL_EXCEPTIONS);
+  });
+
   it("every entry of these tabs belongs to a tested view", () => {
     // Pinned views, not derived: an entry filed under a sub-tab that does not
     // exist, or a view that loses all its entries, must both fail.

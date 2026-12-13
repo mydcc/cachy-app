@@ -761,6 +761,7 @@
                                 ? $_("settings.hotkeys.mode1Desc")
                                 : $_("settings.hotkeys.mode2Desc")}
                             <Button
+                                id="hotkeys-switch-to-custom"
                                 variant="ghost"
                                 size="sm"
                                 extraClasses="ml-2"

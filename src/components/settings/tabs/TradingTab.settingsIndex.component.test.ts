@@ -74,11 +74,31 @@ import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
 import { revealSetting } from "../../../lib/settings/revealSetting";
 import { settingsState } from "../../../stores/settings.svelte";
 import { riskState } from "../../../stores/riskLimits.svelte";
+import {
+  expectEveryControlIndexed,
+  type ControlException,
+} from "../../../tests/helpers/settingsCompleteness";
 
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "trading");
 // Driven by the index: a sub-tab that gains entries is rendered and compared
 // without anyone remembering to extend a list here.
 const SUB_TABS = [...new Set(indexed.map((entry) => entry.subTab!))];
+
+/**
+ * Controls that are not settings. Each entry names one control and says what
+ * it does instead; the test fails for anything not listed here and not inside a
+ * marked block.
+ */
+const CONTROL_EXCEPTIONS: ControlException[] = [
+  { selector: '[role="tablist"]', reason: "sub-tab navigation, not a setting" },
+  { selector: "#trading-manage-performance", reason: "navigates to System → Performance" },
+  { selector: "#risk-engage-kill-switch", reason: "the kill-switch action itself; the section is indexed" },
+  { selector: "#risk-release-kill-switch", reason: "the kill-switch release action" },
+  { selector: "#risk-close-all-positions", reason: "closes every position; the close-all section is indexed" },
+  { selector: "#risk-reset-limits", reason: "clears every limit at once; the limits section is indexed" },
+  { selector: "#paper-switch-mode", reason: "switches paper/live; the mode setting is indexed" },
+  { selector: "#paper-reset-book", reason: "resets the paper book, an action on the panel" },
+];
 
 let host: HTMLElement | null = null;
 let component: ReturnType<typeof mount> | null = null;
@@ -120,6 +140,10 @@ describe("Trading tab and settings index", () => {
       const label = lookup(en, entry.labelKey)!;
       expect(ownText(block!), entry.id).toContain(label);
     }
+  });
+
+  it.each(SUB_TABS)("sub-tab %s: every control sits inside an indexed block", (subTab) => {
+    expectEveryControlIndexed(renderSubTab(subTab), `trading/${subTab}`, CONTROL_EXCEPTIONS);
   });
 
   it("the fee-rates block is indexed by its heading, not by one of its fields", () => {

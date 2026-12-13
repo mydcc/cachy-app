@@ -2,7 +2,7 @@
 id: FEAT-0022
 title: Make settings findable with a search box
 type: feature
-status: ready
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,7 @@ area: ui
 data_class: none
 adr: none
 depends_on: []
+branch: feat/settings-search-completeness
 start_date: 2026-08-01
 size: M
 estimate: 6
@@ -65,15 +66,27 @@ Steps:
 
 ## Acceptance criteria
 
-- [ ] Typing filters settings across every tab
-- [ ] Selecting a result navigates to it and highlights it
-- [ ] Every setting is reachable by searching its visible label, or its
+- [x] Typing filters settings across every tab — `SettingsSearch.component.test.ts`
+      (listing, ranking, arrow keys) over the whole `SETTINGS_INDEX`
+- [x] Selecting a result navigates to it and highlights it —
+      `SettingsContent.search.component.test.ts` (real panels, tab switch and
+      highlight after one tick)
+- [x] Every setting is reachable by searching its visible label, or its
       maintained keyword list where the label does not name it, in both
-      languages
-- [ ] No behaviour change to any setting itself
-- [ ] Entered values (API keys, secrets) are never searched or shown in results
-- [ ] Selecting a result never changes a setting's value
-- [ ] A control without an index entry fails the completeness test
+      languages — `settingsIndex.test.ts` (own-label findability per language,
+      German-only dictionary cases, keyword lists)
+- [x] No behaviour change to any setting itself — the reveal tests snapshot the
+      affected values around Enter/Space; the diff only adds markers and ids
+- [x] Entered values (API keys, secrets) are never searched or shown in results
+      — the index carries keys and keyword lists, never a store value; the
+      credential fields are outside every index entry
+- [x] Selecting a result never changes a setting's value —
+      `TradingTab.settingsIndex.component.test.ts` (four settings, including
+      kill-switch and confirmation flags) and `RemainingTabs…` (three more)
+- [x] A control without an index entry fails the completeness test — every view
+      is walked by `settingsCompleteness.ts`; removing the anchor of the
+      paper-trades switch, the TradingView link switch or the heatmap selector
+      turns it red
 
 ## Out of scope
 
@@ -113,16 +126,16 @@ Steps:
   hit. "Mode"/"Modus" now opens Trading → Paper where it used to open Chart's
   crosshair mode; both rows carry their rail tab underneath, so the list still
   tells them apart. Reordering the index changes which one wins.
-- State: every rail tab is indexed. Trading → Risk (including confirmations,
-  notifications and external channels), Paper and Audit have entries. The
-  System dashboard and the order-audit log only display data and have none; the
-  audit panel holds the retention note and the actions and has exactly one
-  entry, `trading.audit.panel`. Step 5 is not built yet: the tests compare
-  markers with entries per view, they do not find a control that has neither.
-  Branch: `feature/settings-search-risk-paper-audit`. The item stays `ready`
-  and unassigned on purpose: steps 1–4 ship with that branch, step 5 is still
-  free work, and an `in-progress` claim would go stale the moment the branch
-  merges.
+- State: every rail tab is indexed and step 5 is built. Trading → Risk
+  (including confirmations, notifications and external channels), Paper and
+  Audit have entries. The System dashboard and the order-audit log only display
+  data and have none; the audit panel holds the retention note and the actions
+  and has exactly one entry, `trading.audit.panel`. The completeness test walks
+  every rendered view and fails on a control that is neither inside an indexed
+  block nor in that view's exception list. It found real gaps: the paper-trades
+  switch, the four market-tile link switches and the heatmap selector had no
+  anchor at all, and the chart-visibility anchor now wraps its toggles instead
+  of sitting on the intro paragraph.
 
 ## Links
 

@@ -122,10 +122,18 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     trading("pnlMode", "market", "settings.technicals.pnlMode"),
     trading("autoTrading", "market", "settings.trading.autoTrading"),
     trading("multiAccount", "market", "settings.trading.multiAccount"),
+    trading("journalPaperTrades", "market", "settings.trading.journalPaperTrades"),
     // Trading → Chart (sub-tab "chart")
     trading("historyLength", "chart", "settings.trading.historyLength"),
     trading("chartUpdateInterval", "chart", "settings.trading.chartUpdateInterval"),
     trading("marketTiles", "chart", "settings.trading.marketTiles"),
+    // The market-tile footer: the master switch and each link are settings of
+    // their own; the selector only chooses where the heatmap opens.
+    trading("marketOverviewLinks", "chart", "settings.trading.showLinks"),
+    trading("showTvLink", "chart", "settings.trading.tradingView"),
+    trading("showCgHeatLink", "chart", "marketOverview.heatmap"),
+    trading("showBrokerLink", "chart", "marketOverview.broker"),
+    trading("heatmapMode", "chart", "settings.trading.heatmapAction"),
     trading("marketSentiment", "chart", "settings.trading.marketSentiment"),
     trading("sidebarActivity", "chart", "dashboard.marketActivity"),
     trading("technicals", "chart", "settings.showTechnicals"),

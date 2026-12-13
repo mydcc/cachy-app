@@ -530,6 +530,7 @@
       <div class="mt-3">
         {#if riskState.isKillSwitchEngaged}
           <Button
+            id="risk-release-kill-switch"
             variant="outline"
             size="sm"
             onClick={release}
@@ -538,6 +539,7 @@
           </Button>
         {:else}
           <Button
+            id="risk-engage-kill-switch"
             variant="danger"
             size="sm"
             onClick={engage}
@@ -563,6 +565,7 @@
       </p>
       <div class="mt-3">
         <Button
+          id="risk-close-all-positions"
           variant="danger"
           size="sm"
           disabled={closingAll}
@@ -662,6 +665,7 @@
     </p>
 
     <Button
+      id="risk-reset-limits"
       variant="outline"
       size="sm"
       extraClasses="mt-4"

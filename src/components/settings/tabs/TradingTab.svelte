@@ -275,7 +275,10 @@
                         so a label would forward it to the switch and flip the
                         setting while the trader only wanted the explanation.
                     -->
-                    <div class="toggle-card toggle-card-static gap-3">
+                    <div
+                        class="toggle-card toggle-card-static gap-3"
+                        data-setting-id="trading.journalPaperTrades"
+                    >
                         <div class="flex flex-col min-w-0 flex-1">
                             <div class="flex items-center gap-1.5">
                                 <label
@@ -446,6 +449,7 @@
                         {$_("settings.trading.chartTitle")}
                     </h3>
                     <Button
+                        id="trading-manage-performance"
                         variant="ghost"
                         size="sm"
                         extraClasses="flex items-center gap-1"
@@ -538,6 +542,7 @@
                                 <!-- Master Toggle -->
                                 <label
                                     class="flex items-center justify-between cursor-pointer"
+                                    data-setting-id="trading.marketOverviewLinks"
                                 >
                                     <span class="text-sm"
                                         >{$_("settings.trading.showLinks")}</span
@@ -558,6 +563,7 @@
                                     <SettingsGrid cols={3} gap="gap-2">
                                         <label
                                             class="flex items-center gap-2 cursor-pointer"
+                                            data-setting-id="trading.showTvLink"
                                         >
                                             <input
                                                 type="checkbox"
@@ -571,6 +577,7 @@
                                         </label>
                                         <label
                                             class="flex items-center gap-2 cursor-pointer"
+                                            data-setting-id="trading.showCgHeatLink"
                                         >
                                             <input
                                                 type="checkbox"
@@ -582,6 +589,7 @@
                                         </label>
                                         <label
                                             class="flex items-center gap-2 cursor-pointer"
+                                            data-setting-id="trading.showBrokerLink"
                                         >
                                             <input
                                                 type="checkbox"
@@ -600,6 +608,7 @@
                                         >
                                             <label
                                                 class="flex flex-col gap-1.5"
+                                                data-setting-id="trading.heatmapMode"
                                             >
                                                 <span
                                                     class="text-xs font-semibold text-[var(--text-secondary)]"
