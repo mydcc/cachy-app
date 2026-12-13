@@ -264,12 +264,26 @@
   </h2>
   <div class="flex flex-nowrap items-end gap-2 justify-start w-full">
     <div class="flex-[1.5] min-w-0">
-      <label
-        for="account-size"
-        class="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap truncate block mb-1"
-        title={$_("dashboard.portfolioInputs.accountSizeLabel")}
-        >{$_("dashboard.portfolioInputs.accountSizeLabel")}</label
-      >
+      <!-- The state sits in the label's line: a line of its own moved the layout. -->
+      <div class="flex items-baseline justify-between gap-1 mb-1">
+        <label
+          for="account-size"
+          class="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap truncate block min-w-0"
+          title={$_("dashboard.portfolioInputs.accountSizeLabel")}
+          >{$_("dashboard.portfolioInputs.accountSizeLabel")}</label
+        >
+        {#if unconfirmed || isManual}
+          <span
+            id="account-size-state"
+            role="status"
+            class="text-[10px] leading-none text-[var(--text-secondary)] truncate min-w-0"
+          >
+            {unconfirmed
+              ? $_("dashboard.portfolioInputs.balanceUnconfirmed")
+              : $_("dashboard.portfolioInputs.balanceManual")}
+          </span>
+        {/if}
+      </div>
       <div class="relative">
         <input
           id="account-size"
@@ -309,17 +323,6 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 5.5A10 10 0 1 1 11.99 2.02"/></svg>
         </Button>
       </div>
-      {#if unconfirmed || isManual}
-        <span
-          id="account-size-state"
-          role="status"
-          class="block text-[10px] text-[var(--text-secondary)] truncate"
-        >
-          {unconfirmed
-            ? $_("dashboard.portfolioInputs.balanceUnconfirmed")
-            : $_("dashboard.portfolioInputs.balanceManual")}
-        </span>
-      {/if}
     </div>
 
     <div class="flex-[0.75] min-w-0">

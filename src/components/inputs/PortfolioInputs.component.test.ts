@@ -133,6 +133,7 @@ vi.mock("../../locales/i18n", async () => {
 });
 
 import PortfolioInputs from "./PortfolioInputs.svelte";
+import { liveBalanceSync } from "../../stores/liveBalanceSync.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
 
 let host: HTMLElement;
@@ -484,5 +485,28 @@ describe("BUG-0683 — the Account Balance follows the simulated account in pape
 
         expect(boundAccountSize()).toBe("7000");
         expect(input("account-size").value).toBe("7000");
+    });
+});
+
+/*
+ * UI follow-up to BUG-0947: the state hint appears and disappears with every
+ * slow read. On its own line it moved everything below the field.
+ */
+describe("account balance state hint", () => {
+    afterEach(() => {
+        liveBalanceSync.status = "off";
+    });
+
+    it("sits in the label row, so showing it does not move the layout", () => {
+        liveBalanceSync.status = "loading";
+        render();
+
+        const hint = host.querySelector("#account-size-state");
+        expect(hint).not.toBeNull();
+        // Above the field, in the label's line: nothing below can move.
+        expect(
+            hint!.compareDocumentPosition(input("account-size")) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(hint!.parentElement?.querySelector('label[for="account-size"]')).not.toBeNull();
     });
 });

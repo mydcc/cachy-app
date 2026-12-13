@@ -155,6 +155,9 @@
     isolationUnrealizedPNL: 0,
   });
 
+  // Until a read lands, the zeros above are placeholders, not the account.
+  let accountRead = $state(false);
+
   // Loading State
   let loadingPositions = $state(false);
   let loadingOrders = $state(false);
@@ -749,6 +752,7 @@
       errorAccount = "";
       const info = paper.accountInfo();
       accountInfo = info;
+      accountRead = true;
       accountState.hydrateBalance(
         {
           available: info.available,
@@ -863,6 +867,7 @@
           } else {
             errorAccount = "";
             accountInfo = data;
+            accountRead = true;
             // available/margin/frozen also flow into accountState so
             // AccountSummary can prefer the WS-live balance channel over this
             // snapshot once it starts pushing (see activeAsset below); the
@@ -1331,6 +1336,7 @@
     void accountEpoch.seq;
     untrack(() => {
       historyOrders = [];
+      accountRead = false;
       accountInfo = {
         available: 0,
         margin: 0,
@@ -1484,7 +1490,7 @@
   {#if isOpen}
     <!-- Account Summary -->
     <AccountSummary
-      available={activeAsset ? activeAsset.available : accountInfo.available}
+      available={activeAsset ? activeAsset.available : accountRead ? accountInfo.available : null}
       margin={activeAsset ? activeAsset.margin : accountInfo.margin}
       pnl={totalUnrealizedPnl}
       pnlStale={totalPnlStale}

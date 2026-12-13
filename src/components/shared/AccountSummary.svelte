@@ -24,7 +24,8 @@
   type FinancialValue = number | string | Decimal;
 
   interface Props {
-    available?: FinancialValue;
+    /** `null` = not read yet; shown as a dash, never as zero. */
+    available?: FinancialValue | null;
     margin?: FinancialValue;
     pnl?: FinancialValue;
     /**
@@ -222,7 +223,7 @@
       >
         <AccountTooltip
           account={{
-            available,
+            available: available ?? undefined,
             margin,
             marginCoin: currency,
             frozen,
