@@ -2625,7 +2625,9 @@
     "keywords": {
       "apiKey": "API-Schlüssel, Schlüssel, Token, Zugangstoken, Zugangsdaten",
       "historyLimit": "Verlauf, Limit, Kontext, Anzahl Trades",
-      "telemetry": "Telemetrie, Tracking, Datenschutz, Einwilligung, Analyse, Matomo"
+      "telemetry": "Telemetrie, Tracking, Datenschutz, Einwilligung, Analyse, Matomo",
+      "risk": "Risiko, Risikolimits, Risikomanagement, Exposure",
+      "paperMode": "Paper Trading, Live Trading, Simulation, Modus wechseln"
     },
     "tabs": {
       "label": "Einstellungsbereiche",

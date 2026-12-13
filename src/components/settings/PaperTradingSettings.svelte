@@ -117,7 +117,7 @@
 <div class="space-y-6">
   <!-- Mode -->
   <section class="settings-section">
-    <div class="flex items-center gap-1.5 mb-3">
+    <div class="flex items-center gap-1.5 mb-3" data-setting-id="trading.paper.mode">
       <h3 class="section-title">{$_("settings.paper.modeTitle")}</h3>
       <InfoTip text={$_("settings.paper.modeDescription")} />
     </div>
@@ -166,11 +166,11 @@
   </section>
 
   <!-- Simulation parameters -->
-  <section class="settings-section">
+  <section class="settings-section" data-setting-id="trading.paper.simulation">
     <h3 class="section-title mb-3">{$_("settings.paper.simulationTitle")}</h3>
     <SettingsGrid gap="gap-4">
       {#each numericFields as field (field.key)}
-        <div class="field-group">
+        <div class="field-group" data-setting-id={`trading.paper.${field.key}`}>
           <div class="flex items-center gap-1.5">
             <label for={`paper-${field.key}`}>{field.label}</label>
             <InfoTip text={field.hint} />
@@ -201,7 +201,7 @@
   </section>
 
   <!-- Failure injection -->
-  <section class="settings-section">
+  <section class="settings-section" data-setting-id="trading.paper.failureMode">
     <h3 class="section-title mb-3">{$_("settings.paper.failureTitle")}</h3>
     <p class="text-[11px] mb-3 text-[var(--text-secondary)]">
       {$_("settings.paper.failureDescription")}

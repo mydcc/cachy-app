@@ -55,7 +55,14 @@ const trading = (
     id: string,
     subTab: string,
     labelKey: TranslationKey,
-): SettingsIndexEntry => ({ id: `trading.${id}`, tab: "trading", subTab, labelKey });
+    keywordsKey?: TranslationKey,
+): SettingsIndexEntry => ({
+    id: `trading.${id}`,
+    tab: "trading",
+    subTab,
+    labelKey,
+    ...(keywordsKey ? { keywordsKey } : {}),
+});
 
 const chart = (id: string, labelKey: TranslationKey): SettingsIndexEntry => ({
     id: `chart.${id}`,
@@ -98,8 +105,8 @@ const system = piped("system");
 
 /**
  * Filled tab by tab; each tab adds its entries together with `data-setting-id`.
- * Trading → Risk, Paper and Audit are not indexed yet: money-path tabs, they
- * get their own change and a human review.
+ * Trading → Risk, Paper and Audit are money-path tabs: their entries were
+ * added in one change and reviewed as such.
  */
 export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     // Trading → Execution (sub-tab "market")
@@ -122,6 +129,128 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     trading("marketSentiment", "chart", "settings.trading.marketSentiment"),
     trading("sidebarActivity", "chart", "dashboard.marketActivity"),
     trading("technicals", "chart", "settings.showTechnicals"),
+    // Trading → Risk. Kill switch, limits and live-grid budgets are separate
+    // settings; each row or field is its own anchor. "Today" only displays
+    // measurements and is not indexed, the same rule as the System dashboard.
+    trading("risk.killSwitch", "risk", "settings.risk.killSwitch.title"),
+    trading("risk.killSwitch.blockAdds", "risk", "settings.risk.killSwitch.blockAdds.label"),
+    trading(
+        "risk.killSwitch.blockModifies",
+        "risk",
+        "settings.risk.killSwitch.blockModifies.label",
+    ),
+    trading(
+        "risk.killSwitch.confirmEngage",
+        "risk",
+        "settings.risk.killSwitch.confirmEngage.label",
+    ),
+    trading("risk.killSwitch.autoEngage", "risk", "settings.risk.killSwitch.autoEngage.label"),
+    trading("risk.closeAll", "risk", "settings.risk.closeAll.title"),
+    trading("risk.limits", "risk", "settings.risk.limitsTitle", "settings.keywords.risk"),
+    trading("risk.maxPositionSizeUsdt", "risk", "settings.risk.maxPositionSize"),
+    trading("risk.maxPositionSizePercent", "risk", "settings.risk.maxPositionSizePercent"),
+    trading("risk.maxLeverage", "risk", "settings.risk.maxLeverage"),
+    trading("risk.maxLossPerTradeUsdt", "risk", "settings.risk.maxLossPerTrade"),
+    trading("risk.maxDailyLossUsdt", "risk", "settings.risk.maxDailyLoss"),
+    trading("risk.maxOpenPositions", "risk", "settings.risk.maxOpenPositions"),
+    trading("risk.liveGrids", "risk", "settings.risk.liveGrids.title"),
+    trading("risk.liveGridsEnabled", "risk", "settings.risk.liveGrids.enabled"),
+    trading("risk.maxLiveGridBudgetUsdt", "risk", "settings.risk.liveGrids.maxLiveGridBudget"),
+    trading(
+        "risk.maxLiveGridsTotalBudgetUsdt",
+        "risk",
+        "settings.risk.liveGrids.maxLiveGridsTotalBudget",
+    ),
+    // Confirmations: one entry per action, because each toggle is a setting.
+    trading("risk.confirmations", "risk", "settings.confirmations.title"),
+    trading(
+        "risk.confirmations.place-order",
+        "risk",
+        "settings.confirmations.actions.place-order.label",
+    ),
+    trading(
+        "risk.confirmations.close-position",
+        "risk",
+        "settings.confirmations.actions.close-position.label",
+    ),
+    trading(
+        "risk.confirmations.flash-close-position",
+        "risk",
+        "settings.confirmations.actions.flash-close-position.label",
+    ),
+    trading(
+        "risk.confirmations.cancel-order",
+        "risk",
+        "settings.confirmations.actions.cancel-order.label",
+    ),
+    trading(
+        "risk.confirmations.cancel-all",
+        "risk",
+        "settings.confirmations.actions.cancel-all.label",
+    ),
+    trading(
+        "risk.confirmations.modify-order",
+        "risk",
+        "settings.confirmations.actions.modify-order.label",
+    ),
+    trading(
+        "risk.confirmations.leverage-change",
+        "risk",
+        "settings.confirmations.actions.leverage-change.label",
+    ),
+    trading(
+        "risk.confirmations.margin-mode-change",
+        "risk",
+        "settings.confirmations.actions.margin-mode-change.label",
+    ),
+    trading(
+        "risk.confirmations.account-switch",
+        "risk",
+        "settings.confirmations.actions.account-switch.label",
+    ),
+    // Notifications: one entry per event row; the channels are columns inside
+    // the row, not separate settings. The sound block has its own controls.
+    trading("risk.notifications", "risk", "settings.notifications.title"),
+    trading(
+        "risk.notifications.order-filled",
+        "risk",
+        "settings.notifications.categories.order-filled",
+    ),
+    trading(
+        "risk.notifications.order-rejected",
+        "risk",
+        "settings.notifications.categories.order-rejected",
+    ),
+    trading(
+        "risk.notifications.order-cancelled",
+        "risk",
+        "settings.notifications.categories.order-cancelled",
+    ),
+    trading(
+        "risk.notifications.alert-fired",
+        "risk",
+        "settings.notifications.categories.alert-fired",
+    ),
+    trading("risk.notifications.sound", "risk", "settings.notifications.soundTitle"),
+    // External channels: one entry per card; the credential fields belong to
+    // the card, the way an indicator's parameters belong to its card.
+    trading("risk.externalChannels", "risk", "settings.externalChannels.title"),
+    trading("risk.externalChannels.email", "risk", "settings.externalChannels.email.title"),
+    trading("risk.externalChannels.discord", "risk", "settings.externalChannels.discord.title"),
+    trading("risk.externalChannels.telegram", "risk", "settings.externalChannels.telegram.title"),
+    // Trading → Paper. Mode and the failure selector are settings; the five
+    // simulation fields are each their own setting.
+    trading("paper.mode", "paper", "settings.paper.modeTitle", "settings.keywords.paperMode"),
+    trading("paper.simulation", "paper", "settings.paper.simulationTitle"),
+    trading("paper.startingBalance", "paper", "settings.paper.startingBalance"),
+    trading("paper.slippageBps", "paper", "settings.paper.slippage"),
+    trading("paper.takerFeeBps", "paper", "settings.paper.takerFee"),
+    trading("paper.makerFeeBps", "paper", "settings.paper.makerFee"),
+    trading("paper.partialFillRatio", "paper", "settings.paper.partialRatio"),
+    trading("paper.failureMode", "paper", "settings.paper.failureTitle"),
+    // Trading → Audit. The panel with the retention note and the actions; the
+    // log below it is user data, not a setting.
+    trading("audit.panel", "audit", "settings.audit.title"),
     // Chart (rail tab "chart", no sub-tabs). The fixed-decimals slider only
     // exists while the decimals mode is "fixed", so the mode field is indexed.
     chart("scaleMode", "settings.chart.scaleMode"),

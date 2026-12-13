@@ -64,7 +64,7 @@
   }
 </script>
 
-<section class="settings-section">
+<section class="settings-section" data-setting-id="trading.risk.confirmations">
   <h3 class="section-title mb-3">{$_("settings.confirmations.title")}</h3>
 
   <p class="text-[11px] mb-2 text-[var(--text-secondary)]">
@@ -87,6 +87,7 @@
     {#each rows as row (row.action)}
       <li
         class="flex items-center justify-between gap-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3"
+        data-setting-id={`trading.risk.confirmations.${row.action}`}
       >
         <label class="min-w-0 flex-1 cursor-pointer" for="confirm-{row.action}">
           <span class="block text-sm font-semibold text-[var(--text-primary)]">{row.label}</span>

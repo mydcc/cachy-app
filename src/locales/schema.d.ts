@@ -2286,6 +2286,8 @@ export type TranslationKey =
   | "settings.keywords.apiKey"
   | "settings.keywords.historyLimit"
   | "settings.keywords.telemetry"
+  | "settings.keywords.risk"
+  | "settings.keywords.paperMode"
   | "settings.tabs.label"
   | "settings.tabs.general"
   | "settings.tabs.api"

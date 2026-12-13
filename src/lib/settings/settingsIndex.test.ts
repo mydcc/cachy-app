@@ -179,8 +179,29 @@ describe("the real index and dictionaries", () => {
         ["Verlauf", "ai.behavior.historyLimit", de],
         ["ATR-Fallback-Timeframe", "system.data.repairTimeframe", de],
         ["ATR Fallback Timeframe", "system.data.repairTimeframe", en],
+        ["risk", "trading.risk.limits", en],
+        ["Risiko", "trading.risk.limits", de],
+        ["paper", "trading.paper.mode", en],
+        ["Paper Trading", "trading.paper.mode", de],
     ])("searching %s finds %s", (query, id, dict) => {
         expect(find(query, dict)).toContain(id);
+    });
+
+    /** Same, but only the given language: no English fallback to hide a gap. */
+    const findOnly = (query: string, dict: unknown) => {
+        const translate = (key: string) => lookup(dict, key) ?? "";
+        return searchSettings(query, SETTINGS_INDEX, translate, translate).map((r) => r.entry.id);
+    };
+
+    it("every entry is findable by its own label in its own language", () => {
+        for (const entry of SETTINGS_INDEX) {
+            const labelEn = lookup(en, entry.labelKey);
+            const labelDe = lookup(de, entry.labelKey);
+            expect(labelEn, `en ${entry.id}`).toBeTruthy();
+            expect(labelDe, `de ${entry.id}`).toBeTruthy();
+            expect(findOnly(labelEn!, en), `en ${entry.id}`).toContain(entry.id);
+            expect(findOnly(labelDe!, de), `de ${entry.id}`).toContain(entry.id);
+        }
     });
 
     it("keyword hits never outrank a label hit with the same word", () => {

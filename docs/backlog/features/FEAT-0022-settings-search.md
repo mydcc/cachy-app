@@ -97,16 +97,17 @@ Steps:
   keywords.
 - Open: a reveal that fails (indexed but not on the page) is only logged
   (`logger.warn`, forced). Today that state means a wiring bug and
-  `SettingsContent.search.component.test.ts` guards the path. Once a target
-  loads lazily (Risk/Paper/Audit), add a bounded retry and a message the trader
-  can see.
-- State: every rail tab is indexed except Trading → Risk (including
-  confirmations, notifications and external channels), Paper and Audit. The
-  System dashboard only displays measurements and has no entry. Every
-  always-rendered block on the indexed tabs has an entry, including the
-  maintenance panel's timeframe select. Step 5 is not built yet: the tests
-  compare markers with entries per view, they do not find a control that has
-  neither.
+  `SettingsContent.search.component.test.ts` guards the path. If a target ever
+  loads lazily, add a bounded retry and a message the trader can see.
+- Decided: within a list of peer settings (confirmation actions, notification
+  events), each row is its own entry. A row's channel columns or a card's
+  credential fields are not: the row or card is the anchor.
+- State: every rail tab is indexed. Trading → Risk (including confirmations,
+  notifications and external channels), Paper and Audit have entries. The
+  System dashboard and the order-audit log only display data and have none; the
+  audit panel's retention note and actions do. Step 5 is not built yet: the
+  tests compare markers with entries per view, they do not find a control that
+  has neither. Branch: `feature/settings-search-risk-paper-audit`.
 
 ## Links
 

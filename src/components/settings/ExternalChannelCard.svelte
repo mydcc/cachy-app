@@ -46,13 +46,15 @@
     title: string;
     hint: string;
     enabled: boolean;
+    /** Optional `data-setting-id` for the settings search (FEAT-0022). */
+    settingId?: string;
     /** The credential inputs, which are the only per-channel part. */
     fields: Snippet;
     onEnabledChange: (enabled: boolean) => void;
     onClear: () => void;
   }
 
-  let { channel, title, hint, enabled, fields, onEnabledChange, onClear }: Props = $props();
+  let { channel, title, hint, enabled, settingId, fields, onEnabledChange, onClear }: Props = $props();
 
   /** True while this card's own test is in flight. */
   let testing = $state(false);
@@ -104,7 +106,7 @@
   }
 </script>
 
-<div class="mb-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3">
+<div class="mb-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3" data-setting-id={settingId}>
   <span class="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
     {title}
     <InfoTip text={hint} />

@@ -24,7 +24,9 @@
  * nowhere, so both directions are checked per sub-tab, and the marked block
  * must really show the indexed label (a wrong anchor would otherwise pass).
  *
- * Risk, Paper and Audit are money-path sub-tabs and not indexed yet.
+ * Risk, Paper and Audit are money-path sub-tabs: their components are mounted
+ * for real, not mocked, because the marker check is exactly what must hold
+ * there too.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -56,31 +58,11 @@ vi.mock("../../../locales/i18n", async () => {
 
 vi.mock("../../../stores/ui.svelte", () => ({ uiState: ui }));
 
-// The other panels drag whole service graphs into the module graph for no
-// assertion here.
-vi.mock("../PaperTradingSettings.svelte", async () => ({
-  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
-}));
-vi.mock("../RiskLimitsSettings.svelte", async () => ({
-  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
-}));
-vi.mock("../ConfirmationSettings.svelte", async () => ({
-  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
-}));
-vi.mock("../NotificationSettings.svelte", async () => ({
-  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
-}));
-vi.mock("../ExternalChannelSettings.svelte", async () => ({
-  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
-}));
-vi.mock("../OrderAuditSettings.svelte", async () => ({
-  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
-}));
-
 import TradingTab from "./TradingTab.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
 import { revealSetting } from "../../../lib/settings/revealSetting";
 import { settingsState } from "../../../stores/settings.svelte";
+import { riskState } from "../../../stores/riskLimits.svelte";
 
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "trading");
 // Driven by the index: a sub-tab that gains entries is rendered and compared
@@ -152,11 +134,19 @@ describe("Trading tab and settings index", () => {
     }
   });
 
-  it.each(["trading.confirmDelete", "trading.autoTrading"])(
-    "revealing %s focuses the toggle's block and leaves the setting untouched",
-    async (id) => {
-      const root = renderSubTab("market");
-      const before = { confirmDelete: settingsState.confirmDelete, autoTrading: settingsState.autoTrading };
+  it.each([
+    ["trading.confirmDelete", "market"],
+    ["trading.autoTrading", "market"],
+    ["trading.risk.maxLeverage", "risk"],
+  ])(
+    "revealing %s focuses the setting's block and leaves the setting untouched",
+    async (id, subTab) => {
+      const root = renderSubTab(subTab);
+      const before = {
+        confirmDelete: settingsState.confirmDelete,
+        autoTrading: settingsState.autoTrading,
+        maxLeverage: riskState.limits.maxLeverage,
+      };
       const ok = await revealSetting(id, { select: () => {}, warn: vi.fn() });
       expect(ok).toBe(true);
 
@@ -170,6 +160,7 @@ describe("Trading tab and settings index", () => {
       }
       expect(settingsState.confirmDelete).toBe(before.confirmDelete);
       expect(settingsState.autoTrading).toBe(before.autoTrading);
+      expect(riskState.limits.maxLeverage).toBe(before.maxLeverage);
     },
   );
 
