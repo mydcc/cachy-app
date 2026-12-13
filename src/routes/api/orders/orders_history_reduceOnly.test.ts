@@ -108,3 +108,35 @@ describe("POST /api/orders history maps reduceOnly", () => {
     expect(body.orders[0].reduceOnly).toBe(false);
   });
 });
+
+describe("POST /api/orders history maps the order type (BUG-0954)", () => {
+  it("reads the venue's documented orderType field", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          code: 0,
+          data: {
+            orderList: [
+              {
+                orderId: "3", symbol: "SOLUSDT", orderType: "MARKET", side: "SELL",
+                price: "0", qty: "0.16", tradeQty: "0.16", status: "FILLED",
+                ctime: 1700000000000,
+              },
+            ],
+          },
+          msg: "Success",
+        }),
+    });
+
+    const { request, url } = await historyRequest();
+    const res = await POST({
+      request,
+      url,
+      getClientAddress,
+    } as unknown as Parameters<typeof POST>[0]);
+
+    const body = await res.json();
+    expect(body.orders[0].type).toBe("MARKET");
+  });
+});

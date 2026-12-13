@@ -411,7 +411,20 @@
     };
   });
 
-  async function fetchPositions() {
+  // BUG-0954: the private stream is the fast path, not the only one. A
+  // position opened outside Cachy must appear even when no push arrives.
+  const POSITIONS_POLL_MS = 5_000;
+  // A hung read must not stop reconciliation for the rest of the session.
+  const POSITIONS_READ_TIMEOUT_MS = 8_000;
+  let positionsReadStartedAt = 0;
+  // The read asked for while one was in flight; run once that one ends. A
+  // foreground request (account switch, positionId lookup) must not be lost.
+  let positionsReadQueued: { quiet: boolean } | null = null;
+  const positionMembership = () =>
+    accountState.positions.map((p) => p.positionId).sort().join(",");
+
+  /** `quiet` is the background reconciliation: no spinner, list kept on failure. */
+  async function fetchPositions({ quiet = false } = {}) {
     // BUG-0421: taken before the first await, so the ticket records when this
     // read *started*. `loadingPositions` below only serialises one instance;
     // the panel mounts twice and each instance keeps its own flag.
@@ -436,10 +449,26 @@
     // REST-incomplete WS position push — several arriving in a burst (e.g.
     // multiple positions opening near-simultaneously) must not fan out into
     // that many concurrent REST calls.
-    if (loadingPositions) return;
+    if (positionsReadStartedAt && Date.now() - positionsReadStartedAt < POSITIONS_READ_TIMEOUT_MS) { // audit: safe — epoch-ms age
+      if (!quiet) {
+        positionsReadQueued = { quiet: false };
+        loadingPositions = true;
+      }
+      return;
+    }
 
-    loadingPositions = true;
-    errorPositions = "";
+    const startedAt = Date.now(); // audit: safe — epoch-ms timestamp
+    positionsReadStartedAt = startedAt;
+    const membershipAtStart = quiet ? positionMembership() : "";
+    if (!quiet) {
+      loadingPositions = true;
+      errorPositions = "";
+    }
+    // An error replaces the list and its close buttons, so a background
+    // failure may only surface where there is no list to hide.
+    const fail = (message: string) => {
+      if (!quiet || accountState.positions.length === 0) errorPositions = message;
+    };
     try {
       // FEAT-0405 A4 — /api/positions is signed in the browser, so the secret
       // never reaches this side. The venue query comes from the same
@@ -467,11 +496,18 @@
       const { data, code, message } = unwrapApiEnvelope<{ positions: NormalizedPosition[] }>(json);
       if (data === null) {
         if (!positionsReadOrder.mayApply(ticket)) return;
-        errorPositions = translateError({ code, error: message });
+        fail(translateError({ code, error: message }));
       } else if (data.positions) {
         // Claimed here rather than before the parse, so a read that produced
         // nothing to apply leaves the slot to whoever did.
         if (!positionsReadOrder.mayApply(ticket)) return;
+        // A push opened or closed a position while this background read was
+        // in flight: the snapshot is older than the list. Next tick re-reads.
+        if (quiet && positionMembership() !== membershipAtStart) {
+          positionsReadQueued ??= { quiet: true };
+          return;
+        }
+        errorPositions = "";
         // hydratePositions parses through the same safe Decimal path as WS
         // updates and fills in positionId — a raw `accountState.positions =
         // data.positions` assignment used to silently violate the Position
@@ -482,10 +518,17 @@
     } catch {
       // A stale failure must not clear a fresher snapshot's state either.
       if (positionsReadOrder.mayApply(ticket)) {
-        errorPositions = $_("apiErrors.failedToLoadPositions");
+        fail($_("apiErrors.failedToLoadPositions"));
       }
     } finally {
-      loadingPositions = false;
+      // A read that outlived the timeout must not release its successor's slot.
+      if (positionsReadStartedAt === startedAt) {
+        positionsReadStartedAt = 0;
+        loadingPositions = false;
+        const queued = positionsReadQueued;
+        positionsReadQueued = null;
+        if (queued) void fetchPositions(queued);
+      }
     }
   }
 
@@ -1004,6 +1047,22 @@
         fetchPositions();
       });
     }
+  });
+
+  // BUG-0954: only the visible instance polls (BUG-0423), and only while the
+  // tab is in front; returning to it reads at once.
+  $effect(() => {
+    if (!fetchEnabled) return;
+    const reconcile = () => {
+      if (document.visibilityState === "hidden" || paperAccountFeed()) return;
+      fetchPositions({ quiet: true });
+    };
+    const timer = setInterval(reconcile, POSITIONS_POLL_MS);
+    document.addEventListener("visibilitychange", reconcile);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", reconcile);
+    };
   });
 
   // Filter History

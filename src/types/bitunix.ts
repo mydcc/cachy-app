@@ -25,7 +25,8 @@ export interface BitunixOrder {
   orderId: string;
   clientId?: string;
   symbol: string;
-  type: string; // LIMIT, MARKET, etc.
+  type?: string; // LIMIT, MARKET — the venue's response example
+  orderType?: string; // same, as the venue's response table names it (BUG-0954)
   side: string; // BUY, SELL
   price?: string;
   qty?: string;
