@@ -60,15 +60,17 @@
 
   let { tabs, active, onSelect, variant = "rail", ariaLabel }: Props = $props();
 
-  function select(id: string, event: MouseEvent) {
-    onSelect(id);
-    // The bar scrolls horizontally on narrow windows — keep the chosen tab in
-    // view when the click came from a partially hidden button.
-    (event.currentTarget as HTMLElement | null)?.scrollIntoView({
-      inline: "center",
-      block: "nearest",
-    });
-  }
+  let list: HTMLElement | undefined = $state();
+
+  // The bar scrolls horizontally on narrow windows. It follows its own state,
+  // not only the clicked button: a settings-search result sets `active` from
+  // outside (FEAT-0022), and the chosen tab must stay in view then too.
+  $effect(() => {
+    void active;
+    list
+      ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      ?.scrollIntoView({ inline: "center", block: "nearest" });
+  });
 
   const rail =
     "flex flex-row md:flex-col overflow-x-auto md:overflow-x-visible md:overflow-y-auto md:flex-1 md:min-h-0 w-full md:w-52 border-b md:border-b-0 md:border-r border-[var(--border-color)] shrink-0 bg-[var(--bg-secondary)] py-0 md:py-2 custom-scrollbar";
@@ -76,7 +78,7 @@
     "flex gap-2 overflow-x-auto border-b border-[var(--border-color)] pb-2 shrink-0 custom-scrollbar";
 </script>
 
-<div class={variant === "rail" ? rail : pills} role="tablist" aria-label={ariaLabel}>
+<div class={variant === "rail" ? rail : pills} role="tablist" aria-label={ariaLabel} bind:this={list}>
   {#each tabs as tab (tab.id)}
     {@const isActive = active === tab.id}
     <!-- FEAT-0611 escape: navigation tab carrying role="tab" and aria-selected; this is the tab-bar component itself (FEAT-0607), not an action button -->
@@ -90,7 +92,7 @@
           (isActive
             ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]')}"
-      onclick={(event) => select(tab.id, event)}
+      onclick={() => onSelect(tab.id)}
       type="button"
       role="tab"
       aria-selected={isActive}

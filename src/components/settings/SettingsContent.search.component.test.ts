@@ -138,5 +138,18 @@ describe("SettingsContent search", () => {
     expect(uiState.settingsTab).toBe("chart");
     expect(uiState.settingsIndicatorCategory).toBe("trend");
     expect(host.querySelector("[data-setting-highlight]")!.getAttribute("data-setting-id")).toBe("indicator.macd");
+
+    // A second reveal in the same window: the Chart tab is mounted now, so
+    // the category has to change through the store, not only at mount time.
+    field.value = "data precision";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector("[data-setting-highlight]")?.getAttribute("data-setting-id"),
+      ).toBe("indicator.precision"),
+    );
+    expect(uiState.settingsIndicatorCategory).toBe("general");
   });
 });

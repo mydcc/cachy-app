@@ -101,6 +101,30 @@ describe("Indicator panel and settings index", () => {
     }
   });
 
+  it("a pill click switches the category of the mounted panel and keeps the pill in view", () => {
+    const root = render("general");
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      const trend = [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) =>
+        b.textContent?.includes(lookup(en, "settings.technicals.tabs.trend")!),
+      )!;
+      expect(trend).toBeTruthy();
+      trend.click();
+      flushSync();
+      // The mounted case: a plain read instead of `$derived`, or a no-op
+      // handler, leaves the panel on the old category.
+      expect(uiState.settingsIndicatorCategory).toBe("trend");
+      expect(root.querySelector('[data-setting-id="indicator.macd"]')).not.toBeNull();
+      expect(scrolled).toContain(trend);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("every entry resolves in both languages", () => {
     for (const entry of indexed) {
       expect(lookup(en, entry.labelKey), `en ${entry.labelKey}`).toBeTruthy();
