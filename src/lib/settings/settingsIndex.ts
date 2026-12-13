@@ -61,6 +61,13 @@ const indicator = (
     labelKey: TranslationKey,
 ): SettingsIndexEntry => ({ id: `indicator.${id}`, tab: "chart", subTab, labelKey });
 
+/** The Visuals tab; `subTab` is one of its pill tabs. */
+const visuals = (
+    id: string,
+    subTab: string,
+    labelKey: TranslationKey,
+): SettingsIndexEntry => ({ id: `visuals.${subTab}.${id}`, tab: "visuals", subTab, labelKey });
+
 /**
  * Filled tab by tab; each tab adds its entries together with `data-setting-id`.
  * Trading → Risk, Paper and Audit are not indexed yet: money-path tabs, they
@@ -141,6 +148,29 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     indicator("vwap", "volume", "settings.technicals.vwap"),
     indicator("volumeProfile", "volume", "settings.technicals.volumeProfile"),
     indicator("chartPanes", "chart", "settings.technicals.chartPanes.title"),
+    // Visuals -> Appearance. One entry per top-level block; the sliders inside
+    // a card only render while its toggle is on, so the toggle is the target.
+    visuals("language", "appearance", "settings.language"),
+    visuals("theme", "appearance", "settings.theme"),
+    visuals("fontFamily", "appearance", "settings.fontFamily"),
+    visuals("tooltips", "appearance", "settings.showTooltips"),
+    visuals("glassmorphism", "appearance", "settings.enableGlassmorphism"),
+    visuals("burningBorders", "appearance", "settings.visuals.burningBorders"),
+    visuals("ambientTopline", "appearance", "settings.appearance.ambientTopline"),
+    visuals("visualQuality", "appearance", "settings.visuals.visualQuality"),
+    // Visuals -> Layout
+    visuals("sidebars", "layout", "settings.showSidebars"),
+    visuals("sidePanel", "layout", "settings.enableSidePanel"),
+    visuals("newsOpenBehavior", "layout", "settings.newsOpenBehavior"),
+    visuals("density", "layout", "settings.densityLabel"),
+    visuals("dockingCentered", "layout", "settings.dockingCentered"),
+    visuals("dockingPosition", "layout", "settings.dockingPosition"),
+    visuals("focusFollowsMouse", "layout", "settings.focusFollowsMouse"),
+    visuals("windowRules", "layout", "settings.windowRulesTitle"),
+    // Visuals -> Duck
+    visuals("show", "duck", "settings.visuals.duck.show"),
+    visuals("notifications", "duck", "settings.visuals.duck.notifications"),
+    visuals("reactToTrades", "duck", "settings.visuals.duck.reactToTrades"),
 ];
 
 /** Lower-case, strip diacritics, so "Oberflache" finds "Oberfläche". */

@@ -42,7 +42,7 @@
 
     <!-- Master switch: off means frozen, not merely hidden. -->
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
-        <label class="toggle-card">
+        <label data-setting-id="visuals.duck.show" class="toggle-card">
             <div class="flex flex-col">
                 <span class="text-sm font-medium">
                     {$_("settings.visuals.duck.show")}
@@ -59,7 +59,7 @@
     </div>
 
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
-        <label class="toggle-card">
+        <label data-setting-id="visuals.duck.notifications" class="toggle-card">
             <div class="flex flex-col">
                 <span class="text-sm font-medium">
                     {$_("settings.visuals.duck.notifications")}
@@ -77,7 +77,7 @@
     </div>
 
     <div class="mt-4 pt-4 border-t border-[var(--border-color)]">
-        <label class="toggle-card">
+        <label data-setting-id="visuals.duck.reactToTrades" class="toggle-card">
             <div class="flex flex-col">
                 <span class="text-sm font-medium">
                     {$_("settings.visuals.duck.reactToTrades")}
