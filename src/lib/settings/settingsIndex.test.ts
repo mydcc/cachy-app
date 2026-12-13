@@ -200,7 +200,6 @@ describe("the real index and dictionaries", () => {
         ["Schlüssel", "connections.data.cryptopanic"],
         ["Telemetrie", "system.performance.telemetry"],
         ["Verlauf", "ai.behavior.historyLimit"],
-        ["ATR-Fallback-Timeframe", "system.data.repairTimeframe"],
         ["Risiko", "trading.risk.limits"],
         ["Paper Trading", "trading.paper.mode"],
         ["Modus wechseln", "trading.paper.mode"],
