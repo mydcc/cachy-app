@@ -1012,7 +1012,7 @@
                     value={String(itemsPerPage)}
                     options={itemsPerPageOptions}
                     onSelect={(v) => {
-                        itemsPerPage = Number(v);
+                        itemsPerPage = Number(v); // audit: safe — pagination page-size integer, not a financial value
                         handleItemsPerPageChange();
                     }}
                 />

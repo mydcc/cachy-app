@@ -131,7 +131,7 @@ afterAll(() => {
     marketState.destroy();
 });
 
-describe("FEAT-0948 — Trading Journal Tab I UI/UX Wave 1", () => {
+describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
     it("renders zero native <select> elements in Tab I and keeps visible labels on filter dropdowns", () => {
         render();
 
@@ -160,8 +160,8 @@ describe("FEAT-0948 — Trading Journal Tab I UI/UX Wave 1", () => {
         const bar = host.querySelector('[data-testid="date-range-bar"]');
         expect(bar).not.toBeNull();
 
-        const allBtn = bar!.querySelector('[data-testid="quick-date-all"]');
-        const todayBtn = bar!.querySelector<HTMLButtonElement>('[data-testid="quick-date-today"]');
+        const allBtn = bar!.querySelector("#quick-date-all");
+        const todayBtn = bar!.querySelector<HTMLButtonElement>("#quick-date-today");
         expect(allBtn?.getAttribute("aria-pressed")).toBe("true");
         expect(todayBtn).not.toBeNull();
 
@@ -216,7 +216,7 @@ describe("FEAT-0948 — Trading Journal Tab I UI/UX Wave 1", () => {
         deleteBtn!.click();
         flushSync();
         const confirmBtn = windowHost.querySelector<HTMLButtonElement>(
-            '[data-testid="confirm-delete-trade-btn"]',
+            "#confirm-delete-trade-btn",
         );
         expect(confirmBtn).not.toBeNull();
         expect(confirmBtn!.textContent?.trim()).toBe("Delete");

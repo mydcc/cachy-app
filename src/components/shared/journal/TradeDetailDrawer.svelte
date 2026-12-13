@@ -129,12 +129,6 @@
   );
 
   let isLong = $derived(trade?.tradeType === "long");
-  let isWon = $derived(
-    trade?.status === "Won" || (trade?.status === "Closed" && netPnlVal.gte(0))
-  );
-  let isLost = $derived(
-    trade?.status === "Lost" || (trade?.status === "Closed" && netPnlVal.lt(0))
-  );
 
   let rrVal = $derived.by(() => {
     if (trade?.totalRR && !(trade.totalRR instanceof Decimal ? trade.totalRR.isZero() : new Decimal(trade.totalRR).isZero())) {

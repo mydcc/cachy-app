@@ -1,5 +1,5 @@
 ---
-id: FEAT-0948
+id: FEAT-0949
 title: Consolidate Trading Journal Tab I UI/UX into a responsive terminal layout (Wave 1)
 type: feature
 status: done
@@ -12,7 +12,7 @@ adr: none
 depends_on: []
 ---
 
-# FEAT-0948 — Consolidate Trading Journal Tab I UI/UX into a responsive terminal layout (Wave 1)
+# FEAT-0949 — Consolidate Trading Journal Tab I UI/UX into a responsive terminal layout (Wave 1)
 
 ## Problem
 

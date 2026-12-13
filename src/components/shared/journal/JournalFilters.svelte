@@ -338,17 +338,16 @@
                 { key: "ytd", label: $_("journal.filters.quickYtd") },
                 { key: "all", label: $_("journal.filters.quickAll") },
             ] as preset (preset.key)}
-                <button
-                    type="button"
-                    aria-pressed={activeQuickRange === preset.key}
-                    data-testid="quick-date-{preset.key}"
-                    class="px-2 py-1 rounded text-xs font-medium whitespace-nowrap transition-colors cursor-pointer border {activeQuickRange === preset.key
-                        ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--accent-color)]'
-                        : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)]'}"
-                    onclick={() => setQuickDate(preset.key as QuickDateRange)}
+                <Button
+                    id="quick-date-{preset.key}"
+                    variant={activeQuickRange === preset.key ? "accent" : "outline"}
+                    size="xs"
+                    ariaPressed={activeQuickRange === preset.key}
+                    extraClasses="flex-none whitespace-nowrap"
+                    onClick={() => setQuickDate(preset.key as QuickDateRange)}
                 >
                     {preset.label}
-                </button>
+                </Button>
             {/each}
 
             {#if hasActiveFilters}

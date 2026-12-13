@@ -1211,21 +1211,23 @@
                 </p>
 
                 <div class="mt-auto flex gap-2">
-                    <button
-                        type="button"
-                        class="flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-2 text-xs font-bold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-color)]"
-                        onclick={() => (pendingDeleteTradeId = null)}
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        extraClasses="flex-1"
+                        onClick={() => (pendingDeleteTradeId = null)}
                     >
                         {$_("settings.confirmations.dialog.cancel")}
-                    </button>
-                    <button
-                        type="button"
-                        data-testid="confirm-delete-trade-btn"
-                        class="bg-danger-paired flex-1 rounded-lg border border-[var(--danger-color)] px-4 py-2 text-xs font-bold transition-colors"
-                        onclick={() => executeDeleteTrade()}
+                    </Button>
+                    <Button
+                        id="confirm-delete-trade-btn"
+                        variant="danger"
+                        size="sm"
+                        extraClasses="flex-1"
+                        onClick={() => executeDeleteTrade()}
                     >
                         {$_("journal.delete")}
-                    </button>
+                    </Button>
                 </div>
             </div>
         </ModalFrame>
