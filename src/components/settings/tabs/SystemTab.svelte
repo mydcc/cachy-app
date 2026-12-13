@@ -284,6 +284,7 @@
                 <SettingsGrid gap="gap-4" extraClass="mt-6">
                     <!-- Network Logs -->
                     <div
+                        data-setting-id="system.performance.networkLogs"
                         class="action-card flex items-center justify-between p-4 bg-[var(--bg-secondary)] rounded-lg border border-[var(--border-color)]"
                     >
                         <div>
@@ -303,6 +304,7 @@
 
                     <!-- Debug Mode -->
                     <div
+                        data-setting-id="system.performance.debugMode"
                         class="action-card flex items-center justify-between p-4 bg-[var(--bg-secondary)] rounded-lg border border-[var(--border-color)]"
                     >
                         <div>
@@ -322,6 +324,7 @@
                          default on anonymized first-party measurement; this
                          toggle stops it immediately. No cookie banner needed. -->
                     <div
+                        data-setting-id="system.performance.telemetry"
                         class="action-card flex items-center justify-between p-4 bg-[var(--bg-secondary)] rounded-lg border border-[var(--border-color)]"
                     >
                         <div>
@@ -343,6 +346,7 @@
                 </SettingsGrid>
 
                 <!-- Quick Actions -->
+                <div data-setting-id="system.performance.quickActions">
                 <h4
                     class="text-xs font-bold text-[var(--text-secondary)] uppercase mt-6 mb-2"
                 >
@@ -388,8 +392,9 @@
                         {$_("settings.system.reloadApp")}
                     </Button>
                 </SettingsGrid>
+                </div>
 
-                <label class="toggle-card mt-4 gap-3">
+                <label class="toggle-card mt-4 gap-3" data-setting-id="system.performance.englishTerms">
                     <div class="flex flex-col min-w-0 flex-1">
                         <span class="text-sm font-medium"
                             >{$_("settings.system.englishTechnicalTerms")}</span
@@ -423,7 +428,7 @@
                 </h3>
 
                 <!-- Auto-Backup OPFS Status -->
-                <div class="mb-4 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div data-setting-id="system.data.autoBackup" class="mb-4 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div class="flex items-start gap-3">
                         <div class="p-2 rounded-md bg-[var(--accent-color)]/10 text-[var(--accent-color)]">
                             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -472,7 +477,7 @@
                 </div>
 
                 <!-- Periodic Local File Write-Through (FEAT-0212 Phase 2) -->
-                <div class="mb-4 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg">
+                <div data-setting-id="system.data.fileTarget" class="mb-4 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg">
                     <div class="font-bold text-sm">
                         {$_("settings.system.fileTargetTitle")}
                     </div>
@@ -559,6 +564,11 @@
                 </div>
 
                 <SettingsGrid gap="gap-4">
+                    <!-- The search anchors wrap the two cards: focus lands on
+                         the wrapper, never on the action inside it. The grid
+                         class stretches the card to the row height set by
+                         SettingsGrid. -->
+                    <div class="grid" data-setting-id="system.data.backup">
                     <!-- FEAT-0611 escape: action card — a multi-line clickable surface, not a button control. -->
                     <button
                         class="flex items-center gap-3 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors text-left group"
@@ -598,7 +608,9 @@
                             </div>
                         </div>
                     </button>
+                    </div>
 
+                    <div class="grid" data-setting-id="system.data.restore">
                     <label
                         class="flex items-center gap-3 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors text-left cursor-pointer group"
                     >
@@ -642,9 +654,10 @@
                             class="hidden"
                         />
                     </label>
+                    </div>
                 </SettingsGrid>
 
-                <div class="mt-8">
+                <div class="mt-8" data-setting-id="system.data.maintenance">
                     <DataMaintenance />
                 </div>
             </section>
@@ -652,7 +665,7 @@
 
         <!-- Onboarding Tour -->
         {#if activeSubTab === "maintenance"}
-            <section class="settings-section animate-fade-in mb-6">
+            <section class="settings-section animate-fade-in mb-6" data-setting-id="system.maintenance.onboarding">
                 <h3 class="section-title mb-4">
                     {$_("settings.system.startOnboardingTour")}
                 </h3>
@@ -685,6 +698,7 @@
                 </h3>
 
                 <div
+                    data-setting-id="system.maintenance.factoryReset"
                     class="p-4 border border-red-500/30 bg-red-500/5 rounded-lg flex items-center justify-between"
                 >
                     <div>
@@ -705,7 +719,7 @@
         <!-- Controls (moved from Trading; device controls live with system maintenance) -->
         {#if activeSubTab === "controls"}
             <section class="settings-section animate-fade-in">
-                <div class="flex justify-between items-center gap-2 mb-4">
+                <div class="flex justify-between items-center gap-2 mb-4" data-setting-id="system.controls.hotkeys">
                     <h3 class="section-title mb-0">
                         {$_("settings.profile.hotkeysTitle")}
                     </h3>

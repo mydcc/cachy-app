@@ -36,19 +36,24 @@ that plan are split out into FEAT-0946; the search does not depend on them.
 **Approach: a static settings index, not a DOM scan.** A DOM scan would have to
 render every tab at once (the Connections tab loads data when mounted) and
 would walk over fields that hold API keys. The index is a typed list
-`{ id, tab, subTab, labelKey }` in `src/lib/settings/settingsIndex.ts`; each
-setting in the UI carries `data-setting-id`. Search matches translated labels
-only, never entered values.
+`{ id, tab, subTab, labelKey, keywordsKey? }` in
+`src/lib/settings/settingsIndex.ts`; each setting in the UI carries
+`data-setting-id`. Search matches translated labels and the keyword lists
+maintained next to them, never entered values.
 
 Steps:
 
 1. Index and `searchSettings(query, t)` with unit tests. Match in the active
-   language, English as fallback.
+   language, English as fallback. An entry whose label does not name the
+   setting (a sentence, a provider name over its key field, a euphemism such as
+   "Usage Statistics") carries a translated keyword list in
+   `settings.keywords.*`; keyword-only hits rank below label hits.
 2. `uiState.revealSetting(id)`: set tab and sub-tab, scroll to the setting,
    highlight it for about 2 s (theme variables only, respect
    `prefers-reduced-motion`). Focus goes to the setting's container, **not** to
    its control, so Enter in the result list can never flip a toggle (risk
-   limits, confirmations).
+   limits, confirmations). A block taller than the settings scrollport aligns
+   to its top instead of the centre, so the heading stays visible.
 3. Search field in the sidebar (above the tab bar on mobile): arrow keys, Enter,
    Esc, ARIA listbox. New strings in `de.json` and `en.json`. The query is not
    persisted.
@@ -62,7 +67,8 @@ Steps:
 
 - [ ] Typing filters settings across every tab
 - [ ] Selecting a result navigates to it and highlights it
-- [ ] Every setting is reachable by searching its visible label in both
+- [ ] Every setting is reachable by searching its visible label, or its
+      maintained keyword list where the label does not name it, in both
       languages
 - [ ] No behaviour change to any setting itself
 - [ ] Entered values (API keys, secrets) are never searched or shown in results
@@ -85,11 +91,22 @@ Steps:
   indexed; the mode field is (Chart's decimals mode for its fixed-decimals
   slider, Background's type selector for every block below it, including the
   image/video URL field and the non-`none` opacity and blur controls).
+- Decided: a label that does not name its setting gets a translated keyword
+  list (`settings.keywords.*`), searched in both languages. Keyword-only hits
+  rank below label hits. Entered values are in neither the label nor the
+  keywords.
 - Open: a reveal that fails (indexed but not on the page) is only logged
   (`logger.warn`, forced). Today that state means a wiring bug and
   `SettingsContent.search.component.test.ts` guards the path. Once a target
-  loads lazily (Risk/Paper/Audit, Connections), add a bounded retry and a
-  message the trader can see.
+  loads lazily (Risk/Paper/Audit), add a bounded retry and a message the trader
+  can see.
+- State: every rail tab is indexed except Trading → Risk (including
+  confirmations, notifications and external channels), Paper and Audit. The
+  System dashboard only displays measurements and has no entry. Every
+  always-rendered block on the indexed tabs has an entry, including the
+  maintenance panel's timeframe select. Step 5 is not built yet: the tests
+  compare markers with entries per view, they do not find a control that has
+  neither.
 
 ## Links
 

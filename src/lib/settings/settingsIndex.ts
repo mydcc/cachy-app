@@ -20,7 +20,8 @@
  *
  * A static list instead of a DOM scan: a scan would have to mount every tab at
  * once (Connections loads data on mount) and would walk over fields that hold
- * API keys. Search runs over translated labels only, never over entered values.
+ * API keys. Search runs over the translated labels and the keyword lists
+ * maintained next to them, never over entered values.
  */
 
 import type { TranslationKey } from "../../locales/schema";
@@ -34,6 +35,14 @@ export interface SettingsIndexEntry {
     subTab?: string;
     /** i18n key of the visible label. */
     labelKey: TranslationKey;
+    /**
+     * Extra search terms for a label that does not name the setting: a full
+     * sentence ("Number of recent trades sent to AI for context"), a provider
+     * name standing over its key field, or a euphemism ("Usage Statistics" for
+     * the telemetry opt-out). Comma-separated; both language versions are
+     * searched. Never contains values the trader entered.
+     */
+    keywordsKey?: TranslationKey;
 }
 
 export interface SettingsSearchHit {
@@ -67,6 +76,25 @@ const visuals = (
     subTab: string,
     labelKey: TranslationKey,
 ): SettingsIndexEntry => ({ id: `visuals.${subTab}.${id}`, tab: "visuals", subTab, labelKey });
+
+/** The AI, Connections and System tabs; `subTab` is one of their pill tabs. */
+const piped =
+    (tab: "ai" | "connections" | "system") =>
+    (
+        id: string,
+        subTab: string,
+        labelKey: TranslationKey,
+        keywordsKey?: TranslationKey,
+    ): SettingsIndexEntry => ({
+        id: `${tab}.${subTab}.${id}`,
+        tab,
+        subTab,
+        labelKey,
+        ...(keywordsKey ? { keywordsKey } : {}),
+    });
+const ai = piped("ai");
+const connections = piped("connections");
+const system = piped("system");
 
 /**
  * Filled tab by tab; each tab adds its entries together with `data-setting-id`.
@@ -177,6 +205,70 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     visuals("show", "duck", "settings.visuals.duck.show"),
     visuals("notifications", "duck", "settings.visuals.duck.notifications"),
     visuals("reactToTrades", "duck", "settings.visuals.duck.reactToTrades"),
+    // AI. The fields below the provider switcher depend on the selected
+    // provider, so the switcher is the single anchor of that sub-tab.
+    ai("provider", "intelligence", "settings.apiProvider"),
+    ai("systemPrompt", "behavior", "settings.ai.customSystemPrompt"),
+    ai("shareTradeContext", "behavior", "settings.ai.shareTradeContext"),
+    ai("ruleAuthoringEgress", "behavior", "settings.ai.ruleAuthoringEgress"),
+    ai("newsAnalysis", "behavior", "settings.enableNewsAnalysis"),
+    ai("cmcContext", "behavior", "settings.enableCmcContext"),
+    ai("confirmActions", "behavior", "settings.ai.confirmActions"),
+    ai("allowSettingsChanges", "behavior", "settings.ai.allowSettingsChanges"),
+    ai("permissions", "behavior", "settings.ai.permissions.label"),
+    ai("confirmClearHistory", "behavior", "settings.ai.confirmClearHistory"),
+    // The label is the sentence above the field, not the field's name.
+    ai("historyLimit", "behavior", "settings.ai.historyDesc", "settings.keywords.historyLimit"),
+    ai("analysisDepth", "behavior", "settings.ai.depth.label"),
+    ai("discord", "agents", "settings.ai.discord.title"),
+    ai("discordToken", "agents", "settings.ai.discord.token"),
+    // Connections. Only labels and the maintained keywords are indexed, never
+    // the entered keys or URLs. The provider cards are named after the service
+    // while the field they hold is labelled "API Key", so that word is a
+    // keyword on each of them.
+    // The access-token card renders on two sub-tabs; it is indexed once.
+    connections("section", "exchanges", "settings.connections.exchanges"),
+    connections("appAccessToken", "exchanges", "settings.connections.appAccessToken"),
+    connections("addAccount", "exchanges", "settings.connections.accounts.addLabel"),
+    connections("cryptopanic", "data", "settings.connections.providers.cryptopanic", "settings.keywords.apiKey"),
+    connections("cmc", "data", "settings.connections.labels.cmc", "settings.keywords.apiKey"),
+    connections("newsapi", "data", "settings.connections.labels.newsapi", "settings.keywords.apiKey"),
+    connections("imgbb", "data", "settings.connections.labels.imgbb", "settings.keywords.apiKey"),
+    connections("imgbbExpiration", "data", "settings.imgbbExpiration"),
+    connections("apiQuota", "data", "settings.apiQuota.title"),
+    connections("feeds", "rss", "settings.connections.rss"),
+    connections("customFeeds", "rss", "settings.connections.customFeeds"),
+    // System. The dashboard sub-tab only displays measurements; the hotkey
+    // rows depend on the hotkey mode, so the mode field is indexed.
+    system("profiles", "performance", "settings.calculation.profiles"),
+    system("analysisInterval", "performance", "settings.calculation.analysisInterval"),
+    system("analyzeFavorites", "performance", "settings.calculation.analyzeFavorites"),
+    system("pauseOnBlur", "performance", "settings.calculation.pauseOnBlur"),
+    system("cacheSize", "performance", "settings.calculation.cacheSize"),
+    system("timeframes", "performance", "settings.calculation.timeframes"),
+    system("enableNews", "performance", "settings.calculation.enableNews"),
+    system("networkLogs", "performance", "settings.system.networkLogs"),
+    system("debugMode", "performance", "settings.system.debugMode"),
+    // "Usage Statistics" is the label; the words a trader uses for it are
+    // keywords, because this is a consent switch.
+    system("telemetry", "performance", "settings.system.telemetry", "settings.keywords.telemetry"),
+    system("quickActions", "performance", "settings.system.quickActions"),
+    system("englishTerms", "performance", "settings.system.englishTechnicalTerms"),
+    system("autoBackup", "data", "settings.system.autoBackupTitle"),
+    system("fileTarget", "data", "settings.system.fileTargetTitle"),
+    system("backup", "data", "settings.system.backup"),
+    system("restore", "data", "settings.system.restore"),
+    system("maintenance", "data", "settings.data.title"),
+    // The timeframe select inside the maintenance panel; the panel's heading
+    // does not name it.
+    system("repairTimeframe", "data", "settings.data.repairTimeframe"),
+    system("onboarding", "maintenance", "settings.system.startOnboardingTour"),
+    system("factoryReset", "maintenance", "settings.system.factoryReset"),
+    system("hotkeys", "controls", "settings.profile.hotkeysTitle"),
+    // Cloud. Only the opt-in is indexed: the title, description, on/off line
+    // and the ADR conditions always render, but every other control exists
+    // only while the opt-in is on, so the opt-in is the single anchor.
+    { id: "cloud.enable", tab: "cloud", labelKey: "cloud.enableLabel" },
 ];
 
 /** Lower-case, strip diacritics, so "Oberflache" finds "Oberfläche". */
@@ -204,10 +296,13 @@ function rank(haystack: string, tokens: string[]): number | undefined {
     return score;
 }
 
+/** Keyword-only hits rank below every hit on the label itself. */
+const KEYWORD_PENALTY = 10;
+
 /**
- * Entries whose label matches every word of the query, best first.
+ * Entries whose label or keywords match every word of the query, best first.
  *
- * Both the active-language and the fallback (English) label are searched, so a
+ * Both the active-language and the fallback (English) text are searched, so a
  * trader on the German UI can still type the English term. The query is only
  * ever compared as plain text; it is never compiled into a pattern.
  */
@@ -220,14 +315,25 @@ export function searchSettings(
     const tokens = tokenize(query);
     if (tokens.length === 0) return [];
 
+    const score = (key: TranslationKey): number | undefined => {
+        const scores = [t(key), tFallback(key)]
+            .map((text) => rank(normalize(text), tokens))
+            .filter((s): s is number => s !== undefined);
+        return scores.length === 0 ? undefined : Math.min(...scores);
+    };
+
     const hits: { hit: SettingsSearchHit; score: number; order: number }[] = [];
     entries.forEach((entry, order) => {
         const label = t(entry.labelKey);
-        const scores = [label, tFallback(entry.labelKey)]
-            .map((text) => rank(normalize(text), tokens))
-            .filter((s): s is number => s !== undefined);
-        if (scores.length === 0) return;
-        hits.push({ hit: { entry, label }, score: Math.min(...scores), order });
+        const onLabel = score(entry.labelKey);
+        const onKeywords =
+            onLabel === undefined && entry.keywordsKey
+                ? score(entry.keywordsKey)
+                : undefined;
+        const rankScore =
+            onLabel ?? (onKeywords === undefined ? undefined : KEYWORD_PENALTY + onKeywords);
+        if (rankScore === undefined) return;
+        hits.push({ hit: { entry, label }, score: rankScore, order });
     });
 
     return hits

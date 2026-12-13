@@ -2592,6 +2592,11 @@
       "noResults": "No setting matches \"{query}\"",
       "results": "Search results"
     },
+    "keywords": {
+      "apiKey": "API key, key, token, access token, credentials",
+      "historyLimit": "History, limit, context, number of trades",
+      "telemetry": "Telemetry, tracking, privacy, consent, analytics, Matomo"
+    },
     "tabs": {
       "label": "Settings sections",
       "general": "General",

@@ -18,9 +18,10 @@
 <!--
   Search field for the settings window (FEAT-0022).
 
-  It searches the static settings index by translated label only — never the
-  entered values — and hands the chosen id to the host, which navigates. The
-  query lives in this component and is not persisted.
+  It searches the static settings index by translated label and the keyword
+  lists maintained next to them — never the entered values — and hands the
+  chosen id to the host, which navigates. The query lives in this component
+  and is not persisted.
 -->
 <script lang="ts">
     import { tick } from "svelte";

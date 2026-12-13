@@ -130,7 +130,7 @@
       {$_("cloud.description")}
     </p>
 
-    <label class="cloud-toggle">
+    <label class="cloud-toggle" data-setting-id="cloud.enable">
       <input
         type="checkbox"
         checked={settingsState.cloudEnabled}

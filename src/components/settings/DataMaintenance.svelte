@@ -122,7 +122,10 @@
         </Button>
     </div>
 
-    <div class="mb-6 p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)] flex items-center justify-between">
+    <div
+        class="mb-6 p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)] flex items-center justify-between"
+        data-setting-id="system.data.repairTimeframe"
+    >
         <div>
             <h4 class="font-medium text-[var(--text-primary)]">
                 {$_("settings.data.repairTimeframe")}
