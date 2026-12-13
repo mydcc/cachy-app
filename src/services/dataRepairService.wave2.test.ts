@@ -77,7 +77,15 @@ describe("BUG-0950 — dataRepairService Closed status & duration-aware interval
     });
 
     it("includes status === 'Closed' trades in scanForMissingAtr and scanForMissingMfeMae", () => {
-        mockEntries.push(makeClosedEntry({ status: "Closed", atrValue: undefined, mfe: undefined, mae: undefined }));
+        mockEntries.push(
+            makeClosedEntry({
+                status: "Closed",
+                timeframe: "15m",
+                atrValue: undefined,
+                mfe: undefined,
+                mae: undefined,
+            }),
+        );
 
         expect(dataRepairService.scanForMissingAtr()).toBe(1);
         expect(dataRepairService.scanForMissingMfeMae()).toBe(1);
