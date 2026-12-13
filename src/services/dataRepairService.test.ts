@@ -394,8 +394,25 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
       (journalState.entries[0] as { timeframe?: string }).timeframe = "1h";
       return candles as never;
     });
-    const staleRes = await dataRepairService.repairTradeAtr("target-1");
-    expect(staleRes).toEqual({ ok: false, reason: "stale" });
+    const staleTfRes = await dataRepairService.repairTradeAtr("target-1");
+    expect(staleTfRes).toEqual({ ok: false, reason: "stale" });
     expect(journalState.updateEntry).not.toHaveBeenCalled();
+
+    // Stale fetch: entryDate changes while fetch is pending -> must not overwrite atrValue
+    vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => {
+      (journalState.entries[0] as { entryDate?: string }).entryDate = new Date(
+        entryTs - 3600_000,
+      ).toISOString();
+      return candles as never;
+    });
+    const staleDateRes = await dataRepairService.repairTradeAtr("target-1");
+    expect(staleDateRes).toEqual({ ok: false, reason: "stale" });
+    expect(journalState.updateEntry).not.toHaveBeenCalled();
+
+    // Invalid entryDate returns invalid-date-range instead of falling back to no-klines
+    (journalState.entries[0] as { entryDate?: string; date?: string }).entryDate = "invalid";
+    (journalState.entries[0] as { date?: string }).date = "invalid";
+    const invalidDateRes = await dataRepairService.repairTradeAtr("target-1");
+    expect(invalidDateRes).toEqual({ ok: false, reason: "invalid-date-range" });
   });
 });

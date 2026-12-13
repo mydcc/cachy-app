@@ -181,4 +181,44 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
 
     expect(repairMocks.repairTradeAtr).toHaveBeenCalledWith("trade-diag-1");
   });
+
+  it("updates the ATR diagnostic label immediately when an in-session retry fails", async () => {
+    repairMocks.getRepairDiagnostic.mockReturnValue({
+      atr: { status: "pending" },
+      mfeMae: { status: "ok" },
+    });
+    repairMocks.repairTradeAtr.mockResolvedValue({
+      ok: false,
+      reason: "api-error",
+    });
+
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: {
+        trade: makeTrade({
+          exitDate: "2026-02-01T11:00:00.000Z",
+          mae: new Decimal(10),
+          mfe: new Decimal(50),
+        }),
+        isOpen: true,
+        onClose: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const tfTrigger = host.querySelector("#drawer-trade-timeframe") as HTMLButtonElement;
+    tfTrigger.click();
+    flushSync();
+    const opt15m = Array.from(host.querySelectorAll('[role="option"]')).find(
+      (el) => el.textContent?.trim() === "15m",
+    ) as HTMLElement;
+    opt15m.click();
+    flushSync();
+
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+
+    expect(host.textContent).toContain("journal.drawer.repairDiagnostics.apiError");
+    expect(host.textContent).not.toContain("journal.drawer.repairDiagnostics.pending");
+  });
 });

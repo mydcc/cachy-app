@@ -22,8 +22,8 @@ depends_on: []
 
 ## Proposal
 
-1. **Split local vs. network background repair (`src/stores/journal.svelte.ts`, `src/components/shared/JournalContent.svelte`):**
-   - Keep lightweight local symbol normalization safe/non-blocking, while deferring network kline repairs (`repairMissingAtr`, `repairMfeMae`) to `journalState.ensureBackgroundRepair()` triggered on first `JournalContent` mount (via `requestIdleCallback` / `setTimeout(..., 0)`), guarded once per session.
+1. **Defer background repair (`src/stores/journal.svelte.ts`, `src/components/shared/JournalContent.svelte`):**
+   - Defer background repair (`repairSymbols`, `repairMissingAtr`, `repairMfeMae`) to `journalState.ensureBackgroundRepair()` triggered on first `JournalContent` mount (via `requestIdleCallback(..., { timeout: 4000 })` / `setTimeout(..., 0)`), guarded once per session so app boot never mutates Class A journal data when the Journal is not opened.
    - Update `src/stores/journal_atrRepair.test.ts` (`BUG-0852`) to verify unhandled-rejection safety on `ensureBackgroundRepair()`.
 2. **Cooldown lifecycle hygiene (`src/services/dataRepairService.ts`, `src/stores/journal.svelte.ts`):**
    - Store structured cooldown entries `{ ts, reason: "no-klines" | "api-error" | "truncated-window" }`.

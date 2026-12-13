@@ -25,6 +25,7 @@ export interface RepairCooldownEntry {
 
 export const REPAIR_COOLDOWN_KEY = "cachy_repair_cooldown_v1";
 export const REPAIR_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const MAX_FUTURE_SKEW_MS = 60 * 1000;
 
 const VALID_REASONS = new Set<RepairFailureReason>([
   "no-klines",
@@ -32,7 +33,15 @@ const VALID_REASONS = new Set<RepairFailureReason>([
   "truncated-window",
 ]);
 
-const cooldownMemory = new Map<string, RepairCooldownEntry>();
+let cachedRaw: string | null | undefined = undefined;
+let cachedStore: Record<string, RepairCooldownEntry> = {};
+let batchDepth = 0;
+let batchDirty = false;
+
+function isFreshEntry(entry: RepairCooldownEntry, now: number): boolean {
+  const age = now - entry.ts;
+  return age >= -MAX_FUTURE_SKEW_MS && age < REPAIR_COOLDOWN_MS;
+}
 
 function parseCooldownEntry(raw: unknown): RepairCooldownEntry | null {
   if (typeof raw === "number" && Number.isFinite(raw)) {
@@ -53,33 +62,78 @@ function parseCooldownEntry(raw: unknown): RepairCooldownEntry | null {
 }
 
 function readCooldownStore(): Record<string, RepairCooldownEntry> {
-  if (typeof localStorage === "undefined") return {};
+  if (typeof localStorage === "undefined") return cachedStore;
   try {
     const raw = localStorage.getItem(REPAIR_COOLDOWN_KEY);
-    if (!raw) return {};
+    if (raw === cachedRaw) return cachedStore;
+    cachedRaw = raw;
+    if (!raw) {
+      cachedStore = {};
+      return cachedStore;
+    }
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      cachedStore = {};
+      return cachedStore;
+    }
     const out: Record<string, RepairCooldownEntry> = {};
     for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
       const entry = parseCooldownEntry(val);
       if (entry) out[key] = entry;
     }
-    return out;
+    cachedStore = out;
+    return cachedStore;
   } catch {
-    return {};
+    cachedRaw = undefined;
+    cachedStore = {};
+    return cachedStore;
   }
 }
 
-function writeCooldownStore(store: Record<string, RepairCooldownEntry>): void {
+function writeCooldownStoreNow(store: Record<string, RepairCooldownEntry>): void {
+  cachedStore = store;
   if (typeof localStorage === "undefined") return;
   try {
     if (Object.keys(store).length === 0) {
       localStorage.removeItem(REPAIR_COOLDOWN_KEY);
+      cachedRaw = null;
     } else {
-      localStorage.setItem(REPAIR_COOLDOWN_KEY, JSON.stringify(store));
+      const serialized = JSON.stringify(store);
+      localStorage.setItem(REPAIR_COOLDOWN_KEY, serialized);
+      cachedRaw = serialized;
     }
   } catch {
     // Ignore storage quota / private mode errors
+  }
+}
+
+function commitCooldownStore(store: Record<string, RepairCooldownEntry>): void {
+  cachedStore = store;
+  if (batchDepth > 0) {
+    batchDirty = true;
+    return;
+  }
+  writeCooldownStoreNow(store);
+}
+
+/**
+ * Defers `localStorage` serialization during multi-trade repair runs so a
+ * batch writes once at the end instead of once per trade.
+ */
+export function beginCooldownBatch(): void {
+  batchDepth++;
+}
+
+export function flushCooldownBatch(now = Date.now()): void {
+  if (batchDepth > 0) batchDepth--;
+  if (batchDepth === 0 && batchDirty) {
+    batchDirty = false;
+    for (const [k, v] of Object.entries(cachedStore)) {
+      if (!isFreshEntry(v, now)) {
+        delete cachedStore[k];
+      }
+    }
+    writeCooldownStoreNow(cachedStore);
   }
 }
 
@@ -89,16 +143,11 @@ export function getRepairCooldownEntry(
   now = Date.now(),
 ): RepairCooldownEntry | null {
   const key = `${kind}:${String(id)}`;
-  const mem = cooldownMemory.get(key);
-  if (mem) {
-    if (now - mem.ts < REPAIR_COOLDOWN_MS) return mem;
-    cooldownMemory.delete(key);
-  }
-  const stored = readCooldownStore()[key];
-  if (stored && now - stored.ts < REPAIR_COOLDOWN_MS) {
-    cooldownMemory.set(key, stored);
-    return stored;
-  }
+  const store = readCooldownStore();
+  const entry = store[key];
+  if (!entry) return null;
+  if (isFreshEntry(entry, now)) return entry;
+  delete store[key];
   return null;
 }
 
@@ -117,26 +166,24 @@ export function markRepairCooldown(
   now = Date.now(),
 ): void {
   const key = `${kind}:${String(id)}`;
-  const entry: RepairCooldownEntry = { ts: now, reason };
-  cooldownMemory.set(key, entry);
   const store = readCooldownStore();
-  store[key] = entry;
-  for (const [k, v] of Object.entries(store)) {
-    if (now - v.ts >= REPAIR_COOLDOWN_MS) {
-      delete store[k];
+  store[key] = { ts: now, reason };
+  if (batchDepth === 0) {
+    for (const [k, v] of Object.entries(store)) {
+      if (!isFreshEntry(v, now)) {
+        delete store[k];
+      }
     }
   }
-  writeCooldownStore(store);
+  commitCooldownStore(store);
 }
 
 export function clearRepairCooldown(kind: RepairKind, id: string | number): void {
   const key = `${kind}:${String(id)}`;
-  cooldownMemory.delete(key);
-  if (typeof localStorage === "undefined") return;
   const store = readCooldownStore();
   if (key in store) {
     delete store[key];
-    writeCooldownStore(store);
+    commitCooldownStore(store);
   }
 }
 
@@ -145,12 +192,8 @@ export function clearRepairCooldownForTrade(
   kinds: readonly RepairKind[] = ["atr", "mfe"],
 ): void {
   const strId = String(id);
-  let changed = false;
-  for (const kind of kinds) {
-    cooldownMemory.delete(`${kind}:${strId}`);
-  }
-  if (typeof localStorage === "undefined") return;
   const store = readCooldownStore();
+  let changed = false;
   for (const kind of kinds) {
     const key = `${kind}:${strId}`;
     if (key in store) {
@@ -159,12 +202,14 @@ export function clearRepairCooldownForTrade(
     }
   }
   if (changed) {
-    writeCooldownStore(store);
+    commitCooldownStore(store);
   }
 }
 
 export function clearAllRepairCooldowns(): void {
-  cooldownMemory.clear();
+  cachedStore = {};
+  cachedRaw = null;
+  batchDirty = false;
   if (typeof localStorage === "undefined") return;
   try {
     localStorage.removeItem(REPAIR_COOLDOWN_KEY);

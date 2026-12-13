@@ -171,7 +171,7 @@
         // Defer network kline repairs until the Journal is actually opened (FEAT-0957).
         let cancelIdle: (() => void) | null = null;
         const winIdle = window as Window & {
-            requestIdleCallback?: (cb: () => void) => number;
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
             cancelIdleCallback?: (id: number) => void;
         };
         const runRepair = () => {
@@ -180,7 +180,7 @@
             }
         };
         if (typeof winIdle.requestIdleCallback === "function") {
-            const idleId = winIdle.requestIdleCallback(runRepair);
+            const idleId = winIdle.requestIdleCallback(runRepair, { timeout: 4000 });
             cancelIdle = () => winIdle.cancelIdleCallback?.(idleId);
         } else {
             const timerId = window.setTimeout(runRepair, 0);

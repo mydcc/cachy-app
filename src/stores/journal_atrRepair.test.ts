@@ -147,6 +147,19 @@ describe("JournalManager — background ATR repair (BUG-0852)", () => {
     expect(getRepairCooldownEntry("atr", "t-1")).toBeNull();
     expect(getRepairCooldownEntry("mfe", "t-1")).toBeNull();
 
+    // entryDate / exitDate edits clear both atr and mfe cooldowns
+    markRepairCooldown("atr", "t-1", "no-klines");
+    markRepairCooldown("mfe", "t-1", "truncated-window");
+    manager.patchEntry("t-1", { entryDate: "2026-01-10T09:30:00.000Z" });
+    expect(getRepairCooldownEntry("atr", "t-1")).toBeNull();
+    expect(getRepairCooldownEntry("mfe", "t-1")).toBeNull();
+
+    markRepairCooldown("atr", "t-1", "no-klines");
+    markRepairCooldown("mfe", "t-1", "truncated-window");
+    manager.patchEntry("t-1", { exitDate: "2026-01-10T11:30:00.000Z" });
+    expect(getRepairCooldownEntry("atr", "t-1")).toBeNull();
+    expect(getRepairCooldownEntry("mfe", "t-1")).toBeNull();
+
     // deleteEntry clears cooldowns for that trade
     markRepairCooldown("atr", "t-2", "no-klines");
     markRepairCooldown("mfe", "t-2", "api-error");

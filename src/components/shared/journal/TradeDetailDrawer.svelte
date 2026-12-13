@@ -24,6 +24,7 @@
   import { isClosedTradeStatus, calculateTradeRMultiple } from "../../../lib/calculators/stats";
   import {
     dataRepairService,
+    type RepairFailureReason,
     type RepairMetricDiagnostic,
   } from "../../../services/dataRepairService";
   import JournalEntryTags from "../JournalEntryTags.svelte";
@@ -67,21 +68,25 @@
   let showScreenshotModal = $state(false);
   let isEditingNotes = $state(false);
   let atrRepairStatus = $state<"idle" | "loading" | "error">("idle");
+  let atrRepairErrorReason = $state<RepairFailureReason | "invalid-date-range" | null>(null);
   let atrRepairGeneration = 0;
   let lastTradeId: string | number | null = null;
 
   $effect(() => {
     if (trade) {
-      localNotes = trade.notes || "";
       if (trade.id !== lastTradeId) {
         lastTradeId = trade.id;
+        localNotes = trade.notes || "";
         atrRepairGeneration++;
         atrRepairStatus = "idle";
+        atrRepairErrorReason = null;
       }
     } else {
       lastTradeId = null;
+      localNotes = "";
       atrRepairGeneration++;
       atrRepairStatus = "idle";
+      atrRepairErrorReason = null;
     }
   });
 
@@ -119,6 +124,7 @@
   async function triggerSingleTradeAtrRepair(tradeId: string | number) {
     const gen = ++atrRepairGeneration;
     atrRepairStatus = "loading";
+    atrRepairErrorReason = null;
     try {
       const res = await dataRepairService.repairTradeAtr(tradeId);
       if (gen !== atrRepairGeneration || String(trade?.id) !== String(tradeId)) {
@@ -126,18 +132,23 @@
       }
       if (res.ok) {
         atrRepairStatus = "idle";
+        atrRepairErrorReason = null;
       } else if (
         res.reason === "no-klines" ||
         res.reason === "api-error" ||
-        res.reason === "truncated-window"
+        res.reason === "truncated-window" ||
+        res.reason === "invalid-date-range"
       ) {
         atrRepairStatus = "error";
+        atrRepairErrorReason = res.reason;
       } else {
         atrRepairStatus = "idle";
+        atrRepairErrorReason = null;
       }
     } catch {
       if (gen === atrRepairGeneration && String(trade?.id) === String(tradeId)) {
         atrRepairStatus = "error";
+        atrRepairErrorReason = "api-error";
       }
     }
   }
@@ -435,17 +446,23 @@
                   {$_("journal.drawer.repairDiagnostics.loadingAtr")}
                 </span>
               {:else if repairDiagnostic}
-                {@const atrDiagText = diagnosticLabel(repairDiagnostic.atr)}
+                {@const effectiveAtrDiag =
+                  atrRepairStatus === "error" && atrRepairErrorReason
+                    ? atrRepairErrorReason === "invalid-date-range"
+                      ? ({ status: "invalid-date-range" } as const)
+                      : ({ status: "failed", reason: atrRepairErrorReason } as const)
+                    : repairDiagnostic.atr}
+                {@const atrDiagText = diagnosticLabel(effectiveAtrDiag)}
                 {#if atrDiagText}
                   <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                     <span
-                      class="text-[10px] {repairDiagnostic.atr.status === 'failed' || atrRepairStatus === 'error'
+                      class="text-[10px] {effectiveAtrDiag.status === 'failed' || atrRepairStatus === 'error'
                         ? 'text-[var(--danger-color)]'
                         : 'text-[var(--text-secondary)]'}"
                     >
                       {atrDiagText}
                     </span>
-                    {#if (repairDiagnostic.atr.status === "failed" || atrRepairStatus === "error") && !trade.isPaper && isClosedTradeStatus(trade.status) && trade.timeframe}
+                    {#if (effectiveAtrDiag.status === "failed" || atrRepairStatus === "error") && !trade.isPaper && isClosedTradeStatus(trade.status) && trade.timeframe}
                       <button
                         type="button"
                         class="text-[10px] underline text-[var(--accent-color)] hover:opacity-80 cursor-pointer"

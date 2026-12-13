@@ -27,7 +27,9 @@ import {
 } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import {
+  beginCooldownBatch,
   clearRepairCooldown,
+  flushCooldownBatch,
   getRepairCooldownEntry,
   isOnRepairCooldown,
   markRepairCooldown,
@@ -275,13 +277,23 @@ export type SingleTradeRepairResult =
   | { ok: true }
   | {
       ok: false;
-      reason: RepairFailureReason | "missing-timeframe" | "not-found" | "not-eligible" | "stale";
+      reason:
+        | RepairFailureReason
+        | "missing-timeframe"
+        | "invalid-date-range"
+        | "not-found"
+        | "not-eligible"
+        | "stale";
     };
 
 async function repairAtrTargets(
   targets: JournalEntry[],
   onProgress: (current: number, total: number, message: string) => void,
-): Promise<{ processed: number; failed: number; lastFailureReason?: RepairFailureReason | "stale" }> {
+): Promise<{
+  processed: number;
+  failed: number;
+  lastFailureReason?: RepairFailureReason | "invalid-date-range" | "stale";
+}> {
   const total = targets.length;
   if (total === 0) {
     onProgress(0, 0, "Keine Trades zum Reparieren gefunden.");
@@ -290,7 +302,14 @@ async function repairAtrTargets(
 
   let processed = 0;
   let failed = 0;
-  let lastFailureReason: RepairFailureReason | "stale" | undefined;
+  let lastFailureReason:
+    | RepairFailureReason
+    | "invalid-date-range"
+    | "stale"
+    | undefined;
+
+  beginCooldownBatch();
+  try {
 
   const limit = pLimit(5); // Concurrency limit
 
@@ -322,6 +341,10 @@ async function repairAtrTargets(
   }[] = [];
 
   const symbolGroups = new Map<string, JournalEntry[]>();
+  const expectedByTradeId = new Map<
+    string,
+    { symbol: string; timeframe: string; entryDate?: string; date: string }
+  >();
   for (const t of targets) {
     const timeStr = t.entryDate || t.date;
     const timestamp = new Date(timeStr).getTime();
@@ -330,6 +353,7 @@ async function repairAtrTargets(
         "journal",
         `[DataRepair] Invalid date for trade ${t.id}, skipping.`,
       );
+      lastFailureReason = "invalid-date-range";
       failed++;
       processed++;
       onProgress(processed, total, `Skipped ${t.symbol}...`);
@@ -337,6 +361,12 @@ async function repairAtrTargets(
     }
 
     const tf = normalizeRepairTimeframe(t.timeframe)!;
+    expectedByTradeId.set(String(t.id), {
+      symbol: t.symbol,
+      timeframe: tf,
+      entryDate: t.entryDate,
+      date: t.date,
+    });
     const k = `${t.symbol}_${tf}_${t.provider || "default"}`;
     if (!symbolGroups.has(k)) symbolGroups.set(k, []);
     symbolGroups.get(k)!.push(t);
@@ -422,14 +452,18 @@ async function repairAtrTargets(
 
                 if (atr && !atr.isNaN()) {
                   // Re-verify latest trade state before writing so an older
-                  // in-flight fetch never overwrites a newer timeframe/symbol edit.
+                  // in-flight fetch never overwrites a newer timeframe/symbol/date edit.
                   const latest = journalRepairPort().entries.find(
                     (e) => String(e.id) === String(trade.id),
                   );
+                  const expected = expectedByTradeId.get(String(trade.id));
                   if (
                     !latest ||
-                    normalizeRepairTimeframe(latest.timeframe) !== chunk.timeframe ||
-                    latest.symbol !== chunk.symbol
+                    !expected ||
+                    normalizeRepairTimeframe(latest.timeframe) !== expected.timeframe ||
+                    latest.symbol !== expected.symbol ||
+                    latest.entryDate !== expected.entryDate ||
+                    latest.date !== expected.date
                   ) {
                     lastFailureReason = "stale";
                     failed++;
@@ -507,6 +541,9 @@ async function repairAtrTargets(
   );
 
   await Promise.all(promises);
+  } finally {
+    flushCooldownBatch();
+  }
 
   const successCount = total - failed;
   onProgress(
@@ -666,6 +703,9 @@ export const dataRepairService = {
     }
     if (!normalizeRepairTimeframe(trade.timeframe)) {
       return { ok: false, reason: "missing-timeframe" };
+    }
+    if (!Number.isFinite(new Date(trade.entryDate || trade.date).getTime())) {
+      return { ok: false, reason: "invalid-date-range" };
     }
 
     clearRepairCooldown("atr", trade.id);
@@ -927,7 +967,12 @@ export const dataRepairService = {
       }
     }));
 
-    await Promise.all(promises);
+    beginCooldownBatch();
+    try {
+      await Promise.all(promises);
+    } finally {
+      flushCooldownBatch();
+    }
 
     const successCount = total - failed;
     onProgress(
