@@ -2,9 +2,7 @@
 id: BUG-0954
 title: "Open Bitunix position appears in History, Positions tab stays empty, older History trades missing"
 type: bug
-status: in-progress
-assignee: claude
-branch: fix/positions-tab-and-history
+status: done
 priority: P1
 area: exchange
 created: "2026-12-13"
