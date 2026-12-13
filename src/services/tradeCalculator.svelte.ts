@@ -9,6 +9,9 @@
 
 import { untrack } from "svelte";
 import { tradeState } from "../stores/trade.svelte";
+import { marketState } from "../stores/market.svelte";
+import { settingsState } from "../stores/settings.svelte";
+import { normalizeSymbol } from "../utils/symbolUtils";
 
 /**
  * The exact input surface the calculator consumes, as one comparable key.
@@ -38,7 +41,7 @@ import { tradeState } from "../stores/trade.svelte";
  * changes and exactly one extra run follows, with the new mode's semantics.
  * That run is required, not a loop: the flip is one-way, so it converges.
  */
-function inputKey(s: typeof tradeState): string {
+export function inputKey(s: typeof tradeState): string {
   const targets = s.targets
     .map((t) => `${t.price ?? ""}|${t.percent ?? ""}|${t.isLocked ? 1 : 0}`)
     .join(",");
@@ -60,6 +63,10 @@ function inputKey(s: typeof tradeState): string {
     s.isPositionSizeLocked,
     s.lockedPositionSize,
     targets,
+    // BUG-0953: bracket prices round to this; it can arrive after the inputs.
+    marketState.symbolMeta[
+      normalizeSymbol(s.symbol || "", settingsState.apiProvider || "bitunix")
+    ]?.quotePrecision,
   ];
 
   // Stop loss is an input only in manual mode; with ATR it is a result.

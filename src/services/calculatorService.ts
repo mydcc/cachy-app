@@ -432,15 +432,48 @@ export class CalculatorService {
       calculatedTpDetails,
     };
 
-    if (stopLossChange.gt(0.000001)) {
+    // The form must hold exactly what was calculated: the staleness gate
+    // compares the two and would otherwise refuse every submit (BUG-0953).
+    let targetsChanged = false;
+    const targets = currentTradeState.targets.map((leg, i) => {
+      const price = values.targets[i]?.price;
+      if (!price?.gt(0) || price.eq(parseDecimal(leg.price))) return leg;
+      targetsChanged = true;
+      return { ...leg, price: price.toString() };
+    });
+
+    if (stopLossChange.gt(0) || targetsChanged) {
       tradeState.update((s) => ({
         ...s,
         currentTradeData,
-        stopLossPrice: newStopLoss,
+        ...(stopLossChange.gt(0) ? { stopLossPrice: newStopLoss } : {}),
+        ...(targetsChanged ? { targets } : {}),
       }));
     } else {
       tradeState.currentTradeData = currentTradeData;
     }
+  }
+
+  /**
+   * BUG-0953 — the venue rejects a bracket price finer than the symbol's price
+   * step (an ATR stop has 18 decimals). Rounded here, before sizing, so size,
+   * display, order gate and wire all carry one number. Always towards the
+   * entry: the stop distance can only shrink against what was sized.
+   */
+  private roundBracketPrices(values: TradeValues, state: TradeStateSnapshot): void {
+    const venue = settingsState.apiProvider || "bitunix";
+    const precision =
+      marketState.symbolMeta[normalizeSymbol(state.symbol || "", venue)]?.quotePrecision;
+    if (precision === undefined) return;
+
+    const long = state.tradeType === CONSTANTS.TRADE_TYPE_LONG;
+    const round = (price: Decimal, up: boolean) =>
+      price.gt(0)
+        ? price.toDecimalPlaces(precision, up ? Decimal.ROUND_UP : Decimal.ROUND_DOWN)
+        : price;
+
+    values.stopLossPrice = round(values.stopLossPrice, long);
+    values.targets = values.targets.map((tp) => ({ ...tp, price: round(tp.price, !long) }));
   }
 
   private handleCalculationError(error: unknown): void {
@@ -532,14 +565,21 @@ export class CalculatorService {
       values.atrValue.gt(0) &&
       values.atrMultiplier.gt(0)
     ) {
-      const operator =
-        currentTradeState.tradeType === CONSTANTS.TRADE_TYPE_LONG ? "-" : "+";
       values.stopLossPrice =
         currentTradeState.tradeType === CONSTANTS.TRADE_TYPE_LONG
           ? values.entryPrice.minus(values.atrValue.times(values.atrMultiplier))
           : values.entryPrice.plus(values.atrValue.times(values.atrMultiplier));
 
       newResults.showAtrFormulaDisplay = true;
+    } else if (values.atrValue.gt(0) && values.atrMultiplier.gt(0)) {
+      return { status: CONSTANTS.STATUS_INCOMPLETE };
+    }
+
+    this.roundBracketPrices(values, currentTradeState);
+    // Built after rounding, so the formula states the stop that is sent.
+    if (newResults.showAtrFormulaDisplay) {
+      const operator =
+        currentTradeState.tradeType === CONSTANTS.TRADE_TYPE_LONG ? "-" : "+";
       newResults.atrFormulaText = `SL = ${formatDynamicDecimal(
         values.entryPrice,
         4,
@@ -550,8 +590,6 @@ export class CalculatorService {
         values.atrMultiplier,
         2,
       )}) = ${formatDynamicDecimal(values.stopLossPrice, 4)}`;
-    } else if (values.atrValue.gt(0) && values.atrMultiplier.gt(0)) {
-      return { status: CONSTANTS.STATUS_INCOMPLETE };
     }
 
     newResults.isAtrSlInvalid = values.useAtrSl && values.stopLossPrice.lte(0);

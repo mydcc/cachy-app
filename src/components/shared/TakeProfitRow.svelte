@@ -22,6 +22,9 @@
   import { _ } from "../../locales/i18n";
   import { trackClick } from "../../actions/tracking";
   import { tradeState } from "../../stores/trade.svelte";
+  import { marketState } from "../../stores/market.svelte";
+  import { settingsState } from "../../stores/settings.svelte";
+  import { normalizeSymbol } from "../../utils/symbolUtils";
   import { app } from "../../services/app";
   import type { IndividualTpResult } from "../../stores/types";
   import { parseDecimal } from "../../utils/utils";
@@ -46,6 +49,13 @@
     tpDetail = undefined,
     onremove,
   }: Props = $props();
+
+  // More decimals than the venue takes would be rounded away while typing.
+  const pricePrecision = $derived(
+    marketState.symbolMeta[
+      normalizeSymbol(tradeState.symbol || "", settingsState.apiProvider || "bitunix")
+    ]?.quotePrecision ?? 4,
+  );
 
   function toggleLock() {
     const newLockState = !isLocked;
@@ -221,7 +231,7 @@
         id="tp-price-{index}"
         name="tpPrice-{index}"
         type="text"
-        use:numberInput={{ maxDecimalPlaces: 4 }}
+        use:numberInput={{ maxDecimalPlaces: pricePrecision }}
         use:enhancedInput={{ step: priceStep, min: 0 }}
         value={format(price)}
         oninput={handlePriceInput}

@@ -2,7 +2,9 @@
 id: BUG-0953
 title: "Bitunix bracket market order rejected (10002, then proxy 502) with an unrounded slPrice"
 type: bug
-status: specced
+status: in-progress
+assignee: claude
+branch: fix/bracket-order-price-precision
 priority: P1
 area: exchange
 created: "2026-12-13"
@@ -56,6 +58,26 @@ note FEAT-0949: mirror claims need provenance, this item must verify
 against the venue response, not the mirror alone); (c) the dev proxy
 maps the venue's error to a bare 502, hiding which parameter Bitunix
 rejected — attempts 2 may be a different failure than attempt 1.
+
+## Progress (branch `fix/bracket-order-price-precision`)
+
+- Source of the 20-decimal `slPrice` reproduced in a unit test with the
+  captured value: the ATR stop (`entry ± atr × multiplier`) was never
+  rounded. It now is, towards the entry, before sizing; targets too.
+- **Inferred, not proven:** that this precision is what the venue rejected.
+  `10002 Parameter error` names no parameter. A live bracket order by the
+  account holder after deploy settles it.
+- Candidate (c) is wrong: the 502 is Cachy's own status for a venue
+  rejection and its body carries the venue's code and message, which the
+  client keeps as `rawMessage`.
+
+Still sending unrounded prices (not built by the calculator, open here):
+
+- Live grid stops (`gridRange.ts` → `liveGridOps.ts` → `placePositionTpSl`,
+  no `tickSize`): live money; a venue rejection halts that direction.
+- Bot entries (`botOrders.ts` `stopPriceFor`): paper-only today (ADR-0028).
+- A `LIMIT` entry price the calculator did not round.
+- Without `symbolMeta` nothing is rounded; the venue then rejects (fail closed).
 
 ## Fix
 
