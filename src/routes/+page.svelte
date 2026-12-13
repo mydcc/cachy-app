@@ -28,6 +28,7 @@
   import { themes, themeIcons, icons } from "../lib/constants";
   import { APP_VERSION } from "../lib/version";
   import { app } from "../services/app";
+  import { liveBalanceSync } from "../stores/liveBalanceSync.svelte";
   import { tradeState } from "../stores/trade.svelte";
   import { resultsState } from "../stores/results.svelte";
   import { presetState } from "../stores/preset.svelte";
@@ -87,6 +88,8 @@
   // Initialisierung der App-Logik, sobald die Komponente gemountet ist
   onMount(() => {
     app.init();
+    // BUG-0947 — owns the live account balance while the calculator is open.
+    const stopBalanceSync = liveBalanceSync.start();
     effectsState.triggerDuckEvent({ type: "daily_login" });
 
     // Global listener for markdown anchor links
@@ -114,6 +117,7 @@
     document.addEventListener("click", handleAnchorClick);
     return () => {
       document.removeEventListener("click", handleAnchorClick);
+      stopBalanceSync();
     };
   });
 

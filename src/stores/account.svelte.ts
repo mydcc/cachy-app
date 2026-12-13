@@ -513,6 +513,9 @@ class AccountManager {
     }
   }
 
+  /** Counts wallet pushes, so a slower REST read can tell it was overtaken. */
+  balanceWsAt = 0;
+
   updateBalanceFromWs(data: RawWsBalance) {
     if (data.coin === "USDT") {
       // BUG-0565: same rule as the position/order updaters — a live wallet
@@ -520,6 +523,7 @@ class AccountManager {
       if (this.#snapshotMode === "paper") return;
       this.#snapshotMode = "live";
       this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+      this.balanceWsAt += 1;
       const idx = this.assets.findIndex((a) => a.currency === "USDT");
 
       const available = safeDecimal(data.available, new Decimal(0));

@@ -45,6 +45,7 @@ import { connectionManager } from "./connectionManager";
 import { tradeCalculator } from "./tradeCalculator.svelte";
 import { marketAnalyst } from "./marketAnalyst";
 import { logger } from "./logger";
+import { presetBudget } from "./presetBudget";
 import { setupRealtimeUpdatesEffect } from "./appEffects.svelte";
 import { rmsService } from "./rmsService";
 import { installOrderNotifications } from "./notificationService.svelte";
@@ -393,6 +394,9 @@ export const app = {
         }
       }
 
+      // BUG-0947 — a preset's own account size is a chosen budget, which the
+      // live balance must not replace.
+      if (p.accountSize) presetBudget.adopt?.(String(p.accountSize));
       tradeState.update((s) => ({
         ...s,
         ...p,

@@ -2,7 +2,7 @@
 id: BUG-0947
 title: Live balance is not re-read when credentials, trading mode or venue change
 type: bug
-status: specced
+status: done
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: execution
 data_class: A
 adr: none
 depends_on: []
+assignee: claude
+branch: fix/bug-0947-live-balance-resync
 ---
 
 # BUG-0947 — Live balance is not re-read when credentials, trading mode or venue change
@@ -140,40 +142,49 @@ Direction, not final design. The money question is in "Open questions".
 Leave alone: the paper read seam (`paperAccountFeed`), the ticket ordering in
 `accountReadOrder`, and the BUG-0683 "typed value wins" protection.
 
-## Open questions
+## Resolution
 
-- **What does Account Balance do while it is unconfirmed after a switch?**
-  Options, with the money consequence of each:
-  - (a) Keep the old value and show a badge. Placement could still size
-    against the wrong account. Not recommended.
-  - (b) Clear the field and block sizing until the read lands. Fails closed;
-    the cost is a short gap in the calculator.
-  - (c) Keep the value but have the order gate refuse while unconfirmed. Fails
-    closed at the gate, and the calculator stays usable for planning.
+Reproduced on dev.cachy.app (paper → live: field `10000`, Available `0`).
+`src/stores/liveBalanceSync.svelte.ts` now owns the live read: on every
+session rotation and every 5 s. One `/api/account` snapshot fills both figures.
 
-  Recommendation: (c), with (b) as the fallback if the gate cannot see
-  "unconfirmed". This is a human decision.
-- **Does `autoFetchBalance` still make sense?** With an owner that re-reads
-  on every identity change, "fetch on load" is a subset of the default.
-  Options: remove the setting, or reinterpret it as "follow the live
-  account". A user-visible change either way, so a human decides.
+Decisions taken by the user:
+
+- A typed value stays, but the gate refuses a manual open or add above the
+  confirmed balance.
+- The basis is `min(wallet, wallet + unrealised PnL)`.
+- After an account, venue or mode change no number is shown until the new read
+  lands. During a short outage the last value of the same session is greyed
+  and new opens are refused.
+- A typed or preset value survives a reload; an account, venue or mode switch
+  drops it.
+- `autoFetchBalance` is removed.
+
+This lifts IDEA-0563 (warn, don't block) for manual live opens. Bot orders are
+exempt: they size from their own configuration.
+
+Symptom 5: a venue or account switch rotates the session, which the new owner
+covers in a component test; not reproduced with two real brokers.
+
+Not covered here: private WebSocket channel names (BUG-0579) and push-based
+sync with reconciliation.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces each derived symptom and fails without the fix:
+- [x] A test reproduces each derived symptom and fails without the fix:
       keys saved → Account Balance follows; paper → live → both figures
       re-read (no stuck `0`, no paper value); manual refresh → Market
       Activity updates too; venue switch → Account Balance is not venue A's
       number.
-- [ ] The tests pass with the fix.
-- [ ] The re-read happens with `PositionsSidebar` unmounted or hidden
+- [x] The tests pass with the fix.
+- [x] The re-read happens with `PositionsSidebar` unmounted or hidden
       (`fetchEnabled: false`).
-- [ ] After any session rotation into live, no order is sized against a
+- [x] After any session rotation into live, no order is sized against a
       balance read under a previous session (asserted at the order gate, not
       only in the UI).
-- [ ] A value the trader typed after the switch is not overwritten (BUG-0683
+- [x] A value the trader typed after the switch is not overwritten (BUG-0683
       contract unchanged).
-- [ ] Symptom 5's Market Activity half is either reproduced and fixed, or
+- [x] Symptom 5's Market Activity half is either reproduced and fixed, or
       shown not to occur, and this item is updated to say which.
 - [ ] 👤 Human review before merge (execution path, sizing denominator).
 

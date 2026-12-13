@@ -93,7 +93,6 @@ vi.mock("../../stores/settings.svelte", () => ({
         accounts: {},
         activeAccountId: "a1",
         apiProvider: "bitunix",
-        autoFetchBalance: false,
     },
 }));
 vi.mock("../../stores/settings/accounts", () => ({

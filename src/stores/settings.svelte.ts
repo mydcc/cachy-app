@@ -184,12 +184,6 @@ export class SettingsManager {
   set autoUpdatePriceInput(v: CoreSettingsStore["autoUpdatePriceInput"]) {
     this.core.autoUpdatePriceInput = v;
   }
-  get autoFetchBalance(): CoreSettingsStore["autoFetchBalance"] {
-    return this.core.autoFetchBalance;
-  }
-  set autoFetchBalance(v: CoreSettingsStore["autoFetchBalance"]) {
-    this.core.autoFetchBalance = v;
-  }
   get showSidebars(): CoreSettingsStore["showSidebars"] {
     return this.core.showSidebars;
   }

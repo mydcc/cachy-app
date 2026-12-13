@@ -47,7 +47,7 @@ import type { SettingsIndexEntry } from "../../lib/settings/settingsIndex";
 
 const ENTRIES: SettingsIndexEntry[] = [
   { id: "trading.feePreference", tab: "trading", subTab: "market", labelKey: "settings.feePreference" },
-  { id: "trading.autoFetchBalance", tab: "trading", subTab: "market", labelKey: "settings.autoFetchBalance" },
+  { id: "trading.autoUpdatePriceInput", tab: "trading", subTab: "market", labelKey: "settings.autoUpdatePriceInput" },
   { id: "trading.historyLength", tab: "trading", subTab: "chart", labelKey: "settings.trading.historyLength" },
 ];
 
@@ -95,15 +95,15 @@ describe("SettingsSearch", () => {
   });
 
   it("lists the settings whose label matches", () => {
-    type("balance");
+    type("price");
     expect(options().map((o) => o.textContent)).toEqual([
-      expect.stringContaining(en.settings.autoFetchBalance),
+      expect.stringContaining(en.settings.autoUpdatePriceInput),
     ]);
     expect(input().getAttribute("aria-expanded")).toBe("true");
   });
 
   it("names the tab each result lives on", () => {
-    type("balance");
+    type("price");
     expect(options()[0].textContent).toContain(en.settings.tabs.trading);
   });
 
@@ -145,7 +145,7 @@ describe("SettingsSearch", () => {
 
   it("points aria-controls at the listbox only while the listbox exists", () => {
     expect(input().hasAttribute("aria-controls")).toBe(false);
-    type("balance");
+    type("price");
     const id = input().getAttribute("aria-controls");
     expect(id).toBeTruthy();
     expect(host.querySelector(`[role="listbox"]#${id}`)).not.toBeNull();
@@ -155,7 +155,7 @@ describe("SettingsSearch", () => {
   });
 
   it("closes the list and clears the field when focus leaves it", () => {
-    type("balance");
+    type("price");
     expect(options().length).toBe(1);
     const outside = document.createElement("button");
     document.body.appendChild(outside);
@@ -169,12 +169,12 @@ describe("SettingsSearch", () => {
   });
 
   it("keeps the query when the whole window loses focus", () => {
-    type("balance");
+    type("price");
     const spy = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     try {
       input().dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
       flushSync();
-      expect(input().value).toBe("balance");
+      expect(input().value).toBe("price");
       expect(options().length).toBe(1);
     } finally {
       spy.mockRestore();
@@ -182,7 +182,7 @@ describe("SettingsSearch", () => {
   });
 
   it("clears when focus goes nowhere while the window keeps focus", () => {
-    type("balance");
+    type("price");
     const spy = vi.spyOn(document, "hasFocus").mockReturnValue(true);
     try {
       input().dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
@@ -194,7 +194,7 @@ describe("SettingsSearch", () => {
   });
 
   it("keeps the list open when focus moves within the search", () => {
-    type("balance");
+    type("price");
     input().dispatchEvent(
       new FocusEvent("focusout", { bubbles: true, relatedTarget: options()[0] }),
     );
@@ -203,7 +203,7 @@ describe("SettingsSearch", () => {
   });
 
   it("does not let a press on the list take focus from the field", () => {
-    type("balance");
+    type("price");
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     options()[0].dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true);
@@ -250,7 +250,7 @@ describe("SettingsSearch", () => {
   });
 
   it("clears on Escape without handing anything to the host", () => {
-    type("balance");
+    type("price");
     press("Escape");
     expect(input().value).toBe("");
     expect(host.querySelector('[role="listbox"]')).toBeNull();

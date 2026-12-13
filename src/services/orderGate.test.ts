@@ -33,6 +33,7 @@ import {
     assertGatePass,
     accountFingerprint,
     registerKillSwitch,
+    registerBalanceBasis,
     registerRiskLimitCheck,
     translateRefusal,
     translateRefusalField,
@@ -118,6 +119,7 @@ function reduceIntent(): OrderIntent {
 }
 
 beforeEach(() => {
+    registerBalanceBasis(null);
     registerKillSwitch(null);
     registerRiskLimitCheck(null);
 });
@@ -1823,4 +1825,25 @@ describe("orderGate — invalidTpSl article", () => {
         walk(catalogue.orderGate, "orderGate");
         return keys;
     }
+});
+
+describe("balance basis (BUG-0947)", () => {
+    afterEach(() => registerBalanceBasis(null));
+
+    it("is part of verifying a live open", () => {
+        registerBalanceBasis(() => null);
+        expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe("orderGate.liveBalanceUnconfirmed");
+    });
+
+    it("refuses a live open sized above the confirmed balance", () => {
+        registerBalanceBasis(() => new Decimal(150));
+        expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe("orderGate.accountSizeAboveBalance");
+    });
+
+    it("leaves paper orders alone", () => {
+        registerBalanceBasis(() => null);
+        const intent = openIntent();
+        intent.displayed.paperMode = true;
+        expect(orderGate.verify(intent).checked).not.toContain("balanceBasis");
+    });
 });
