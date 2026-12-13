@@ -22,8 +22,9 @@
  * Same contract as the Chart tab: per sub-tab, the marked blocks and the index
  * entries are the same set, each block shows its indexed label, and no marker
  * sits on a control (focus lands on the block, so Enter cannot flip a toggle).
- * Background is not indexed yet: its controls depend on the scene type
- * (image / video / animation / threejs / tradeflow), so it needs its own change.
+ * Background is indexed at its type selector only: each scene control below it
+ * exists for exactly one background type, so the selector is the one block a
+ * hit can always reveal.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -51,14 +52,11 @@ vi.mock("../../../locales/i18n", async () => {
   return { _: readable(translate), locale: readable("en") };
 });
 
-// Not indexed in this change and heavy at import: the scene settings.
-vi.mock("./VisualsBackground.svelte", async () => ({
-  default: (await import("../../../tests/helpers/EmptySvelteComponent.svelte")).default,
-}));
-
 import VisualsTab from "./VisualsTab.svelte";
 import { SETTINGS_INDEX } from "../../../lib/settings/settingsIndex";
+import { settingsState } from "../../../stores/settings.svelte";
 import { uiState } from "../../../stores/ui.svelte";
+import type { BackgroundType } from "../../../stores/settings/settingsTypes";
 
 const indexed = SETTINGS_INDEX.filter((entry) => entry.tab === "visuals");
 const SUB_TABS = [...new Set(indexed.map((entry) => entry.subTab!))];
@@ -78,15 +76,18 @@ function render(subTab: string): HTMLElement {
 afterEach(() => {
   if (component) unmount(component);
   host?.remove();
+  // The background test walks every scene type; leave the default behind.
+  settingsState.backgroundType = "none";
 });
 
 describe("Visuals tab and settings index", () => {
   it("indexes exactly the intended sub-tabs", () => {
     // Pinned, not derived: a guard that reads its groups from the index stays
-    // green when a whole sub-tab drops out of both sides at once. Background
-    // is deliberately absent until its scene settings are indexed.
+    // green when a whole sub-tab drops out of both sides at once.
     expect(indexed.length).toBeGreaterThan(0);
-    expect(new Set(SUB_TABS)).toEqual(new Set(["appearance", "layout", "duck"]));
+    expect(new Set(SUB_TABS)).toEqual(
+      new Set(["appearance", "layout", "background", "duck"]),
+    );
   });
 
   it.each(SUB_TABS)("sub-tab %s: marked blocks and index entries are the same set", (subTab) => {
@@ -112,6 +113,28 @@ describe("Visuals tab and settings index", () => {
         true,
       );
       expect(block.matches(controls), entry.id).toBe(false);
+    }
+  });
+
+  it("background anchors only the type selector, for every scene type", () => {
+    const root = render("background");
+    // The scene controls below the selector exist only for their own type, so
+    // the selector must stay the single anchor: a hit can never point at a
+    // block the current type does not render.
+    for (const type of [
+      "none",
+      "image",
+      "video",
+      "animation",
+      "threejs",
+      "tradeflow",
+    ] as BackgroundType[]) {
+      settingsState.backgroundType = type;
+      flushSync();
+      const ids = [...root.querySelectorAll("[data-setting-id]")].map((el) =>
+        el.getAttribute("data-setting-id"),
+      );
+      expect(ids, type).toEqual(["visuals.background.type"]);
     }
   });
 

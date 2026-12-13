@@ -169,6 +169,10 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     // Window rules are user-created and dynamic: the section heading is the
     // single anchor, individual rules are not indexed.
     visuals("windowRules", "layout", "settings.windowRulesTitle"),
+    // Visuals -> Background. The scene controls only exist for one background
+    // type each, so the type selector is the single anchor — the same rule as
+    // the Chart tab's decimals mode for its fixed-decimals slider.
+    visuals("type", "background", "settings.visuals.backgroundType"),
     // Visuals -> Duck
     visuals("show", "duck", "settings.visuals.duck.show"),
     visuals("notifications", "duck", "settings.visuals.duck.notifications"),
