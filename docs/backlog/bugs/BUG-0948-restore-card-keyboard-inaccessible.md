@@ -2,7 +2,7 @@
 id: BUG-0948
 title: The Load Backup card cannot be reached or activated by keyboard
 type: bug
-status: ready
+status: done
 priority: P2
 milestone: none
 created: "2026-12-13"
@@ -11,6 +11,8 @@ area: ui
 data_class: none
 adr: none
 depends_on: []
+assignee: opencode
+branch: fix/restore-card-keyboard
 ---
 
 # BUG-0948 — The Load Backup card cannot be reached or activated by keyboard
@@ -64,13 +66,27 @@ Leave the visual surface and the `div.grid` search wrapper alone.
 
 ## Acceptance criteria
 
-- [ ] A component test tabs to the restore control and activates it with
-      Enter and Space; both reach `handleRestore` (asserted by a click spy on
-      the file input, not by a snapshot)
-- [ ] The test fails with the current label markup
-- [ ] Mouse click still opens the picker and restores a file
-- [ ] The visible text is the accessible name; no new translation keys
-- [ ] No visual change to the card
+- [x] A component test reaches the restore control and activates it; the
+      click reaches the file input (asserted by a click spy, not a snapshot).
+      *Enter/Space themselves cannot be dispatched: happy-dom 21.0.4 does not
+      synthesise activation on a button (checked). The test pins the mechanism
+      the browser keys off — a native, focusable `<button>` — and the rest of
+      the chain.*
+- [x] The test fails with the old label markup
+      (`the restore card is not a button: expected null not to be null`)
+- [x] Mouse click still opens the picker and restores a file (the change path
+      is asserted end to end, including the error branch)
+- [x] The visible text is the accessible name; no new translation keys
+- [x] No visual change: the same classes on the surface, only the element
+      changed (the file input moved beside it, still `hidden`)
+
+## Result
+
+Fixed in `fix/restore-card-keyboard`: the card is a `<button type="button">`
+that forwards its click to the hidden file input beside it. `handleRestore`,
+the input's `accept`, the hidden class and the visual surface are unchanged.
+Test: `src/components/settings/tabs/SystemTab.restore.component.test.ts` (2
+cases). Ships with the release after this PR merges.
 
 ## Out of scope
 

@@ -73,6 +73,9 @@ const SCOPES = [
  */
 const EXPECTED_ESCAPES: Record<string, number> = {
   "src/components/settings/TabBar.svelte": 1,
+  // The backup and restore cards are two-line clickable surfaces; the
+  // primitive's fixed control height cannot hold them.
+  "src/components/settings/tabs/SystemTab.svelte": 2,
   "src/components/inputs/GeneralInputs.svelte": 2,
   "src/components/inputs/ExchangeAccountControls.svelte": 2,
   "src/components/results/PlaceOrderPanel.svelte": 1,
