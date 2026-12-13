@@ -1326,7 +1326,18 @@ export function createLiveGridEnvironment(
    */
   const atTick = (grid: GridDocument, side: "long" | "short", price: Decimal): Decimal => {
     const step = base.symbolSteps?.(grid.symbol)?.priceStep;
-    if (step === undefined || !step.isFinite() || !step.gt(0)) return price;
+    if (step === undefined || !step.isFinite() || !step.gt(0)) {
+      // A venue switch leaves no step until the new read lands (BUG-0961).
+      // The stop still goes out — protection first — but an off-grid price is
+      // then the venue's answer, so say why it was not rounded.
+      if (step === undefined) {
+        logger.debug(
+          "alerts",
+          `[LiveGrid] No price step for ${grid.symbol}; the stop goes out unrounded`,
+        );
+      }
+      return price;
+    }
     const ticks = price.div(step);
     return (side === "long" ? ticks.ceil() : ticks.floor()).times(step);
   };

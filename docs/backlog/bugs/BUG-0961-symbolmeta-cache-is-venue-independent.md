@@ -2,7 +2,9 @@
 id: BUG-0961
 title: "symbolMeta cache is venue-independent; a venue switch reuses the other venue's quotePrecision"
 type: bug
-status: ready
+status: done
+assignee: opencode
+branch: fix/venue-aware-symbol-meta
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -33,18 +35,53 @@ Found in the review of #4964, not reproduced live:
 - `bracketPricePrecision` and the calculator trust that number for every
   bracket price and for the TP mask.
 
-## Fix (proposed)
+## Fix
 
-Key the cache by venue again, or refetch when the cached entry's venue differs
-from the active provider. A refetch must keep the old entry until the new one
-lands (fail closed, no flicker, no empty-precision window).
+The cache key stays venue-independent (BUG-0599); the entry and the fetch
+attempt carry the venue instead:
+
+- `TradingPairInfo.venue` is required and records which venue wrote the
+  entry; the cache is in memory only, so no legacy entry can lack it.
+- `shouldFetchMeta(key, venue)` is due when the entry is missing, belongs to
+  the other venue, or the same venue's last attempt failed and its cooldown
+  passed. Attempts are keyed `venue:key`, so one venue's cooldown never
+  silences the other's first read.
+- A provider switch in the realtime effect issues one read for the active
+  symbol, through the adapter table. `metaRetryDelay(key, venue)` returns
+  `0` (due), the remaining cooldown, or `null` (entry current). The order
+  panel schedules from it, so a failed read re-arms the timer after the
+  write that re-runs the effect — the boolean check it replaced died in its
+  own cooldown. The panel drives both venues; the grid runtime asks the same
+  gate.
+- A response that the switch overtook is dropped before it is written
+  (`isActiveVenue`), so the new venue's entry cannot be replaced by the old
+  one's precision. Switching back and forth cannot leave the inactive venue's
+  entry in place.
+- The two consumers on the order path fail closed during the switch window:
+  `bracketPricePrecision` returns `undefined` (the calculator refuses,
+  ADR-0035 rule 5) and `symbolSteps` returns no step (a live grid refuses to
+  start, `SYMBOL_STEPS_UNKNOWN`). The window lasts one read, and its
+  consequence is a visible refusal, not a foreign tick. Readers that only
+  display or validate with the tick (entry-price stepping, the TP/SL modals,
+  the editor's preview) still read the cached number during that window; no
+  orderable size exists then, so nothing is submitted with it.
 
 ## Acceptance criteria
 
-- [ ] A provider switch refetches `symbolMeta` for the active symbol
-- [ ] No bracket price is rounded with the previous venue's precision
-- [ ] Unit test: switch provider, assert refetch and the new precision in the
-      recalc key
+- [x] A provider switch refetches `symbolMeta` for the active symbol
+      (`app_realtimeUpdates.test.ts`; RED without the trigger)
+- [x] No bracket price is rounded with the previous venue's precision: the
+      entry records its venue, a mismatch is due for a refetch
+      (`market.test.ts`, `pairMeta.test.ts`)
+- [x] Unit test: the recalc key follows the new venue's precision after a
+      switch (`tradeCalculator.test.ts`, `bracketPricePrecision` asserted)
+- [x] A failed read retries after its cooldown (store test + component test
+      against the real store; RED with the retry branch removed)
+- [x] A response from the venue that was active before a switch is dropped
+      (`pairMeta.test.ts`)
+- [x] During the window, bracket prices and live-grid steps refuse rather
+      than rounding with the foreign step (`metaGuards.test.ts`,
+      `gridRuntime.test.ts`)
 
 ## Out of scope
 

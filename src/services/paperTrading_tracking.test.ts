@@ -78,6 +78,7 @@ function priceAt(value: Decimal) {
     // the gate refuses them as unmeasurable rather than approving.
     marketState.setSymbolMeta("BTCUSDT", {
         symbol: "BTCUSDT",
+        venue: "bitunix",
         basePrecision: 4,
         quotePrecision: 2,
         minTradeVolume: new Decimal("0.1"),

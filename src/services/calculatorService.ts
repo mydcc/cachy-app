@@ -72,7 +72,13 @@ interface UiManager {
  */
 export function bracketPricePrecision(symbol: string): number | undefined {
   const venue = settingsState.apiProvider || "bitunix";
-  const raw = marketState.symbolMeta[normalizeSymbol(symbol, venue)]?.quotePrecision;
+  const meta = marketState.symbolMeta[normalizeSymbol(symbol, venue)];
+  // BUG-0961: a venue switch leaves the previous venue's entry in place until
+  // the new read lands. That step is not the active venue's, so a bracket
+  // price must not be rounded with it — no orderable size is emitted until the
+  // read lands (ADR-0035 rule 5), instead of sending a foreign precision.
+  if (meta?.venue !== venue) return undefined;
+  const raw = meta.quotePrecision;
   // A malformed value would throw inside decimal.js and surface as a generic
   // calculation error; treat it as missing and let the caller refuse.
   return typeof raw === "number" && Number.isInteger(raw) && raw >= 0

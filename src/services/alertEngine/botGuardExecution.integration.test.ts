@@ -221,6 +221,8 @@ beforeEach(async () => {
     // the bot's entry hits the same guard the trader's does, so the test
     // supplies what the app would have loaded from the venue.
     marketState.symbolMeta["BTCUSDT"] = {
+        venue: "bitunix",
+        symbol: "BTCUSDT",
         basePrecision: 2,
         minTradeVolume: new Decimal("0.01"),
     };

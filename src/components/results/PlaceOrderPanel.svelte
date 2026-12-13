@@ -441,15 +441,22 @@
   $effect(() => {
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- bare read registers the retry driver as an effect dependency
     metaRetryTick;
+    const venue = exchange === "bitget" ? "bitget" : "bitunix";
     const needed = tradeState.symbol || data?.symbol;
-    if (!needed || exchange !== "bitunix") return;
-    // Read the store directly: `meta` follows the calculator output, which
-    // is null while the guard refuses — the entry may still be cached.
-    if (marketState.symbolMeta[normalizeSymbol(needed, exchange || "bitunix")] !== undefined) return;
-    void activeExchange().account.fetchTradingPairInfo(needed);
+    if (!needed) return;
+    // Ask the store for the wait, not for a boolean (BUG-0961). A failed
+    // attempt writes its state, which re-runs this effect after the cleanup
+    // cleared the timer; `metaRetryDelay` then answers with the remaining
+    // cooldown, so the retry is re-armed instead of ending in a cooldown with
+    // no timer. `null` means the cached entry belongs to the active venue and
+    // there is nothing left to do.
+    const key = normalizeSymbol(needed, venue);
+    const wait = marketState.metaRetryDelay(key, venue);
+    if (wait === null) return;
+    if (wait === 0) void activeExchange().account.fetchTradingPairInfo(needed);
     const timer = setTimeout(() => {
       metaRetryTick += 1;
-    }, META_FETCH_RETRY_MS);
+    }, wait > 0 ? wait : META_FETCH_RETRY_MS);
     return () => clearTimeout(timer);
   });
 

@@ -1302,21 +1302,24 @@ export function gridRuntimeEnvironment(
         availableBalance: () => paperState.balance,
         feeRate: () => paperState.numeric("takerFeeBps").div(10_000),
         symbolSteps: (symbol) => {
-            const meta =
-                marketState.symbolMeta?.[
-                    normalizeSymbol(symbol, settingsState.apiProvider || "bitunix")
-                ];
+            const venue = settingsState.apiProvider === "bitget" ? "bitget" : "bitunix";
+            const meta = marketState.symbolMeta?.[normalizeSymbol(symbol, venue)];
+            // BUG-0961: an entry from the other venue is not this venue's
+            // step. Treat it as unknown, so a live grid refuses to start
+            // (SYMBOL_STEPS_UNKNOWN) instead of rounding its ladder to a tick
+            // the active venue never agreed to.
+            const current = meta?.venue === venue ? meta : undefined;
             return {
                 priceStep:
-                    meta?.quotePrecision !== undefined
-                        ? new Decimal(10).pow(-meta.quotePrecision)
+                    current?.quotePrecision !== undefined
+                        ? new Decimal(10).pow(-current.quotePrecision)
                         : undefined,
                 quantityStep:
-                    meta?.basePrecision !== undefined
-                        ? new Decimal(10).pow(-meta.basePrecision)
+                    current?.basePrecision !== undefined
+                        ? new Decimal(10).pow(-current.basePrecision)
                         : undefined,
-                minQuantity: meta?.minTradeVolume
-                    ? new Decimal(meta.minTradeVolume)
+                minQuantity: current?.minTradeVolume
+                    ? new Decimal(current.minTradeVolume)
                     : undefined,
             };
         },
@@ -1401,8 +1404,11 @@ export function gridRuntimeEnvironment(
         readFeeds: (symbol) => deps.externalFeedStore.readFeeds(symbol),
         onDroppedTrendFilter: deps.onDroppedTrendFilter,
         ensureSymbolMeta: async (symbol) => {
-            const key = normalizeSymbol(symbol, settingsState.apiProvider || "bitunix");
-            if (marketState.symbolMeta?.[key]) return;
+            const venue = settingsState.apiProvider === "bitget" ? "bitget" : "bitunix";
+            const key = normalizeSymbol(symbol, venue);
+            // BUG-0961: the key is venue-independent, so the cached entry may
+            // belong to the other venue; ask the store whether a read is due.
+            if (!marketState.shouldFetchMeta(key, venue)) return;
             try {
                 await deps.tradeService.fetchTradingPairInfo(symbol);
             } catch (e) {
