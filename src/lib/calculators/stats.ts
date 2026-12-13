@@ -130,7 +130,7 @@ export function calculateJournalStats(
 
   closedTrades.forEach((t) => {
     const pnl = getTradePnL(t);
-    const isWin = t.status === "Won" || (t.status === "Closed" && pnl.gte(0));
+    const isWin = t.status === "Won" || (t.status === "Closed" && pnl.gt(0));
     const isLoss = t.status === "Lost" || (t.status === "Closed" && pnl.lt(0));
     if (isWin) wonTrades++;
     if (isLoss) lostTrades++;
@@ -141,7 +141,7 @@ export function calculateJournalStats(
     if (pnl.lt(0)) totalLossPnl = totalLossPnl.plus(pnl.abs());
   });
 
-  const totalTrades = wonTrades + lostTrades;
+  const totalTrades = closedTrades.length;
   const winRate = totalTrades > 0 ? (wonTrades / totalTrades) * 100 : 0;
   const profitFactor = totalLossPnl.gt(0)
     ? totalWinPnl.div(totalLossPnl)
@@ -211,7 +211,7 @@ export function calculatePerformanceStats(
   for (const trade of sortedTrades) {
       totalTrades++;
       const pnl = getTradePnL(trade);
-      const isWin = trade.status === "Won" || (trade.status === "Closed" && pnl.gte(0));
+      const isWin = trade.status === "Won" || (trade.status === "Closed" && pnl.gt(0));
       const isLoss = trade.status === "Lost" || (trade.status === "Closed" && pnl.lt(0));
 
       // Win Stats
@@ -231,7 +231,7 @@ export function calculatePerformanceStats(
           if (loss.gt(maxLoss)) maxLoss = loss;
       }
 
-      // Streak Logic (Original behavior: Won vs Everything Else)
+      // Streak Logic
       if (isWin) {
           currentWinningStreak++;
           currentLosingStreak = 0;
@@ -300,10 +300,13 @@ export function calculatePerformanceStats(
       const lastTrade = sortedTrades[sortedTrades.length - 1];
       const lastIsWin =
           lastTrade.status === "Won" ||
-          (lastTrade.status === "Closed" && getTradePnL(lastTrade).gte(0));
+          (lastTrade.status === "Closed" && getTradePnL(lastTrade).gt(0));
+      const lastIsLoss =
+          lastTrade.status === "Lost" ||
+          (lastTrade.status === "Closed" && getTradePnL(lastTrade).lt(0));
       if (lastIsWin) {
           currentStreakText = `W${currentWinningStreak}`;
-      } else {
+      } else if (lastIsLoss) {
           currentStreakText = `L${currentLosingStreak}`;
       }
   }

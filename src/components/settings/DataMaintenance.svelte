@@ -152,7 +152,6 @@
         <div class="w-24 shrink-0">
             <SelectDropdown
                 id="data-maintenance-atr-timeframe"
-                testId="atr-timeframe-select"
                 label={$_("settings.data.repairTimeframe")}
                 value={settingsState.repairTimeframe || "15m"}
                 options={timeframeOptions}

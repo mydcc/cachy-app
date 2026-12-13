@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { getJournalContext } from "./aggregator";
 import {
     calculateJournalStats,
     calculatePerformanceStats,
@@ -371,5 +372,18 @@ describe("BUG-0949 — R-multiple, realized loss, Closed status, and null-denomi
         const stats = calculatePerformanceStats(trades);
         expect(stats).not.toBeNull();
         expect(stats!.currentStreakText).toBe("W2");
+    });
+
+    it("does not count Closed breakeven (pnl = 0) as a win and includes Closed in getJournalContext", () => {
+        const trades = [
+            createTrade({ id: 1, date: "2026-01-01T10:00:00Z", status: "Closed", totalNetProfit: new Decimal(100) }),
+            createTrade({ id: 2, date: "2026-01-02T10:00:00Z", status: "Closed", totalNetProfit: new Decimal(0) }),
+        ];
+
+        const ctx = getJournalContext(trades);
+        expect(ctx.closedTrades).toHaveLength(2);
+        expect(ctx.performanceStats?.totalTrades).toBe(2);
+        expect(ctx.journalStats.wonTrades).toBe(1);
+        expect(ctx.journalStats.winRate.toNumber()).toBe(50);
     });
 });

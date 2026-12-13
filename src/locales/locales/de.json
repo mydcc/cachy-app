@@ -3015,7 +3015,7 @@
       "repair": "Reparieren",
       "correct": "Korrigieren",
       "repairTimeframe": "ATR-Fallback-Timeframe",
-      "repairTimeframeDesc": "Wird nur für fehlende ATR-Werte genutzt, wenn ein Trade keinen Timeframe hat. MFE/MAE passt sich automatisch an die Trade-Dauer an.",
+      "repairTimeframeDesc": "Wird für die Berechnung fehlender ATR-Werte genutzt. MFE/MAE passt sich automatisch an die Trade-Dauer an.",
       "atrTitle": "Volatilitäts-Matrix (ATR)",
       "atrDesc": "Prüft auf Trades ohne ATR-Wert und lädt diesen automatisch nach.",
       "mfeMaeTitle": "Exekutions-Metriken (MFE/MAE)",

@@ -21,12 +21,25 @@ import { Decimal } from "decimal.js";
 import type { JournalEntry } from "../stores/types";
 
 const mockEntries: JournalEntry[] = [];
+const mockUpdateEntry = vi.fn();
+const mockFetchBitunixKlines = vi.fn();
 
 vi.mock("./journalRepairPort", () => ({
     journalRepairPort: () => ({
         entries: mockEntries,
         updateTrade: vi.fn(),
+        updateEntry: mockUpdateEntry,
     }),
+}));
+
+vi.mock("./apiService", () => ({
+    ApiStatusError: class extends Error {
+        status = 500;
+    },
+    apiService: {
+        fetchBitunixKlines: (...args: unknown[]) => mockFetchBitunixKlines(...args),
+        fetchBitgetKlines: vi.fn(async () => []),
+    },
 }));
 
 import { dataRepairService, selectMfeMaeInterval } from "./dataRepairService";
@@ -75,5 +88,63 @@ describe("BUG-0949 — dataRepairService Closed status & duration-aware interval
         expect(selectMfeMaeInterval("2026-01-01T00:00:00Z", "2026-01-01T12:00:00Z")).toBe("5m");
         expect(selectMfeMaeInterval("2026-01-01T00:00:00Z", "2026-01-03T00:00:00Z")).toBe("15m");
         expect(selectMfeMaeInterval("2026-01-01T00:00:00Z", "2026-01-15T00:00:00Z")).toBe("1h");
+    });
+
+    it("computes MFE and MAE without inversion for lowercase 'long' vs 'short' trades", async () => {
+        mockUpdateEntry.mockClear();
+        mockFetchBitunixKlines.mockResolvedValue([
+            {
+                time: new Date("2026-01-02T00:00:00.000Z").getTime(),
+                open: 100,
+                high: 115,
+                low: 95,
+                close: 105,
+                volume: 10,
+            },
+            {
+                time: new Date("2026-01-02T00:01:00.000Z").getTime(),
+                open: 105,
+                high: 112,
+                low: 98,
+                close: 110,
+                volume: 10,
+            },
+            {
+                time: new Date("2026-01-02T00:02:00.000Z").getTime(),
+                open: 110,
+                high: 111,
+                low: 99,
+                close: 110,
+                volume: 10,
+            },
+        ]);
+
+        mockEntries.push(
+            makeClosedEntry({
+                id: "long-1",
+                tradeType: "long",
+                entryDate: "2026-01-02T00:00:00.000Z",
+                exitDate: "2026-01-02T00:02:00.000Z",
+                entryPrice: new Decimal(100),
+            }),
+            makeClosedEntry({
+                id: "short-1",
+                tradeType: "short",
+                entryDate: "2026-01-02T00:00:00.000Z",
+                exitDate: "2026-01-02T00:02:00.000Z",
+                entryPrice: new Decimal(100),
+            }),
+        );
+
+        await dataRepairService.repairMfeMae(() => {});
+
+        expect(mockUpdateEntry).toHaveBeenCalledTimes(2);
+        const longCall = mockUpdateEntry.mock.calls.find(([e]) => e.id === "long-1")?.[0];
+        const shortCall = mockUpdateEntry.mock.calls.find(([e]) => e.id === "short-1")?.[0];
+
+        expect(longCall.mfe.toNumber()).toBe(15); // highest(115) - entry(100)
+        expect(longCall.mae.toNumber()).toBe(5);  // entry(100) - lowest(95)
+        expect(shortCall.mfe.toNumber()).toBe(5); // entry(100) - lowest(95)
+        expect(shortCall.mae.toNumber()).toBe(15); // highest(115) - entry(100)
     });
 });

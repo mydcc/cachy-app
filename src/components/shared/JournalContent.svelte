@@ -650,14 +650,10 @@
 
                   for (const t of symbolTrades) {
                       const fee =
-                          t.totalFees ??
-                          t.fees ??
-                          (t.entryFee || t.exitFee
-                              ? new Decimal(t.entryFee || 0).plus(t.exitFee || 0)
-                              : new Decimal(0));
-                      totalFees = totalFees.plus(
-                          fee instanceof Decimal ? fee : new Decimal(fee),
-                      );
+                          t.totalFees && t.totalFees.gt(0)
+                              ? t.totalFees
+                              : new Decimal(t.entryFee || 0).plus(t.exitFee || 0);
+                      totalFees = totalFees.plus(fee);
                       const rVal = calculateTradeRMultiple(t);
                       if (rVal !== null) {
                           rrSum = rrSum.plus(rVal);

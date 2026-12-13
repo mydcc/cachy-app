@@ -594,7 +594,7 @@ export const dataRepairService = {
                 let mfe = new Decimal(0);
                 let mae = new Decimal(0);
 
-                if (trade.tradeType === "Long") {
+                if (trade.tradeType?.toLowerCase() === "long") {
                   mfe = highest.minus(entryPrice);
                   mae = entryPrice.minus(lowest);
                 } else {
