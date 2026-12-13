@@ -430,35 +430,61 @@ export const app = {
     if (!browser) return; // SSR-Guard
     const journalData = journalState.entries;
     if (journalData.length === 0) return;
-    const csv = csvService.generateCSV(journalData);
+    const csvContent = csvService.generateCSVContent(journalData);
+    const blob = new Blob(["\uFEFF" + csvContent], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = encodeURI(csv);
+    link.href = url;
     link.download = "Journal.csv";
     link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
   importFromCSV: (file: File) => {
     const reader = new FileReader();
+    reader.onerror = () => {
+      const t = get(_);
+      uiState.showToast(t("journal.csvReadError"), "error");
+    };
     reader.onload = async (e) => {
-      const text = e.target?.result as string;
-      const entries = csvService.parseCSVContent(text, {
-        useUtcDateParsing: settingsState.useUtcDateParsing,
-      });
-      if (entries.length > 0) {
-        const t = get(_);
-        const confirmed = await modalState.show(
-          t("modals.import.title"),
-          t("modals.import.message", { values: { count: entries.length } }),
-          "confirm",
+      const t = get(_);
+      try {
+        const text = typeof e.target?.result === "string" ? e.target.result : "";
+        const { entries, skippedCount } = csvService.parseCSVContentDetailed(
+          text,
+          {
+            useUtcDateParsing: settingsState.useUtcDateParsing,
+          },
         );
-        if (confirmed) {
-          const combined = [...journalState.entries, ...entries];
-          const unique = Array.from(
-            new Map(combined.map((t) => [t.id, t])).values(),
+        if (skippedCount > 0) {
+          uiState.showToast(
+            t("journal.csvSkippedRows", { values: { count: skippedCount } }),
+            "warning",
           );
-          journalState.set(unique);
-          await journalState.flush();
         }
+        if (entries.length > 0) {
+          const confirmed = await modalState.show(
+            t("modals.import.title"),
+            t("modals.import.message", { values: { count: entries.length } }),
+            "confirm",
+          );
+          if (confirmed) {
+            const combined = [...journalState.entries, ...entries];
+            const unique = Array.from(
+              new Map(combined.map((item) => [item.id, item])).values(),
+            );
+            journalState.set(unique);
+            await journalState.flush();
+          }
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : t("journal.csvReadError");
+        uiState.showToast(msg, "error");
       }
     };
     reader.readAsText(file);

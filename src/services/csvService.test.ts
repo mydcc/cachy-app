@@ -58,7 +58,7 @@ describe("csvService", () => {
       } as unknown as JournalEntry,
     ];
 
-    const csv = csvService.generateCSV(mockJournal);
+    const csv = csvService.generateCSVContent(mockJournal);
     expect(csv).toContain("BTCUSDT");
     expect(csv).toContain("long");
     expect(csv).toContain('"Test ""Notes"""'); // Escaped quotes
@@ -75,7 +75,7 @@ describe("csvService", () => {
         notes: "+Sum(1+1)",
       } as unknown as JournalEntry,
     ];
-    const csv = csvService.generateCSV(mockJournal);
+    const csv = csvService.generateCSVContent(mockJournal);
     expect(csv).toContain("'=cmd|' /C calc'!A0");
     expect(csv).toContain("'+Sum(1+1)");
   });

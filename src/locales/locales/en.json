@@ -1407,6 +1407,8 @@
     "csvTooManyLines": "Too many lines ({count} trades). Maximum: {max} trades per import. Please split the CSV file.",
     "csvEmpty": "CSV is empty or has only a header.",
     "csvMissingColumns": "CSV file missing required columns (or unknown language): {columns}",
+    "csvReadError": "Failed to read the CSV file.",
+    "csvSkippedRows": "Skipped {count} invalid row(s) during import.",
     "csvParseError": "Error parsing CSV line.",
     "clearJournalTitle": "Clear Entire Journal",
     "clearAll": "Clear All",

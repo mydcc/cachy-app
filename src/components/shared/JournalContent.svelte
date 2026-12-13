@@ -699,10 +699,12 @@
 
     function handleImportCsv(event: Event) {
         if (browser) {
-            const file = (event.target as HTMLInputElement).files?.[0];
+            const input = event.target as HTMLInputElement;
+            const file = input.files?.[0];
             if (file) {
                 app.importFromCSV(file);
             }
+            input.value = "";
         }
     }
 
