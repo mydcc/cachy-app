@@ -148,6 +148,18 @@ export async function withCooldownBatch<T>(
   }
 }
 
+/**
+ * Synchronous variant of `withCooldownBatch` for atomic store batch mutations.
+ */
+export function withCooldownBatchSync<T>(fn: () => T): T {
+  beginCooldownBatch();
+  try {
+    return fn();
+  } finally {
+    flushCooldownBatch();
+  }
+}
+
 export function getRepairCooldownEntry(
   kind: RepairKind,
   id: string | number,

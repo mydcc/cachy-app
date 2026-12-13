@@ -24,8 +24,13 @@
     import { app } from "../../services/app";
     import { imgbbService } from "../../services/imgbbService";
     import { calculator } from "../../lib/calculator";
-    import { calculateTradeRMultiple } from "../../lib/calculators/stats";
+    import {
+        calculateTradeRMultiple,
+        isClosedTradeStatus,
+    } from "../../lib/calculators/stats";
+    import { normalizeRepairTimeframe } from "../../lib/journalEntry";
     import { sortJournalRows } from "../../lib/journalSort";
+    import { dataRepairService } from "../../services/dataRepairService";
     import {
         isJournalDateInRange,
         journalDateRange,
@@ -52,6 +57,7 @@
     import JournalCharts from "./journal/JournalCharts.svelte";
     import JournalDeepDive from "./journal/JournalDeepDive.svelte";
     import JournalBotCards from "./journal/JournalBotCards.svelte";
+    import JournalBulkTimeframeBar from "./journal/JournalBulkTimeframeBar.svelte";
     import {
         applyGridMarks,
         botTrackRecordsBase,
@@ -707,6 +713,166 @@
         sortTrades(displayTrades, sortField, sortDirection),
     );
 
+    // --- FEAT-0958: fail-closed multi-select & bulk timeframe assignment ---
+    let selectedIds = $state(new Set<string>());
+    let isBulkRepairing = $state(false);
+    let bulkRepairingCount = $state(0);
+    let lastFilterSignature = "";
+
+    $effect(() => {
+        const filterSignature = [
+            journalSearchQuery,
+            journalFilterStatus,
+            selectedTag,
+            selectedSymbol,
+            tradeMode,
+            originFilter,
+            selectedBotId,
+            filterDateStart,
+            filterDateEnd,
+        ].join("\0");
+        const visibleIds = new Set(processedTrades.map((t) => String(t.id)));
+
+        untrack(() => {
+            if (lastFilterSignature !== "" && filterSignature !== lastFilterSignature) {
+                if (selectedIds.size > 0) {
+                    selectedIds = new Set();
+                }
+            } else if (selectedIds.size > 0) {
+                let changed = false;
+                const pruned = new Set<string>();
+                for (const id of selectedIds) {
+                    if (visibleIds.has(id)) {
+                        pruned.add(id);
+                    } else {
+                        changed = true;
+                    }
+                }
+                if (changed) selectedIds = pruned;
+            }
+            lastFilterSignature = filterSignature;
+        });
+    });
+
+    let selectedEntries = $derived.by(() => {
+        if (selectedIds.size === 0) return [];
+        return processedTrades.filter((t) => selectedIds.has(String(t.id)));
+    });
+
+    function toggleTradeSelection(id: number | string) {
+        const key = String(id);
+        const next = new Set(selectedIds);
+        if (next.has(key)) {
+            next.delete(key);
+        } else {
+            next.add(key);
+        }
+        selectedIds = next;
+    }
+
+    function toggleManyTradeSelection(ids: Array<number | string>, select: boolean) {
+        const next = new Set(selectedIds);
+        for (const id of ids) {
+            const key = String(id);
+            if (select) {
+                next.add(key);
+            } else {
+                next.delete(key);
+            }
+        }
+        selectedIds = next;
+    }
+
+    function selectAllFilteredTrades() {
+        selectedIds = new Set(processedTrades.map((t) => String(t.id)));
+    }
+
+    async function handleBulkTimeframeApply(
+        targetTimeframe: string,
+        overwriteExisting: boolean,
+    ) {
+        if (isBulkRepairing) return;
+        const normalizedTarget = normalizeRepairTimeframe(targetTimeframe);
+        if (!normalizedTarget) return;
+
+        const patches: Array<{ id: string | number; partial: Partial<JournalEntry> }> = [];
+        const repairIds: Array<string | number> = [];
+
+        for (const trade of selectedEntries) {
+            const currentTf = normalizeRepairTimeframe(trade.timeframe);
+            const shouldUpdate = !currentTf || (overwriteExisting && currentTf !== normalizedTarget);
+            if (!shouldUpdate) continue;
+
+            patches.push({
+                id: trade.id,
+                partial: { timeframe: normalizedTarget, atrValue: undefined },
+            });
+            if (!trade.isPaper && isClosedTradeStatus(trade.status)) {
+                repairIds.push(trade.id);
+            }
+        }
+
+        if (patches.length === 0) return;
+
+        const applied = journalState.patchEntries(patches);
+        selectedIds = new Set();
+
+        if (repairIds.length === 0) {
+            uiState.showToast(
+                $_("journal.bulkTimeframe.appliedNoRepair", {
+                    values: { count: applied, timeframe: normalizedTarget },
+                }),
+                "success",
+            );
+            return;
+        }
+
+        isBulkRepairing = true;
+        bulkRepairingCount = repairIds.length;
+        try {
+            const result = await dataRepairService.repairTradesAtr(repairIds);
+            if (result.failed > 0) {
+                uiState.showToast(
+                    $_("journal.bulkTimeframe.appliedPartial", {
+                        values: {
+                            count: applied,
+                            timeframe: normalizedTarget,
+                            repaired: result.repaired,
+                            failed: result.failed,
+                        },
+                    }),
+                    "warning",
+                );
+            } else {
+                uiState.showToast(
+                    $_("journal.bulkTimeframe.appliedSuccess", {
+                        values: {
+                            count: applied,
+                            timeframe: normalizedTarget,
+                            repaired: result.repaired,
+                        },
+                    }),
+                    "success",
+                );
+            }
+        } catch {
+            uiState.showToast(
+                $_("journal.bulkTimeframe.appliedPartial", {
+                    values: {
+                        count: applied,
+                        timeframe: normalizedTarget,
+                        repaired: 0,
+                        failed: repairIds.length,
+                    },
+                }),
+                "warning",
+            );
+        } finally {
+            isBulkRepairing = false;
+            bulkRepairingCount = 0;
+        }
+    }
+
     function handleSort(field: SortField) {
         if (sortField === field) {
             sortDirection = sortDirection === "asc" ? "desc" : "asc";
@@ -1056,6 +1222,28 @@
                 </div>
             {/if}
 
+            {#if isBulkRepairing}
+                <div
+                    class="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] text-xs text-[var(--text-secondary)]"
+                    data-testid="journal-bulk-repair-status"
+                >
+                    <span>
+                        {$_("journal.bulkTimeframe.repairingProgress", {
+                            values: { count: bulkRepairingCount },
+                        })}
+                    </span>
+                </div>
+            {:else if selectedEntries.length > 0}
+                <JournalBulkTimeframeBar
+                    {selectedEntries}
+                    filteredTotalCount={processedTrades.length}
+                    isRepairing={isBulkRepairing}
+                    onApply={handleBulkTimeframeApply}
+                    onSelectAllFiltered={selectAllFilteredTrades}
+                    onClearSelection={() => (selectedIds = new Set())}
+                />
+            {/if}
+
             <div class="glass-panel border border-[var(--border-color)] rounded-xl bg-[var(--bg-primary)] overflow-hidden shadow-sm">
                 <JournalTable
                     trades={sortedTrades || []}
@@ -1065,10 +1253,13 @@
                     bind:itemsPerPage
                     {columnVisibility}
                     {groupBySymbol}
+                    {selectedIds}
                     onSort={(field) => handleSort(field as SortField)}
                     onDeleteTrade={(id) => confirmDeleteTrade(id)}
                     onPageChange={(page) => (currentPage = page)}
                     onOpenTradeDetail={openTradeDetail}
+                    onToggleSelect={toggleTradeSelection}
+                    onToggleSelectMany={toggleManyTradeSelection}
                 />
                 {#if processedTrades.length === 0 && journalState.entries.length > 0}
                     <div

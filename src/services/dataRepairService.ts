@@ -682,6 +682,43 @@ export const dataRepairService = {
   },
 
   /**
+   * Repairs ATR(14) for an explicit set of trade IDs (e.g. after bulk
+   * timeframe assignment in FEAT-0958) without waking unrelated cooled-down
+   * trades across the rest of the journal.
+   */
+  async repairTradesAtr(
+    tradeIds: ReadonlyArray<string | number>,
+    onProgress: (current: number, total: number, message: string) => void = () => {},
+  ): Promise<{ processed: number; failed: number; repaired: number }> {
+    const idSet = new Set(tradeIds.map((id) => String(id)));
+    if (idSet.size === 0) {
+      onProgress(0, 0, "Keine Trades zum Reparieren gefunden.");
+      return { processed: 0, failed: 0, repaired: 0 };
+    }
+
+    const targets = journalRepairPort().entries.filter(
+      (t) =>
+        idSet.has(String(t.id)) &&
+        !t.isPaper &&
+        isClosedTradeStatus(t.status) &&
+        !t.atrValue &&
+        Boolean(normalizeRepairTimeframe(t.timeframe)),
+    );
+
+    if (targets.length === 0) {
+      onProgress(0, 0, "Keine Trades zum Reparieren gefunden.");
+      return { processed: 0, failed: 0, repaired: 0 };
+    }
+
+    const result = await repairAtrTargets(targets, onProgress);
+    return {
+      processed: result.processed,
+      failed: result.failed,
+      repaired: Math.max(0, result.processed - result.failed),
+    };
+  },
+
+  /**
    * Repairs ATR(14) for a single closed real trade without scanning or fetching
    * the rest of the journal (e.g. after editing `timeframe` in the drawer).
    */

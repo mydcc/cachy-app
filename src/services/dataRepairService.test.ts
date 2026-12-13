@@ -415,4 +415,74 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
     const invalidDateRes = await dataRepairService.repairTradeAtr("target-1");
     expect(invalidDateRes).toEqual({ ok: false, reason: "invalid-date-range" });
   });
+
+  it("repairs ATR only for explicitly requested closed real trades in repairTradesAtr (FEAT-0958)", async () => {
+    const entryTs = new Date("2026-02-01T10:00:00.000Z").getTime();
+    const stepMs = 60 * 60 * 1000;
+    const candles = Array.from({ length: 30 }, (_, i) => ({
+      time: entryTs - (29 - i) * stepMs,
+      open: 100,
+      high: 102,
+      low: 98,
+      close: 101,
+      volume: 10,
+    }));
+
+    journalState.entries = [
+      {
+        id: "bulk-1",
+        symbol: "BTCUSDT",
+        status: "Won",
+        timeframe: "1h",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(entryTs + stepMs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: false,
+      },
+      {
+        id: "bulk-2-paper",
+        symbol: "BTCUSDT",
+        status: "Won",
+        timeframe: "1h",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(entryTs + stepMs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: true,
+      },
+      {
+        id: "unselected-3",
+        symbol: "ETHUSDT",
+        status: "Won",
+        timeframe: "1h",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(entryTs + stepMs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: false,
+      },
+    ] as never[];
+
+    vi.mocked(apiService.fetchBitunixKlines).mockResolvedValue(candles as never);
+    vi.mocked(apiService.fetchBitgetKlines).mockResolvedValue([]);
+    vi.mocked(journalState.updateEntry).mockClear();
+
+    const summary = await dataRepairService.repairTradesAtr([
+      "bulk-1",
+      "bulk-2-paper",
+    ]);
+
+    expect(summary).toEqual({ processed: 1, failed: 0, repaired: 1 });
+    expect(journalState.updateEntry).toHaveBeenCalledTimes(1);
+    expect(journalState.updateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "bulk-1",
+        atrValue: expect.anything(),
+      }),
+    );
+  });
 });

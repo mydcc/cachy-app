@@ -1545,6 +1545,24 @@
       "customRange": "Benutzerdefiniert",
       "noMatchingTrades": "Keine Trades entsprechen den aktiven Filtern."
     },
+    "bulkTimeframe": {
+      "selectPage": "Alle sichtbaren Trades dieser Seite auswählen",
+      "selectTrade": "{symbol}-Trade auswählen",
+      "selectGroup": "Alle {symbol}-Trades auswählen",
+      "selectedCount": "{count} ausgewählt",
+      "breakdown": "{missing} ohne Timeframe · {existing} bereits gesetzt ({atrEligible} für ATR)",
+      "labelOnlyHint": "({count} Paper/Offen — nur Label)",
+      "selectAllFiltered": "Alle {count} gefilterten auswählen",
+      "overwriteExisting": "Bestehende Timeframes überschreiben (berechnet ATR neu)",
+      "timeframeLabel": "Zeitrahmen",
+      "apply": "Anwenden ({count})",
+      "applying": "ATR wird berechnet…",
+      "repairingProgress": "ATR wird für {count} Trades berechnet…",
+      "clearSelection": "Aufheben",
+      "appliedNoRepair": "{count} Trades auf {timeframe} gesetzt.",
+      "appliedSuccess": "{count} Trades auf {timeframe} gesetzt — ATR für {repaired} berechnet.",
+      "appliedPartial": "{count} Trades auf {timeframe} gesetzt — {repaired} ATR berechnet, {failed} ohne Kerzendaten."
+    },
     "drawer": {
       "title": "Trade-Details",
       "close": "Schließen",
