@@ -48,6 +48,12 @@ const trading = (
     labelKey: TranslationKey,
 ): SettingsIndexEntry => ({ id: `trading.${id}`, tab: "trading", subTab, labelKey });
 
+const chart = (id: string, labelKey: TranslationKey): SettingsIndexEntry => ({
+    id: `chart.${id}`,
+    tab: "chart",
+    labelKey,
+});
+
 /**
  * Filled tab by tab; each tab adds its entries together with `data-setting-id`.
  * Trading → Risk, Paper and Audit are not indexed yet: money-path tabs, they
@@ -75,6 +81,20 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     trading("marketSentiment", "chart", "settings.trading.marketSentiment"),
     trading("sidebarActivity", "chart", "dashboard.marketActivity"),
     trading("technicals", "chart", "settings.showTechnicals"),
+    // Chart (rail tab "chart", no sub-tabs). The fixed-decimals slider only
+    // exists while the decimals mode is "fixed", so the mode field is indexed.
+    chart("scaleMode", "settings.chart.scaleMode"),
+    chart("decimalsMode", "settings.chart.decimalsMode"),
+    chart("autoScale", "settings.chart.autoScale"),
+    chart("invertScale", "settings.chart.invertScale"),
+    chart("showGrid", "settings.chart.showGrid"),
+    chart("candleBorders", "settings.chart.candleBorders"),
+    chart("lastValueVisible", "settings.chart.lastValueVisible"),
+    chart("watermark", "settings.chart.watermark"),
+    chart("crosshairMode", "settings.chart.crosshairMode"),
+    chart("crosshairStyle", "settings.chart.crosshairStyle"),
+    chart("fixEdges", "settings.chart.fixEdges"),
+    chart("countdownEnabled", "settings.chart.countdownEnabled"),
 ];
 
 /** Lower-case, strip diacritics, so "Oberflache" finds "Oberfläche". */

@@ -61,7 +61,7 @@
         <div class="space-y-4">
             <!-- Scale Mode & Decimals Mode -->
             <SettingsGrid gap="gap-4">
-                <div class="field-group">
+                <div data-setting-id="chart.scaleMode" class="field-group">
                     <label for="chart-scale-mode">
                         {$_("settings.chart.scaleMode")}
                     </label>
@@ -78,7 +78,7 @@
                     </select>
                 </div>
 
-                <div class="field-group">
+                <div data-setting-id="chart.decimalsMode" class="field-group">
                     <label for="chart-decimals-mode">
                         {$_("settings.chart.decimalsMode")}
                     </label>
@@ -125,7 +125,7 @@
 
             <!-- Scale Toggles -->
             <SettingsGrid>
-                <label class="toggle-card h-full gap-3">
+                <label data-setting-id="chart.autoScale" class="toggle-card h-full gap-3">
                     <div class="flex flex-col min-w-0 flex-1">
                         <span class="text-sm font-medium"
                             >{$_("settings.chart.autoScale")}</span
@@ -138,7 +138,7 @@
                     <Toggle bind:checked={settingsState.chartAutoScale} />
                 </label>
 
-                <label class="toggle-card h-full gap-3">
+                <label data-setting-id="chart.invertScale" class="toggle-card h-full gap-3">
                     <div class="flex flex-col min-w-0 flex-1">
                         <span class="text-sm font-medium"
                             >{$_("settings.chart.invertScale")}</span
@@ -161,7 +161,7 @@
         </h3>
 
         <SettingsGrid>
-            <label class="toggle-card h-full gap-3">
+            <label data-setting-id="chart.showGrid" class="toggle-card h-full gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium"
                         >{$_("settings.chart.showGrid")}</span
@@ -174,7 +174,7 @@
                 <Toggle bind:checked={settingsState.chartShowGrid} />
             </label>
 
-            <label class="toggle-card h-full gap-3">
+            <label data-setting-id="chart.candleBorders" class="toggle-card h-full gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium"
                         >{$_("settings.chart.candleBorders")}</span
@@ -187,7 +187,7 @@
                 <Toggle bind:checked={settingsState.chartCandleBorders} />
             </label>
 
-            <label class="toggle-card h-full gap-3">
+            <label data-setting-id="chart.lastValueVisible" class="toggle-card h-full gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium"
                         >{$_("settings.chart.lastValueVisible")}</span
@@ -200,7 +200,7 @@
                 <Toggle bind:checked={settingsState.chartLastValueVisible} />
             </label>
 
-            <label class="toggle-card h-full gap-3">
+            <label data-setting-id="chart.watermark" class="toggle-card h-full gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium"
                         >{$_("settings.chart.watermark")}</span
@@ -222,7 +222,7 @@
         </h3>
 
         <SettingsGrid gap="gap-4">
-            <div class="field-group">
+            <div data-setting-id="chart.crosshairMode" class="field-group">
                 <label for="chart-crosshair-mode">
                     {$_("settings.chart.crosshairMode")}
                 </label>
@@ -239,7 +239,7 @@
                 </select>
             </div>
 
-            <div class="field-group">
+            <div data-setting-id="chart.crosshairStyle" class="field-group">
                 <label for="chart-crosshair-style">
                     {$_("settings.chart.crosshairStyle")}
                 </label>
@@ -265,7 +265,7 @@
         </h3>
 
         <SettingsGrid cols={3}>
-            <label class="toggle-card h-full gap-3">
+            <label data-setting-id="chart.fixEdges" class="toggle-card h-full gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium"
                         >{$_("settings.chart.fixEdges")}</span
@@ -278,7 +278,7 @@
                 <Toggle bind:checked={settingsState.chartFixEdges} />
             </label>
 
-            <label class="toggle-card h-full gap-3">
+            <label data-setting-id="chart.countdownEnabled" class="toggle-card h-full gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium"
                         >{$_("settings.chart.countdownEnabled")}</span

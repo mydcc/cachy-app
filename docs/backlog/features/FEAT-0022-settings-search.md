@@ -14,7 +14,7 @@ start_date: 2026-08-01
 size: M
 estimate: 6
 assignee: opencode
-branch: feature/settings-search
+branch: feature/settings-search-chart
 ---
 
 
