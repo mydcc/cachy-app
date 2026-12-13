@@ -43,6 +43,17 @@ function lookup(dict: unknown, key: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/**
+ * What a block says itself, not what its child blocks say. Without this, an
+ * entry anchored on an ancestor of its own element would still "show its
+ * label", because `textContent` includes the descendants.
+ */
+function ownText(block: Element): string {
+  const copy = block.cloneNode(true) as Element;
+  copy.querySelectorAll("[data-setting-id]").forEach((child) => child.remove());
+  return copy.textContent ?? "";
+}
+
 vi.mock("../../../locales/i18n", async () => {
   const { readable } = await import("svelte/store");
   const english = (await import("../../../locales/locales/en.json")).default;
@@ -107,7 +118,7 @@ describe("Trading tab and settings index", () => {
     for (const entry of indexed.filter((e) => e.subTab === subTab)) {
       const block = root.querySelector(`[data-setting-id="${entry.id}"]`);
       const label = lookup(en, entry.labelKey)!;
-      expect(block?.textContent, entry.id).toContain(label);
+      expect(ownText(block!), entry.id).toContain(label);
     }
   });
 
@@ -121,7 +132,8 @@ describe("Trading tab and settings index", () => {
   });
 
   it("marks no control itself, so a marker can never receive focus on a control", () => {
-    const controls = 'button, input, select, textarea, [role="button"], [role="switch"], [role="checkbox"]';
+    const controls =
+      'button, input, select, textarea, a[href], summary, [role="button"], [role="switch"], [role="checkbox"]';
     for (const subTab of SUB_TABS) {
       const root = renderSubTab(subTab);
       const marked = [...root.querySelectorAll("[data-setting-id]")];
@@ -138,15 +150,22 @@ describe("Trading tab and settings index", () => {
     ["trading.confirmDelete", "market"],
     ["trading.autoTrading", "market"],
     ["trading.risk.maxLeverage", "risk"],
+    ["trading.risk.killSwitch.blockAdds", "risk"],
   ])(
     "revealing %s focuses the setting's block and leaves the setting untouched",
     async (id, subTab) => {
       const root = renderSubTab(subTab);
       const before = {
-        confirmDelete: settingsState.confirmDelete,
+        confirmTradeDeletion: settingsState.confirmTradeDeletion,
         autoTrading: settingsState.autoTrading,
         maxLeverage: riskState.limits.maxLeverage,
+        blockAdds: riskState.killSwitchConfig.blockAdds,
       };
+      // A store property that does not exist would compare undefined with
+      // undefined below and the assertion could never fail.
+      for (const [name, value] of Object.entries(before)) {
+        expect(value, name).not.toBeUndefined();
+      }
       const ok = await revealSetting(id, { select: () => {}, warn: vi.fn() });
       expect(ok).toBe(true);
 
@@ -158,9 +177,10 @@ describe("Trading tab and settings index", () => {
         active.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
         active.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true, cancelable: true }));
       }
-      expect(settingsState.confirmDelete).toBe(before.confirmDelete);
+      expect(settingsState.confirmTradeDeletion).toBe(before.confirmTradeDeletion);
       expect(settingsState.autoTrading).toBe(before.autoTrading);
       expect(riskState.limits.maxLeverage).toBe(before.maxLeverage);
+      expect(riskState.killSwitchConfig.blockAdds).toBe(before.blockAdds);
     },
   );
 

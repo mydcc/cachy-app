@@ -95,19 +95,34 @@ Steps:
   list (`settings.keywords.*`), searched in both languages. Keyword-only hits
   rank below label hits. Entered values are in neither the label nor the
   keywords.
-- Open: a reveal that fails (indexed but not on the page) is only logged
+- Decided: a reveal that fails (indexed but not on the page) is only logged
   (`logger.warn`, forced). Today that state means a wiring bug and
-  `SettingsContent.search.component.test.ts` guards the path. If a target ever
-  loads lazily, add a bounded retry and a message the trader can see.
+  `SettingsContent.search.component.test.ts` guards the path, including one
+  real money-path panel, since the one-tick assumption is what fails silently.
+  If a target ever loads lazily, add a bounded retry and a message the trader
+  can see.
 - Decided: within a list of peer settings (confirmation actions, notification
   events), each row is its own entry. A row's channel columns or a card's
   credential fields are not: the row or card is the anchor.
+- Decided: a sub-tab's own name is a keyword list on its section anchors, not on
+  every field, so typing "Risiko" lists the Risk blocks (kill switch, limits,
+  live grids, confirmations, notifications, channels) instead of one section.
+  "Paper" sits on the mode block, the only entry whose label does not name the
+  sub-tab.
+- Accepted: duplicate labels resolve by index order, and Enter opens the first
+  hit. "Mode"/"Modus" now opens Trading → Paper where it used to open Chart's
+  crosshair mode; both rows carry their rail tab underneath, so the list still
+  tells them apart. Reordering the index changes which one wins.
 - State: every rail tab is indexed. Trading → Risk (including confirmations,
   notifications and external channels), Paper and Audit have entries. The
   System dashboard and the order-audit log only display data and have none; the
-  audit panel's retention note and actions do. Step 5 is not built yet: the
-  tests compare markers with entries per view, they do not find a control that
-  has neither. Branch: `feature/settings-search-risk-paper-audit`.
+  audit panel holds the retention note and the actions and has exactly one
+  entry, `trading.audit.panel`. Step 5 is not built yet: the tests compare
+  markers with entries per view, they do not find a control that has neither.
+  Branch: `feature/settings-search-risk-paper-audit`. The item stays `ready`
+  and unassigned on purpose: steps 1–4 ship with that branch, step 5 is still
+  free work, and an `in-progress` claim would go stale the moment the branch
+  merges.
 
 ## Links
 

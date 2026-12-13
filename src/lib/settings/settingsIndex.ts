@@ -132,7 +132,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     // Trading → Risk. Kill switch, limits and live-grid budgets are separate
     // settings; each row or field is its own anchor. "Today" only displays
     // measurements and is not indexed, the same rule as the System dashboard.
-    trading("risk.killSwitch", "risk", "settings.risk.killSwitch.title"),
+    trading("risk.killSwitch", "risk", "settings.risk.killSwitch.title", "settings.keywords.risk"),
     trading("risk.killSwitch.blockAdds", "risk", "settings.risk.killSwitch.blockAdds.label"),
     trading(
         "risk.killSwitch.blockModifies",
@@ -153,7 +153,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     trading("risk.maxLossPerTradeUsdt", "risk", "settings.risk.maxLossPerTrade"),
     trading("risk.maxDailyLossUsdt", "risk", "settings.risk.maxDailyLoss"),
     trading("risk.maxOpenPositions", "risk", "settings.risk.maxOpenPositions"),
-    trading("risk.liveGrids", "risk", "settings.risk.liveGrids.title"),
+    trading("risk.liveGrids", "risk", "settings.risk.liveGrids.title", "settings.keywords.risk"),
     trading("risk.liveGridsEnabled", "risk", "settings.risk.liveGrids.enabled"),
     trading("risk.maxLiveGridBudgetUsdt", "risk", "settings.risk.liveGrids.maxLiveGridBudget"),
     trading(
@@ -162,7 +162,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
         "settings.risk.liveGrids.maxLiveGridsTotalBudget",
     ),
     // Confirmations: one entry per action, because each toggle is a setting.
-    trading("risk.confirmations", "risk", "settings.confirmations.title"),
+    trading("risk.confirmations", "risk", "settings.confirmations.title", "settings.keywords.risk"),
     trading(
         "risk.confirmations.place-order",
         "risk",
@@ -210,7 +210,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     ),
     // Notifications: one entry per event row; the channels are columns inside
     // the row, not separate settings. The sound block has its own controls.
-    trading("risk.notifications", "risk", "settings.notifications.title"),
+    trading("risk.notifications", "risk", "settings.notifications.title", "settings.keywords.risk"),
     trading(
         "risk.notifications.order-filled",
         "risk",
@@ -234,7 +234,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     trading("risk.notifications.sound", "risk", "settings.notifications.soundTitle"),
     // External channels: one entry per card; the credential fields belong to
     // the card, the way an indicator's parameters belong to its card.
-    trading("risk.externalChannels", "risk", "settings.externalChannels.title"),
+    trading("risk.externalChannels", "risk", "settings.externalChannels.title", "settings.keywords.risk"),
     trading("risk.externalChannels.email", "risk", "settings.externalChannels.email.title"),
     trading("risk.externalChannels.discord", "risk", "settings.externalChannels.discord.title"),
     trading("risk.externalChannels.telegram", "risk", "settings.externalChannels.telegram.title"),
@@ -444,16 +444,31 @@ export function searchSettings(
     const tokens = tokenize(query);
     if (tokens.length === 0) return [];
 
+    // This runs on every keystroke over the whole index, so each key is
+    // translated and folded once per call: the label alone was read up to
+    // three times (display text, current language, English fallback).
+    const texts = new Map<string, { raw: string; folded: string }>();
+    const read = (key: TranslationKey, fallback: boolean) => {
+        const cacheKey = `${fallback ? "en" : ""}\u0000${key}`;
+        let text = texts.get(cacheKey);
+        if (!text) {
+            const raw = (fallback ? tFallback : t)(key);
+            text = { raw, folded: normalize(raw) };
+            texts.set(cacheKey, text);
+        }
+        return text;
+    };
+
     const score = (key: TranslationKey): number | undefined => {
-        const scores = [t(key), tFallback(key)]
-            .map((text) => rank(normalize(text), tokens))
+        const scores = [read(key, false).folded, read(key, true).folded]
+            .map((text) => rank(text, tokens))
             .filter((s): s is number => s !== undefined);
         return scores.length === 0 ? undefined : Math.min(...scores);
     };
 
     const hits: { hit: SettingsSearchHit; score: number; order: number }[] = [];
     entries.forEach((entry, order) => {
-        const label = t(entry.labelKey);
+        const label = read(entry.labelKey, false).raw;
         const onLabel = score(entry.labelKey);
         const onKeywords =
             onLabel === undefined && entry.keywordsKey
