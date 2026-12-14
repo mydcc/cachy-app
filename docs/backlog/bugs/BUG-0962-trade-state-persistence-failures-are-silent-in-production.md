@@ -41,13 +41,14 @@ the device to "save" it.
 
 ## Acceptance criteria
 
-- [x] A failed save is visible to the trader in production — a toast, once per
-      session, independent of `import.meta.env.DEV`
+- [x] A failed save is visible to the trader in production — a sticky toast
+      (`duration 0`), once per session, independent of `import.meta.env.DEV`
 - [x] No retry loop on quota exhaustion — the path stays one debounced write;
       the store's state in memory is untouched
 - [x] Unit test: a throwing `localStorage.setItem` surfaces the failure once —
-      `src/stores/tradePersistence.test.ts` (fails without the fix, 0 messages;
-      passes with 1, a second failed save stays silent)
+      `src/stores/tradePersistence.test.ts`: with `vi.stubEnv("DEV", false)`
+      the message appears, moving the report back inside the DEV guard turns
+      it red; a second failed save is counted (`setItem` 2×) and stays silent
 
 ## Result
 
@@ -55,9 +56,19 @@ the device to "save" it.
 wrapper catches the browser exception and reports it as `false`) and calls
 `reportDraftSaveFailure()`. That shows `errors.tradeDraftSaveFailed` through the
 toast service the first time a write fails in the session; later failures stay
-silent and the state remains in memory. The DEV-only console line for a JSON
-error stays, and the failure also reports through the same path. No retry, no
-serialisation change, no data leaves the device.
+silent and the state remains in memory.
+
+The message is sticky (`duration 0`): a 5 s toast can disappear unseen while
+the tab is in the background, and this is the only warning of the session. It
+waits for `i18nReady` before formatting, so a failure in the first second after
+boot cannot render the raw key.
+
+A serialisation error in the same `try` (a future field `JSON.stringify` cannot
+handle) is not a storage failure: it keeps its DEV log and does **not** report,
+so it cannot show "storage is full" for a snapshot bug or spend the session's
+one warning before a real quota failure.
+
+No retry, no serialisation change, no data leaves the device.
 
 ## Out of scope
 
