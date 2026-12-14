@@ -86,6 +86,7 @@ async function setupDeterministicApp(
         }
     }, options ?? {});
 
+    const appOrigin = new URL(test.info().project.use.baseURL ?? "http://localhost:4173").origin;
     await page.routeWebSocket("**", (ws) => ws.close());
     await page.route("**/*", (route) => {
         const rawUrl = route.request().url();
@@ -99,7 +100,7 @@ async function setupDeterministicApp(
             return route.continue();
         }
         if (
-            parsed.origin === "http://localhost:4173" &&
+            parsed.origin === appOrigin &&
             !parsed.pathname.startsWith("/api/")
         ) {
             return route.continue();
@@ -162,30 +163,29 @@ async function assertPopoverInsideAndHittable(
     await expect(popover).toBeVisible();
     const box = await popover.boundingBox();
     expect(box).not.toBeNull();
-    expect(box!.x).toBeGreaterThanOrEqual(Math.max(0, contentBox.x - 1));
-    expect(box!.x + box!.width).toBeLessThanOrEqual(
-        Math.min(viewportWidth, contentBox.x + contentBox.width + 1),
-    );
-    expect(box!.y).toBeGreaterThanOrEqual(Math.max(0, contentBox.y - 1));
+    expect(box!.x).toBeGreaterThanOrEqual(contentBox.x - 1);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(contentBox.x + contentBox.width + 1);
+    expect(box!.y).toBeGreaterThanOrEqual(contentBox.y - 1);
     expect(box!.y + box!.height).toBeLessThanOrEqual(
         Math.min(viewportHeight, contentBox.y + contentBox.height + 1),
     );
 
     const firstControl = popover.locator("button, input").first();
     await expect(firstControl).toBeVisible();
+    await expect(firstControl).toBeEnabled();
     const controlBox = await firstControl.boundingBox();
     expect(controlBox).not.toBeNull();
-    const hitInsidePopover = await popover.evaluate(
-        (panel, coords) => {
+    const hitControlDirectly = await firstControl.evaluate(
+        (el, coords) => {
             const hit = document.elementFromPoint(coords.x, coords.y);
-            return hit !== null && panel.contains(hit);
+            return hit === el || (hit !== null && el.contains(hit));
         },
         {
             x: controlBox!.x + controlBox!.width / 2,
             y: controlBox!.y + controlBox!.height / 2,
         },
     );
-    expect(hitInsidePopover).toBe(true);
+    expect(hitControlDirectly).toBe(true);
 }
 
 test.describe("Journal Storage & UX (Real Browser E2E)", () => {
@@ -251,12 +251,17 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
                 ],
             });
 
-        // Hard reload: entries must hydrate from IndexedDB without localStorage
+        // Hard reload: entries must hydrate from IndexedDB in preserved _order without localStorage
         await reloadAndOpenJournal(page);
-        await expect(page.getByTestId("journal-table-view").getByText("BTCUSDT")).toBeVisible({
+        const reloadedTable = page.getByTestId("journal-table-view");
+        await expect(reloadedTable.getByText("BTCUSDT")).toBeVisible({
             timeout: 10000,
         });
-        await expect(page.getByTestId("journal-table-view").getByText("ETHUSDT")).toBeVisible();
+        await expect(reloadedTable.getByText("ETHUSDT")).toBeVisible();
+        const rows = reloadedTable.locator("tbody tr");
+        await expect(rows).toHaveCount(2);
+        await expect(rows.nth(0)).toContainText("BTCUSDT");
+        await expect(rows.nth(1)).toContainText("ETHUSDT");
     });
 
     for (const width of [390, 641, 670, 768, 1024, 1280]) {
@@ -297,6 +302,44 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
             );
         });
     }
+
+    test("keeps Tab I Period and Filters popovers inside Journal window with active custom date range at 820px", async ({
+        page,
+    }) => {
+        const width = 820;
+        const height = 900;
+        await page.setViewportSize({ width, height });
+        await setupDeterministicApp(page, {
+            legacyTrades: [makeLegacyTrade("e2e-pop-range", "BTCUSDT", { timeframe: "1h" })],
+        });
+
+        await openJournal(page);
+
+        const journalContent = page
+            .locator(".window-content")
+            .filter({ has: page.getByTestId("journal-table-view") })
+            .first();
+        const contentBox = await journalContent.boundingBox();
+        expect(contentBox).not.toBeNull();
+
+        // Set a custom date range so the period trigger expands and wraps the toolbar
+        await page.locator("#journal-timeframe-popover-btn").click();
+        const periodPopover = page.getByTestId("date-range-bar");
+        await expect(periodPopover).toBeVisible();
+        const dateInputs = periodPopover.locator('input[type="date"]');
+        await dateInputs.nth(0).fill("2026-01-01");
+        await dateInputs.nth(1).fill("2026-12-31");
+
+        await assertPopoverInsideAndHittable(periodPopover, contentBox!, width, height);
+
+        await page.locator("#journal-filter-popover-btn").click();
+        await assertPopoverInsideAndHittable(
+            page.getByTestId("filter-popover"),
+            contentBox!,
+            width,
+            height,
+        );
+    });
 
     test("assigns bulk timeframe to legacy trade, commits to IndexedDB with bystander intact, and reflects in drawer", async ({
         page,
