@@ -4616,6 +4616,7 @@
     "atrFetchFailed": "ATR fetch failed.",
     "atrNotEnoughData": "Could not compute the ATR for this timeframe (not enough candles).",
     "saveFailed": "Save failed.",
+    "tradeDraftSaveFailed": "Trade draft not saved: storage is full or unavailable. It stays in memory for this session.",
     "modifyFailed": "Failed to modify order.",
     "createFailed": "Failed to create order."
   },
