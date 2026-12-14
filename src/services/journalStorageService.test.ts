@@ -16,7 +16,10 @@ vi.mock("$app/env", () => ({
 
 import { CONSTANTS } from "../lib/constants";
 import type { JournalEntry } from "../stores/types";
-import { JournalStorageService } from "./journalStorageService";
+import {
+  JOURNAL_WAL_MAX_OPS,
+  JournalStorageService,
+} from "./journalStorageService";
 
 function makeEntry(overrides: Partial<JournalEntry> & { id: string }): JournalEntry {
   return {
@@ -39,17 +42,32 @@ function makeEntry(overrides: Partial<JournalEntry> & { id: string }): JournalEn
   } as JournalEntry;
 }
 
+/** Matches the real shape produced by `liveGridJournalEntry` (`liveGridOps.ts`). */
+function makeLiveGridEntry(id: string, botId = "grid-42"): JournalEntry {
+  return makeEntry({
+    id,
+    origin: "bot",
+    botId,
+    ruleId: botId,
+    status: "Closed",
+    isManual: true,
+    isPaper: false,
+  } as Partial<JournalEntry> & { id: string });
+}
+
 async function deleteJournalDb(): Promise<void> {
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
     req.onsuccess = () => resolve();
-    req.onerror = () => resolve();
-    req.onblocked = () => resolve();
+    req.onerror = () => reject(req.error ?? new Error("deleteDatabase failed"));
+    req.onblocked = () =>
+      reject(new Error("deleteDatabase blocked by leaked connection"));
   });
 }
 
 describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
   let service: JournalStorageService;
+  const originalNavigator = globalThis.navigator;
 
   beforeEach(async () => {
     localStorage.clear();
@@ -58,6 +76,11 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
   });
 
   afterEach(async () => {
+    Object.defineProperty(globalThis, "navigator", {
+      value: originalNavigator,
+      configurable: true,
+      writable: true,
+    });
     await service.close();
     await deleteJournalDb();
     localStorage.clear();
@@ -77,7 +100,6 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
         tags: [],
       },
       {
-        // Colliding ID must be disambiguated instead of silently overwritten
         id: "t-1",
         date: "2026-12-02T00:00:00.000Z",
         symbol: "ETHUSDT",
@@ -87,11 +109,13 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
         tags: [],
       },
       {
-        // Corrupt nested targets throws inside normalizeJournalEntry -> quarantined, not dropped
         id: "t-corrupt",
         symbol: "SOLUSDT",
         targets: [null],
       },
+      null,
+      42,
+      ["nested-array"],
     ];
     localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, JSON.stringify(legacy));
 
@@ -100,8 +124,10 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
     if (res.status !== "ready") return;
 
     expect(res.migratedFromLegacy).toBe(true);
+    // Only the 2 valid entries survive; targets:[null], null, 42, and [] are quarantined (no UNKNOWN dummy).
     expect(res.entries).toHaveLength(2);
-    expect(res.quarantined).toHaveLength(1);
+    expect(res.quarantined).toHaveLength(4);
+    expect(res.entries.some((e) => e.symbol === "UNKNOWN")).toBe(false);
     expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBeNull();
 
     const btc = res.entries.find((e) => e.symbol === "BTCUSDT");
@@ -111,7 +137,6 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
     expect(btc?.realizedPnl?.toString()).toBe("123.4567890123");
     expect(eth?.id).toBe("t-1__dup_1");
 
-    // Second load reads directly from IndexedDB
     await service.close();
     const service2 = new JournalStorageService();
     const res2 = await service2.loadAll();
@@ -119,7 +144,7 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
     if (res2.status === "ready") {
       expect(res2.migratedFromLegacy).toBe(false);
       expect(res2.entries).toHaveLength(2);
-      expect(res2.quarantined).toHaveLength(1);
+      expect(res2.quarantined).toHaveLength(4);
     }
     await service2.close();
   });
@@ -131,7 +156,7 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
       symbol: "BTCUSDT",
       tradeType: "long",
       status: "Won",
-      pnl: "1.25",
+      realizedPnl: "1.25",
       tags: [],
     }));
     localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, JSON.stringify(legacy));
@@ -140,6 +165,8 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
     expect(res.status).toBe("ready");
     if (res.status === "ready") {
       expect(res.entries).toHaveLength(1250);
+      expect(res.entries[0]?.id).toBe("trade-0");
+      expect(res.entries[1249]?.id).toBe("trade-1249");
     }
   });
 
@@ -156,7 +183,7 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
     expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBe(corrupt);
   });
 
-  it("fails closed on unreadable WAL and blocks further WAL appends (ADR-0032)", async () => {
+  it("fails closed on unreadable WAL and rejects invalid seq/shape payloads (ADR-0032)", async () => {
     const corruptWal = "{broken-wal";
     localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY, corruptWal);
 
@@ -176,27 +203,46 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
       rawText: corruptWal,
     });
     expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY)).toBe(corruptWal);
+
+    // Reject non-integer/out-of-order seqs and empty put IDs
+    const badSeqWal = JSON.stringify({
+      version: 1,
+      nextSeq: 0,
+      ops: [{ seq: 1, op: "put", entry: { id: "" } }],
+    });
+    localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY, badSeqWal);
+    const badRead = service.readWal();
+    expect(badRead.ok).toBe(false);
+
+    const nonMonotonicWal = JSON.stringify({
+      version: 1,
+      nextSeq: 5,
+      ops: [
+        { seq: 3, op: "clear" },
+        { seq: 2, op: "delete", id: "x" },
+      ],
+    });
+    localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY, nonMonotonicWal);
+    expect(service.readWal().ok).toBe(false);
   });
 
-  it("writes WAL synchronously, compacts per ID, replays on boot, and prunes committed seqs", async () => {
+  it("writes WAL synchronously using real botId/ruleId fields, replays on boot, and keeps monotonic nextSeq on prune", async () => {
     const e1 = makeEntry({ id: "t-1", realizedPnl: new Decimal("10") });
     const e1Updated = makeEntry({ id: "t-1", realizedPnl: new Decimal("99") });
-    const e2 = makeEntry({ id: "t-2", gridId: "grid-1" });
+    const gridEntry = makeLiveGridEntry("grid-fill-1", "bot-99");
 
     const w1 = service.appendWalOpsSync({ upserts: [e1] });
     expect(w1.ok).toBe(true);
-    const w2 = service.appendWalOpsSync({ upserts: [e1Updated, e2] });
+    const w2 = service.appendWalOpsSync({ upserts: [e1Updated, gridEntry] });
     expect(w2.ok).toBe(true);
     if (!w2.ok) return;
 
     const walBefore = service.readWal();
     expect(walBefore.ok).toBe(true);
     if (walBefore.ok) {
-      // Compacted: only 2 ops (latest t-1 + t-2), not 3
       expect(walBefore.state.ops).toHaveLength(2);
     }
 
-    // Simulate page reload before IDB flush: new service replays WAL into IDB
     await service.close();
     const reloaded = new JournalStorageService();
     const loadRes = await reloaded.loadAll();
@@ -207,16 +253,24 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
       expect(loadRes.entries.find((e) => e.id === "t-1")?.realizedPnl?.toString()).toBe("99");
     }
 
-    // WAL should now be pruned/removed and grid ID receipt populated
-    expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY)).toBeNull();
-    expect(reloaded.readGridFillIdsSync()).toEqual(new Set(["t-2"]));
+    // WAL key remains with empty ops and monotonic nextSeq (never resets to 1)
+    const afterBootWal = reloaded.readWal();
+    expect(afterBootWal.ok).toBe(true);
+    if (afterBootWal.ok) {
+      expect(afterBootWal.state.ops).toEqual([]);
+      expect(afterBootWal.state.nextSeq).toBeGreaterThan(1);
+    }
+    expect(reloaded.readGridFillIdsSync()).toEqual(new Set(["grid-fill-1"]));
 
-    // Partial prune keeps newer WAL ops written during in-flight IDB commit
+    // Partial opId prune keeps newer WAL ops written during an in-flight IDB commit
     const w3 = reloaded.appendWalOpsSync({ upserts: [makeEntry({ id: "t-3" })] });
-    const w4 = reloaded.appendWalOpsSync({ deletes: ["t-2"] });
+    const w4 = reloaded.appendWalOpsSync({ deletes: ["grid-fill-1"] });
     expect(w3.ok && w4.ok).toBe(true);
     if (w3.ok && w4.ok) {
-      await reloaded.commitChanges({ upserts: [makeEntry({ id: "t-3" })] }, w3.maxSeq);
+      await reloaded.commitChanges(
+        { upserts: [makeEntry({ id: "t-3" })] },
+        new Set(w3.opIds),
+      );
       const afterPartial = reloaded.readWal();
       expect(afterPartial.ok).toBe(true);
       if (afterPartial.ok) {
@@ -227,9 +281,18 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
     await reloaded.close();
   });
 
-  it("reports quota failure synchronously when localStorage throws QuotaExceededError", () => {
+  it("enforces WAL oversize cap without blocking or writing oversized replaceAll payloads", () => {
+    const tooMany = Array.from({ length: JOURNAL_WAL_MAX_OPS + 1 }, (_, i) =>
+      makeEntry({ id: `e-${i}` }),
+    );
+    const res = service.appendWalOpsSync({ replaceAll: tooMany });
+    expect(res).toEqual({ ok: false, reason: "oversize" });
+    expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY)).toBeNull();
+  });
+
+  it("reports quota failure synchronously for DOMException and cross-realm QuotaExceededError", () => {
     vi.mocked(localStorage.setItem).mockImplementationOnce(() => {
-      throw new DOMException("Quota exceeded", "QuotaExceededError");
+      throw { name: "QuotaExceededError" };
     });
     const res = service.appendWalOpsSync({
       upserts: [makeEntry({ id: "t-quota" })],
@@ -237,26 +300,89 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
     expect(res).toEqual({ ok: false, reason: "quota" });
   });
 
-  it("does not overwrite already-migrated IDB data if legacy localStorage cleanup crashed previously", async () => {
-    await service.commitChanges({
-      replaceAll: [makeEntry({ id: "idb-newer", symbol: "SOLUSDT" })],
+  it("detects concurrent WAL modification via CAS and never falsely returns ok:true on lost write", () => {
+    const prevImpl = vi.mocked(localStorage.getItem).getMockImplementation();
+    let readCount = 0;
+    vi.mocked(localStorage.getItem).mockImplementation((key: string) => {
+      const val = prevImpl ? prevImpl(key) : null;
+      if (key === CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY) {
+        readCount++;
+        // Simulate another tab mutating the WAL between read and write on every attempt
+        if (readCount % 3 === 0) {
+          return JSON.stringify({ version: 1, nextSeq: 99, ops: [] });
+        }
+      }
+      return val;
     });
-    // Simulate leftover legacy key after interrupted cleanup
-    localStorage.setItem(
-      CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY,
-      JSON.stringify([{ id: "stale-legacy", symbol: "BTCUSDT", tags: [] }]),
-    );
+
+    try {
+      const res = service.appendWalOpsSync({
+        upserts: [makeEntry({ id: "t-cas" })],
+      });
+      expect(res).toEqual({ ok: false, reason: "error" });
+    } finally {
+      vi.mocked(localStorage.getItem).mockImplementation(prevImpl ?? (() => null));
+    }
+  });
+
+  it("rejects entries without a valid ID in both WAL and commitChanges", async () => {
+    const noIdEntry = { ...makeEntry({ id: "temp" }), id: "" } as JournalEntry;
+    expect(service.appendWalOpsSync({ upserts: [noIdEntry] })).toEqual({
+      ok: false,
+      reason: "error",
+    });
+    await expect(service.commitChanges({ upserts: [noIdEntry] })).rejects.toThrow();
+  });
+
+  it("does not delete legacy tradeJournal when commitChanges ran before loadAll or fingerprint mismatches", async () => {
+    // 1. commitChanges before loadAll must NOT mark legacy migration complete
+    await service.commitChanges({
+      upserts: [makeEntry({ id: "idb-pre", symbol: "SOLUSDT" })],
+    });
+    const legacyPayload = JSON.stringify([
+      { id: "legacy-1", symbol: "BTCUSDT", status: "Won", tags: [] },
+    ]);
+    localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, legacyPayload);
 
     await service.close();
-    const nextBoot = new JournalStorageService();
-    const res = await nextBoot.loadAll();
-    expect(res.status).toBe("ready");
-    if (res.status === "ready") {
-      expect(res.migratedFromLegacy).toBe(false);
-      expect(res.entries.map((e) => e.id)).toEqual(["idb-newer"]);
+    const boot1 = new JournalStorageService();
+    const res1 = await boot1.loadAll();
+    expect(res1.status).toBe("ready");
+    if (res1.status === "ready") {
+      expect(res1.migratedFromLegacy).toBe(true);
+      expect(res1.entries.map((e) => e.id)).toEqual(["legacy-1"]);
     }
     expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBeNull();
-    await nextBoot.close();
+
+    // 2. If a different tradeJournal appears AFTER migration, do NOT delete it silently
+    const differentLegacy = JSON.stringify([
+      { id: "other-restore", symbol: "ETHUSDT", status: "Won", tags: [] },
+    ]);
+    localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, differentLegacy);
+    await boot1.close();
+
+    const boot2 = new JournalStorageService();
+    const res2 = await boot2.loadAll();
+    expect(res2.status).toBe("ready");
+    expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBe(differentLegacy);
+    await boot2.close();
+  });
+
+  it("returns error instead of empty when localStorage.getItem throws SecurityError", async () => {
+    vi.mocked(localStorage.getItem).mockImplementationOnce(() => {
+      throw new DOMException("Access denied", "SecurityError");
+    });
+    const res = await service.loadAll();
+    expect(res.status).toBe("error");
+  });
+
+  it("preserves an unreadable grid-ID receipt on loadAll instead of clobbering it", async () => {
+    localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY, "{bad-receipt");
+    const res = await service.loadAll();
+    expect(res.status).toBe("ready");
+    expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY)).toBe(
+      "{bad-receipt",
+    );
   });
 
   it("recovers after a blocked indexedDB.open timeout (BUG-0782)", async () => {
@@ -289,8 +415,10 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
 
   it("classifies quota levels at ok (<80%), warning (>=80%), and critical (>=95%)", async () => {
     const estimateSpy = vi.fn();
-    vi.stubGlobal("navigator", {
-      storage: { estimate: estimateSpy },
+    Object.defineProperty(globalThis, "navigator", {
+      value: { storage: { estimate: estimateSpy } },
+      configurable: true,
+      writable: true,
     });
 
     estimateSpy.mockResolvedValueOnce({ usage: 100, quota: 1000 });
@@ -303,15 +431,18 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
     expect((await service.getQuotaStatus()).level).toBe("critical");
   });
 
-  it("clears IDB, WAL, and grid-ID receipts cleanly on clearAll()", async () => {
+  it("requires explicit ADR-0032 confirmation on clearAll() and clears IDB + WAL + receipts when confirmed", async () => {
     await service.loadAll();
     await service.commitChanges({
-      upserts: [makeEntry({ id: "g-1", gridId: "grid-1" })],
+      upserts: [makeLiveGridEntry("g-1")],
     });
     expect(service.readGridFillIdsSync()).toEqual(new Set(["g-1"]));
     expect(await service.exportAllRecords()).toHaveLength(1);
 
-    await service.clearAll();
+    await expect(service.clearAll({ confirmed: false })).rejects.toThrow();
+    expect(await service.exportAllRecords()).toHaveLength(1);
+
+    await service.clearAll({ confirmed: true });
     expect(service.readGridFillIdsSync()).toEqual(new Set());
     expect(await service.exportAllRecords()).toHaveLength(0);
     expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY)).toBeNull();
@@ -336,7 +467,6 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
       expect("_order" in (migrated.entries[0] as unknown as Record<string, unknown>)).toBe(false);
     }
 
-    // Update middle entry in place and append a fourth with lexicographically early ID
     await service.commitChanges({
       upserts: [
         makeEntry({ id: "a-second", symbol: "ETHUSDT", notes: "edited" }),

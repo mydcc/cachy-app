@@ -35,13 +35,20 @@
  */
 
 import { logger } from "./logger";
+import { CONSTANTS } from "../lib/constants";
 import { dbService } from "./dbService";
+import { journalStorageService } from "./journalStorageService";
 import { storageService } from "./storageService";
 
 // Fallback for browsers without indexedDB.databases(); kept in sync with
-// DB_NAME in dbService.ts / storageService.ts and SECURE_DB_NAME in
-// cryptoService.ts.
-const KNOWN_DB_NAMES = ["cachy_db", "CachyDB", "CachySecurityDB"];
+// DB_NAME in dbService.ts / storageService.ts, SECURE_DB_NAME in
+// cryptoService.ts, and INDEXED_DB_JOURNAL_NAME in constants.ts.
+const KNOWN_DB_NAMES = [
+    "cachy_db",
+    "CachyDB",
+    "CachySecurityDB",
+    CONSTANTS.INDEXED_DB_JOURNAL_NAME,
+];
 
 // Dedicated channel for factory-reset coordination between tabs.
 export const RESET_CHANNEL_NAME = "cachy-reset";
@@ -88,6 +95,7 @@ export function registerResetCoordinator(): () => void {
             // grace period either way, so no completion tracking is needed.
             dbService.close();
             void storageService.close();
+            void journalStorageService.close();
         } catch (error) {
             logger.error(
                 "general",
@@ -153,6 +161,7 @@ async function clearIndexedDb(): Promise<void> {
     try {
         dbService.close();
         await storageService.close();
+        await journalStorageService.close();
     } catch {
         // Closing is an optimization; deletion below stays best effort.
     }

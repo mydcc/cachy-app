@@ -20,8 +20,8 @@
  *
  * All journal data is Class A (on-device only, ADR-0001).
  * - `CachyJournalDB` holds the full journal without `localStorage`'s ~5 MB cap.
- * - `cachy_journal_wal_v1` in `localStorage` provides synchronous durability for
- *   `pagehide`/`beforeunload` and live-grid fill settlement (`BUG-0885`).
+ * - `cachy_journal_wal_v1` in `localStorage` provides bounded synchronous
+ *   durability for `pagehide`/`beforeunload` and live-grid fill settlement (`BUG-0885`).
  * - `cachy_journal_grid_ids_v1` provides a compact synchronous ID index for
  *   `liveGridFillHold` without parsing the whole journal.
  * - Unreadable legacy `tradeJournal` or WAL payloads fail closed and stay
@@ -38,20 +38,25 @@ import { generateId } from "../utils/utils";
 const STORE_ENTRIES = "entries";
 const STORE_META = "meta";
 const META_MIGRATED_KEY = "migratedFromLocalStorage";
+const META_MIGRATION_FINGERPRINT_KEY = "migratedLegacyFingerprint";
 const META_QUARANTINE_KEY = "quarantinedEntries";
 const INTERNAL_ORDER_FIELD = "_order";
+const NORMALIZE_CHUNK_SIZE = 500;
+const WAL_CAS_MAX_RETRIES = 3;
 
 export const JOURNAL_DB_OPEN_TIMEOUT_MS = 5000;
+export const JOURNAL_WAL_MAX_OPS = 500;
+export const JOURNAL_WAL_MAX_BYTES = 1_500_000;
 export const JOURNAL_QUOTA_WARNING_PERCENT = 80;
 export const JOURNAL_QUOTA_CRITICAL_PERCENT = 95;
 
 export type StoredJournalRecord = Record<string, unknown> & { id: string };
 
 export type JournalWalOp =
-  | { seq: number; op: "put"; entry: StoredJournalRecord; order?: number }
-  | { seq: number; op: "delete"; id: string }
-  | { seq: number; op: "replace"; entries: StoredJournalRecord[] }
-  | { seq: number; op: "clear" };
+  | { seq: number; opId?: string; op: "put"; entry: StoredJournalRecord; order?: number }
+  | { seq: number; opId?: string; op: "delete"; id: string }
+  | { seq: number; opId?: string; op: "replace"; entries: StoredJournalRecord[] }
+  | { seq: number; opId?: string; op: "clear" };
 
 export interface JournalWalState {
   version: 1;
@@ -61,11 +66,12 @@ export interface JournalWalState {
 
 export type WalReadResult =
   | { ok: true; state: JournalWalState }
-  | { ok: false; rawText: string };
+  | { ok: false; reason: "corrupt"; rawText: string }
+  | { ok: false; reason: "error"; error: unknown };
 
 export type WalWriteResult =
-  | { ok: true; maxSeq: number }
-  | { ok: false; reason: "quota" | "unreadable" | "error"; rawText?: string };
+  | { ok: true; maxSeq: number; opIds: string[] }
+  | { ok: false; reason: "quota" | "oversize" | "unreadable" | "error"; rawText?: string };
 
 export type JournalLoadResult =
   | {
@@ -89,7 +95,6 @@ export interface JournalCommitChanges {
   upserts?: readonly JournalEntry[];
   deletes?: readonly (string | number)[];
   replaceAll?: readonly JournalEntry[];
-  /** Optional array-order index lookup so IDB `getAll()` preserves exact journal ordering. */
   orderById?: ReadonlyMap<string, number>;
 }
 
@@ -100,29 +105,41 @@ export interface JournalQuotaStatus {
   level: "ok" | "warning" | "critical";
 }
 
-function isQuotaExceededError(err: unknown): boolean {
-  return (
-    err instanceof DOMException &&
-    (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED")
-  );
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Converts a `JournalEntry` (including `Decimal` fields and Svelte proxies)
- * into a plain JSON-safe record matching the legacy `localStorage` format.
- */
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: unknown }).name;
+  return name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED";
+}
+
+function computeLegacyFingerprint(rawText: string, count: number): string {
+  let hash = 2166136261;
+  for (let i = 0; i < rawText.length; i++) {
+    hash ^= rawText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${count}:${rawText.length}:${hash >>> 0}`;
+}
+
+function extractValidId(entry: { id?: unknown }): string | null {
+  const rawId = entry.id;
+  if (typeof rawId === "string" && rawId !== "") return rawId;
+  if (typeof rawId === "number" && Number.isFinite(rawId)) return String(rawId);
+  return null;
+}
+
 export function toStoredJournalRecord(
   entry: JournalEntry,
   order?: number,
 ): StoredJournalRecord {
   const plain = JSON.parse(JSON.stringify(entry)) as Record<string, unknown>;
-  const rawId = plain.id;
-  const id =
-    typeof rawId === "string" && rawId !== ""
-      ? rawId
-      : typeof rawId === "number" && Number.isFinite(rawId)
-        ? String(rawId)
-        : generateId();
+  const id = extractValidId(plain);
+  if (id === null) {
+    throw new Error("Journal entry is missing a valid id");
+  }
   plain.id = id;
   if (typeof order === "number" && Number.isFinite(order)) {
     plain[INTERNAL_ORDER_FIELD] = order;
@@ -154,8 +171,8 @@ function sortRawRecordsByOrder(rawRecords: unknown[]): Array<{
   const decorated: Array<{ clean: StoredJournalRecord; order: number; tieIdx: number }> = [];
   for (let i = 0; i < rawRecords.length; i++) {
     const raw = rawRecords[i];
-    if (!raw || typeof raw !== "object") continue;
-    const { clean, order } = stripInternalOrder(raw as Record<string, unknown>);
+    if (!isPlainObject(raw)) continue;
+    const { clean, order } = stripInternalOrder(raw);
     decorated.push({
       clean,
       order: order ?? Number.MAX_SAFE_INTEGER,
@@ -166,21 +183,22 @@ function sortRawRecordsByOrder(rawRecords: unknown[]): Array<{
   return decorated.map(({ clean, order }) => ({ clean, order }));
 }
 
-function isGridEntryRecord(rec: { gridId?: unknown; id?: unknown }): boolean {
-  return typeof rec.gridId === "string" && rec.gridId !== "";
+function isGridEntryRecord(rec: {
+  botId?: unknown;
+  ruleId?: unknown;
+  gridId?: unknown;
+}): boolean {
+  return (
+    (typeof rec.botId === "string" && rec.botId !== "") ||
+    (typeof rec.ruleId === "string" && rec.ruleId !== "") ||
+    (typeof rec.gridId === "string" && rec.gridId !== "")
+  );
 }
 
-/**
- * Ensures unique string IDs across an array of normalized entries so
- * `keyPath: "id"` in IndexedDB never silently overwrites colliding legacy rows.
- */
 function ensureUniqueIds(entries: JournalEntry[]): JournalEntry[] {
   const seen = new Set<string>();
   return entries.map((entry, idx) => {
-    let id = entry.id !== undefined && entry.id !== null ? String(entry.id) : "";
-    if (id === "") {
-      id = generateId();
-    }
+    let id = extractValidId(entry) ?? generateId();
     if (seen.has(id)) {
       let candidate = `${id}__dup_${idx}`;
       let suffix = 1;
@@ -210,47 +228,71 @@ function idbTxDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function isValidWalOp(op: unknown): op is JournalWalOp {
-  if (!op || typeof op !== "object") return false;
-  const rec = op as Record<string, unknown>;
-  if (typeof rec.seq !== "number" || !Number.isFinite(rec.seq)) return false;
-  if (rec.op === "put") {
-    return Boolean(
-      rec.entry &&
-        typeof rec.entry === "object" &&
-        typeof (rec.entry as { id?: unknown }).id === "string",
+  if (!isPlainObject(op)) return false;
+  if (typeof op.seq !== "number" || !Number.isSafeInteger(op.seq) || op.seq < 1) {
+    return false;
+  }
+  if (op.opId !== undefined && (typeof op.opId !== "string" || op.opId === "")) {
+    return false;
+  }
+  if (op.op === "put") {
+    return (
+      isPlainObject(op.entry) &&
+      typeof op.entry.id === "string" &&
+      op.entry.id !== ""
     );
   }
-  if (rec.op === "delete") {
-    return typeof rec.id === "string" && rec.id !== "";
+  if (op.op === "delete") {
+    return typeof op.id === "string" && op.id !== "";
   }
-  if (rec.op === "replace") {
-    return Array.isArray(rec.entries);
+  if (op.op === "replace") {
+    return Array.isArray(op.entries) && op.entries.every(isPlainObject);
   }
-  if (rec.op === "clear") {
-    return true;
+  return op.op === "clear";
+}
+
+function areWalOpsOrdered(ops: readonly JournalWalOp[]): boolean {
+  let prevSeq = 0;
+  for (const op of ops) {
+    if (op.seq <= prevSeq) return false;
+    prevSeq = op.seq;
   }
-  return false;
+  return true;
 }
 
 export class JournalStorageService {
   private db: IDBDatabase | null = null;
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private commitQueue: Promise<void> = Promise.resolve();
   private readonly openTimeoutMs: number;
-  /** Tracks order per ID in memory so incremental upserts keep insertion order even without `orderById`. */
+  private readonly tabId = generateId();
   private knownOrderById = new Map<string, number>();
   private nextOrder = 0;
+  private persistRequested = false;
 
   constructor(options?: { openTimeoutMs?: number }) {
     this.openTimeoutMs = options?.openTimeoutMs ?? JOURNAL_DB_OPEN_TIMEOUT_MS;
   }
 
   private get hasIndexedDB(): boolean {
-    return browser && typeof indexedDB !== "undefined";
+    try {
+      return browser && typeof indexedDB !== "undefined";
+    } catch {
+      return false;
+    }
   }
 
   private get hasLocalStorage(): boolean {
-    return browser && typeof localStorage !== "undefined";
+    try {
+      return browser && typeof localStorage !== "undefined";
+    } catch {
+      return false;
+    }
   }
 
   private resolveOrderForId(
@@ -270,10 +312,6 @@ export class JournalStorageService {
     return assigned;
   }
 
-  /**
-   * Opens `CachyJournalDB` with blocked-timeout protection (`BUG-0521`) and
-   * automatic retry reset on failure (`BUG-0782`).
-   */
   private async getDB(): Promise<IDBDatabase> {
     if (!this.hasIndexedDB) {
       throw new Error("IndexedDB is not supported");
@@ -324,11 +362,7 @@ export class JournalStorageService {
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE_ENTRIES)) {
-          const store = db.createObjectStore(STORE_ENTRIES, { keyPath: "id" });
-          store.createIndex("by_date", "date", { unique: false });
-          store.createIndex("by_exitDate", "exitDate", { unique: false });
-          store.createIndex("by_tradeId", "tradeId", { unique: false });
-          store.createIndex("by_venuePositionId", "venuePositionId", { unique: false });
+          db.createObjectStore(STORE_ENTRIES, { keyPath: "id" });
         }
         if (!db.objectStoreNames.contains(STORE_META)) {
           db.createObjectStore(STORE_META, { keyPath: "key" });
@@ -338,7 +372,6 @@ export class JournalStorageService {
       request.onsuccess = () => {
         const db = request.result;
         if (settled) {
-          // Timed out already: close late connection so we don't leak or block resets.
           try {
             db.close();
           } catch {
@@ -369,13 +402,8 @@ export class JournalStorageService {
     return promise;
   }
 
-  /**
-   * Releases the cached IndexedDB connection so `indexedDB.deleteDatabase()`
-   * in `appReset.ts` is not blocked (`BUG-0294`).
-   */
   async close(): Promise<void> {
     const pending = this.dbPromise;
-    this.dbPromise = null;
     if (this.db) {
       try {
         this.db.close();
@@ -383,7 +411,6 @@ export class JournalStorageService {
         // ignore
       }
       this.db = null;
-      return;
     }
     if (pending) {
       try {
@@ -392,7 +419,10 @@ export class JournalStorageService {
       } catch {
         // ignore
       }
+      if (this.dbPromise === pending) this.dbPromise = null;
       this.db = null;
+    } else {
+      this.dbPromise = null;
     }
   }
 
@@ -405,8 +435,8 @@ export class JournalStorageService {
     let raw: string | null;
     try {
       raw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY);
-    } catch {
-      return { ok: true, state: { version: 1, nextSeq: 1, ops: [] } };
+    } catch (error) {
+      return { ok: false, reason: "error", error };
     }
     if (raw === null || raw === "") {
       return { ok: true, state: { version: 1, nextSeq: 1, ops: [] } };
@@ -414,94 +444,138 @@ export class JournalStorageService {
     try {
       const parsed: unknown = JSON.parse(raw);
       if (
-        !parsed ||
-        typeof parsed !== "object" ||
-        (parsed as { version?: unknown }).version !== 1 ||
-        typeof (parsed as { nextSeq?: unknown }).nextSeq !== "number" ||
-        !Array.isArray((parsed as { ops?: unknown }).ops) ||
-        !(parsed as { ops: unknown[] }).ops.every(isValidWalOp)
+        !isPlainObject(parsed) ||
+        parsed.version !== 1 ||
+        typeof parsed.nextSeq !== "number" ||
+        !Number.isSafeInteger(parsed.nextSeq) ||
+        parsed.nextSeq < 1 ||
+        !Array.isArray(parsed.ops) ||
+        !parsed.ops.every(isValidWalOp) ||
+        !areWalOpsOrdered(parsed.ops)
       ) {
-        return { ok: false, rawText: raw };
+        return { ok: false, reason: "corrupt", rawText: raw };
       }
-      return { ok: true, state: parsed as JournalWalState };
+      return { ok: true, state: parsed as unknown as JournalWalState };
     } catch {
-      return { ok: false, rawText: raw };
+      return { ok: false, reason: "corrupt", rawText: raw };
     }
   }
 
   /**
-   * Synchronously appends operations to the WAL and confirms they reached
-   * `localStorage`. Compacts superseded ops so the WAL stays small.
+   * Synchronously appends bounded operations to the WAL using a CAS read-back
+   * retry loop so sibling tabs do not silently overwrite each other's writes.
    */
   appendWalOpsSync(changes: JournalCommitChanges): WalWriteResult {
-    if (!this.hasLocalStorage) {
-      return { ok: false, reason: "error" };
-    }
-    const current = this.readWal();
-    if (!current.ok) {
-      return { ok: false, reason: "unreadable", rawText: current.rawText };
-    }
-
-    let nextSeq = current.state.nextSeq;
-    let ops: JournalWalOp[];
-
-    if (changes.replaceAll !== undefined) {
-      const unique = ensureUniqueIds([...changes.replaceAll]);
-      this.knownOrderById.clear();
-      this.nextOrder = unique.length;
-      const stored = unique.map((entry, idx) => {
-        const rec = toStoredJournalRecord(entry, idx);
-        this.knownOrderById.set(rec.id, idx);
-        return rec;
-      });
-      ops =
-        stored.length === 0
-          ? [{ seq: nextSeq++, op: "clear" }]
-          : [{ seq: nextSeq++, op: "replace", entries: stored }];
-    } else {
-      const upsertMap = new Map<string, JournalWalOp>();
-      let baseOps: JournalWalOp[] = [];
-      for (const existing of current.state.ops) {
-        if (existing.op === "clear" || existing.op === "replace") {
-          upsertMap.clear();
-          baseOps = [existing];
-        } else if (existing.op === "put") {
-          upsertMap.set(existing.entry.id, existing);
-        } else if (existing.op === "delete") {
-          upsertMap.set(existing.id, existing);
-        }
-      }
-
-      if (changes.upserts) {
-        for (const entry of changes.upserts) {
-          const tempRecord = toStoredJournalRecord(entry);
-          const order = this.resolveOrderForId(tempRecord.id, changes.orderById);
-          const record = toStoredJournalRecord(entry, order);
-          upsertMap.set(record.id, { seq: nextSeq++, op: "put", entry: record, order });
-        }
-      }
-      if (changes.deletes) {
-        for (const rawId of changes.deletes) {
-          const id = String(rawId);
-          this.knownOrderById.delete(id);
-          upsertMap.set(id, { seq: nextSeq++, op: "delete", id });
-        }
-      }
-
-      ops = [...baseOps, ...upsertMap.values()].sort((a, b) => a.seq - b.seq);
-    }
-
-    const maxSeq = nextSeq - 1;
-    const nextState: JournalWalState = { version: 1, nextSeq, ops };
-    const serialized = JSON.stringify(nextState);
-
     try {
-      localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY, serialized);
-      if (localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY) !== serialized) {
+      if (!this.hasLocalStorage) {
         return { ok: false, reason: "error" };
       }
-      this.updateGridFillIdsForChanges(changes);
-      return { ok: true, maxSeq };
+      if (changes.replaceAll !== undefined) {
+        if (changes.replaceAll.length > JOURNAL_WAL_MAX_OPS) {
+          return { ok: false, reason: "oversize" };
+        }
+      } else {
+        const opCount =
+          (changes.upserts?.length ?? 0) + (changes.deletes?.length ?? 0);
+        if (opCount > JOURNAL_WAL_MAX_OPS) {
+          return { ok: false, reason: "oversize" };
+        }
+      }
+
+      for (let attempt = 0; attempt < WAL_CAS_MAX_RETRIES; attempt++) {
+        const beforeRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY);
+        const current = this.readWal();
+        if (!current.ok) {
+          return current.reason === "corrupt"
+            ? { ok: false, reason: "unreadable", rawText: current.rawText }
+            : { ok: false, reason: "error" };
+        }
+
+        let nextSeq = current.state.nextSeq;
+        let ops: JournalWalOp[];
+        const writtenOpIds: string[] = [];
+
+        if (changes.replaceAll !== undefined) {
+          const unique = ensureUniqueIds([...changes.replaceAll]);
+          this.knownOrderById.clear();
+          this.nextOrder = unique.length;
+          const stored = unique.map((entry, idx) => {
+            const rec = toStoredJournalRecord(entry, idx);
+            this.knownOrderById.set(rec.id, idx);
+            return rec;
+          });
+          const seq = nextSeq++;
+          const opId = `${this.tabId}:${seq}`;
+          writtenOpIds.push(opId);
+          ops =
+            stored.length === 0
+              ? [{ seq, opId, op: "clear" }]
+              : [{ seq, opId, op: "replace", entries: stored }];
+        } else {
+          const upsertMap = new Map<string, JournalWalOp>();
+          let baseOps: JournalWalOp[] = [];
+          for (const existing of current.state.ops) {
+            if (existing.op === "clear" || existing.op === "replace") {
+              upsertMap.clear();
+              baseOps = [existing];
+            } else if (existing.op === "put") {
+              upsertMap.set(existing.entry.id, existing);
+            } else if (existing.op === "delete") {
+              upsertMap.set(existing.id, existing);
+            }
+          }
+
+          if (changes.upserts) {
+            for (const entry of changes.upserts) {
+              const id = extractValidId(entry);
+              if (id === null) {
+                return { ok: false, reason: "error" };
+              }
+              const order = this.resolveOrderForId(id, changes.orderById);
+              const record = toStoredJournalRecord(entry, order);
+              const seq = nextSeq++;
+              const opId = `${this.tabId}:${seq}`;
+              writtenOpIds.push(opId);
+              upsertMap.set(record.id, { seq, opId, op: "put", entry: record, order });
+            }
+          }
+          if (changes.deletes) {
+            for (const rawId of changes.deletes) {
+              const id = String(rawId);
+              if (id === "") return { ok: false, reason: "error" };
+              this.knownOrderById.delete(id);
+              const seq = nextSeq++;
+              const opId = `${this.tabId}:${seq}`;
+              writtenOpIds.push(opId);
+              upsertMap.set(id, { seq, opId, op: "delete", id });
+            }
+          }
+
+          ops = [...baseOps, ...upsertMap.values()].sort((a, b) => a.seq - b.seq);
+        }
+
+        if (ops.length > JOURNAL_WAL_MAX_OPS) {
+          return { ok: false, reason: "oversize" };
+        }
+
+        const maxSeq = nextSeq - 1;
+        const nextState: JournalWalState = { version: 1, nextSeq, ops };
+        const serialized = JSON.stringify(nextState);
+        if (serialized.length > JOURNAL_WAL_MAX_BYTES) {
+          return { ok: false, reason: "oversize" };
+        }
+
+        if (localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY) !== beforeRaw) {
+          continue;
+        }
+        localStorage.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY, serialized);
+        if (localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY) === serialized) {
+          this.updateGridFillIdsForChanges(changes);
+          return { ok: true, maxSeq, opIds: writtenOpIds };
+        }
+      }
+
+      return { ok: false, reason: "error" };
     } catch (err) {
       return {
         ok: false,
@@ -511,28 +585,40 @@ export class JournalStorageService {
   }
 
   /**
-   * Removes WAL entries already persisted to IndexedDB (`seq <= committedMaxSeq`).
+   * Prunes committed operations from the WAL by exact `opId` set (preferred)
+   * or sequence watermark, keeping `nextSeq` monotonic (never deletes the key).
    */
+  pruneWalOpsSync(committedOpIds: ReadonlySet<string>): void {
+    if (!this.hasLocalStorage || committedOpIds.size === 0) return;
+    const current = this.readWal();
+    if (!current.ok) return;
+
+    const remaining = current.state.ops.filter(
+      (op) => !op.opId || !committedOpIds.has(op.opId),
+    );
+    this.writePrunedWal(current.state.nextSeq, remaining);
+  }
+
   pruneWalUpToSync(committedMaxSeq: number): void {
     if (!this.hasLocalStorage || committedMaxSeq <= 0) return;
     const current = this.readWal();
     if (!current.ok) return;
 
     const remaining = current.state.ops.filter((op) => op.seq > committedMaxSeq);
+    this.writePrunedWal(current.state.nextSeq, remaining);
+  }
+
+  private writePrunedWal(nextSeq: number, remaining: JournalWalOp[]): void {
     try {
-      if (remaining.length === 0) {
-        localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY);
-      } else {
-        const nextState: JournalWalState = {
-          version: 1,
-          nextSeq: current.state.nextSeq,
-          ops: remaining,
-        };
-        localStorage.setItem(
-          CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY,
-          JSON.stringify(nextState),
-        );
-      }
+      const nextState: JournalWalState = {
+        version: 1,
+        nextSeq,
+        ops: remaining,
+      };
+      localStorage.setItem(
+        CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY,
+        JSON.stringify(nextState),
+      );
     } catch {
       // Best-effort prune; remaining entries are idempotent on replay.
     }
@@ -555,12 +641,15 @@ export class JournalStorageService {
     }
   }
 
-  syncGridFillIdsFromEntries(entries: ReadonlyArray<{ id?: unknown; gridId?: unknown }>): void {
+  syncGridFillIdsFromEntries(
+    entries: ReadonlyArray<{ id?: unknown; botId?: unknown; ruleId?: unknown; gridId?: unknown }>,
+  ): void {
     if (!this.hasLocalStorage) return;
     const ids = new Set<string>();
     for (const entry of entries) {
-      if (isGridEntryRecord(entry) && entry.id !== undefined && entry.id !== null) {
-        ids.add(String(entry.id));
+      const id = extractValidId(entry);
+      if (id !== null && isGridEntryRecord(entry)) {
+        ids.add(id);
       }
     }
     this.writeGridFillIdsSync(ids);
@@ -577,7 +666,8 @@ export class JournalStorageService {
     let changed = false;
     if (changes.upserts) {
       for (const entry of changes.upserts) {
-        const id = String(entry.id);
+        const id = extractValidId(entry);
+        if (id === null) continue;
         if (isGridEntryRecord(entry)) {
           if (!existing.has(id)) {
             existing.add(id);
@@ -618,44 +708,58 @@ export class JournalStorageService {
 
   // -- Migration, Load & Incremental Commit --
 
-  async loadAll(): Promise<JournalLoadResult> {
-    // 1. Fail-closed if WAL itself is corrupt (ADR-0032).
-    const walCheck = this.readWal();
-    if (!walCheck.ok) {
-      return { status: "unreadable", rawText: walCheck.rawText, source: "wal" };
-    }
-
-    // 2. Check legacy localStorage["tradeJournal"] before opening/mutating IDB.
-    let legacyParsed: unknown[] | null = null;
-    if (this.hasLocalStorage) {
-      let legacyRaw: string | null;
-      try {
-        legacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-      } catch {
-        legacyRaw = null;
+  private requestPersistentStorageOnce(): void {
+    if (this.persistRequested || !browser) return;
+    this.persistRequested = true;
+    try {
+      const storage = globalThis.navigator?.storage;
+      if (storage && typeof storage.persist === "function") {
+        void storage.persist().catch(() => {});
       }
-      if (legacyRaw !== null && legacyRaw !== "") {
-        try {
-          const parsed: unknown = JSON.parse(legacyRaw);
-          if (!Array.isArray(parsed)) {
+    } catch {
+      // ignore
+    }
+  }
+
+  async loadAll(): Promise<JournalLoadResult> {
+    try {
+      // 1. Fail-closed if WAL itself is corrupt or unreadable (ADR-0032).
+      const walCheck = this.readWal();
+      if (!walCheck.ok) {
+        return walCheck.reason === "corrupt"
+          ? { status: "unreadable", rawText: walCheck.rawText, source: "wal" }
+          : { status: "error", error: walCheck.error };
+      }
+
+      // 2. Check legacy localStorage["tradeJournal"] before opening/mutating IDB.
+      let legacyRaw: string | null = null;
+      let legacyParsed: unknown[] | null = null;
+      if (this.hasLocalStorage) {
+        legacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        if (legacyRaw !== null && legacyRaw !== "") {
+          try {
+            const parsed: unknown = JSON.parse(legacyRaw);
+            if (!Array.isArray(parsed)) {
+              return { status: "unreadable", rawText: legacyRaw, source: "legacy" };
+            }
+            legacyParsed = parsed;
+          } catch {
             return { status: "unreadable", rawText: legacyRaw, source: "legacy" };
           }
-          legacyParsed = parsed;
-        } catch {
-          return { status: "unreadable", rawText: legacyRaw, source: "legacy" };
         }
       }
-    }
 
-    try {
       const db = await this.getDB();
 
       // 3. Read migration metadata.
       const metaTx = db.transaction(STORE_META, "readonly");
       const metaStore = metaTx.objectStore(STORE_META);
-      const [migratedMeta, quarantineMeta] = await Promise.all([
+      const [migratedMeta, fingerprintMeta, quarantineMeta] = await Promise.all([
         idbRequestPromise<{ key: string; value?: boolean } | undefined>(
           metaStore.get(META_MIGRATED_KEY),
+        ),
+        idbRequestPromise<{ key: string; value?: string } | undefined>(
+          metaStore.get(META_MIGRATION_FINGERPRINT_KEY),
         ),
         idbRequestPromise<{ key: string; value?: unknown[] } | undefined>(
           metaStore.get(META_QUARANTINE_KEY),
@@ -670,15 +774,24 @@ export class JournalStorageService {
       let migratedFromLegacy = false;
 
       // 4. Atomic one-time migration from legacy localStorage.
-      if (legacyParsed !== null && !alreadyMigrated) {
+      if (legacyParsed !== null && legacyRaw !== null && !alreadyMigrated) {
+        const fingerprint = computeLegacyFingerprint(legacyRaw, legacyParsed.length);
         const normalized: JournalEntry[] = [];
         const newQuarantined: unknown[] = [];
 
-        for (const raw of legacyParsed) {
+        for (let i = 0; i < legacyParsed.length; i++) {
+          const raw = legacyParsed[i];
+          if (!isPlainObject(raw)) {
+            newQuarantined.push(raw);
+            continue;
+          }
           try {
             normalized.push(normalizeJournalEntry(raw));
           } catch {
             newQuarantined.push(raw);
+          }
+          if ((i + 1) % NORMALIZE_CHUNK_SIZE === 0) {
+            await yieldToEventLoop();
           }
         }
 
@@ -696,17 +809,12 @@ export class JournalStorageService {
         for (const rec of records) {
           entryStore.put(rec);
         }
-        mStore.put({
-          key: META_MIGRATED_KEY,
-          value: true,
-          migratedAt: new Date().toISOString(),
-        });
         if (quarantined.length > 0) {
           mStore.put({ key: META_QUARANTINE_KEY, value: quarantined });
         }
         await idbTxDone(migTx);
 
-        // Verify persisted count before removing legacy localStorage key.
+        // Verify persisted count BEFORE writing migration completion & fingerprint.
         const verifyTx = db.transaction(STORE_ENTRIES, "readonly");
         const count = await idbRequestPromise<number>(verifyTx.objectStore(STORE_ENTRIES).count());
         await idbTxDone(verifyTx);
@@ -716,13 +824,34 @@ export class JournalStorageService {
           );
         }
 
+        const flagTx = db.transaction(STORE_META, "readwrite");
+        const flagStore = flagTx.objectStore(STORE_META);
+        flagStore.put({
+          key: META_MIGRATED_KEY,
+          value: true,
+          migratedAt: new Date().toISOString(),
+        });
+        flagStore.put({
+          key: META_MIGRATION_FINGERPRINT_KEY,
+          value: fingerprint,
+        });
+        await idbTxDone(flagTx);
+
         if (this.hasLocalStorage) {
           localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
         }
         migratedFromLegacy = true;
-      } else if (legacyParsed !== null && alreadyMigrated && this.hasLocalStorage) {
-        // Crash recovery: migration committed in IDB previously, cleanup was interrupted.
-        localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+      } else if (
+        legacyParsed !== null &&
+        legacyRaw !== null &&
+        alreadyMigrated &&
+        this.hasLocalStorage
+      ) {
+        // Crash recovery: remove legacy key ONLY if its fingerprint matches the migrated one.
+        const currentFingerprint = computeLegacyFingerprint(legacyRaw, legacyParsed.length);
+        if (fingerprintMeta?.value === currentFingerprint) {
+          localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        }
       }
 
       // 5. Read all entries from IDB sorted by stored order.
@@ -751,18 +880,25 @@ export class JournalStorageService {
         } catch {
           quarantined.push(clean);
         }
+        if ((idx + 1) % NORMALIZE_CHUNK_SIZE === 0) {
+          await yieldToEventLoop();
+        }
       }
 
       // 6. Replay any uncommitted WAL entries idempotently and flush to IDB.
       const replayedWalCount = walCheck.state.ops.length;
       if (replayedWalCount > 0) {
-        const walMaxSeq = walCheck.state.ops[walCheck.state.ops.length - 1].seq;
+        const replayedOpIds = new Set<string>();
+        let maxReplayedSeq = 0;
         const quarantineCountBefore = quarantined.length;
         const replayTx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
         const replayStore = replayTx.objectStore(STORE_ENTRIES);
         const replayMeta = replayTx.objectStore(STORE_META);
 
         for (const op of walCheck.state.ops) {
+          if (op.opId) replayedOpIds.add(op.opId);
+          if (op.seq > maxReplayedSeq) maxReplayedSeq = op.seq;
+
           if (op.op === "clear") {
             entriesMap.clear();
             this.knownOrderById.clear();
@@ -774,8 +910,13 @@ export class JournalStorageService {
             this.nextOrder = 0;
             replayStore.clear();
             for (let idx = 0; idx < op.entries.length; idx++) {
-              const { clean, order } = stripInternalOrder(op.entries[idx]);
+              const rawEntry = op.entries[idx];
+              if (!isPlainObject(rawEntry)) {
+                quarantined.push(rawEntry);
+                continue;
+              }
               try {
+                const { clean, order } = stripInternalOrder(rawEntry);
                 const entry = normalizeJournalEntry(clean);
                 const effectiveOrder = order ?? idx;
                 const stored = toStoredJournalRecord(entry, effectiveOrder);
@@ -786,12 +927,16 @@ export class JournalStorageService {
                 }
                 replayStore.put(stored);
               } catch {
-                quarantined.push(clean);
+                quarantined.push(rawEntry);
               }
             }
           } else if (op.op === "put") {
-            const { clean, order: embeddedOrder } = stripInternalOrder(op.entry);
+            if (!isPlainObject(op.entry)) {
+              quarantined.push(op.entry);
+              continue;
+            }
             try {
+              const { clean, order: embeddedOrder } = stripInternalOrder(op.entry);
               const entry = normalizeJournalEntry(clean);
               const tempId = String(entry.id);
               const effectiveOrder =
@@ -804,7 +949,7 @@ export class JournalStorageService {
               }
               replayStore.put(stored);
             } catch {
-              quarantined.push(clean);
+              quarantined.push(op.entry);
             }
           } else if (op.op === "delete") {
             entriesMap.delete(op.id);
@@ -813,21 +958,24 @@ export class JournalStorageService {
           }
         }
 
-        replayMeta.put({ key: META_MIGRATED_KEY, value: true });
         if (quarantined.length > quarantineCountBefore) {
           replayMeta.put({ key: META_QUARANTINE_KEY, value: quarantined });
         }
 
         await idbTxDone(replayTx);
-        this.pruneWalUpToSync(walMaxSeq);
+        if (replayedOpIds.size === walCheck.state.ops.length) {
+          this.pruneWalOpsSync(replayedOpIds);
+        } else {
+          this.pruneWalUpToSync(maxReplayedSeq);
+        }
       }
 
-      const entries = [...entriesMap.values()].sort((a, b) => {
-        const oa = this.knownOrderById.get(String(a.id)) ?? 0;
-        const ob = this.knownOrderById.get(String(b.id)) ?? 0;
-        return oa - ob;
-      });
-      this.syncGridFillIdsFromEntries(entries);
+      const entries = [...entriesMap.values()];
+      // Preserve readable receipt state; never clobber an unreadable receipt.
+      if (this.readGridFillIdsSync() !== null) {
+        this.syncGridFillIdsFromEntries(entries);
+      }
+      this.requestPersistentStorageOnce();
 
       return {
         status: "ready",
@@ -843,58 +991,95 @@ export class JournalStorageService {
 
   /**
    * Commits incremental changes (or a full replacement) to `CachyJournalDB`
-   * in one atomic transaction, then prunes the WAL up to `committedWalSeq`.
+   * serially, preparing all records before opening the transaction.
    */
-  async commitChanges(
+  commitChanges(
     changes: JournalCommitChanges,
-    committedWalSeq?: number,
+    committedWal?: number | ReadonlySet<string>,
   ): Promise<void> {
-    const db = await this.getDB();
-    const tx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
-    const entryStore = tx.objectStore(STORE_ENTRIES);
-    const metaStore = tx.objectStore(STORE_META);
+    const task = this.commitQueue.then(() =>
+      this.executeCommitChanges(changes, committedWal),
+    );
+    this.commitQueue = task.catch(() => {});
+    return task;
+  }
+
+  private async executeCommitChanges(
+    changes: JournalCommitChanges,
+    committedWal?: number | ReadonlySet<string>,
+  ): Promise<void> {
+    // Prepare and serialize all records BEFORE opening an IDB transaction.
+    let preparedReplace: StoredJournalRecord[] | null = null;
+    const preparedUpserts: StoredJournalRecord[] = [];
+    const preparedDeletes: string[] = [];
 
     if (changes.replaceAll !== undefined) {
-      entryStore.clear();
       const unique = ensureUniqueIds([...changes.replaceAll]);
       this.knownOrderById.clear();
       this.nextOrder = unique.length;
-      for (let idx = 0; idx < unique.length; idx++) {
-        const rec = toStoredJournalRecord(unique[idx], idx);
+      preparedReplace = unique.map((entry, idx) => {
+        const rec = toStoredJournalRecord(entry, idx);
         this.knownOrderById.set(rec.id, idx);
-        entryStore.put(rec);
-      }
-      metaStore.put({ key: META_MIGRATED_KEY, value: true });
+        return rec;
+      });
     } else {
       if (changes.deletes) {
         for (const rawId of changes.deletes) {
           const id = String(rawId);
+          if (id === "") throw new Error("Cannot delete journal entry with empty id");
           this.knownOrderById.delete(id);
-          entryStore.delete(id);
+          preparedDeletes.push(id);
         }
       }
       if (changes.upserts) {
         for (const entry of changes.upserts) {
-          const tempRec = toStoredJournalRecord(entry);
-          const order = this.resolveOrderForId(tempRec.id, changes.orderById);
-          entryStore.put(toStoredJournalRecord(entry, order));
+          const id = extractValidId(entry);
+          if (id === null) {
+            throw new Error("Cannot commit journal entry without a valid id");
+          }
+          const order = this.resolveOrderForId(id, changes.orderById);
+          preparedUpserts.push(toStoredJournalRecord(entry, order));
         }
       }
-      metaStore.put({ key: META_MIGRATED_KEY, value: true });
+    }
+
+    const db = await this.getDB();
+    const tx = db.transaction([STORE_ENTRIES], "readwrite");
+    const entryStore = tx.objectStore(STORE_ENTRIES);
+
+    try {
+      if (preparedReplace !== null) {
+        entryStore.clear();
+        for (const rec of preparedReplace) {
+          entryStore.put(rec);
+        }
+      } else {
+        for (const id of preparedDeletes) {
+          entryStore.delete(id);
+        }
+        for (const rec of preparedUpserts) {
+          entryStore.put(rec);
+        }
+      }
+    } catch (err) {
+      try {
+        tx.abort();
+      } catch {
+        // ignore
+      }
+      throw err;
     }
 
     await idbTxDone(tx);
     this.updateGridFillIdsForChanges(changes);
 
-    if (committedWalSeq !== undefined) {
-      this.pruneWalUpToSync(committedWalSeq);
+    if (typeof committedWal === "number") {
+      this.pruneWalUpToSync(committedWal);
+    } else if (committedWal instanceof Set) {
+      this.pruneWalOpsSync(committedWal);
     }
   }
 
-  /**
-   * Returns all plain serialized records from `CachyJournalDB` in exact array
-   * order with internal `_order` stripped (used by backup/export services in PR 3).
-   */
   async exportAllRecords(): Promise<StoredJournalRecord[]> {
     const db = await this.getDB();
     const tx = db.transaction(STORE_ENTRIES, "readonly");
@@ -906,29 +1091,33 @@ export class JournalStorageService {
   }
 
   /**
-   * Clears all journal entries, WAL, and grid-ID receipts while marking
-   * migration complete so an empty journal does not re-trigger migration.
+   * Clears all journal entries, WAL, and grid-ID receipts. Requires explicit
+   * `confirmed: true` (`ADR-0032` save-then-confirm guard) and clears IDB first.
    */
-  async clearAll(): Promise<void> {
+  async clearAll(options: { confirmed: boolean }): Promise<void> {
+    if (!options?.confirmed) {
+      throw new Error("Journal clearAll requires explicit ADR-0032 confirmation");
+    }
     this.knownOrderById.clear();
     this.nextOrder = 0;
+
+    if (this.hasIndexedDB) {
+      const db = await this.getDB();
+      const tx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
+      tx.objectStore(STORE_ENTRIES).clear();
+      tx.objectStore(STORE_META).delete(META_QUARANTINE_KEY);
+      tx.objectStore(STORE_META).delete(META_MIGRATION_FINGERPRINT_KEY);
+      tx.objectStore(STORE_META).put({ key: META_MIGRATED_KEY, value: true });
+      await idbTxDone(tx);
+    }
+
     if (this.hasLocalStorage) {
       localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
       localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY);
       localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY);
     }
-    if (!this.hasIndexedDB) return;
-    const db = await this.getDB();
-    const tx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
-    tx.objectStore(STORE_ENTRIES).clear();
-    tx.objectStore(STORE_META).delete(META_QUARANTINE_KEY);
-    tx.objectStore(STORE_META).put({ key: META_MIGRATED_KEY, value: true });
-    await idbTxDone(tx);
   }
 
-  /**
-   * Checks storage quota via `StorageHelper.getStats()` (`navigator.storage.estimate()`).
-   */
   async getQuotaStatus(): Promise<JournalQuotaStatus> {
     const stats = await StorageHelper.getStats();
     const level: JournalQuotaStatus["level"] =

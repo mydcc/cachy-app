@@ -29,6 +29,8 @@ Active traders and grid-bot users quickly accumulate more than 1,000 journal ent
 
 - [x] Dedicated ADR documents IndexedDB schema, `localStorage` migration, rollback safety, and `ADR-0032` unreadable-data handling
 - [ ] Existing `localStorage` journals migrate cleanly on first boot without data loss (including entries previously in `beyondLimit`)
+
+> **Implementation note:** Stage 1 (`src/services/journalStorageService.ts`, `src/services/appReset.ts`, unit tests, and `ADR-0036`) is in progress on `PR #4980`. Status stays `specced` until Stage 3 wires all live callers and completes acceptance criteria (`check-stale-in-progress.mjs` forbids merged-branch `in-progress` claims).
 - [ ] Loading and filtering 5,000+ entries completes without UI jank and passes benchmark budgets
 - [ ] Overview KPIs, Deep Dive, RMS daily loss, sync dedup, and CSV export all read the complete journal without a 1,000-entry cutoff
 - [ ] Proactive warning surfaces when storage quota approaches exhaustion instead of silently dropping writes

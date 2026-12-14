@@ -93,7 +93,7 @@ function restoreBroadcastChannel(original: unknown): void {
 describe("wipeLocalData", () => {
     it("deletes all app IndexedDB databases and clears localStorage", async () => {
         localStorage.setItem("cachy_settings", "{}");
-        for (const name of ["cachy_db", "CachyDB", "CachySecurityDB"]) {
+        for (const name of ["cachy_db", "CachyDB", "CachySecurityDB", "CachyJournalDB"]) {
             const db = await createDb(name);
             db.close();
         }
@@ -104,6 +104,7 @@ describe("wipeLocalData", () => {
         expect(names).not.toContain("cachy_db");
         expect(names).not.toContain("CachyDB");
         expect(names).not.toContain("CachySecurityDB");
+        expect(names).not.toContain("CachyJournalDB");
         expect(localStorage.length).toBe(0);
     });
 
