@@ -40,6 +40,10 @@ const localStorageMock = (() => {
     removeItem: (key: string) => {
       delete store[key];
     },
+    key: (i: number) => Object.keys(store)[i] ?? null,
+    get length() {
+      return Object.keys(store).length;
+    },
   };
 })();
 
@@ -716,6 +720,42 @@ describe("backupService", () => {
       for (const [key, value] of Object.values(stores)) {
         expect(localStorage.getItem(key)).toBe(value);
       }
+    });
+
+    it("preserves existing WAL entries and rejects restore when backup journal contains an entry missing an id (H1)", async () => {
+      const walRes = journalStorageService.appendWalOpsSync({
+        upserts: [{ id: "wal-keep-1", symbol: "BTCUSDT", date: "2026-01-01T00:00:00.000Z" } as never],
+      });
+      expect(walRes.ok).toBe(true);
+
+      const result = await backupService.restoreFromBackup(
+        JSON.stringify({
+          appName: backupService.APP_NAME,
+          backupVersion: backupService.BACKUP_VERSION,
+          timestamp: new Date().toISOString(),
+          isEncrypted: false,
+          data: {
+            settings: JSON.stringify({ theme: "light" }),
+            journal: JSON.stringify([{}]),
+          },
+        }),
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.rejectedSections).toEqual(["journal"]);
+      const walAfter = journalStorageService.readWal();
+      expect(walAfter.ok).toBe(true);
+      if (walAfter.ok) {
+        expect(walAfter.state.ops).toHaveLength(1);
+      }
+    });
+
+    it("marks journalUnavailable when WAL is corrupt so OPFS never mistakes it for empty (H4)", async () => {
+      localStorage.setItem(`${CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY}__tab1`, "{corrupt-wal");
+      const payload = await backupService.getBackupPayload();
+      expect(payload).not.toBeNull();
+      expect(payload?.data.journal).toBeNull();
+      expect(payload?.data.journalUnavailable).toBe(true);
     });
   });
 });

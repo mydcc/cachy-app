@@ -165,7 +165,7 @@ describe("JournalManager — an unreadable stored journal is not overwritten (BU
     await journal.flush();
 
     const records = await journalStorageService.exportAllRecords();
-    expect(records.map((e) => e.id)).toEqual(["t-2"]);
+    expect(records.map((e) => e.id)).toEqual(["t-1", "t-2"]);
     journal.destroy();
   });
 

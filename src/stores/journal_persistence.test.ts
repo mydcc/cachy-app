@@ -388,6 +388,38 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
     });
   });
 
+  it("persists in-flight commitChanges batch to WAL when persistNow() runs mid-commit (H3)", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    journal.addEntry(createTestEntry("in-flight-trade"));
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const origCommit = journalStorageService.commitChanges.bind(journalStorageService);
+    const commitSpy = vi
+      .spyOn(journalStorageService, "commitChanges")
+      .mockImplementationOnce(async (changes, opIds, maxSeq) => {
+        await gate;
+        return origCommit(changes, opIds, maxSeq);
+      });
+
+    const flushing = journal.flush();
+    expect(journal.persistNow()).toBe(true);
+    const walRes = journalStorageService.readWal();
+    expect(walRes.ok).toBe(true);
+    if (walRes.ok) {
+      const putIds = walRes.state.ops
+        .filter((op) => op.op === "put")
+        .map((op) => (op as { entry: { id: string } }).entry.id);
+      expect(putIds).toContain("in-flight-trade");
+    }
+
+    release();
+    await flushing;
+    commitSpy.mockRestore();
+    journal.destroy();
+  });
+
   it("synchronously commits pending debounced mutations to WAL on pagehide/beforeunload event", async () => {
     const journal = new JournalManager();
     await journal.ready;

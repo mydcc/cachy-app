@@ -357,15 +357,15 @@ export class JournalStorageService {
   }
 
   private commitListeners = new Set<() => void>();
-  private reloadHandler: (() => Promise<void>) | null = null;
+  private reloadHandler: ((options?: { discardPending?: boolean }) => Promise<void>) | null = null;
 
-  registerReloadHandler(handler: () => Promise<void>): void {
+  registerReloadHandler(handler: (options?: { discardPending?: boolean }) => Promise<void>): void {
     this.reloadHandler = handler;
   }
 
-  async requestStoreReload(): Promise<void> {
+  async requestStoreReload(options?: { discardPending?: boolean }): Promise<void> {
     if (this.reloadHandler) {
-      await this.reloadHandler();
+      await this.reloadHandler(options);
     }
   }
 
@@ -846,6 +846,9 @@ export class JournalStorageService {
       }
 
       if (preparedReplace !== null) {
+        if (committedMaxSeqForTab === undefined) {
+          metaStore.delete(META_LAST_FLUSHED_SEQ_KEY);
+        }
         entryStore.clear();
         for (const rec of preparedReplace) {
           entryStore.put(rec);

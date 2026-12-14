@@ -795,16 +795,16 @@ class RiskManagementService {
             if (max === null && assessment.cause !== "journal-loading" && assessment.cause !== "journal-unreadable") {
                 return null;
             }
-            const fieldLabel = max !== null ? "maxDailyLoss" : "killSwitchAutoEngageDailyLossUsdt";
+            const fieldKey = max !== null ? "maxDailyLoss" : "killSwitch";
             const messageKey =
                 assessment.cause !== null
                     ? DAILY_LOSS_CAUSE_KEYS[assessment.cause]
                     : "orderGate.riskLimitUnmeasurable";
             return {
-                field: max !== null ? "maxDailyLoss" : "killSwitch",
+                field: fieldKey,
                 reason: "missing",
                 messageKey,
-                values: { field: fieldLabel },
+                values: { field: fieldKey },
             };
         }
         if (max === null) return null;

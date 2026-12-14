@@ -93,9 +93,10 @@ function priceAt(value: Decimal) {
     });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
     localStorage.clear();
     settings.journalPaperTrades = true;
+    await journalState.ready;
     journalState.set([]);
     accountState.reset();
     omsService.reset();

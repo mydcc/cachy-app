@@ -5240,6 +5240,7 @@
       "exchange": "the exchange",
       "gate": "verification",
       "isApiSupported": "API support",
+      "killSwitch": "the automatic kill switch",
       "killSwitch": "the kill switch",
       "leverage": "leverage",
       "marginMode": "margin mode",

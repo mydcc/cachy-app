@@ -488,7 +488,10 @@ export const app = {
             const unique = Array.from(
               new Map(combined.map((item) => [item.id, item])).values(),
             );
-            journalState.set(unique);
+            if (!journalState.set(unique)) {
+              uiState.showToast(t("journal.unreadableKept"), "error");
+              return;
+            }
             await journalState.flush();
           }
         }

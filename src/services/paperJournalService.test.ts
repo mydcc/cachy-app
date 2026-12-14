@@ -43,9 +43,10 @@ import { journalState } from "../stores/journal.svelte";
 const PRICE = new Decimal(50000);
 let feed: Record<string, Decimal | null> = {};
 
-beforeEach(() => {
+beforeEach(async () => {
     localStorage.clear();
     settings.journalPaperTrades = true;
+    await journalState.ready;
     journalState.set([]);
     paperState.reloadFromStorage();
     paperState.resetBook();

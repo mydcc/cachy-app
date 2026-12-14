@@ -33,6 +33,8 @@ export interface BackupData {
   settings: string | null; // Stored as a raw string from localStorage
   presets: string | null; // Stored as a raw string from localStorage
   journal: string | null; // Stored as a raw string from localStorage
+  /** True when IDB export failed or a WAL was corrupt, distinct from an empty journal (H4). */
+  journalUnavailable?: boolean;
   tradeState: string | null; // Stored as a raw string from localStorage
   theme: string | null; // Stored as a raw string from localStorage
   quizState: string | null; // Stored as a raw string from localStorage
@@ -580,49 +582,51 @@ export async function getBackupPayload(password?: string): Promise<BackupFile | 
   };
 
   let journalPayload: string | null;
-  const walCheck = journalStorageService.readAllWals();
-  if (!walCheck.ok && walCheck.reason === "corrupt") {
-    journalPayload = null;
-  } else {
-    try {
-      const idbRecords = await journalStorageService.exportAllRecords();
+  let journalUnavailable = false;
+  try {
+    // Drain commitQueue via exportAllRecords() BEFORE reading WALs so no
+    // in-flight commit is missed or double-counted (H4 / M3).
+    const idbRecords = await journalStorageService.exportAllRecords();
+    const walCheck = journalStorageService.readAllWals();
+    if (!walCheck.ok && walCheck.reason === "corrupt") {
+      journalPayload = null;
+      journalUnavailable = true;
+    } else {
       const walOps = walCheck.ok ? walCheck.allOps : [];
       if (idbRecords.length > 0 || walOps.length > 0) {
-        let merged = [...idbRecords] as Array<Record<string, unknown>>;
-        const byId = new Map<string, number>();
-        merged.forEach((rec, idx) => byId.set(String(rec.id), idx));
+        const mergedById = new Map<string, Record<string, unknown>>();
+        for (const rec of idbRecords as Array<Record<string, unknown>>) {
+          mergedById.set(String(rec.id), rec);
+        }
         for (const op of walOps) {
           if (op.op === "clear") {
-            merged = [];
-            byId.clear();
+            mergedById.clear();
           } else if (op.op === "replace") {
-            merged = [...op.entries] as Array<Record<string, unknown>>;
-            byId.clear();
-            merged.forEach((rec, idx) => byId.set(String(rec.id), idx));
+            mergedById.clear();
+            for (const rec of op.entries as Array<Record<string, unknown>>) {
+              mergedById.set(String(rec.id), rec);
+            }
           } else if (op.op === "put") {
-            const id = String(op.entry.id);
-            const idx = byId.get(id);
-            if (idx !== undefined) merged[idx] = op.entry;
-            else {
-              byId.set(id, merged.length);
-              merged.push(op.entry);
-            }
+            mergedById.set(String(op.entry.id), op.entry);
           } else if (op.op === "delete") {
-            const idx = byId.get(op.id);
-            if (idx !== undefined) {
-              merged.splice(idx, 1);
-              byId.clear();
-              merged.forEach((rec, i) => byId.set(String(rec.id), i));
-            }
+            mergedById.delete(op.id);
           }
         }
-        journalPayload = merged.length > 0 ? JSON.stringify(merged) : getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        const merged = Array.from(mergedById.values());
+        journalPayload =
+          merged.length > 0
+            ? JSON.stringify(merged)
+            : getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
       } else {
         journalPayload = getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
       }
-    } catch (err) {
-      console.warn("Backup Logic: IndexedDB export failed, falling back to localStorage:", err);
-      journalPayload = getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+    }
+  } catch (err) {
+    console.warn("Backup Logic: IndexedDB export failed, falling back to localStorage:", err);
+    const legacy = getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+    journalPayload = legacy;
+    if (legacy === null) {
+      journalUnavailable = true;
     }
   }
 
@@ -630,6 +634,7 @@ export async function getBackupPayload(password?: string): Promise<BackupFile | 
     settings: getValidatedData(CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY),
     presets: getValidatedData(CONSTANTS.LOCAL_STORAGE_PRESETS_KEY),
     journal: journalPayload,
+    ...(journalUnavailable ? { journalUnavailable: true } : {}),
     tradeState: getValidatedData(
       CONSTANTS.LOCAL_STORAGE_TRADE_KEY || "cachy_trade_store",
     ),
@@ -856,8 +861,9 @@ export async function restoreFromBackup(
       }
     };
 
-    // Restore journal FIRST before mutating settings/presets so a journal failure
-    // never leaves a partially-restored state (H6).
+    // Restore journal FIRST before mutating settings/presets or clearing WALs so
+    // a validation or IDB failure never drops WAL entries or causes partial restore (H1, H4, H6).
+    let journalRestored = false;
     if (data.journal) {
       let parsed: unknown;
       try {
@@ -870,7 +876,14 @@ export async function restoreFromBackup(
           rejectedSections: ["journal"],
         };
       }
-      if (!Array.isArray(parsed)) {
+      const entriesArray = Array.isArray(parsed)
+        ? parsed
+        : parsed &&
+            typeof parsed === "object" &&
+            Array.isArray((parsed as { entries?: unknown }).entries)
+          ? (parsed as { entries: unknown[] }).entries
+          : null;
+      if (entriesArray === null) {
         return {
           success: false,
           message: "app.backupRejected",
@@ -878,13 +891,33 @@ export async function restoreFromBackup(
           rejectedSections: ["journal"],
         };
       }
-      journalStorageService.clearAllWalsSync();
+      for (const item of entriesArray) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          return {
+            success: false,
+            message: "app.backupRejected",
+            messageParams: { sections: "journal" },
+            rejectedSections: ["journal"],
+          };
+        }
+        const id = (item as { id?: unknown }).id;
+        if (!((typeof id === "string" && id !== "") || (typeof id === "number" && Number.isFinite(id)))) {
+          return {
+            success: false,
+            message: "app.backupRejected",
+            messageParams: { sections: "journal" },
+            rejectedSections: ["journal"],
+          };
+        }
+      }
       if (typeof indexedDB !== "undefined") {
         try {
           await journalStorageService.commitChanges({
-            replaceAll: parsed,
+            replaceAll: entriesArray,
           });
+          journalStorageService.clearAllWalsSync();
           safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+          journalRestored = true;
         } catch (err) {
           console.error("Backup Logic: Failed to restore journal to IndexedDB:", err);
           return {
@@ -893,14 +926,26 @@ export async function restoreFromBackup(
           };
         }
       } else {
-        restoreField(data.journal, CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        journalStorageService.clearAllWalsSync();
+        restoreField(JSON.stringify(entriesArray), CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        journalRestored = true;
       }
-    } else if (fullReplace) {
-      journalStorageService.clearAllWalsSync();
+    } else if (fullReplace && data.journal === "" && !data.journalUnavailable) {
+      // Only treat explicit empty string (never `null`/unavailable, H4) as a clear request.
       if (typeof indexedDB !== "undefined") {
-        await journalStorageService.clearAll({ confirmed: true });
+        try {
+          await journalStorageService.clearAll({ confirmed: true });
+        } catch (err) {
+          console.error("Backup Logic: Failed to clear journal during full restore:", err);
+          return {
+            success: false,
+            message: "Failed to clear existing journal during restore.",
+          };
+        }
       }
+      journalStorageService.clearAllWalsSync();
       safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+      journalRestored = true;
     }
 
     restoreField(settingsPayload, CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY);
@@ -922,8 +967,8 @@ export async function restoreFromBackup(
       restoreField(data[section], BOT_STORAGE_KEYS[section]);
     }
 
-    if (data.journal !== undefined || fullReplace) {
-      await journalStorageService.requestStoreReload();
+    if (journalRestored) {
+      await journalStorageService.requestStoreReload({ discardPending: true });
     }
 
     return {

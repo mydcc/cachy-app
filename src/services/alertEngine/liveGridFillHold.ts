@@ -56,11 +56,16 @@ function journalOnDevice(): ((fill: LiveSlotFill) => boolean) | null {
   try {
     const legacyRaw = localStorage.getItem(JOURNAL_KEY);
     const receiptRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY);
-    const walRes = journalStorageService.readAllWals();
-    if (!walRes.ok) return null;
-
-    const walKey = JSON.stringify(walRes.allOps.map((op) => op.opId ?? `${op.tabId}:${op.seq}`));
-    const cacheKey = `${legacyRaw ?? ""}\u0000${receiptRaw ?? ""}\u0000${walKey}`;
+    const walPrefix = `${CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY}__`;
+    const walRawParts: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k === CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY || k.startsWith(walPrefix))) {
+        walRawParts.push(`${k}=${localStorage.getItem(k) ?? ""}`);
+      }
+    }
+    walRawParts.sort();
+    const cacheKey = `${legacyRaw ?? ""}\u0000${receiptRaw ?? ""}\u0000${walRawParts.join("\u0001")}`;
     if (cachedDeviceIds !== null && cachedDeviceKey === cacheKey) {
       const ids = cachedDeviceIds;
       return (fill) => {
@@ -68,6 +73,9 @@ function journalOnDevice(): ((fill: LiveSlotFill) => boolean) | null {
         return id !== null && ids.has(id);
       };
     }
+
+    const walRes = journalStorageService.readAllWals();
+    if (!walRes.ok) return null;
 
     const ids = new Set<string>();
 

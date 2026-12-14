@@ -5168,6 +5168,7 @@
       "exchange": "die Exchange",
       "gate": "die Prüfung",
       "isApiSupported": "die API-Unterstützung",
+      "killSwitch": "der automatische Kill Switch",
       "killSwitch": "der Kill Switch",
       "leverage": "der Hebel",
       "marginMode": "der Margin-Modus",

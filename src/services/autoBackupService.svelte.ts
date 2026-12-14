@@ -140,6 +140,9 @@ function hasCorruptStore(payload: BackupFile): boolean {
     [data.paperTrading, CONSTANTS.LOCAL_STORAGE_PAPER_KEY],
     [data.orderAudit, CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY],
   ];
+  if (data.journalUnavailable) {
+    return true;
+  }
   const walCheck = journalStorageService.readAllWals();
   if (!walCheck.ok && walCheck.reason === "corrupt") {
     return true;
@@ -208,10 +211,16 @@ export function triggerAutoBackup(delayMs: number = AUTO_BACKUP_DEBOUNCE_MS): vo
   if (!isOpfsSupported()) return;
 
   if (debounceTimer) {
+    if (delayMs > 0) {
+      // Throttle rather than unbounded debounce so continuous grid fills cannot
+      // starve OPFS snapshots indefinitely.
+      return;
+    }
     clearTimeout(debounceTimer);
   }
 
   debounceTimer = setTimeout(() => {
+    debounceTimer = null;
     saveOpfsSnapshot().catch((err) =>
       console.error("AutoBackup: Error during debounced save", err),
     );

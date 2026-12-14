@@ -1064,7 +1064,7 @@ describe("FEAT-0841 — compact automation desk", () => {
       expect(readGrids().some((entry) => entry.id === "grid-a")).toBe(false);
     });
 
-    it("replaces an unreadable journal only after the text was saved and a second confirmation, then asks for each fill — ADR-0032", () => {
+    it("replaces an unreadable journal only after the text was saved and a second confirmation, then asks for each fill — ADR-0032", async () => {
       const journal = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
       saveGrid(grid("grid-a"));
       storeWaitingFill();
@@ -1098,8 +1098,10 @@ describe("FEAT-0841 — compact automation desk", () => {
         expect(localStorage.getItem(journal), "replaced before the second confirmation").toBe("{broken");
 
         press("grid-delete-journal-reset-grid-a");
-
-        expect(localStorage.getItem(journal)).toBe("[]");
+        await vi.waitFor(() => {
+          expect(localStorage.getItem(journal)).toBe("[]");
+          expect(host.querySelector<HTMLElement>('[data-testid^="grid-delete-held-grid-a-"]')).not.toBeNull();
+        });
         const held = host.querySelector<HTMLElement>('[data-testid^="grid-delete-held-grid-a-"]');
         expect(held, "no fill asked for").not.toBeNull();
         confirmDelete("grid", "grid-a");
@@ -1116,15 +1118,17 @@ describe("FEAT-0841 — compact automation desk", () => {
       }
     });
 
-    it("keeps the entry of a held fill out of the new journal, and keeps the rest — ADR-0032 review", () => {
+    it("keeps the entry of a held fill out of the new journal, and keeps the rest — ADR-0032 review", async () => {
       const journal = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
       saveGrid(grid("grid-a"));
       storeWaitingFill();
       localStorage.setItem(journal, "{broken");
       Object.assign(URL, { createObjectURL: () => "blob:journal", revokeObjectURL: vi.fn() });
       const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+      await journalState.reload({ discardPending: true });
       const before = journalState.entries;
-      journalState.entries = [{ id: "live:grid-a:0:open:1:1" }, { id: "manual" }] as never;
+      journalState.addEntry({ id: "live:grid-a:0:open:1:1" } as never);
+      journalState.addEntry({ id: "manual" } as never);
       const press = (id: string) => {
         host.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!.click();
         flushSync();
@@ -1136,9 +1140,13 @@ describe("FEAT-0841 — compact automation desk", () => {
         press("grid-delete-journal-ask-grid-a");
         press("grid-delete-journal-reset-grid-a");
 
-        expect(localStorage.getItem(journal)).toBe("[]");
+        await vi.waitFor(() => {
+          expect(localStorage.getItem(journal)).toBe("[]");
+          expect(journalState.entries.map((entry) => entry.id)).toEqual(["manual"]);
+        });
         expect(journalState.entries.map((entry) => entry.id), "the held fill's entry stayed").toEqual(["manual"]);
       } finally {
+        await journalState.reload({ discardPending: true });
         journalState.entries = before;
         click.mockRestore();
       }

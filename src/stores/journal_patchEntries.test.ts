@@ -71,11 +71,9 @@ describe("JournalManager.patchEntries (FEAT-0958)", () => {
     journalState.destroy();
     localStorage.clear();
     clearAllRepairCooldowns();
-    vi.useFakeTimers();
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
     clearAllRepairCooldowns();
     localStorage.clear();
@@ -83,12 +81,13 @@ describe("JournalManager.patchEntries (FEAT-0958)", () => {
 
   it("applies multiple patches in one store mutation and a single debounced save", async () => {
     const manager = new JournalManager();
+    await manager.ready;
     manager.set([
       makeEntry("t1", { atrValue: new Decimal(111) }),
       makeEntry("t2", { atrValue: new Decimal(222) }),
       makeEntry("t3", { timeframe: "15m", atrValue: new Decimal(333) }),
     ]);
-    await vi.runAllTimersAsync();
+    await manager.flush();
 
     const saveSpy = vi.spyOn(
       manager as unknown as { scheduleSave: () => void },
@@ -112,7 +111,7 @@ describe("JournalManager.patchEntries (FEAT-0958)", () => {
     manager.destroy();
   });
 
-  it("batches cooldown clears into one localStorage write and preserves BUG-0499 exitDate", () => {
+  it("batches cooldown clears into one localStorage write and preserves BUG-0499 exitDate", async () => {
     markRepairCooldown("atr", "t1", "no-klines");
     markRepairCooldown("atr", "t2", "api-error");
     markRepairCooldown("atr", "t3", "no-klines");
@@ -122,6 +121,7 @@ describe("JournalManager.patchEntries (FEAT-0958)", () => {
     setItemSpy.mockClear();
 
     const manager = new JournalManager();
+    await manager.ready;
     manager.set([
       makeEntry("t1"),
       makeEntry("t2"),
@@ -150,8 +150,9 @@ describe("JournalManager.patchEntries (FEAT-0958)", () => {
     manager.destroy();
   });
 
-  it("merges duplicate patch IDs in order cleanly", () => {
+  it("merges duplicate patch IDs in order cleanly", async () => {
     const manager = new JournalManager();
+    await manager.ready;
     manager.set([makeEntry("t1")]);
 
     const applied = manager.patchEntries([
@@ -166,8 +167,9 @@ describe("JournalManager.patchEntries (FEAT-0958)", () => {
     manager.destroy();
   });
 
-  it("does not mutate entries or scheduleSave when no patch ID matches", () => {
+  it("does not mutate entries or scheduleSave when no patch ID matches", async () => {
     const manager = new JournalManager();
+    await manager.ready;
     manager.set([makeEntry("t1")]);
 
     const saveSpy = vi.spyOn(

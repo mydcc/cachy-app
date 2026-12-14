@@ -713,31 +713,8 @@ export const syncService = {
         const batchResults = await Promise.all(batchPromises);
         const validResults = batchResults.filter(Boolean);
 
-        // Add trades to journal immediately (streaming/incremental update)
-        if (validResults.length > 0) {
-        if (!accountEpoch.isCurrent(session)) return;
-
-          const currentJournalState = journalState.entries;
-          const keptJournal = currentJournalState.filter(
-            (j) =>
-              !(
-                belongsToSyncedAccount(j) &&
-                j.isManual === false &&
-                j.status === "Open"
-              ),
-          );
-          const stamped = validResults.map((entry) => ({
-            ...entry,
-            accountId: syncAccountId,
-          }));
-          const updatedJournal = [...keptJournal, ...stamped];
-          updatedJournal.sort(
-            (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-          );
-
-          journalState.set(updatedJournal);
-        }
-
+        // Accumulate valid results and commit once after batches to avoid
+        // repeated full-journal replaceAll + WAL oversize on large histories.
         newEntries.push(...validResults);
 
         // Anti-Rate-Limit delay between batches
@@ -748,51 +725,47 @@ export const syncService = {
         processedItems += batch.length;
       }
 
-      // Persist pending (open) positions after all history batches are done.
-      // The history batch loop filters out stale synced open positions
-      // (isManual === false && status === "Open") before each save, so
-      // freshly-fetched pending entries must be re-added here.
-      if (pendingEntries.length > 0) {
-          if (!accountEpoch.isCurrent(session)) return;
+      let journalSetOk = true;
+      if (newEntries.length > 0 || pendingEntries.length > 0) {
+        if (!accountEpoch.isCurrent(session)) return;
 
-        const pendingIds = new Set(pendingEntries.map(e => e.id));
+        const pendingIds = new Set(pendingEntries.map((e) => e.id));
+        const newIds = new Set(newEntries.map((e) => e.id));
         const currentJournalState = journalState.entries;
         const keptJournal = currentJournalState.filter(
           (j) =>
             !pendingIds.has(j.id) &&
+            !newIds.has(j.id) &&
             !(
               belongsToSyncedAccount(j) &&
               j.isManual === false &&
               j.status === "Open"
             ),
         );
+        const stampedNew = newEntries.map((entry) => ({
+          ...entry,
+          accountId: syncAccountId,
+        }));
         const stampedPending = pendingEntries.map((entry) => ({
           ...entry,
           accountId: syncAccountId,
         }));
-        const updatedJournal = [...keptJournal, ...stampedPending];
+        const updatedJournal = [...keptJournal, ...stampedNew, ...stampedPending];
         updatedJournal.sort(
           (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
         );
 
-        journalState.set(updatedJournal);
+        journalSetOk = journalState.set(updatedJournal) !== false;
       }
 
-      // Flush any pending debounced journal state immediately to localStorage
+      // Flush any pending debounced journal state immediately
       await journalState.flush();
 
       // BUG-0499 — the daily-loss gate treats a journal holding synced trades
       // as unmeasurable until a same-day history sync proves it caught up.
-      // Any successful run proves exactly that, even with no new rows — and
-      // deliberately even a partial one: `isPartialSync` can only come from
-      // the pending/orders endpoints, which feed open positions and SL
-      // enrichment but never realised amounts or close days. History itself
-      // is the critical endpoint and throws above when it fails, so reaching
-      // here means the realised figures landed complete. Gating the stamp on
-      // `!isPartialSync` would refuse traders with a rate-limited pending
-      // endpoint despite complete history — a refusal with no safety
-      // benefit, i.e. the wrong direction.
-      riskState.recordHistorySync();
+      if (journalSetOk) {
+        riskState.recordHistorySync();
+      }
 
       // Final feedback - trades already added incrementally
       if (addedCount > 0 || refreshedCount > 0) {

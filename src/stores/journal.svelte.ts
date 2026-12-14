@@ -46,6 +46,7 @@ export class JournalManager {
   private dirtyUpserts = new Map<string, JournalEntry>();
   private dirtyDeletes = new Set<string>();
   private dirtyReplaceAll = false;
+  private inFlightCommitChanges: JournalCommitChanges | null = null;
   private flushedWalOpIds: string[] = [];
   private flushedWalMaxSeq = 0;
 
@@ -56,7 +57,9 @@ export class JournalManager {
   private pendingSaveRequested = false;
   private effectActive = false;
   private isResetting = false;
+  private hydratedOnce = false;
   private hydrationRetryCount = 0;
+  private saveRetryCount = 0;
   /**
    * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
    * Nothing is written over it until the trader has saved and replaced it:
@@ -88,21 +91,16 @@ export class JournalManager {
       }
     } else {
       this.hydrationState = "ready";
+      this.hydratedOnce = true;
       this.ready = Promise.resolve();
     }
   }
 
   destroy() {
-    // BUG-0442: revoke the store's own definition of "alive" first.
-    //
-    // `scheduleSave`, `save` and `persistNow` all gate on this flag, so clearing
-    // it is what actually makes a destroyed store inert. Disposing the timer
-    // and the listeners below only stops what happens to be pending: the next
-    // mutation would arm a fresh timer, and `flush()` reaches `save()` without
-    // a timer at all — so a store the app had torn down went on writing the
-    // journal (Class A) to localStorage. Set before the disposal, not after,
-    // so nothing re-arms between the two.
     this.effectActive = false;
+    if (this.hydrationState === "loading") {
+      this.hydrationState = "error";
+    }
 
     if (this.effectCleanup) {
       this.effectCleanup();
@@ -124,13 +122,13 @@ export class JournalManager {
   }
 
   /** Immediately flush any pending debounced save */
-  scheduleSave() {
+  scheduleSave(delayMs = 500) {
     if (!this.effectActive) return;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       void this.save();
-    }, 500);
+    }, delayMs);
   }
 
   /** Immediately flush any pending debounced save */
@@ -170,8 +168,12 @@ export class JournalManager {
       }
 
       this.unreadableText = null;
+      this.hydratedOnce = true;
       if (this.dirtyReplaceAll) {
         this.hydrationState = "ready";
+        if (result.gridReceiptCorrupt) {
+          journalStorageService.repairGridFillReceipt(this._entries);
+        }
         this.scheduleSave();
         return;
       }
@@ -194,6 +196,9 @@ export class JournalManager {
         this.entries = merged;
         this.rebuildIndex();
         this.hydrationState = "ready";
+        if (result.gridReceiptCorrupt) {
+          journalStorageService.repairGridFillReceipt(merged);
+        }
         this.scheduleSave();
         return;
       }
@@ -201,14 +206,22 @@ export class JournalManager {
       this.entries = result.entries;
       this.rebuildIndex();
       this.hydrationState = "ready";
+      if (result.gridReceiptCorrupt) {
+        journalStorageService.repairGridFillReceipt(result.entries);
+      }
     } catch (e) {
       console.warn("[Journal] Could not load journal from IndexedDB.", e);
       this.hydrationState = "error";
     }
   }
 
-  /** Re-hydrates the store from IndexedDB + WAL (e.g., after backup restore or ADR-0032 reset). */
-  async reload(): Promise<void> {
+  /**
+   * Re-hydrates the store from IndexedDB + WAL.
+   * By default preserves pending in-memory edits (e.g. entries added during an
+   * ADR-0032 unreadable lock, H5); pass `{ discardPending: true }` after a full
+   * backup restore so pre-restore deltas never overwrite restored data.
+   */
+  async reload(options?: { discardPending?: boolean }): Promise<void> {
     if (!this.isResetting) {
       this.effectActive = true;
       if (browser && typeof window !== "undefined" && !this.unloadHandler) {
@@ -224,9 +237,12 @@ export class JournalManager {
       }
     }
     this.hydrationRetryCount = 0;
-    this.dirtyReplaceAll = false;
-    this.dirtyUpserts.clear();
-    this.dirtyDeletes.clear();
+    this.saveRetryCount = 0;
+    if (options?.discardPending) {
+      this.dirtyReplaceAll = false;
+      this.dirtyUpserts.clear();
+      this.dirtyDeletes.clear();
+    }
     this.flushedWalOpIds = [];
     this.flushedWalMaxSeq = 0;
     this.unreadableText = null;
@@ -343,17 +359,8 @@ export class JournalManager {
   private mayWrite(): boolean {
     if (this.isResetting) return false;
     if (this.hydrationState === "unreadable" || this.unreadableText !== null) {
-      const probe = this.probeDeviceReadable();
-      if (probe.readable && this.hydrationState !== "error") {
-        this.unreadableText = null;
-        if (this.hydrationState === "unreadable") {
-          this.hydrationState = "ready";
-        }
-        return true;
-      }
-      if (!probe.readable) {
-        this.unreadableText = probe.rawText;
-      }
+      // Unlatch only via explicit load()/reload() so an empty store never
+      // transitions directly to "ready" (H2).
       const now = Date.now();
       if (now - this.unreadableNotedAt >= 30_000) {
         this.unreadableNotedAt = now;
@@ -375,30 +382,52 @@ export class JournalManager {
     return true;
   }
 
-  private buildCommitChanges(): JournalCommitChanges | null {
-    if (this.dirtyReplaceAll) {
+  private buildCommitChanges(includeInFlight = false): JournalCommitChanges | null {
+    if (this.dirtyReplaceAll || (includeInFlight && this.inFlightCommitChanges?.replaceAll !== undefined)) {
       return {
         replaceAll: this._entries,
       };
     }
-    if (this.dirtyUpserts.size === 0 && this.dirtyDeletes.size === 0) {
+
+    const upserts = new Map<string, JournalEntry>();
+    const deletes = new Set<string>();
+    if (includeInFlight && this.inFlightCommitChanges) {
+      for (const entry of this.inFlightCommitChanges.upserts ?? []) {
+        upserts.set(String(entry.id), entry);
+      }
+      for (const id of this.inFlightCommitChanges.deletes ?? []) {
+        const idStr = String(id);
+        upserts.delete(idStr);
+        deletes.add(idStr);
+      }
+    }
+    for (const [idStr, entry] of this.dirtyUpserts) {
+      deletes.delete(idStr);
+      upserts.set(idStr, entry);
+    }
+    for (const idStr of this.dirtyDeletes) {
+      upserts.delete(idStr);
+      deletes.add(idStr);
+    }
+
+    if (upserts.size === 0 && deletes.size === 0) {
       return null;
     }
     return {
-      upserts: Array.from(this.dirtyUpserts.values()),
-      deletes: Array.from(this.dirtyDeletes),
+      upserts: Array.from(upserts.values()),
+      deletes: Array.from(deletes),
     };
   }
 
   /**
    * Synchronous save, for unload (pagehide / beforeunload) and for a caller
    * that must know the journal reached the device (BUG-0885).
-   * Writes delta ops synchronously to the per-tab WAL (ADR-0036).
+   * Writes delta ops (including any in-flight IDB commit, H3) synchronously to the per-tab WAL (ADR-0036).
    */
   persistNow(): boolean {
     if (!browser || !this.effectActive) return false;
     if (!this.mayWrite()) return false;
-    const changes = this.buildCommitChanges();
+    const changes = this.buildCommitChanges(true);
     if (!changes) return true;
 
     const result = journalStorageService.appendWalOpsSync(changes);
@@ -454,6 +483,7 @@ export class JournalManager {
           this.dirtyReplaceAll = false;
           this.dirtyUpserts.clear();
           this.dirtyDeletes.clear();
+          this.inFlightCommitChanges = changes;
 
           try {
             await journalStorageService.commitChanges(
@@ -461,7 +491,10 @@ export class JournalManager {
               opIdsToPrune.length > 0 ? opIdsToPrune : undefined,
               maxSeqToPrune > 0 ? maxSeqToPrune : undefined,
             );
+            this.inFlightCommitChanges = null;
+            this.saveRetryCount = 0;
           } catch (commitErr) {
+            this.inFlightCommitChanges = null;
             // Restore failed batch so persistNow() and retries never drop uncommitted mutations (H1).
             if (wasReplaceAll) {
               this.dirtyReplaceAll = true;
@@ -488,11 +521,16 @@ export class JournalManager {
         } while (this.pendingSaveRequested && this.effectActive);
       } catch (e) {
         console.error("[Journal] Save error:", e);
-        uiState.showError("journal.saveError");
-        if (this.effectActive) {
-          this.scheduleSave();
+        this.saveRetryCount += 1;
+        if (this.saveRetryCount === 1) {
+          uiState.showError("journal.saveError");
+        }
+        if (this.effectActive && this.saveRetryCount <= 5) {
+          const backoffMs = Math.min(30_000, 500 * 2 ** (this.saveRetryCount - 1));
+          this.scheduleSave(backoffMs);
         }
       } finally {
+        this.inFlightCommitChanges = null;
         this.inFlightSave = null;
       }
     })();
@@ -679,7 +717,7 @@ export class JournalManager {
    * pre-hydration `set()` can never wipe IndexedDB with a partial list (H2).
    */
   set(entries: JournalEntry[]): boolean {
-    if (this.hydrationState !== "ready") {
+    if (this.hydrationState !== "ready" || !this.hydratedOnce) {
       console.warn(
         `[Journal] Refused set() while hydrationState is '${this.hydrationState}'`,
       );
@@ -854,7 +892,7 @@ registerJournalRepairPort({
   patchEntries: (patches) => journalState.patchEntries(patches),
 });
 
-journalStorageService.registerReloadHandler(() => journalState.reload());
+journalStorageService.registerReloadHandler((options) => journalState.reload(options));
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {
