@@ -182,8 +182,29 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
 
     expect(mockUiState.showError).toHaveBeenCalledWith("journal.saveError");
 
+    // H1: failed commit must preserve dirty state so persistNow() writes WAL and retry flush() commits to IDB
+    expect(journal.persistNow()).toBe(true);
+    await journal.flush();
+    const storedAfterRetry = await journalStorageService.exportAllRecords();
+    expect(storedAfterRetry.map((e) => e.id)).toContain("trade-fail");
+
     journal.destroy();
     spy.mockRestore();
+  });
+
+  it("refuses set() fail-closed while hydrationState is loading so pre-hydration callers cannot wipe IDB (H2)", async () => {
+    const preSeed = new JournalManager();
+    await preSeed.ready;
+    preSeed.addEntry(createTestEntry("existing-idb-trade"));
+    await preSeed.flush();
+    preSeed.destroy();
+
+    const loadingJournal = new JournalManager();
+    expect(loadingJournal.hydrationState).toBe("loading");
+    expect(loadingJournal.set([])).toBe(false);
+    await loadingJournal.ready;
+    expect(loadingJournal.entries.map((e) => e.id)).toEqual(["existing-idb-trade"]);
+    loadingJournal.destroy();
   });
 
   it("does not perform redundant writes when entries have not changed (dirty check)", async () => {

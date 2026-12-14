@@ -78,10 +78,6 @@ Moving the journal to IndexedDB (`CachyJournalDB`) resolves the quota and increm
 
 ## Implementation status
 
-- **Stage 1 (PR #4980):** Implemented `src/services/journalStorageService.ts` and `src/services/journalWalService.ts` (`CachyJournalDB`, non-destructive migration + fingerprint/TOCTOU verification, bounded per-tab WALs with `lastFlushedSeqByTab` and `opId` pruning, `botId`/`ruleId` grid-fill receipt, `ADR-0032` fail-closed guards & save-proof `clearAll`, reset latch `beginReset()`, quota classification) and registered `CachyJournalDB` in `src/services/appReset.ts`. No live store callers yet.
-- **Stage 2 preconditions (mandatory before wiring live store):**
-  - `rmsService.assessDailyLoss()` must fail closed whenever `journalState.hydrationState !== "ready"`.
-  - `liveGridFillHold.ts` (`journalOnDevice`, `unreadableJournal`, `resetUnreadableJournal`) must read WAL + Grid-ID receipt + IDB and reset WAL/receipt/IDB on ADR-0032 confirmation.
-  - `JournalManager` must check `beginReset()` / reset latch on `pagehide` (`persistNow()`) so factory reset cannot be undone by unload persistence.
-  - `backupService.ts` and `autoBackupService.svelte.ts` must either read/write via `journalStorageService` in the same PR or legacy `tradeJournal` removal must wait until they do.
+- **Stage 1 (PR #4980, merged):** Implemented `src/services/journalStorageService.ts` and `src/services/journalWalService.ts` (`CachyJournalDB`, non-destructive migration + fingerprint/TOCTOU verification, bounded per-tab WALs with `lastFlushedSeqByTab` and `opId` pruning, `botId`/`ruleId` grid-fill receipt, `ADR-0032` fail-closed guards & save-proof `clearAll`, reset latch `beginReset()`, quota classification) and registered `CachyJournalDB` in `src/services/appReset.ts`.
+- **Stage 2 (PR #4981):** Wired `JournalManager` (`$state.raw`, `indexById`, `hydrationState`, `retryHydration`, fail-closed `set()`/`mayWrite()`), `rmsService.assessDailyLoss()` & `checkDailyLoss()` hydration gate, `liveGridFillHold.ts` + `BotsTab.svelte` (`readAllWals`, `ADR-0032` WAL reset + `reload()`), `paperTradingService.install()` / `syncService` / CSV import hydration ordering, and `backupService.ts` / `autoBackupService.svelte.ts` IndexedDB + WAL integration.
 - **Stage 3 (planned):** Proactive quota warning UI, 5,000+ entry benchmarks, architecture diagram/whitepaper update, and flipping this ADR to `Accepted`.

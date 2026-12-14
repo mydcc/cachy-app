@@ -3148,7 +3148,9 @@
             "no-amount": "a closed trade has no realised amount",
             "no-exit-date": "a closed trade has no close date",
             "unknown-status": "a trade has a status the counter cannot attribute",
-            "stale-sync": "today's position-history sync has not run"
+            "stale-sync": "today's position-history sync has not run",
+            "journal-loading": "the trading journal is still loading",
+            "journal-unreadable": "the trading journal could not be read"
           },
           "engaged": "Engaged — the switch was armed automatically or manually.",
           "reached": "Threshold reached — engages at the next order check."

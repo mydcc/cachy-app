@@ -3148,7 +3148,9 @@
             "no-amount": "ein geschlossener Trade hat keinen realisierten Betrag",
             "no-exit-date": "einem geschlossenen Trade fehlt das Schließdatum",
             "unknown-status": "ein Trade hat einen Status, den der Zähler nicht zuordnen kann",
-            "stale-sync": "der heutige Positionsverlauf-Sync ist nicht gelaufen"
+            "stale-sync": "der heutige Positionsverlauf-Sync ist nicht gelaufen",
+            "journal-loading": "das Trading-Journal wird noch geladen",
+            "journal-unreadable": "das Trading-Journal konnte nicht gelesen werden"
           },
           "engaged": "Aktiv — der Switch wurde automatisch oder manuell aktiviert.",
           "reached": "Schwelle erreicht — aktiviert bei der nächsten Order-Prüfung."

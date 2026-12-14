@@ -598,7 +598,7 @@
         }
     }
 
-    function resetJournal(): void {
+    async function resetJournal(): Promise<void> {
         const pending = pendingDelete;
         if (!pending || !journalSaved || !journalResetAsked) return;
         if (!resetUnreadableJournal(journalText, gridsIdle())) {
@@ -607,6 +607,8 @@
             uiState.showToast($_("settings.automation.journalResetFailed"), "error");
             return;
         }
+        // Re-hydrate the store immediately so the unreadable latch lifts (H4).
+        await journalState.reload();
         // A fill this page already booked into its journal while the stored one
         // was unreadable waits for the trader's answer like its stored copy: its
         // entry must not reach the new journal first.

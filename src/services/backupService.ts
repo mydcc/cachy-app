@@ -580,14 +580,48 @@ export async function getBackupPayload(password?: string): Promise<BackupFile | 
   };
 
   let journalPayload: string | null;
-  const walCheck = journalStorageService.readWal();
+  const walCheck = journalStorageService.readAllWals();
   if (!walCheck.ok && walCheck.reason === "corrupt") {
     journalPayload = null;
   } else {
-    const idbRecords = await journalStorageService.exportAllRecords();
-    if (idbRecords.length > 0) {
-      journalPayload = JSON.stringify(idbRecords);
-    } else {
+    try {
+      const idbRecords = await journalStorageService.exportAllRecords();
+      const walOps = walCheck.ok ? walCheck.allOps : [];
+      if (idbRecords.length > 0 || walOps.length > 0) {
+        let merged = [...idbRecords] as Array<Record<string, unknown>>;
+        const byId = new Map<string, number>();
+        merged.forEach((rec, idx) => byId.set(String(rec.id), idx));
+        for (const op of walOps) {
+          if (op.op === "clear") {
+            merged = [];
+            byId.clear();
+          } else if (op.op === "replace") {
+            merged = [...op.entries] as Array<Record<string, unknown>>;
+            byId.clear();
+            merged.forEach((rec, idx) => byId.set(String(rec.id), idx));
+          } else if (op.op === "put") {
+            const id = String(op.entry.id);
+            const idx = byId.get(id);
+            if (idx !== undefined) merged[idx] = op.entry;
+            else {
+              byId.set(id, merged.length);
+              merged.push(op.entry);
+            }
+          } else if (op.op === "delete") {
+            const idx = byId.get(op.id);
+            if (idx !== undefined) {
+              merged.splice(idx, 1);
+              byId.clear();
+              merged.forEach((rec, i) => byId.set(String(rec.id), i));
+            }
+          }
+        }
+        journalPayload = merged.length > 0 ? JSON.stringify(merged) : getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+      } else {
+        journalPayload = getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+      }
+    } catch (err) {
+      console.warn("Backup Logic: IndexedDB export failed, falling back to localStorage:", err);
       journalPayload = getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
     }
   }
@@ -821,24 +855,56 @@ export async function restoreFromBackup(
         safeLocalStorage.removeItem(key);
       }
     };
-    restoreField(settingsPayload, CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY);
-    restoreField(data.presets, CONSTANTS.LOCAL_STORAGE_PRESETS_KEY);
+
+    // Restore journal FIRST before mutating settings/presets so a journal failure
+    // never leaves a partially-restored state (H6).
     if (data.journal) {
+      let parsed: unknown;
       try {
-        const parsed = JSON.parse(data.journal);
-        if (Array.isArray(parsed)) {
+        parsed = JSON.parse(data.journal);
+      } catch {
+        return {
+          success: false,
+          message: "app.backupRejected",
+          messageParams: { sections: "journal" },
+          rejectedSections: ["journal"],
+        };
+      }
+      if (!Array.isArray(parsed)) {
+        return {
+          success: false,
+          message: "app.backupRejected",
+          messageParams: { sections: "journal" },
+          rejectedSections: ["journal"],
+        };
+      }
+      journalStorageService.clearAllWalsSync();
+      if (typeof indexedDB !== "undefined") {
+        try {
           await journalStorageService.commitChanges({
             replaceAll: parsed,
           });
           safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        } catch (err) {
+          console.error("Backup Logic: Failed to restore journal to IndexedDB:", err);
+          return {
+            success: false,
+            message: "Failed to restore journal to storage.",
+          };
         }
-      } catch {
+      } else {
         restoreField(data.journal, CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
       }
     } else if (fullReplace) {
-      await journalStorageService.clearAll({ confirmed: true });
+      journalStorageService.clearAllWalsSync();
+      if (typeof indexedDB !== "undefined") {
+        await journalStorageService.clearAll({ confirmed: true });
+      }
       safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
     }
+
+    restoreField(settingsPayload, CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY);
+    restoreField(data.presets, CONSTANTS.LOCAL_STORAGE_PRESETS_KEY);
     restoreField(data.tradeState, CONSTANTS.LOCAL_STORAGE_TRADE_KEY || "cachy_trade_store");
     if (data.theme) {
       const sanitizedTheme = data.theme.replace(/^"|"$/g, "").trim();
@@ -854,6 +920,10 @@ export async function restoreFromBackup(
     restoreField(data.orderAudit, CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY);
     for (const section of BOT_SECTIONS) {
       restoreField(data[section], BOT_STORAGE_KEYS[section]);
+    }
+
+    if (data.journal !== undefined || fullReplace) {
+      await journalStorageService.requestStoreReload();
     }
 
     return {

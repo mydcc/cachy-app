@@ -400,6 +400,14 @@ export const syncService = {
         symbolSlMap[k].sort((a, b) => a.ctime - b.ctime);
       });
 
+      // Ensure IndexedDB journal hydration is complete before deduplicating or
+      // replacing synced entries (ADR-0036 / H2).
+      await journalState.ready;
+      const hydration = (journalState as { hydrationState?: string }).hydrationState;
+      if (hydration === "loading" || hydration === "unreadable" || hydration === "error") {
+        return;
+      }
+
       // FEAT-0879 review #8: a live grid journals its own position fill by
       // fill, fees included. Imported again as one position, its loss would
       // count twice against the day's limit, so the sync leaves it alone.

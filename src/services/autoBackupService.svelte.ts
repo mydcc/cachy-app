@@ -140,7 +140,7 @@ function hasCorruptStore(payload: BackupFile): boolean {
     [data.paperTrading, CONSTANTS.LOCAL_STORAGE_PAPER_KEY],
     [data.orderAudit, CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY],
   ];
-  const walCheck = journalStorageService.readWal();
+  const walCheck = journalStorageService.readAllWals();
   if (!walCheck.ok && walCheck.reason === "corrupt") {
     return true;
   }
@@ -274,8 +274,12 @@ export async function checkOpfsSnapshotOnStartup(): Promise<void> {
         }
       }
       if (localJournalCount === 0) {
-        const idbRecords = await journalStorageService.exportAllRecords();
-        localJournalCount = idbRecords.length;
+        try {
+          const idbRecords = await journalStorageService.exportAllRecords();
+          localJournalCount = idbRecords.length;
+        } catch {
+          // Ignore IDB unavailable during startup check
+        }
       }
 
       const rawPresets = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_PRESETS_KEY);
@@ -376,6 +380,9 @@ export function initAutoBackup(): () => void {
   };
 
   window.addEventListener("storage", handleStorage);
+  const unsubscribeJournal = journalStorageService.subscribeCommits(() => {
+    triggerAutoBackup();
+  });
 
   // Also take an initial snapshot after 10s if we already have data
   const initialSnapshotTimer = setTimeout(() => {
@@ -384,6 +391,7 @@ export function initAutoBackup(): () => void {
 
   return () => {
     window.removeEventListener("storage", handleStorage);
+    unsubscribeJournal();
     if (debounceTimer) clearTimeout(debounceTimer);
     clearTimeout(initialSnapshotTimer);
     isInitialized = false;

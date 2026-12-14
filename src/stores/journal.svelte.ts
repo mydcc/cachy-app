@@ -29,9 +29,18 @@ import {
 export type JournalHydrationState = "loading" | "ready" | "unreadable" | "error";
 
 export class JournalManager {
-  entries = $state.raw<JournalEntry[]>([]);
+  private _entries = $state.raw<JournalEntry[]>([]);
   hydrationState = $state<JournalHydrationState>("loading");
   ready: Promise<void> = Promise.resolve();
+
+  get entries(): JournalEntry[] {
+    return this._entries;
+  }
+
+  set entries(value: JournalEntry[]) {
+    this._entries = value;
+    this.rebuildIndex();
+  }
 
   private indexById = new Map<string, number>();
   private dirtyUpserts = new Map<string, JournalEntry>();
@@ -41,11 +50,13 @@ export class JournalManager {
   private flushedWalMaxSeq = 0;
 
   private effectCleanup: (() => void) | null = null;
+  private subscribeCleanups = new Set<() => void>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlightSave: Promise<void> | null = null;
   private pendingSaveRequested = false;
   private effectActive = false;
   private isResetting = false;
+  private hydrationRetryCount = 0;
   /**
    * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
    * Nothing is written over it until the trader has saved and replaced it:
@@ -97,6 +108,10 @@ export class JournalManager {
       this.effectCleanup();
       this.effectCleanup = null;
     }
+    for (const cleanup of this.subscribeCleanups) {
+      cleanup();
+    }
+    this.subscribeCleanups.clear();
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
@@ -196,7 +211,19 @@ export class JournalManager {
   async reload(): Promise<void> {
     if (!this.isResetting) {
       this.effectActive = true;
+      if (browser && typeof window !== "undefined" && !this.unloadHandler) {
+        this.unloadHandler = () => {
+          if (this.saveTimer) {
+            clearTimeout(this.saveTimer);
+            this.saveTimer = null;
+          }
+          this.persistNow();
+        };
+        window.addEventListener("pagehide", this.unloadHandler);
+        window.addEventListener("beforeunload", this.unloadHandler);
+      }
     }
+    this.hydrationRetryCount = 0;
     this.dirtyReplaceAll = false;
     this.dirtyUpserts.clear();
     this.dirtyDeletes.clear();
@@ -206,6 +233,16 @@ export class JournalManager {
     this.hydrationState = "loading";
     this.ready = this.load();
     await this.ready;
+  }
+
+  /** Bounded retry when IndexedDB hydration failed transiently (e.g. blocked open). */
+  retryHydration(): boolean {
+    if (!browser || this.isResetting || this.hydrationState !== "error") return false;
+    if (this.hydrationRetryCount >= 2) return false;
+    this.hydrationRetryCount += 1;
+    this.hydrationState = "loading";
+    this.ready = this.load();
+    return true;
   }
 
   /** Marks factory reset in progress so unload/save handlers do not resurrect cleared data. */
@@ -231,6 +268,8 @@ export class JournalManager {
   }
 
   private async runBackgroundRepair() {
+    await this.ready;
+    if (this.hydrationState !== "ready") return;
     // Import dynamically to avoid circular dependencies
     const { dataRepairService } = await import("../services/dataRepairService");
     const noop = () => {};
@@ -276,9 +315,45 @@ export class JournalManager {
    * unreadable legacy journal or WAL is on the device, or IDB failed to load,
    * writes are blocked so healthy or recoverable data is never overwritten.
    */
+  private probeDeviceReadable(): { readable: true } | { readable: false; rawText: string } {
+    try {
+      if (typeof localStorage !== "undefined") {
+        const legacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        if (legacyRaw !== null) {
+          const parsed: unknown = JSON.parse(legacyRaw);
+          if (!Array.isArray(parsed)) {
+            return { readable: false, rawText: legacyRaw };
+          }
+        }
+      }
+    } catch {
+      const legacyRaw =
+        typeof localStorage !== "undefined"
+          ? (localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) ?? "")
+          : "";
+      return { readable: false, rawText: legacyRaw };
+    }
+    const walRes = journalStorageService.readAllWals();
+    if (!walRes.ok && walRes.reason === "corrupt") {
+      return { readable: false, rawText: walRes.rawText };
+    }
+    return { readable: true };
+  }
+
   private mayWrite(): boolean {
     if (this.isResetting) return false;
     if (this.hydrationState === "unreadable" || this.unreadableText !== null) {
+      const probe = this.probeDeviceReadable();
+      if (probe.readable && this.hydrationState !== "error") {
+        this.unreadableText = null;
+        if (this.hydrationState === "unreadable") {
+          this.hydrationState = "ready";
+        }
+        return true;
+      }
+      if (!probe.readable) {
+        this.unreadableText = probe.rawText;
+      }
       const now = Date.now();
       if (now - this.unreadableNotedAt >= 30_000) {
         this.unreadableNotedAt = now;
@@ -290,27 +365,10 @@ export class JournalManager {
       return false;
     }
     if (this.hydrationState === "loading") {
-      // Fail closed synchronously if legacy tradeJournal or WAL on device is unreadable
-      try {
-        if (typeof localStorage !== "undefined") {
-          const legacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-          if (legacyRaw !== null) {
-            const parsed: unknown = JSON.parse(legacyRaw);
-            if (!Array.isArray(parsed)) {
-              this.hydrationState = "unreadable";
-              this.unreadableText = legacyRaw;
-              return false;
-            }
-          }
-        }
-      } catch {
+      const probe = this.probeDeviceReadable();
+      if (!probe.readable) {
         this.hydrationState = "unreadable";
-        return false;
-      }
-      const walRes = journalStorageService.readWal();
-      if (!walRes.ok && walRes.reason === "corrupt") {
-        this.hydrationState = "unreadable";
-        this.unreadableText = walRes.rawText;
+        this.unreadableText = probe.rawText;
         return false;
       }
     }
@@ -320,16 +378,14 @@ export class JournalManager {
   private buildCommitChanges(): JournalCommitChanges | null {
     if (this.dirtyReplaceAll) {
       return {
-        replaceAll: $state.snapshot(this.entries),
+        replaceAll: this._entries,
       };
     }
     if (this.dirtyUpserts.size === 0 && this.dirtyDeletes.size === 0) {
       return null;
     }
     return {
-      upserts: Array.from(this.dirtyUpserts.values(), (entry) =>
-        $state.snapshot(entry),
-      ),
+      upserts: Array.from(this.dirtyUpserts.values()),
       deletes: Array.from(this.dirtyDeletes),
     };
   }
@@ -384,10 +440,13 @@ export class JournalManager {
       try {
         do {
           this.pendingSaveRequested = false;
-          if (!this.mayWrite()) return;
+          if (!this.effectActive || !this.mayWrite()) return;
           const changes = this.buildCommitChanges();
           if (!changes) break;
 
+          const wasReplaceAll = this.dirtyReplaceAll;
+          const upsertsSnapshot = new Map(this.dirtyUpserts);
+          const deletesSnapshot = new Set(this.dirtyDeletes);
           const opIdsToPrune = this.flushedWalOpIds.splice(0);
           const maxSeqToPrune = this.flushedWalMaxSeq;
           this.flushedWalMaxSeq = 0;
@@ -396,15 +455,43 @@ export class JournalManager {
           this.dirtyUpserts.clear();
           this.dirtyDeletes.clear();
 
-          await journalStorageService.commitChanges(
-            changes,
-            opIdsToPrune.length > 0 ? opIdsToPrune : undefined,
-            maxSeqToPrune > 0 ? maxSeqToPrune : undefined,
-          );
-        } while (this.pendingSaveRequested);
+          try {
+            await journalStorageService.commitChanges(
+              changes,
+              opIdsToPrune.length > 0 ? opIdsToPrune : undefined,
+              maxSeqToPrune > 0 ? maxSeqToPrune : undefined,
+            );
+          } catch (commitErr) {
+            // Restore failed batch so persistNow() and retries never drop uncommitted mutations (H1).
+            if (wasReplaceAll) {
+              this.dirtyReplaceAll = true;
+            } else if (!this.dirtyReplaceAll) {
+              for (const [id, entry] of upsertsSnapshot) {
+                if (!this.dirtyUpserts.has(id) && !this.dirtyDeletes.has(id)) {
+                  this.dirtyUpserts.set(id, entry);
+                }
+              }
+              for (const id of deletesSnapshot) {
+                if (!this.dirtyUpserts.has(id)) {
+                  this.dirtyDeletes.add(id);
+                }
+              }
+            }
+            if (opIdsToPrune.length > 0) {
+              this.flushedWalOpIds.unshift(...opIdsToPrune);
+            }
+            if (maxSeqToPrune > this.flushedWalMaxSeq) {
+              this.flushedWalMaxSeq = maxSeqToPrune;
+            }
+            throw commitErr;
+          }
+        } while (this.pendingSaveRequested && this.effectActive);
       } catch (e) {
         console.error("[Journal] Save error:", e);
         uiState.showError("journal.saveError");
+        if (this.effectActive) {
+          this.scheduleSave();
+        }
       } finally {
         this.inFlightSave = null;
       }
@@ -570,24 +657,40 @@ export class JournalManager {
 
   importEntries(newEntries: JournalEntry[]) {
     if (newEntries.length === 0) return;
-    this.entries = [...this.entries, ...newEntries];
-    this.rebuildIndex();
+    const next = this._entries.slice();
     for (const entry of newEntries) {
       const idStr = String(entry.id);
+      const existingIdx = this.indexById.get(idStr);
+      if (existingIdx !== undefined) {
+        next[existingIdx] = entry;
+      } else {
+        this.indexById.set(idStr, next.length);
+        next.push(entry);
+      }
       this.dirtyDeletes.delete(idStr);
       this.dirtyUpserts.set(idStr, entry);
     }
+    this._entries = next;
     this.scheduleSave();
   }
 
-  /** Replaces all stored entries. */
-  set(entries: JournalEntry[]) {
+  /**
+   * Replaces all stored entries. Fail-closed while hydration is incomplete so a
+   * pre-hydration `set()` can never wipe IndexedDB with a partial list (H2).
+   */
+  set(entries: JournalEntry[]): boolean {
+    if (this.hydrationState !== "ready") {
+      console.warn(
+        `[Journal] Refused set() while hydrationState is '${this.hydrationState}'`,
+      );
+      return false;
+    }
     this.entries = [...entries];
-    this.rebuildIndex();
     this.dirtyReplaceAll = true;
     this.dirtyUpserts.clear();
     this.dirtyDeletes.clear();
     this.scheduleSave();
+    return true;
   }
 
   /** Deliberately empties the journal. */
@@ -724,10 +827,16 @@ export class JournalManager {
         });
       });
     });
-    return () => {
+    const dispose = () => {
+      this.subscribeCleanups.delete(dispose);
       cleanup();
-      if (localTimer) clearTimeout(localTimer);
+      if (localTimer) {
+        clearTimeout(localTimer);
+        localTimer = null;
+      }
     };
+    this.subscribeCleanups.add(dispose);
+    return dispose;
   }
 }
 
@@ -744,6 +853,8 @@ registerJournalRepairPort({
   patchEntry: (id, partial) => journalState.patchEntry(id, partial),
   patchEntries: (patches) => journalState.patchEntries(patches),
 });
+
+journalStorageService.registerReloadHandler(() => journalState.reload());
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {

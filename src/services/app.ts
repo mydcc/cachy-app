@@ -110,8 +110,13 @@ export const app = {
       // transitions are announced nowhere and the OMS is unchanged.
       installOrderNotifications();
       // FEAT-0012: points the simulator at the live feed and mirrors the
-      // paper book into the shared stores. No-op while paper mode is off.
-      paperTradingService.install();
+      // paper book into the shared stores. Wait for journal hydration so
+      // openEntries() never clears paper links against an empty pre-load array (H3).
+      void journalState.ready.then(() => {
+        if (journalState.hydrationState === "ready") {
+          paperTradingService.install();
+        }
+      });
       // FEAT-0015: attaches the audit recorder to the gate. Until it runs
       // nothing is recorded, so this is not optional wiring either.
       orderAuditService.install();
@@ -473,6 +478,12 @@ export const app = {
             "confirm",
           );
           if (confirmed) {
+            await journalState.ready;
+            const hydration = (journalState as { hydrationState?: string }).hydrationState;
+            if (hydration === "loading" || hydration === "unreadable" || hydration === "error") {
+              uiState.showToast(t("journal.unreadableKept"), "error");
+              return;
+            }
             const combined = [...journalState.entries, ...entries];
             const unique = Array.from(
               new Map(combined.map((item) => [item.id, item])).values(),
