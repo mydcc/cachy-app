@@ -2720,7 +2720,13 @@
       "statusIssues": "{count} issues found.",
       "repairingAtr": "Starting ATR repair...",
       "repairingMfeMae": "Starting MFE/MAE repair...",
-      "repairingSymbols": "Starting symbol cleanup..."
+      "repairingSymbols": "Starting symbol cleanup...",
+      "storageTitle": "Browser & Journal Storage",
+      "storageDesc": "Monitors local IndexedDB and browser storage capacity (warn at 80%, critical at 95%).",
+      "storageUsage": "{usedMb} MB / {quotaMb} MB ({percent}%)",
+      "storageUnavailable": "Storage estimate unavailable",
+      "storageWarning": "Warning ({percent}%)",
+      "storageCritical": "Critical ({percent}%)"
     },
     "enableCmcContext": "Enable CMC Context",
     "enableGlassmorphism": "Enable Glassmorphism",
@@ -5949,7 +5955,13 @@
     }
   },
   "storage": {
-    "quotaExceeded": "Storage quota exceeded. Please clear some space."
+    "quotaExceeded": "Storage quota exceeded. Please clear some space.",
+    "quotaWarningTitle": "Storage nearly full ({percent}% used)",
+    "quotaCriticalTitle": "Storage quota critical ({percent}% used)",
+    "quotaWarningDesc": "Export a CSV backup or remove old data to keep journal writes reliable.",
+    "quotaCriticalDesc": "Browser storage is nearly exhausted. Export a backup immediately to prevent failed saves.",
+    "exportCsv": "Export CSV",
+    "dismiss": "Dismiss"
   },
   "depthBar": {
     "bids": "Bids",

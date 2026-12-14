@@ -71,6 +71,6 @@ Do **not** write one for ordinary features, refactors, or bug fixes.
 | [0033](0033-a-grid-backtest-is-a-stated-pessimistic-simulation-of-the-same-document.md) | A grid backtest is a stated, pessimistic simulation of the same document | Proposed |
 | [0034](0034-every-journal-entry-carries-its-own-timeframe.md) | Every JournalEntry carries its own timeframe for fail-closed ATR | Accepted |
 | [0035](0035-bracket-prices-round-towards-the-entry.md) | Bracket prices round towards the entry | Accepted |
-| [0036](0036-journal-indexeddb-persistence-and-sync-wal.md) | Journal persistence in IndexedDB with synchronous write-ahead log and shallow reactivity | Proposed |
+| [0036](0036-journal-indexeddb-persistence-and-sync-wal.md) | Journal persistence in IndexedDB with synchronous write-ahead log and shallow reactivity | Accepted |
 
 _Statuses move to `Accepted` when the pull request introducing them merges._

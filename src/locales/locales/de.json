@@ -3071,7 +3071,13 @@
       "statusIssues": "{count} Probleme gefunden.",
       "repairingAtr": "Starte ATR Reparatur...",
       "repairingMfeMae": "Starte MFE/MAE Reparatur...",
-      "repairingSymbols": "Starte Symbol-Bereinigung..."
+      "repairingSymbols": "Starte Symbol-Bereinigung...",
+      "storageTitle": "Browser- & Journal-Speicher",
+      "storageDesc": "Überwacht die lokale IndexedDB- und Browser-Speicherkapazität (Warnung ab 80%, kritisch ab 95%).",
+      "storageUsage": "{usedMb} MB / {quotaMb} MB ({percent}%)",
+      "storageUnavailable": "Speicherschätzung nicht verfügbar",
+      "storageWarning": "Warnung ({percent}%)",
+      "storageCritical": "Kritisch ({percent}%)"
     },
     "enableCmcContext": "CMC-Kontext aktivieren",
     "enableGlassmorphism": "Glassmorphismus aktivieren",
@@ -5949,7 +5955,13 @@
     }
   },
   "storage": {
-    "quotaExceeded": "Speicherkontingent erschöpft. Bitte geben Sie Speicherplatz frei."
+    "quotaExceeded": "Speicherkontingent erschöpft. Bitte geben Sie Speicherplatz frei.",
+    "quotaWarningTitle": "Speicher fast voll ({percent}% belegt)",
+    "quotaCriticalTitle": "Speicherkontingent kritisch ({percent}% belegt)",
+    "quotaWarningDesc": "Exportiere ein CSV-Backup oder entferne alte Daten, damit Journal-Einträge zuverlässig gespeichert bleiben.",
+    "quotaCriticalDesc": "Der Browser-Speicher ist fast erschöpft. Exportiere sofort ein Backup, um fehlgeschlagene Speicherungen zu vermeiden.",
+    "exportCsv": "CSV exportieren",
+    "dismiss": "Ausblenden"
   },
   "depthBar": {
     "bids": "Gebote",

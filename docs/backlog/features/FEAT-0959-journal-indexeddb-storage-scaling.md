@@ -2,7 +2,7 @@
 id: FEAT-0959
 title: Migrate journal persistence to IndexedDB and shallow reactivity to scale beyond 1000 trades
 type: feature
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -30,10 +30,10 @@ Active traders and grid-bot users quickly accumulate more than 1,000 journal ent
 - [x] Dedicated ADR documents IndexedDB schema, `localStorage` migration, rollback safety, and `ADR-0032` unreadable-data handling
 - [x] Existing `localStorage` journals migrate cleanly on first boot without data loss (including entries previously in `beyondLimit`)
 
-> **Implementation note:** Stage 1 (`PR #4980`) is merged and Stage 2 (`PR #4981`) wires `JournalManager`, RMS hydration gating, grid hold, and backup/auto-backup. Status stays `specced` until Stage 3 completes benchmarks, quota warning UI, and architecture docs (`check-stale-in-progress.mjs` forbids merged-branch `in-progress` claims).
-- [ ] Loading and filtering 5,000+ entries completes without UI jank and passes benchmark budgets
+> **Implementation note:** Delivered in 3 stages: Stage 1 (`PR #4980`, merged), Stage 2 (`PR #4981`, merged), and Stage 3 (proactive storage quota warning UI in Journal & DataMaintenance, 5,000+ entry scale benchmarks, architecture diagram update, and `ADR-0036` accepted).
+- [x] Loading and filtering 5,000+ entries completes without UI jank and passes benchmark budgets
 - [x] Overview KPIs, Deep Dive, RMS daily loss, sync dedup, and CSV export all read the complete journal without a 1,000-entry cutoff
-- [ ] Proactive warning surfaces when storage quota approaches exhaustion instead of silently dropping writes
+- [x] Proactive warning surfaces when storage quota approaches exhaustion instead of silently dropping writes
 
 ## Out of scope
 
