@@ -652,6 +652,8 @@
     }
 
     .popover-panel-timeframe {
+        left: auto;
+        right: 0;
         width: min(21rem, 90vw);
         display: flex;
         flex-direction: column;
