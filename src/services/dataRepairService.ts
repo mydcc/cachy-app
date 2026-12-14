@@ -73,6 +73,24 @@ function patchJournalEntry(id: string | number, partial: Partial<JournalEntry>):
   }
 }
 
+function patchJournalEntries(
+  patches: ReadonlyArray<{ id: string | number; partial: Partial<JournalEntry> }>,
+): void {
+  if (patches.length === 0) return;
+  const port = journalRepairPort();
+  if (typeof port.patchEntries === "function") {
+    port.patchEntries(patches);
+    return;
+  }
+  const byId = new Map(port.entries.map((e) => [String(e.id), e]));
+  for (const { id, partial } of patches) {
+    const latest = byId.get(String(id));
+    if (latest) {
+      port.updateEntry({ ...latest, ...partial });
+    }
+  }
+}
+
 /**
  * Selects an MFE/MAE candle resolution from a trade's actual duration so
  * short scalps get fine-grained 1m/5m excursions and multi-day swings stay
@@ -435,6 +453,9 @@ async function repairAtrTargets(
         );
 
         if (result.klines && result.klines.length > 0) {
+          const chunkPatches: Array<{ id: string | number; partial: Partial<JournalEntry> }> = [];
+          const repairedIds: Array<string | number> = [];
+
           for (const trade of chunk.trades) {
             try {
               const timeStr = trade.entryDate || trade.date;
@@ -466,11 +487,14 @@ async function repairAtrTargets(
                     lastFailureReason = "stale";
                     failed++;
                   } else {
-                    patchJournalEntry(trade.id, {
-                      atrValue: atr,
-                      provider: latest.provider || result.provider,
+                    chunkPatches.push({
+                      id: trade.id,
+                      partial: {
+                        atrValue: atr,
+                        provider: latest.provider || result.provider,
+                      },
                     });
-                    clearRepairCooldown("atr", trade.id);
+                    repairedIds.push(trade.id);
                   }
                 } else {
                   markRepairCooldown("atr", trade.id, "no-klines");
@@ -496,6 +520,13 @@ async function repairAtrTargets(
                 total,
                 `Repariere ${trade.symbol} (${trade.date})...`,
               );
+            }
+          }
+
+          if (chunkPatches.length > 0) {
+            patchJournalEntries(chunkPatches);
+            for (const id of repairedIds) {
+              clearRepairCooldown("atr", id);
             }
           }
         } else {
@@ -689,7 +720,12 @@ export const dataRepairService = {
   async repairTradesAtr(
     tradeIds: ReadonlyArray<string | number>,
     onProgress: (current: number, total: number, message: string) => void = () => {},
-  ): Promise<{ processed: number; failed: number; repaired: number }> {
+  ): Promise<{
+    processed: number;
+    failed: number;
+    repaired: number;
+    lastFailureReason?: RepairFailureReason | "invalid-date-range" | "stale";
+  }> {
     const idSet = new Set(tradeIds.map((id) => String(id)));
     if (idSet.size === 0) {
       onProgress(0, 0, "Keine Trades zum Reparieren gefunden.");
@@ -715,6 +751,7 @@ export const dataRepairService = {
       processed: result.processed,
       failed: result.failed,
       repaired: Math.max(0, result.processed - result.failed),
+      lastFailureReason: result.lastFailureReason,
     };
   },
 

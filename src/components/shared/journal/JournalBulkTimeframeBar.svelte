@@ -26,7 +26,6 @@
     interface Props {
         selectedEntries: JournalEntry[];
         filteredTotalCount: number;
-        isRepairing?: boolean;
         onApply: (targetTimeframe: string, overwriteExisting: boolean) => void;
         onSelectAllFiltered?: () => void;
         onClearSelection: () => void;
@@ -35,47 +34,71 @@
     let {
         selectedEntries,
         filteredTotalCount,
-        isRepairing = false,
         onApply,
         onSelectAllFiltered,
         onClearSelection,
     }: Props = $props();
 
     const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"] as const;
-    const timeframeOptions = TIMEFRAMES.map((tf) => ({ value: tf, label: tf }));
+    let timeframeOptions = $derived([
+        { value: "", label: $_("journal.bulkTimeframe.selectPlaceholder") },
+        ...TIMEFRAMES.map((tf) => ({ value: tf, label: tf })),
+    ]);
 
-    let targetTimeframe = $state("1h");
+    // ADR-0034: never preselect/guess a default timeframe; require an explicit pick.
+    let targetTimeframe = $state("");
     let overwriteExisting = $state(false);
 
     let counts = $derived.by(() => {
+        const hasTarget = Boolean(normalizeRepairTimeframe(targetTimeframe));
         let missing = 0;
         let alreadySet = 0;
-        let applicable = 0;
+        let patchCount = 0;
+        let retryAtrCount = 0;
         let atrEligible = 0;
+        let labelOnly = 0;
 
         for (const entry of selectedEntries) {
             const currentTf = normalizeRepairTimeframe(entry.timeframe);
-            const willUpdate = !currentTf || (overwriteExisting && currentTf !== targetTimeframe);
+            const isAtrEligible = !entry.isPaper && isClosedTradeStatus(entry.status);
             if (!currentTf) {
                 missing++;
             } else {
                 alreadySet++;
             }
-            if (willUpdate) {
-                applicable++;
-                if (!entry.isPaper && isClosedTradeStatus(entry.status)) {
+
+            const prospectivePatch =
+                !currentTf ||
+                (overwriteExisting && (!hasTarget || currentTf !== targetTimeframe));
+
+            if (prospectivePatch) {
+                patchCount++;
+                if (isAtrEligible) {
                     atrEligible++;
+                } else {
+                    labelOnly++;
                 }
+            } else if (
+                hasTarget &&
+                isAtrEligible &&
+                !entry.atrValue &&
+                currentTf === targetTimeframe
+            ) {
+                retryAtrCount++;
+                atrEligible++;
             }
         }
 
         return {
+            hasTarget,
             selected: selectedEntries.length,
             missing,
             alreadySet,
-            applicable,
+            patchCount,
+            retryAtrCount,
+            actionable: hasTarget ? patchCount + retryAtrCount : 0,
             atrEligible,
-            labelOnly: applicable - atrEligible,
+            labelOnly,
         };
     });
 </script>
@@ -110,7 +133,6 @@
             <Button
                 variant="outline"
                 size="xs"
-                disabled={isRepairing}
                 onClick={onSelectAllFiltered}
             >
                 {$_("journal.bulkTimeframe.selectAllFiltered", {
@@ -126,14 +148,13 @@
                 <input
                     type="checkbox"
                     bind:checked={overwriteExisting}
-                    disabled={isRepairing}
                     data-testid="journal-bulk-overwrite-checkbox"
                 />
                 <span>{$_("journal.bulkTimeframe.overwriteExisting")}</span>
             </label>
         {/if}
 
-        <div class="w-24">
+        <div class="w-36">
             <SelectDropdown
                 id="journal-bulk-timeframe-select"
                 testId="journal-bulk-timeframe-select"
@@ -147,14 +168,24 @@
         <Button
             variant="accent"
             size="xs"
-            disabled={isRepairing || counts.applicable === 0}
+            disabled={!counts.hasTarget || counts.actionable === 0}
             onClick={() => onApply(targetTimeframe, overwriteExisting)}
         >
-            {#if isRepairing}
-                {$_("journal.bulkTimeframe.applying")}
+            {#if !counts.hasTarget}
+                {$_("journal.bulkTimeframe.applyChoose")}
+            {:else if counts.patchCount === 0 && counts.retryAtrCount > 0}
+                {$_("journal.bulkTimeframe.retryAtr", {
+                    values: {
+                        timeframe: targetTimeframe,
+                        count: counts.retryAtrCount,
+                    },
+                })}
             {:else}
                 {$_("journal.bulkTimeframe.apply", {
-                    values: { count: counts.applicable },
+                    values: {
+                        timeframe: targetTimeframe,
+                        count: counts.patchCount,
+                    },
                 })}
             {/if}
         </Button>
@@ -162,7 +193,6 @@
         <Button
             variant="ghost-muted"
             size="xs"
-            disabled={isRepairing}
             ariaLabel={$_("journal.bulkTimeframe.clearSelection")}
             onClick={onClearSelection}
         >

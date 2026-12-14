@@ -150,6 +150,22 @@ describe("JournalManager.patchEntries (FEAT-0958)", () => {
     manager.destroy();
   });
 
+  it("merges duplicate patch IDs in order cleanly", () => {
+    const manager = new JournalManager();
+    manager.set([makeEntry("t1")]);
+
+    const applied = manager.patchEntries([
+      { id: "t1", partial: { timeframe: "15m", notes: "first" } },
+      { id: "t1", partial: { timeframe: "4h" } },
+    ]);
+
+    expect(applied).toBe(1);
+    expect(manager.entries[0].timeframe).toBe("4h");
+    expect(manager.entries[0].notes).toBe("first");
+
+    manager.destroy();
+  });
+
   it("does not mutate entries or scheduleSave when no patch ID matches", () => {
     const manager = new JournalManager();
     manager.set([makeEntry("t1")]);

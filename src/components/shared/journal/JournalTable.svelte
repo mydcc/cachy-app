@@ -167,14 +167,38 @@
         const ids: Array<string | number> = [];
         for (const row of paginatedTrades) {
             if (isGroupRow(row)) {
-                for (const sub of row.trades || []) {
-                    ids.push(sub.id);
+                if (expandedGroups.has(row.symbol)) {
+                    for (const sub of row.trades || []) {
+                        ids.push(sub.id);
+                    }
                 }
             } else {
                 ids.push(row.id);
             }
         }
         return ids;
+    });
+
+    let groupSelectionMap = $derived.by(() => {
+        const map = new Map<
+            string,
+            { ids: Array<string | number>; allSelected: boolean; indeterminate: boolean }
+        >();
+        if (!hasSelection) return map;
+        for (const row of paginatedTrades) {
+            if (!isGroupRow(row)) continue;
+            const ids = (row.trades || []).map((t) => t.id);
+            let selected = 0;
+            for (const id of ids) {
+                if (selectedIds.has(String(id))) selected++;
+            }
+            map.set(row.symbol, {
+                ids,
+                allSelected: ids.length > 0 && selected === ids.length,
+                indeterminate: selected > 0 && selected < ids.length,
+            });
+        }
+        return map;
     });
 
     let selectedPageCount = $derived.by(() => {
@@ -192,23 +216,6 @@
     let somePageSelected = $derived(
         selectedPageCount > 0 && selectedPageCount < visiblePageEntryIds.length,
     );
-
-    function groupSelectionState(group: JournalGroupSummary): {
-        ids: Array<string | number>;
-        allSelected: boolean;
-        indeterminate: boolean;
-    } {
-        const ids = (group.trades || []).map((t) => t.id);
-        let selected = 0;
-        for (const id of ids) {
-            if (selectedIds.has(String(id))) selected++;
-        }
-        return {
-            ids,
-            allSelected: ids.length > 0 && selected === ids.length,
-            indeterminate: selected > 0 && selected < ids.length,
-        };
-    }
 
     function toggleSelectAllOnPage() {
         if (visiblePageEntryIds.length === 0) return;
@@ -554,7 +561,7 @@
                         {@const netPnl = getNetPnl(item)}
                         {@const isGroup = isGroupRow(item)}
                         {@const entryItem = isEntryRow(item) ? item : null}
-                        {@const groupSel = isGroup && hasSelection ? groupSelectionState(item) : null}
+                        {@const groupSel = isGroup ? (groupSelectionMap.get(item.symbol) ?? null) : null}
                         {@const isRowSelected = entryItem ? selectedIds.has(String(entryItem.id)) : Boolean(groupSel?.allSelected)}
                         
                         <tr

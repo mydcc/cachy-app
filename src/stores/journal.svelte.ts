@@ -765,6 +765,7 @@ registerJournalRepairPort({
   },
   updateEntry: (entry) => journalState.updateEntry(entry),
   patchEntry: (id, partial) => journalState.patchEntry(id, partial),
+  patchEntries: (patches) => journalState.patchEntries(patches),
 });
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
