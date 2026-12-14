@@ -2,13 +2,13 @@
 id: FEAT-0959
 title: Migrate journal persistence to IndexedDB and shallow reactivity to scale beyond 1000 trades
 type: feature
-status: idea
+status: specced
 priority: P2
 milestone: none
 editions: [community, pro, private]
 area: persistence
 data_class: A
-adr: none
+adr: ADR-0036
 depends_on: [BUG-0956]
 ---
 
@@ -27,7 +27,7 @@ Active traders and grid-bot users quickly accumulate more than 1,000 journal ent
 
 ## Acceptance criteria
 
-- [ ] Dedicated ADR documents IndexedDB schema, `localStorage` migration, rollback safety, and `ADR-0032` unreadable-data handling
+- [x] Dedicated ADR documents IndexedDB schema, `localStorage` migration, rollback safety, and `ADR-0032` unreadable-data handling
 - [ ] Existing `localStorage` journals migrate cleanly on first boot without data loss (including entries previously in `beyondLimit`)
 - [ ] Loading and filtering 5,000+ entries completes without UI jank and passes benchmark budgets
 - [ ] Overview KPIs, Deep Dive, RMS daily loss, sync dedup, and CSV export all read the complete journal without a 1,000-entry cutoff
