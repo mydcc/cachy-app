@@ -19,6 +19,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as backupService from "./backupService";
 import { CONSTANTS } from "../lib/constants";
+import { journalStorageService } from "./journalStorageService";
 
 // Mock $app/env
 vi.mock("$app/env", () => ({
@@ -39,6 +40,10 @@ const localStorageMock = (() => {
     removeItem: (key: string) => {
       delete store[key];
     },
+    key: (i: number) => Object.keys(store)[i] ?? null,
+    get length() {
+      return Object.keys(store).length;
+    },
   };
 })();
 
@@ -47,9 +52,10 @@ Object.defineProperty(window, "localStorage", {
 });
 
 describe("backupService", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorageMock.clear();
     vi.clearAllMocks();
+    await journalStorageService.clearAll({ confirmed: true });
   });
 
   const validSettings = JSON.stringify({ theme: "dark" });
@@ -377,9 +383,8 @@ describe("backupService", () => {
       // The exporter writes `settings: null` when the live store is corrupt;
       // that must not take the other sections down with it (BUG-0721).
       expect(result.success).toBe(true);
-      expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBe(
-        JSON.stringify([{ id: "trade-1" }]),
-      );
+      const restoredRecords = await journalStorageService.exportAllRecords();
+      expect(restoredRecords.map((r) => ({ id: r.id }))).toEqual([{ id: "trade-1" }]);
     });
 
     it("rejects an encrypted backup that declares an unsupported KDF hash", async () => {
@@ -562,7 +567,10 @@ describe("backupService", () => {
       expect(result.success).toBe(true);
       expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY)).toBe(legitimateData.settings);
       expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_PRESETS_KEY)).toBe(legitimateData.presets);
-      expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBe(legitimateData.journal);
+      const restoredRecords = await journalStorageService.exportAllRecords();
+      expect(restoredRecords.map((r) => ({ id: r.id, pair: (r as unknown as { pair?: string }).pair }))).toEqual([
+        { id: "trade-1", pair: "ETHUSDT" },
+      ]);
       expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_TRADE_KEY || "cachy_trade_store")).toBe(
         legitimateData.tradeState,
       );
@@ -712,6 +720,42 @@ describe("backupService", () => {
       for (const [key, value] of Object.values(stores)) {
         expect(localStorage.getItem(key)).toBe(value);
       }
+    });
+
+    it("preserves existing WAL entries and rejects restore when backup journal contains an entry missing an id (H1)", async () => {
+      const walRes = journalStorageService.appendWalOpsSync({
+        upserts: [{ id: "wal-keep-1", symbol: "BTCUSDT", date: "2026-01-01T00:00:00.000Z" } as never],
+      });
+      expect(walRes.ok).toBe(true);
+
+      const result = await backupService.restoreFromBackup(
+        JSON.stringify({
+          appName: backupService.APP_NAME,
+          backupVersion: backupService.BACKUP_VERSION,
+          timestamp: new Date().toISOString(),
+          isEncrypted: false,
+          data: {
+            settings: JSON.stringify({ theme: "light" }),
+            journal: JSON.stringify([{}]),
+          },
+        }),
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.rejectedSections).toEqual(["journal"]);
+      const walAfter = journalStorageService.readWal();
+      expect(walAfter.ok).toBe(true);
+      if (walAfter.ok) {
+        expect(walAfter.state.ops).toHaveLength(1);
+      }
+    });
+
+    it("marks journalUnavailable when WAL is corrupt so OPFS never mistakes it for empty (H4)", async () => {
+      localStorage.setItem(`${CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY}__tab1`, "{corrupt-wal");
+      const payload = await backupService.getBackupPayload();
+      expect(payload).not.toBeNull();
+      expect(payload?.data.journal).toBeNull();
+      expect(payload?.data.journalUnavailable).toBe(true);
     });
   });
 });

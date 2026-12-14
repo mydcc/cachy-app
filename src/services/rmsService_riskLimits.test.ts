@@ -39,11 +39,17 @@ vi.mock("./omsService", () => ({
     omsService: { getPositions: () => positions.list },
 }));
 
-const journal = vi.hoisted(() => ({ entries: [] as Array<Record<string, unknown>> }));
+const journal = vi.hoisted(() => ({
+    entries: [] as Array<Record<string, unknown>>,
+    hydrationState: undefined as string | undefined,
+}));
 vi.mock("../stores/journal.svelte", () => ({
     journalState: {
         get entries() {
             return journal.entries;
+        },
+        get hydrationState() {
+            return journal.hydrationState;
         },
         allStoredEntries: () => journal.entries,
     },
@@ -1013,6 +1019,38 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
 
         riskState.recordHistorySync(Date.now());
         expect(orderGate.verify(openIntent()).approved).toBe(true);
+    });
+
+    it("fails closed when the journal is still loading from IndexedDB (ADR-0036)", () => {
+        riskState.setLimit("maxDailyLossUsdt", "10000");
+        journal.hydrationState = "loading";
+        try {
+            const assessment = rmsService.assessDailyLoss();
+            expect(assessment.complete).toBe(false);
+            expect(assessment.cause).toBe("journal-loading");
+            expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(
+                "orderGate.dailyLossUnmeasurableJournalLoading",
+            );
+        } finally {
+            journal.hydrationState = undefined;
+        }
+    });
+
+    it("fails closed when the journal is unreadable or errored (ADR-0036)", () => {
+        riskState.setLimit("maxDailyLossUsdt", "10000");
+        try {
+            for (const state of ["unreadable", "error"] as const) {
+                journal.hydrationState = state;
+                const assessment = rmsService.assessDailyLoss();
+                expect(assessment.complete).toBe(false);
+                expect(assessment.cause).toBe("journal-unreadable");
+                expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(
+                    "orderGate.dailyLossUnmeasurableJournalUnreadable",
+                );
+            }
+        } finally {
+            journal.hydrationState = undefined;
+        }
     });
 });
 

@@ -55,6 +55,10 @@ const localStorageMock = (() => {
     clear: vi.fn(() => {
       store = {};
     }),
+    key: vi.fn((i: number) => Object.keys(store)[i] ?? null),
+    get length() {
+      return Object.keys(store).length;
+    },
   };
 })();
 
@@ -63,6 +67,7 @@ Object.defineProperty(global, "localStorage", { value: localStorageMock });
 import { JournalManager, journalState } from "./journal.svelte";
 import type { JournalEntry } from "./types";
 import { CONSTANTS } from "../lib/constants";
+import { journalStorageService } from "../services/journalStorageService";
 
 function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry {
   return {
@@ -93,12 +98,13 @@ function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry
 describe("JournalManager — an unreadable stored journal is not overwritten (BUG-0892, ADR-0032)", () => {
   const KEY = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     journalState.destroy();
     vi.clearAllTimers();
     vi.clearAllMocks();
     localStorageMock.clear();
     mockSettings.journalPaperTrades = true;
+    await journalStorageService.clearAll({ confirmed: true });
   });
 
   afterEach(() => {
@@ -146,31 +152,38 @@ describe("JournalManager — an unreadable stored journal is not overwritten (BU
     journal.destroy();
   });
 
-  it("writes again once the trader replaced the text, with the entries added meanwhile", async () => {
+  it("writes again once the trader replaced the text and reloads, with the entries added meanwhile", async () => {
     localStorageMock.setItem(KEY, "{not json");
     const journal = new JournalManager();
+    await journal.ready;
     journal.addEntry(createTestEntry("t-1"));
     await journal.flush();
 
     localStorageMock.setItem(KEY, "[]");
+    await journal.reload();
+    journal.addEntry(createTestEntry("t-2"));
     await journal.flush();
 
-    expect(JSON.parse(localStorageMock.getItem(KEY)!).map((e: JournalEntry) => e.id)).toEqual(["t-1"]);
+    const records = await journalStorageService.exportAllRecords();
+    expect(records.map((e) => e.id)).toEqual(["t-1", "t-2"]);
     journal.destroy();
   });
 
   it("still saves a journal that reads, or none at all", async () => {
     const none = new JournalManager();
+    await none.ready;
     none.addEntry(createTestEntry("t-1"));
     await none.flush();
-    expect(JSON.parse(localStorageMock.getItem(KEY)!)).toHaveLength(1);
+    expect(await journalStorageService.exportAllRecords()).toHaveLength(1);
     none.destroy();
 
+    await journalStorageService.clearAll({ confirmed: true });
     localStorageMock.setItem(KEY, "[]");
     const empty = new JournalManager();
+    await empty.ready;
     empty.addEntry(createTestEntry("t-2"));
     await empty.flush();
-    expect(JSON.parse(localStorageMock.getItem(KEY)!)).toHaveLength(1);
+    expect(await journalStorageService.exportAllRecords()).toHaveLength(1);
     empty.destroy();
     expect(mockUiState.showError).not.toHaveBeenCalledWith("journal.unreadableKept");
   });

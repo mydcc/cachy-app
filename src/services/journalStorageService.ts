@@ -39,6 +39,7 @@ import {
   measureLocalStorageBytes,
   stripInternalOrder,
   toStoredJournalRecord,
+  type AllWalReadResult,
   type JournalCommitChanges,
   type StoredJournalRecord,
   type WalReadResult,
@@ -49,6 +50,7 @@ export {
   JOURNAL_WAL_MAX_BYTES,
   JOURNAL_WAL_MAX_OPS,
   toStoredJournalRecord,
+  type AllWalReadResult,
   type JournalCommitChanges,
   type JournalWalOp,
   type JournalWalState,
@@ -343,14 +345,57 @@ export class JournalStorageService {
     return this.wal.readWalForKey(this.wal.tabWalKey);
   }
 
+  readAllWals(): AllWalReadResult {
+    return this.wal.readAllWals();
+  }
+
+  clearAllWalsSync(): void {
+    if (!hasLocalStorageSafe()) return;
+    for (const walKey of listAllWalKeys()) {
+      localStorage.removeItem(walKey);
+    }
+  }
+
+  private commitListeners = new Set<() => void>();
+  private reloadHandler: ((options?: { discardPending?: boolean }) => Promise<void>) | null = null;
+
+  registerReloadHandler(handler: (options?: { discardPending?: boolean }) => Promise<void>): void {
+    this.reloadHandler = handler;
+  }
+
+  async requestStoreReload(options?: { discardPending?: boolean }): Promise<void> {
+    if (this.reloadHandler) {
+      await this.reloadHandler(options);
+    }
+  }
+
+  subscribeCommits(listener: () => void): () => void {
+    this.commitListeners.add(listener);
+    return () => {
+      this.commitListeners.delete(listener);
+    };
+  }
+
+  private notifyCommit(): void {
+    for (const listener of this.commitListeners) {
+      try {
+        listener();
+      } catch {
+        // Keep other listeners running
+      }
+    }
+  }
+
   appendWalOpsSync(changes: JournalCommitChanges): WalWriteResult {
-    return this.wal.appendWalOpsSync(
+    const res = this.wal.appendWalOpsSync(
       changes,
       this.resolveOrderForId,
       this.resetOrderFromEntries,
       this.deleteOrderForId,
       this.resetInProgress,
     );
+    if (res.ok) this.notifyCommit();
+    return res;
   }
 
   readGridFillIdsSync(): Set<string> | null {
@@ -801,6 +846,9 @@ export class JournalStorageService {
       }
 
       if (preparedReplace !== null) {
+        if (committedMaxSeqForTab === undefined) {
+          metaStore.delete(META_LAST_FLUSHED_SEQ_KEY);
+        }
         entryStore.clear();
         for (const rec of preparedReplace) {
           entryStore.put(rec);
@@ -828,9 +876,12 @@ export class JournalStorageService {
     if (committedOpIds) {
       this.wal.pruneWalOpsSync(new Set(committedOpIds));
     }
+    this.notifyCommit();
   }
 
   async exportAllRecords(): Promise<StoredJournalRecord[]> {
+    await this.commitQueue;
+    if (!this.hasIndexedDB) return [];
     const db = await this.getDB();
     const tx = db.transaction(STORE_ENTRIES, "readonly");
     const rawRecords = await idbRequestPromise<unknown[]>(
@@ -896,6 +947,7 @@ export class JournalStorageService {
       tx.objectStore(STORE_META).delete(META_LAST_FLUSHED_SEQ_KEY);
       tx.objectStore(STORE_META).put({ key: META_MIGRATED_KEY, value: true });
       await idbTxDone(tx);
+      this.notifyCommit();
     });
     this.commitQueue = task.catch(() => {});
     return task;

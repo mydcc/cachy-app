@@ -56,7 +56,8 @@ const BOT_STAMP = {
     strategyHash: HASH,
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+    await journalState.ready;
     localStorage.clear();
     settings.journalPaperTrades = true;
     journalState.set([]);

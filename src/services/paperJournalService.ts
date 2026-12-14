@@ -262,6 +262,7 @@ class PaperJournalService {
 
     /** Creates or refreshes the entry following each open position. */
     private openEntries(): void {
+        if (journalState.hydrationState !== "ready") return;
         for (const position of paperState.positions) {
             const linked = paperState.journalLink(position.positionId);
             if (linked === undefined) {

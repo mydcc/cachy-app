@@ -25,6 +25,7 @@
 
 import { CONSTANTS } from "../../lib/constants";
 import { logger } from "../logger";
+import { journalStorageService } from "../journalStorageService";
 import { queuedGridFills, settleGridFill } from "./gridBookBus";
 import { liveFillId, readMarkAmounts, readStoredFill, type FillMarksStore } from "./liveGridVenue";
 import type { LiveSlotFill } from "./liveGridVenue";
@@ -47,12 +48,72 @@ interface Damage {
 const concerns = (damage: Damage, gridId: string | undefined) =>
   gridId === undefined || damage.grid === null || damage.grid === gridId;
 
+let cachedDeviceKey = "";
+let cachedDeviceIds: Set<string> | null = null;
+
 /** Whether the journal on the device holds a fill; `null` when it cannot be read. */
 function journalOnDevice(): ((fill: LiveSlotFill) => boolean) | null {
   try {
-    const journal: unknown = JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) ?? "[]");
-    if (!Array.isArray(journal)) return null;
-    const ids = new Set(journal.map((entry) => String((entry as { id?: unknown } | null)?.id)));
+    const legacyRaw = localStorage.getItem(JOURNAL_KEY);
+    const receiptRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY);
+    const walPrefix = `${CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY}__`;
+    const walRawParts: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k === CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY || k.startsWith(walPrefix))) {
+        walRawParts.push(`${k}=${localStorage.getItem(k) ?? ""}`);
+      }
+    }
+    walRawParts.sort();
+    const cacheKey = `${legacyRaw ?? ""}\u0000${receiptRaw ?? ""}\u0000${walRawParts.join("\u0001")}`;
+    if (cachedDeviceIds !== null && cachedDeviceKey === cacheKey) {
+      const ids = cachedDeviceIds;
+      return (fill) => {
+        const id = liveFillId(fill);
+        return id !== null && ids.has(id);
+      };
+    }
+
+    const walRes = journalStorageService.readAllWals();
+    if (!walRes.ok) return null;
+
+    const ids = new Set<string>();
+
+    // 1. Legacy localStorage key (present before migration or in legacy tests).
+    if (legacyRaw !== null) {
+      const parsed: unknown = JSON.parse(legacyRaw);
+      if (!Array.isArray(parsed)) return null;
+      for (const entry of parsed) {
+        const id = (entry as { id?: unknown } | null)?.id;
+        if (id !== undefined && id !== null) ids.add(String(id));
+      }
+    }
+
+    // 2. Grid-fill ID receipt maintained by journalStorageService / WAL (ADR-0036).
+    const receiptIds = journalStorageService.readGridFillIdsSync();
+    if (receiptIds === null) return null;
+    for (const id of receiptIds) ids.add(id);
+
+    // 3. Unflushed WAL ops across all tabs.
+    for (const op of walRes.allOps) {
+      if (op.op === "replace") {
+        ids.clear();
+        for (const entry of op.entries) {
+          const id = (entry as { id?: unknown } | null)?.id;
+          if (id !== undefined && id !== null) ids.add(String(id));
+        }
+      } else if (op.op === "clear") {
+        ids.clear();
+      } else if (op.op === "put") {
+        const id = (op.entry as { id?: unknown } | null)?.id;
+        if (id !== undefined && id !== null) ids.add(String(id));
+      } else if (op.op === "delete") {
+        ids.delete(op.id);
+      }
+    }
+
+    cachedDeviceKey = cacheKey;
+    cachedDeviceIds = ids;
     return (fill) => {
       const id = liveFillId(fill);
       return id !== null && ids.has(id);
@@ -311,21 +372,35 @@ export function heldGridFills(gridId: string): HeldGridFill[] {
   }
 }
 
-/** ADR-0032 — the stored journal text when it exists and cannot be read; `null` otherwise. */
+/** ADR-0032 — the stored journal/WAL text when it exists and cannot be read; `null` otherwise. */
 export function unreadableJournal(): string | null {
   try {
     const raw = localStorage.getItem(JOURNAL_KEY);
-    return raw !== null && journalOnDevice() === null ? raw : null;
+    if (raw !== null) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return raw;
+      } catch {
+        return raw;
+      }
+    }
+
+    const walRes = journalStorageService.readAllWals();
+    if (!walRes.ok && walRes.reason === "corrupt") {
+      return walRes.rawText;
+    }
+
+    return null;
   } catch {
     return null;
   }
 }
 
 /**
- * ADR-0032 — replaces the unreadable journal text the trader was shown with an
- * empty journal. The text is kept on the device first, every fill still stored
- * is held for the trader's answer, and nothing is replaced while a grid may
- * still trade or when any step cannot be written.
+ * ADR-0032 — replaces the unreadable journal or WAL text the trader was shown.
+ * The raw text is kept on the device first, every fill still stored is held for
+ * the trader's answer, and nothing is replaced while a grid may still trade or
+ * when any step cannot be written.
  */
 export function resetUnreadableJournal(shown: string, gridsIdle: boolean): boolean {
   if (!gridsIdle || shown === "") return false;
@@ -333,7 +408,7 @@ export function resetUnreadableJournal(shown: string, gridsIdle: boolean): boole
   let replaced = false;
   const before = localStorage.getItem(HELD_KEY);
   try {
-    if (localStorage.getItem(JOURNAL_KEY) !== shown || journalOnDevice() !== null) return false;
+    if (unreadableJournal() !== shown) return false;
     const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     copyKey = `${JOURNAL_COPY_PREFIX}${suffix}`;
     localStorage.setItem(copyKey, shown);
@@ -341,7 +416,28 @@ export function resetUnreadableJournal(shown: string, gridsIdle: boolean): boole
     const owed = heldIds(localStorage);
     for (const id of fillIds(readStore(localStorage.getItem(MARKS_KEY) ?? "{}").fills)) owed.add(id);
     setHeld(localStorage, owed);
-    localStorage.setItem(JOURNAL_KEY, "[]");
+    if (localStorage.getItem(JOURNAL_KEY) === shown) {
+      localStorage.setItem(JOURNAL_KEY, "[]");
+    } else {
+      // Unreadable WAL: remove only the corrupt WAL key(s) after preserving
+      // their raw text in `copyKey`, keeping healthy IndexedDB entries intact (H5).
+      const walRes = journalStorageService.readAllWals();
+      if (!walRes.ok && walRes.reason === "corrupt" && walRes.rawText === shown) {
+        localStorage.removeItem(walRes.storageKey);
+      } else {
+        const walPrefix = `${CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY}__`;
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && (k === CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY || k.startsWith(walPrefix))) {
+            if (localStorage.getItem(k) === shown) {
+              localStorage.removeItem(k);
+            }
+          }
+        }
+      }
+    }
+    cachedDeviceKey = "";
+    cachedDeviceIds = null;
     replaced = true;
     logger.warn("alerts", "[LiveGrid] An unreadable journal was replaced; its text is kept on the device");
     return true;

@@ -108,8 +108,9 @@ describe("JournalManager — background ATR repair (BUG-0852)", () => {
     expect(order).toEqual(["symbols", "atr", "mfe"]);
   });
 
-  it("clears repair cooldowns when timeframe/symbol/dates change, on deleteEntry, and on clear", () => {
+  it("clears repair cooldowns when timeframe/symbol/dates change, on deleteEntry, and on clear", async () => {
     const manager = new JournalManager();
+    await manager.ready;
     manager.set([
       {
         id: "t-1",

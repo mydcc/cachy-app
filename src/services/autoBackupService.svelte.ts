@@ -18,6 +18,7 @@
 import { browser } from "$app/env";
 import { CONSTANTS } from "../lib/constants";
 import { getBackupPayload, restoreFromBackup, type BackupFile } from "./backupService";
+import { journalStorageService } from "./journalStorageService";
 import { safeLocalStorage } from "../utils/storageWrapper";
 
 export const OPFS_BACKUP_FILENAME = "cachy_auto_backup.json";
@@ -139,6 +140,13 @@ function hasCorruptStore(payload: BackupFile): boolean {
     [data.paperTrading, CONSTANTS.LOCAL_STORAGE_PAPER_KEY],
     [data.orderAudit, CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY],
   ];
+  if (data.journalUnavailable) {
+    return true;
+  }
+  const walCheck = journalStorageService.readAllWals();
+  if (!walCheck.ok && walCheck.reason === "corrupt") {
+    return true;
+  }
   return pairs.some(([field, key]) => field == null && hasRawBytes(key));
 }
 
@@ -203,10 +211,16 @@ export function triggerAutoBackup(delayMs: number = AUTO_BACKUP_DEBOUNCE_MS): vo
   if (!isOpfsSupported()) return;
 
   if (debounceTimer) {
+    if (delayMs > 0) {
+      // Throttle rather than unbounded debounce so continuous grid fills cannot
+      // starve OPFS snapshots indefinitely.
+      return;
+    }
     clearTimeout(debounceTimer);
   }
 
   debounceTimer = setTimeout(() => {
+    debounceTimer = null;
     saveOpfsSnapshot().catch((err) =>
       console.error("AutoBackup: Error during debounced save", err),
     );
@@ -266,6 +280,14 @@ export async function checkOpfsSnapshotOnStartup(): Promise<void> {
           localJournalCount = Array.isArray(parsed) ? parsed.length : (parsed?.entries?.length || 0);
         } catch {
           // Ignored
+        }
+      }
+      if (localJournalCount === 0) {
+        try {
+          const idbRecords = await journalStorageService.exportAllRecords();
+          localJournalCount = idbRecords.length;
+        } catch {
+          // Ignore IDB unavailable during startup check
         }
       }
 
@@ -367,6 +389,9 @@ export function initAutoBackup(): () => void {
   };
 
   window.addEventListener("storage", handleStorage);
+  const unsubscribeJournal = journalStorageService.subscribeCommits(() => {
+    triggerAutoBackup();
+  });
 
   // Also take an initial snapshot after 10s if we already have data
   const initialSnapshotTimer = setTimeout(() => {
@@ -375,6 +400,7 @@ export function initAutoBackup(): () => void {
 
   return () => {
     window.removeEventListener("storage", handleStorage);
+    unsubscribeJournal();
     if (debounceTimer) clearTimeout(debounceTimer);
     clearTimeout(initialSnapshotTimer);
     isInitialized = false;

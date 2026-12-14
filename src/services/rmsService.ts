@@ -28,6 +28,7 @@
  */
 
 import { utcDayStart } from "../utils/utcDay";
+import type { TranslationKey } from "../locales/schema";
 import { omsService } from "./omsService";
 import { tradeState } from "../stores/trade.svelte";
 import { accountState } from "../stores/account.svelte";
@@ -101,18 +102,27 @@ export interface DailyLossAssessment {
  * checks them. One key per cause in the refusal — a fail-closed gate must
  * say what to fix, not just that it refused.
  */
-export type DailyLossCause = "no-amount" | "no-exit-date" | "unknown-status" | "stale-sync";
+export type DailyLossCause =
+    | "no-amount"
+    | "no-exit-date"
+    | "unknown-status"
+    | "stale-sync"
+    | "journal-loading"
+    | "journal-unreadable";
 
 /**
- * One refusal key per unmeasurable cause (BUG-0523). The messages name the
- * remedy — enter the amount, set the close date, fix the status, run the
- * history sync — because a fail-closed gate must say what to fix.
+ * One refusal key per unmeasurable cause (BUG-0523, FEAT-0959). The messages
+ * name the remedy — enter the amount, set the close date, fix the status, run
+ * the history sync, wait for hydration, or resolve the unreadable journal —
+ * because a fail-closed gate must say what to fix.
  */
-const DAILY_LOSS_CAUSE_KEYS: Record<DailyLossCause, string> = {
+const DAILY_LOSS_CAUSE_KEYS: Record<DailyLossCause, TranslationKey> = {
     "no-amount": "orderGate.dailyLossUnmeasurableNoAmount",
     "no-exit-date": "orderGate.dailyLossUnmeasurableNoExitDate",
     "unknown-status": "orderGate.dailyLossUnmeasurableUnknownStatus",
     "stale-sync": "orderGate.dailyLossUnmeasurableStaleSync",
+    "journal-loading": "orderGate.dailyLossUnmeasurableJournalLoading",
+    "journal-unreadable": "orderGate.dailyLossUnmeasurableJournalUnreadable",
 };
 
 /**
@@ -542,6 +552,25 @@ class RiskManagementService {
      * source to be stale behind.
      */
     public assessDailyLoss(now = Date.now()): DailyLossAssessment {
+        // Fail-closed hydration gate (ADR-0036 / FEAT-0959): never return
+        // `complete: true` while the journal is still loading from IndexedDB
+        // or could not be read.
+        const hydration = (journalState as { hydrationState?: string; retryHydration?: () => boolean }).hydrationState;
+        if (hydration === "loading") {
+            return { loss: new Decimal(0), complete: false, cause: "journal-loading" };
+        }
+        if (hydration === "error") {
+            const retried = (journalState as { retryHydration?: () => boolean }).retryHydration?.() ?? false;
+            return {
+                loss: new Decimal(0),
+                complete: false,
+                cause: retried ? "journal-loading" : "journal-unreadable",
+            };
+        }
+        if (hydration === "unreadable") {
+            return { loss: new Decimal(0), complete: false, cause: "journal-unreadable" };
+        }
+
         const dayStart = utcDayStart(now);
         let total = new Decimal(0);
         let complete = true;
@@ -753,7 +782,8 @@ class RiskManagementService {
 
     private checkDailyLoss(now = Date.now()): OrderRefusal | null {
         const max = riskState.limit("maxDailyLossUsdt");
-        if (max === null) return null;
+        const autoEngage = riskState.killSwitchAutoEngageLimit();
+        if (max === null && autoEngage === null) return null;
         // BUG-0499: a configured limit over an unmeasurable day refuses with
         // the gate's existing "cannot measure" vocabulary instead of passing
         // on a zero. BUG-0523: the refusal names the cause, so the trader
@@ -762,17 +792,22 @@ class RiskManagementService {
         // any limit runs.
         const assessment = this.assessDailyLoss(now);
         if (!assessment.complete) {
+            if (max === null && assessment.cause !== "journal-loading" && assessment.cause !== "journal-unreadable") {
+                return null;
+            }
+            const fieldKey = max !== null ? "maxDailyLoss" : "killSwitch";
             const messageKey =
                 assessment.cause !== null
                     ? DAILY_LOSS_CAUSE_KEYS[assessment.cause]
                     : "orderGate.riskLimitUnmeasurable";
             return {
-                field: "maxDailyLoss",
+                field: fieldKey,
                 reason: "missing",
                 messageKey,
-                values: { field: "maxDailyLoss" },
+                values: { field: fieldKey },
             };
         }
+        if (max === null) return null;
         const loss = assessment.loss.isNegative()
             ? assessment.loss.abs()
             : new Decimal(0);

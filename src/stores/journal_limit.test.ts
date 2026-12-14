@@ -55,6 +55,10 @@ const localStorageMock = (() => {
     clear: vi.fn(() => {
       store = {};
     }),
+    key: vi.fn((i: number) => Object.keys(store)[i] ?? null),
+    get length() {
+      return Object.keys(store).length;
+    },
   };
 })();
 
@@ -63,6 +67,7 @@ Object.defineProperty(global, "localStorage", { value: localStorageMock });
 import { JournalManager, journalState } from "./journal.svelte";
 import type { JournalEntry } from "./types";
 import { CONSTANTS } from "../lib/constants";
+import { journalStorageService } from "../services/journalStorageService";
 
 function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry {
   return {
@@ -90,51 +95,67 @@ function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry
   } as JournalEntry;
 }
 
-describe("JournalManager — entries above the display limit stay stored (BUG-0893)", () => {
+describe("JournalManager — IndexedDB storage removes 1,000-entry display cap (FEAT-0959)", () => {
   const KEY = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
   const stored = (n: number) => Array.from({ length: n }, (_, i) => ({ ...createTestEntry(`t-${i}`) }));
-  const ids = () => JSON.parse(localStorageMock.getItem(KEY)!).map((e: JournalEntry) => String(e.id));
+  const idbIds = async () => {
+    const records = await journalStorageService.exportAllRecords();
+    return records.map((e) => String(e.id));
+  };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     journalState.destroy();
     vi.clearAllTimers();
     vi.clearAllMocks();
     localStorageMock.clear();
     mockSettings.journalPaperTrades = true;
+    await journalStorageService.close();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
   });
 
-  it("keeps all 1001 stored entries after a save, showing only the last 1000", async () => {
+  it("keeps and displays all 1001 migrated entries in IndexedDB", async () => {
     localStorageMock.setItem(KEY, JSON.stringify(stored(1001)));
     const journal = new JournalManager();
-    expect(journal.entries).toHaveLength(1000);
+    await journal.ready;
+    expect(journal.entries).toHaveLength(1001);
     journal.updateEntry({ ...journal.entries[999], notes: "x" } as JournalEntry);
     await journal.flush();
 
-    expect(ids()).toHaveLength(1001);
-    expect(ids()[0]).toBe("t-0");
+    const ids = await idbIds();
+    expect(ids).toHaveLength(1001);
+    expect(ids[0]).toBe("t-0");
     journal.destroy();
   });
 
-  it("keeps the entry pushed out by a new one", async () => {
+  it("persists a 1001st added entry in IndexedDB without evicting older ones", async () => {
     localStorageMock.setItem(KEY, JSON.stringify(stored(1000)));
     const journal = new JournalManager();
+    await journal.ready;
     journal.addEntry(createTestEntry("new"));
     await journal.flush();
 
-    expect(journal.entries).toHaveLength(1000);
-    expect(ids()).toHaveLength(1001);
-    expect(ids()[0]).toBe("t-0");
-    expect(ids()[1000]).toBe("new");
+    expect(journal.entries).toHaveLength(1001);
+    const ids = await idbIds();
+    expect(ids).toHaveLength(1001);
+    expect(ids[0]).toBe("t-0");
+    expect(ids[1000]).toBe("new");
     journal.destroy();
   });
 
-  it("drops the kept entries when the trader clears the journal", async () => {
+  it("drops all entries from IndexedDB when the trader clears the journal", async () => {
     localStorageMock.setItem(KEY, JSON.stringify(stored(1001)));
     const journal = new JournalManager();
+    await journal.ready;
     journal.clear();
     await journal.flush();
 
-    expect(ids()).toEqual([]);
+    expect(journal.entries).toHaveLength(0);
+    expect(await idbIds()).toEqual([]);
     journal.destroy();
   });
 });

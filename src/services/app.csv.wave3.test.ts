@@ -226,7 +226,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
                 }),
             );
         }
-        expect(realManager.entries).toHaveLength(1000);
+        expect(realManager.entries).toHaveLength(1005);
         expect(realManager.allStoredEntries()).toHaveLength(1005);
 
         const { journalState } = await import("../stores/journal.svelte");

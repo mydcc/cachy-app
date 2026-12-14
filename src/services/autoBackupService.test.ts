@@ -17,6 +17,7 @@
 
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { CONSTANTS } from "../lib/constants";
+import { journalStorageService } from "./journalStorageService";
 import {
   isOpfsSupported,
   extractSnapshotMeta,
@@ -383,7 +384,12 @@ describe("autoBackupService", () => {
       const result = await restoreFromOpfs();
       expect(result.success).toBe(true);
 
-      expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toContain("trade-restored");
+      if (typeof indexedDB !== "undefined") {
+        const restoredRecords = await journalStorageService.exportAllRecords();
+        expect(restoredRecords.map((r) => r.id)).toContain("trade-restored");
+      } else {
+        expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toContain("trade-restored");
+      }
       expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY)).toContain("defaultRisk");
       expect(autoBackupState.pendingRestore).toBeNull();
     });
