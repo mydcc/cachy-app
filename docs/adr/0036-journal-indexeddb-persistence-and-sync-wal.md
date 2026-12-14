@@ -25,22 +25,23 @@ Moving the journal to IndexedDB (`CachyJournalDB`) resolves the quota and increm
 2. **Dedicated IndexedDB database (`CachyJournalDB`, version 1):**
    - Isolated from cache databases (`CachyDB`, `cachy_db`) and the device-key database (`CachySecurityDB`), so cache eviction never touches journal data.
    - Object store `entries` (`keyPath: "id"`): one plain JSON-compatible record per trade (`Decimal` fields serialized as strings, identical to the legacy JSON schema), with an internal `_order` field stripped on read/export so `getAll()` preserves exact journal array order without maintaining unused secondary B-tree indexes.
-   - Object store `meta` (`keyPath: "key"`): stores migration completion state (`migratedFromLocalStorage`, `migratedLegacyFingerprint`) and `quarantinedEntries` (malformed legacy records preserved rather than silently dropped).
+   - Object store `meta` (`keyPath: "key"`): stores migration completion state (`migratedFromLocalStorage`, `migratedLegacyFingerprint`), `lastFlushedSeqByTab`, and `quarantinedEntries` (malformed legacy records preserved rather than silently dropped).
    - Incremental writes: `JournalManager` tracks dirty upserts/deletes and commits only changed records per serialized transaction.
-3. **Bounded Synchronous Write-Ahead Log (`cachy_journal_wal_v1`) in `localStorage`:**
-   - Holds only uncommitted incremental mutations (`put`, `delete`, `clear`, bounded `replace`) with monotonic sequence numbers and per-op IDs, capped (`JOURNAL_WAL_MAX_OPS = 500`, `JOURNAL_WAL_MAX_BYTES = 1_500_000`) so `pagehide` never stalls on full-journal serialization (`oversize` returned immediately).
-   - `appendWalOpsSync()` uses a bounded CAS read-back retry loop so concurrent tabs do not silently overwrite each other's writes.
-   - `persistNow()` (planned in Stage 2 for `pagehide`/`beforeunload` and live-grid `BUG-0885` fill settlement) writes pending mutations **synchronously** to `cachy_journal_wal_v1` and returns `true` **only** when the write succeeds and no unreadable hold is active.
-   - On normal async `flush()`, committed IDB mutations are pruned from the WAL by exact `opId` (or watermark), keeping `nextSeq` monotonic without deleting the WAL key.
-   - On startup, `JournalManager` loads `CachyJournalDB` (chunked to avoid main-thread stalls), replays any remaining WAL entries idempotently, flushes them to IDB, and prunes the replayed ops.
+3. **Bounded Per-Tab Synchronous Write-Ahead Log (`cachy_journal_wal_v1__<tabId>`) in `localStorage`:**
+   - Each tab writes to its own `cachy_journal_wal_v1__<tabId>` key (`readAllWals()` scans all tab keys plus the legacy `cachy_journal_wal_v1` key), preventing concurrent tabs from overwriting each other's synchronous writes.
+   - Bounded by `JOURNAL_WAL_MAX_OPS = 500` (checked before serialization) and `JOURNAL_WAL_MAX_BYTES = 1_000_000` UTF-16 bytes (checked after serialization), returning `reason: "oversize"` instead of stalling `pagehide`.
+   - `persistNow()` (planned in Stage 2 for `pagehide`/`beforeunload` and live-grid `BUG-0885` fill settlement) writes pending mutations **synchronously** and returns `true` **only** when the write succeeds and no unreadable hold or reset latch is active.
+   - On normal async `flush()`, `commitChanges()` records `lastFlushedSeqByTab[tabId]` atomically in the same IDB transaction and `pruneWalOpsSync()` prunes committed ops by exact `opId` without deleting the WAL key (keeping `nextSeq` monotonic).
+   - On startup, `JournalManager` loads `CachyJournalDB` (normalizing in 500-entry chunks after `getAll()`), re-reads all WALs fresh immediately before `replayTx`, replays only ops with `seq > lastFlushedSeqByTab[tabId]`, flushes them to IDB, and prunes the replayed `opId`s.
 4. **Synchronous Live-Grid Fill-ID Receipt (`cachy_journal_grid_ids_v1`) & Hydration Gate:**
    - A compact synchronous `localStorage` set stores confirmed grid-fill journal IDs (entries with `botId` or `ruleId`, matching `liveGridJournalEntry`) so `gridJournalHold()` (`liveGridFillHold.ts`) remains synchronous and multi-tab consistent without parsing the entire journal.
    - `JournalManager` exposes `hydrationState: "loading" | "ready" | "unreadable" | "error"`. While `hydrationState !== "ready"`, `rmsService.assessDailyLoss()` fails closed (`complete: false`, cause `"journal-loading"` or `"journal-unreadable"`).
-5. **Atomic One-Time Migration & Rollback Safety:**
+5. **Atomic Non-Destructive Migration & Rollback Safety:**
    - When `localStorage["tradeJournal"]` exists and `meta.migratedFromLocalStorage` is not `true`:
      - If `tradeJournal` is invalid JSON or not an array, migration aborts fail-closed, `tradeJournal` stays untouched, and `hydrationState` becomes `"unreadable"` (ADR-0032 applies).
-     - Each entry is validated as a plain object before normalization; corrupt individual items or non-object top-level values are quarantined in `meta.quarantinedEntries` instead of generating synthetic `UNKNOWN` rows; duplicate or missing IDs are deterministically disambiguated so no record is silently overwritten by `keyPath: "id"`.
-     - After writing all records to `CachyJournalDB` and verifying `count >= expected`, migration records `migratedFromLocalStorage = true` + `migratedLegacyFingerprint` (count + length + hash) before removing `localStorage["tradeJournal"]`. Only an exact fingerprint match triggers crash-recovery cleanup on later boots; `commitChanges()` and WAL replay never set `migratedFromLocalStorage`.
+     - Each entry must pass minimum structural validation (`id`, non-empty `symbol`, parseable `date`) before `normalizeJournalEntry()`; malformed or non-object items are quarantined in `meta.quarantinedEntries` instead of generating synthetic `UNKNOWN`/`Closed` rows; duplicate IDs are deterministically disambiguated.
+     - If `CachyJournalDB` already contains pre-hydration entries, migration merges non-colliding legacy entries without clearing existing IDB records.
+     - After verifying persisted `count >= expected`, migration records `migratedFromLocalStorage = true` + `migratedLegacyFingerprint` and re-reads `tradeJournal` immediately before removing it (removing only on exact byte match). Fresh installs without `tradeJournal` also record `migratedFromLocalStorage = true` (`"none"`) so stale legacy keys cannot trigger destructive migration later.
 6. **ADR-0032 Unreadable Protection Extended to WAL & IDB:**
    - Unreadable `tradeJournal` or unreadable `cachy_journal_wal_v1` activates the unreadable hold: automatic writes are blocked, raw text can be downloaded verbatim, and `resetUnreadableJournal()` resets `tradeJournal`, `cachy_journal_wal_v1`, `cachy_journal_grid_ids_v1`, and `CachyJournalDB` only after explicit save + second confirmation while holding open grid fills for trader decision.
 7. **Shallow Reactivity (`$state.raw`) & Retirement of `beyondLimit`:**
@@ -77,6 +78,10 @@ Moving the journal to IndexedDB (`CachyJournalDB`) resolves the quota and increm
 
 ## Implementation status
 
-- **Stage 1 (PR #4980):** Implemented `src/services/journalStorageService.ts` (`CachyJournalDB`, atomic migration + fingerprint verification, bounded CAS WAL, `botId`/`ruleId` grid-fill receipt, `ADR-0032` fail-closed guards, quota classification) and registered `CachyJournalDB` in `src/services/appReset.ts`. No live store callers yet.
-- **Stage 2 (planned):** Wire `JournalManager` (`$state.raw`, `hydrationState`, `persistNow`, `flush`, retire `beyondLimit`), `rmsService.assessDailyLoss()` fail-closed hydration gate, and `liveGridFillHold` sync reader/reset.
-- **Stage 3 (planned):** Wire `backupService.ts` and `autoBackupService.svelte.ts` to IndexedDB, add proactive quota warning UI, add 5,000+ entry benchmarks, update architecture diagram/whitepaper, and mark this ADR `Accepted`.
+- **Stage 1 (PR #4980):** Implemented `src/services/journalStorageService.ts` and `src/services/journalWalService.ts` (`CachyJournalDB`, non-destructive migration + fingerprint/TOCTOU verification, bounded per-tab WALs with `lastFlushedSeqByTab` and `opId` pruning, `botId`/`ruleId` grid-fill receipt, `ADR-0032` fail-closed guards & save-proof `clearAll`, reset latch `beginReset()`, quota classification) and registered `CachyJournalDB` in `src/services/appReset.ts`. No live store callers yet.
+- **Stage 2 preconditions (mandatory before wiring live store):**
+  - `rmsService.assessDailyLoss()` must fail closed whenever `journalState.hydrationState !== "ready"`.
+  - `liveGridFillHold.ts` (`journalOnDevice`, `unreadableJournal`, `resetUnreadableJournal`) must read WAL + Grid-ID receipt + IDB and reset WAL/receipt/IDB on ADR-0032 confirmation.
+  - `JournalManager` must check `beginReset()` / reset latch on `pagehide` (`persistNow()`) so factory reset cannot be undone by unload persistence.
+  - `backupService.ts` and `autoBackupService.svelte.ts` must either read/write via `journalStorageService` in the same PR or legacy `tradeJournal` removal must wait until they do.
+- **Stage 3 (planned):** Proactive quota warning UI, 5,000+ entry benchmarks, architecture diagram/whitepaper update, and flipping this ADR to `Accepted`.

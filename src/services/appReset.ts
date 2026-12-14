@@ -95,7 +95,7 @@ export function registerResetCoordinator(): () => void {
             // grace period either way, so no completion tracking is needed.
             dbService.close();
             void storageService.close();
-            void journalStorageService.close();
+            void journalStorageService.beginReset();
         } catch (error) {
             logger.error(
                 "general",
@@ -161,7 +161,7 @@ async function clearIndexedDb(): Promise<void> {
     try {
         dbService.close();
         await storageService.close();
-        await journalStorageService.close();
+        await journalStorageService.beginReset();
     } catch {
         // Closing is an optimization; deletion below stays best effort.
     }

@@ -15,8 +15,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import { dbService } from "./dbService";
+import { journalStorageService } from "./journalStorageService";
 import { storageService } from "./storageService";
 import {
     registerResetCoordinator,
@@ -91,7 +92,13 @@ function restoreBroadcastChannel(original: unknown): void {
 }
 
 describe("wipeLocalData", () => {
-    it("deletes all app IndexedDB databases and clears localStorage", async () => {
+    afterEach(() => {
+        journalStorageService.endReset();
+        vi.restoreAllMocks();
+    });
+
+    it("deletes all app IndexedDB databases, latches journalStorageService, and clears localStorage", async () => {
+        const beginResetSpy = vi.spyOn(journalStorageService, "beginReset");
         localStorage.setItem("cachy_settings", "{}");
         for (const name of ["cachy_db", "CachyDB", "CachySecurityDB", "CachyJournalDB"]) {
             const db = await createDb(name);
@@ -100,12 +107,27 @@ describe("wipeLocalData", () => {
 
         await wipeLocalData();
 
+        expect(beginResetSpy).toHaveBeenCalledTimes(1);
         const names = await databaseNames();
         expect(names).not.toContain("cachy_db");
         expect(names).not.toContain("CachyDB");
         expect(names).not.toContain("CachySecurityDB");
         expect(names).not.toContain("CachyJournalDB");
         expect(localStorage.length).toBe(0);
+    });
+
+    it("falls back to KNOWN_DB_NAMES including CachyJournalDB when indexedDB.databases() throws", async () => {
+        const db = await createDb("CachyJournalDB");
+        db.close();
+        const origDatabases = indexedDB.databases;
+        indexedDB.databases = () => Promise.reject(new Error("unsupported"));
+        try {
+            await wipeLocalData();
+        } finally {
+            indexedDB.databases = origDatabases;
+        }
+        const names = await databaseNames();
+        expect(names).not.toContain("CachyJournalDB");
     });
 
     it("also removes databases discovered by enumeration beyond the known set", async () => {
