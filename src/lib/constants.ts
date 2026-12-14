@@ -31,6 +31,11 @@ export const CONSTANTS = {
   LOCAL_STORAGE_SETTINGS_KEY: "cryptoCalculatorSettings",
   LOCAL_STORAGE_TRADE_KEY: "cachy_trade_store",
   LOCAL_STORAGE_JOURNAL_KEY: "tradeJournal",
+  // FEAT-0959 / ADR-0036: IndexedDB journal database + synchronous WAL & grid-fill receipt.
+  INDEXED_DB_JOURNAL_NAME: "CachyJournalDB",
+  INDEXED_DB_JOURNAL_VERSION: 1,
+  LOCAL_STORAGE_JOURNAL_WAL_KEY: "cachy_journal_wal_v1",
+  LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY: "cachy_journal_grid_ids_v1",
   LOCAL_STORAGE_PRESETS_KEY: "cryptoCalculatorPresets",
   // FEAT-0013. Class A, and deliberately its own key rather than a corner of
   // the settings blob: the kill switch is written synchronously on every
