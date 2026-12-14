@@ -25,6 +25,7 @@ import { utcDayStart } from "../utils/utcDay";
 import {
   clearAllRepairCooldowns,
   clearRepairCooldownForTrade,
+  withCooldownBatchSync,
 } from "../services/repairCooldown";
 
 const JOURNAL_DISPLAY_LIMIT = 1000;
@@ -476,36 +477,42 @@ export class JournalManager {
     return true;
   }
 
+  private applyEntryUpdate(
+    current: JournalEntry,
+    updatedEntry: JournalEntry,
+  ): JournalEntry {
+    // BUG-0499: the writer guarantees a close day. A transition from an
+    // open state to a closed one happens now, so stamp it when the update
+    // carries none. Unrelated edits to an already-closed entry never touch
+    // the stamp — rewriting history would misattribute the close.
+    const closingNow =
+      !CLOSED_JOURNAL_STATUSES.has(current.status) &&
+      CLOSED_JOURNAL_STATUSES.has(coerceJournalStatus(updatedEntry.status)) &&
+      !updatedEntry.exitDate;
+    const nextEntry = closingNow
+      ? { ...updatedEntry, exitDate: new Date().toISOString() }
+      : updatedEntry;
+
+    // Clear stale repair cooldowns when prerequisites are edited (FEAT-0957).
+    const affectsBoth =
+      current.symbol !== nextEntry.symbol ||
+      current.entryDate !== nextEntry.entryDate ||
+      current.exitDate !== nextEntry.exitDate ||
+      current.date !== nextEntry.date ||
+      closingNow;
+    if (affectsBoth) {
+      clearRepairCooldownForTrade(nextEntry.id, ["atr", "mfe"]);
+    } else if (current.timeframe !== nextEntry.timeframe) {
+      clearRepairCooldownForTrade(nextEntry.id, ["atr"]);
+    }
+
+    return nextEntry;
+  }
+
   updateEntry(updatedEntry: JournalEntry) {
     const index = this.entries.findIndex((e) => String(e.id) === String(updatedEntry.id));
     if (index !== -1) {
-      // BUG-0499: the writer guarantees a close day. A transition from an
-      // open state to a closed one happens now, so stamp it when the update
-      // carries none. Unrelated edits to an already-closed entry never touch
-      // the stamp — rewriting history would misattribute the close.
-      const current = this.entries[index];
-      const closingNow =
-        !CLOSED_JOURNAL_STATUSES.has(current.status) &&
-        CLOSED_JOURNAL_STATUSES.has(coerceJournalStatus(updatedEntry.status)) &&
-        !updatedEntry.exitDate;
-      const nextEntry = closingNow
-        ? { ...updatedEntry, exitDate: new Date().toISOString() }
-        : updatedEntry;
-      this.entries[index] = nextEntry;
-
-      // Clear stale repair cooldowns when prerequisites are edited (FEAT-0957).
-      const affectsBoth =
-        current.symbol !== nextEntry.symbol ||
-        current.entryDate !== nextEntry.entryDate ||
-        current.exitDate !== nextEntry.exitDate ||
-        current.date !== nextEntry.date ||
-        closingNow;
-      if (affectsBoth) {
-        clearRepairCooldownForTrade(nextEntry.id, ["atr", "mfe"]);
-      } else if (current.timeframe !== nextEntry.timeframe) {
-        clearRepairCooldownForTrade(nextEntry.id, ["atr"]);
-      }
-
+      this.entries[index] = this.applyEntryUpdate(this.entries[index], updatedEntry);
       this.scheduleSave();
     }
   }
@@ -520,6 +527,38 @@ export class JournalManager {
       const current = this.entries[index];
       this.updateEntry({ ...current, ...partial });
     }
+  }
+
+  /**
+   * Atomically applies partial updates across multiple entries in a single
+   * store mutation and a single debounced save (`FEAT-0958`).
+   */
+  patchEntries(
+    patches: ReadonlyArray<{ id: string | number; partial: Partial<JournalEntry> }>,
+  ): number {
+    if (patches.length === 0) return 0;
+
+    const patchById = new Map<string, Partial<JournalEntry>>();
+    for (const p of patches) {
+      const key = String(p.id);
+      const prev = patchById.get(key);
+      patchById.set(key, prev ? { ...prev, ...p.partial } : p.partial);
+    }
+
+    let applied = 0;
+    const nextEntries = withCooldownBatchSync(() =>
+      this.entries.map((current) => {
+        const partial = patchById.get(String(current.id));
+        if (!partial) return current;
+        applied++;
+        return this.applyEntryUpdate(current, { ...current, ...partial });
+      }),
+    );
+
+    if (applied === 0) return 0;
+    this.entries = nextEntries;
+    this.scheduleSave();
+    return applied;
   }
 
   deleteEntry(id: string | number) {
@@ -726,6 +765,7 @@ registerJournalRepairPort({
   },
   updateEntry: (entry) => journalState.updateEntry(entry),
   patchEntry: (id, partial) => journalState.patchEntry(id, partial),
+  patchEntries: (patches) => journalState.patchEntries(patches),
 });
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks

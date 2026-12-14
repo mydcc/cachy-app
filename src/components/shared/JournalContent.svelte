@@ -24,8 +24,13 @@
     import { app } from "../../services/app";
     import { imgbbService } from "../../services/imgbbService";
     import { calculator } from "../../lib/calculator";
-    import { calculateTradeRMultiple } from "../../lib/calculators/stats";
+    import {
+        calculateTradeRMultiple,
+        isClosedTradeStatus,
+    } from "../../lib/calculators/stats";
+    import { normalizeRepairTimeframe } from "../../lib/journalEntry";
     import { sortJournalRows } from "../../lib/journalSort";
+    import { dataRepairService } from "../../services/dataRepairService";
     import {
         isJournalDateInRange,
         journalDateRange,
@@ -52,6 +57,7 @@
     import JournalCharts from "./journal/JournalCharts.svelte";
     import JournalDeepDive from "./journal/JournalDeepDive.svelte";
     import JournalBotCards from "./journal/JournalBotCards.svelte";
+    import JournalBulkTimeframeBar from "./journal/JournalBulkTimeframeBar.svelte";
     import {
         applyGridMarks,
         botTrackRecordsBase,
@@ -707,6 +713,257 @@
         sortTrades(displayTrades, sortField, sortDirection),
     );
 
+    // --- FEAT-0958: fail-closed multi-select & bulk timeframe assignment ---
+    let selectedIds = $state(new Set<string>());
+    let isBulkRepairing = $state(false);
+    let bulkRepairingCount = $state(0);
+    let bulkRepairDone = $state(0);
+    let lastFilterSignature = "";
+
+    $effect(() => {
+        const filterSignature = [
+            journalSearchQuery,
+            journalFilterStatus,
+            selectedTag,
+            selectedSymbol,
+            tradeMode,
+            originFilter,
+            selectedBotId,
+            filterDateStart,
+            filterDateEnd,
+        ].join("\0");
+        const currentFiltered = processedTrades;
+        const hasSelection = untrack(() => selectedIds.size > 0);
+        const visibleIds = hasSelection
+            ? new Set(currentFiltered.map((t) => String(t.id)))
+            : null;
+
+        untrack(() => {
+            if (lastFilterSignature !== "" && filterSignature !== lastFilterSignature) {
+                if (selectedIds.size > 0) {
+                    selectedIds = new Set();
+                }
+            } else if (visibleIds) {
+                let changed = false;
+                const pruned = new Set<string>();
+                for (const id of selectedIds) {
+                    if (visibleIds.has(id)) {
+                        pruned.add(id);
+                    } else {
+                        changed = true;
+                    }
+                }
+                if (changed) selectedIds = pruned;
+            }
+            lastFilterSignature = filterSignature;
+        });
+    });
+
+    let selectedEntries = $derived.by(() => {
+        if (selectedIds.size === 0) return [];
+        return processedTrades.filter((t) => selectedIds.has(String(t.id)));
+    });
+
+    function toggleTradeSelection(id: number | string) {
+        const key = String(id);
+        const next = new Set(selectedIds);
+        if (next.has(key)) {
+            next.delete(key);
+        } else {
+            next.add(key);
+        }
+        selectedIds = next;
+    }
+
+    function toggleManyTradeSelection(ids: Array<number | string>, select: boolean) {
+        const next = new Set(selectedIds);
+        for (const id of ids) {
+            const key = String(id);
+            if (select) {
+                next.add(key);
+            } else {
+                next.delete(key);
+            }
+        }
+        selectedIds = next;
+    }
+
+    function selectAllFilteredTrades() {
+        selectedIds = new Set(processedTrades.map((t) => String(t.id)));
+    }
+
+    function failureReasonLabel(reason?: string): string | null {
+        switch (reason) {
+            case "no-klines":
+                return $_("journal.drawer.repairDiagnostics.noKlines");
+            case "api-error":
+                return $_("journal.drawer.repairDiagnostics.apiError");
+            case "truncated-window":
+                return $_("journal.drawer.repairDiagnostics.truncatedWindow");
+            case "invalid-date-range":
+                return $_("journal.drawer.repairDiagnostics.invalidDateRange");
+            case "stale":
+                return $_("journal.bulkTimeframe.reasonStale");
+            default:
+                return null;
+        }
+    }
+
+    async function handleBulkTimeframeApply(
+        targetTimeframe: string,
+        overwriteExisting: boolean,
+    ) {
+        if (isBulkRepairing) return;
+        const normalizedTarget = normalizeRepairTimeframe(targetTimeframe);
+        if (!normalizedTarget) return;
+
+        const patches: Array<{ id: string | number; partial: Partial<JournalEntry> }> = [];
+        const repairIds: Array<string | number> = [];
+
+        for (const trade of selectedEntries) {
+            const currentTf = normalizeRepairTimeframe(trade.timeframe);
+            const shouldPatch =
+                !currentTf || (overwriteExisting && currentTf !== normalizedTarget);
+            const isAtrEligible = !trade.isPaper && isClosedTradeStatus(trade.status);
+
+            if (shouldPatch) {
+                // Only clear ATR when the trade is eligible for ATR repair;
+                // open/paper trades preserve any existing ATR on label updates.
+                patches.push({
+                    id: trade.id,
+                    partial: isAtrEligible
+                        ? { timeframe: normalizedTarget, atrValue: undefined }
+                        : { timeframe: normalizedTarget },
+                });
+                if (isAtrEligible) {
+                    repairIds.push(trade.id);
+                }
+            } else if (
+                isAtrEligible &&
+                !trade.atrValue &&
+                currentTf === normalizedTarget
+            ) {
+                repairIds.push(trade.id);
+            }
+        }
+
+        if (patches.length === 0 && repairIds.length === 0) return;
+
+        const applied = patches.length > 0 ? journalState.patchEntries(patches) : 0;
+        selectedIds = new Set();
+
+        if (repairIds.length === 0) {
+            uiState.showToast(
+                $_("journal.bulkTimeframe.appliedNoRepair", {
+                    values: { count: applied, timeframe: normalizedTarget },
+                }),
+                "success",
+            );
+            return;
+        }
+
+        isBulkRepairing = true;
+        bulkRepairingCount = repairIds.length;
+        bulkRepairDone = 0;
+        try {
+            const result = await dataRepairService.repairTradesAtr(
+                repairIds,
+                (current, total) => {
+                    bulkRepairDone = current;
+                    if (total > 0) bulkRepairingCount = total;
+                },
+            );
+            if (result.failed > 0) {
+                const reasonText = failureReasonLabel(result.lastFailureReason);
+                if (applied === 0) {
+                    uiState.showToast(
+                        reasonText
+                            ? $_("journal.bulkTimeframe.retryPartialWithReason", {
+                                  values: {
+                                      repaired: result.repaired,
+                                      failed: result.failed,
+                                      reason: reasonText,
+                                  },
+                              })
+                            : $_("journal.bulkTimeframe.retryPartial", {
+                                  values: {
+                                      repaired: result.repaired,
+                                      failed: result.failed,
+                                  },
+                              }),
+                        "warning",
+                    );
+                } else {
+                    uiState.showToast(
+                        reasonText
+                            ? $_("journal.bulkTimeframe.appliedPartialWithReason", {
+                                  values: {
+                                      count: applied,
+                                      timeframe: normalizedTarget,
+                                      repaired: result.repaired,
+                                      failed: result.failed,
+                                      reason: reasonText,
+                                  },
+                              })
+                            : $_("journal.bulkTimeframe.appliedPartial", {
+                                  values: {
+                                      count: applied,
+                                      timeframe: normalizedTarget,
+                                      repaired: result.repaired,
+                                      failed: result.failed,
+                                  },
+                              }),
+                        "warning",
+                    );
+                }
+            } else if (applied === 0) {
+                uiState.showToast(
+                    $_("journal.bulkTimeframe.retrySuccess", {
+                        values: {
+                            timeframe: normalizedTarget,
+                            repaired: result.repaired,
+                        },
+                    }),
+                    "success",
+                );
+            } else {
+                uiState.showToast(
+                    $_("journal.bulkTimeframe.appliedSuccess", {
+                        values: {
+                            count: applied,
+                            timeframe: normalizedTarget,
+                            repaired: result.repaired,
+                        },
+                    }),
+                    "success",
+                );
+            }
+        } catch {
+            uiState.showToast(
+                applied === 0
+                    ? $_("journal.bulkTimeframe.retryPartial", {
+                          values: {
+                              repaired: 0,
+                              failed: repairIds.length,
+                          },
+                      })
+                    : $_("journal.bulkTimeframe.appliedPartial", {
+                          values: {
+                              count: applied,
+                              timeframe: normalizedTarget,
+                              repaired: 0,
+                              failed: repairIds.length,
+                          },
+                      }),
+                "warning",
+            );
+        } finally {
+            isBulkRepairing = false;
+            bulkRepairingCount = 0;
+            bulkRepairDone = 0;
+        }
+    }
+
     function handleSort(field: SortField) {
         if (sortField === field) {
             sortDirection = sortDirection === "asc" ? "desc" : "asc";
@@ -1056,6 +1313,30 @@
                 </div>
             {/if}
 
+            {#if isBulkRepairing}
+                <div
+                    class="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] text-xs text-[var(--text-secondary)]"
+                    data-testid="journal-bulk-repair-status"
+                >
+                    <span>
+                        {$_("journal.bulkTimeframe.repairingProgress", {
+                            values: {
+                                current: bulkRepairDone,
+                                count: bulkRepairingCount,
+                            },
+                        })}
+                    </span>
+                </div>
+            {:else if selectedEntries.length > 0}
+                <JournalBulkTimeframeBar
+                    {selectedEntries}
+                    filteredTotalCount={processedTrades.length}
+                    onApply={handleBulkTimeframeApply}
+                    onSelectAllFiltered={selectAllFilteredTrades}
+                    onClearSelection={() => (selectedIds = new Set())}
+                />
+            {/if}
+
             <div class="glass-panel border border-[var(--border-color)] rounded-xl bg-[var(--bg-primary)] overflow-hidden shadow-sm">
                 <JournalTable
                     trades={sortedTrades || []}
@@ -1065,10 +1346,13 @@
                     bind:itemsPerPage
                     {columnVisibility}
                     {groupBySymbol}
+                    {selectedIds}
                     onSort={(field) => handleSort(field as SortField)}
                     onDeleteTrade={(id) => confirmDeleteTrade(id)}
                     onPageChange={(page) => (currentPage = page)}
                     onOpenTradeDetail={openTradeDetail}
+                    onToggleSelect={toggleTradeSelection}
+                    onToggleSelectMany={toggleManyTradeSelection}
                 />
                 {#if processedTrades.length === 0 && journalState.entries.length > 0}
                     <div

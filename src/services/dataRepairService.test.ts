@@ -6,6 +6,9 @@ import { apiService } from "./apiService";
 // Mock the dependencies (same pattern as src/benchmarks/dataRepair.test.ts)
 vi.mock("./apiService", () => {
   return {
+    ApiStatusError: class extends Error {
+      status = 500;
+    },
     apiService: {
       fetchBitunixKlines: vi.fn(),
       fetchBitgetKlines: vi.fn(),
@@ -93,6 +96,19 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     journalState.updateEntry = vi.fn();
+    journalState.patchEntries = vi.fn((patches) => {
+      let count = 0;
+      for (const { id, partial } of patches) {
+        const existing = journalState.entries.find(
+          (e: { id: string | number }) => String(e.id) === String(id),
+        );
+        if (existing) {
+          journalState.updateEntry({ ...existing, ...partial } as never);
+          count++;
+        }
+      }
+      return count;
+    });
   });
 
   it("never persists MFE/MAE from a truncated window (partial coverage -> failed)", async () => {
@@ -414,5 +430,111 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
     (journalState.entries[0] as { date?: string }).date = "invalid";
     const invalidDateRes = await dataRepairService.repairTradeAtr("target-1");
     expect(invalidDateRes).toEqual({ ok: false, reason: "invalid-date-range" });
+  });
+
+  it("repairs ATR only for explicitly requested closed real trades in repairTradesAtr (FEAT-0958)", async () => {
+    const entryTs = new Date("2026-02-01T10:00:00.000Z").getTime();
+    const stepMs = 60 * 60 * 1000;
+    const candles = Array.from({ length: 30 }, (_, i) => ({
+      time: entryTs - (29 - i) * stepMs,
+      open: 100,
+      high: 102,
+      low: 98,
+      close: 101,
+      volume: 10,
+    }));
+
+    journalState.entries = [
+      {
+        id: "bulk-1",
+        symbol: "BTCUSDT",
+        status: "Won",
+        timeframe: "1h",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(entryTs + stepMs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: false,
+      },
+      {
+        id: "bulk-1b",
+        symbol: "BTCUSDT",
+        status: "Lost",
+        timeframe: "1h",
+        entryDate: new Date(entryTs + stepMs).toISOString(),
+        exitDate: new Date(entryTs + 2 * stepMs).toISOString(),
+        date: new Date(entryTs + stepMs).toISOString(),
+        tradeType: "short",
+        entryPrice: 100,
+        isPaper: false,
+      },
+      {
+        id: "bulk-2-paper",
+        symbol: "BTCUSDT",
+        status: "Won",
+        timeframe: "1h",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(entryTs + stepMs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: true,
+      },
+      {
+        id: "unselected-3",
+        symbol: "ETHUSDT",
+        status: "Won",
+        timeframe: "1h",
+        entryDate: new Date(entryTs).toISOString(),
+        exitDate: new Date(entryTs + stepMs).toISOString(),
+        date: new Date(entryTs).toISOString(),
+        tradeType: "long",
+        entryPrice: 100,
+        isPaper: false,
+      },
+    ] as never[];
+
+    vi.mocked(apiService.fetchBitunixKlines).mockResolvedValue(candles as never);
+    vi.mocked(apiService.fetchBitgetKlines).mockResolvedValue([]);
+    vi.mocked(journalState.updateEntry).mockClear();
+    vi.mocked(journalState.patchEntries).mockClear();
+
+    const summary = await dataRepairService.repairTradesAtr([
+      "bulk-1",
+      "bulk-1b",
+      "bulk-2-paper",
+    ]);
+
+    expect(summary).toEqual({
+      processed: 2,
+      failed: 0,
+      repaired: 2,
+      lastFailureReason: undefined,
+    });
+    // Both trades in the BTCUSDT 1h chunk are flushed in one batch call
+    expect(journalState.patchEntries).toHaveBeenCalledTimes(1);
+    expect(journalState.updateEntry).toHaveBeenCalledTimes(2);
+    expect(journalState.updateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "bulk-1",
+        atrValue: expect.anything(),
+      }),
+    );
+
+    // Failure propagates lastFailureReason for accurate UI diagnostics
+    vi.mocked(apiService.fetchBitunixKlines).mockRejectedValue(
+      new Error("rate limit 429"),
+    );
+    vi.mocked(apiService.fetchBitgetKlines).mockRejectedValue(
+      new Error("rate limit 429"),
+    );
+    const failedSummary = await dataRepairService.repairTradesAtr(["bulk-1"]);
+    expect(failedSummary).toEqual({
+      processed: 1,
+      failed: 1,
+      repaired: 0,
+      lastFailureReason: "api-error",
+    });
   });
 });

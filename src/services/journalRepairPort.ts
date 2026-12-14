@@ -38,6 +38,10 @@ export interface JournalRepairPort {
   updateEntry(entry: JournalEntry): void;
   /** Atomically merges partial fields into the current entry by ID to avoid stale-snapshot overwrites. */
   patchEntry?(id: string | number, partial: Partial<JournalEntry>): void;
+  /** Atomically merges partial fields across multiple entries in one store update. */
+  patchEntries?(
+    patches: ReadonlyArray<{ id: string | number; partial: Partial<JournalEntry> }>,
+  ): number;
 }
 
 let registered: JournalRepairPort | null = null;
