@@ -322,6 +322,7 @@
           />
         </div>
         <Button
+          id="drawer-close-btn"
           variant="ghost-muted"
           size="xs"
           extraClasses=""

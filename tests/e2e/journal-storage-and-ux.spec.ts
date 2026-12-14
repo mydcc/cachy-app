@@ -16,11 +16,12 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 
 // Full Chromium (--headless=new) is required for IndexedDB + OPFS/storage APIs
 // across both local dev and CI (`npx playwright install --with-deps chromium`).
-test.use({ channel: "chromium" });
+// Block service workers so page.route() hermetically intercepts all network traffic.
+test.use({ channel: "chromium", serviceWorkers: "block" });
 
 function makeLegacyTrade(id: string, symbol: string, overrides: Record<string, unknown> = {}) {
     return {
@@ -59,6 +60,9 @@ async function setupDeterministicApp(
     await page.addInitScript((opts) => {
         if (!sessionStorage.getItem("__e2e_seeded")) {
             sessionStorage.setItem("__e2e_seeded", "1");
+            // Mark first-start init complete so app.setupFirstStart() does not
+            // overwrite showMarketActivity: false back to true.
+            localStorage.setItem("cachy_init_v501", "true");
             localStorage.setItem(
                 "cryptoCalculatorSettings",
                 JSON.stringify({
@@ -82,12 +86,22 @@ async function setupDeterministicApp(
         }
     }, options ?? {});
 
+    await page.routeWebSocket("**", (ws) => ws.close());
     await page.route("**/*", (route) => {
-        const url = route.request().url();
-        if (url.startsWith("blob:") || url.startsWith("data:")) {
+        const rawUrl = route.request().url();
+        let parsed: URL;
+        try {
+            parsed = new URL(rawUrl);
+        } catch {
+            return route.abort();
+        }
+        if (parsed.protocol === "blob:" || parsed.protocol === "data:") {
             return route.continue();
         }
-        if (url.startsWith("http://localhost:4173") && !url.includes("/api/klines")) {
+        if (
+            parsed.origin === "http://localhost:4173" &&
+            !parsed.pathname.startsWith("/api/")
+        ) {
             return route.continue();
         }
         return route.abort();
@@ -111,6 +125,12 @@ async function readIdbJournalRecords(
     page: Page,
 ): Promise<Array<Record<string, unknown>>> {
     return await page.evaluate(async () => {
+        if (typeof indexedDB.databases === "function") {
+            const dbs = await indexedDB.databases();
+            if (!dbs.some((d) => d.name === "CachyJournalDB")) {
+                return [];
+            }
+        }
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
             const req = indexedDB.open("CachyJournalDB");
             req.onsuccess = () => resolve(req.result);
@@ -133,16 +153,52 @@ async function readIdbJournalRecords(
     });
 }
 
+async function assertPopoverInsideAndHittable(
+    popover: Locator,
+    contentBox: { x: number; y: number; width: number; height: number },
+    viewportWidth: number,
+    viewportHeight: number,
+): Promise<void> {
+    await expect(popover).toBeVisible();
+    const box = await popover.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(Math.max(0, contentBox.x - 1));
+    expect(box!.x + box!.width).toBeLessThanOrEqual(
+        Math.min(viewportWidth, contentBox.x + contentBox.width + 1),
+    );
+    expect(box!.y).toBeGreaterThanOrEqual(Math.max(0, contentBox.y - 1));
+    expect(box!.y + box!.height).toBeLessThanOrEqual(
+        Math.min(viewportHeight, contentBox.y + contentBox.height + 1),
+    );
+
+    const firstControl = popover.locator("button, input").first();
+    await expect(firstControl).toBeVisible();
+    const controlBox = await firstControl.boundingBox();
+    expect(controlBox).not.toBeNull();
+    const hitInsidePopover = await popover.evaluate(
+        (panel, coords) => {
+            const hit = document.elementFromPoint(coords.x, coords.y);
+            return hit !== null && panel.contains(hit);
+        },
+        {
+            x: controlBox!.x + controlBox!.width / 2,
+            y: controlBox!.y + controlBox!.height / 2,
+        },
+    );
+    expect(hitInsidePopover).toBe(true);
+}
+
 test.describe("Journal Storage & UX (Real Browser E2E)", () => {
     test.setTimeout(90_000);
 
-    test("migrates legacy localStorage tradeJournal to IndexedDB and preserves record integrity across reload", async ({
+    test("migrates legacy localStorage tradeJournal to IndexedDB and preserves record integrity and order across reload", async ({
         page,
     }) => {
         await setupDeterministicApp(page, {
+            // Deliberately non-alphabetical IDs to verify _order preservation
             legacyTrades: [
-                makeLegacyTrade("e2e-mig-1", "BTCUSDT", { timeframe: "1h" }),
-                makeLegacyTrade("e2e-mig-2", "ETHUSDT", { timeframe: "4h", totalNetProfit: "250" }),
+                makeLegacyTrade("e2e-mig-z", "BTCUSDT", { timeframe: "1h" }),
+                makeLegacyTrade("e2e-mig-a", "ETHUSDT", { timeframe: "4h", totalNetProfit: "250" }),
             ],
         });
 
@@ -151,35 +207,48 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
         await expect(tableView.getByText("BTCUSDT")).toBeVisible({ timeout: 10000 });
         await expect(tableView.getByText("ETHUSDT")).toBeVisible();
 
-        // Migration should have cleared legacy localStorage key and persisted exact records in CachyJournalDB
+        // Migration should have cleared legacy localStorage key and persisted exact records + _order in CachyJournalDB
         await expect
-            .poll(async () => {
-                const legacyCleared = await page.evaluate(
-                    () => localStorage.getItem("tradeJournal") === null,
-                );
-                const records = await readIdbJournalRecords(page);
-                return {
-                    legacyCleared,
-                    count: records.length,
-                    byId: Object.fromEntries(
-                        records.map((r) => [
-                            String(r.id),
-                            {
-                                symbol: r.symbol,
-                                timeframe: r.timeframe,
-                                totalNetProfit: r.totalNetProfit,
-                            },
-                        ]),
-                    ),
-                };
-            })
+            .poll(
+                async () => {
+                    const legacyCleared = await page.evaluate(
+                        () => localStorage.getItem("tradeJournal") === null,
+                    );
+                    const records = await readIdbJournalRecords(page);
+                    const sorted = [...records].sort(
+                        (a, b) => Number(a._order ?? 0) - Number(b._order ?? 0),
+                    );
+                    return {
+                        legacyCleared,
+                        ordered: sorted.map((r) => ({
+                            id: r.id,
+                            order: r._order,
+                            symbol: r.symbol,
+                            timeframe: r.timeframe,
+                            totalNetProfit: r.totalNetProfit,
+                        })),
+                    };
+                },
+                { timeout: 15_000 },
+            )
             .toEqual({
                 legacyCleared: true,
-                count: 2,
-                byId: {
-                    "e2e-mig-1": { symbol: "BTCUSDT", timeframe: "1h", totalNetProfit: "100" },
-                    "e2e-mig-2": { symbol: "ETHUSDT", timeframe: "4h", totalNetProfit: "250" },
-                },
+                ordered: [
+                    {
+                        id: "e2e-mig-z",
+                        order: 0,
+                        symbol: "BTCUSDT",
+                        timeframe: "1h",
+                        totalNetProfit: "100",
+                    },
+                    {
+                        id: "e2e-mig-a",
+                        order: 1,
+                        symbol: "ETHUSDT",
+                        timeframe: "4h",
+                        totalNetProfit: "250",
+                    },
+                ],
             });
 
         // Hard reload: entries must hydrate from IndexedDB without localStorage
@@ -190,11 +259,12 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
         await expect(page.getByTestId("journal-table-view").getByText("ETHUSDT")).toBeVisible();
     });
 
-    for (const width of [390, 768, 1024, 1280]) {
-        test(`keeps Tab I Period and Filters popovers inside Journal window and viewport at ${width}px`, async ({
+    for (const width of [390, 641, 670, 768, 1024, 1280]) {
+        test(`keeps Tab I Period and Filters popovers inside Journal window and hittable at ${width}px`, async ({
             page,
         }) => {
-            await page.setViewportSize({ width, height: 900 });
+            const height = 900;
+            await page.setViewportSize({ width, height });
             await setupDeterministicApp(page, {
                 legacyTrades: [makeLegacyTrade("e2e-pop-1", "BTCUSDT", { timeframe: "1h" })],
             });
@@ -210,28 +280,21 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
 
             // 1. Period popover
             await page.locator("#journal-timeframe-popover-btn").click();
-            const periodPopover = page.getByTestId("date-range-bar");
-            await expect(periodPopover).toBeVisible();
-            await expect(periodPopover.getByRole("button").first()).toBeVisible();
-            const periodBox = await periodPopover.boundingBox();
-            expect(periodBox).not.toBeNull();
-            expect(periodBox!.x).toBeGreaterThanOrEqual(Math.max(0, contentBox!.x - 1));
-            expect(periodBox!.x + periodBox!.width).toBeLessThanOrEqual(
-                Math.min(width, contentBox!.x + contentBox!.width + 1),
+            await assertPopoverInsideAndHittable(
+                page.getByTestId("date-range-bar"),
+                contentBox!,
+                width,
+                height,
             );
-            expect(periodBox!.y).toBeGreaterThanOrEqual(contentBox!.y - 1);
 
             // 2. Filters popover
             await page.locator("#journal-filter-popover-btn").click();
-            const filterPopover = page.getByTestId("filter-popover");
-            await expect(filterPopover).toBeVisible();
-            const filterBox = await filterPopover.boundingBox();
-            expect(filterBox).not.toBeNull();
-            expect(filterBox!.x).toBeGreaterThanOrEqual(Math.max(0, contentBox!.x - 1));
-            expect(filterBox!.x + filterBox!.width).toBeLessThanOrEqual(
-                Math.min(width, contentBox!.x + contentBox!.width + 1),
+            await assertPopoverInsideAndHittable(
+                page.getByTestId("filter-popover"),
+                contentBox!,
+                width,
+                height,
             );
-            expect(filterBox!.y).toBeGreaterThanOrEqual(contentBox!.y - 1);
         });
     }
 
@@ -262,12 +325,15 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
 
         // Poll IndexedDB directly before reload so commitChanges() is proven, not only WAL replay
         await expect
-            .poll(async () => {
-                const records = await readIdbJournalRecords(page);
-                return Object.fromEntries(
-                    records.map((r) => [String(r.id), r.timeframe ?? null]),
-                );
-            })
+            .poll(
+                async () => {
+                    const records = await readIdbJournalRecords(page);
+                    return Object.fromEntries(
+                        records.map((r) => [String(r.id), r.timeframe ?? null]),
+                    );
+                },
+                { timeout: 15_000 },
+            )
             .toEqual({
                 "e2e-bulk-1": "4h",
                 "e2e-bulk-2": "1h",
@@ -285,7 +351,7 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
         await expect(drawerSelect).toHaveAttribute("data-value", "4h");
 
         // Close drawer before clicking bystander row underneath backdrop
-        await page.locator(".trade-detail-drawer").getByRole("button", { name: /close/i }).click();
+        await page.locator("#drawer-close-btn").click();
         await expect(drawerSelect).toBeHidden({ timeout: 5000 });
 
         // Switch to bystander row and verify it stayed 1h

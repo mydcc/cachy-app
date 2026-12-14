@@ -295,6 +295,7 @@ jobs:
   e2e-journal:
     name: Journal E2E (Chromium)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
     steps:
       - uses: actions/checkout@v6

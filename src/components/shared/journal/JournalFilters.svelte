@@ -576,6 +576,7 @@
 <style>
     .journal-filters {
         position: relative;
+        container-type: inline-size;
         background: var(--bg-tertiary);
         border-radius: var(--border-radius);
         padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
@@ -787,7 +788,9 @@
             justify-content: space-between;
             margin-left: 0;
         }
+    }
 
+    @container (max-width: 720px) {
         .toolbar-row {
             position: relative;
         }
@@ -796,12 +799,16 @@
             position: static;
         }
 
-        .popover-panel-timeframe,
+        .popover-panel-timeframe {
+            left: 0;
+            right: auto;
+            width: min(21rem, 100%);
+        }
+
         .popover-panel-filters {
             left: 0;
-            right: 0;
-            width: auto;
-            max-width: 100%;
+            right: auto;
+            width: min(24rem, 100%);
         }
     }
 </style>
