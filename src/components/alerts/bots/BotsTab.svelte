@@ -611,7 +611,7 @@
         // was unreadable waits for the trader's answer like its stored copy: its
         // entry must not reach the new journal first.
         const held = heldFillIds();
-        journalState.entries = journalState.entries.filter((entry) => !held.has(String(entry.id)));
+        journalState.deleteEntries(held);
         journalText = "";
         journalSaved = false;
         journalResetAsked = false;

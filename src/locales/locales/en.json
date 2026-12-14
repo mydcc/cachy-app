@@ -5281,6 +5281,8 @@
     "dailyLossUnmeasurableNoExitDate": "Order refused: {field} is set, but a closed trade has no close date, so it cannot be attributed to today. Set its exit date and retry. The order was not sent.",
     "dailyLossUnmeasurableUnknownStatus": "Order refused: {field} is set, but a trade has a status the counter cannot attribute. Fix its status and retry. The order was not sent.",
     "dailyLossUnmeasurableStaleSync": "Order refused: {field} is set, but synced trades need today's position-history sync to prove nothing closed since. Run the Bitunix history sync and retry. The order was not sent.",
+    "dailyLossUnmeasurableJournalLoading": "Order refused: {field} is set, and the trading journal is still loading from storage. Wait a moment and retry. The order was not sent.",
+    "dailyLossUnmeasurableJournalUnreadable": "Order refused: {field} is set, but the trading journal could not be read. Resolve or reset the unreadable journal before placing orders. The order was not sent.",
     "unsupportedOrderType": "Order refused: {exchange} does not support the {orderType} order type. The order was not sent.",
     "unsupportedTimeInForce": "Order refused: {exchange} does not accept the time in force {timeInForce}. The order was not sent.",
     "unsupportedTpSlAtEntry": "Order refused: {exchange} cannot carry a take profit and stop loss on the entry order. They would have been dropped silently and the position would have opened unprotected.",

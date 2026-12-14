@@ -19,6 +19,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as backupService from "./backupService";
 import { CONSTANTS } from "../lib/constants";
+import { journalStorageService } from "./journalStorageService";
 
 // Mock $app/env
 vi.mock("$app/env", () => ({
@@ -47,9 +48,10 @@ Object.defineProperty(window, "localStorage", {
 });
 
 describe("backupService", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorageMock.clear();
     vi.clearAllMocks();
+    await journalStorageService.clearAll({ confirmed: true });
   });
 
   const validSettings = JSON.stringify({ theme: "dark" });
@@ -377,9 +379,8 @@ describe("backupService", () => {
       // The exporter writes `settings: null` when the live store is corrupt;
       // that must not take the other sections down with it (BUG-0721).
       expect(result.success).toBe(true);
-      expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBe(
-        JSON.stringify([{ id: "trade-1" }]),
-      );
+      const restoredRecords = await journalStorageService.exportAllRecords();
+      expect(restoredRecords.map((r) => ({ id: r.id }))).toEqual([{ id: "trade-1" }]);
     });
 
     it("rejects an encrypted backup that declares an unsupported KDF hash", async () => {
@@ -562,7 +563,10 @@ describe("backupService", () => {
       expect(result.success).toBe(true);
       expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY)).toBe(legitimateData.settings);
       expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_PRESETS_KEY)).toBe(legitimateData.presets);
-      expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBe(legitimateData.journal);
+      const restoredRecords = await journalStorageService.exportAllRecords();
+      expect(restoredRecords.map((r) => ({ id: r.id, pair: (r as unknown as { pair?: string }).pair }))).toEqual([
+        { id: "trade-1", pair: "ETHUSDT" },
+      ]);
       expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_TRADE_KEY || "cachy_trade_store")).toBe(
         legitimateData.tradeState,
       );

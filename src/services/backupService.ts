@@ -20,6 +20,7 @@ import { CONSTANTS } from "../lib/constants";
 import { CREDENTIAL_SCHEMA_VERSION } from "../stores/settings/accounts";
 import { SENSITIVE_KEYS } from "../stores/settings/secretsLoader";
 import { cryptoService } from "./cryptoService";
+import { journalStorageService } from "./journalStorageService";
 import { safeLocalStorage } from "../utils/storageWrapper";
 
 // Version 4: PBKDF2 600k Iterations + Strict Data Validation
@@ -578,10 +579,23 @@ export async function getBackupPayload(password?: string): Promise<BackupFile | 
     }
   };
 
+  let journalPayload: string | null;
+  const walCheck = journalStorageService.readWal();
+  if (!walCheck.ok && walCheck.reason === "corrupt") {
+    journalPayload = null;
+  } else {
+    const idbRecords = await journalStorageService.exportAllRecords();
+    if (idbRecords.length > 0) {
+      journalPayload = JSON.stringify(idbRecords);
+    } else {
+      journalPayload = getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+    }
+  }
+
   const rawData: BackupData = {
     settings: getValidatedData(CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY),
     presets: getValidatedData(CONSTANTS.LOCAL_STORAGE_PRESETS_KEY),
-    journal: getValidatedData(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY),
+    journal: journalPayload,
     tradeState: getValidatedData(
       CONSTANTS.LOCAL_STORAGE_TRADE_KEY || "cachy_trade_store",
     ),
@@ -809,7 +823,22 @@ export async function restoreFromBackup(
     };
     restoreField(settingsPayload, CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY);
     restoreField(data.presets, CONSTANTS.LOCAL_STORAGE_PRESETS_KEY);
-    restoreField(data.journal, CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+    if (data.journal) {
+      try {
+        const parsed = JSON.parse(data.journal);
+        if (Array.isArray(parsed)) {
+          await journalStorageService.commitChanges({
+            replaceAll: parsed,
+          });
+          safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        }
+      } catch {
+        restoreField(data.journal, CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+      }
+    } else if (fullReplace) {
+      await journalStorageService.clearAll({ confirmed: true });
+      safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+    }
     restoreField(data.tradeState, CONSTANTS.LOCAL_STORAGE_TRADE_KEY || "cachy_trade_store");
     if (data.theme) {
       const sanitizedTheme = data.theme.replace(/^"|"$/g, "").trim();

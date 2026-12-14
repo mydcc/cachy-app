@@ -4445,6 +4445,8 @@ export type TranslationKey =
   | "orderGate.dailyLossUnmeasurableNoExitDate"
   | "orderGate.dailyLossUnmeasurableUnknownStatus"
   | "orderGate.dailyLossUnmeasurableStaleSync"
+  | "orderGate.dailyLossUnmeasurableJournalLoading"
+  | "orderGate.dailyLossUnmeasurableJournalUnreadable"
   | "orderGate.unsupportedOrderType"
   | "orderGate.unsupportedTimeInForce"
   | "orderGate.unsupportedTpSlAtEntry"

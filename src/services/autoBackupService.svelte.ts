@@ -18,6 +18,7 @@
 import { browser } from "$app/env";
 import { CONSTANTS } from "../lib/constants";
 import { getBackupPayload, restoreFromBackup, type BackupFile } from "./backupService";
+import { journalStorageService } from "./journalStorageService";
 import { safeLocalStorage } from "../utils/storageWrapper";
 
 export const OPFS_BACKUP_FILENAME = "cachy_auto_backup.json";
@@ -139,6 +140,10 @@ function hasCorruptStore(payload: BackupFile): boolean {
     [data.paperTrading, CONSTANTS.LOCAL_STORAGE_PAPER_KEY],
     [data.orderAudit, CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY],
   ];
+  const walCheck = journalStorageService.readWal();
+  if (!walCheck.ok && walCheck.reason === "corrupt") {
+    return true;
+  }
   return pairs.some(([field, key]) => field == null && hasRawBytes(key));
 }
 
@@ -267,6 +272,10 @@ export async function checkOpfsSnapshotOnStartup(): Promise<void> {
         } catch {
           // Ignored
         }
+      }
+      if (localJournalCount === 0) {
+        const idbRecords = await journalStorageService.exportAllRecords();
+        localJournalCount = idbRecords.length;
       }
 
       const rawPresets = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_PRESETS_KEY);

@@ -52,6 +52,10 @@ const localStorageMock = (() => {
     clear: vi.fn(() => {
       store = {};
     }),
+    key: vi.fn((i: number) => Object.keys(store)[i] ?? null),
+    get length() {
+      return Object.keys(store).length;
+    },
   };
 })();
 
@@ -104,17 +108,27 @@ function makeEntry(
   } as JournalEntry;
 }
 
-describe("BUG-0956 — beyondLimit never hides real today/open trades, sync IDs, or CSV export", () => {
+import { journalStorageService } from "../services/journalStorageService";
+
+describe("BUG-0956 / FEAT-0959 — all >1000 trades remain visible to RMS, sync IDs, and CSV export", () => {
   const KEY = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     journalState.destroy();
     localStorageMock.clear();
+    await journalStorageService.close();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
   });
 
-  it("never evicts a today's real closed loss or open real trade when >1000 paper trades are added", () => {
+  it("never drops a today's real closed loss or open real trade when >1000 paper trades are added", async () => {
     const nowIso = new Date().toISOString();
     const journal = new JournalManager();
+    await journal.ready;
 
     journal.addEntry(makeEntry("real-loss-today", { isoDate: nowIso, pnl: "-300", isPaper: false }));
     journal.addEntry(makeEntry("real-open", { isoDate: "2026-01-01T00:00:00.000Z", status: "Open", pnl: "0", isPaper: false }));
@@ -130,7 +144,7 @@ describe("BUG-0956 — beyondLimit never hides real today/open trades, sync IDs,
     journal.destroy();
   });
 
-  it("keeps out-of-order today's real loss in entries on load() and exposes beyondLimit tradeIds", () => {
+  it("keeps out-of-order today's real loss in entries on load() and exposes all tradeIds", async () => {
     const nowIso = new Date().toISOString();
     const stored = [
       makeEntry("real-today-first", { isoDate: nowIso, pnl: "-150", isPaper: false, tradeId: "venue-today-1" }),
@@ -146,6 +160,7 @@ describe("BUG-0956 — beyondLimit never hides real today/open trades, sync IDs,
     localStorageMock.setItem(KEY, JSON.stringify(stored));
 
     const journal = new JournalManager();
+    await journal.ready;
     const idsInEntries = new Set(journal.entries.map((e) => e.id));
     expect(idsInEntries.has("real-today-first")).toBe(true);
     expect(journal.allStoredEntries()).toHaveLength(1005);
@@ -153,7 +168,7 @@ describe("BUG-0956 — beyondLimit never hides real today/open trades, sync IDs,
     journal.destroy();
   });
 
-  it("proves real journalState singleton + rmsService.assessDailyLoss() never misses today's real loss even when >1000 protected trades exist", () => {
+  it("proves real journalState singleton + rmsService.assessDailyLoss() sees all >1000 protected trades", async () => {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     const stored = Array.from({ length: 1005 }, (_, i) =>
@@ -165,26 +180,25 @@ describe("BUG-0956 — beyondLimit never hides real today/open trades, sync IDs,
       }),
     );
     localStorageMock.setItem(KEY, JSON.stringify(stored));
-    (journalState as unknown as { load: () => void }).load();
+    await journalState.reload();
 
-    // BUG-0893 UI cap stays strictly <= 1000
-    expect(journalState.entries).toHaveLength(1000);
+    expect(journalState.entries).toHaveLength(1005);
     expect(journalState.allStoredEntries()).toHaveLength(1005);
 
-    // P0 money-first invariant: RMS gate sees all 1005 real losses (-10050), not just 1000
+    // P0 money-first invariant: RMS gate sees all 1005 real losses (-10050)
     const assessment = rmsService.assessDailyLoss(nowMs + 1000);
     expect(assessment.complete).toBe(true);
     expect(assessment.loss.toNumber()).toBe(-10050);
 
-    // Adding another real trade still enforces <= 1000 in entries while RMS sees 1006
+    // Adding another real trade updates entries to 1006 and RMS sees -10100
     journalState.addEntry(
       makeEntry("real-today-extra", { isoDate: nowIso, pnl: "-50", isPaper: false }),
     );
-    expect(journalState.entries).toHaveLength(1000);
+    expect(journalState.entries).toHaveLength(1006);
     expect(rmsService.assessDailyLoss(nowMs + 2000).loss.toNumber()).toBe(-10100);
   });
 
-  it("keeps the newest entries when stored descending (syncService order) and exposes beyondLimit venuePositionId", () => {
+  it("keeps all entries regardless of stored order and exposes venuePositionId", async () => {
     const stored = [
       makeEntry("newest-0", {
         isoDate: "2026-01-20T10:00:00.000Z",
@@ -208,15 +222,16 @@ describe("BUG-0956 — beyondLimit never hides real today/open trades, sync IDs,
     localStorageMock.setItem(KEY, JSON.stringify(stored));
 
     const journal = new JournalManager();
+    await journal.ready;
     const idsInEntries = new Set(journal.entries.map((e) => e.id));
-    expect(journal.entries).toHaveLength(1000);
+    expect(journal.entries).toHaveLength(1005);
     expect(idsInEntries.has("newest-0")).toBe(true);
-    expect(idsInEntries.has("oldest-bot")).toBe(false);
+    expect(idsInEntries.has("oldest-bot")).toBe(true);
     expect(journal.allStoredTradeIds().has("BOT-POS-OLDEST")).toBe(true);
     journal.destroy();
   });
 
-  it("quarantines a corrupt entry during load() instead of wiping the journal, and csvService tolerates invalid dates", () => {
+  it("quarantines a corrupt entry during load() instead of wiping the journal, and csvService tolerates invalid dates", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const valid = makeEntry("valid-1", { isoDate: "2026-01-10T10:00:00.000Z", pnl: "25" });
@@ -224,6 +239,7 @@ describe("BUG-0956 — beyondLimit never hides real today/open trades, sync IDs,
       localStorageMock.setItem(KEY, JSON.stringify([valid, corrupt]));
 
       const journal = new JournalManager();
+      await journal.ready;
       expect(journal.entries.map((e) => e.id)).toEqual(["valid-1"]);
 
       const invalidDateEntry = { ...valid, date: "not-a-date" } as unknown as JournalEntry;

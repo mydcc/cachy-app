@@ -101,18 +101,27 @@ export interface DailyLossAssessment {
  * checks them. One key per cause in the refusal — a fail-closed gate must
  * say what to fix, not just that it refused.
  */
-export type DailyLossCause = "no-amount" | "no-exit-date" | "unknown-status" | "stale-sync";
+export type DailyLossCause =
+    | "no-amount"
+    | "no-exit-date"
+    | "unknown-status"
+    | "stale-sync"
+    | "journal-loading"
+    | "journal-unreadable";
 
 /**
- * One refusal key per unmeasurable cause (BUG-0523). The messages name the
- * remedy — enter the amount, set the close date, fix the status, run the
- * history sync — because a fail-closed gate must say what to fix.
+ * One refusal key per unmeasurable cause (BUG-0523, FEAT-0959). The messages
+ * name the remedy — enter the amount, set the close date, fix the status, run
+ * the history sync, wait for hydration, or resolve the unreadable journal —
+ * because a fail-closed gate must say what to fix.
  */
 const DAILY_LOSS_CAUSE_KEYS: Record<DailyLossCause, string> = {
     "no-amount": "orderGate.dailyLossUnmeasurableNoAmount",
     "no-exit-date": "orderGate.dailyLossUnmeasurableNoExitDate",
     "unknown-status": "orderGate.dailyLossUnmeasurableUnknownStatus",
     "stale-sync": "orderGate.dailyLossUnmeasurableStaleSync",
+    "journal-loading": "orderGate.dailyLossUnmeasurableJournalLoading",
+    "journal-unreadable": "orderGate.dailyLossUnmeasurableJournalUnreadable",
 };
 
 /**
@@ -542,6 +551,17 @@ class RiskManagementService {
      * source to be stale behind.
      */
     public assessDailyLoss(now = Date.now()): DailyLossAssessment {
+        // Fail-closed hydration gate (ADR-0036 / FEAT-0959): never return
+        // `complete: true` while the journal is still loading from IndexedDB
+        // or could not be read.
+        const hydration = (journalState as { hydrationState?: string }).hydrationState;
+        if (hydration === "loading") {
+            return { loss: new Decimal(0), complete: false, cause: "journal-loading" };
+        }
+        if (hydration === "unreadable" || hydration === "error") {
+            return { loss: new Decimal(0), complete: false, cause: "journal-unreadable" };
+        }
+
         const dayStart = utcDayStart(now);
         let total = new Decimal(0);
         let complete = true;

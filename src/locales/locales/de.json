@@ -5209,6 +5209,8 @@
     "dailyLossUnmeasurableNoExitDate": "Order abgelehnt: {field} ist gesetzt, aber ein geschlossener Trade hat kein Schlussdatum und kann daher heute nicht zugeordnet werden. Setze sein Exit-Datum und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableUnknownStatus": "Order abgelehnt: {field} ist gesetzt, aber ein Trade hat einen Status, den die Zählung nicht zuordnen kann. Korrigiere seinen Status und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableStaleSync": "Order abgelehnt: {field} ist gesetzt, aber synchronisierte Trades brauchen den heutigen Positions-History-Sync als Nachweis, dass seitdem nichts geschlossen wurde. Führe den Bitunix-History-Sync aus und versuche es erneut. Die Order wurde nicht gesendet.",
+    "dailyLossUnmeasurableJournalLoading": "Order abgelehnt: {field} ist gesetzt, und das Trading-Journal wird noch aus dem Speicher geladen. Warte einen Moment und versuche es erneut. Die Order wurde nicht gesendet.",
+    "dailyLossUnmeasurableJournalUnreadable": "Order abgelehnt: {field} ist gesetzt, aber das Trading-Journal konnte nicht gelesen werden. Behebe oder setze das unlesbare Journal zurück, bevor du Orders platzierst. Die Order wurde nicht gesendet.",
     "unsupportedOrderType": "Order abgelehnt: {exchange} unterstützt den Ordertyp {orderType} nicht. Die Order wurde nicht gesendet.",
     "unsupportedTimeInForce": "Order abgelehnt: {exchange} akzeptiert die Gültigkeit {timeInForce} nicht. Die Order wurde nicht gesendet.",
     "unsupportedTpSlAtEntry": "Order abgelehnt: {exchange} kann Take-Profit und Stop-Loss nicht mit der Einstiegsorder zusammen übernehmen. Sie wären stillschweigend verworfen worden und die Position wäre ungeschützt geöffnet worden.",
