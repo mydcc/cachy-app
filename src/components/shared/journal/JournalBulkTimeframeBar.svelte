@@ -166,6 +166,7 @@
         </div>
 
         <Button
+            id="journal-bulk-timeframe-apply"
             variant="accent"
             size="xs"
             disabled={!counts.hasTarget || counts.actionable === 0}

@@ -26,6 +26,7 @@
     "start": "node server.js",
     "check": "svelte-kit sync && bash ./scripts/run-lowpri.sh svelte-check --tsconfig ./tsconfig.json && npm run check:sw",
     "check:sw": "tsc -p src/service-worker/tsconfig.json --noEmit",
+    "check:e2e": "tsc -p tests/e2e/tsconfig.json --noEmit",
     "check:node": "node scripts/check-node-version.mjs",
     "check:engines-floor": "node scripts/check-engines-floor.mjs",
     "check:watch": "svelte-kit sync && bash ./scripts/run-lowpri.sh svelte-check --tsconfig ./tsconfig.json --watch",

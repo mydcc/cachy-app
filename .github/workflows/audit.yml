@@ -289,6 +289,32 @@ jobs:
       - name: Run svelte-check
         run: npm run check
 
+      - name: Type-check E2E specs
+        run: npm run check:e2e
+
+  e2e-journal:
+    name: Journal E2E (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Journal E2E suite
+        run: npx playwright test tests/e2e/journal-storage-and-ux.spec.ts --workers=2 --reporter=list
+
   lint:
     name: ESLint
     runs-on: ubuntu-latest
