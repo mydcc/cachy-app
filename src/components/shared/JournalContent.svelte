@@ -1258,6 +1258,7 @@
             </div>
             <div class="flex items-center gap-2">
                 <Button
+                    id="journal-quota-export"
                     variant="outline"
                     size="xs"
                     onClick={() => void app.exportToCSV()}
@@ -1266,6 +1267,7 @@
                 </Button>
                 {#if quotaStatus.level === "warning"}
                     <Button
+                        id="journal-quota-dismiss"
                         variant="ghost"
                         size="xs"
                         onClick={() => (quotaWarningDismissed = true)}

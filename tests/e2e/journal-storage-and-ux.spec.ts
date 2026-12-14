@@ -15,10 +15,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 
-// Use the full Chromium binary (--headless=new) so the spec does not require
-// a separate chrome-headless-shell download.
+// Full Chromium (--headless=new) is required for IndexedDB + OPFS/storage APIs
+// across both local dev and CI (`npx playwright install --with-deps chromium`).
 test.use({ channel: "chromium" });
 
 function makeLegacyTrade(id: string, symbol: string, overrides: Record<string, unknown> = {}) {
@@ -64,6 +65,7 @@ async function setupDeterministicApp(
                     disclaimerAccepted: true,
                     language: "en",
                     apiProvider: "bitunix",
+                    showMarketActivity: false,
                 }),
             );
             localStorage.setItem("cachy_performance_warning_shown", "true");
@@ -82,15 +84,19 @@ async function setupDeterministicApp(
 
     await page.route("**/*", (route) => {
         const url = route.request().url();
-        return url.startsWith("http://localhost:4173")
-            ? route.continue()
-            : route.abort();
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            return route.continue();
+        }
+        if (url.startsWith("http://localhost:4173") && !url.includes("/api/klines")) {
+            return route.continue();
+        }
+        return route.abort();
     });
 }
 
 async function openJournal(page: Page): Promise<void> {
     await page.goto("/?action=journal");
-    await expect(page.getByTestId("journal-table-view")).toBeVisible({ timeout: 25000 });
+    await expect(page.getByTestId("journal-table-view")).toBeVisible({ timeout: 20000 });
 }
 
 async function reloadAndOpenJournal(page: Page): Promise<void> {
@@ -98,11 +104,39 @@ async function reloadAndOpenJournal(page: Page): Promise<void> {
     // navigating to `/?action=journal` triggers a full browser document reload
     // while reopening the Journal window.
     await page.goto("/?action=journal");
-    await expect(page.getByTestId("journal-table-view")).toBeVisible({ timeout: 25000 });
+    await expect(page.getByTestId("journal-table-view")).toBeVisible({ timeout: 20000 });
+}
+
+async function readIdbJournalRecords(
+    page: Page,
+): Promise<Array<Record<string, unknown>>> {
+    return await page.evaluate(async () => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open("CachyJournalDB");
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+        try {
+            if (!db.objectStoreNames.contains("entries")) {
+                return [];
+            }
+            return await new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+                const tx = db.transaction("entries", "readonly");
+                const req = tx.objectStore("entries").getAll();
+                req.onsuccess = () =>
+                    resolve((req.result ?? []) as Array<Record<string, unknown>>);
+                req.onerror = () => reject(req.error);
+            });
+        } finally {
+            db.close();
+        }
+    });
 }
 
 test.describe("Journal Storage & UX (Real Browser E2E)", () => {
-    test("migrates legacy localStorage tradeJournal to IndexedDB and survives reload", async ({
+    test.setTimeout(90_000);
+
+    test("migrates legacy localStorage tradeJournal to IndexedDB and preserves record integrity across reload", async ({
         page,
     }) => {
         await setupDeterministicApp(page, {
@@ -117,22 +151,36 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
         await expect(tableView.getByText("BTCUSDT")).toBeVisible({ timeout: 10000 });
         await expect(tableView.getByText("ETHUSDT")).toBeVisible();
 
-        // Migration should have cleared legacy localStorage key and populated CachyJournalDB
+        // Migration should have cleared legacy localStorage key and persisted exact records in CachyJournalDB
         await expect
             .poll(async () => {
-                return await page.evaluate(async () => {
-                    const legacy = localStorage.getItem("tradeJournal");
-                    const dbs =
-                        typeof indexedDB.databases === "function"
-                            ? await indexedDB.databases()
-                            : [];
-                    return {
-                        legacyCleared: legacy === null,
-                        hasJournalDb: dbs.some((d) => d.name === "CachyJournalDB"),
-                    };
-                });
+                const legacyCleared = await page.evaluate(
+                    () => localStorage.getItem("tradeJournal") === null,
+                );
+                const records = await readIdbJournalRecords(page);
+                return {
+                    legacyCleared,
+                    count: records.length,
+                    byId: Object.fromEntries(
+                        records.map((r) => [
+                            String(r.id),
+                            {
+                                symbol: r.symbol,
+                                timeframe: r.timeframe,
+                                totalNetProfit: r.totalNetProfit,
+                            },
+                        ]),
+                    ),
+                };
             })
-            .toEqual({ legacyCleared: true, hasJournalDb: true });
+            .toEqual({
+                legacyCleared: true,
+                count: 2,
+                byId: {
+                    "e2e-mig-1": { symbol: "BTCUSDT", timeframe: "1h", totalNetProfit: "100" },
+                    "e2e-mig-2": { symbol: "ETHUSDT", timeframe: "4h", totalNetProfit: "250" },
+                },
+            });
 
         // Hard reload: entries must hydrate from IndexedDB without localStorage
         await reloadAndOpenJournal(page);
@@ -142,8 +190,8 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
         await expect(page.getByTestId("journal-table-view").getByText("ETHUSDT")).toBeVisible();
     });
 
-    for (const width of [768, 1024, 1280]) {
-        test(`keeps Tab I Period and Filters popovers inside .window-content at ${width}px`, async ({
+    for (const width of [390, 768, 1024, 1280]) {
+        test(`keeps Tab I Period and Filters popovers inside Journal window and viewport at ${width}px`, async ({
             page,
         }) => {
             await page.setViewportSize({ width, height: 900 });
@@ -153,19 +201,25 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
 
             await openJournal(page);
 
-            const contentBox = await page.locator(".window-content").first().boundingBox();
+            const journalContent = page
+                .locator(".window-content")
+                .filter({ has: page.getByTestId("journal-table-view") })
+                .first();
+            const contentBox = await journalContent.boundingBox();
             expect(contentBox).not.toBeNull();
 
             // 1. Period popover
             await page.locator("#journal-timeframe-popover-btn").click();
             const periodPopover = page.getByTestId("date-range-bar");
             await expect(periodPopover).toBeVisible();
+            await expect(periodPopover.getByRole("button").first()).toBeVisible();
             const periodBox = await periodPopover.boundingBox();
             expect(periodBox).not.toBeNull();
-            expect(periodBox!.x).toBeGreaterThanOrEqual(contentBox!.x - 1);
+            expect(periodBox!.x).toBeGreaterThanOrEqual(Math.max(0, contentBox!.x - 1));
             expect(periodBox!.x + periodBox!.width).toBeLessThanOrEqual(
-                contentBox!.x + contentBox!.width + 1,
+                Math.min(width, contentBox!.x + contentBox!.width + 1),
             );
+            expect(periodBox!.y).toBeGreaterThanOrEqual(contentBox!.y - 1);
 
             // 2. Filters popover
             await page.locator("#journal-filter-popover-btn").click();
@@ -173,19 +227,21 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
             await expect(filterPopover).toBeVisible();
             const filterBox = await filterPopover.boundingBox();
             expect(filterBox).not.toBeNull();
-            expect(filterBox!.x).toBeGreaterThanOrEqual(contentBox!.x - 1);
+            expect(filterBox!.x).toBeGreaterThanOrEqual(Math.max(0, contentBox!.x - 1));
             expect(filterBox!.x + filterBox!.width).toBeLessThanOrEqual(
-                contentBox!.x + contentBox!.width + 1,
+                Math.min(width, contentBox!.x + contentBox!.width + 1),
             );
+            expect(filterBox!.y).toBeGreaterThanOrEqual(contentBox!.y - 1);
         });
     }
 
-    test("assigns bulk timeframe to legacy trade, persists across reload, and reflects in drawer", async ({
+    test("assigns bulk timeframe to legacy trade, commits to IndexedDB with bystander intact, and reflects in drawer", async ({
         page,
     }) => {
         await setupDeterministicApp(page, {
             legacyTrades: [
                 makeLegacyTrade("e2e-bulk-1", "SOLUSDT"), // no timeframe
+                makeLegacyTrade("e2e-bulk-2", "AVAXUSDT", { timeframe: "1h" }), // bystander
             ],
         });
 
@@ -200,25 +256,45 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
 
         await page.getByTestId("journal-bulk-timeframe-select").click();
         await bulkBar.getByRole("option", { name: "4h", exact: true }).click();
-        const applyBtn = bulkBar.locator('button[type="button"]:not([data-testid])').first();
-        await applyBtn.click();
+        await page.locator("#journal-bulk-timeframe-apply").click();
 
         await expect(bulkBar).toBeHidden({ timeout: 10000 });
 
-        // Reload and verify timeframe persisted to IndexedDB
-        await reloadAndOpenJournal(page);
-        await expect(page.getByTestId("journal-table-view").getByText("SOLUSDT")).toBeVisible({
-            timeout: 10000,
-        });
+        // Poll IndexedDB directly before reload so commitChanges() is proven, not only WAL replay
+        await expect
+            .poll(async () => {
+                const records = await readIdbJournalRecords(page);
+                return Object.fromEntries(
+                    records.map((r) => [String(r.id), r.timeframe ?? null]),
+                );
+            })
+            .toEqual({
+                "e2e-bulk-1": "4h",
+                "e2e-bulk-2": "1h",
+            });
 
-        // Open TradeDetailDrawer by clicking the row
-        await page.getByTestId("journal-table-view").getByText("SOLUSDT").first().click();
+        // Reload and verify both target and bystander in TradeDetailDrawer
+        await reloadAndOpenJournal(page);
+        const tableView = page.getByTestId("journal-table-view");
+        await expect(tableView.getByText("SOLUSDT")).toBeVisible({ timeout: 10000 });
+        await expect(tableView.getByText("AVAXUSDT")).toBeVisible();
+
+        await tableView.getByText("SOLUSDT").first().click();
         const drawerSelect = page.locator("#drawer-trade-timeframe");
         await expect(drawerSelect).toBeVisible({ timeout: 5000 });
         await expect(drawerSelect).toHaveAttribute("data-value", "4h");
+
+        // Close drawer before clicking bystander row underneath backdrop
+        await page.locator(".trade-detail-drawer").getByRole("button", { name: /close/i }).click();
+        await expect(drawerSelect).toBeHidden({ timeout: 5000 });
+
+        // Switch to bystander row and verify it stayed 1h
+        await tableView.getByText("AVAXUSDT").first().click();
+        await expect(drawerSelect).toBeVisible({ timeout: 5000 });
+        await expect(drawerSelect).toHaveAttribute("data-value", "1h");
     });
 
-    test("displays quota warning/critical banners and triggers real CSV download", async ({
+    test("displays quota warning banner, exports hydrated CSV content, and dismisses cleanly", async ({
         page,
     }) => {
         await setupDeterministicApp(page, {
@@ -226,19 +302,28 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
             storageEstimate: { usage: 850_000_000, quota: 1_000_000_000 },
         });
 
-        await page.goto("/?action=journal");
+        await openJournal(page);
+        await expect(page.getByTestId("journal-table-view").getByText("BTCUSDT")).toBeVisible({
+            timeout: 10000,
+        });
+
         const banner = page.getByTestId("journal-quota-banner");
         await expect(banner).toBeVisible({ timeout: 15000 });
         await expect(banner).toHaveAttribute("data-level", "warning");
 
-        // Trigger real CSV download from the banner button
-        const downloadPromise = page.waitForEvent("download");
-        await banner.locator("button").first().click();
+        // Trigger real CSV download from the banner button and verify exported contents
+        const downloadPromise = page.waitForEvent("download", { timeout: 15000 });
+        await page.locator("#journal-quota-export").click();
         const download = await downloadPromise;
         expect(download.suggestedFilename().toLowerCase()).toContain(".csv");
+        const downloadPath = await download.path();
+        expect(downloadPath).not.toBeNull();
+        const csvContent = await readFile(downloadPath!, "utf-8");
+        expect(csvContent).toContain("Symbol");
+        expect(csvContent).toContain("BTCUSDT");
 
-        // Warning banner is dismissible (second button)
-        await banner.locator("button").nth(1).click();
+        // Warning banner is dismissible
+        await page.locator("#journal-quota-dismiss").click();
         await expect(banner).toBeHidden();
     });
 
@@ -248,10 +333,11 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
             storageEstimate: { usage: 960_000_000, quota: 1_000_000_000 },
         });
 
-        await page.goto("/?action=journal");
+        await openJournal(page);
         const banner = page.getByTestId("journal-quota-banner");
         await expect(banner).toBeVisible({ timeout: 15000 });
         await expect(banner).toHaveAttribute("data-level", "critical");
-        await expect(banner.locator("button")).toHaveCount(1);
+        await expect(page.locator("#journal-quota-export")).toBeVisible();
+        await expect(page.locator("#journal-quota-dismiss")).toHaveCount(0);
     });
 });

@@ -787,5 +787,21 @@
             justify-content: space-between;
             margin-left: 0;
         }
+
+        .toolbar-row {
+            position: relative;
+        }
+
+        .popover-anchor {
+            position: static;
+        }
+
+        .popover-panel-timeframe,
+        .popover-panel-filters {
+            left: 0;
+            right: 0;
+            width: auto;
+            max-width: 100%;
+        }
     }
 </style>
