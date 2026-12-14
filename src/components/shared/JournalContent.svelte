@@ -32,6 +32,10 @@
     import { sortJournalRows } from "../../lib/journalSort";
     import { dataRepairService } from "../../services/dataRepairService";
     import {
+        journalStorageService,
+        type JournalQuotaStatus,
+    } from "../../services/journalStorageService";
+    import {
         isJournalDateInRange,
         journalDateRange,
     } from "../../lib/journalDateRange";
@@ -171,8 +175,36 @@
         }, 2000);
     }
 
+    let quotaStatus = $state<JournalQuotaStatus | null>(null);
+    let quotaWarningDismissed = $state(false);
+    let quotaCriticalAlerted = false;
+    let quotaDisplayPercent = $derived(
+        quotaStatus ? Math.min(100, Math.round(quotaStatus.percentUsed)) : 0,
+    );
+
+    async function refreshQuotaStatus() {
+        if (typeof journalStorageService?.getQuotaStatus !== "function") return;
+        try {
+            const status = await journalStorageService.getQuotaStatus();
+            quotaStatus = status;
+            if (status.level === "critical" && !quotaCriticalAlerted) {
+                quotaCriticalAlerted = true;
+                uiState.showError("storage.quotaExceeded");
+            }
+        } catch {
+            // Ignore quota probe errors so the journal stays responsive
+        }
+    }
+
     onMount(() => {
         window.addEventListener("keydown", handleKeydown);
+        void refreshQuotaStatus();
+        const unsubscribeQuota =
+            typeof journalStorageService?.subscribeCommits === "function"
+                ? journalStorageService.subscribeCommits(() => {
+                      void refreshQuotaStatus();
+                  })
+                : null;
 
         // Defer network kline repairs until the Journal is actually opened (FEAT-0957).
         let cancelIdle: (() => void) | null = null;
@@ -196,6 +228,7 @@
         return () => {
             window.removeEventListener("keydown", handleKeydown);
             cancelIdle?.();
+            unsubscribeQuota?.();
         };
     });
 
@@ -1192,6 +1225,57 @@
             </button>
         </div>
     </div>
+
+    {#if quotaStatus && quotaStatus.level !== "ok" && !(quotaStatus.level === "warning" && quotaWarningDismissed)}
+        <div
+            class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs {quotaStatus.level === 'critical'
+                ? 'border-[var(--danger-color)] bg-[var(--danger-color)]/10 text-[var(--text-primary)]'
+                : 'border-[var(--warning-color)] bg-[var(--warning-color)]/10 text-[var(--text-primary)]'}"
+            role={quotaStatus.level === "critical" ? "alert" : "status"}
+            data-testid="journal-quota-banner"
+            data-level={quotaStatus.level}
+        >
+            <div class="space-y-0.5">
+                <div
+                    class="font-semibold {quotaStatus.level === 'critical'
+                        ? 'text-[var(--danger-color)]'
+                        : 'text-[var(--warning-color)]'}"
+                >
+                    {$_(
+                        quotaStatus.level === "critical"
+                            ? "storage.quotaCriticalTitle"
+                            : "storage.quotaWarningTitle",
+                        { values: { percent: quotaDisplayPercent } },
+                    )}
+                </div>
+                <div class="text-[var(--text-secondary)]">
+                    {$_(
+                        quotaStatus.level === "critical"
+                            ? "storage.quotaCriticalDesc"
+                            : "storage.quotaWarningDesc",
+                    )}
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => void app.exportToCSV()}
+                >
+                    {$_("storage.exportCsv")}
+                </Button>
+                {#if quotaStatus.level === "warning"}
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => (quotaWarningDismissed = true)}
+                    >
+                        {$_("storage.dismiss")}
+                    </Button>
+                {/if}
+            </div>
+        </div>
+    {/if}
 
     <!-- TAB 1: OVERVIEW & CHARTS -->
     {#if activeMainTab === "overview"}

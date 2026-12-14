@@ -576,8 +576,8 @@
       "dot": "rose",
       "title": "Local-First Boundary (ADR 0001)",
       "items": [
-        "Class A data — journal, settings, API keys, presets — lives in localStorage, with secrets in IndexedDB under the device key",
-        "Calculator and trade-exec read journal and presets straight from localStorage (read paths not charted)",
+        "Class A data — journal (IndexedDB CachyJournalDB + bounded localStorage WAL), settings, API keys, presets — lives strictly on-device, with secrets in IndexedDB under the device key",
+        "Calculator and trade-exec read journal and presets straight from on-device stores (read paths not charted)",
         "Core code never imports SpacetimeDB or cloudService",
         "API secrets never leave the device; the proxy forwards client-signed requests (ADR-0013)"
       ]

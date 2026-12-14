@@ -218,7 +218,7 @@ The single most important thing to understand before changing anything.
 
 | Class | What | Where it may live |
 | --- | --- | --- |
-| **A** | Journal, settings, credentials, presets, notes, trade drafts | `localStorage`, plus IndexedDB for the device key and the credentials encrypted with it. Never on a Cachy-operated server — not as telemetry, not in a crash report, not in a debug log |
+| **A** | Journal, settings, credentials, presets, notes, trade drafts | `localStorage`, plus IndexedDB for the trading journal (`CachyJournalDB`), the device key, and the credentials encrypted with it. Never on a Cachy-operated server — not as telemetry, not in a crash report, not in a debug log |
 | **B** | Currently only Global Chat message content | A Cachy-operated server, under four conditions: opt-in and off by default, authenticated, minimal, non-essential |
 | **C** | Public market data and derived analysis | Anywhere — but never joined to a user identity |
 

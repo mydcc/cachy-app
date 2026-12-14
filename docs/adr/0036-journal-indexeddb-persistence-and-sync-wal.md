@@ -1,6 +1,6 @@
 # ADR-0036: Journal persistence in IndexedDB with synchronous write-ahead log and shallow reactivity
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 - **Deciders:** pat, coding agent
 
@@ -79,5 +79,5 @@ Moving the journal to IndexedDB (`CachyJournalDB`) resolves the quota and increm
 ## Implementation status
 
 - **Stage 1 (PR #4980, merged):** Implemented `src/services/journalStorageService.ts` and `src/services/journalWalService.ts` (`CachyJournalDB`, non-destructive migration + fingerprint/TOCTOU verification, bounded per-tab WALs with `lastFlushedSeqByTab` and `opId` pruning, `botId`/`ruleId` grid-fill receipt, `ADR-0032` fail-closed guards & save-proof `clearAll`, reset latch `beginReset()`, quota classification) and registered `CachyJournalDB` in `src/services/appReset.ts`.
-- **Stage 2 (PR #4981):** Wired `JournalManager` (`$state.raw`, `indexById`, `hydrationState`, `retryHydration`, fail-closed `set()`/`mayWrite()`), `rmsService.assessDailyLoss()` & `checkDailyLoss()` hydration gate, `liveGridFillHold.ts` + `BotsTab.svelte` (`readAllWals`, `ADR-0032` WAL reset + `reload()`), `paperTradingService.install()` / `syncService` / CSV import hydration ordering, and `backupService.ts` / `autoBackupService.svelte.ts` IndexedDB + WAL integration.
-- **Stage 3 (planned):** Proactive quota warning UI, 5,000+ entry benchmarks, architecture diagram/whitepaper update, and flipping this ADR to `Accepted`.
+- **Stage 2 (PR #4981, merged):** Wired `JournalManager` (`$state.raw`, `indexById`, `hydrationState`, `retryHydration`, fail-closed `set()`/`mayWrite()`), `rmsService.assessDailyLoss()` & `checkDailyLoss()` hydration gate, `liveGridFillHold.ts` + `BotsTab.svelte` (`readAllWals`, `ADR-0032` WAL reset + `reload()`), `paperTradingService.install()` / `syncService` / CSV import hydration ordering, and `backupService.ts` / `autoBackupService.svelte.ts` IndexedDB + WAL integration.
+- **Stage 3:** Wired proactive storage quota warnings (`>=80%` warning banner, `>=95%` critical alert + DataMaintenance quota telemetry), added 5,000+ entry scale benchmarks (`src/benchmarks/journal_scale.test.ts`), updated architecture documentation, and accepted this ADR.

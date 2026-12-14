@@ -18,6 +18,10 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { dataRepairService } from "../../services/dataRepairService";
+    import {
+        journalStorageService,
+        type JournalQuotaStatus,
+    } from "../../services/journalStorageService";
     import { _ } from "../../locales/i18n";
     import Button from "../shared/Button.svelte";
 
@@ -31,8 +35,23 @@
     let progress = $state(0);
     let totalToRepair = $state(0);
     let statusMessage = $state("");
+    let quotaStatus = $state<JournalQuotaStatus | null>(null);
+    let quotaPercent = $derived(
+        quotaStatus ? Math.min(100, Math.round(quotaStatus.percentUsed)) : 0,
+    );
+
+    function refreshQuota() {
+        if (typeof journalStorageService?.getQuotaStatus !== "function") return;
+        void journalStorageService
+            .getQuotaStatus()
+            .then((status) => {
+                quotaStatus = status;
+            })
+            .catch(() => {});
+    }
 
     function scan() {
+        refreshQuota();
         isScanning = true;
         try {
             missingAtrCount = dataRepairService.scanForMissingAtr();
@@ -243,6 +262,51 @@
                               ? "OK"
                               : ""}
                     </div>
+                {/if}
+            </div>
+        </div>
+
+        <!-- Storage Quota Row -->
+        <div
+            class="flex items-center justify-between p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)]"
+            data-testid="data-maintenance-storage-quota"
+        >
+            <div>
+                <h4 class="font-medium text-[var(--text-primary)]">
+                    {$_("settings.data.storageTitle")}
+                </h4>
+                <p class="text-sm text-[var(--text-secondary)]">
+                    {$_("settings.data.storageDesc")}
+                </p>
+                {#if quotaStatus && quotaStatus.quota > 0}
+                    <p class="text-xs text-[var(--text-secondary)] mt-1">
+                        {$_("settings.data.storageUsage", {
+                            values: {
+                                usedMb: (quotaStatus.used / (1024 * 1024)).toFixed(1),
+                                quotaMb: (quotaStatus.quota / (1024 * 1024)).toFixed(1),
+                                percent: quotaPercent,
+                            },
+                        })}
+                    </p>
+                {:else if quotaStatus}
+                    <p class="text-xs text-[var(--text-secondary)] mt-1">
+                        {$_("settings.data.storageUnavailable")}
+                    </p>
+                {/if}
+            </div>
+            <div class="px-4 py-2 italic">
+                {#if !quotaStatus}
+                    <span class="text-[var(--text-secondary)]">...</span>
+                {:else if quotaStatus.level === "critical"}
+                    <span class="text-[var(--danger-color)] font-semibold">
+                        {$_("settings.data.storageCritical", { values: { percent: quotaPercent } })}
+                    </span>
+                {:else if quotaStatus.level === "warning"}
+                    <span class="text-[var(--warning-color)] font-semibold">
+                        {$_("settings.data.storageWarning", { values: { percent: quotaPercent } })}
+                    </span>
+                {:else}
+                    <span class="text-[var(--text-secondary)]">OK</span>
                 {/if}
             </div>
         </div>
