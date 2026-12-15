@@ -36,11 +36,14 @@ vi.mock('$app/env', () => ({
 
 describe('LoggerService', () => {
     let consoleErrorSpy: MockInstance<typeof console.error>;
+    let consoleWarnSpy: MockInstance<typeof console.warn>;
+    let consoleLogSpy: MockInstance<typeof console.log>;
 
     beforeEach(() => {
         vi.clearAllMocks();
         consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        vi.spyOn(console, 'log').mockImplementation(() => {});
+        consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
         // The settings store normally installs this reader; supply the same
         // category map here so the tests exercise settings-driven filtering.
@@ -71,6 +74,25 @@ describe('LoggerService', () => {
         // the format string, otherwise '%s' would swallow the error argument.
         logger.error('general', 'user says %s', 'the-error');
         expect(consoleErrorSpy).toHaveBeenCalledWith('[GENERAL]', 'user says %s', 'the-error');
+    });
+
+    it('should keep log message out of the format string so %-sequences are not interpreted', () => {
+        // CodeQL js/tainted-format-string: message must be a data arg, not part
+        // of the first console argument, otherwise '%s' swallows `data`.
+        logger.log('general', 'user says %s', 'the-data');
+        expect(consoleLogSpy).toHaveBeenCalledWith(
+            '%c%s %s',
+            expect.any(String),
+            '[GENERAL]',
+            'user says %s',
+            'the-data'
+        );
+    });
+
+    it('should keep warn message out of the format string so %-sequences are not interpreted', () => {
+        // CodeQL js/tainted-format-string: same rule as log/error.
+        logger.warn('general', 'user says %s', 'the-data');
+        expect(consoleWarnSpy).toHaveBeenCalledWith('[GENERAL]', 'user says %s', 'the-data');
     });
 
     it('should support legacy boolean force parameter', () => {
