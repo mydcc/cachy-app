@@ -54,8 +54,10 @@ import { ShadowLog, type ShadowReport } from "../services/accountSync/shadowLog"
 
 /** Decision D3. */
 export const SHADOW_RECONCILE_MS = 5_000;
-/** A read older than this no longer blocks the next one. */
+/** A read older than this no longer blocks the next one, and its answer is ignored. */
 const IN_FLIGHT_TIMEOUT_MS = 8_000;
+/** Settles the keystroke-per-rotation of a key being typed, as liveBalanceSync does. */
+const IDENTITY_DEBOUNCE_MS = 400;
 const VENUE = "bitunix";
 
 function credentials() {
@@ -70,16 +72,63 @@ function signedKeys() {
     return { apiKey: keys.key, apiSecret: keys.secret, passphrase: keys.passphrase };
 }
 
-function positionEntry(p: { positionId?: string; side?: string; size?: unknown }, index: number, symbol: string): Entry {
-    // Same fallback id `hydratePositions` gives an id-less row.
-    const id = p.positionId ?? `${symbol}-${p.side}-${index}`;
-    return { id: String(id), shape: `${String(p.side || "long").toLowerCase()}|${decimalShape(p.size as string)}` };
+/*
+ * The compared fields: what defines the exposure (side, size, entry,
+ * leverage, margin mode) and what a resting order would do (side, type,
+ * quantity, price, filled part, attached TP/SL). Not compared: mark and
+ * liquidation price and unrealised PnL, which move without a push, and
+ * `reduceOnly`, which the order channel never carries (BUG-0058-era store
+ * gap) — comparing it would only measure that known gap.
+ */
+interface PositionFields {
+    positionId?: string;
+    side?: string;
+    size?: unknown;
+    entryPrice?: unknown;
+    leverage?: unknown;
+    marginMode?: string;
 }
 
-function orderEntry(o: { orderId?: unknown; id?: unknown; amount?: unknown; price?: unknown }): Entry {
+function positionEntry(p: PositionFields, index: number, symbol: string): Entry {
+    // Same fallback id and defaults `hydratePositions` applies.
+    const side = String(p.side || "long").toLowerCase();
+    const id = p.positionId ?? `${symbol}-${p.side}-${index}`;
+    return {
+        id: String(id),
+        shape: [
+            side,
+            decimalShape(p.size as string),
+            decimalShape(p.entryPrice as string),
+            decimalShape(p.leverage as string),
+            String(p.marginMode || "cross").toLowerCase(),
+        ].join("|"),
+    };
+}
+
+interface OrderFields {
+    orderId?: unknown;
+    id?: unknown;
+    side?: string;
+    type?: string;
+    amount?: unknown;
+    price?: unknown;
+    filled?: unknown;
+    tpPrice?: unknown;
+    slPrice?: unknown;
+}
+
+function orderEntry(o: OrderFields): Entry {
     return {
         id: String(o.orderId ?? o.id ?? ""),
-        shape: `${decimalShape(o.amount as string)}|${decimalShape(o.price as string)}`,
+        shape: [
+            String(o.side || "buy").toLowerCase(),
+            String(o.type || "limit").toLowerCase(),
+            decimalShape(o.amount as string),
+            decimalShape(o.price as string),
+            decimalShape(o.filled as string),
+            decimalShape(o.tpPrice as string),
+            decimalShape(o.slPrice as string),
+        ].join("|"),
     };
 }
 
@@ -130,14 +179,23 @@ async function readOpenOrders(): Promise<ListRead> {
     };
 }
 
-/** A failed read is an inconclusive cycle; the reason goes to the debug log only. */
+/**
+ * A failed or hung read is an inconclusive cycle; the reason goes to the
+ * debug log only. The request itself is not aborted — its answer is ignored.
+ */
 function guarded(read: () => Promise<ListRead>, name: string): () => Promise<ListRead> {
     return async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<ListRead>((resolve) => {
+            timer = setTimeout(() => resolve({ ok: false }), IN_FLIGHT_TIMEOUT_MS);
+        });
         try {
-            return await read();
+            return await Promise.race([read(), timeout]);
         } catch (error) {
             logger.debug("api", `[AccountSyncShadow] ${name} read failed`, error instanceof Error ? error : undefined);
             return { ok: false };
+        } finally {
+            clearTimeout(timer);
         }
     };
 }
@@ -167,7 +225,12 @@ class BitunixAccountShadow {
         const started = Date.now(); // audit: safe — epoch-ms timestamp
         this.inFlightSince = started;
         try {
-            await Promise.all([shadow.reconcile("positions"), shadow.reconcile("openOrders")]);
+            const results = await Promise.allSettled([shadow.reconcile("positions"), shadow.reconcile("openOrders")]);
+            for (const result of results) {
+                if (result.status === "rejected") {
+                    logger.warn("general", "[AccountSyncShadow] reconciliation failed", result.reason instanceof Error ? result.reason : undefined);
+                }
+            }
         } finally {
             if (this.inFlightSince === started) this.inFlightSince = 0;
         }
@@ -184,16 +247,34 @@ class BitunixAccountShadow {
                 openOrders: guarded(readOpenOrders, "open orders"),
             },
             readStore: {
-                positions: () => accountState.positions.map((p, i) => positionEntry(
-                    { positionId: p.positionId, side: p.side, size: p.size.toString() },
-                    i,
-                    p.symbol,
-                )),
-                openOrders: () => accountState.openOrders.map((o) => orderEntry({
-                    orderId: o.orderId,
-                    amount: o.amount.toString(),
-                    price: o.price.toString(),
-                })),
+                positions: () => ({
+                    revision: accountState.positionsLiveRevision,
+                    entries: accountState.positions.map((p, i) => positionEntry(
+                        {
+                            positionId: p.positionId,
+                            side: p.side,
+                            size: p.size.toString(),
+                            entryPrice: p.entryPrice.toString(),
+                            leverage: p.leverage.toString(),
+                            marginMode: p.marginMode,
+                        },
+                        i,
+                        p.symbol,
+                    )),
+                }),
+                openOrders: () => ({
+                    revision: accountState.openOrdersLiveRevision,
+                    entries: accountState.openOrders.map((o) => orderEntry({
+                        orderId: o.orderId,
+                        side: o.side,
+                        type: o.type,
+                        amount: o.amount.toString(),
+                        price: o.price.toString(),
+                        filled: o.filled.toString(),
+                        tpPrice: o.tpPrice,
+                        slPrice: o.slPrice,
+                    })),
+                }),
             },
             balanceStamp: () => liveBalanceSync.readStamp(),
         });
@@ -205,8 +286,10 @@ class BitunixAccountShadow {
         registerBalanceReconcileObserver((venue, outcome, detail) => {
             if (venue === VENUE && credentials()) shadow.noteBalance(outcome, detail);
         });
+        // Phases go to the log unfiltered, so a teardown and its resume are
+        // never split by a credentials check; a switch drops a pending one.
         const stopGaps = onPrivateStreamGap((phase) => {
-            if (credentials()) log.noteStreamGap(phase);
+            if (phase !== "aborted") log.noteStreamGap(phase);
         });
 
         const consoleApi: ShadowConsole = {
@@ -220,30 +303,42 @@ class BitunixAccountShadow {
         const flush = () => log.flush();
         if (typeof window !== "undefined") window.addEventListener("pagehide", flush);
 
-        let lastSeq: number | null = null;
+        let identity: string | null = null;
+        let wasRunning = false;
         const stop = $effect.root(() => {
             $effect(() => {
                 const seq = accountEpoch.seq;
                 const keys = credentials();
-                void keys?.key;
-                void keys?.secret;
-                void settingsState.activeAccountId;
+                const next = `${seq}|${settingsState.activeAccountId}|${keys?.key ?? ""}|${keys?.secret ?? ""}`;
+                const running = keys !== null;
 
                 untrack(() => {
-                    if (lastSeq !== null && seq !== lastSeq) log.noteSwitch();
-                    lastSeq = seq;
+                    // Reassigning settings without changing them is no switch.
+                    if (next === identity) return;
+                    const previous = identity;
+                    identity = next;
+                    // Counted while this owner runs against a live account.
+                    if (previous !== null && previous.split("|")[0] !== String(seq) && (wasRunning || running)) {
+                        log.noteSwitch();
+                    }
+                    wasRunning = running;
                     shadow.resetForEpoch();
                     this.inFlightSince = 0;
                 });
-                if (!keys) return;
+                if (!running) return;
 
-                const poll = setInterval(() => void this.cycle(), SHADOW_RECONCILE_MS);
+                let poll: ReturnType<typeof setInterval> | undefined;
+                const settle = setTimeout(() => {
+                    void this.cycle();
+                    poll = setInterval(() => void this.cycle(), SHADOW_RECONCILE_MS);
+                }, IDENTITY_DEBOUNCE_MS);
                 // Background tabs throttle timers; returning reads at once.
                 const onReturn = () => {
                     if (document.visibilityState !== "hidden") void this.cycle();
                 };
                 document.addEventListener("visibilitychange", onReturn);
                 return () => {
+                    clearTimeout(settle);
                     clearInterval(poll);
                     document.removeEventListener("visibilitychange", onReturn);
                 };

@@ -52,6 +52,19 @@ describe("the private stream names its gaps", () => {
     internals.cleanup("private");
 
     expect(gap).toHaveBeenCalledTimes(1);
+    // FEAT-0967: no session had authenticated, so nothing was lost.
+    expect(gap).toHaveBeenCalledWith("aborted");
+  });
+
+  it("names a teardown of an authenticated stream as such", () => {
+    const gap = vi.fn();
+    unsubscribe = onPrivateStreamGap(gap);
+    internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
+    gap.mockClear();
+
+    internals.cleanup("private");
+
+    expect(gap).toHaveBeenCalledWith("teardown");
   });
 
   it("tells a listener when the private stream logged in again", () => {
@@ -60,7 +73,7 @@ describe("the private stream names its gaps", () => {
 
     internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
 
-    expect(gap).toHaveBeenCalled();
+    expect(gap).toHaveBeenCalledWith("resume");
   });
 
   it("tells nobody once the listener unsubscribed, and survives a throwing one", () => {

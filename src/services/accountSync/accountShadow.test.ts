@@ -32,14 +32,24 @@ function intent(kind: OrderIntent["kind"], extra: Partial<OrderIntent["displayed
     };
 }
 
+type Lane = "positions" | "openOrders";
+
 class Harness {
     epoch = { seq: 1 };
     clock = 1_000_000;
-    store: Record<"positions" | "openOrders", Entry[]> = { positions: [], openOrders: [] };
-    venue: Record<"positions" | "openOrders", () => Promise<ListRead>> = {
-        positions: async () => ({ ok: true, complete: true, entries: this.store.positions }),
-        openOrders: async () => ({ ok: true, complete: true, entries: this.store.openOrders }),
+    lanes: Record<Lane, { entries: Entry[]; revision: number }> = {
+        positions: { entries: [], revision: 1 },
+        openOrders: { entries: [], revision: 1 },
     };
+    venue: Record<Lane, () => Promise<ListRead>> = {
+        positions: async () => ({ ok: true, complete: true, entries: this.lanes.positions.entries }),
+        openOrders: async () => ({ ok: true, complete: true, entries: this.lanes.openOrders.entries }),
+    };
+
+    /** A live write to the store lane, as a push or a panel read makes it. */
+    write(lane: Lane, entries: Entry[]) {
+        this.lanes[lane] = { entries, revision: this.lanes[lane].revision + 1 };
+    }
     balance: ReadStamp | null = null;
     log = new ShadowLog(null, () => this.clock);
     shadow = new AccountShadow({
@@ -51,8 +61,8 @@ class Harness {
             openOrders: () => this.venue.openOrders(),
         },
         readStore: {
-            positions: () => this.store.positions,
-            openOrders: () => this.store.openOrders,
+            positions: () => this.lanes.positions,
+            openOrders: () => this.lanes.openOrders,
         },
         balanceStamp: () => this.balance,
     });
@@ -142,9 +152,51 @@ describe("AccountShadow — reconciliation", () => {
         );
         expect(h.log.records().divergences[0]?.detail).toContain("only venue [p1]");
 
-        h.store.positions = [pos];
+        h.write("positions", [pos]);
         await h.shadow.reconcile("positions");
         expect(h.shadow.observe(intent("open"), APPROVED)).toEqual([]);
+    });
+
+    it("a divergence seen before any agreement is reported as divergent, not absent", async () => {
+        h.balance = { at: h.clock, epoch: 1 };
+        await h.shadow.reconcile("openOrders");
+        h.venue.positions = async () => ({ ok: true, complete: true, entries: [pos] });
+        await h.shadow.reconcile("positions");
+
+        expect(h.shadow.observe(intent("open"), APPROVED)).toEqual([{ input: "positions", state: "divergent" }]);
+    });
+
+    it("an untouched store lane is no claim: inconclusive, neither agree nor diverge", async () => {
+        h.lanes.positions = { entries: [], revision: 0 };
+        h.venue.positions = async () => ({ ok: true, complete: true, entries: [pos] });
+        await h.shadow.reconcile("positions");
+
+        expect(h.shadow.condition().positions).toEqual({ stamp: null, divergent: false });
+        expect(h.log.report().cycles.positions).toEqual({ agree: 0, diverge: 0, inconclusive: 1 });
+    });
+
+    it("an older agreeing answer cannot clear a newer divergence", async () => {
+        let releaseOld!: (r: ListRead) => void;
+        h.venue.positions = () => new Promise<ListRead>((resolve) => (releaseOld = resolve));
+        const older = h.shadow.reconcile("positions");
+        h.venue.positions = async () => ({ ok: true, complete: true, entries: [pos] });
+        await h.shadow.reconcile("positions");
+        releaseOld({ ok: true, complete: true, entries: [] });
+        await older;
+
+        expect(h.shadow.condition().positions).toEqual({ stamp: null, divergent: true });
+        expect(h.log.report().cycles.positions).toEqual({ agree: 0, diverge: 1, inconclusive: 0 });
+    });
+
+    it("a read issued before a reset is dropped even under the same epoch", async () => {
+        h.venue.positions = async () => {
+            h.shadow.resetForEpoch(); // keys edited mid-read
+            return { ok: true, complete: true, entries: [] };
+        };
+        await h.shadow.reconcile("positions");
+
+        expect(h.shadow.condition().positions).toEqual({ stamp: null, divergent: false });
+        expect(h.log.report().cycles.positions).toEqual({ agree: 0, diverge: 0, inconclusive: 0 });
     });
 
     it("an empty list from a failed read confirms nothing", async () => {
@@ -163,15 +215,16 @@ describe("AccountShadow — reconciliation", () => {
     });
 
     it("a full page of orders cannot prove there is no second one", async () => {
-        h.venue.openOrders = async () => ({ ok: true, complete: false, entries: [] });
+        h.venue.openOrders = async () => ({ ok: true, complete: false, entries: [{ id: "o1", shape: "x" }] });
         await h.shadow.reconcile("openOrders");
-        expect(h.shadow.condition().openOrders.stamp).toBeNull();
+        expect(h.shadow.condition().openOrders).toEqual({ stamp: null, divergent: false });
+        expect(h.log.report().cycles.openOrders).toEqual({ agree: 0, diverge: 0, inconclusive: 1 });
     });
 
     it("a store write during the read makes the cycle inconclusive", async () => {
         h.venue.positions = async () => {
-            h.store.positions = [pos]; // a push lands mid-read
-            return { ok: true, complete: true, entries: [] };
+            h.write("positions", [pos]); // a push lands mid-read
+            return { ok: true, complete: true, entries: [pos] };
         };
         await h.shadow.reconcile("positions");
         expect(h.shadow.condition().positions).toEqual({ stamp: null, divergent: false });
@@ -183,8 +236,8 @@ describe("AccountShadow — reconciliation", () => {
             return { ok: true, complete: true, entries: [] };
         };
         await h.shadow.reconcile("positions");
-        expect(h.shadow.condition().positions.stamp).toBeNull();
-        expect(h.log.report().cycles.positions.inconclusive).toBe(0);
+        expect(h.shadow.condition().positions).toEqual({ stamp: null, divergent: false });
+        expect(h.log.report().cycles.positions).toEqual({ agree: 0, diverge: 0, inconclusive: 0 });
     });
 
     it("stamps the moment the read was issued, not when it returned", async () => {
@@ -221,9 +274,14 @@ describe("AccountShadow — reconciliation", () => {
 
     it("counts a changed set between two agreeing reads as activity", async () => {
         await h.shadow.reconcile("positions");
-        h.store.positions = [pos];
+        h.write("positions", [pos]);
         await h.shadow.reconcile("positions");
         expect(h.log.report().activitySessions).toBe(1);
+    });
+
+    it("an approved order alone is not activity", () => {
+        h.shadow.observe(intent("open"), APPROVED);
+        expect(h.log.report().activitySessions).toBe(0);
     });
 });
 

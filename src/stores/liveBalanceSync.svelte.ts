@@ -122,31 +122,49 @@ export function registerBalanceReconcileObserver(fn: BalanceReconcileObserver | 
     balanceReconcileObserver = fn;
 }
 
-/** An observer's failure must not turn a good read into a stale balance. */
-function notifyBalanceReconcile(venue: string, outcome: BalanceReconcileOutcome, detail: string): void {
+type HeldBalance = { available: Decimal; total: Decimal } | undefined;
+
+/** What the store held before a read is applied; never throws. */
+function heldBalance(): HeldBalance {
     try {
-        balanceReconcileObserver?.(venue, outcome, detail);
-    } catch (error) {
-        logger.warn("api", "liveBalanceSync: balance reconcile observer failed", error instanceof Error ? error : undefined);
+        return accountState.readUsdtBalance("live");
+    } catch {
+        return undefined;
     }
 }
 
-/** Compares before the read is applied; a first read has nothing to agree with. */
-function reconcileBalance(data: AccountSnapshot): { outcome: BalanceReconcileOutcome; detail: string } {
-    const held = accountState.readUsdtBalance("live");
+/** A first read has nothing to agree with. Never throws. */
+function compareBalance(held: HeldBalance, data: AccountSnapshot): { outcome: BalanceReconcileOutcome; detail: string } {
     if (!held) return { outcome: "inconclusive", detail: "" };
     try {
         const available = new Decimal(data.available);
         const total = available.plus(data.margin || "0").plus(data.frozen || "0");
-        const agree = held.available.eq(available) && held.total.eq(total);
-        return agree
+        const sameAvailable = held.available.eq(available);
+        const sameTotal = held.total.eq(total);
+        return sameAvailable && sameTotal
             ? { outcome: "agree", detail: "" }
             : {
                   outcome: "diverge",
-                  detail: `available ${held.available.eq(available) ? "same" : "differs"}, total ${held.total.eq(total) ? "same" : "differs"}`,
+                  detail: `available ${sameAvailable ? "same" : "differs"}, total ${sameTotal ? "same" : "differs"}`,
               };
     } catch {
         return { outcome: "inconclusive", detail: "unreadable" };
+    }
+}
+
+/**
+ * Runs after the read is applied and its status set, so nothing an observer
+ * does can change what the balance owner applied or confirms.
+ */
+function notifyBalanceReconcile(venue: string, outcome: BalanceReconcileOutcome, detail: string): void {
+    try {
+        balanceReconcileObserver?.(venue, outcome, detail);
+    } catch (error) {
+        try {
+            logger.warn("api", "liveBalanceSync: balance reconcile observer failed", error instanceof Error ? error : undefined);
+        } catch {
+            // The logger itself failed; the balance read stands regardless.
+        }
     }
 }
 
@@ -160,6 +178,12 @@ class LiveBalanceSync {
 
     private basis = $state<Decimal | null>(null);
     private readAt = 0;
+    /**
+     * FEAT-0967: the last read that confirmed the balance — applied, not
+     * overtaken by a push — stamped when it was issued. Separate from
+     * `readAt`, which keeps gating `confirmedBasis` exactly as before.
+     */
+    private confirmedStamp: { at: number; epoch: number } | null = null;
     private epoch = -1;
     private written: string | null = null;
     private readSeq = 0;
@@ -174,8 +198,8 @@ class LiveBalanceSync {
      * before the first read of this session. Age is the reader's question.
      */
     readStamp(): { at: number; epoch: number } | null {
-        if (this.status === "off" || this.readAt === 0) return null;
-        return { at: this.readAt, epoch: this.epoch };
+        if (this.status === "off") return null;
+        return this.confirmedStamp;
     }
 
     /** The basis a live order may use right now, or null. */
@@ -210,7 +234,8 @@ class LiveBalanceSync {
         const seq = ++this.readSeq;
         const ticket = accountReadOrder.begin();
         const wsAt = accountState.balanceWsAt;
-        this.inFlightSince = Date.now(); // audit: safe — epoch-ms timestamp
+        const issuedAt = Date.now(); // audit: safe — epoch-ms timestamp
+        this.inFlightSince = issuedAt;
         try {
             const response = await exchangeSignedFetch({
                 cachyPath: "/api/account",
@@ -235,9 +260,9 @@ class LiveBalanceSync {
             if (!accountReadOrder.mayApply(ticket)) return this.confirmedBasis() ? true : null;
             this.appliedSeq = seq;
             // A wallet push that arrived while this was in flight is newer.
-            if (accountState.balanceWsAt === wsAt) {
-                const { outcome, detail } = reconcileBalance(data);
-                notifyBalanceReconcile(provider, outcome, detail);
+            const applied = accountState.balanceWsAt === wsAt;
+            const held = applied ? heldBalance() : undefined;
+            if (applied) {
                 accountState.hydrateBalance(
                     {
                         available: String(data.available),
@@ -246,8 +271,6 @@ class LiveBalanceSync {
                     },
                     "live",
                 );
-            } else {
-                notifyBalanceReconcile(provider, "inconclusive", "push during read");
             }
             // Bitget states no mode here; writing nothing would erase the one
             // its positions supplied, and closes are built from it.
@@ -257,6 +280,13 @@ class LiveBalanceSync {
             this.readAt = Date.now(); // audit: safe — epoch-ms timestamp
             this.lastError = null;
             this.status = "live";
+            // Push and REST were never compared when a push overtook the
+            // read: the previous confirmation stands and ages, none is added.
+            if (applied) this.confirmedStamp = { at: issuedAt, epoch: session.seq };
+            const { outcome, detail } = applied
+                ? compareBalance(held, data)
+                : { outcome: "inconclusive" as const, detail: "push during read" };
+            notifyBalanceReconcile(provider, outcome, detail);
             return true;
         } catch (error) {
             logger.debug("api", "liveBalanceSync: account read failed", error instanceof Error ? error : undefined);
@@ -307,6 +337,7 @@ class LiveBalanceSync {
 
         this.basis = null;
         this.readAt = 0;
+        this.confirmedStamp = null;
         this.inFlightSince = 0;
         this.status = hasCredentials ? "loading" : "off";
         if (!switched && !gained && !(lost && carried)) return;

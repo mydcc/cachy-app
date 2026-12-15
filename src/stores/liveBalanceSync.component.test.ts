@@ -276,7 +276,33 @@ describe("liveBalanceSync — FEAT-0967 shadow reconciliation", () => {
         expect(tradeState.accountSize).toBe("149.47");
     });
 
-    it("has no read stamp before the first read", () => {
+    it("has no read stamp before the first read, with or without keys", async () => {
         expect(liveBalanceSync.readStamp()).toBeNull();
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        saveKeys();
+        await settle();
+        expect(liveBalanceSync.status).toBe("loading");
+        expect(liveBalanceSync.readStamp()).toBeNull();
+    });
+
+    it("a push that overtakes the read adds no confirmation", async () => {
+        const seen: string[] = [];
+        registerBalanceReconcileObserver((_venue, outcome) => seen.push(outcome));
+        accountState.reset();
+        saveKeys();
+        await settle();
+        const confirmed = liveBalanceSync.readStamp();
+        expect(confirmed).not.toBeNull();
+
+        signedFetch.mockImplementation(async () => {
+            accountState.updateBalanceFromWs({ coin: "USDT", available: "151", margin: "0", frozen: "0" });
+            return answer("150");
+        });
+        await settle(BALANCE_POLL_MS);
+
+        expect(seen.at(-1)).toBe("inconclusive");
+        expect(liveBalanceSync.readStamp()).toEqual(confirmed);
+        // What the balance owner applies is unchanged: the newer push stays.
+        expect(accountState.readUsdtBalance("live")?.available.toString()).toBe("151");
     });
 });

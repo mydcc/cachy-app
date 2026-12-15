@@ -91,7 +91,8 @@ export function evaluateSyncCondition(
     for (const input of SYNC_INPUTS) {
         const { stamp, divergent } = condition[input];
         if (stamp === null) {
-            failures.push({ input, state: "absent" });
+            // A disagreement seen before any agreement is still a disagreement.
+            failures.push({ input, state: divergent ? "divergent" : "absent" });
             continue;
         }
         const ageMs = now - stamp.at; // audit: safe — epoch-ms age

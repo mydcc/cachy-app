@@ -61,12 +61,13 @@ const CONNECTION_TIMEOUT_MS = 10000;
  * its own book of the venue (a live grid) must read it again.
  */
 /**
- * `teardown` — the private stream just went away; `resume` — it is
- * authenticated again. A teardown followed by a resume is one reconnect
- * cycle (FEAT-0967 counts them); listeners that only need "messages may have
- * been missed" ignore the phase.
+ * `teardown` — an authenticated private stream just went away; `aborted` —
+ * the private socket was torn down before it ever authenticated; `resume` —
+ * it is authenticated again. A teardown followed by a resume is one
+ * reconnect cycle (FEAT-0967 counts them); listeners that only need
+ * "messages may have been missed" ignore the phase and fire as before.
  */
-export type PrivateStreamGapPhase = "teardown" | "resume";
+export type PrivateStreamGapPhase = "teardown" | "aborted" | "resume";
 
 const privateStreamGapListeners = new Set<(phase: PrivateStreamGapPhase) => void>();
 
@@ -1030,13 +1031,14 @@ export class BitunixWebSocketService {
       }
       this.wsPrivate = null;
       this.isReconnectingPrivate = false;
+      const hadSession = this.isAuthenticated;
       this.isAuthenticated = false;
       this.privateSubscribed = false;
       // BUG-0565 / IDEA-0563: single funnel for private teardown (close,
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
       accountState.markBalanceUnmeasured();
-      announcePrivateStreamGap("teardown");
+      announcePrivateStreamGap(hadSession ? "teardown" : "aborted");
     }
   }
 

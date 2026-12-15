@@ -73,13 +73,26 @@ What exists:
   `/api/positions` and `/api/orders?action=pending` for live Bitunix and
   compares them with the account store. Agreement under the current epoch
   stamps the input; disagreement marks it divergent until the next
-  agreement. It writes nothing to the account store.
+  agreement. It writes nothing to the account store. Compared: side, size,
+  entry, leverage, margin mode (positions); side, type, quantity, price,
+  filled, TP/SL (orders). Not compared: mark/liquidation price and
+  unrealised PnL (move without a push) and `reduceOnly` (the order channel
+  never carries it).
+- Inconclusive, never agree or diverge: a failed or hung read (8 s), an
+  answer from before a switch or key edit, one overtaken by a later read, a
+  store write during the read, or a store lane nothing has written since
+  its reset (`positionsLiveRevision` / `openOrdersLiveRevision` in the
+  account store, 0 = untouched).
 - `liveBalanceSync` reports each balance read as agree/diverge/inconclusive
-  against the balance the store held, and exposes `readStamp()`.
+  against the balance the store held, after applying it exactly as before,
+  and exposes `readStamp()`: the last confirming read, stamped when issued.
+  A push that overtakes the read adds no confirmation.
 - The order gate hands every `verifyOrThrow` verdict to the observer, which
   cannot change it (a throw is rethrown outside the call stack).
-- `onPrivateStreamGap` now passes `teardown` / `resume`; a teardown followed
-  by a resume counts as one reconnect.
+- `onPrivateStreamGap` now passes `teardown` (an authenticated stream was
+  lost), `aborted` (torn down before it authenticated) or `resume`; a
+  teardown followed by a resume counts as one reconnect, and a switch drops
+  a pending teardown. Switches count only while the owner runs live.
 - Evidence lives in localStorage (`cachy_account_sync_shadow_v1`, last 200
   divergences and would-refuses). Read it in DevTools:
   `cachyAccountSyncShadow.report()` (criteria), `.records()` (every entry),

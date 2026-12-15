@@ -99,6 +99,27 @@ describe("ShadowLog", () => {
         expect(log.report().activeTradingDays).toBe(0);
     });
 
+    it("takes a valid but incomplete record field by field instead of throwing later", () => {
+        const store = memoryStore();
+        store.map.set(SHADOW_STORAGE_KEY, JSON.stringify({ v: 1, switches: 4, cycles: { balance: { agree: 2 } } }));
+        const log = new ShadowLog(store);
+
+        expect(() => {
+            log.noteCycle("positions", "diverge", "x");
+            log.noteIntent(null);
+        }).not.toThrow();
+        expect(log.report().switches).toBe(4);
+        expect(log.report().cycles.balance).toEqual({ agree: 2, diverge: 0, inconclusive: 0 });
+    });
+
+    it("does not pair a teardown before a switch with a login after it", () => {
+        const log = new ShadowLog(null);
+        log.noteStreamGap("teardown");
+        log.noteSwitch();
+        log.noteStreamGap("resume");
+        expect(log.report().reconnects).toBe(0);
+    });
+
     it("clear drops the stored record", () => {
         const store = memoryStore();
         const log = new ShadowLog(store);

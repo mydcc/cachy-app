@@ -18,7 +18,8 @@ import { accountEpoch } from "../services/accountEpoch.svelte";
 import { accountState } from "./account.svelte";
 import { settingsState } from "./settings.svelte";
 import { paperState } from "./paperTrading.svelte";
-import { orderGate, type OrderIntent } from "../services/orderGate";
+import { orderGate, OrderRefusedError, type OrderIntent } from "../services/orderGate";
+import type { NormalizedOrder, NormalizedPosition } from "../types/exchange";
 import type { ShadowReport } from "../services/accountSync/shadowLog";
 
 const VENUE_POSITION = {
@@ -26,10 +27,31 @@ const VENUE_POSITION = {
     symbol: "BTCUSDT",
     side: "LONG",
     size: "0.5",
-    marginMode: "cross",
+    entryPrice: "50000",
+    leverage: "10",
+    liquidationPrice: "45000",
+    marginMode: "CROSS",
+};
+
+const VENUE_ORDER = {
+    id: "o1",
+    orderId: "o1",
+    symbol: "BTCUSDT",
+    type: "LIMIT",
+    side: "BUY",
+    price: "49000",
+    amount: "0.1",
+    filled: "0",
+    status: "NEW",
+    time: 1,
+    fee: "0",
+    realizedPNL: "0",
+    reduceOnly: true,
+    slPrice: "48000",
 };
 
 let venuePositions: unknown[] = [];
+let venueOrders: unknown[] = [];
 
 function respond(body: unknown) {
     return { ok: true, json: async () => body };
@@ -59,11 +81,12 @@ beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();
     venuePositions = [];
+    venueOrders = [];
     signedFetch.mockReset();
     signedFetch.mockImplementation(async ({ cachyPath }: { cachyPath: string }) =>
         cachyPath === "/api/positions"
             ? respond({ success: true, data: { positions: venuePositions } })
-            : respond({ orders: [] }),
+            : respond({ orders: venueOrders }),
     );
     settingsState.apiProvider = "bitunix";
     paperState.setEnabled(false);
@@ -79,48 +102,109 @@ afterEach(() => {
 });
 
 describe("bitunixAccountShadow", () => {
-    it("reconciles positions and resting orders every 5 s", async () => {
-        await settle(SHADOW_RECONCILE_MS);
+    /** The first reconciliation runs once the identity has settled (400 ms). */
+    const FIRST_CYCLE_MS = 500;
+
+    it("reconciles positions and resting orders once the account settles", async () => {
+        accountState.hydratePositions([], "live");
+        accountState.hydrateOpenOrders([], "live");
+        await settle(FIRST_CYCLE_MS);
         const paths = signedFetch.mock.calls.map(([arg]) => (arg as { cachyPath: string }).cachyPath);
         expect(paths).toEqual(expect.arrayContaining(["/api/positions", "/api/orders"]));
-        expect(shadowConsole()!.report().cycles.positions.agree).toBe(1);
+        expect(shadowConsole()!.report().cycles.positions).toEqual({ agree: 1, diverge: 0, inconclusive: 0 });
     });
 
-    it("records a venue position the store lacks without writing it to the store", async () => {
+    it("agrees with a store filled from the same venue answer", async () => {
         venuePositions = [VENUE_POSITION];
-        await settle(SHADOW_RECONCILE_MS);
+        venueOrders = [VENUE_ORDER];
+        accountState.hydratePositions(venuePositions as NormalizedPosition[], "live");
+        accountState.hydrateOpenOrders(venueOrders as NormalizedOrder[], "live");
+        await settle(FIRST_CYCLE_MS);
 
-        expect(shadowConsole()!.report().cycles.positions.diverge).toBe(1);
+        const { cycles } = shadowConsole()!.report();
+        expect(cycles.positions).toEqual({ agree: 1, diverge: 0, inconclusive: 0 });
+        expect(cycles.openOrders).toEqual({ agree: 1, diverge: 0, inconclusive: 0 });
+    });
+
+    it("records a pushed position whose entry the venue states differently, and writes nothing", async () => {
+        venuePositions = [VENUE_POSITION];
+        accountState.updatePositionFromWs({
+            positionId: "p1",
+            symbol: "BTCUSDT",
+            side: "LONG",
+            qty: "0.5",
+            averagePrice: "50100",
+            leverage: "10",
+            marginMode: "CROSS",
+        });
+        const before = accountState.positions.map((p) => p.entryPrice.toString());
+        await settle(FIRST_CYCLE_MS);
+
+        expect(shadowConsole()!.report().cycles.positions).toEqual({ agree: 0, diverge: 1, inconclusive: 0 });
+        expect(accountState.positions.map((p) => p.entryPrice.toString())).toEqual(before);
+    });
+
+    it("treats a store lane nothing has written as no claim, and writes nothing", async () => {
+        venuePositions = [VENUE_POSITION];
+        await settle(FIRST_CYCLE_MS);
+
+        expect(shadowConsole()!.report().cycles.positions).toEqual({ agree: 0, diverge: 0, inconclusive: 1 });
         expect(accountState.positions).toEqual([]);
         expect(accountState.snapshotMode).toBeUndefined();
     });
 
-    it("records a would-refuse for an open and lets the gate's verdict stand", async () => {
+    it("records what verifyOrThrow decided, as the gate decided it", () => {
         const intent = {
             kind: "open",
             endpoint: "/api/orders",
             payload: {},
             displayed: { provider: "bitunix", accountFingerprint: "fp", paperMode: false },
         } as unknown as OrderIntent;
-        const expected = orderGate.verify(intent);
 
+        let thrown: unknown = null;
         try {
             orderGate.verifyOrThrow(intent);
-        } catch {
-            // This bare intent may fail the gate's own checks; that verdict is
-            // the gate's, and the record below must say so.
+        } catch (error) {
+            thrown = error;
         }
-
         const records = shadowConsole()!.records().wouldRefuse as Array<{ gateRefused: boolean; failures: unknown[] }>;
+        // `verify` alone does not reach the observer; this record is verifyOrThrow's.
+        const expected = orderGate.verify(intent);
+
         expect(records).toHaveLength(1);
         expect(records[0]!.gateRefused).toBe(!expected.approved);
         expect(records[0]!.failures).toContainEqual({ input: "balance", state: "absent" });
+        if (expected.approved) expect(thrown).toBeNull();
+        else expect((thrown as OrderRefusedError).refusal).toEqual(expected.refusal);
     });
 
-    it("counts an account switch", async () => {
+    it("counts an account switch", () => {
         accountEpoch.rotate("account-switch");
         flushSync();
         expect(shadowConsole()!.report().switches).toBe(1);
+    });
+
+    it("keeps its confirmations across a settings write that changes nothing", async () => {
+        accountState.hydratePositions([], "live");
+        accountState.hydrateOpenOrders([], "live");
+        await settle(FIRST_CYCLE_MS);
+
+        settingsState.accounts = [...settingsState.accounts];
+        flushSync();
+        try {
+            orderGate.verifyOrThrow({
+                kind: "open",
+                endpoint: "/api/orders",
+                payload: {},
+                displayed: { provider: "bitunix", accountFingerprint: "fp", paperMode: false },
+            } as unknown as OrderIntent);
+        } catch {
+            // Only the shadow record matters here.
+        }
+
+        const records = shadowConsole()!.records().wouldRefuse as Array<{ failures: Array<{ input: string }> }>;
+        expect(shadowConsole()!.report().switches).toBe(0);
+        expect(records[0]!.failures.map((f) => f.input)).toEqual(["balance"]);
     });
 
     it("reads nothing in paper mode", async () => {

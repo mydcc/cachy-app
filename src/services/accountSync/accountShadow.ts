@@ -25,9 +25,16 @@
  * The read is never written to the store: in shadow mode the account picture
  * the trader sees and the gate checks is exactly what it was before.
  *
- * A read that failed, came back under another epoch, raced a store write, or
- * could not prove completeness confirms nothing and diverges from nothing
- * (ADR-0037: an empty list counts only from a successful current read).
+ * A read that failed, came back under another epoch or after a reset, was
+ * overtaken by a later read, raced a store write, met a lane the store has
+ * not been written since its reset, or could not prove completeness confirms
+ * nothing and diverges from nothing (ADR-0037: an empty list counts only from
+ * a successful current read — on either side).
+ *
+ * The comparison covers the fields that define exposure and protection
+ * (see the entry builders in `bitunixAccountShadow.svelte.ts`). A stamp
+ * confirms those fields; continuously moving ones that no push carries
+ * (mark, liquidation price, unrealised PnL) are not compared.
  */
 
 import { Decimal } from "decimal.js";
@@ -57,12 +64,18 @@ export interface EpochSource {
 
 type ListInput = "positions" | "openOrders";
 
+/** The store's lane as it stands, and its live-write counter (0 = untouched). */
+export interface StoreLane {
+    entries: Entry[];
+    revision: number;
+}
+
 export interface AccountShadowDeps {
     epoch: EpochSource;
     log: ShadowLog;
     now: () => number;
     readVenue: Record<ListInput, () => Promise<ListRead>>;
-    readStore: Record<ListInput, () => Entry[]>;
+    readStore: Record<ListInput, () => StoreLane>;
     /** The balance owner's last confirmed read (`liveBalanceSync`). */
     balanceStamp: () => ReadStamp | null;
 }
@@ -103,11 +116,16 @@ export class AccountShadow {
         openOrders: false,
     };
     private lastAgreed: Record<ListInput, string | null> = { positions: null, openOrders: null };
+    /** Bumped by every reset; a read issued before it describes nothing now. */
+    private generation = 0;
+    private issued: Record<ListInput, number> = { positions: 0, openOrders: 0 };
+    private applied: Record<ListInput, number> = { positions: 0, openOrders: 0 };
 
     constructor(private readonly deps: AccountShadowDeps) {}
 
-    /** The account changed: nothing read for the previous one confirms anything. */
+    /** The account or its keys changed: nothing read before confirms anything. */
     resetForEpoch(): void {
+        this.generation += 1;
         this.stamps = { positions: null, openOrders: null };
         this.divergent = { balance: false, positions: false, openOrders: false };
         this.lastAgreed = { positions: null, openOrders: null };
@@ -131,26 +149,33 @@ export class AccountShadow {
     async reconcile(input: ListInput): Promise<void> {
         const { epoch, log, now } = this.deps;
         const startedEpoch = epoch.seq;
+        const startedGeneration = this.generation;
+        const token = ++this.issued[input];
         const startedAt = now();
-        const before = fingerprint(this.deps.readStore[input]());
+        const before = this.deps.readStore[input]().revision;
         let read: ListRead;
         try {
             read = await this.deps.readVenue[input]();
         } catch {
             read = { ok: false };
         }
-        // Another account's answer describes nothing on screen now.
-        if (epoch.seq !== startedEpoch) return;
+        // Another account's (or another key's) answer describes nothing now.
+        if (epoch.seq !== startedEpoch || this.generation !== startedGeneration) return;
+        // A later read already landed: it is the better answer, agree or not.
+        if (token <= this.applied[input]) return;
+        this.applied[input] = token;
         if (!read.ok) return log.noteCycle(input, "inconclusive");
         if (!read.complete) return log.noteCycle(input, "inconclusive");
 
-        const storeEntries = this.deps.readStore[input]();
-        const after = fingerprint(storeEntries);
+        const store = this.deps.readStore[input]();
+        // Untouched since the reset: an empty lane is no claim to compare.
+        if (store.revision === 0) return log.noteCycle(input, "inconclusive");
         // A push or a panel read wrote while this was in flight.
-        if (after !== before) return log.noteCycle(input, "inconclusive");
+        if (store.revision !== before) return log.noteCycle(input, "inconclusive");
 
+        const held = fingerprint(store.entries);
         const venue = fingerprint(read.entries);
-        if (venue === after) {
+        if (venue === held) {
             this.stamps[input] = { at: startedAt, epoch: startedEpoch };
             this.divergent[input] = false;
             const previous = this.lastAgreed[input];
@@ -160,7 +185,7 @@ export class AccountShadow {
             return;
         }
         this.divergent[input] = true;
-        log.noteCycle(input, "diverge", describeDifference(storeEntries, read.entries));
+        log.noteCycle(input, "diverge", describeDifference(store.entries, read.entries));
     }
 
     /**
@@ -171,7 +196,6 @@ export class AccountShadow {
         const { displayed } = intent;
         if (displayed.paperMode === true || displayed.provider !== "bitunix") return [];
         const risk = classifyIntent(intent);
-        if (verdict.approved) this.deps.log.noteActivity();
         if (risk !== "increasing") {
             this.deps.log.noteIntent(null, risk === "unclassified");
             return [];

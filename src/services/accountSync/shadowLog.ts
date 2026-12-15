@@ -94,6 +94,46 @@ function fresh(now: number): ShadowData {
     };
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+    typeof v === "object" && v !== null && !Array.isArray(v);
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+
+/**
+ * A stored record is taken field by field over a fresh one: a truncated or
+ * foreign `{"v":1}` must not make every later note throw — inside the gate
+ * observer that would surface on every order verification.
+ */
+function normalize(parsed: unknown, now: number): ShadowData {
+    const base = fresh(now);
+    if (!isRecord(parsed) || parsed.v !== 1) return base;
+    if (typeof parsed.since === "number") base.since = parsed.since;
+    base.switches = count(parsed.switches);
+    base.reconnects = count(parsed.reconnects);
+    base.unclassifiedIntents = count(parsed.unclassifiedIntents);
+    if (isRecord(parsed.days)) {
+        for (const [key, day] of Object.entries(parsed.days)) {
+            if (!isRecord(day)) continue;
+            base.days[key] = {
+                cycles: count(day.cycles),
+                divergences: count(day.divergences),
+                intents: count(day.intents),
+                activity: count(day.activity),
+            };
+        }
+    }
+    if (isRecord(parsed.cycles)) {
+        for (const input of Object.keys(base.cycles) as SyncInput[]) {
+            const c = parsed.cycles[input];
+            if (isRecord(c)) {
+                base.cycles[input] = { agree: count(c.agree), diverge: count(c.diverge), inconclusive: count(c.inconclusive) };
+            }
+        }
+    }
+    if (Array.isArray(parsed.divergences)) base.divergences = parsed.divergences.filter(isRecord) as unknown as DivergenceRecord[];
+    if (Array.isArray(parsed.wouldRefuse)) base.wouldRefuse = parsed.wouldRefuse.filter(isRecord) as unknown as WouldRefuseRecord[];
+    return base;
+}
+
 function dayKey(at: number): string {
     const d = new Date(at);
     const pad = (n: number) => String(n).padStart(2, "0");
@@ -143,10 +183,7 @@ export class ShadowLog {
     private load(): ShadowData {
         try {
             const raw = this.store?.getItem(SHADOW_STORAGE_KEY);
-            if (raw) {
-                const parsed = JSON.parse(raw) as ShadowData;
-                if (parsed?.v === 1) return parsed;
-            }
+            if (raw) return normalize(JSON.parse(raw), this.now());
         } catch {
             // Unreadable evidence is started over rather than half-trusted.
         }
@@ -194,6 +231,8 @@ export class ShadowLog {
     }
 
     noteSwitch(): void {
+        // A teardown under the previous account does not pair with a login under this one.
+        this.teardownPending = false;
         this.data.switches += 1;
         this.persist(true);
     }
