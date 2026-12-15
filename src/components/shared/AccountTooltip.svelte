@@ -23,10 +23,11 @@
   type FinancialValue = number | string | Decimal;
 
   interface AccountData {
-    available?: FinancialValue;
-    margin?: FinancialValue;
+    /** `null` = the account has not been read yet; render a dash, never zero. */
+    available?: FinancialValue | null;
+    margin?: FinancialValue | null;
     marginCoin?: string;
-    frozen?: FinancialValue;
+    frozen?: FinancialValue | null;
     transfer?: FinancialValue;
     bonus?: FinancialValue;
     positionMode?: string;
@@ -44,18 +45,32 @@
 
   let { account }: Props = $props();
 
+  // The disclosure must tell the same truth as the balance row above it: a
+  // pending read is a dash, not a zero — and no green health bar for it.
+  const pending = $derived(account.available === null || account.available === undefined);
+
   let equity = $derived(
-    new Decimal(account.available || 0)
-      .plus(new Decimal(account.margin || 0))
-      .plus(new Decimal(account.frozen || 0))
-      .plus(new Decimal(account.totalUnrealizedPnL || 0))
+    pending
+      ? null
+      : new Decimal(account.available || 0)
+          .plus(new Decimal(account.margin || 0))
+          .plus(new Decimal(account.frozen || 0))
+          .plus(new Decimal(account.totalUnrealizedPnL || 0))
   );
 
-  // Prevent division by zero
+  let walletBalance = $derived(
+    pending
+      ? null
+      : new Decimal(account.available || 0)
+          .plus(new Decimal(account.margin || 0))
+          .plus(new Decimal(account.frozen || 0))
+  );
+
+  // Prevent division by zero; `null` while the account is unread.
   let marginLevel = $derived(
-    equity.gt(0)
+    !pending && equity && equity.gt(0)
       ? new Decimal(account.margin || 0).div(equity).times(100).toNumber()
-      : 0
+      : null
   );
 
   function getHealthColor(level: number) {
@@ -64,8 +79,8 @@
     return "var(--danger-color)";
   }
 
-  let healthColor = $derived(getHealthColor(marginLevel));
-  let barWidth = $derived(Math.min(Math.max(marginLevel, 0), 100));
+  let healthColor = $derived(getHealthColor(marginLevel ?? 0));
+  let barWidth = $derived(Math.min(Math.max(marginLevel ?? 0, 0), 100));
 </script>
 
 <div
@@ -82,21 +97,23 @@
       >
     </div>
 
-    <!-- Health Bar -->
-    <div
-      class="w-full h-1.5 bg-[var(--bg-primary)] rounded-full overflow-hidden mt-1 relative group"
-    >
+    <!-- Health Bar: omitted while the account is unread, so it cannot claim 0 % risk. -->
+    {#if !pending}
       <div
-        class="h-full transition-all duration-300 rounded-full"
-        style="width: {barWidth}%; background-color: {healthColor};"
+        class="w-full h-1.5 bg-[var(--bg-primary)] rounded-full overflow-hidden mt-1 relative group"
+      >
+        <div
+          class="h-full transition-all duration-300 rounded-full"
+          style="width: {barWidth}%; background-color: {healthColor};"
 ></div>
-    </div>
-    <div
-      class="flex justify-between mt-1 text-[10px] text-[var(--text-secondary)]"
-    >
-      <span>{$_("dashboard.account.marginLevel")}</span>
-      <span style="color: {healthColor}">{(marginLevel ?? 0).toFixed(1)}%</span>
-    </div>
+      </div>
+      <div
+        class="flex justify-between mt-1 text-[10px] text-[var(--text-secondary)]"
+      >
+        <span>{$_("dashboard.account.marginLevel")}</span>
+        <span style="color: {healthColor}">{(marginLevel ?? 0).toFixed(1)}%</span>
+      </div>
+    {/if}
   </div>
 
   <!-- Details Grid -->
@@ -105,14 +122,7 @@
       <span class="text-[var(--text-secondary)]"
         >{$_("dashboard.account.walletBalance")}:</span
       >
-      <span
-        >{formatDynamicDecimal(
-          new Decimal(account.available || 0)
-            .plus(new Decimal(account.margin || 0))
-            .plus(new Decimal(account.frozen || 0)),
-          2
-        )}</span
-      >
+      <span>{formatDynamicDecimal(walletBalance, 2)}</span>
     </div>
 
     <div
@@ -122,20 +132,20 @@
         <span class="text-[var(--text-secondary)] text-[10px]"
           >{$_("dashboard.account.transferable")}:</span
         >
-        <span class="text-[10px]">{formatDynamicDecimal(account.transfer)}</span
+        <span class="text-[10px]">{pending ? "-" : formatDynamicDecimal(account.transfer)}</span
         >
       </div>
       <div class="flex justify-between">
         <span class="text-[var(--text-secondary)] text-[10px]"
           >{$_("dashboard.account.bonus")}:</span
         >
-        <span class="text-[10px]">{formatDynamicDecimal(account.bonus)}</span>
+        <span class="text-[10px]">{pending ? "-" : formatDynamicDecimal(account.bonus)}</span>
       </div>
       <div class="flex justify-between">
         <span class="text-[var(--text-secondary)] text-[10px]"
           >{$_("dashboard.account.frozen")}:</span
         >
-        <span class="text-[10px]">{formatDynamicDecimal(account.frozen)}</span>
+        <span class="text-[10px]">{pending ? "-" : formatDynamicDecimal(account.frozen)}</span>
       </div>
     </div>
 

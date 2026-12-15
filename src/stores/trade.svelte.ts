@@ -26,6 +26,9 @@ import { z } from "zod";
 import type { CurrentTradeData } from "./types";
 import { safeLocalStorage } from "../utils/storageWrapper";
 import { normalizeTradeDirection } from "../lib/tradeDirection";
+import { get } from "svelte/store";
+import { _, i18nReady } from "../locales/i18n";
+import { toastService } from "../services/toastService.svelte";
 
 // Re-using types might require importing AppState or redefining what we need
 // Ideally we import AppState, but let's define the shape here for clarity/independence or import if needed.
@@ -292,6 +295,12 @@ class TradeManager {
   exitFees = $state<Decimal | undefined>(INITIAL_TRADE_STATE.exitFees);
   // Number in the browser, Timeout under Node — ReturnType covers both.
   private notifyTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * BUG-0962: a draft that could not be written must be announced once, not on
+   * every debounce tick. The store keeps the last state in memory either way;
+   * there is nothing to retry into a full quota.
+   */
+  private draftSaveFailureSurfaced = false;
 
   constructor() {
     if (browser) {
@@ -457,13 +466,36 @@ class TradeManager {
       if (toSave.lockedPositionSize instanceof Decimal) {
         toSave.lockedPositionSize = toSave.lockedPositionSize.toString();
       }
-      safeLocalStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(toSave));
+      // `safeLocalStorage` catches the browser's exception and reports the
+      // failure through its return value; a try/catch here only sees JSON
+      // errors.
+      const saved = safeLocalStorage.setItem(
+        LOCAL_STORAGE_KEY,
+        JSON.stringify(toSave),
+      );
+      if (!saved) this.reportDraftSaveFailure();
     } catch (e) {
+      // A serialisation error is not a storage failure. Reporting it here
+      // would tell the trader "storage is full" for a bug in the snapshot and
+      // spend the session's one warning, so a real quota failure later would
+      // stay silent — the exact defect this path exists to fix.
       if (import.meta.env.DEV) {
         console.error("Failed to save trade state", e);
       }
     }
   }, 1000);
+
+  private reportDraftSaveFailure() {
+    if (this.draftSaveFailureSurfaced) return;
+    this.draftSaveFailureSurfaced = true;
+    // Sticky (duration 0): a 5 s toast can vanish unseen while the tab is in
+    // the background, and this is the only warning the session gets. Wait for
+    // the initial dictionary first, or `$format` would render the key itself
+    // during the first second after boot.
+    void i18nReady
+      .catch(() => undefined)
+      .then(() => toastService.error(get(_)("errors.tradeDraftSaveFailed"), 0));
+  }
 
   private save() {
     // Legacy sync save if needed, or alias to immediate execution

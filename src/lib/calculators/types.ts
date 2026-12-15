@@ -24,7 +24,7 @@ export interface PerformanceStats {
   winRate: number; // Keep as number to match existing implementation
   profitFactor: Decimal;
   expectancy: Decimal;
-  avgRMultiple: Decimal;
+  avgRMultiple: Decimal | null;
   avgRR: Decimal;
   avgWin: Decimal;
   avgLossOnly: Decimal;

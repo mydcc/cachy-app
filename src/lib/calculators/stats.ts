@@ -24,6 +24,61 @@ import type { Kline } from "../../services/apiService";
 import { getTradePnL, sortByDateAsc, toEpochMs } from "./core";
 import type { JournalContext, JournalStats, PerformanceStats } from "./types";
 
+export function isClosedTradeStatus(status?: string): boolean {
+  return status === "Won" || status === "Lost" || status === "Closed";
+}
+
+function toDecimalOrNull(val: unknown): Decimal | null {
+  if (val === null || val === undefined || val === "") return null;
+  if (val instanceof Decimal) return val;
+  try {
+    return new Decimal(val as Decimal.Value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Canonical per-trade realized R-multiple calculation shared by stats, table, and detail drawer.
+ * Returns null when no valid risk / SL / RR / ATR basis exists.
+ */
+export function calculateTradeRMultiple(
+  trade: Partial<JournalEntry> & { realizedPnl?: Decimal | number | string },
+): Decimal | null {
+  const totalRR = toDecimalOrNull(trade.totalRR);
+  if (totalRR && !totalRR.isZero()) {
+    return totalRR;
+  }
+
+  const pnl = toDecimalOrNull(trade.totalNetProfit ?? trade.realizedPnl);
+  const risk = toDecimalOrNull(trade.riskAmount);
+  if (pnl && risk && risk.gt(0)) {
+    return pnl.div(risk);
+  }
+
+  const entry = toDecimalOrNull(trade.entryPrice);
+  const exit = toDecimalOrNull(trade.exitPrice);
+  const isLong = trade.tradeType?.toLowerCase() !== "short";
+
+  if (entry && exit) {
+    const gainDist = isLong ? exit.minus(entry) : entry.minus(exit);
+    const sl = toDecimalOrNull(trade.stopLossPrice);
+    if (sl && !sl.isZero()) {
+      const riskDist = entry.minus(sl).abs();
+      if (riskDist.gt(0)) {
+        return gainDist.div(riskDist);
+      }
+    }
+
+    const atr = toDecimalOrNull(trade.atrValue);
+    if (atr && atr.gt(0)) {
+      return gainDist.div(atr.times(1.5));
+    }
+  }
+
+  return null;
+}
+
 export function calculateATR(klines: Kline[], period: number = 14): Decimal {
   if (klines.length < period + 1) {
     return new Decimal(0);
@@ -65,7 +120,7 @@ export function calculateJournalStats(
 
   const closedTrades =
     context?.closedTrades ??
-    journalData.filter((t) => t.status === "Won" || t.status === "Lost");
+    journalData.filter((t) => isClosedTradeStatus(t.status));
 
   let wonTrades = 0;
   let lostTrades = 0;
@@ -74,17 +129,19 @@ export function calculateJournalStats(
   let totalLossPnl = new Decimal(0);
 
   closedTrades.forEach((t) => {
-    if (t.status === "Won") wonTrades++;
-    if (t.status === "Lost") lostTrades++;
-
     const pnl = getTradePnL(t);
+    const isWin = t.status === "Won" || (t.status === "Closed" && pnl.gt(0));
+    const isLoss = t.status === "Lost" || (t.status === "Closed" && pnl.lt(0));
+    if (isWin) wonTrades++;
+    if (isLoss) lostTrades++;
+
     totalNetProfit = totalNetProfit.plus(pnl);
 
     if (pnl.gt(0)) totalWinPnl = totalWinPnl.plus(pnl);
     if (pnl.lt(0)) totalLossPnl = totalLossPnl.plus(pnl.abs());
   });
 
-  const totalTrades = wonTrades + lostTrades;
+  const totalTrades = closedTrades.length;
   const winRate = totalTrades > 0 ? (wonTrades / totalTrades) * 100 : 0;
   const profitFactor = totalLossPnl.gt(0)
     ? totalWinPnl.div(totalLossPnl)
@@ -114,7 +171,7 @@ export function calculatePerformanceStats(
 
   const closedTrades =
     context?.closedTrades ??
-    journalData.filter((t) => t.status === "Won" || t.status === "Lost");
+    journalData.filter((t) => isClosedTradeStatus(t.status));
 
   if (closedTrades.length === 0) return null;
 
@@ -154,8 +211,8 @@ export function calculatePerformanceStats(
   for (const trade of sortedTrades) {
       totalTrades++;
       const pnl = getTradePnL(trade);
-      const isWin = trade.status === "Won";
-      const isLoss = trade.status === "Lost";
+      const isWin = trade.status === "Won" || (trade.status === "Closed" && pnl.gt(0));
+      const isLoss = trade.status === "Lost" || (trade.status === "Closed" && pnl.lt(0));
 
       // Win Stats
       if (isWin) {
@@ -166,18 +223,15 @@ export function calculatePerformanceStats(
           if (profit.gt(maxProfit)) maxProfit = profit;
       }
 
-      // Loss Stats
+      // Loss Stats (use realized PnL magnitude, never riskAmount)
       if (isLoss) {
           lostCount++;
-          // Optimized: Check if riskAmount is Decimal
-          const loss = (trade.riskAmount instanceof Decimal)
-              ? trade.riskAmount
-              : new Decimal(trade.riskAmount || 0);
+          const loss = pnl.abs();
           totalLoss = totalLoss.plus(loss);
           if (loss.gt(maxLoss)) maxLoss = loss;
       }
 
-      // Streak Logic (Original behavior: Won vs Everything Else)
+      // Streak Logic
       if (isWin) {
           currentWinningStreak++;
           currentLosingStreak = 0;
@@ -196,16 +250,9 @@ export function calculatePerformanceStats(
           totalRRSum = totalRRSum.plus(rr);
       }
 
-      // R Multiple
-      const riskVal = (trade.riskAmount instanceof Decimal)
-          ? trade.riskAmount
-          : (trade.riskAmount ? new Decimal(trade.riskAmount) : null);
-
-      if (riskVal && riskVal.gt(0)) {
-          const rMultiple = isWin
-            ? pnl.div(riskVal)
-            : new Decimal(-1);
-
+      // R Multiple (canonical helper: realized pnl/risk, SL distance, totalRR, or ATR)
+      const rMultiple = calculateTradeRMultiple(trade);
+      if (rMultiple !== null) {
           totalRMultiples = totalRMultiples.plus(rMultiple);
           tradesWithRisk++;
       }
@@ -240,7 +287,7 @@ export function calculatePerformanceStats(
 
   const winLossRatio = avgLossOnly.gt(0) ? avgWin.dividedBy(avgLossOnly) : new Decimal(0);
 
-  const avgRMultiple = tradesWithRisk > 0 ? totalRMultiples.dividedBy(tradesWithRisk) : new Decimal(0);
+  const avgRMultiple = tradesWithRisk > 0 ? totalRMultiples.dividedBy(tradesWithRisk) : null;
 
   const recoveryFactor = maxDrawdown.gt(0) ? cumulativeProfit.dividedBy(maxDrawdown) : new Decimal(0);
 
@@ -250,10 +297,16 @@ export function calculatePerformanceStats(
   // Current Streak Text
   let currentStreakText = "N/A";
   if (totalTrades > 0) {
-      const lastIsWin = sortedTrades[sortedTrades.length - 1].status === "Won";
+      const lastTrade = sortedTrades[sortedTrades.length - 1];
+      const lastIsWin =
+          lastTrade.status === "Won" ||
+          (lastTrade.status === "Closed" && getTradePnL(lastTrade).gt(0));
+      const lastIsLoss =
+          lastTrade.status === "Lost" ||
+          (lastTrade.status === "Closed" && getTradePnL(lastTrade).lt(0));
       if (lastIsWin) {
           currentStreakText = `W${currentWinningStreak}`;
-      } else {
+      } else if (lastIsLoss) {
           currentStreakText = `L${currentLosingStreak}`;
       }
   }

@@ -106,8 +106,16 @@ export const ALLOWED_CHANNELS = [
   "mark_kline_1day",
   "position",
   "order",
+  // BUG-0579: venue-proven channel name (live push 2026-12-13).
+  // "wallet" kept as a legacy alias so a push under the old name still
+  // reaches updateBalanceFromWs (which refuses frames without a
+  // parseable `available` — see account.svelte.ts).
+  "balance",
   "wallet",
   "trade",
+  // BUG-0579: venue-proven name (live push 2026-12-13); "tp_sl" kept as
+  // a legacy alias like "wallet" above.
+  "tpsl",
   "tp_sl",
 ] as const;
 

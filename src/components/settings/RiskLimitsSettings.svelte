@@ -342,7 +342,7 @@
 </script>
 
 {#snippet limitField(field: LimitField)}
-  <div class="field-group">
+  <div class="field-group" data-setting-id={`trading.risk.${field.key}`}>
     <div class="flex items-center gap-1.5">
       <label for={`risk-${field.key}`}>{field.label}</label>
       <InfoTip text={field.hint} />
@@ -380,7 +380,7 @@
 
 <div class="space-y-6">
   <!-- Kill switch -->
-  <section class="settings-section">
+  <section class="settings-section" data-setting-id="trading.risk.killSwitch">
     <div class="flex items-center gap-1.5 mb-3">
       <h3 class="section-title">{$_("settings.risk.killSwitch.title")}</h3>
       <InfoTip text={$_("settings.risk.killSwitch.description")} />
@@ -439,7 +439,7 @@
           {$_("settings.risk.killSwitch.configTitle")}
         </p>
 
-        <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start justify-between gap-3" data-setting-id="trading.risk.killSwitch.blockAdds">
           <div class="flex items-start gap-1.5">
             <label class="cursor-pointer" for="kill-switch-block-adds">
               <span class="text-xs font-semibold">
@@ -455,7 +455,7 @@
           />
         </div>
 
-        <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start justify-between gap-3" data-setting-id="trading.risk.killSwitch.blockModifies">
           <div class="flex items-start gap-1.5">
             <label class="cursor-pointer" for="kill-switch-block-modifies">
               <span class="text-xs font-semibold">
@@ -471,7 +471,7 @@
           />
         </div>
 
-        <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start justify-between gap-3" data-setting-id="trading.risk.killSwitch.confirmEngage">
           <div class="flex flex-col gap-0.5">
             <label class="cursor-pointer" for="kill-switch-confirm-engage">
               <span class="text-xs font-semibold">
@@ -489,7 +489,7 @@
           />
         </div>
 
-        <div class="field-group">
+        <div class="field-group" data-setting-id="trading.risk.killSwitch.autoEngage">
           <div class="flex items-center gap-1.5">
             <label for="kill-switch-auto-engage"
               >{$_("settings.risk.killSwitch.autoEngage.label")}</label
@@ -530,6 +530,7 @@
       <div class="mt-3">
         {#if riskState.isKillSwitchEngaged}
           <Button
+            id="risk-release-kill-switch"
             variant="outline"
             size="sm"
             onClick={release}
@@ -538,6 +539,7 @@
           </Button>
         {:else}
           <Button
+            id="risk-engage-kill-switch"
             variant="danger"
             size="sm"
             onClick={engage}
@@ -550,7 +552,7 @@
   </section>
 
   <!-- Daily loss status -->
-  <section class="settings-section">
+  <section class="settings-section" data-setting-id="trading.risk.closeAll">
     <div class="flex items-center gap-1.5 mb-3">
       <h3 class="section-title">{$_("settings.risk.closeAll.title")}</h3>
       <InfoTip text={$_("settings.risk.closeAll.description")} />
@@ -563,6 +565,7 @@
       </p>
       <div class="mt-3">
         <Button
+          id="risk-close-all-positions"
           variant="danger"
           size="sm"
           disabled={closingAll}
@@ -597,7 +600,7 @@
   </section>
 
   <!-- Limits -->
-  <section class="settings-section">
+  <section class="settings-section" data-setting-id="trading.risk.limits">
     <div class="flex items-center gap-1.5 mb-3">
       <h3 class="section-title">{$_("settings.risk.limitsTitle")}</h3>
       <InfoTip text={$_("settings.risk.limitsDescription")} />
@@ -608,7 +611,7 @@
         {@render limitField(field)}
       {/each}
 
-      <div class="field-group">
+      <div class="field-group" data-setting-id="trading.risk.maxOpenPositions">
         <div class="flex items-center gap-1.5">
           <label for="risk-maxOpenPositions"
             >{$_("settings.risk.maxOpenPositions")}</label
@@ -662,6 +665,7 @@
     </p>
 
     <Button
+      id="risk-reset-limits"
       variant="outline"
       size="sm"
       extraClasses="mt-4"
@@ -673,12 +677,12 @@
 
   <!-- FEAT-0879 — what a live grid needs before it may start (ADR-0031). -->
   <section class="settings-section">
-    <div class="flex items-center gap-1.5 mb-3">
+    <div class="flex items-center gap-1.5 mb-3" data-setting-id="trading.risk.liveGrids">
       <h3 class="section-title">{$_("settings.risk.liveGrids.title")}</h3>
       <InfoTip text={$_("settings.risk.liveGrids.description")} />
     </div>
 
-    <div class="flex items-start justify-between gap-3 mb-4">
+    <div class="flex items-start justify-between gap-3 mb-4" data-setting-id="trading.risk.liveGridsEnabled">
       <div class="flex items-start gap-1.5">
         <label class="cursor-pointer text-xs font-semibold" for="risk-liveGridsEnabled">
           {$_("settings.risk.liveGrids.enabled")}

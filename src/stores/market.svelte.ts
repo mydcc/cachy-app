@@ -28,6 +28,7 @@ import { updatePrice, updateTicker, updateDepth, updateKline } from "./market/le
 import type {
   MarketData,
   TradingPairInfo,
+  MetaVenue,
   PositionTier,
   WSStatus,
   MarketUpdatePayload,
@@ -67,18 +68,22 @@ export class MarketManager {
   data = $state<Record<string, MarketData>>({});
   connectionStatus = $state<WSStatus>("disconnected");
 
-  // Read-only Bitunix metadata, fetched lazily per symbol (see
-  // tradeService.fetchTradingPairInfo / fetchPositionTiers). Not part of
-  // `data` — static-ish, not a live tick field.
+  // Read-only venue metadata (trading pairs / contracts), fetched lazily per
+  // symbol (see tradeService.fetchTradingPairInfo / fetchPositionTiers). Not
+  // part of `data` — static-ish, not a live tick field.
   symbolMeta = $state<Record<string, TradingPairInfo>>({});
   positionTiers = $state<Record<string, PositionTier[]>>({});
 
   /**
-   * Last metadata fetch attempt per normalized key. Absent means never
+   * Last metadata fetch attempt per `venue:key`. Absent means never
    * attempted. BUG-0501: distinguishes "not fetched yet" from "fetched,
    * none available", so a transient failure retries instead of permanently
    * presenting an unguarded size — and a failed fetch never writes a stub
    * entry that would read as "no precision".
+   *
+   * BUG-0961: the key is venue-independent (BUG-0599), so the attempt is
+   * keyed per venue. A Bitunix cooldown therefore says nothing about the
+   * first Bitget read of the same contract after a provider switch.
    */
   metaFetchState = $state<Record<string, { ok: boolean; at: number }>>({});
 
@@ -86,21 +91,59 @@ export class MarketManager {
     this.symbolMeta[symbol] = info;
   }
 
-  noteMetaFetch(key: string, ok: boolean, now = Date.now()) {
-    this.metaFetchState[key] = { ok, at: now };
+  noteMetaFetch(key: string, ok: boolean, venue: MetaVenue, now = Date.now()) {
+    this.metaFetchState[`${venue}:${key}`] = { ok, at: now };
   }
 
   /**
-   * Whether a metadata fetch is due: no entry cached, never attempted, or a
-   * failed attempt older than the cooldown. A successful fetch whose entry
-   * was evicted since refetches — the entry is the cache, not the attempt.
+   * Whether a metadata fetch is due: no entry cached, an entry from another
+   * venue (BUG-0961 — the key no longer carries the venue), never attempted,
+   * or this venue's failed attempt older than the cooldown. A successful
+   * fetch whose entry was evicted since refetches — the entry is the cache,
+   * not the attempt. The old entry stays in place until the new one lands;
+   * consumers that round prices must check `venue` themselves (see
+   * `bracketPricePrecision`) so the switch window cannot round with a
+   * foreign precision.
    */
-  shouldFetchMeta(key: string, now = Date.now(), cooldownMs = META_FETCH_RETRY_MS): boolean {
-    if (this.symbolMeta[key] !== undefined) return false;
-    const last = this.metaFetchState[key];
+  shouldFetchMeta(
+    key: string,
+    venue: MetaVenue,
+    now = Date.now(),
+    cooldownMs = META_FETCH_RETRY_MS,
+  ): boolean {
+    const cached = this.symbolMeta[key];
+    if (cached !== undefined && cached.venue === venue) return false;
+    const last = this.metaFetchState[`${venue}:${key}`];
     if (!last) return true;
     if (last.ok) return true;
     return now - last.at >= cooldownMs;
+  }
+
+  /**
+   * How long until a metadata read for this key and venue is worth making —
+   * what a retry loop has to schedule, expressed by the store so it cannot
+   * drift from `shouldFetchMeta`.
+   *
+   * `0` = due now, `null` = the entry is current and there is nothing to
+   * retry, a number = the remaining cooldown after a failed attempt. A timer
+   * armed with this value survives Svelte's effect cleanup: the failure write
+   * re-runs the effect, which re-arms with the remaining time instead of
+   * returning into a cooldown with no timer at all.
+   */
+  metaRetryDelay(
+    key: string,
+    venue: MetaVenue,
+    now = Date.now(),
+    cooldownMs = META_FETCH_RETRY_MS,
+  ): number | null {
+    if (this.shouldFetchMeta(key, venue, now, cooldownMs)) return 0;
+    const cached = this.symbolMeta[key];
+    if (cached !== undefined && cached.venue === venue) return null;
+    // A failed attempt of this venue must exist here: the branches above
+    // already answered the current-entry and due cases.
+    const last = this.metaFetchState[`${venue}:${key}`];
+    if (!last) return null;
+    return Math.max(0, last.at + cooldownMs - now);
   }
 
   setPositionTiers(symbol: string, tiers: PositionTier[]) {
@@ -142,9 +185,11 @@ export class MarketManager {
       delete this.data[symbol];
       delete this.symbolMeta[symbol];
       delete this.positionTiers[symbol];
-      // The fetch attempt outlives the entry it produced, or an eviction
-      // would permanently read as "already fetched" (BUG-0501).
-      delete this.metaFetchState[symbol];
+      // The attempt is keyed `venue:key` (BUG-0961), so eviction must drop
+      // both venues' records — otherwise an evicted symbol keeps its old
+      // cooldown and the attempt map grows without the cache.
+      delete this.metaFetchState[`bitunix:${symbol}`];
+      delete this.metaFetchState[`bitget:${symbol}`];
       // FEAT-0387: the rule loop keeps a high-water mark per series, which
       // would otherwise outlive every symbol this cache ever held.
       ruleEvaluationLoop.forgetSymbol(symbol);

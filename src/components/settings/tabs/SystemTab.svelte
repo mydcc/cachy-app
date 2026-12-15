@@ -103,6 +103,10 @@
         trackCustomEvent("System", "Backup", "Created");
     }
 
+    // BUG-0948: the restore card is a button; a hidden file input is not
+    // focusable, so the card forwards its click to this one.
+    let restoreInput: HTMLInputElement | undefined = $state();
+
     async function handleRestore(e: Event) {
         const input = e.target as HTMLInputElement;
         if (!input.files || input.files.length === 0) return;
@@ -611,8 +615,11 @@
                     </div>
 
                     <div class="grid" data-setting-id="system.data.restore">
-                    <label
-                        class="flex items-center gap-3 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors text-left cursor-pointer group"
+                    <!-- FEAT-0611 escape: action card — a multi-line clickable surface, not a button control. -->
+                    <button
+                        type="button"
+                        class="flex items-center gap-3 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg hover:bg-[var(--bg-tertiary)] transition-colors text-left group cursor-pointer"
+                        onclick={() => restoreInput?.click()}
                     >
                         <div
                             class="p-2 rounded-md bg-emerald-500/10 text-emerald-500 group-hover:bg-emerald-500 group-hover:text-white transition-colors"
@@ -647,13 +654,14 @@
                                 {$_("settings.system.restoreDesc")}
                             </div>
                         </div>
-                        <input
-                            type="file"
-                            accept=".json"
-                            onchange={handleRestore}
-                            class="hidden"
-                        />
-                    </label>
+                    </button>
+                    <input
+                        bind:this={restoreInput}
+                        type="file"
+                        accept=".json"
+                        onchange={handleRestore}
+                        class="hidden"
+                    />
                     </div>
                 </SettingsGrid>
 
@@ -718,8 +726,8 @@
 
         <!-- Controls (moved from Trading; device controls live with system maintenance) -->
         {#if activeSubTab === "controls"}
-            <section class="settings-section animate-fade-in">
-                <div class="flex justify-between items-center gap-2 mb-4" data-setting-id="system.controls.hotkeys">
+            <section class="settings-section animate-fade-in" data-setting-id="system.controls.hotkeys">
+                <div class="flex justify-between items-center gap-2 mb-4">
                     <h3 class="section-title mb-0">
                         {$_("settings.profile.hotkeysTitle")}
                     </h3>
@@ -753,6 +761,7 @@
                                 ? $_("settings.hotkeys.mode1Desc")
                                 : $_("settings.hotkeys.mode2Desc")}
                             <Button
+                                id="hotkeys-switch-to-custom"
                                 variant="ghost"
                                 size="sm"
                                 extraClasses="ml-2"

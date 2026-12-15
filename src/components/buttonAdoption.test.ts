@@ -73,6 +73,9 @@ const SCOPES = [
  */
 const EXPECTED_ESCAPES: Record<string, number> = {
   "src/components/settings/TabBar.svelte": 1,
+  // The backup and restore cards are two-line clickable surfaces; the
+  // primitive's fixed control height cannot hold them.
+  "src/components/settings/tabs/SystemTab.svelte": 2,
   "src/components/inputs/GeneralInputs.svelte": 2,
   "src/components/inputs/ExchangeAccountControls.svelte": 2,
   "src/components/results/PlaceOrderPanel.svelte": 1,
@@ -80,7 +83,7 @@ const EXPECTED_ESCAPES: Record<string, number> = {
   "src/components/shared/JournalContent.svelte": 4,
   "src/components/shared/journal/JournalFilters.svelte": 3,
   "src/components/shared/journal/JournalTable.svelte": 2,
-  "src/components/shared/journal/TradeDetailDrawer.svelte": 2,
+  "src/components/shared/journal/TradeDetailDrawer.svelte": 3,
   "src/components/shared/JournalEntryTags.svelte": 2,
   "src/components/shared/journal/JournalDeepDive.svelte": 1,
   // FEAT-0812 — the per-bot card head is a selection card, not a button.

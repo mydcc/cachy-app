@@ -24,8 +24,9 @@
   type FinancialValue = number | string | Decimal;
 
   interface Props {
-    available?: FinancialValue;
-    margin?: FinancialValue;
+    /** `null` = not read yet; shown as a dash, never as zero. */
+    available: FinancialValue | null;
+    margin: FinancialValue | null;
     pnl?: FinancialValue;
     /**
      * BUG-0512: true when any leg of the total is not freshly priced —
@@ -35,7 +36,7 @@
     pnlStale?: boolean;
     currency?: string;
     // Extended props
-    frozen?: FinancialValue;
+    frozen?: FinancialValue | null;
     transfer?: FinancialValue;
     bonus?: FinancialValue;
     positionMode?: string;
@@ -57,12 +58,12 @@
   }
 
   let {
-    available = 0,
-    margin = 0,
+    available,
+    margin,
     pnl = 0,
     pnlStale = false,
     currency = "USDT",
-    frozen = 0,
+    frozen = null,
     transfer = 0,
     bonus = 0,
     positionMode = "",

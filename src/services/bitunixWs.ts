@@ -165,6 +165,9 @@ export class BitunixWebSocketService {
   private connectionTimeoutPrivate: ReturnType<typeof setTimeout> | null = null;
 
   private isAuthenticated = false;
+  // Once-per-connection guard (review-swarm #5): a repeated login ack on
+  // the same socket must not re-send the subscribe list. Reset by cleanup().
+  private privateSubscribed = false;
   private isDestroyed = false;
 
   // Circuit Breaker for Validation Errors
@@ -1020,6 +1023,7 @@ export class BitunixWebSocketService {
       this.wsPrivate = null;
       this.isReconnectingPrivate = false;
       this.isAuthenticated = false;
+      this.privateSubscribed = false;
       // BUG-0565 / IDEA-0563: single funnel for private teardown (close,
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
@@ -1065,9 +1069,11 @@ export class BitunixWebSocketService {
         args: [{ apiKey, timestamp, nonce, sign }],
       };
       this.wsPrivate.send(JSON.stringify(payload));
-    } catch {
-      // Best effort send on the private socket. If it is not writable the
-      // reconnect handler re-subscribes, so there is nothing to do here.
+    } catch (e) {
+      // Swarm #6: a failed login send must leave a trace — login() is the
+      // sole auth trigger now. The reconnect path re-runs login() on a
+      // fresh socket; log so a silent dead stream is diagnosable.
+      logger.warn("network", "[BitunixWS] Failed to send private login", e);
     }
   }
 
@@ -1106,18 +1112,57 @@ export class BitunixWebSocketService {
 
       if (parsed.type === "validated") {
         const validatedMessage = parsed.message;
-        if (validatedMessage.event === "login") {
-          if (validatedMessage.code === 0 || validatedMessage.code === "0" || validatedMessage.msg === "success") {
+        // BUG-0579: the venue's login reply, observed live 2026-12-13, is
+        // {op:"login", data:{nonce, result:true}} — it carries no
+        // event/code/msg, so the legacy check below never fired and
+        // subscribePrivate() never ran. Fail closed: an op-login reply
+        // subscribes only on an explicit result:true.
+        const loginData = validatedMessage.data;
+        const loginResult =
+          loginData && typeof loginData === "object" && !Array.isArray(loginData)
+            ? (loginData as Record<string, unknown>).result
+            : undefined;
+        const isLoginReply = validatedMessage.op === "login" || validatedMessage.event === "login";
+        if (isLoginReply) {
+          // Swarm #4: a login reply only counts on the private socket —
+          // the public socket must never authenticate the private stream.
+          if (type !== "private") return;
+          const loginSucceeded =
+            loginResult === true ||
+            (validatedMessage.op !== "login" &&
+              (validatedMessage.code === 0 || validatedMessage.code === "0" || validatedMessage.msg === "success"));
+          if (loginSucceeded) {
             if (settingsState.enableNetworkLogs) logger.log("network", "Login successful");
             this.isAuthenticated = true;
             this.backoffDelayPrivate = INITIAL_BACKOFF_DELAY;
             this.reconnectAttemptsPrivate = 0;
             this.oversizedFrameWarnedPrivate = false;
-            this.subscribePrivate();
-            // Back after a gap: what the venue sent meanwhile is unknown here.
-            announcePrivateStreamGap();
+            // Swarm #5: once per connection — a repeated ack must not
+            // re-send the subscribe list or re-announce the gap.
+            if (!this.privateSubscribed) {
+              this.subscribePrivate();
+              // Back after a gap: what the venue sent meanwhile is unknown here.
+              announcePrivateStreamGap();
+            }
+          } else if (validatedMessage.op === "login" && loginResult !== false) {
+            // Swarm #1: an unrecognized reply shape (drift, hiccup) must
+            // fail closed on subscribing WITHOUT killing the stream for
+            // the session — cleanup first (it clears the reconnect
+            // timer), then retry under the existing private backoff.
+            // Only an explicit result:false (rejected credentials) is
+            // terminal, handled below.
+            const dataKeys =
+              loginData && typeof loginData === "object" && !Array.isArray(loginData)
+                ? Object.keys(loginData as Record<string, unknown>).join(",")
+                : "none";
+            logger.error(
+              "network",
+              `[BitunixWS] Private login reply not recognized (not subscribing, retrying): result=${String(loginResult)} keys=${dataKeys}`,
+            );
+            this.cleanup("private");
+            this.scheduleReconnect("private");
           } else {
-            logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code}`);
+            logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code || loginResult}`);
             this.cleanup("private");
           }
           return;
@@ -1363,15 +1408,21 @@ export class BitunixWebSocketService {
 
   private subscribePrivate() {
     if (!this.isAuthenticated || !this.wsPrivate) return;
-    // "tp_sl" carries bracket TP/SL leg attach/detach as its own event,
-    // independent of "order" — Bitunix attaches the two legs to a resting
-    // order asynchronously and does not reliably echo both back on the same
-    // "order" push (docs/bitunix-api/08_websocket.md:294-326).
-    const channels = ["position", "order", "wallet", "tp_sl"];
+    if (this.privateSubscribed) return;
+    // "tpsl" is its own event, independent of "order": the two legs
+    // attach asynchronously and are not reliably echoed on the same
+    // "order" push.
+    // BUG-0579: both names venue-proven live 2026-12-13 — balance pushes
+    // arrive on ch "balance" ("wallet" never matched) and TP/SL pushes
+    // on ch "tpsl" ("tp_sl" never matched). The venue also auto-
+    // subscribes the private channels after login (pushes observed with
+    // no subscribe sent); subscribing explicitly works either way.
+    const channels = ["position", "order", "balance", "tpsl"];
     const args = channels.map((ch) => ({ ch }));
     const payload = { op: "subscribe", args: args };
     try {
       this.wsPrivate.send(JSON.stringify(payload));
+      this.privateSubscribed = true;
     } catch (e) {
       logger.warn("network", "[WebSocket] Failed to send private subscribe", e);
     }

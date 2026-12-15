@@ -259,6 +259,7 @@ beforeEach(async () => {
     // so the test supplies what the app would have loaded from the venue —
     // a 0.01 step and a 0.01 minimum, both comfortably under the sizes here.
     marketState.symbolMeta["BTCUSDT"] = {
+        venue: "bitunix",
         symbol: "BTCUSDT",
         basePrecision: 2,
         minTradeVolume: new Decimal("0.01"),

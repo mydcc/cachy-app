@@ -36,10 +36,20 @@
     );
     import { formatDynamicDecimal } from "../../../utils/utils";
     import { sortJournalEntries } from "../../../lib/journalSort";
+    import { calculateTradeRMultiple } from "../../../lib/calculators/stats";
     import { Decimal } from "decimal.js";
     import type { JournalEntry, JournalTableRow, JournalGroupSummary } from "../../../stores/types";
+    import { icons } from "../../../lib/constants";
+    import SelectDropdown from "../SelectDropdown.svelte";
+    import Button from "../Button.svelte";
 
-  import Button from "../Button.svelte";
+    const itemsPerPageOptions = [
+        { value: "5", label: "5" },
+        { value: "10", label: "10" },
+        { value: "25", label: "25" },
+        { value: "50", label: "50" },
+        { value: "100", label: "100" },
+    ];
     interface Props {
         trades?: JournalTableRow[];
         sortField?: string;
@@ -49,12 +59,15 @@
         columnVisibility?: Record<string, boolean>;
         groupBySymbol?: boolean;
         currency?: string;
+        selectedIds?: Set<string>;
         // Event Props
         onSort?: (field: string) => void;
         onPageChange?: (page: number) => void;
         onDeleteTrade?: (id: number | string) => void;
         onItemsPerPageChange?: (itemsPerPage: number) => void;
         onOpenTradeDetail?: (trade: JournalEntry) => void;
+        onToggleSelect?: (id: number | string) => void;
+        onToggleSelectMany?: (ids: Array<number | string>, select: boolean) => void;
     }
 
     let {
@@ -66,11 +79,14 @@
         columnVisibility = {},
         groupBySymbol = false,
         currency = "USDT",
+        selectedIds = new Set<string>(),
         onSort,
         onPageChange,
         onDeleteTrade,
         onItemsPerPageChange,
         onOpenTradeDetail,
+        onToggleSelect,
+        onToggleSelectMany,
     }: Props = $props();
 
     // Derived visibility merged with defaults
@@ -144,6 +160,67 @@
         }
         return map;
     });
+
+    let hasSelection = $derived(Boolean(onToggleSelect || onToggleSelectMany));
+
+    let visiblePageEntryIds = $derived.by(() => {
+        const ids: Array<string | number> = [];
+        for (const row of paginatedTrades) {
+            if (isGroupRow(row)) {
+                if (expandedGroups.has(row.symbol)) {
+                    for (const sub of row.trades || []) {
+                        ids.push(sub.id);
+                    }
+                }
+            } else {
+                ids.push(row.id);
+            }
+        }
+        return ids;
+    });
+
+    let groupSelectionMap = $derived.by(() => {
+        const map = new Map<
+            string,
+            { ids: Array<string | number>; allSelected: boolean; indeterminate: boolean }
+        >();
+        if (!hasSelection) return map;
+        for (const row of paginatedTrades) {
+            if (!isGroupRow(row)) continue;
+            const ids = (row.trades || []).map((t) => t.id);
+            let selected = 0;
+            for (const id of ids) {
+                if (selectedIds.has(String(id))) selected++;
+            }
+            map.set(row.symbol, {
+                ids,
+                allSelected: ids.length > 0 && selected === ids.length,
+                indeterminate: selected > 0 && selected < ids.length,
+            });
+        }
+        return map;
+    });
+
+    let selectedPageCount = $derived.by(() => {
+        if (!hasSelection) return 0;
+        let count = 0;
+        for (const id of visiblePageEntryIds) {
+            if (selectedIds.has(String(id))) count++;
+        }
+        return count;
+    });
+
+    let allPageSelected = $derived(
+        visiblePageEntryIds.length > 0 && selectedPageCount === visiblePageEntryIds.length,
+    );
+    let somePageSelected = $derived(
+        selectedPageCount > 0 && selectedPageCount < visiblePageEntryIds.length,
+    );
+
+    function toggleSelectAllOnPage() {
+        if (visiblePageEntryIds.length === 0) return;
+        onToggleSelectMany?.(visiblePageEntryIds, !allPageSelected);
+    }
 
     function handleMainSort(field: string) {
         onSort?.(field);
@@ -242,42 +319,10 @@
     }
 
     function getTradeRR(trade: JournalTableRow): Decimal | null {
-        if (isGroupRow(trade)) return null;
-        if (trade.totalRR && !(trade.totalRR instanceof Decimal ? trade.totalRR.isZero() : new Decimal(trade.totalRR).isZero())) {
-            return trade.totalRR instanceof Decimal ? trade.totalRR : new Decimal(trade.totalRR);
+        if (isGroupRow(trade)) {
+            return trade.totalRR && !trade.totalRR.isZero() ? trade.totalRR : null;
         }
-        // Fallback 1: netProfit / riskAmount
-        const pnl = trade.totalNetProfit || trade.realizedPnl;
-        const risk = trade.riskAmount;
-        if (pnl && risk) {
-            const pnlDec = pnl instanceof Decimal ? pnl : new Decimal(pnl);
-            const riskDec = risk instanceof Decimal ? risk : new Decimal(risk);
-            if (riskDec.gt(0)) {
-                return pnlDec.div(riskDec);
-            }
-        }
-        // Fallback 2: Price distance vs StopLoss
-        if (trade.entryPrice && trade.exitPrice && trade.stopLossPrice) {
-            const entry = trade.entryPrice instanceof Decimal ? trade.entryPrice : new Decimal(trade.entryPrice);
-            const exit = trade.exitPrice instanceof Decimal ? trade.exitPrice : new Decimal(trade.exitPrice);
-            const sl = trade.stopLossPrice instanceof Decimal ? trade.stopLossPrice : new Decimal(trade.stopLossPrice);
-            const riskDist = entry.minus(sl).abs();
-            if (riskDist.gt(0)) {
-                const gainDist = trade.tradeType === "long" ? exit.minus(entry) : entry.minus(exit);
-                return gainDist.div(riskDist);
-            }
-        }
-        // Fallback 3: Using ATR if SL is not present
-        if (trade.entryPrice && trade.exitPrice && trade.atrValue) {
-            const entry = trade.entryPrice instanceof Decimal ? trade.entryPrice : new Decimal(trade.entryPrice);
-            const exit = trade.exitPrice instanceof Decimal ? trade.exitPrice : new Decimal(trade.exitPrice);
-            const atr = trade.atrValue instanceof Decimal ? trade.atrValue : new Decimal(trade.atrValue);
-            if (atr.gt(0)) {
-                const gainDist = trade.tradeType === "long" ? exit.minus(entry) : entry.minus(exit);
-                return gainDist.div(atr.times(1.5));
-            }
-        }
-        return null;
+        return calculateTradeRMultiple(trade);
     }
 
     let activeHoverScreenshot: { url: string; symbol: string; x: number; y: number } | null = $state(null);
@@ -325,9 +370,15 @@
     }
 
     function handleRowClick(row: JournalTableRow, e: MouseEvent) {
-        // Prevent opening drawer if user clicked on button, select, or input
+        // Prevent opening drawer or toggling group if user clicked on interactive controls or checkbox cell
         const target = e.target as HTMLElement;
-        if (target.closest("button") || target.closest("select") || target.closest("input") || target.closest("a")) {
+        if (
+            target.closest("button") ||
+            target.closest("select") ||
+            target.closest("input") ||
+            target.closest("a") ||
+            target.closest(".col-select")
+        ) {
             return;
         }
 
@@ -341,9 +392,22 @@
 
 <div class="journal-table-container">
     <div class="table-responsive-wrapper">
-        <table class="journal-table">
+        <table class="journal-table" class:has-selection={hasSelection}>
             <thead>
                 <tr>
+                    {#if hasSelection}
+                        <th class="sticky-col col-select text-center" onclick={(e) => e.stopPropagation()}>
+                            <input
+                                type="checkbox"
+                                checked={allPageSelected}
+                                indeterminate={somePageSelected}
+                                disabled={visiblePageEntryIds.length === 0}
+                                aria-label={$_("journal.bulkTimeframe.selectPage")}
+                                data-testid="journal-select-all-visible"
+                                onchange={toggleSelectAllOnPage}
+                            />
+                        </th>
+                    {/if}
                     {#if visibility.date}
                         <th
                             onclick={() => handleMainSort("date")}
@@ -488,7 +552,7 @@
             <tbody>
                 {#if paginatedTrades.length === 0}
                     <tr>
-                        <td colspan="20" class="text-center py-8 text-[var(--text-secondary)] text-sm">
+                        <td colspan="21" class="text-center py-8 text-[var(--text-secondary)] text-sm">
                             {$_("journal.noTradesYet")}
                         </td>
                     </tr>
@@ -497,12 +561,44 @@
                         {@const netPnl = getNetPnl(item)}
                         {@const isGroup = isGroupRow(item)}
                         {@const entryItem = isEntryRow(item) ? item : null}
+                        {@const groupSel = isGroup ? (groupSelectionMap.get(item.symbol) ?? null) : null}
+                        {@const isRowSelected = entryItem ? selectedIds.has(String(entryItem.id)) : Boolean(groupSel?.allSelected)}
                         
                         <tr
                             class="table-row cursor-pointer transition-colors"
                             class:group-header-row={isGroup}
+                            class:selected-row={isRowSelected}
                             onclick={(e) => handleRowClick(item, e)}
                         >
+                            {#if hasSelection}
+                                <td class="sticky-col col-select text-center" onclick={(e) => e.stopPropagation()}>
+                                    {#if entryItem}
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedIds.has(String(entryItem.id))}
+                                            aria-label={$_("journal.bulkTimeframe.selectTrade", {
+                                                values: { symbol: entryItem.symbol },
+                                            })}
+                                            data-testid={`journal-select-row-${entryItem.id}`}
+                                            onclick={(e) => e.stopPropagation()}
+                                            onchange={() => onToggleSelect?.(entryItem.id)}
+                                        />
+                                    {:else if groupSel}
+                                        <input
+                                            type="checkbox"
+                                            checked={groupSel.allSelected}
+                                            indeterminate={groupSel.indeterminate}
+                                            disabled={groupSel.ids.length === 0}
+                                            aria-label={$_("journal.bulkTimeframe.selectGroup", {
+                                                values: { symbol: item.symbol },
+                                            })}
+                                            data-testid={`journal-select-group-${item.symbol}`}
+                                            onclick={(e) => e.stopPropagation()}
+                                            onchange={() => onToggleSelectMany?.(groupSel.ids, !groupSel.allSelected)}
+                                        />
+                                    {/if}
+                                </td>
+                            {/if}
                             {#if visibility.date}
                                 <td class="sticky-col col-date font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap">
                                     {isGroup ? "—" : new Date(item.date).toLocaleDateString()}
@@ -616,13 +712,14 @@
                                 </td>
                             {/if}
                             {#if visibility.totalFees}
+                                {@const feesVal = getTotalFees(item)}
                                 <td class="font-mono text-xs text-right text-[var(--warning-color)] whitespace-nowrap">
-                                    -{formatDynamicDecimal(getTotalFees(item), 2)}
+                                    {feesVal.isZero() ? "—" : `-${formatDynamicDecimal(feesVal, 2)}`}
                                 </td>
                             {/if}
                             {#if visibility.funding && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap" class:text-[var(--danger-color)]={entryItem?.fundingFee?.gt(0)} class:text-[var(--success-color)]={entryItem?.fundingFee?.lt(0)}>
-                                    {entryItem?.fundingFee ? formatDynamicDecimal(entryItem.fundingFee, 2) : "0.00"}
+                                    {entryItem?.fundingFee !== undefined && entryItem?.fundingFee !== null ? formatDynamicDecimal(entryItem.fundingFee, 2) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.rr && !groupBySymbol}
@@ -697,7 +794,7 @@
                                                 loading="lazy"
                                             />
                                             <div class="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                                <span class="text-[10px] text-white">🔍</span>
+                                                <span class="text-white inline-flex items-center">{@html icons.eye}</span>
                                             </div>
                                         </button>
                                     {:else}
@@ -746,7 +843,7 @@
                                                 title={$_("journal.drawer.title")}
                                                 ariaLabel={$_("journal.drawer.title")}
                                             >
-                                                🔍
+                                                <span class="inline-flex items-center">{@html icons.eye}</span>
                                             </Button>
                                             <Button
                                                 variant="outline"
@@ -756,7 +853,7 @@
                                                 title={$_("journal.delete")}
                                                 ariaLabel={$_("journal.delete")}
                                             >
-                                                🗑️
+                                                <span class="inline-flex items-center w-3.5 h-3.5">{@html icons.remove}</span>
                                             </Button>
                                         {/if}
                                     </div>
@@ -770,8 +867,23 @@
                                 {@const subPnl = subTrade.totalNetProfit || subTrade.realizedPnl || new Decimal(0)}
                                 <tr
                                     class="nested-trade-row cursor-pointer transition-colors"
+                                    class:selected-row={selectedIds.has(String(subTrade.id))}
                                     onclick={(e) => handleRowClick(subTrade, e)}
                                 >
+                                    {#if hasSelection}
+                                        <td class="sticky-col col-select text-center" onclick={(e) => e.stopPropagation()}>
+                                            <input
+                                                type="checkbox"
+                                                checked={selectedIds.has(String(subTrade.id))}
+                                                aria-label={$_("journal.bulkTimeframe.selectTrade", {
+                                                    values: { symbol: subTrade.symbol },
+                                                })}
+                                                data-testid={`journal-select-row-${subTrade.id}`}
+                                                onclick={(e) => e.stopPropagation()}
+                                                onchange={() => onToggleSelect?.(subTrade.id)}
+                                            />
+                                        </td>
+                                    {/if}
                                     {#if visibility.date}
                                         <td class="sticky-col col-date pl-6 font-mono text-xs text-[var(--text-secondary)]">
                                             {new Date(subTrade.date).toLocaleDateString()}
@@ -935,7 +1047,7 @@
                                                         loading="lazy"
                                                     />
                                                     <div class="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                                        <span class="text-[10px] text-white">🔍</span>
+                                                        <span class="text-white inline-flex items-center">{@html icons.eye}</span>
                                                     </div>
                                                 </button>
                                             {:else}
@@ -978,7 +1090,7 @@
                                                 title={$_("journal.drawer.title")}
                                                 ariaLabel={$_("journal.drawer.title")}
                                             >
-                                                🔍
+                                                <span class="inline-flex items-center">{@html icons.eye}</span>
                                             </Button>
                                         </td>
                                     {/if}
@@ -995,17 +1107,19 @@
     <div class="table-pagination flex flex-wrap items-center justify-between gap-3 p-3 border-t border-[var(--border-color)] bg-[var(--bg-secondary)] text-xs">
         <div class="flex items-center gap-2">
             <span class="text-[var(--text-secondary)]">{$_("journal.table.itemsPerPage")}:</span>
-            <select
-                bind:value={itemsPerPage}
-                onchange={handleItemsPerPageChange}
-                class="py-1 px-2 rounded border border-[var(--input-border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
-            >
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-            </select>
+            <div class="w-20">
+                <SelectDropdown
+                    id="journal-items-per-page"
+                    testId="items-per-page-select"
+                    label={$_("journal.table.itemsPerPage")}
+                    value={String(itemsPerPage)}
+                    options={itemsPerPageOptions}
+                    onSelect={(v) => {
+                        itemsPerPage = Number(v); // audit: safe — pagination page-size integer, not a financial value
+                        handleItemsPerPageChange();
+                    }}
+                />
+            </div>
         </div>
 
         <div class="flex items-center gap-3">
@@ -1163,13 +1277,31 @@
         opacity: 0.95;
     }
 
-    /* Only the date column is pinned so the scrollable middle stays usable;
-       symbol, P/L and action scroll with the rest. */
+    /* Only the select and date columns are pinned so the scrollable middle
+       stays usable; symbol, P/L and action scroll with the rest. */
+    .sticky-col.col-select {
+        position: sticky;
+        left: 0;
+        z-index: 11;
+        width: 2.25rem;
+        min-width: 2.25rem;
+        padding-left: 0.5rem;
+        padding-right: 0.5rem;
+    }
+
     .sticky-col.col-date {
         position: sticky;
         left: 0;
         z-index: 10;
         box-shadow: 3px 0 6px -2px rgba(0, 0, 0, 0.2);
+    }
+
+    .journal-table.has-selection .sticky-col.col-date {
+        left: 2.25rem;
+    }
+
+    .journal-table tr.selected-row td {
+        background: var(--bg-tertiary);
     }
 
     .journal-table thead th.sticky-col {

@@ -16,34 +16,57 @@
 -->
 
 <script lang="ts">
+    import { onMount } from "svelte";
     import { dataRepairService } from "../../services/dataRepairService";
-    import { settingsState } from "../../stores/settings.svelte";
+    import {
+        journalStorageService,
+        type JournalQuotaStatus,
+    } from "../../services/journalStorageService";
     import { _ } from "../../locales/i18n";
     import Button from "../shared/Button.svelte";
 
     let missingAtrCount = $state(0);
+    let blockedAtrCount = $state(0);
     let missingMfeMaeCount = $state(0);
     let invalidSymbolCount = $state(0);
-
-    const timeframes = ["1m", "5m", "15m", "1h", "4h", "1d"];
 
     let isScanning = $state(false);
     let isRepairing = $state(false);
     let progress = $state(0);
     let totalToRepair = $state(0);
     let statusMessage = $state("");
+    let quotaStatus = $state<JournalQuotaStatus | null>(null);
+    let quotaPercent = $derived(
+        quotaStatus ? Math.min(100, Math.round(quotaStatus.percentUsed)) : 0,
+    );
+
+    function refreshQuota() {
+        if (typeof journalStorageService?.getQuotaStatus !== "function") return;
+        void journalStorageService
+            .getQuotaStatus()
+            .then((status) => {
+                quotaStatus = status;
+            })
+            .catch(() => {});
+    }
 
     function scan() {
+        refreshQuota();
         isScanning = true;
         try {
             missingAtrCount = dataRepairService.scanForMissingAtr();
+            blockedAtrCount = dataRepairService.scanForBlockedAtr();
             missingMfeMaeCount = dataRepairService.scanForMissingMfeMae();
             invalidSymbolCount = dataRepairService.scanForInvalidSymbols();
 
             const totalIssues =
                 missingAtrCount + missingMfeMaeCount + invalidSymbolCount;
 
-            if (totalIssues === 0) {
+            if (totalIssues === 0 && blockedAtrCount > 0) {
+                statusMessage = $_("settings.data.atrBlockedStatus", {
+                    values: { count: blockedAtrCount },
+                });
+            } else if (totalIssues === 0) {
                 statusMessage = $_("settings.data.statusClean");
             } else {
                 statusMessage = $_("settings.data.statusIssues", { values: { count: totalIssues } });
@@ -61,12 +84,14 @@
         totalToRepair = missingAtrCount;
         statusMessage = $_("settings.data.repairingAtr");
 
-        await dataRepairService.repairMissingAtr((curr, total, msg) => {
-            progress = curr;
-            statusMessage = msg;
-        });
-
-        isRepairing = false;
+        try {
+            await dataRepairService.repairMissingAtr((curr, total, msg) => {
+                progress = curr;
+                statusMessage = msg;
+            });
+        } finally {
+            isRepairing = false;
+        }
         // Re-scan to confirm
         scan();
     }
@@ -78,12 +103,14 @@
         totalToRepair = missingMfeMaeCount;
         statusMessage = $_("settings.data.repairingMfeMae");
 
-        await dataRepairService.repairMfeMae((curr, total, msg) => {
-            progress = curr;
-            statusMessage = msg;
-        });
-
-        isRepairing = false;
+        try {
+            await dataRepairService.repairMfeMae((curr, total, msg) => {
+                progress = curr;
+                statusMessage = msg;
+            });
+        } finally {
+            isRepairing = false;
+        }
         scan();
     }
 
@@ -94,14 +121,20 @@
         totalToRepair = invalidSymbolCount;
         statusMessage = $_("settings.data.repairingSymbols");
 
-        await dataRepairService.repairSymbols((curr, total, msg) => {
-            progress = curr;
-            statusMessage = msg;
-        });
-
-        isRepairing = false;
+        try {
+            await dataRepairService.repairSymbols((curr, total, msg) => {
+                progress = curr;
+                statusMessage = msg;
+            });
+        } finally {
+            isRepairing = false;
+        }
         scan();
     }
+
+    onMount(() => {
+        scan();
+    });
 </script>
 
 <div
@@ -122,29 +155,6 @@
         </Button>
     </div>
 
-    <div
-        class="mb-6 p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)] flex items-center justify-between"
-        data-setting-id="system.data.repairTimeframe"
-    >
-        <div>
-            <h4 class="font-medium text-[var(--text-primary)]">
-                {$_("settings.data.repairTimeframe")}
-            </h4>
-            <p class="text-sm text-[var(--text-secondary)]">
-                {$_("settings.data.repairTimeframeDesc")}
-            </p>
-        </div>
-        <select
-            bind:value={settingsState.repairTimeframe}
-            class="bg-[var(--bg-secondary)] border border-[var(--input-border-color)] rounded px-3 py-1.5 text-sm outline-none focus:border-[var(--accent-color)]"
-            disabled={isRepairing}
-        >
-            {#each timeframes as tf}
-                <option value={tf}>{tf}</option>
-            {/each}
-        </select>
-    </div>
-
     <div class="space-y-4">
         <div
             class="flex items-center justify-between p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)]"
@@ -156,6 +166,13 @@
                 <p class="text-sm text-[var(--text-secondary)]">
                     {$_("settings.data.atrDesc")}
                 </p>
+                {#if blockedAtrCount > 0}
+                    <p class="text-xs text-[var(--warning-color)] mt-1">
+                        {$_("settings.data.atrBlockedHint", {
+                            values: { count: blockedAtrCount },
+                        })}
+                    </p>
+                {/if}
             </div>
             <div class="flex gap-2">
                 {#if missingAtrCount > 0 && !isRepairing}
@@ -169,7 +186,13 @@
                     </Button>
                 {:else}
                     <div class="text-[var(--text-secondary)] italic px-4 py-2">
-                        {isScanning ? "..." : missingAtrCount === 0 ? "OK" : ""}
+                        {isScanning
+                            ? "..."
+                            : missingAtrCount === 0
+                              ? blockedAtrCount > 0
+                                  ? `${blockedAtrCount}`
+                                  : "OK"
+                              : ""}
                     </div>
                 {/if}
             </div>
@@ -239,6 +262,51 @@
                               ? "OK"
                               : ""}
                     </div>
+                {/if}
+            </div>
+        </div>
+
+        <!-- Storage Quota Row -->
+        <div
+            class="flex items-center justify-between p-4 bg-[var(--bg-primary)] rounded border border-[var(--border-color)]"
+            data-testid="data-maintenance-storage-quota"
+        >
+            <div>
+                <h4 class="font-medium text-[var(--text-primary)]">
+                    {$_("settings.data.storageTitle")}
+                </h4>
+                <p class="text-sm text-[var(--text-secondary)]">
+                    {$_("settings.data.storageDesc")}
+                </p>
+                {#if quotaStatus && quotaStatus.quota > 0}
+                    <p class="text-xs text-[var(--text-secondary)] mt-1">
+                        {$_("settings.data.storageUsage", {
+                            values: {
+                                usedMb: (quotaStatus.used / (1024 * 1024)).toFixed(1),
+                                quotaMb: (quotaStatus.quota / (1024 * 1024)).toFixed(1),
+                                percent: quotaPercent,
+                            },
+                        })}
+                    </p>
+                {:else if quotaStatus}
+                    <p class="text-xs text-[var(--text-secondary)] mt-1">
+                        {$_("settings.data.storageUnavailable")}
+                    </p>
+                {/if}
+            </div>
+            <div class="px-4 py-2 italic">
+                {#if !quotaStatus}
+                    <span class="text-[var(--text-secondary)]">...</span>
+                {:else if quotaStatus.level === "critical"}
+                    <span class="text-[var(--danger-color)] font-semibold">
+                        {$_("settings.data.storageCritical", { values: { percent: quotaPercent } })}
+                    </span>
+                {:else if quotaStatus.level === "warning"}
+                    <span class="text-[var(--warning-color)] font-semibold">
+                        {$_("settings.data.storageWarning", { values: { percent: quotaPercent } })}
+                    </span>
+                {:else}
+                    <span class="text-[var(--text-secondary)]">OK</span>
                 {/if}
             </div>
         </div>

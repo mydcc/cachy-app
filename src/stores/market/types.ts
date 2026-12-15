@@ -75,8 +75,19 @@ export interface MarketData {
   klinesLastUpdated?: Record<string, number>;
 }
 
+/**
+ * The venue whose trading-pair payload produced an entry.
+ *
+ * `normalizeSymbol` stopped carrying the venue (BUG-0599), so the metadata
+ * cache holds one entry per contract. Without this field a provider switch
+ * cannot tell the previous venue's precision from the new one's; BUG-0961.
+ */
+export type MetaVenue = "bitunix" | "bitget";
+
 export interface TradingPairInfo {
   symbol: string;
+  /** Which venue wrote this entry; a consumer must compare it to the active one. */
+  venue: MetaVenue;
   basePrecision?: number;
   quotePrecision?: number;
   minTradeVolume?: Decimal | null;

@@ -110,8 +110,13 @@ export const app = {
       // transitions are announced nowhere and the OMS is unchanged.
       installOrderNotifications();
       // FEAT-0012: points the simulator at the live feed and mirrors the
-      // paper book into the shared stores. No-op while paper mode is off.
-      paperTradingService.install();
+      // paper book into the shared stores. Wait for journal hydration so
+      // openEntries() never clears paper links against an empty pre-load array (H3).
+      void journalState.ready.then(() => {
+        if (journalState.hydrationState === "ready") {
+          paperTradingService.install();
+        }
+      });
       // FEAT-0015: attaches the audit recorder to the gate. Until it runs
       // nothing is recorded, so this is not optional wiring either.
       orderAuditService.install();
@@ -262,6 +267,7 @@ export const app = {
       uiState.showError("errors.invalidTrade");
       return;
     }
+    const { normalizeRepairTimeframe } = await import("../lib/journalEntry");
     const newTrade = {
       ...currentAppState.currentTradeData,
       notes: currentAppState.tradeNotes,
@@ -269,6 +275,7 @@ export const app = {
       id: generateId(),
       date: new Date().toISOString(),
       entryDate: new Date().toISOString(),
+      timeframe: normalizeRepairTimeframe(currentAppState.atrTimeframe),
       /*
        * FEAT-0812 — the trader typed this one. History written before
        * attribution existed stays unattributed, which is the honest answer
@@ -428,37 +435,72 @@ export const app = {
 
   exportToCSV: () => {
     if (!browser) return; // SSR-Guard
-    const journalData = journalState.entries;
+    const journalData = journalState.allStoredEntries();
     if (journalData.length === 0) return;
-    const csv = csvService.generateCSV(journalData);
+    const csvContent = csvService.generateCSVContent(journalData);
+    const blob = new Blob(["\uFEFF" + csvContent], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = encodeURI(csv);
+    link.href = url;
     link.download = "Journal.csv";
     link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
   importFromCSV: (file: File) => {
     const reader = new FileReader();
+    reader.onerror = () => {
+      const t = get(_);
+      uiState.showToast(t("journal.csvReadError"), "error");
+    };
     reader.onload = async (e) => {
-      const text = e.target?.result as string;
-      const entries = csvService.parseCSVContent(text, {
-        useUtcDateParsing: settingsState.useUtcDateParsing,
-      });
-      if (entries.length > 0) {
-        const t = get(_);
-        const confirmed = await modalState.show(
-          t("modals.import.title"),
-          t("modals.import.message", { values: { count: entries.length } }),
-          "confirm",
+      const t = get(_);
+      try {
+        const text = typeof e.target?.result === "string" ? e.target.result : "";
+        const { entries, skippedCount } = csvService.parseCSVContentDetailed(
+          text,
+          {
+            useUtcDateParsing: settingsState.useUtcDateParsing,
+          },
         );
-        if (confirmed) {
-          const combined = [...journalState.entries, ...entries];
-          const unique = Array.from(
-            new Map(combined.map((t) => [t.id, t])).values(),
+        if (skippedCount > 0) {
+          uiState.showToast(
+            t("journal.csvSkippedRows", { values: { count: skippedCount } }),
+            "warning",
           );
-          journalState.set(unique);
-          await journalState.flush();
         }
+        if (entries.length > 0) {
+          const confirmed = await modalState.show(
+            t("modals.import.title"),
+            t("modals.import.message", { values: { count: entries.length } }),
+            "confirm",
+          );
+          if (confirmed) {
+            await journalState.ready;
+            const hydration = (journalState as { hydrationState?: string }).hydrationState;
+            if (hydration === "loading" || hydration === "unreadable" || hydration === "error") {
+              uiState.showToast(t("journal.unreadableKept"), "error");
+              return;
+            }
+            const combined = [...journalState.entries, ...entries];
+            const unique = Array.from(
+              new Map(combined.map((item) => [item.id, item])).values(),
+            );
+            if (!journalState.set(unique)) {
+              uiState.showToast(t("journal.unreadableKept"), "error");
+              return;
+            }
+            await journalState.flush();
+          }
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : t("journal.csvReadError");
+        uiState.showToast(msg, "error");
       }
     };
     reader.readAsText(file);

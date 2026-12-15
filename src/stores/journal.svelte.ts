@@ -9,28 +9,57 @@
 
 import { browser } from "$app/env";
 import { CONSTANTS } from "../lib/constants";
-import { normalizeJournalEntry } from "../lib/journalEntry";
 import type { JournalEntry } from "./types";
 import { CLOSED_JOURNAL_STATUSES, coerceJournalStatus } from "../lib/journalStatus";
 import { calculator } from "../lib/calculator";
-import { StorageHelper } from "../utils/storageHelper";
 import { uiState } from "./ui.svelte";
 import { settingsState } from "./settings.svelte";
 import { untrack } from "svelte";
-import { safeJsonParse } from "../utils/safeJson";
-import { serializationService } from "../services/serializationService";
 import { registerJournalRepairPort } from "../services/journalRepairPort";
-import { safeLocalStorage } from "../utils/storageWrapper";
+import {
+  clearAllRepairCooldowns,
+  clearRepairCooldownForTrade,
+  withCooldownBatchSync,
+} from "../services/repairCooldown";
+import {
+  journalStorageService,
+  type JournalCommitChanges,
+} from "../services/journalStorageService";
+
+export type JournalHydrationState = "loading" | "ready" | "unreadable" | "error";
 
 export class JournalManager {
-  entries = $state<JournalEntry[]>([]);
+  private _entries = $state.raw<JournalEntry[]>([]);
+  hydrationState = $state<JournalHydrationState>("loading");
+  ready: Promise<void> = Promise.resolve();
+
+  get entries(): JournalEntry[] {
+    return this._entries;
+  }
+
+  set entries(value: JournalEntry[]) {
+    this._entries = value;
+    this.rebuildIndex();
+  }
+
+  private indexById = new Map<string, number>();
+  private dirtyUpserts = new Map<string, JournalEntry>();
+  private dirtyDeletes = new Set<string>();
+  private dirtyReplaceAll = false;
+  private inFlightCommitChanges: JournalCommitChanges | null = null;
+  private flushedWalOpIds: string[] = [];
+  private flushedWalMaxSeq = 0;
+
   private effectCleanup: (() => void) | null = null;
+  private subscribeCleanups = new Set<() => void>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlightSave: Promise<void> | null = null;
   private pendingSaveRequested = false;
-  /** Counts synchronous writes, so an older snapshot still serializing is dropped. */
-  private syncWrites = 0;
   private effectActive = false;
+  private isResetting = false;
+  private hydratedOnce = false;
+  private hydrationRetryCount = 0;
+  private saveRetryCount = 0;
   /**
    * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
    * Nothing is written over it until the trader has saved and replaced it:
@@ -39,22 +68,16 @@ export class JournalManager {
   private unreadableText: string | null = null;
   /** When the trader was last told; a blocked write is repeated no more than every half minute. */
   private unreadableNotedAt = 0;
-  /**
-   * BUG-0893 — entries older than the display limit. They are not shown, but
-   * they are stored text: every write puts them back in front, so a save never
-   * shortens the journal on disk.
-   */
-  private beyondLimit: unknown[] = [];
   private unloadHandler: (() => void) | null = null;
+  private autoRepairStarted = false;
+  private autoRepairPromise: Promise<void> | null = null;
 
   constructor() {
     if (browser) {
-      this.load();
       this.effectActive = true;
+      this.ready = this.load();
 
-      // Note: We're replacing $effect with explicit scheduleSave calls in mutations.
-
-      // Synchronously commit any pending state on page unload/reload (AC#4)
+      // Synchronously commit any pending state on page unload/reload via WAL (ADR-0036)
       if (typeof window !== "undefined") {
         this.unloadHandler = () => {
           if (this.saveTimer) {
@@ -66,25 +89,27 @@ export class JournalManager {
         window.addEventListener("pagehide", this.unloadHandler);
         window.addEventListener("beforeunload", this.unloadHandler);
       }
+    } else {
+      this.hydrationState = "ready";
+      this.hydratedOnce = true;
+      this.ready = Promise.resolve();
     }
   }
 
   destroy() {
-    // BUG-0442: revoke the store's own definition of "alive" first.
-    //
-    // `scheduleSave`, `save` and `persistNow` all gate on this flag, so clearing
-    // it is what actually makes a destroyed store inert. Disposing the timer
-    // and the listeners below only stops what happens to be pending: the next
-    // mutation would arm a fresh timer, and `flush()` reaches `save()` without
-    // a timer at all — so a store the app had torn down went on writing the
-    // journal (Class A) to localStorage. Set before the disposal, not after,
-    // so nothing re-arms between the two.
     this.effectActive = false;
+    if (this.hydrationState === "loading") {
+      this.hydrationState = "error";
+    }
 
     if (this.effectCleanup) {
       this.effectCleanup();
       this.effectCleanup = null;
     }
+    for (const cleanup of this.subscribeCleanups) {
+      cleanup();
+    }
+    this.subscribeCleanups.clear();
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
@@ -97,13 +122,13 @@ export class JournalManager {
   }
 
   /** Immediately flush any pending debounced save */
-  scheduleSave() {
+  scheduleSave(delayMs = 500) {
     if (!this.effectActive) return;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       void this.save();
-    }, 500);
+    }, delayMs);
   }
 
   /** Immediately flush any pending debounced save */
@@ -115,124 +140,321 @@ export class JournalManager {
     await this.save();
   }
 
-  private load() {
-    if (!browser || typeof localStorage === "undefined") return;
-    try {
-      const d =
-        safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) || "[]";
-      this.unreadableText = this.readsAsJournal(d) ? null : d;
-      const parsedData = safeJsonParse(d);
-      if (Array.isArray(parsedData)) {
-        // Enforce limit to prevent TBT/Crash on huge journals
-        // Taking last 1000 entries (assuming chronological order append)
-        // Ideally we should reverse logic if they are appended, but usually latest are last.
-        // Actually, users might prefer seeing latest.
-        // If we just slice, we keep first 1000. If we want latest, we might need to check sorting.
-        // Assuming append-only: latest are at the end.
-        const limit = 1000;
-        const sliced = parsedData.length > limit ? parsedData.slice(-limit) : parsedData;
-        this.beyondLimit = parsedData.length > limit ? parsedData.slice(0, -limit) : [];
-        this.entries = sliced.map((trade) => normalizeJournalEntry(trade));
+  private rebuildIndex(): void {
+    this.indexById.clear();
+    for (let i = 0; i < this.entries.length; i++) {
+      this.indexById.set(String(this.entries[i].id), i);
+    }
+  }
 
-        // Auto-calculate missing ATR values for closed trades. Nobody awaits
-        // this, so its failure is caught here or it surfaces as an unhandled
-        // rejection (BUG-0852).
-        this.autoCalculateMissingAtr().catch((err) => {
-          console.warn("[Journal] ATR auto-calculation failed:", err);
-        });
+  private async load(): Promise<void> {
+    if (!browser) {
+      this.hydrationState = "ready";
+      return;
+    }
+    try {
+      const result = await journalStorageService.loadAll();
+      if (!this.effectActive || this.isResetting) return;
+
+      if (result.status === "unreadable") {
+        this.hydrationState = "unreadable";
+        this.unreadableText = result.rawText;
+        return;
+      }
+      if (result.status === "error") {
+        console.warn("[Journal] Could not load journal from IndexedDB.", result.error);
+        this.hydrationState = "error";
+        return;
+      }
+
+      this.unreadableText = null;
+      this.hydratedOnce = true;
+      if (this.dirtyReplaceAll) {
+        this.hydrationState = "ready";
+        if (result.gridReceiptCorrupt) {
+          journalStorageService.repairGridFillReceipt(this._entries);
+        }
+        this.scheduleSave();
+        return;
+      }
+
+      if (this.dirtyUpserts.size > 0 || this.dirtyDeletes.size > 0) {
+        const merged: JournalEntry[] = [];
+        const seen = new Set<string>();
+        for (const entry of result.entries) {
+          const idStr = String(entry.id);
+          if (this.dirtyDeletes.has(idStr)) continue;
+          const pending = this.dirtyUpserts.get(idStr);
+          merged.push(pending ?? entry);
+          seen.add(idStr);
+        }
+        for (const [idStr, entry] of this.dirtyUpserts) {
+          if (!seen.has(idStr) && !this.dirtyDeletes.has(idStr)) {
+            merged.push(entry);
+          }
+        }
+        this.entries = merged;
+        this.rebuildIndex();
+        this.hydrationState = "ready";
+        if (result.gridReceiptCorrupt) {
+          journalStorageService.repairGridFillReceipt(merged);
+        }
+        this.scheduleSave();
+        return;
+      }
+
+      this.entries = result.entries;
+      this.rebuildIndex();
+      this.hydrationState = "ready";
+      if (result.gridReceiptCorrupt) {
+        journalStorageService.repairGridFillReceipt(result.entries);
       }
     } catch (e) {
-      console.warn("Could not load journal from localStorage.", e);
+      console.warn("[Journal] Could not load journal from IndexedDB.", e);
+      this.hydrationState = "error";
     }
   }
 
   /**
-   * Automatically calculates and fills missing atrValue for closed trades (Won/Lost)
-   * This runs asynchronously in the background after journal load
+   * Re-hydrates the store from IndexedDB + WAL.
+   * By default preserves pending in-memory edits (e.g. entries added during an
+   * ADR-0032 unreadable lock, H5); pass `{ discardPending: true }` after a full
+   * backup restore so pre-restore deltas never overwrite restored data.
    */
-  private async autoCalculateMissingAtr() {
-    if (!browser) return;
+  async reload(options?: { discardPending?: boolean }): Promise<void> {
+    if (!this.isResetting) {
+      this.effectActive = true;
+      if (browser && typeof window !== "undefined" && !this.unloadHandler) {
+        this.unloadHandler = () => {
+          if (this.saveTimer) {
+            clearTimeout(this.saveTimer);
+            this.saveTimer = null;
+          }
+          this.persistNow();
+        };
+        window.addEventListener("pagehide", this.unloadHandler);
+        window.addEventListener("beforeunload", this.unloadHandler);
+      }
+    }
+    this.hydrationRetryCount = 0;
+    this.saveRetryCount = 0;
+    if (options?.discardPending) {
+      this.dirtyReplaceAll = false;
+      this.dirtyUpserts.clear();
+      this.dirtyDeletes.clear();
+    }
+    this.flushedWalOpIds = [];
+    this.flushedWalMaxSeq = 0;
+    this.unreadableText = null;
+    this.hydrationState = "loading";
+    this.ready = this.load();
+    await this.ready;
+  }
 
+  /** Bounded retry when IndexedDB hydration failed transiently (e.g. blocked open). */
+  retryHydration(): boolean {
+    if (!browser || this.isResetting || this.hydrationState !== "error") return false;
+    if (this.hydrationRetryCount >= 2) return false;
+    this.hydrationRetryCount += 1;
+    this.hydrationState = "loading";
+    this.ready = this.load();
+    return true;
+  }
+
+  /** Marks factory reset in progress so unload/save handlers do not resurrect cleared data. */
+  beginReset(): void {
+    this.isResetting = true;
+    this.destroy();
+  }
+
+  /**
+   * Deferred background repair triggered on first Journal open (FEAT-0957).
+   * Single-flight per session and catches all rejections so callers never
+   * surface an unhandled rejection (BUG-0852).
+   */
+  ensureBackgroundRepair(): Promise<void> {
+    if (!browser) return Promise.resolve();
+    if (this.autoRepairPromise) return this.autoRepairPromise;
+    if (this.autoRepairStarted) return Promise.resolve();
+    this.autoRepairStarted = true;
+    this.autoRepairPromise = this.runBackgroundRepair().catch((err) => {
+      console.warn("[Journal] ATR auto-calculation failed:", err);
+    });
+    return this.autoRepairPromise;
+  }
+
+  private async runBackgroundRepair() {
+    await this.ready;
+    if (this.hydrationState !== "ready") return;
     // Import dynamically to avoid circular dependencies
     const { dataRepairService } = await import("../services/dataRepairService");
+    const noop = () => {};
+
+    if (
+      typeof dataRepairService.scanForInvalidSymbols === "function" &&
+      typeof dataRepairService.repairSymbols === "function" &&
+      dataRepairService.scanForInvalidSymbols() > 0
+    ) {
+      try {
+        await dataRepairService.repairSymbols(noop);
+      } catch (err) {
+        console.warn("[Journal] Symbol auto-repair failed:", err);
+      }
+    }
 
     // Check if there are any trades needing ATR calculation
-    const count = dataRepairService.scanForMissingAtr();
+    const count = dataRepairService.scanForMissingAtr(true);
 
     if (count > 0) {
-      // Run repair in background without blocking UI
-      dataRepairService
-        .repairMissingAtr(() => {
-          // Progress callback is required by repairMissingAtr but intentionally
-          // does nothing: this repair runs silently in the background with no
-          // UI feedback. Failures surface via the .catch() below.
-        })
-        .catch((err) => {
-          console.warn("[Journal] ATR auto-calculation failed:", err);
-        });
+      try {
+        await dataRepairService.repairMissingAtr(noop, false, true);
+      } catch (err) {
+        console.warn("[Journal] ATR auto-calculation failed:", err);
+      }
     }
-  }
 
-  private readsAsJournal(text: string): boolean {
-    try {
-      return Array.isArray(JSON.parse(text));
-    } catch {
-      return false;
+    if (
+      typeof dataRepairService.scanForMissingMfeMae === "function" &&
+      typeof dataRepairService.repairMfeMae === "function" &&
+      dataRepairService.scanForMissingMfeMae(true) > 0
+    ) {
+      try {
+        await dataRepairService.repairMfeMae(noop, true);
+      } catch (err) {
+        console.warn("[Journal] MFE/MAE auto-repair failed:", err);
+      }
     }
   }
 
   /**
-   * BUG-0892 — whether the stored journal may be written. While the text that
-   * could not be read is still what is stored, it may not; a text the trader
-   * replaced (ADR-0032) that reads again lifts the hold.
+   * BUG-0892 / ADR-0036 — whether the stored journal may be written. While an
+   * unreadable legacy journal or WAL is on the device, or IDB failed to load,
+   * writes are blocked so healthy or recoverable data is never overwritten.
    */
+  private probeDeviceReadable(): { readable: true } | { readable: false; rawText: string } {
+    try {
+      if (typeof localStorage !== "undefined") {
+        const legacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+        if (legacyRaw !== null) {
+          const parsed: unknown = JSON.parse(legacyRaw);
+          if (!Array.isArray(parsed)) {
+            return { readable: false, rawText: legacyRaw };
+          }
+        }
+      }
+    } catch {
+      const legacyRaw =
+        typeof localStorage !== "undefined"
+          ? (localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) ?? "")
+          : "";
+      return { readable: false, rawText: legacyRaw };
+    }
+    const walRes = journalStorageService.readAllWals();
+    if (!walRes.ok && walRes.reason === "corrupt") {
+      return { readable: false, rawText: walRes.rawText };
+    }
+    return { readable: true };
+  }
+
   private mayWrite(): boolean {
-    if (this.unreadableText === null) return true;
-    const stored = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-    if (stored === null || this.readsAsJournal(stored)) {
-      this.unreadableText = null;
-      return true;
+    if (this.isResetting) return false;
+    if (this.hydrationState === "unreadable" || this.unreadableText !== null) {
+      // Unlatch only via explicit load()/reload() so an empty store never
+      // transitions directly to "ready" (H2).
+      const now = Date.now();
+      if (now - this.unreadableNotedAt >= 30_000) {
+        this.unreadableNotedAt = now;
+        uiState.showError("journal.unreadableKept");
+      }
+      return false;
     }
-    this.unreadableText = stored;
-    // Entries made now live in memory only: closing the page loses them, so the
-    // trader hears it again, not once per page.
-    const now = Date.now();
-    if (now - this.unreadableNotedAt >= 30_000) {
-      this.unreadableNotedAt = now;
-      uiState.showError("journal.unreadableKept");
+    if (this.hydrationState === "error") {
+      return false;
     }
-    return false;
+    if (this.hydrationState === "loading") {
+      const probe = this.probeDeviceReadable();
+      if (!probe.readable) {
+        this.hydrationState = "unreadable";
+        this.unreadableText = probe.rawText;
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private buildCommitChanges(includeInFlight = false): JournalCommitChanges | null {
+    if (this.dirtyReplaceAll || (includeInFlight && this.inFlightCommitChanges?.replaceAll !== undefined)) {
+      return {
+        replaceAll: this._entries,
+      };
+    }
+
+    const upserts = new Map<string, JournalEntry>();
+    const deletes = new Set<string>();
+    if (includeInFlight && this.inFlightCommitChanges) {
+      for (const entry of this.inFlightCommitChanges.upserts ?? []) {
+        upserts.set(String(entry.id), entry);
+      }
+      for (const id of this.inFlightCommitChanges.deletes ?? []) {
+        const idStr = String(id);
+        upserts.delete(idStr);
+        deletes.add(idStr);
+      }
+    }
+    for (const [idStr, entry] of this.dirtyUpserts) {
+      deletes.delete(idStr);
+      upserts.set(idStr, entry);
+    }
+    for (const idStr of this.dirtyDeletes) {
+      upserts.delete(idStr);
+      deletes.add(idStr);
+    }
+
+    if (upserts.size === 0 && deletes.size === 0) {
+      return null;
+    }
+    return {
+      upserts: Array.from(upserts.values()),
+      deletes: Array.from(deletes),
+    };
   }
 
   /**
    * Synchronous save, for unload (pagehide / beforeunload) and for a caller
    * that must know the journal reached the device (BUG-0885).
+   * Writes delta ops (including any in-flight IDB commit, H3) synchronously to the per-tab WAL (ADR-0036).
    */
   persistNow(): boolean {
-    if (!browser || !this.effectActive || typeof localStorage === "undefined") return false;
+    if (!browser || !this.effectActive) return false;
     if (!this.mayWrite()) return false;
-    // A save in flight holds an older snapshot: it must take a new one.
-    this.syncWrites += 1;
-    try {
-      const data = this.storedEntries();
-      const json = JSON.stringify(data);
-      const current = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+    const changes = this.buildCommitChanges(true);
+    if (!changes) return true;
 
-      if (current === json) return true;
-      return StorageHelper.safeSave(
-        CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY,
-        json,
-        () => uiState.showError("storage.quotaExceeded"),
-      );
-    } catch (e) {
-      console.error("[Journal] Synchronous save failed:", e);
-      return false;
+    const result = journalStorageService.appendWalOpsSync(changes);
+    if (result.ok) {
+      this.flushedWalOpIds.push(...result.opIds);
+      if (result.maxSeq > this.flushedWalMaxSeq) {
+        this.flushedWalMaxSeq = result.maxSeq;
+      }
+      return true;
     }
+
+    if (result.reason === "quota" || result.reason === "oversize") {
+      uiState.showError("storage.quotaExceeded");
+    } else if (result.reason === "unreadable") {
+      this.hydrationState = "unreadable";
+      this.unreadableText = result.rawText ?? "";
+      uiState.showError("journal.unreadableKept");
+    }
+    return false;
   }
 
   private async save(): Promise<void> {
-    if (!browser || !this.effectActive || typeof localStorage === "undefined") return;
-    if (!this.mayWrite()) return;
+    if (!browser || !this.effectActive) return;
+    if (this.hydrationState === "loading") {
+      await this.ready;
+    }
+    if (!this.effectActive || !this.mayWrite()) return;
 
     if (this.inFlightSave) {
       this.pendingSaveRequested = true;
@@ -247,34 +469,68 @@ export class JournalManager {
       try {
         do {
           this.pendingSaveRequested = false;
-          const writes = this.syncWrites;
-          const data = this.storedEntries();
-          const json = await serializationService.stringifyAsync(data);
-          if (writes !== this.syncWrites) {
-            this.pendingSaveRequested = true;
-            continue;
-          }
-          if (!this.mayWrite()) return;
-          const current = safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+          if (!this.effectActive || !this.mayWrite()) return;
+          const changes = this.buildCommitChanges();
+          if (!changes) break;
 
-          // Dirty check: only save if data actually changed
-          if (current !== json) {
-            const success = StorageHelper.safeSave(
-              CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY,
-              json,
-              () => uiState.showError("storage.quotaExceeded"),
+          const wasReplaceAll = this.dirtyReplaceAll;
+          const upsertsSnapshot = new Map(this.dirtyUpserts);
+          const deletesSnapshot = new Set(this.dirtyDeletes);
+          const opIdsToPrune = this.flushedWalOpIds.splice(0);
+          const maxSeqToPrune = this.flushedWalMaxSeq;
+          this.flushedWalMaxSeq = 0;
+
+          this.dirtyReplaceAll = false;
+          this.dirtyUpserts.clear();
+          this.dirtyDeletes.clear();
+          this.inFlightCommitChanges = changes;
+
+          try {
+            await journalStorageService.commitChanges(
+              changes,
+              opIdsToPrune.length > 0 ? opIdsToPrune : undefined,
+              maxSeqToPrune > 0 ? maxSeqToPrune : undefined,
             );
-
-            if (!success) {
-              console.error("[Journal] Failed to save after retry");
-              uiState.showError("journal.saveFailed");
+            this.inFlightCommitChanges = null;
+            this.saveRetryCount = 0;
+          } catch (commitErr) {
+            this.inFlightCommitChanges = null;
+            // Restore failed batch so persistNow() and retries never drop uncommitted mutations (H1).
+            if (wasReplaceAll) {
+              this.dirtyReplaceAll = true;
+            } else if (!this.dirtyReplaceAll) {
+              for (const [id, entry] of upsertsSnapshot) {
+                if (!this.dirtyUpserts.has(id) && !this.dirtyDeletes.has(id)) {
+                  this.dirtyUpserts.set(id, entry);
+                }
+              }
+              for (const id of deletesSnapshot) {
+                if (!this.dirtyUpserts.has(id)) {
+                  this.dirtyDeletes.add(id);
+                }
+              }
             }
+            if (opIdsToPrune.length > 0) {
+              this.flushedWalOpIds.unshift(...opIdsToPrune);
+            }
+            if (maxSeqToPrune > this.flushedWalMaxSeq) {
+              this.flushedWalMaxSeq = maxSeqToPrune;
+            }
+            throw commitErr;
           }
-        } while (this.pendingSaveRequested);
+        } while (this.pendingSaveRequested && this.effectActive);
       } catch (e) {
         console.error("[Journal] Save error:", e);
-        uiState.showError("journal.saveError");
+        this.saveRetryCount += 1;
+        if (this.saveRetryCount === 1) {
+          uiState.showError("journal.saveError");
+        }
+        if (this.effectActive && this.saveRetryCount <= 5) {
+          const backoffMs = Math.min(30_000, 500 * 2 ** (this.saveRetryCount - 1));
+          this.scheduleSave(backoffMs);
+        }
       } finally {
+        this.inFlightCommitChanges = null;
         this.inFlightSave = null;
       }
     })();
@@ -299,68 +555,295 @@ export class JournalManager {
     if (entry.isPaper === true && !settingsState.journalPaperTrades) {
       return false;
     }
-    this.entries.push(entry);
-    this.scheduleSave();
-    if (this.entries.length > 1000) {
-      this.beyondLimit.push($state.snapshot(this.entries.shift()));
+    const idStr = String(entry.id);
+    const existingIdx = this.indexById.get(idStr);
+    if (existingIdx !== undefined) {
+      const next = this.entries.slice();
+      next[existingIdx] = entry;
+      this.entries = next;
+    } else {
+      this.entries = [...this.entries, entry];
+      this.indexById.set(idStr, this.entries.length - 1);
     }
+    this.dirtyDeletes.delete(idStr);
+    this.dirtyUpserts.set(idStr, entry);
+    this.scheduleSave();
     return true;
   }
 
+  private applyEntryUpdate(
+    current: JournalEntry,
+    updatedEntry: JournalEntry,
+  ): JournalEntry {
+    // BUG-0499: the writer guarantees a close day. A transition from an
+    // open state to a closed one happens now, so stamp it when the update
+    // carries none. Unrelated edits to an already-closed entry never touch
+    // the stamp — rewriting history would misattribute the close.
+    const closingNow =
+      !CLOSED_JOURNAL_STATUSES.has(current.status) &&
+      CLOSED_JOURNAL_STATUSES.has(coerceJournalStatus(updatedEntry.status)) &&
+      !updatedEntry.exitDate;
+    const nextEntry = closingNow
+      ? { ...updatedEntry, exitDate: new Date().toISOString() }
+      : updatedEntry;
+
+    // Clear stale repair cooldowns when prerequisites are edited (FEAT-0957).
+    const affectsBoth =
+      current.symbol !== nextEntry.symbol ||
+      current.entryDate !== nextEntry.entryDate ||
+      current.exitDate !== nextEntry.exitDate ||
+      current.date !== nextEntry.date ||
+      closingNow;
+    if (affectsBoth) {
+      clearRepairCooldownForTrade(nextEntry.id, ["atr", "mfe"]);
+    } else if (current.timeframe !== nextEntry.timeframe) {
+      clearRepairCooldownForTrade(nextEntry.id, ["atr"]);
+    }
+
+    return nextEntry;
+  }
+
   updateEntry(updatedEntry: JournalEntry) {
-    const index = this.entries.findIndex((e) => String(e.id) === String(updatedEntry.id));
+    const idStr = String(updatedEntry.id);
+    const index = this.indexById.get(idStr) ?? -1;
     if (index !== -1) {
-      // BUG-0499: the writer guarantees a close day. A transition from an
-      // open state to a closed one happens now, so stamp it when the update
-      // carries none. Unrelated edits to an already-closed entry never touch
-      // the stamp — rewriting history would misattribute the close.
-      const current = this.entries[index];
-      const closingNow =
-        !CLOSED_JOURNAL_STATUSES.has(current.status) &&
-        CLOSED_JOURNAL_STATUSES.has(coerceJournalStatus(updatedEntry.status)) &&
-        !updatedEntry.exitDate;
-      this.entries[index] = closingNow
-        ? { ...updatedEntry, exitDate: new Date().toISOString() }
-        : updatedEntry;
+      const nextEntry = this.applyEntryUpdate(this.entries[index], updatedEntry);
+      const next = this.entries.slice();
+      next[index] = nextEntry;
+      this.entries = next;
+      this.dirtyDeletes.delete(idStr);
+      this.dirtyUpserts.set(idStr, nextEntry);
       this.scheduleSave();
     }
   }
 
+  /**
+   * Atomically merges partial fields into the latest stored entry by ID so
+   * concurrent background repairs or drawer edits cannot overwrite each other.
+   */
+  patchEntry(id: string | number, partial: Partial<JournalEntry>) {
+    const index = this.indexById.get(String(id)) ?? -1;
+    if (index !== -1) {
+      const current = this.entries[index];
+      this.updateEntry({ ...current, ...partial });
+    }
+  }
+
+  /**
+   * Atomically applies partial updates across multiple entries in a single
+   * store mutation and a single debounced save (`FEAT-0958`).
+   */
+  patchEntries(
+    patches: ReadonlyArray<{ id: string | number; partial: Partial<JournalEntry> }>,
+  ): number {
+    if (patches.length === 0) return 0;
+
+    const patchById = new Map<string, Partial<JournalEntry>>();
+    for (const p of patches) {
+      const key = String(p.id);
+      const prev = patchById.get(key);
+      patchById.set(key, prev ? { ...prev, ...p.partial } : p.partial);
+    }
+
+    let applied = 0;
+    const nextEntries = withCooldownBatchSync(() =>
+      this.entries.map((current) => {
+        const idStr = String(current.id);
+        const partial = patchById.get(idStr);
+        if (!partial) return current;
+        applied++;
+        const nextEntry = this.applyEntryUpdate(current, { ...current, ...partial });
+        this.dirtyDeletes.delete(idStr);
+        this.dirtyUpserts.set(idStr, nextEntry);
+        return nextEntry;
+      }),
+    );
+
+    if (applied === 0) return 0;
+    this.entries = nextEntries;
+    this.scheduleSave();
+    return applied;
+  }
+
   deleteEntry(id: string | number) {
-    this.entries = this.entries.filter((e) => String(e.id) !== String(id));
+    const idStr = String(id);
+    clearRepairCooldownForTrade(id);
+    if (!this.indexById.has(idStr)) return;
+    this.entries = this.entries.filter((e) => String(e.id) !== idStr);
+    this.rebuildIndex();
+    this.dirtyUpserts.delete(idStr);
+    this.dirtyDeletes.add(idStr);
+    this.scheduleSave();
+  }
+
+  deleteEntries(ids: Iterable<string | number>) {
+    const idSet = new Set(Array.from(ids, (id) => String(id)));
+    if (idSet.size === 0) return;
+    for (const idStr of idSet) {
+      clearRepairCooldownForTrade(idStr);
+    }
+    const next = this.entries.filter((e) => !idSet.has(String(e.id)));
+    if (next.length === this.entries.length) return;
+    this.entries = next;
+    this.rebuildIndex();
+    for (const idStr of idSet) {
+      this.dirtyUpserts.delete(idStr);
+      this.dirtyDeletes.add(idStr);
+    }
     this.scheduleSave();
   }
 
   importEntries(newEntries: JournalEntry[]) {
-    this.entries = [...this.entries, ...newEntries];
+    if (newEntries.length === 0) return;
+    const next = this._entries.slice();
+    for (const entry of newEntries) {
+      const idStr = String(entry.id);
+      const existingIdx = this.indexById.get(idStr);
+      if (existingIdx !== undefined) {
+        next[existingIdx] = entry;
+      } else {
+        this.indexById.set(idStr, next.length);
+        next.push(entry);
+      }
+      this.dirtyDeletes.delete(idStr);
+      this.dirtyUpserts.set(idStr, entry);
+    }
+    this._entries = next;
     this.scheduleSave();
   }
 
-  /** Replaces what is shown; entries beyond the display limit stay stored (BUG-0893). */
-  set(entries: JournalEntry[]) {
-    this.entries = entries;
+  /**
+   * Atomically applies an incremental exchange history sync diff (upserts +
+   * deletions of stale open synced positions) in a single store mutation and
+   * debounced save without triggering `dirtyReplaceAll` (`FEAT-0964`).
+   *
+   * Returns `false` fail-closed while hydration is incomplete or writes are blocked.
+   */
+  applySyncDiff(diff: {
+    upserts: ReadonlyArray<JournalEntry>;
+    deleteIds?: ReadonlyArray<string | number>;
+    sortByDateDesc?: boolean;
+  }): boolean {
+    if (this.hydrationState !== "ready" || !this.hydratedOnce || !this.mayWrite()) {
+      console.warn(
+        `[Journal] Refused applySyncDiff() while hydrationState is '${this.hydrationState}'`,
+      );
+      return false;
+    }
+
+    const upsertById = new Map<string, JournalEntry>();
+    for (const entry of diff.upserts) {
+      upsertById.set(String(entry.id), entry);
+    }
+
+    const deleteSet = new Set<string>();
+    for (const id of diff.deleteIds ?? []) {
+      const idStr = String(id);
+      if (!upsertById.has(idStr)) {
+        deleteSet.add(idStr);
+      }
+    }
+
+    if (upsertById.size === 0 && deleteSet.size === 0) {
+      return true;
+    }
+
+    let next: JournalEntry[];
+    if (deleteSet.size > 0) {
+      for (const idStr of deleteSet) {
+        clearRepairCooldownForTrade(idStr);
+        this.dirtyUpserts.delete(idStr);
+        this.dirtyDeletes.add(idStr);
+      }
+      next = this._entries.filter((e) => !deleteSet.has(String(e.id)));
+    } else {
+      next = this._entries.slice();
+    }
+
+    const indexById = new Map<string, number>();
+    for (let i = 0; i < next.length; i++) {
+      indexById.set(String(next[i].id), i);
+    }
+
+    for (const [idStr, entry] of upsertById) {
+      const existingIdx = indexById.get(idStr);
+      if (existingIdx !== undefined) {
+        next[existingIdx] = entry;
+      } else {
+        indexById.set(idStr, next.length);
+        next.push(entry);
+      }
+      this.dirtyDeletes.delete(idStr);
+      this.dirtyUpserts.set(idStr, entry);
+    }
+
+    if (diff.sortByDateDesc) {
+      next.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }
+
+    this.entries = next;
     this.scheduleSave();
+    return true;
   }
 
-  /** Deliberately empties the journal, including the entries beyond the display limit. */
+  /**
+   * Replaces all stored entries. Fail-closed while hydration is incomplete so a
+   * pre-hydration `set()` can never wipe IndexedDB with a partial list (H2).
+   */
+  set(entries: JournalEntry[]): boolean {
+    if (this.hydrationState !== "ready" || !this.hydratedOnce) {
+      console.warn(
+        `[Journal] Refused set() while hydrationState is '${this.hydrationState}'`,
+      );
+      return false;
+    }
+    this.entries = [...entries];
+    this.dirtyReplaceAll = true;
+    this.dirtyUpserts.clear();
+    this.dirtyDeletes.clear();
+    this.scheduleSave();
+    return true;
+  }
+
+  /** Deliberately empties the journal. */
   clear() {
-    this.beyondLimit = [];
+    clearAllRepairCooldowns();
     this.set([]);
   }
 
-  /** What is written: the entries beyond the limit first, minus any the shown ones replaced. */
-  private storedEntries(): unknown[] {
-    const shown = $state.snapshot(this.entries);
-    if (this.beyondLimit.length === 0) return shown;
-    const ids = new Set(shown.map((e) => String(e.id)));
-    const older = this.beyondLimit.filter((e) => !ids.has(String((e as { id?: unknown })?.id)));
-    return [...older, ...shown];
+  hasEntry(id: string | number): boolean {
+    return this.indexById.has(String(id));
+  }
+
+  /** Returns all stored entries (in IndexedDB/store, no 1,000-entry display cap). */
+  allStoredEntries(): JournalEntry[] {
+    return this.entries;
+  }
+
+  /**
+   * Returns all stored trade/entry/venuePosition IDs so exchange sync
+   * deduplication never double-books older trades (BUG-0956 / FEAT-0959).
+   */
+  allStoredTradeIds(): Set<string> {
+    const ids = new Set<string>();
+    const addNonEmpty = (val: unknown) => {
+      if (typeof val === "string" && val !== "") {
+        ids.add(val);
+      } else if (typeof val === "number" && Number.isFinite(val)) {
+        ids.add(String(val));
+      }
+    };
+    for (const e of this.entries) {
+      addNonEmpty(e.tradeId);
+      addNonEmpty(e.venuePositionId);
+      addNonEmpty(e.id);
+    }
+    return ids;
   }
 
   // Legacy support
   update(fn: (entries: JournalEntry[]) => JournalEntry[]) {
-    this.entries = fn(this.entries);
-    this.scheduleSave();
+    this.set(fn(this.entries));
   }
 
   // -- Derived Metrics ($derived) --
@@ -456,10 +939,16 @@ export class JournalManager {
         });
       });
     });
-    return () => {
+    const dispose = () => {
+      this.subscribeCleanups.delete(dispose);
       cleanup();
-      if (localTimer) clearTimeout(localTimer);
+      if (localTimer) {
+        clearTimeout(localTimer);
+        localTimer = null;
+      }
     };
+    this.subscribeCleanups.add(dispose);
+    return dispose;
   }
 }
 
@@ -473,7 +962,11 @@ registerJournalRepairPort({
     return journalState.entries;
   },
   updateEntry: (entry) => journalState.updateEntry(entry),
+  patchEntry: (id, partial) => journalState.patchEntry(id, partial),
+  patchEntries: (patches) => journalState.patchEntries(patches),
 });
+
+journalStorageService.registerReloadHandler((options) => journalState.reload(options));
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {

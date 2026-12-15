@@ -78,6 +78,7 @@ function priceAt(value: Decimal) {
     // the gate refuses them as unmeasurable rather than approving.
     marketState.setSymbolMeta("BTCUSDT", {
         symbol: "BTCUSDT",
+        venue: "bitunix",
         basePrecision: 4,
         quotePrecision: 2,
         minTradeVolume: new Decimal("0.1"),
@@ -92,9 +93,10 @@ function priceAt(value: Decimal) {
     });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
     localStorage.clear();
     settings.journalPaperTrades = true;
+    await journalState.ready;
     journalState.set([]);
     accountState.reset();
     omsService.reset();

@@ -38,6 +38,8 @@ vi.mock("./connectionManager", () => ({
 }));
 
 import { app } from "./app";
+import { tradeService } from "./tradeService";
+import { tradeState } from "../stores/trade.svelte";
 import { connectionManager } from "./connectionManager";
 import { settingsState } from "../stores/settings.svelte";
 import { accountState } from "../stores/account.svelte";
@@ -74,6 +76,37 @@ describe("app.setupRealtimeUpdates - init race", () => {
       expect(connectionManager.switchProvider).toHaveBeenCalledTimes(1);
     });
     expect(connectionManager.switchProvider).toHaveBeenCalledWith("bitget", { force: true });
+  });
+
+  // BUG-0961 — the metadata cache is keyed per contract, not per venue, so
+  // the switch is the only signal that tells the app to read the new venue's
+  // precision. One read per switch; a key edit is not a venue change.
+  it("refetches pair metadata once on a venue switch, not on a key edit", async () => {
+    const fetchMeta = vi.spyOn(tradeService, "fetchTradingPairInfo").mockResolvedValue();
+    try {
+      tradeState.symbol = "SOLUSDT";
+      app.setupRealtimeUpdates();
+      flushSync();
+      expect(fetchMeta).not.toHaveBeenCalled();
+
+      settingsState.apiProvider = "bitget";
+      flushSync();
+
+      await vi.waitFor(() => {
+        expect(fetchMeta).toHaveBeenCalledTimes(1);
+      });
+      expect(fetchMeta).toHaveBeenCalledWith("SOLUSDT");
+
+      // Typing a key reconnects, but it does not change which venue the
+      // metadata belongs to; a read there would be a request per keystroke.
+      settingsState.accountFor("bitget").keys.key = "typed";
+      flushSync();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(fetchMeta).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMeta.mockRestore();
+      tradeState.symbol = "";
+    }
   });
 
   it("calls switchProvider exactly once when only the API keys change", async () => {

@@ -53,7 +53,8 @@ vi.mock("../../utils/utils", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../../utils/utils")>();
     return {
         ...actual,
-        formatDynamicDecimal: (value: unknown) => Number(value).toFixed(2),
+        formatDynamicDecimal: (value: unknown) =>
+            value === null || value === undefined ? "-" : Number(value).toFixed(2),
     };
 });
 
@@ -74,7 +75,10 @@ afterEach(() => {
 });
 
 function render(props: Record<string, unknown> = {}) {
-    component = mount(AccountSummary, { target: host, props }) as never;
+    component = mount(AccountSummary, {
+        target: host,
+        props: { available: null, margin: null, ...props },
+    }) as never;
     flushSync();
 }
 
@@ -356,5 +360,26 @@ describe("BUG-0562 — account details are a disclosure, not a hover", () => {
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         flushSync();
         expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("shows a dash instead of zero before the account is read", () => {
+        render({ available: null, margin: null });
+
+        expect(host.textContent).toContain("- USDT");
+        expect(host.textContent).not.toContain("0.00 USDT");
+    });
+
+    it("does not fabricate a zero balance or a healthy margin level in the disclosure", () => {
+        render({ available: null, margin: null });
+
+        const trigger = host.querySelector("button") as HTMLButtonElement;
+        trigger.click();
+        flushSync();
+        const panel = host.querySelector('[role="group"]');
+
+        expect(panel).not.toBeNull();
+        expect(panel!.textContent).toContain("- USDT");
+        expect(panel!.textContent).not.toContain("0.00 USDT");
+        expect(panel!.textContent).not.toContain(lookup("dashboard.account.marginLevel"));
     });
 });

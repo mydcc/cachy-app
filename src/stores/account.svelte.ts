@@ -521,12 +521,29 @@ class AccountManager {
       // BUG-0565: same rule as the position/order updaters — a live wallet
       // push must not overwrite the simulated balance.
       if (this.#snapshotMode === "paper") return;
+      // Swarm #2 (PR #4944): never guess a balance. A frame without a
+      // parseable `available` (sparse/renamed-field push) must not
+      // manufacture a live "0" — keep the previous asset, demote the
+      // measurement, and refuse the frame.
+      let availableParsed: Decimal | null = null;
+      if (data.available !== undefined && data.available !== null && data.available !== "") {
+        try {
+          const parsed = new Decimal(data.available);
+          if (parsed.isFinite()) availableParsed = parsed;
+        } catch {
+          availableParsed = null;
+        }
+      }
+      if (!availableParsed) {
+        this.markBalanceUnmeasured();
+        return;
+      }
       this.#snapshotMode = "live";
       this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
       this.balanceWsAt += 1;
       const idx = this.assets.findIndex((a) => a.currency === "USDT");
 
-      const available = safeDecimal(data.available, new Decimal(0));
+      const available = availableParsed;
       const margin = safeDecimal(data.margin, new Decimal(0));
       const frozen = safeDecimal(data.frozen, new Decimal(0));
       const newAsset = {

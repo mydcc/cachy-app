@@ -241,6 +241,7 @@
                                 />
                                 <!-- FEAT-0611 escape: inline field toggle inside an input. -->
                                 <button
+                                    id="connections-token-visibility-data"
                                     class="toggle-btn absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]"
                                     onclick={() => toggleKeyVisibility("app_token")}
                                     aria-label={$_("settings.connections.aria.toggleToken")}
@@ -249,6 +250,7 @@
                                 </button>
                             </div>
                             <Button
+                                id="connections-token-create-data"
                                 variant="outline"
                                 size="sm"
                                 extraClasses="mt-2"

@@ -47,7 +47,7 @@
         <h2 class="text-lg font-semibold text-[var(--text-primary)]">
             {$_("settings.chart.title")}
         </h2>
-        <Button variant="ghost" size="sm" onClick={() => settingsState.resetChartSettings()}>
+        <Button id="chart-reset-settings" variant="ghost" size="sm" onClick={() => settingsState.resetChartSettings()}>
             {$_("settings.chart.reset")}
         </Button>
     </div>

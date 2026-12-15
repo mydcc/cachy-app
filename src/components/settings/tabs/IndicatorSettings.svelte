@@ -397,13 +397,16 @@
             </SettingsGrid>
 
         {:else if activeCategory === "chart"}
-            <div class="space-y-6 max-w-5xl mx-auto">
+            <!-- One entry for the whole chart-visibility group: a toggle here
+                 is a drawing preference of its indicator, not a setting of its
+                 own (the same granularity as an indicator's parameters). -->
+            <div class="space-y-6 max-w-5xl mx-auto" data-setting-id="indicator.chartPanes">
                 <!-- Chart visibility: which indicators draw in the chart
                      window — grouped by the same categories as the other
                      tabs, two columns to save space. Independent of
                      `enabled` (Technicals panel + alarms): a hidden
                      indicator keeps calculating, it just is not drawn. -->
-                <p data-setting-id="indicator.chartPanes" class="text-xs text-[var(--text-secondary)]">
+                <p class="text-xs text-[var(--text-secondary)]">
                     <span class="text-sm font-semibold text-[var(--text-primary)]">{$_("settings.technicals.chartPanes.title")}</span><br />
                     {$_("settings.technicals.chartPanes.description")}
                 </p>

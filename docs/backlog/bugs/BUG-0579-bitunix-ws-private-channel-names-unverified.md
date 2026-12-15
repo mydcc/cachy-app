@@ -2,9 +2,11 @@
 id: BUG-0579
 title: "Bitunix private WebSocket channel names are unverified and may be silently dead"
 type: bug
-status: specced
+status: done
 priority: P1
 area: exchange
+assignee: opencode
+branch: fix/bitunix-balance-channel
 created: "2026-09-28"
 milestone: none
 editions: ["community", "pro", "private"]
@@ -143,22 +145,93 @@ repair", precisely so this kind of change stays visible to the next audit.
 at `bitunixWs.ts:1181-1184` should not point at a mirror that points back at
 it. Once the names are verified, it should cite the observed venue response.
 
+## Live evidence (2026-12-13, dev.cachy.app 1.6.0-beta.674)
+
+*Demonstrated*, credentialed, no order placed. The account holder
+transferred 1 USDT Futures→Spot on Bitunix; a probe subscribed to all six
+spellings on the authenticated private socket and listened for a push.
+
+- **Login reply:** `{op:"login", data:{nonce, result:true}}` (preceded by
+  `{op:"connect", data:{result:true}}`). No `event`/`code`/`msg` field —
+  so the code's `event === "login"` check never fired and
+  `subscribePrivate()` never ran. Second defect, same session.
+- **Balance push:** `{ch:"balance", ts, data:{coin, available, frozen,
+  isolationFrozen, crossFrozen, margin, isolationMargin, crossMargin,
+  expMoney}}` arrived after the transfer; the UI available balance moved
+  149.47 → 148.47 USDT (exactly −1.0). The vendor name `balance` is
+  correct; `wallet` was wrong in code and mirror.
+- **Subscribe acknowledgement:** none observed for any spelling (no
+  per-channel confirm in 20 s idle). Whether explicit subscribe is
+  required or the venue auto-subscribes after login is untested — the
+  probe subscribed both spellings. The fix subscribes explicitly, which
+  works either way. **Mandatory follow-up, must not be forgotten:**
+  FEAT-0952 protocol B (no-subscribe phase, then explicit-only phase).
+- **`tp_sl` vs `tpsl`:** no TP/SL event occurred (that needs an order,
+  which needs the account holder's explicit permission). Still
+  unverified. **Mandatory follow-up, must not be forgotten:**
+  FEAT-0952 protocol A — the account holder opens the test order
+  himself (confirmed willing 2026-12-13); the agent only observes.
+
+## Live evidence II (2026-12-13, later session — both follow-ups closed)
+
+*Demonstrated*, credentialed, agent placed no order. Cachy's own bracket
+order path rejected every attempt (venue 10002, then proxy 502 — filed
+as BUG-0953), so the account holder opened a small SOL position with a
+TP bracket directly on Bitunix web UI. The probe listened on an
+authenticated private socket in **no-subscribe mode** (the deployed app
+also sends no subscribe — the login defect above), so any push arriving
+proves auto-subscribe by itself:
+
+- `balance` ×2, `order` CREATE→CLOSE, `position` OPEN→UPDATE — all
+  pushed with zero explicit subscribe frames sent by probe or app.
+  **Auto-subscribe proven** (FEAT-0952 protocol B; the no-subscribe
+  phase was the test).
+- `{ch:"tpsl", data:{event:"CREATE", status:"NEW", tpPrice, tpStopType,
+  tpOrderType, …}}` — **the channel is `tpsl`**; `tp_sl` never matched
+  (FEAT-0952 protocol A).
+- The position stayed open across a browser-window close mid-test
+  (BUG-0954: it appeared in History, not Positionen). When the holder
+  closed it after the probe re-armed, the close frames **were**
+  captured: `order` CREATE (reductionOnly), `balance`, `position`
+  CLOSE, and `{ch:"tpsl", data:{event:"CLOSE",
+  status:"SYSTEM_CANCELED", tpPrice, …, slPrice, slStopType,
+  slOrderType}}` — both legs' fields in one frame. Still unobserved:
+  `tpQty`/`slQty`, `tpOrderPrice`/`slOrderPrice` (marked as such in
+  the mirror).
+
+Fix updated in this item's PR: subscribe `tpsl` (dispatch/whitelist keep
+`tp_sl` as legacy alias, like `wallet`), same test pattern as `balance`.
+
+Fix in this item's PR: parse `{op:"login", data.result}` (fail-closed —
+subscribe only on explicit `result:true`), subscribe `balance`, dispatch
+and whitelist `balance` (`wallet` kept as legacy alias in dispatch/
+whitelist only), tests for all three, mirror + quarantine corrected with
+notes, circular citation replaced.
+
 ## Acceptance criteria
 
-- [ ] One authenticated Bitunix private WebSocket connection is opened and both
+- [x] One authenticated Bitunix private WebSocket connection is opened and both
       channel spellings are subscribed
-- [ ] The venue's response is recorded verbatim in the bug — confirmed,
-      rejected, or silently ignored, per channel
-- [ ] `src/services/bitunixWs.ts:1185` is either left unchanged with the
-      verification recorded, or corrected to the spelling the venue confirmed
-- [ ] The fix, if any, is accompanied by a test asserting the subscribed
-      channel names, so a future rename cannot silently diverge again
-- [ ] `docs/bitunix-api/08_websocket.md` reflects the outcome, and any change to
-      the transcribed value carries an explicit correction note
-- [ ] `docs/bitunix-api/12_doc_defects.md` records this item in the
+- [x] The venue's response is recorded verbatim in the bug for `balance`
+      (push frame above; no subscribe ack observed). `tp_sl`/`tpsl` not
+      triggered — see FEAT-0952
+- [x] `subscribePrivate` corrected to the spelling the venue confirmed
+      (`balance`); `tp_sl` likewise corrected to `tpsl` in Live
+      evidence II, same PR
+- [x] The fix is accompanied by tests asserting the subscribed channel
+      names, the observed login-reply shape (success and `result:false`),
+      and dispatch of a `balance` push to `updateBalanceFromWs`
+- [x] `docs/bitunix-api/08_websocket.md` reflects the outcome with explicit
+      correction notes (`balance`, login reply)
+- [x] `docs/bitunix-api/12_doc_defects.md` records this item in the
       undeclared-repair table
-- [ ] The circular citation in `src/services/bitunixWs.ts:1181-1184` is replaced
-      with the observed evidence
+- [x] The circular citation in `subscribePrivate` is replaced with the
+      observed evidence / unverified status
+- [x] `tp_sl` vs `tpsl` settled — venue name is `tpsl` (protocol A,
+      holder-opened Bitunix-direct order, 2026-12-13; see Live evidence II)
+- [x] Auto-subscribe vs explicit subscribe settled — venue auto-
+      subscribes after login (protocol B, same capture: pushes with zero
+      subscribe frames); explicit subscribe kept, works either way
 
 ## Links
 
@@ -167,4 +240,7 @@ it. Once the names are verified, it should cite the observed venue response.
   the mirror, both sides of the disagreement
 - [`docs/bitunix-api/12_doc_defects.md`](../../bitunix-api/12_doc_defects.md) —
   the house rules this bug exists to enforce
+- FEAT-0952 — recurring control of both venue doc mirrors; its
+  protocols A/B executed the `tp_sl`/`tpsl` and auto-subscribe checks
+  recorded above
 - BUG-0001 — never guess an exchange's wire format for a call that moves money

@@ -105,11 +105,11 @@ rather than settled by inference:
   one example (`01_sign.md`).
 - The real `nonce` width and charset, which the vendor states three different
   ways (`01_sign.md`).
-- **The `wallet`/`balance` and `tp_sl`/`tpsl` private channel names** — the code
-  and this mirror say one thing, the vendor says another, and the code's own
-  justification cites this documentation set. If the vendor is right, no balance
-  and no TP/SL update ever arrives, silently (`08_websocket.md`,
-  `12_doc_defects.md`).
+- ~~**The `wallet`/`balance` and `tp_sl`/`tpsl` private channel names**~~ —
+  resolved live 2026-12-13 (BUG-0579): the venue names are `balance` and
+  `tpsl`; this mirror previously recorded `wallet`/`tp_sl` (silent repairs
+  matching the code). Corrected with notes in `08_websocket.md`; details in
+  `12_doc_defects.md`.
 - The `fundingRate` unit on the history endpoint as the *vendor* means it:
   Cachy reads it as an already-a-fraction and does not divide
   (`fetchBitunixFundingRateHistory`), while the batch endpoint is divided by
@@ -126,7 +126,7 @@ rather than settled by inference:
 
 ### Private WS channels (wire names)
 
-Cachy subscribes `position`, `order`, `wallet` (balance), `tp_sl` — see
+Cachy subscribes `position`, `order`, `balance`, `tpsl` — see
 `08_websocket.md`. `depth_books/book1/book15`, the `tickers` batch channel and
 the batch/plan-order verbs are intentionally unwired — see
 `INTEGRATION_STATUS.md` and the adapter verb table in

@@ -55,6 +55,10 @@ const localStorageMock = (() => {
     clear: vi.fn(() => {
       store = {};
     }),
+    key: vi.fn((i: number) => Object.keys(store)[i] ?? null),
+    get length() {
+      return Object.keys(store).length;
+    },
   };
 })();
 
@@ -63,8 +67,17 @@ Object.defineProperty(global, "localStorage", { value: localStorageMock });
 import { JournalManager, journalState } from "./journal.svelte";
 import type { JournalEntry } from "./types";
 import { CONSTANTS } from "../lib/constants";
-import { StorageHelper } from "../utils/storageHelper";
-import { serializationService } from "../services/serializationService";
+import { journalStorageService } from "../services/journalStorageService";
+
+async function resetJournalDb() {
+  await journalStorageService.close();
+  await new Promise<void>((resolve) => {
+    const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
+    req.onsuccess = () => resolve();
+    req.onerror = () => resolve();
+    req.onblocked = () => resolve();
+  });
+}
 
 function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry {
   return {
@@ -93,26 +106,22 @@ function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry
 }
 
 describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
-  beforeEach(() => {
-    // The module above also instantiates a singleton at import time, on the
-    // real clock: its 500ms auto-save can otherwise fire mid-test and add a
-    // second write to the debounced one under test (load-dependent CI flake).
+  beforeEach(async () => {
     journalState.destroy();
-    vi.clearAllTimers();
-    vi.useFakeTimers();
     vi.clearAllMocks();
     localStorageMock.clear();
     mockSettings.journalPaperTrades = true;
+    await resetJournalDb();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.useRealTimers();
   });
 
   it("batches a rapid burst of mutations into exactly one persistence write after debounce window", async () => {
     const journal = new JournalManager();
-    const setItemCallsBefore = localStorageMock.setItem.mock.calls.length;
+    await journal.ready;
+    const commitSpy = vi.spyOn(journalStorageService, "commitChanges");
 
     // 5 rapid mutations within the debounce window
     journal.addEntry(createTestEntry("trade-1"));
@@ -121,82 +130,104 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
     journal.updateEntry(createTestEntry("trade-1", "200"));
     journal.deleteEntry("trade-2");
 
-    // Immediately after mutations, no synchronous write should have run yet (0 writes during burst)
-    const setItemCallsDuringBurst = localStorageMock.setItem.mock.calls.length - setItemCallsBefore;
-    expect(setItemCallsDuringBurst).toBe(0);
+    // Immediately after mutations, no IDB commit should have run yet
+    expect(commitSpy).toHaveBeenCalledTimes(0);
 
-    // Fast-forward past debounce window (500ms)
-    await vi.advanceTimersByTimeAsync(600);
+    // Wait past 500ms debounce window
+    await new Promise((resolve) => setTimeout(resolve, 650));
 
-    // Exactly 1 write after debounce elapses
-    const setItemCallsAfter = localStorageMock.setItem.mock.calls.length - setItemCallsBefore;
-    expect(setItemCallsAfter).toBe(1);
+    // Exactly 1 IDB commit after debounce elapses
+    expect(commitSpy).toHaveBeenCalledTimes(1);
 
-    // Verify stored data integrity
-    const savedJson = localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-    expect(savedJson).not.toBeNull();
-    const parsed = JSON.parse(savedJson!);
-    expect(parsed).toHaveLength(2); // trade-1 (updated) and trade-3
-    expect(parsed.find((t: JournalEntry) => t.id === "trade-1").totalNetProfit).toBe("200");
-    expect(parsed.find((t: JournalEntry) => t.id === "trade-2")).toBeUndefined();
-    expect(parsed.find((t: JournalEntry) => t.id === "trade-3")).toBeDefined();
+    // Verify stored data integrity in IndexedDB
+    const stored = await journalStorageService.exportAllRecords();
+    expect(stored).toHaveLength(2);
+    expect(stored.find((t) => t.id === "trade-1")?.totalNetProfit.toString()).toBe("200");
+    expect(stored.find((t) => t.id === "trade-2")).toBeUndefined();
+    expect(stored.find((t) => t.id === "trade-3")).toBeDefined();
 
     journal.destroy();
   });
 
   it("commits pending mutations immediately when flush() is called", async () => {
     const journal = new JournalManager();
+    await journal.ready;
+    const commitSpy = vi.spyOn(journalStorageService, "commitChanges");
     journal.addEntry(createTestEntry("trade-flush"));
 
     // Flush immediately before timer expires
     await journal.flush();
 
-    const savedJson = localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-    expect(savedJson).not.toBeNull();
-    const parsed = JSON.parse(savedJson!);
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0].id).toBe("trade-flush");
+    const stored = await journalStorageService.exportAllRecords();
+    expect(stored).toHaveLength(1);
+    expect(stored[0].id).toBe("trade-flush");
 
-    // Advancing timers should not cause a duplicate write
-    const writeCountAfterFlush = localStorageMock.setItem.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(localStorageMock.setItem.mock.calls.length).toBe(writeCountAfterFlush);
+    // Advancing past debounce should not cause a duplicate write
+    const commitCountAfterFlush = commitSpy.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(commitSpy).toHaveBeenCalledTimes(commitCountAfterFlush);
 
     journal.destroy();
   });
 
-  it("surfaces journal.saveFailed error toast when StorageHelper.safeSave fails on quota limit", async () => {
-    const spy = vi.spyOn(StorageHelper, "safeSave").mockReturnValue(false);
-
+  it("surfaces journal.saveError toast when commitChanges fails", async () => {
     const journal = new JournalManager();
-    journal.addEntry(createTestEntry("trade-fail"));
+    await journal.ready;
+    const spy = vi
+      .spyOn(journalStorageService, "commitChanges")
+      .mockRejectedValueOnce(new Error("IDB quota exceeded"));
 
+    journal.addEntry(createTestEntry("trade-fail"));
     await journal.flush();
 
-    expect(mockUiState.showError).toHaveBeenCalledWith("journal.saveFailed");
+    expect(mockUiState.showError).toHaveBeenCalledWith("journal.saveError");
+
+    // H1: failed commit must preserve dirty state so persistNow() writes WAL and retry flush() commits to IDB
+    expect(journal.persistNow()).toBe(true);
+    await journal.flush();
+    const storedAfterRetry = await journalStorageService.exportAllRecords();
+    expect(storedAfterRetry.map((e) => e.id)).toContain("trade-fail");
 
     journal.destroy();
     spy.mockRestore();
   });
 
+  it("refuses set() fail-closed while hydrationState is loading so pre-hydration callers cannot wipe IDB (H2)", async () => {
+    const preSeed = new JournalManager();
+    await preSeed.ready;
+    preSeed.addEntry(createTestEntry("existing-idb-trade"));
+    await preSeed.flush();
+    preSeed.destroy();
+
+    const loadingJournal = new JournalManager();
+    expect(loadingJournal.hydrationState).toBe("loading");
+    expect(loadingJournal.set([])).toBe(false);
+    await loadingJournal.ready;
+    expect(loadingJournal.entries.map((e) => e.id)).toEqual(["existing-idb-trade"]);
+    loadingJournal.destroy();
+  });
+
   it("does not perform redundant writes when entries have not changed (dirty check)", async () => {
     const journal = new JournalManager();
+    await journal.ready;
+    const commitSpy = vi.spyOn(journalStorageService, "commitChanges");
     journal.addEntry(createTestEntry("trade-1"));
     await journal.flush();
 
-    const writeCountAfterFirstSave = localStorageMock.setItem.mock.calls.length;
+    const commitCountAfterFirstSave = commitSpy.mock.calls.length;
 
     // Flush again without changing entries
     await journal.flush();
 
-    expect(localStorageMock.setItem.mock.calls.length).toBe(writeCountAfterFirstSave);
+    expect(commitSpy).toHaveBeenCalledTimes(commitCountAfterFirstSave);
 
     journal.destroy();
   });
 
-  it("preserves paper-trade filtering behavior in addEntry", () => {
+  it("preserves paper-trade filtering behavior in addEntry", async () => {
     mockSettings.journalPaperTrades = false;
     const journal = new JournalManager();
+    await journal.ready;
 
     const paperAdded = journal.addEntry(createTestEntry("paper-1", "50", true));
     expect(paperAdded).toBe(false);
@@ -211,6 +242,7 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
 
   it("handles mutations during in-flight save and commits latest state upon flush()", async () => {
     const journal = new JournalManager();
+    await journal.ready;
     journal.addEntry(createTestEntry("trade-initial"));
 
     // Start a flush (which initiates an in-flight save)
@@ -222,12 +254,10 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
 
     await Promise.all([firstFlush, secondFlush]);
 
-    const savedJson = localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-    expect(savedJson).not.toBeNull();
-    const parsed = JSON.parse(savedJson!);
-    expect(parsed).toHaveLength(2);
-    expect(parsed.find((t: JournalEntry) => t.id === "trade-initial")).toBeDefined();
-    expect(parsed.find((t: JournalEntry) => t.id === "trade-concurrent")).toBeDefined();
+    const stored = await journalStorageService.exportAllRecords();
+    expect(stored).toHaveLength(2);
+    expect(stored.find((t) => t.id === "trade-initial")).toBeDefined();
+    expect(stored.find((t) => t.id === "trade-concurrent")).toBeDefined();
 
     journal.destroy();
   });
@@ -235,143 +265,182 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
   describe("BUG-0442 — destroy() has to disarm the store, not just tidy up after it", () => {
     it("writes nothing when a mutation schedules a save after destroy", async () => {
       const journal = new JournalManager();
+      await journal.ready;
       journal.destroy();
-      const before = localStorageMock.setItem.mock.calls.length;
+      const commitSpy = vi.spyOn(journalStorageService, "commitChanges");
 
       journal.addEntry(createTestEntry("after-destroy"));
-      await vi.advanceTimersByTimeAsync(1000);
+      await new Promise((resolve) => setTimeout(resolve, 600));
 
-      // Fails without the fix: destroy() cleared the pending timer but left
-      // `effectActive` true, so scheduleSave() armed a fresh one and a store
-      // the app had torn down still wrote the journal to localStorage.
-      expect(localStorageMock.setItem.mock.calls.length).toBe(before);
+      expect(commitSpy).not.toHaveBeenCalled();
     });
 
     it("writes nothing when flush() is called after destroy", async () => {
       const journal = new JournalManager();
+      await journal.ready;
       journal.addEntry(createTestEntry("pending-at-destroy"));
       journal.destroy();
-      const before = localStorageMock.setItem.mock.calls.length;
+      const commitSpy = vi.spyOn(journalStorageService, "commitChanges");
 
       await journal.flush();
 
-      // flush() reaches save() directly, bypassing the timer destroy() clears —
-      // so the timer is not what makes a destroyed store safe. The flag is.
-      expect(localStorageMock.setItem.mock.calls.length).toBe(before);
+      expect(commitSpy).not.toHaveBeenCalled();
     });
 
-    it("writes nothing on the synchronous unload path after destroy", () => {
+    it("writes nothing on the synchronous unload path after destroy", async () => {
       const journal = new JournalManager();
+      await journal.ready;
       journal.addEntry(createTestEntry("pending-at-destroy"));
       journal.destroy();
-      const before = localStorageMock.setItem.mock.calls.length;
+      const walSpy = vi.spyOn(journalStorageService, "appendWalOpsSync");
 
-      // destroy() removes the listeners, so this reaches persistNow() only if
-      // something re-registered them — and the assertion holds either way.
-      // The unload path must not be the hole the other two close.
       window.dispatchEvent(new Event("pagehide"));
       window.dispatchEvent(new Event("beforeunload"));
 
-      expect(localStorageMock.setItem.mock.calls.length).toBe(before);
+      expect(walSpy).not.toHaveBeenCalled();
     });
 
     it("still persists normally in a store created after another was destroyed", async () => {
       const doomed = new JournalManager();
+      await doomed.ready;
       doomed.destroy();
 
       const fresh = new JournalManager();
-      const before = localStorageMock.setItem.mock.calls.length;
+      await fresh.ready;
+      const commitSpy = vi.spyOn(journalStorageService, "commitChanges");
       fresh.addEntry(createTestEntry("fresh-instance"));
-      await vi.advanceTimersByTimeAsync(600);
+      await new Promise((resolve) => setTimeout(resolve, 650));
 
-      // The fix must disarm one instance, not the class: `effectActive` is
-      // per-instance and set in the constructor, so a fresh store is live.
-      expect(localStorageMock.setItem.mock.calls.length).toBe(before + 1);
-      const saved = localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-      expect(JSON.parse(saved!)).toHaveLength(1);
+      expect(commitSpy).toHaveBeenCalledTimes(1);
+      const stored = await journalStorageService.exportAllRecords();
+      expect(stored).toHaveLength(1);
       fresh.destroy();
     });
   });
 
-  describe("BUG-0885 — persistNow() answers whether the journal reached the device", () => {
-    const stored = () =>
-      (JSON.parse(localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY) ?? "[]") as JournalEntry[]).map(
-        (entry) => entry.id,
-      );
+  describe("BUG-0885 — persistNow() answers whether the journal reached the device WAL", () => {
+    const walUpsertIds = () => {
+      const walRes = journalStorageService.readWal();
+      if (!walRes.ok) return [];
+      return walRes.state.ops
+        .filter((op) => op.op === "put")
+        .map((op) => String((op as { entry: { id: unknown } }).entry.id));
+    };
 
-    it("writes at once and says so, also when nothing changed", () => {
+    it("writes at once to the WAL and says so, also when nothing changed", async () => {
       const journal = new JournalManager();
+      await journal.ready;
       journal.addEntry(createTestEntry("now"));
 
       expect(journal.persistNow()).toBe(true);
-      expect(stored()).toEqual(["now"]);
+      expect(walUpsertIds()).toEqual(["now"]);
       expect(journal.persistNow()).toBe(true);
       journal.destroy();
     });
 
-    it("says no when the device refused the write", () => {
+    it("says no when the WAL write is refused", async () => {
       const journal = new JournalManager();
+      await journal.ready;
       journal.addEntry(createTestEntry("refused"));
-      const save = vi.spyOn(StorageHelper, "safeSave").mockReturnValue(false);
+      const walSpy = vi
+        .spyOn(journalStorageService, "appendWalOpsSync")
+        .mockReturnValue({ ok: false, reason: "quota" });
 
       expect(journal.persistNow()).toBe(false);
-      save.mockRestore();
+      walSpy.mockRestore();
       journal.destroy();
     });
 
-    it("says no for a destroyed store", () => {
+    it("says no for a destroyed store", async () => {
       const journal = new JournalManager();
+      await journal.ready;
       journal.addEntry(createTestEntry("gone"));
       journal.destroy();
 
       expect(journal.persistNow()).toBe(false);
     });
 
-    it("is never overwritten by an older save still serializing", async () => {
+    it("is never overwritten by an older save still committing", async () => {
       const journal = new JournalManager();
+      await journal.ready;
       journal.addEntry(createTestEntry("old"));
       let release!: () => void;
       const gate = new Promise<void>((resolve) => (release = resolve));
-      const stringify = vi
-        .spyOn(serializationService, "stringifyAsync")
-        .mockImplementationOnce(async (data) => {
-          const json = JSON.stringify(data);
+      const origCommit = journalStorageService.commitChanges.bind(journalStorageService);
+      const commitSpy = vi
+        .spyOn(journalStorageService, "commitChanges")
+        .mockImplementationOnce(async (changes, opIds, maxSeq) => {
           await gate;
-          return json;
+          return origCommit(changes, opIds, maxSeq);
         });
       const flushed = journal.flush();
       journal.addEntry(createTestEntry("new"));
       expect(journal.persistNow()).toBe(true);
-      const save = vi.spyOn(StorageHelper, "safeSave");
 
       release();
       await flushed;
+      await journal.flush();
 
-      // The older snapshot is dropped, not written and then repaired.
-      expect(save).not.toHaveBeenCalled();
-      expect(stored()).toEqual(["old", "new"]);
-      save.mockRestore();
-      stringify.mockRestore();
+      const stored = await journalStorageService.exportAllRecords();
+      expect(stored.map((e) => e.id).sort()).toEqual(["new", "old"]);
+      commitSpy.mockRestore();
       journal.destroy();
     });
   });
 
-  it("synchronously commits pending debounced mutations on pagehide/beforeunload event", () => {
+  it("persists in-flight commitChanges batch to WAL when persistNow() runs mid-commit (H3)", async () => {
     const journal = new JournalManager();
+    await journal.ready;
+    journal.addEntry(createTestEntry("in-flight-trade"));
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const origCommit = journalStorageService.commitChanges.bind(journalStorageService);
+    const commitSpy = vi
+      .spyOn(journalStorageService, "commitChanges")
+      .mockImplementationOnce(async (changes, opIds, maxSeq) => {
+        await gate;
+        return origCommit(changes, opIds, maxSeq);
+      });
+
+    const flushing = journal.flush();
+    expect(journal.persistNow()).toBe(true);
+    const walRes = journalStorageService.readWal();
+    expect(walRes.ok).toBe(true);
+    if (walRes.ok) {
+      const putIds = walRes.state.ops
+        .filter((op) => op.op === "put")
+        .map((op) => (op as { entry: { id: string } }).entry.id);
+      expect(putIds).toContain("in-flight-trade");
+    }
+
+    release();
+    await flushing;
+    commitSpy.mockRestore();
+    journal.destroy();
+  });
+
+  it("synchronously commits pending debounced mutations to WAL on pagehide/beforeunload event", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
     journal.addEntry(createTestEntry("trade-unload"));
 
-    // Mutation is pending in debounce timer (no write yet)
-    expect(localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY)).toBeNull();
+    // Mutation is pending in debounce timer (not in WAL yet)
+    const beforeWal = journalStorageService.readWal();
+    expect(beforeWal.ok ? beforeWal.state.ops : []).toHaveLength(0);
 
     // Trigger pagehide event
     window.dispatchEvent(new Event("pagehide"));
 
-    // Verify synchronous persistence
-    const savedJson = localStorageMock.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-    expect(savedJson).not.toBeNull();
-    const parsed = JSON.parse(savedJson!);
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0].id).toBe("trade-unload");
+    // Verify synchronous WAL persistence
+    const afterWal = journalStorageService.readWal();
+    expect(afterWal.ok).toBe(true);
+    if (afterWal.ok) {
+      const putIds = afterWal.state.ops
+        .filter((op) => op.op === "put")
+        .map((op) => (op as { entry: { id: string } }).entry.id);
+      expect(putIds).toContain("trade-unload");
+    }
 
     journal.destroy();
   });
@@ -430,20 +499,17 @@ describe("JournalManager.updateEntry — BUG-0499 (writers guarantee a close day
 });
 
 describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     journalState.destroy();
     localStorageMock.clear();
+    await resetJournalDb();
   });
 
   afterEach(() => {
     journalState.destroy();
   });
 
-  it("coerces a foreign stored status to Closed and backfills its close day", () => {
-    // A pre-existing closed trade from before `exitDate` existed: no close
-    // day on the record, and a status wording no counter understands. Load
-    // must migrate it to something measurable instead of silently dropping
-    // it from every filter.
+  it("coerces a foreign stored status to Closed and backfills its close day", async () => {
     const legacy = {
       ...createTestEntry("t-legacy", "-50"),
       status: "Breakeven",
@@ -456,6 +522,7 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
 
     const journal = new JournalManager();
     try {
+      await journal.ready;
       const stored = journal.entries.find((e) => e.id === "t-legacy");
       expect(stored?.status).toBe("Closed");
       expect(stored?.exitDate).toBe(stored?.date);
@@ -464,7 +531,7 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
     }
   });
 
-  it("leaves open entries without a close day on load", () => {
+  it("leaves open entries without a close day on load", async () => {
     const open = {
       ...createTestEntry("t-open-load", "0"),
       status: "Open",
@@ -477,6 +544,7 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
 
     const journal = new JournalManager();
     try {
+      await journal.ready;
       const stored = journal.entries.find((e) => e.id === "t-open-load");
       expect(stored?.status).toBe("Open");
       expect(stored?.exitDate).toBeUndefined();

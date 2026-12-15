@@ -12,6 +12,24 @@ import { parseMessage } from "./messageParser";
 
 const context = { shouldThrottle: () => false };
 
+describe("parseMessage login reply wire frame (BUG-0579)", () => {
+  it("passes the literal venue login reply through as validated", () => {
+    // Observed live 2026-12-13: {"op":"login","data":{"nonce":…,"result":true}}
+    // handleMessage keys authentication on exactly this shape surviving
+    // parseMessage — pin it so a schema tightening cannot silently re-kill it.
+    const outcome = parseMessage(
+      JSON.parse('{"op":"login","data":{"nonce":"abc123","result":true}}'),
+      context,
+    );
+
+    expect(outcome.type).toBe("validated");
+    if (outcome.type === "validated") {
+      expect(outcome.message.op).toBe("login");
+      expect(outcome.message.data).toMatchObject({ result: true });
+    }
+  });
+});
+
 describe("parseMessage prototype-key guard (BUG-0725)", () => {
   it("rejects a fast-path ticker carrying __proto__ before dispatch", () => {
     const message = JSON.parse(

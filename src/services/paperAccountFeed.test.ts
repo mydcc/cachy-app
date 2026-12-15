@@ -291,8 +291,9 @@ describe("paperAccountFeed — the account", () => {
 describe("FEAT-0327 — the read seam has one module", () => {
     it("is asked at exactly the sites that read account state", () => {
         const sites: Array<[string, number]> = [
-            // Four account reads, one balance read.
-            ["src/components/shared/PositionsSidebar.svelte", 5],
+            // Five account reads (the last is the 5 s positions
+            // reconciliation, BUG-0954), one balance read.
+            ["src/components/shared/PositionsSidebar.svelte", 6],
             ["src/components/inputs/PortfolioInputs.svelte", 1],
         ];
         for (const [file, expected] of sites) {

@@ -92,7 +92,7 @@
 </script>
 
 <div class="space-y-4">
-  <section class="settings-section">
+  <section class="settings-section" data-setting-id="trading.audit.panel">
     <div class="flex items-center gap-1.5 mb-2">
       <h3 class="section-title">{$_("settings.audit.title")}</h3>
       <InfoTip text={$_("settings.audit.description")} />

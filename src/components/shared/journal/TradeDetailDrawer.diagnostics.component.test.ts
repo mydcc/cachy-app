@@ -1,0 +1,242 @@
+// @vitest-environment jsdom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
+import { Decimal } from "decimal.js";
+import type { JournalEntry } from "../../../stores/types";
+
+const repairMocks = vi.hoisted(() => ({
+  getRepairDiagnostic: vi.fn(),
+  repairTradeAtr: vi.fn(),
+  repairMissingAtr: vi.fn(),
+}));
+
+vi.mock("../../../services/dataRepairService", () => ({
+  dataRepairService: repairMocks,
+}));
+
+vi.mock("../../../locales/i18n", () => ({
+  _: {
+    subscribe: (fn: (t: (key: string) => string) => void) => {
+      fn((key: string) => key);
+      return () => {};
+    },
+  },
+}));
+
+import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
+
+function makeTrade(overrides: Partial<JournalEntry> = {}): JournalEntry {
+  return {
+    id: "trade-diag-1",
+    date: "2026-02-01T10:00:00.000Z",
+    entryDate: "2026-02-01T10:00:00.000Z",
+    symbol: "BTCUSDT",
+    tradeType: "long",
+    status: "Won",
+    accountSize: new Decimal(10000),
+    riskPercentage: new Decimal(1),
+    leverage: new Decimal(10),
+    fees: new Decimal(0),
+    entryPrice: new Decimal(50000),
+    stopLossPrice: new Decimal(49000),
+    totalRR: new Decimal(2),
+    totalNetProfit: new Decimal(200),
+    riskAmount: new Decimal(100),
+    totalFees: new Decimal(0),
+    maxPotentialProfit: new Decimal(200),
+    notes: "",
+    targets: [],
+    calculatedTpDetails: [],
+    isPaper: false,
+    ...overrides,
+  } as JournalEntry;
+}
+
+describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR repair", () => {
+  let host: HTMLDivElement;
+  let mounted: ReturnType<typeof mount> | null = null;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    if (mounted) {
+      unmount(mounted);
+      mounted = null;
+    }
+    host.remove();
+  });
+
+  it("renders localized diagnostics for missing timeframe and missing exitDate", () => {
+    repairMocks.getRepairDiagnostic.mockReturnValue({
+      atr: { status: "missing-timeframe" },
+      mfeMae: { status: "missing-exit-date" },
+    });
+
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: {
+        trade: makeTrade(),
+        isOpen: true,
+        onClose: vi.fn(),
+      },
+    });
+    flushSync();
+
+    expect(host.textContent).toContain("journal.drawer.repairDiagnostics.missingTimeframe");
+    expect(host.textContent).toContain("journal.drawer.repairDiagnostics.missingExitDate");
+  });
+
+  it("calls repairTradeAtr(id) instead of repairMissingAtr when timeframe changes, and shows loading text", async () => {
+    let resolveRepair!: (val: { ok: boolean }) => void;
+    repairMocks.repairTradeAtr.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRepair = resolve;
+        }),
+    );
+    repairMocks.getRepairDiagnostic.mockReturnValue({
+      atr: { status: "missing-timeframe" },
+      mfeMae: { status: "pending" },
+    });
+
+    const onUpdateTrade = vi.fn();
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: {
+        trade: makeTrade({ exitDate: "2026-02-01T11:00:00.000Z" }),
+        isOpen: true,
+        onClose: vi.fn(),
+        onUpdateTrade,
+      },
+    });
+    flushSync();
+
+    const tfTrigger = host.querySelector("#drawer-trade-timeframe") as HTMLButtonElement;
+    expect(tfTrigger).toBeTruthy();
+    tfTrigger.click();
+    flushSync();
+
+    const options = Array.from(host.querySelectorAll('[role="option"]')) as HTMLElement[];
+    const opt15m = options.find((el) => el.textContent?.trim() === "15m");
+    expect(opt15m).toBeTruthy();
+    opt15m!.click();
+    flushSync();
+
+    expect(onUpdateTrade).toHaveBeenCalledWith("trade-diag-1", {
+      timeframe: "15m",
+      atrValue: undefined,
+    });
+    expect(repairMocks.repairTradeAtr).toHaveBeenCalledWith("trade-diag-1");
+    expect(repairMocks.repairMissingAtr).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("journal.drawer.repairDiagnostics.loadingAtr");
+
+    resolveRepair({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+    expect(host.textContent).not.toContain("journal.drawer.repairDiagnostics.loadingAtr");
+  });
+
+  it("shows retry button on failed ATR diagnostic and triggers repairTradeAtr", async () => {
+    repairMocks.getRepairDiagnostic.mockReturnValue({
+      atr: { status: "failed", reason: "no-klines" },
+      mfeMae: { status: "ok" },
+    });
+    repairMocks.repairTradeAtr.mockResolvedValue({ ok: true });
+
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: {
+        trade: makeTrade({
+          timeframe: "15m",
+          exitDate: "2026-02-01T11:00:00.000Z",
+          mae: new Decimal(10),
+          mfe: new Decimal(50),
+        }),
+        isOpen: true,
+        onClose: vi.fn(),
+      },
+    });
+    flushSync();
+
+    expect(host.textContent).toContain("journal.drawer.repairDiagnostics.noKlines");
+    const retryBtn = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "journal.drawer.repairDiagnostics.retryAtr",
+    );
+    expect(retryBtn).toBeTruthy();
+    retryBtn!.click();
+    flushSync();
+
+    expect(repairMocks.repairTradeAtr).toHaveBeenCalledWith("trade-diag-1");
+  });
+
+  it("updates the ATR diagnostic label immediately when an in-session retry fails", async () => {
+    repairMocks.getRepairDiagnostic.mockReturnValue({
+      atr: { status: "pending" },
+      mfeMae: { status: "ok" },
+    });
+    repairMocks.repairTradeAtr.mockResolvedValue({
+      ok: false,
+      reason: "api-error",
+    });
+
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: {
+        trade: makeTrade({
+          exitDate: "2026-02-01T11:00:00.000Z",
+          mae: new Decimal(10),
+          mfe: new Decimal(50),
+        }),
+        isOpen: true,
+        onClose: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const tfTrigger = host.querySelector("#drawer-trade-timeframe") as HTMLButtonElement;
+    tfTrigger.click();
+    flushSync();
+    const opt15m = Array.from(host.querySelectorAll('[role="option"]')).find(
+      (el) => el.textContent?.trim() === "15m",
+    ) as HTMLElement;
+    opt15m.click();
+    flushSync();
+
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+
+    expect(host.textContent).toContain("journal.drawer.repairDiagnostics.apiError");
+    expect(host.textContent).not.toContain("journal.drawer.repairDiagnostics.pending");
+
+    // Editing symbol on the same trade clears the stale error overlay
+    unmount(mounted);
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: {
+        trade: makeTrade({
+          symbol: "ETHUSDT",
+          exitDate: "2026-02-01T11:00:00.000Z",
+          mae: new Decimal(10),
+          mfe: new Decimal(50),
+        }),
+        isOpen: true,
+        onClose: vi.fn(),
+      },
+    });
+    flushSync();
+    expect(host.textContent).not.toContain("journal.drawer.repairDiagnostics.apiError");
+  });
+});

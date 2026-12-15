@@ -64,9 +64,8 @@ vi.mock("./tabs/CloudTab.svelte", async () => ({
 vi.mock("./PaperTradingSettings.svelte", async () => ({
   default: (await import("../../tests/helpers/EmptySvelteComponent.svelte")).default,
 }));
-vi.mock("./RiskLimitsSettings.svelte", async () => ({
-  default: (await import("../../tests/helpers/EmptySvelteComponent.svelte")).default,
-}));
+// RiskLimitsSettings stays real: the money-path panel is the one whose block
+// must be found after a single tick, next to the ones mocked above.
 vi.mock("./ConfirmationSettings.svelte", async () => ({
   default: (await import("../../tests/helpers/EmptySvelteComponent.svelte")).default,
 }));
@@ -151,5 +150,26 @@ describe("SettingsContent search", () => {
       ).toBe("indicator.precision"),
     );
     expect(uiState.settingsIndicatorCategory).toBe("general");
+  });
+
+  it("finds a block of the real Risk panel after the sub-tab switch", async () => {
+    uiState.settingsTab = "system";
+    uiState.settingsTradingSubTab = "market";
+    component = mount(SettingsContent, { target: host });
+    flushSync();
+    expect(host.querySelector("[data-setting-id]")).toBeNull();
+
+    const field = host.querySelector<HTMLInputElement>("input[type=search]")!;
+    field.value = "max leverage";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(host.querySelector("[data-setting-highlight]")).not.toBeNull());
+
+    expect(uiState.settingsTab).toBe("trading");
+    expect(uiState.settingsTradingSubTab).toBe("risk");
+    const marked = host.querySelector("[data-setting-highlight]")!;
+    expect(marked.getAttribute("data-setting-id")).toBe("trading.risk.maxLeverage");
+    expect(document.activeElement).toBe(marked);
   });
 });

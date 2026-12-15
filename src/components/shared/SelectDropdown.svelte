@@ -38,9 +38,11 @@
         value: string;
         options: readonly SelectDropdownOption[];
         onSelect: (value: string) => void;
+        /** Optional test ID applied to the trigger button. */
+        testId?: string;
     }
 
-    let { id, label, value, options, onSelect }: Props = $props();
+    let { id, label, value, options, onSelect, testId }: Props = $props();
 
     let open = $state(false);
     let activeIndex = $state(-1);
@@ -145,6 +147,8 @@
         type="button"
         bind:this={trigger}
         {id}
+        data-testid={testId}
+        data-value={value}
         aria-label={label}
         role="combobox"
         aria-haspopup="listbox"

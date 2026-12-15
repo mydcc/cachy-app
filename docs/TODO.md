@@ -207,7 +207,7 @@ confirming it's safe to.
 
 **Roadmap item 21.** **RESOLVED** (2026-09-08). The decision landed on
 "remove": the function no longer exists in the codebase — the automatic
-silent repair (`journal.svelte.ts`'s `autoCalculateMissingAtr()`, backed by
+silent repair (`journal.svelte.ts`'s `ensureBackgroundRepair()`, triggered on first Journal open and backed by
 `dataRepairService.repairMissingAtr`) is the only ATR repair path, and the
 DataMaintenance view exposes its maintenance actions. The prepared i18n
 strings (`journal.confirmRecalculateAtr`, `journal.messages.atrRecalcStart`,
@@ -230,8 +230,8 @@ reports success or failure. Dedicated i18n strings exist for all of it.
 But nothing in the file calls it: no button, no menu entry, no keyboard
 shortcut.
 
-For context, `journal.svelte.ts`'s `autoCalculateMissingAtr()` already
-runs a silent background repair automatically on load for trades the scan
+For context, `journal.svelte.ts`'s `ensureBackgroundRepair()` already
+runs a silent background repair on first Journal open for trades the scan
 detects as missing ATR (`repairMissingAtr(callback)`, no force flag, no
 UI feedback by design). `forceRecalculateAtr` reads like the manual
 escape hatch for cases the automatic scan misses — useful, but only if a

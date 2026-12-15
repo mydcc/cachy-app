@@ -66,6 +66,7 @@ import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type { FeedReading } from "../../lib/rules/feedReadings";
 import type { Condition, EvaluationCandle, GridDocument } from "../../lib/rules/types";
 import { marketState } from "../../stores/market.svelte";
+import { settingsState } from "../../stores/settings.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
 import { tradeState } from "../../stores/trade.svelte";
 import { botsState } from "../../stores/botsState.svelte";
@@ -211,6 +212,7 @@ beforeEach(() => {
   omsService.reset();
 
   marketState.symbolMeta["BTCUSDT"] = {
+    venue: "bitunix",
     symbol: "BTCUSDT",
     basePrecision: 2,
     quotePrecision: 1,
@@ -1838,6 +1840,7 @@ describe("gridRuntime (FEAT-0819 stage 4)", () => {
       sizing: { basis: "quote_budget", amount: "1000" },
     });
     marketState.symbolMeta["ETHUSDT"] = {
+      venue: "bitunix",
       symbol: "ETHUSDT",
       basePrecision: 2,
       quotePrecision: 1,
@@ -2523,6 +2526,7 @@ describe("BUG-0875 — a grid start never buys or sells through the market", () 
 
   it("refuses to start while the symbol has no price to place against", async () => {
     marketState.symbolMeta["SOLUSDT"] = {
+      venue: "bitunix",
       symbol: "SOLUSDT",
       basePrecision: 2,
       quotePrecision: 2,
@@ -3859,5 +3863,75 @@ describe("A start whose every cycle loses to its fees is refused", () => {
   it("starts a ladder whose cycle earns more than its fees", async () => {
     saveGrid(makeGrid());
     expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+  });
+});
+
+// BUG-0961 — the environment reads metadata for the venue that will sign the
+// order, and a cached entry from the other venue is not that venue's steps.
+describe("BUG-0961 — grid environment metadata follows the active venue", () => {
+  const deps = () => ({
+    tradeService,
+    paperExchange,
+    paperTradingService,
+    externalFeedStore,
+    readCandles: () => [],
+    readMarkCandles: () => [],
+  });
+
+  afterEach(() => {
+    settingsState.apiProvider = "bitunix";
+    delete marketState.symbolMeta.METAUSDT;
+    delete marketState.metaFetchState["bitunix:METAUSDT"];
+    delete marketState.metaFetchState["bitget:METAUSDT"];
+  });
+
+  it("refetches while the cached entry belongs to the other venue", async () => {
+    const fetchMeta = vi.spyOn(tradeService, "fetchTradingPairInfo").mockResolvedValue();
+    try {
+      settingsState.apiProvider = "bitunix";
+      marketState.setSymbolMeta("METAUSDT", {
+        symbol: "METAUSDT",
+        venue: "bitget",
+        basePrecision: 4,
+        quotePrecision: 1,
+      });
+
+      await gridRuntimeEnvironment(deps()).ensureSymbolMeta?.("METAUSDT");
+
+      expect(fetchMeta).toHaveBeenCalledWith("METAUSDT");
+    } finally {
+      fetchMeta.mockRestore();
+    }
+  });
+
+  it("does not read while the active venue's entry is current", async () => {
+    const fetchMeta = vi.spyOn(tradeService, "fetchTradingPairInfo").mockResolvedValue();
+    try {
+      settingsState.apiProvider = "bitunix";
+      marketState.setSymbolMeta("METAUSDT", {
+        symbol: "METAUSDT",
+        venue: "bitunix",
+        basePrecision: 4,
+        quotePrecision: 2,
+      });
+
+      await gridRuntimeEnvironment(deps()).ensureSymbolMeta?.("METAUSDT");
+
+      expect(fetchMeta).not.toHaveBeenCalled();
+    } finally {
+      fetchMeta.mockRestore();
+    }
+  });
+
+  it("reports no steps for an entry the other venue wrote", () => {
+    settingsState.apiProvider = "bitunix";
+    marketState.setSymbolMeta("METAUSDT", {
+      symbol: "METAUSDT",
+      venue: "bitget",
+      basePrecision: 4,
+      quotePrecision: 1,
+    });
+
+    expect(gridRuntimeEnvironment(deps()).symbolSteps("METAUSDT").priceStep).toBeUndefined();
   });
 });

@@ -196,6 +196,7 @@ beforeEach(() => {
   omsService.reset();
 
   marketState.symbolMeta["BTCUSDT"] = {
+    venue: "bitunix",
     symbol: "BTCUSDT",
     basePrecision: 2,
     quotePrecision: 1,

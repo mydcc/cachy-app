@@ -24,7 +24,17 @@
     import { app } from "../../services/app";
     import { imgbbService } from "../../services/imgbbService";
     import { calculator } from "../../lib/calculator";
+    import {
+        calculateTradeRMultiple,
+        isClosedTradeStatus,
+    } from "../../lib/calculators/stats";
+    import { normalizeRepairTimeframe } from "../../lib/journalEntry";
     import { sortJournalRows } from "../../lib/journalSort";
+    import { dataRepairService } from "../../services/dataRepairService";
+    import {
+        journalStorageService,
+        type JournalQuotaStatus,
+    } from "../../services/journalStorageService";
     import {
         isJournalDateInRange,
         journalDateRange,
@@ -35,11 +45,11 @@
     import { browser } from "$app/env";
     import { getComputedColor } from "../../utils/colors";
     import type { WindowBase } from "../../lib/windows/WindowBase.svelte";
-    import type { Snippet } from "svelte";
     import type { JournalEntry, JournalTableRow, JournalGroupSummary } from "../../stores/types";
 
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
+    import ModalFrame from "./ModalFrame.svelte";
     import { Decimal } from "decimal.js";
     import { onMount, untrack } from "svelte";
 
@@ -50,6 +60,7 @@
     import JournalCharts from "./journal/JournalCharts.svelte";
     import JournalDeepDive from "./journal/JournalDeepDive.svelte";
     import JournalBotCards from "./journal/JournalBotCards.svelte";
+    import JournalBulkTimeframeBar from "./journal/JournalBulkTimeframeBar.svelte";
     import {
         applyGridMarks,
         botTrackRecordsBase,
@@ -163,10 +174,60 @@
         }, 2000);
     }
 
+    let quotaStatus = $state<JournalQuotaStatus | null>(null);
+    let quotaWarningDismissed = $state(false);
+    let quotaCriticalAlerted = false;
+    let quotaDisplayPercent = $derived(
+        quotaStatus ? Math.min(100, Math.round(quotaStatus.percentUsed)) : 0,
+    );
+
+    async function refreshQuotaStatus() {
+        if (typeof journalStorageService?.getQuotaStatus !== "function") return;
+        try {
+            const status = await journalStorageService.getQuotaStatus();
+            quotaStatus = status;
+            if (status.level === "critical" && !quotaCriticalAlerted) {
+                quotaCriticalAlerted = true;
+                uiState.showError("storage.quotaExceeded");
+            }
+        } catch {
+            // Ignore quota probe errors so the journal stays responsive
+        }
+    }
+
     onMount(() => {
         window.addEventListener("keydown", handleKeydown);
+        void refreshQuotaStatus();
+        const unsubscribeQuota =
+            typeof journalStorageService?.subscribeCommits === "function"
+                ? journalStorageService.subscribeCommits(() => {
+                      void refreshQuotaStatus();
+                  })
+                : null;
+
+        // Defer network kline repairs until the Journal is actually opened (FEAT-0957).
+        let cancelIdle: (() => void) | null = null;
+        const winIdle = window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+            cancelIdleCallback?: (id: number) => void;
+        };
+        const runRepair = () => {
+            if (typeof journalState.ensureBackgroundRepair === "function") {
+                void journalState.ensureBackgroundRepair();
+            }
+        };
+        if (typeof winIdle.requestIdleCallback === "function") {
+            const idleId = winIdle.requestIdleCallback(runRepair, { timeout: 4000 });
+            cancelIdle = () => winIdle.cancelIdleCallback?.(idleId);
+        } else {
+            const timerId = window.setTimeout(runRepair, 0);
+            cancelIdle = () => window.clearTimeout(timerId);
+        }
+
         return () => {
             window.removeEventListener("keydown", handleKeydown);
+            cancelIdle?.();
+            unsubscribeQuota?.();
         };
     });
 
@@ -222,32 +283,68 @@
         journalState.entries.filter((t) => t.isPaper).length,
     );
 
-    // Column Visibility State - all columns visible by default
-    let columnVisibility: Record<string, boolean> = $state({
+    const COLUMN_VISIBILITY_STORAGE_KEY = "cachy_journal_columns_v1";
+
+    const STANDARD_COLUMN_VISIBILITY: Record<string, boolean> = {
         date: true,
         symbol: true,
         type: true,
         entry: true,
         exit: true,
         sl: true,
-        slAtr: true,
-        atr: true,
+        slAtr: false,
+        atr: false,
         size: true,
-        entryFee: true,
-        exitFee: true,
+        entryFee: false,
+        exitFee: false,
         totalFees: true,
-        funding: true,
+        funding: false,
         pnl: true,
         rr: true,
-        mae: true,
-        mfe: true,
-        efficiency: true,
-        duration: true,
+        mae: false,
+        mfe: false,
+        efficiency: false,
+        duration: false,
         status: true,
-        screenshot: true,
-        tags: true,
-        notes: true,
+        screenshot: false,
+        tags: false,
+        notes: false,
         action: true,
+    };
+
+    function loadInitialColumnVisibility(): Record<string, boolean> {
+        if (!browser) return { ...STANDARD_COLUMN_VISIBILITY };
+        try {
+            const raw = localStorage.getItem(COLUMN_VISIBILITY_STORAGE_KEY);
+            if (!raw) return { ...STANDARD_COLUMN_VISIBILITY };
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const next: Record<string, boolean> = { ...STANDARD_COLUMN_VISIBILITY };
+            for (const key of Object.keys(STANDARD_COLUMN_VISIBILITY)) {
+                if (typeof parsed[key] === "boolean") {
+                    next[key] = parsed[key];
+                }
+            }
+            return next;
+        } catch {
+            return { ...STANDARD_COLUMN_VISIBILITY };
+        }
+    }
+
+    // Column Visibility State - defaults to standard preset (persisted in localStorage)
+    let columnVisibility: Record<string, boolean> = $state(
+        loadInitialColumnVisibility(),
+    );
+
+    $effect(() => {
+        if (!browser) return;
+        try {
+            localStorage.setItem(
+                COLUMN_VISIBILITY_STORAGE_KEY,
+                JSON.stringify(columnVisibility),
+            );
+        } catch {
+            // Ignore storage quota / private mode failures
+        }
     });
 
     const columnVisibilityKeys = Object.keys(columnVisibility);
@@ -444,7 +541,7 @@
      */
     let gridMarks = $derived.by(() => {
         const map = new Map<string, GridMarkInput>();
-        if (tradeMode === "live") return map;
+        if (activeMainTab !== "bots" || tradeMode === "live") return map;
         void alertState.gridsVersion;
         let grids: ReturnType<typeof readGrids>;
         let runtimeStates: ReturnType<typeof readGridStates>;
@@ -530,13 +627,14 @@
     }
 
     let botNames = $derived.by(() => {
-        const names = new Map<string, string | null>();
         // Re-read when the journal or grid store moves.
         void journalState.entries.length;
         void alertState.gridsVersion;
-        const known = readBotNames();
-        for (const record of botRecords) {
-            names.set(record.botId, known.get(record.botId) ?? null);
+        const names = readBotNames();
+        for (const record of botRecordsBase) {
+            if (!names.has(record.botId)) {
+                names.set(record.botId, null);
+            }
         }
         return names;
     });
@@ -544,7 +642,7 @@
     let botOptions = $derived.by(() => {
         const seen = new Set<string>();
         const options: Array<{ id: string; label: string }> = [];
-        for (const record of botRecords) {
+        for (const record of botRecordsBase) {
             if (seen.has(record.botId)) continue;
             seen.add(record.botId);
             const name = botNames.get(record.botId);
@@ -552,6 +650,26 @@
                 id: record.botId,
                 label: name === null || name === undefined ? record.botId : name,
             });
+        }
+        if (tradeMode !== "live") {
+            void alertState.gridsVersion;
+            try {
+                for (const grid of readGrids()) {
+                    if (!seen.has(grid.id)) {
+                        seen.add(grid.id);
+                        const name = botNames.get(grid.id);
+                        options.push({
+                            id: grid.id,
+                            label:
+                                name === null || name === undefined
+                                    ? grid.id
+                                    : name,
+                        });
+                    }
+                }
+            } catch {
+                // degraded grid store leaves grid-only options empty
+            }
         }
         return options;
     });
@@ -598,28 +716,56 @@
         });
     });
 
-    let groupedTrades: JournalGroupSummary[] = $derived(
-        groupBySymbol
-            ? Object.entries(
-                  calculator.calculateSymbolPerformance(processedTrades),
-              ).map(([symbol, data]) => ({
-                  id: `group-${symbol}`,
-                  symbol,
-                  isGroup: true as const,
-                  totalTrades: data.totalTrades,
-                  wonTrades: data.wonTrades,
-                  totalProfitLoss: data.totalProfitLoss,
-                  date: new Date().toISOString(),
-                  tradeType: "group" as const,
-                  entryPrice: new Decimal(0),
-                  totalNetProfit: data.totalProfitLoss,
-                  totalRR: new Decimal(0),
-                  totalFees: new Decimal(0),
-                  status: "Group" as const,
-                  trades: processedTrades.filter((t) => t.symbol === symbol),
-              }))
-            : [],
-    );
+    let groupedTrades: JournalGroupSummary[] = $derived.by(() => {
+        if (activeMainTab !== "table" || !groupBySymbol) return [];
+        const tradesBySymbol = new Map<string, JournalEntry[]>();
+        for (const t of processedTrades) {
+            let bucket = tradesBySymbol.get(t.symbol);
+            if (!bucket) {
+                bucket = [];
+                tradesBySymbol.set(t.symbol, bucket);
+            }
+            bucket.push(t);
+        }
+        return Object.entries(
+            calculator.calculateSymbolPerformance(processedTrades),
+        ).map(([symbol, data]) => {
+            const symbolTrades = tradesBySymbol.get(symbol) ?? [];
+            let totalFees = new Decimal(0);
+            let rrSum = new Decimal(0);
+            let rrCount = 0;
+
+            for (const t of symbolTrades) {
+                const fee =
+                    t.totalFees && t.totalFees.gt(0)
+                        ? t.totalFees
+                        : new Decimal(t.entryFee || 0).plus(t.exitFee || 0);
+                totalFees = totalFees.plus(fee);
+                const rVal = calculateTradeRMultiple(t);
+                if (rVal !== null) {
+                    rrSum = rrSum.plus(rVal);
+                    rrCount++;
+                }
+            }
+
+            return {
+                id: `group-${symbol}`,
+                symbol,
+                isGroup: true as const,
+                totalTrades: data.totalTrades,
+                wonTrades: data.wonTrades,
+                totalProfitLoss: data.totalProfitLoss,
+                date: new Date().toISOString(),
+                tradeType: "group" as const,
+                entryPrice: new Decimal(0),
+                totalNetProfit: data.totalProfitLoss,
+                totalRR: rrCount > 0 ? rrSum.div(rrCount) : new Decimal(0),
+                totalFees,
+                status: "Group" as const,
+                trades: symbolTrades,
+            };
+        });
+    });
 
     let displayTrades: JournalTableRow[] = $derived(
         groupBySymbol ? groupedTrades : processedTrades,
@@ -627,6 +773,265 @@
     let sortedTrades = $derived(
         sortTrades(displayTrades, sortField, sortDirection),
     );
+
+    // --- FEAT-0958: fail-closed multi-select & bulk timeframe assignment ---
+    let selectedIds = $state(new Set<string>());
+    let isBulkRepairing = $state(false);
+    let bulkRepairingCount = $state(0);
+    let bulkRepairDone = $state(0);
+    let lastFilterSignature = "";
+    let lastPrunedTrades: JournalEntry[] | null = null;
+    let cachedVisibleIds: Set<string> | null = null;
+
+    $effect(() => {
+        const filterSignature = [
+            journalSearchQuery,
+            journalFilterStatus,
+            selectedTag,
+            selectedSymbol,
+            tradeMode,
+            originFilter,
+            selectedBotId,
+            filterDateStart,
+            filterDateEnd,
+        ].join("\0");
+        const hasSelection = selectedIds.size > 0;
+        const trades = hasSelection ? processedTrades : null;
+
+        untrack(() => {
+            if (lastFilterSignature !== "" && filterSignature !== lastFilterSignature) {
+                if (selectedIds.size > 0) {
+                    selectedIds = new Set();
+                }
+                lastPrunedTrades = null;
+                cachedVisibleIds = null;
+            } else if (trades) {
+                if (trades !== lastPrunedTrades || !cachedVisibleIds) {
+                    cachedVisibleIds = new Set(trades.map((t) => String(t.id)));
+                    lastPrunedTrades = trades;
+                }
+                let changed = false;
+                const pruned = new Set<string>();
+                for (const id of selectedIds) {
+                    if (cachedVisibleIds.has(id)) {
+                        pruned.add(id);
+                    } else {
+                        changed = true;
+                    }
+                }
+                if (changed) selectedIds = pruned;
+            } else {
+                lastPrunedTrades = null;
+                cachedVisibleIds = null;
+            }
+            lastFilterSignature = filterSignature;
+        });
+    });
+
+    let selectedEntries = $derived.by(() => {
+        if (selectedIds.size === 0) return [];
+        return processedTrades.filter((t) => selectedIds.has(String(t.id)));
+    });
+
+    function toggleTradeSelection(id: number | string) {
+        const key = String(id);
+        const next = new Set(selectedIds);
+        if (next.has(key)) {
+            next.delete(key);
+        } else {
+            next.add(key);
+        }
+        selectedIds = next;
+    }
+
+    function toggleManyTradeSelection(ids: Array<number | string>, select: boolean) {
+        const next = new Set(selectedIds);
+        for (const id of ids) {
+            const key = String(id);
+            if (select) {
+                next.add(key);
+            } else {
+                next.delete(key);
+            }
+        }
+        selectedIds = next;
+    }
+
+    function selectAllFilteredTrades() {
+        selectedIds = new Set(processedTrades.map((t) => String(t.id)));
+    }
+
+    function failureReasonLabel(reason?: string): string | null {
+        switch (reason) {
+            case "no-klines":
+                return $_("journal.drawer.repairDiagnostics.noKlines");
+            case "api-error":
+                return $_("journal.drawer.repairDiagnostics.apiError");
+            case "truncated-window":
+                return $_("journal.drawer.repairDiagnostics.truncatedWindow");
+            case "invalid-date-range":
+                return $_("journal.drawer.repairDiagnostics.invalidDateRange");
+            case "stale":
+                return $_("journal.bulkTimeframe.reasonStale");
+            default:
+                return null;
+        }
+    }
+
+    async function handleBulkTimeframeApply(
+        targetTimeframe: string,
+        overwriteExisting: boolean,
+    ) {
+        if (isBulkRepairing) return;
+        const normalizedTarget = normalizeRepairTimeframe(targetTimeframe);
+        if (!normalizedTarget) return;
+
+        const patches: Array<{ id: string | number; partial: Partial<JournalEntry> }> = [];
+        const repairIds: Array<string | number> = [];
+
+        for (const trade of selectedEntries) {
+            const currentTf = normalizeRepairTimeframe(trade.timeframe);
+            const shouldPatch =
+                !currentTf || (overwriteExisting && currentTf !== normalizedTarget);
+            const isAtrEligible = !trade.isPaper && isClosedTradeStatus(trade.status);
+
+            if (shouldPatch) {
+                // Only clear ATR when the trade is eligible for ATR repair;
+                // open/paper trades preserve any existing ATR on label updates.
+                patches.push({
+                    id: trade.id,
+                    partial: isAtrEligible
+                        ? { timeframe: normalizedTarget, atrValue: undefined }
+                        : { timeframe: normalizedTarget },
+                });
+                if (isAtrEligible) {
+                    repairIds.push(trade.id);
+                }
+            } else if (
+                isAtrEligible &&
+                !trade.atrValue &&
+                currentTf === normalizedTarget
+            ) {
+                repairIds.push(trade.id);
+            }
+        }
+
+        if (patches.length === 0 && repairIds.length === 0) return;
+
+        const applied = patches.length > 0 ? journalState.patchEntries(patches) : 0;
+        selectedIds = new Set();
+
+        if (repairIds.length === 0) {
+            uiState.showToast(
+                $_("journal.bulkTimeframe.appliedNoRepair", {
+                    values: { count: applied, timeframe: normalizedTarget },
+                }),
+                "success",
+            );
+            return;
+        }
+
+        isBulkRepairing = true;
+        bulkRepairingCount = repairIds.length;
+        bulkRepairDone = 0;
+        try {
+            const result = await dataRepairService.repairTradesAtr(
+                repairIds,
+                (current, total) => {
+                    bulkRepairDone = current;
+                    if (total > 0) bulkRepairingCount = total;
+                },
+            );
+            if (result.failed > 0) {
+                const reasonText = failureReasonLabel(result.lastFailureReason);
+                if (applied === 0) {
+                    uiState.showToast(
+                        reasonText
+                            ? $_("journal.bulkTimeframe.retryPartialWithReason", {
+                                  values: {
+                                      repaired: result.repaired,
+                                      failed: result.failed,
+                                      reason: reasonText,
+                                  },
+                              })
+                            : $_("journal.bulkTimeframe.retryPartial", {
+                                  values: {
+                                      repaired: result.repaired,
+                                      failed: result.failed,
+                                  },
+                              }),
+                        "warning",
+                    );
+                } else {
+                    uiState.showToast(
+                        reasonText
+                            ? $_("journal.bulkTimeframe.appliedPartialWithReason", {
+                                  values: {
+                                      count: applied,
+                                      timeframe: normalizedTarget,
+                                      repaired: result.repaired,
+                                      failed: result.failed,
+                                      reason: reasonText,
+                                  },
+                              })
+                            : $_("journal.bulkTimeframe.appliedPartial", {
+                                  values: {
+                                      count: applied,
+                                      timeframe: normalizedTarget,
+                                      repaired: result.repaired,
+                                      failed: result.failed,
+                                  },
+                              }),
+                        "warning",
+                    );
+                }
+            } else if (applied === 0) {
+                uiState.showToast(
+                    $_("journal.bulkTimeframe.retrySuccess", {
+                        values: {
+                            timeframe: normalizedTarget,
+                            repaired: result.repaired,
+                        },
+                    }),
+                    "success",
+                );
+            } else {
+                uiState.showToast(
+                    $_("journal.bulkTimeframe.appliedSuccess", {
+                        values: {
+                            count: applied,
+                            timeframe: normalizedTarget,
+                            repaired: result.repaired,
+                        },
+                    }),
+                    "success",
+                );
+            }
+        } catch {
+            uiState.showToast(
+                applied === 0
+                    ? $_("journal.bulkTimeframe.retryPartial", {
+                          values: {
+                              repaired: 0,
+                              failed: repairIds.length,
+                          },
+                      })
+                    : $_("journal.bulkTimeframe.appliedPartial", {
+                          values: {
+                              count: applied,
+                              timeframe: normalizedTarget,
+                              repaired: 0,
+                              failed: repairIds.length,
+                          },
+                      }),
+                "warning",
+            );
+        } finally {
+            isBulkRepairing = false;
+            bulkRepairingCount = 0;
+            bulkRepairDone = 0;
+        }
+    }
 
     function handleSort(field: SortField) {
         if (sortField === field) {
@@ -639,21 +1044,46 @@
 
     function handleImportCsv(event: Event) {
         if (browser) {
-            const file = (event.target as HTMLInputElement).files?.[0];
+            const input = event.target as HTMLInputElement;
+            const file = input.files?.[0];
             if (file) {
                 app.importFromCSV(file);
             }
+            input.value = "";
         }
     }
 
+    let pendingDeleteTradeId = $state<number | string | null>(null);
+    let pendingDeleteTrade = $derived(
+        pendingDeleteTradeId !== null
+            ? (journalState.entries.find((e) => e.id === pendingDeleteTradeId) ?? null)
+            : null,
+    );
+
     function confirmDeleteTrade(tradeId: number | string) {
-        if (confirm($_("journal.confirmDelete"))) {
-            app.deleteTrade(tradeId);
-            if (activeTradeIdForDetail === tradeId) {
-                isDrawerOpen = false;
-                activeTradeIdForDetail = null;
-            }
+        pendingDeleteTradeId = tradeId;
+    }
+
+    function executeDeleteTrade() {
+        if (pendingDeleteTradeId === null) return;
+        const tradeId = pendingDeleteTradeId;
+        pendingDeleteTradeId = null;
+        app.deleteTrade(tradeId);
+        if (activeTradeIdForDetail === tradeId) {
+            isDrawerOpen = false;
+            activeTradeIdForDetail = null;
         }
+    }
+
+    function resetTableFilters() {
+        tradeState.journalSearchQuery = "";
+        tradeState.journalFilterStatus = "all";
+        filterDateStart = "";
+        filterDateEnd = "";
+        selectedTag = "";
+        selectedSymbol = "";
+        originFilter = "all";
+        selectedBotId = "";
     }
 
     $effect(() => {
@@ -681,27 +1111,38 @@
         activeMainTab = "table";
     }
 
+    let shouldComputeOverviewStats = $derived(
+        (activeMainTab as JournalMainTab) === "overview",
+    );
     let filteredPerformance = $derived(
-        calculator.calculatePerformanceStats(processedTrades) || {
-            totalTrades: 0,
-            winRate: 0,
-            profitFactor: new Decimal(0),
-            maxDrawdown: new Decimal(0),
-            avgRMultiple: new Decimal(0),
-        },
+        shouldComputeOverviewStats
+            ? calculator.calculatePerformanceStats(processedTrades)
+            : null,
     );
     let filteredJournal = $derived(
-        calculator.calculateJournalStats(processedTrades),
+        shouldComputeOverviewStats
+            ? calculator.calculateJournalStats(processedTrades)
+            : null,
     );
 
     let performanceData = $derived({
-        ...filteredPerformance,
-        totalPnl: filteredJournal.totalNetProfit?.toNumber() || 0,
-        profitFactor: filteredPerformance.profitFactor?.toNumber() || 0,
-        maxDrawdown: filteredPerformance.maxDrawdown?.toNumber() || 0,
+        totalTrades: filteredPerformance?.totalTrades ?? 0,
+        winRate: filteredPerformance ? filteredPerformance.winRate : null,
+        totalPnl: filteredPerformance
+            ? (filteredJournal?.totalNetProfit?.toNumber() ?? 0)
+            : null,
+        profitFactor:
+            filteredPerformance && filteredPerformance.profitFactor.isFinite()
+                ? filteredPerformance.profitFactor.toNumber()
+                : null,
+        maxDrawdown: filteredPerformance
+            ? filteredPerformance.maxDrawdown.toNumber()
+            : null,
     });
     let qualityData = $derived({
-        avgR: filteredPerformance.avgRMultiple?.toNumber() || 0,
+        avgR: filteredPerformance?.avgRMultiple
+            ? filteredPerformance.avgRMultiple.toNumber()
+            : null,
     });
 
     async function handleScreenshotUpload(id: number | string, file: File) {
@@ -727,9 +1168,13 @@
         }
     }
 
-    function setHeaderSnippet(node: HTMLElement, snippet: Snippet) {
-        if (win) win.headerSnippet = snippet;
-    }
+    $effect(() => {
+        if (!win) return;
+        win.headerSnippet = shouldComputeOverviewStats ? headerStats : null;
+        return () => {
+            win.headerSnippet = null;
+        };
+    });
 
     function openTradeDetail(trade: JournalEntry) {
         activeTradeIdForDetail = trade.id;
@@ -778,7 +1223,6 @@
 
 <div
     class="journal-content-wrapper p-4 sm:p-6"
-    use:setHeaderSnippet={headerStats}
 >
     <!-- Top-Level Tab Switcher -->
     <div class="main-tab-nav mb-6 border-b border-[var(--border-color)] pb-3">
@@ -789,7 +1233,7 @@
                 class:active={activeMainTab === "table"}
                 onclick={() => (activeMainTab = "table")}
             >
-                <span class="tab-icon">📋</span>
+                <span class="tab-icon inline-flex items-center" aria-hidden="true">{@html icons.book}</span>
                 <span class="tab-label-long">{$_("journal.presets.table")}</span>
                 <span class="tab-label-short">{$_("journal.presets.tableShort")}</span>
                 <span class="tab-badge">{processedTrades.length}</span>
@@ -800,7 +1244,7 @@
                 class:active={activeMainTab === "overview"}
                 onclick={() => (activeMainTab = "overview")}
             >
-                <span class="tab-icon">📊</span>
+                <span class="tab-icon inline-flex items-center" aria-hidden="true">{@html icons.chart}</span>
                 <span class="tab-label-long">{$_("journal.presets.overview")}</span>
                 <span class="tab-label-short">{$_("journal.presets.overviewShort")}</span>
             </button>
@@ -810,7 +1254,7 @@
                 class:active={activeMainTab === "deepDive"}
                 onclick={() => (activeMainTab = "deepDive")}
             >
-                <span class="tab-icon">🔬</span>
+                <span class="tab-icon inline-flex items-center" aria-hidden="true">{@html icons.eye}</span>
                 <span class="tab-label-long">{$_("journal.presets.deepDive")}</span>
                 <span class="tab-label-short">{$_("journal.presets.deepDiveShort")}</span>
             </button>
@@ -821,12 +1265,65 @@
                 data-testid="journal-main-tab-bots"
                 onclick={() => (activeMainTab = "bots")}
             >
-                <span class="tab-icon">🤖</span>
+                <span class="tab-icon inline-flex items-center" aria-hidden="true">{@html icons.monitor}</span>
                 <span class="tab-label-long">{$_("journal.presets.botTrackRecord")}</span>
                 <span class="tab-label-short">{$_("journal.presets.botTrackRecordShort")}</span>
             </button>
         </div>
     </div>
+
+    {#if quotaStatus && quotaStatus.level !== "ok" && !(quotaStatus.level === "warning" && quotaWarningDismissed)}
+        <div
+            class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs {quotaStatus.level === 'critical'
+                ? 'border-[var(--danger-color)] bg-[var(--danger-color)]/10 text-[var(--text-primary)]'
+                : 'border-[var(--warning-color)] bg-[var(--warning-color)]/10 text-[var(--text-primary)]'}"
+            role={quotaStatus.level === "critical" ? "alert" : "status"}
+            data-testid="journal-quota-banner"
+            data-level={quotaStatus.level}
+        >
+            <div class="space-y-0.5">
+                <div
+                    class="font-semibold {quotaStatus.level === 'critical'
+                        ? 'text-[var(--danger-color)]'
+                        : 'text-[var(--warning-color)]'}"
+                >
+                    {$_(
+                        quotaStatus.level === "critical"
+                            ? "storage.quotaCriticalTitle"
+                            : "storage.quotaWarningTitle",
+                        { values: { percent: quotaDisplayPercent } },
+                    )}
+                </div>
+                <div class="text-[var(--text-secondary)]">
+                    {$_(
+                        quotaStatus.level === "critical"
+                            ? "storage.quotaCriticalDesc"
+                            : "storage.quotaWarningDesc",
+                    )}
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <Button
+                    id="journal-quota-export"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => void app.exportToCSV()}
+                >
+                    {$_("storage.exportCsv")}
+                </Button>
+                {#if quotaStatus.level === "warning"}
+                    <Button
+                        id="journal-quota-dismiss"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => (quotaWarningDismissed = true)}
+                    >
+                        {$_("storage.dismiss")}
+                    </Button>
+                {/if}
+            </div>
+        </div>
+    {/if}
 
     <!-- TAB 1: OVERVIEW & CHARTS -->
     {#if activeMainTab === "overview"}
@@ -948,6 +1445,30 @@
                 </div>
             {/if}
 
+            {#if isBulkRepairing}
+                <div
+                    class="flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] text-xs text-[var(--text-secondary)]"
+                    data-testid="journal-bulk-repair-status"
+                >
+                    <span>
+                        {$_("journal.bulkTimeframe.repairingProgress", {
+                            values: {
+                                current: bulkRepairDone,
+                                count: bulkRepairingCount,
+                            },
+                        })}
+                    </span>
+                </div>
+            {:else if selectedEntries.length > 0}
+                <JournalBulkTimeframeBar
+                    {selectedEntries}
+                    filteredTotalCount={processedTrades.length}
+                    onApply={handleBulkTimeframeApply}
+                    onSelectAllFiltered={selectAllFilteredTrades}
+                    onClearSelection={() => (selectedIds = new Set())}
+                />
+            {/if}
+
             <div class="glass-panel border border-[var(--border-color)] rounded-xl bg-[var(--bg-primary)] overflow-hidden shadow-sm">
                 <JournalTable
                     trades={sortedTrades || []}
@@ -957,11 +1478,30 @@
                     bind:itemsPerPage
                     {columnVisibility}
                     {groupBySymbol}
+                    {selectedIds}
                     onSort={(field) => handleSort(field as SortField)}
                     onDeleteTrade={(id) => confirmDeleteTrade(id)}
                     onPageChange={(page) => (currentPage = page)}
                     onOpenTradeDetail={openTradeDetail}
+                    onToggleSelect={toggleTradeSelection}
+                    onToggleSelectMany={toggleManyTradeSelection}
                 />
+                {#if processedTrades.length === 0 && journalState.entries.length > 0}
+                    <div
+                        class="flex flex-wrap items-center justify-center gap-3 px-4 py-3 border-t border-[var(--border-color)] bg-[var(--bg-secondary)] text-xs text-[var(--text-secondary)]"
+                        data-testid="journal-empty-filter-cta"
+                    >
+                        <span>{$_("journal.filters.noMatchingTrades")}</span>
+                        <Button
+                            variant="outline"
+                            size="xs"
+                            extraClasses=""
+                            onClick={resetTableFilters}
+                        >
+                            ✕ {$_("journal.filters.reset")}
+                        </Button>
+                    </div>
+                {/if}
             </div>
 
             <!-- Bottom Action Toolbar (Export / Import / Clear) -->
@@ -1050,6 +1590,81 @@
         onUpdateTrade={(id: number | string, data: Partial<JournalEntry>) => app.updateTrade(id, data)}
         onUploadScreenshot={(id: number | string, file: File) => handleScreenshotUpload(id, file)}
     />
+
+    {#if pendingDeleteTrade}
+        {@const deleteFacts = [
+            { label: $_("journal.symbol"), value: pendingDeleteTrade.symbol, tone: "neutral" as const },
+            {
+                label: $_("journal.table.type"),
+                value: pendingDeleteTrade.tradeType.toUpperCase(),
+                tone: "neutral" as const,
+            },
+            {
+                label: $_("journal.table.pnl"),
+                value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${pendingDeleteTrade.totalNetProfit.toFixed(2)} USDT`,
+                tone: pendingDeleteTrade.totalNetProfit.gte(0) ? ("success" as const) : ("danger" as const),
+            },
+            {
+                label: $_("journal.table.date"),
+                value: new Date(pendingDeleteTrade.date).toLocaleDateString(),
+                tone: "neutral" as const,
+            },
+        ]}
+        <ModalFrame
+            isOpen={true}
+            title={$_("journal.delete")}
+            onclose={() => (pendingDeleteTradeId = null)}
+            width={420}
+            height={380}
+            compact
+        >
+            <div class="flex h-full flex-col gap-4 p-1">
+                <dl class="space-y-2">
+                    {#each deleteFacts as fact (fact.label)}
+                        <div
+                            class="flex items-baseline justify-between gap-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2"
+                        >
+                            <dt class="text-[11px] text-[var(--text-secondary)]">{fact.label}</dt>
+                            <dd
+                                class="font-mono text-sm font-bold tabular-nums"
+                                style:color={fact.tone === "danger"
+                                    ? "var(--danger-color)"
+                                    : fact.tone === "success"
+                                      ? "var(--success-color)"
+                                      : "var(--text-primary)"}
+                            >
+                                {fact.value}
+                            </dd>
+                        </div>
+                    {/each}
+                </dl>
+
+                <p class="text-[11px] font-semibold text-[var(--danger-color)]">
+                    {$_("settings.confirmations.dialog.irreversible")}
+                </p>
+
+                <div class="mt-auto flex gap-2">
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        extraClasses="flex-1"
+                        onClick={() => (pendingDeleteTradeId = null)}
+                    >
+                        {$_("settings.confirmations.dialog.cancel")}
+                    </Button>
+                    <Button
+                        id="confirm-delete-trade-btn"
+                        variant="danger"
+                        size="sm"
+                        extraClasses="flex-1"
+                        onClick={() => executeDeleteTrade()}
+                    >
+                        {$_("journal.delete")}
+                    </Button>
+                </div>
+            </div>
+        </ModalFrame>
+    {/if}
 </div>
 
 <style>

@@ -24,7 +24,10 @@ vi.mock("$app/env", () => ({
 }));
 
 import { tradeCalculator } from "./tradeCalculator.svelte";
+import { bracketPricePrecision } from "./calculatorService";
 import { tradeState } from "../stores/trade.svelte";
+import { settingsState } from "../stores/settings.svelte";
+import { marketState, type TradingPairInfo } from "../stores/market.svelte";
 
 /**
  * The watcher no longer throttles on time. It reacts to a change of the
@@ -58,11 +61,14 @@ describe("TradeCalculator trigger", () => {
     tradeState.isPositionSizeLocked = false;
     tradeState.useAtrSl = false;
     tradeState.targets = [{ price: null, percent: "100", isLocked: false }];
+    settingsState.apiProvider = "bitunix";
     tradeCalculator.destroy();
   });
 
   afterEach(() => {
     tradeCalculator.destroy();
+    marketState.reset();
+    settingsState.apiProvider = "bitunix";
     vi.useRealTimers();
   });
 
@@ -256,5 +262,58 @@ describe("TradeCalculator trigger", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(calc).not.toHaveBeenCalled();
+  });
+
+  // BUG-0961 — the recalc key reads the precision from the cached entry, so
+  // after a venue switch it must follow the new venue's step. Otherwise a
+  // bracket price rounded to the old precision would survive until some other
+  // input changed.
+  it("recalculates when a venue switch changes the precision under the same symbol", async () => {
+    const calc = vi.fn();
+    tradeCalculator.init(calc);
+    await flush();
+    marketState.setSymbolMeta("BTCUSDT", {
+      symbol: "BTCUSDT",
+      venue: "bitunix",
+      basePrecision: 4,
+      quotePrecision: 2,
+    } as TradingPairInfo);
+    await flush();
+    expect(bracketPricePrecision("BTCUSDT")).toBe(2);
+    calc.mockClear();
+
+    // The switch is both halves: the setting and the entry the new venue
+    // writes. The key follows the entry, so the panel recalculates with the
+    // new step instead of keeping the old rounding.
+    settingsState.apiProvider = "bitget";
+    marketState.setSymbolMeta("BTCUSDT", {
+      symbol: "BTCUSDT",
+      venue: "bitget",
+      basePrecision: 4,
+      quotePrecision: 1,
+    } as TradingPairInfo);
+    await flush();
+
+    expect(bracketPricePrecision("BTCUSDT")).toBe(1);
+    expect(calc).toHaveBeenCalledTimes(1);
+  });
+
+  it("recalculates when the symbol's price precision arrives late", async () => {
+    // The key changing is only the trigger's precondition; without a follow-up
+    // run the panel would keep the unrounded stop until some input changes.
+    const calc = vi.fn();
+    tradeCalculator.init(calc);
+    await flush();
+    calc.mockClear();
+
+    marketState.setSymbolMeta("BTCUSDT", {
+      symbol: "BTCUSDT",
+      venue: "bitunix",
+      basePrecision: 4,
+      quotePrecision: 2,
+    } as TradingPairInfo);
+    await flush();
+
+    expect(calc).toHaveBeenCalledTimes(1);
   });
 });

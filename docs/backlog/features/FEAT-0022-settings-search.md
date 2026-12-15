@@ -2,7 +2,7 @@
 id: FEAT-0022
 title: Make settings findable with a search box
 type: feature
-status: ready
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,7 @@ area: ui
 data_class: none
 adr: none
 depends_on: []
+branch: feat/settings-search-completeness
 start_date: 2026-08-01
 size: M
 estimate: 6
@@ -65,15 +66,36 @@ Steps:
 
 ## Acceptance criteria
 
-- [ ] Typing filters settings across every tab
-- [ ] Selecting a result navigates to it and highlights it
-- [ ] Every setting is reachable by searching its visible label, or its
+- [x] Typing filters settings across every tab — `settingsIndex.test.ts`
+      (label/keyword matching, ranking, every entry findable in both languages)
+      plus `SettingsSearch.component.test.ts` (list, ARIA, arrow keys) over a
+      small fixture
+- [x] Selecting a result navigates to it and highlights it —
+      `SettingsContent.search.component.test.ts` switches the tab and waits for
+      the highlight; the panels it mounts are real except the ones stubbed for
+      speed
+- [x] Every setting is reachable by searching its visible label, or its
       maintained keyword list where the label does not name it, in both
-      languages
-- [ ] No behaviour change to any setting itself
-- [ ] Entered values (API keys, secrets) are never searched or shown in results
-- [ ] Selecting a result never changes a setting's value
-- [ ] A control without an index entry fails the completeness test
+      languages — `settingsIndex.test.ts` (own-label findability per language,
+      German-only dictionary cases, keyword lists)
+- [x] No behaviour change to any setting itself — the reveal tests snapshot the
+      affected values around Enter/Space; the diff adds markers, ids and the
+      index entries that go with them, no setting logic
+- [x] Entered values (API keys, secrets) are never searched or shown in results
+      — an index entry is an id, a label key and a keyword list; no store value
+      is read or rendered. Credential fields sit inside their card's block, but
+      the block is only an anchor: the result shows the label, never the value
+- [x] Selecting a result never changes a setting's value —
+      `TradingTab.settingsIndex.component.test.ts` (four settings, including
+      kill-switch and confirmation flags) and `RemainingTabs…` (three more)
+- [x] A control without an index entry fails the completeness test — every
+      view the tests render is walked by `settingsCompleteness.ts`, including
+      the conditional branches they enter (cloud on, custom hotkeys, debug,
+      custom provider, every background type). It also fails when a view
+      renders no control at all. Removing the anchor of the paper-trades
+      switch, the Market Tiles card, the duck reset or the window-rules group,
+      and removing the background or provider-manager exception, each turns it
+      red
 
 ## Out of scope
 
@@ -95,18 +117,39 @@ Steps:
   list (`settings.keywords.*`), searched in both languages. Keyword-only hits
   rank below label hits. Entered values are in neither the label nor the
   keywords.
-- Open: a reveal that fails (indexed but not on the page) is only logged
+- Decided: a reveal that fails (indexed but not on the page) is only logged
   (`logger.warn`, forced). Today that state means a wiring bug and
-  `SettingsContent.search.component.test.ts` guards the path. Once a target
-  loads lazily (Risk/Paper/Audit), add a bounded retry and a message the trader
+  `SettingsContent.search.component.test.ts` guards the path, including one
+  real money-path panel, since the one-tick assumption is what fails silently.
+  If a target ever loads lazily, add a bounded retry and a message the trader
   can see.
-- State: every rail tab is indexed except Trading → Risk (including
-  confirmations, notifications and external channels), Paper and Audit. The
-  System dashboard only displays measurements and has no entry. Every
-  always-rendered block on the indexed tabs has an entry, including the
-  maintenance panel's timeframe select. Step 5 is not built yet: the tests
-  compare markers with entries per view, they do not find a control that has
-  neither.
+- Decided: within a list of peer settings (confirmation actions, notification
+  events), each row is its own entry. A row's channel columns or a card's
+  credential fields are not: the row or card is the anchor.
+- Decided: a sub-tab's own name is a keyword list on its section anchors, not on
+  every field, so typing "Risiko" lists the Risk blocks (kill switch, limits,
+  live grids, confirmations, notifications, channels) instead of one section.
+  "Paper" sits on the mode block, the only entry whose label does not name the
+  sub-tab.
+- Accepted: duplicate labels resolve by index order, and Enter opens the first
+  hit. "Mode"/"Modus" now opens Trading → Paper where it used to open Chart's
+  crosshair mode; both rows carry their rail tab underneath, so the list still
+  tells them apart. Reordering the index changes which one wins.
+- State: every rail tab is indexed and step 5 is built. Trading → Risk
+  (including confirmations, notifications and external channels), Paper and
+  Audit have entries. The System dashboard and the order-audit log only display
+  data and have none; the audit panel holds the retention note and the actions
+  and has exactly one entry, `trading.audit.panel`. The completeness test walks
+  every view the tests render, including their conditional states, and fails on
+  a control that is neither inside an indexed block nor in the exception list
+  of that test file (one list per file, view-specific selectors). It found real
+  gaps: the paper-trades switch and the Market Tiles card had no anchor, the
+  duck reset card had none, the window-rules anchor covered the heading but not
+  the rule cards, and the chart-visibility anchor now wraps its toggles instead
+  of sitting on the intro paragraph. The market-tile footer is not indexed as
+  separate settings: it only exists while the tile switch is on, so the card is
+  the single anchor - the same rule as the background type panel and the cloud
+  opt-in.
 
 ## Links
 

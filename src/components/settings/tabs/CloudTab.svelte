@@ -158,6 +158,7 @@
       <label class="cloud-field">
         <span>{$_("cloud.hostLabel")}</span>
         <input
+          id="cloud-host-input"
           bind:value={settingsState.cloudHost}
           type="text"
           spellcheck="false"
@@ -180,6 +181,7 @@
       <label class="cloud-field">
         <span>{$_("cloud.dbNameLabel")}</span>
         <input
+          id="cloud-db-input"
           bind:value={settingsState.cloudDbName}
           type="text"
           spellcheck="false"
@@ -191,12 +193,17 @@
       {#if !connected}
         <label class="cloud-field">
           <span>{$_("cloud.tokenLabel")}</span>
-          <input bind:value={settingsState.cloudToken} type="password" placeholder={$_("cloud.tokenPlaceholder")} />
+          <input
+            id="cloud-token-input"
+            bind:value={settingsState.cloudToken}
+            type="password"
+            placeholder={$_("cloud.tokenPlaceholder")}
+          />
         </label>
         <p class="text-xs" style="color: var(--text-secondary);">
           {$_("cloud.tokenHelp")}
         </p>
-        <Button variant="accent" size="sm" onClick={connect}>
+        <Button id="cloud-connect" variant="accent" size="sm" onClick={connect}>
           {$_("cloud.connectButton")}
         </Button>
       {:else}
@@ -221,7 +228,7 @@
         {$_("cloud.retentionNotice")}
       </p>
 
-      <Button variant="danger" size="sm" onClick={eraseMyMessages} disabled={!canErase}>
+      <Button id="cloud-erase" variant="danger" size="sm" onClick={eraseMyMessages} disabled={!canErase}>
         {confirmingErase ? $_("cloud.eraseConfirm") : $_("cloud.eraseButton")}
       </Button>
 
@@ -262,13 +269,14 @@
 
     <div class="flex gap-2">
       <input
+        id="cloud-message-input"
         bind:value={messageText}
         placeholder={$_("cloud.placeholder")}
         maxlength={MAX_CHAT_MESSAGE_LENGTH}
         disabled={!connected}
         class="cloud-input flex-1"
       />
-      <Button variant="success" size="sm" onClick={send} disabled={!connected}>
+      <Button id="cloud-send" variant="success" size="sm" onClick={send} disabled={!connected}>
         {$_("cloud.sendButton")}
       </Button>
     </div>

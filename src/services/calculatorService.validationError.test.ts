@@ -86,6 +86,7 @@ beforeEach(() => {
     seedTrade();
     marketState.setSymbolMeta("BTCUSDT", {
         symbol: "BTCUSDT",
+        venue: "bitunix",
         basePrecision: 4,
         quotePrecision: 2,
         minTradeVolume: new Decimal("0.0001"),

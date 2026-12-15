@@ -83,7 +83,7 @@
   }
 </script>
 
-<section class="settings-section mt-6">
+<section class="settings-section mt-6" id="ai-provider-manager">
   <div class="flex items-center justify-between mb-2">
     <div class="flex items-center gap-1.5">
       <h3 class="section-title">
@@ -93,6 +93,7 @@
     </div>
     <div class="flex items-center gap-2">
       <select
+        id="ai-add-provider-select"
         bind:value={selectedPresetId}
         class="input-field"
         aria-label={$_("settings.ai.customProviders.add")}
@@ -103,6 +104,7 @@
         {/each}
       </select>
       <Button
+        id="ai-add-provider-button"
         type="button"
         variant="outline-accent"
         size="sm"

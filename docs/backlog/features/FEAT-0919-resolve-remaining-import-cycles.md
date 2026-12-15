@@ -25,7 +25,7 @@ depends_on: []
    `ChartWindow` through a runtime `import()` in `createFromData`.
 2. `src/services/dataRepairService.ts` statically imports `journalState` from
    `stores/journal.svelte.ts`, which reaches back into the repair service
-   through a runtime `import()` in `autoCalculateMissingAtr` (kept there by
+   through a runtime `import()` in `ensureBackgroundRepair` (kept there by
    BUG-0852).
 
 Both mean the two modules can reach each other at runtime, which is the property

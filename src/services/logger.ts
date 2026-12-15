@@ -70,16 +70,16 @@ class LoggerService {
         const style = this.getStyle(category);
 
         if (data !== undefined) {
-            console.log(`%c${prefix} ${message}`, style, data);
+            console.log("%c%s %s", style, prefix, message, data);
         } else {
-            console.log(`%c${prefix} ${message}`, style);
+            console.log("%c%s %s", style, prefix, message);
         }
     }
 
     warn(category: LogCategory, message: string, data?: unknown, force = false) {
         if (!this.isEnabled(category, force)) return;
         const prefix = `[${category.toUpperCase()}]`;
-        console.warn(`${prefix} ${message}`, data || "");
+        console.warn(prefix, message, data || "");
     }
 
     error(category: LogCategory, message: string, error?: unknown, options: LogOptions | boolean = true) {

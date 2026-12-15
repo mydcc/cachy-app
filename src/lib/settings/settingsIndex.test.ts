@@ -20,6 +20,7 @@ import { searchSettings, SETTINGS_INDEX, type SettingsIndexEntry } from "./setti
 import type { TranslationKey } from "../../locales/schema";
 import en from "../../locales/locales/en.json";
 import de from "../../locales/locales/de.json";
+import { EXTERNAL_CHANNEL_IDS } from "../notifications/externalChannels";
 
 // Fixture keys are not real dictionary keys; the cast is the test's own business.
 const k = (key: string) => key as TranslationKey;
@@ -168,6 +169,12 @@ describe("the real index and dictionaries", () => {
         return searchSettings(query, SETTINGS_INDEX, translate, translateEn).map((r) => r.entry.id);
     };
 
+    /** Same, but only the given language: no English fallback to hide a gap. */
+    const findOnly = (query: string, dict: unknown) => {
+        const translate = (key: string) => lookup(dict, key) ?? "";
+        return searchSettings(query, SETTINGS_INDEX, translate, translate).map((r) => r.entry.id);
+    };
+
     it.each([
         ["API Key", "connections.data.cmc", en],
         ["API-Schlüssel", "connections.data.cmc", de],
@@ -177,10 +184,64 @@ describe("the real index and dictionaries", () => {
         ["privacy", "system.performance.telemetry", en],
         ["history", "ai.behavior.historyLimit", en],
         ["Verlauf", "ai.behavior.historyLimit", de],
-        ["Berechnungs-Timeframe", "system.data.repairTimeframe", de],
-        ["Calculation Timeframe", "system.data.repairTimeframe", en],
+        ["risk", "trading.risk.limits", en],
+        ["Risiko", "trading.risk.limits", de],
+        ["paper", "trading.paper.mode", en],
+        ["Paper Trading", "trading.paper.mode", de],
     ])("searching %s finds %s", (query, id, dict) => {
         expect(find(query, dict)).toContain(id);
+    });
+
+    // The rows above may match through the English fallback; these words must
+    // exist in the German dictionary itself, or the German UI goes back to
+    // English for them.
+    it.each([
+        ["API-Schlüssel", "connections.data.cmc"],
+        ["Schlüssel", "connections.data.cryptopanic"],
+        ["Telemetrie", "system.performance.telemetry"],
+        ["Verlauf", "ai.behavior.historyLimit"],
+        ["Risiko", "trading.risk.limits"],
+        ["Paper Trading", "trading.paper.mode"],
+        ["Modus wechseln", "trading.paper.mode"],
+    ])("the German dictionary alone finds %s", (query, id) => {
+        expect(findOnly(query, de)).toContain(id);
+    });
+
+    // "Risk" is the sub-tab's name, not a word in any of its section titles.
+    it("the risk keyword opens the area, not just one section", () => {
+        for (const dict of [en, de]) {
+            const ids = findOnly(dict === en ? "risk" : "Risiko", dict);
+            for (const id of [
+                "trading.risk.killSwitch",
+                "trading.risk.limits",
+                "trading.risk.liveGrids",
+                "trading.risk.confirmations",
+                "trading.risk.notifications",
+                "trading.risk.externalChannels",
+            ]) {
+                expect(ids).toContain(id);
+            }
+        }
+    });
+
+    // The three channel cards are literal JSX-style calls, not generated from
+    // the id list: a fourth channel would silently have no card and no entry.
+    it("every external channel has a card entry", () => {
+        const indexed = SETTINGS_INDEX.filter((entry) =>
+            entry.id.startsWith("trading.risk.externalChannels."),
+        ).map((entry) => entry.id.slice("trading.risk.externalChannels.".length));
+        expect(indexed.sort()).toEqual([...EXTERNAL_CHANNEL_IDS].sort());
+    });
+
+    it("every entry is findable by its own label in its own language", () => {
+        for (const entry of SETTINGS_INDEX) {
+            const labelEn = lookup(en, entry.labelKey);
+            const labelDe = lookup(de, entry.labelKey);
+            expect(labelEn, `en ${entry.id}`).toBeTruthy();
+            expect(labelDe, `de ${entry.id}`).toBeTruthy();
+            expect(findOnly(labelEn!, en), `en ${entry.id}`).toContain(entry.id);
+            expect(findOnly(labelDe!, de), `de ${entry.id}`).toContain(entry.id);
+        }
     });
 
     it("keyword hits never outrank a label hit with the same word", () => {
