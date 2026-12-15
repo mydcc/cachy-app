@@ -72,5 +72,6 @@ Do **not** write one for ordinary features, refactors, or bug fixes.
 | [0034](0034-every-journal-entry-carries-its-own-timeframe.md) | Every JournalEntry carries its own timeframe for fail-closed ATR | Accepted |
 | [0035](0035-bracket-prices-round-towards-the-entry.md) | Bracket prices round towards the entry | Accepted |
 | [0036](0036-journal-indexeddb-persistence-and-sync-wal.md) | Journal persistence in IndexedDB with synchronous write-ahead log and shallow reactivity | Accepted |
+| [0037](0037-a-risk-increasing-order-needs-a-confirmed-current-account.md) | A risk-increasing order needs a confirmed, current account; a risk-reducing one never waits for it | Proposed |
 
 _Statuses move to `Accepted` when the pull request introducing them merges._

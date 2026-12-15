@@ -60,3 +60,10 @@ pushes `availableMarginUnmeasured` to `checked`, the panel hints that the
 venue decides while the balance is unknown. Refusing (option 1) or
 refreshing at submit (option 2) stay possible later; neither is needed
 because the worst case is a venue reject, never a fund loss.
+
+**Later superseded in part:** BUG-0947 implemented `checkBalanceBasis`,
+refusing manual live opens/adds without a balance confirmed under the current
+session, and ADR-0037 generalizes that into the confirmed/current rule for
+every risk-increasing intent (15 s currency for balance, positions and open
+orders), while risk-reducing orders stay unblockable. The audit-visible part
+above — a skip is a recorded decision, never an omission — survives in both.
