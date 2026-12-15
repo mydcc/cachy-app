@@ -1231,5 +1231,26 @@ describe("paperExchange — adding a leg modifies the plan (BUG-0687)", () => {
             orderId: reducePlaced.data.orderId,
         })) as { data: { leverage?: string } };
         expect(reduceDetail.data.leverage).toBeUndefined();
+
+        // When place-order omits leverage, wireOrder falls back to paperFedLeverage
+        setPaperLeverageFeed(() => new Decimal(15));
+        try {
+            const fedPlaced = (await paperExchange.handle("/api/orders", {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                orderType: "LIMIT",
+                qty: "0.5",
+                price: "49000",
+            })) as { data: { orderId: string } };
+
+            const fedDetail = (await paperExchange.handle("/api/orders", {
+                type: "order-detail",
+                orderId: fedPlaced.data.orderId,
+            })) as { data: { leverage?: string } };
+            expect(fedDetail.data.leverage).toBe("15");
+        } finally {
+            setPaperLeverageFeed(null);
+        }
     });
 });

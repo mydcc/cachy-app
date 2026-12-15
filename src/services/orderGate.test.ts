@@ -1932,7 +1932,7 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
         priceUp.payload.price = "50100";
         expect(orderGate.verify(priceUp).approved).toBe(true);
 
-        // Price-only tweak down with availableMargin 0: delta -100 <= 0 => approved
+        // Price-only tweak down with availableMargin 0: delta -100 <= 0 => approved without availableMargin audit
         const priceDown = enlargingModify({
             ...liveBase,
             modifyQuantity: new Decimal("1"),
@@ -1940,16 +1940,22 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             availableMargin: new Decimal(0),
         });
         priceDown.payload.price = "49000";
-        expect(orderGate.verify(priceDown).approved).toBe(true);
+        const priceDownVerdict = orderGate.verify(priceDown);
+        expect(priceDownVerdict.approved).toBe(true);
+        expect(priceDownVerdict.checked).not.toContain("availableMargin");
+        expect(priceDownVerdict.checked).not.toContain("availableMarginUnmeasured");
 
-        // Reducing modify 1.0 -> 0.5 @ 50000 with availableMargin 0 => delta -2500 <= 0 => approved
+        // Reducing modify 1.0 -> 0.5 @ 50000 with availableMargin 0 => delta -2500 <= 0 => approved without availableMargin audit
         const reduce = enlargingModify({
             ...liveBase,
             modifyQuantity: new Decimal("0.5"),
             availableMargin: new Decimal(0),
         });
         reduce.payload.qty = "0.5";
-        expect(orderGate.verify(reduce).approved).toBe(true);
+        const reduceVerdict = orderGate.verify(reduce);
+        expect(reduceVerdict.approved).toBe(true);
+        expect(reduceVerdict.checked).not.toContain("availableMargin");
+        expect(reduceVerdict.checked).not.toContain("availableMarginUnmeasured");
 
         // BUG-0568 price-inflated shrink: 1.0 @ 50000 -> 0.9 @ 500000 => delta 40000 > 1000 => refused
         const pumpedShrink = enlargingModify({
@@ -2021,18 +2027,54 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
                 .approved,
         ).toBe(true);
 
-        // Bot modify (in paper) is NOT blocked by balanceBasis
-        const botModify = enlargingModify({ paperMode: true, availableMargin: new Decimal(6000) });
-        botModify.origin = "bot";
-        expect(orderGate.verify(botModify).approved).toBe(true);
+        // Live bot modify is refused earlier by provenance (botPaperOnly) before balanceBasis runs
+        const liveBotModify = enlargingModify({ availableMargin: new Decimal(6000) });
+        liveBotModify.origin = "bot";
+        const liveBotVerdict = orderGate.verify(liveBotModify);
+        expect(liveBotVerdict.approved).toBe(false);
+        expect(liveBotVerdict.refusal?.messageKey).toBe("orderGate.botPaperOnly");
+        expect(liveBotVerdict.checked).not.toContain("balanceBasis");
 
-        // Confirmed balanceBasis smaller than displayed.accountSize does NOT trigger accountSizeAboveBalance
+        // Paper bot modify is NOT blocked by unconfirmed balanceBasis
+        const paperBotModify = enlargingModify({ paperMode: true, availableMargin: new Decimal(6000) });
+        paperBotModify.origin = "bot";
+        const paperBotVerdict = orderGate.verify(paperBotModify);
+        expect(paperBotVerdict.approved).toBe(true);
+        expect(paperBotVerdict.checked).not.toContain("balanceBasis");
+
+        // Confirmed balanceBasis smaller than displayed.accountSize MUST refuse (BUG-0947 / RMS percentage cap parity)
         registerBalanceBasis(() => new Decimal(150));
-        const fundedWithAccountSize = orderGate.verify(
+        const overAccountSize = orderGate.verify(
             enlargingModify({ accountSize: new Decimal(1000), availableMargin: new Decimal(6000) }),
         );
-        expect(fundedWithAccountSize.approved).toBe(true);
-        expect(fundedWithAccountSize.checked).toContain("balanceBasis");
+        expect(overAccountSize.approved).toBe(false);
+        expect(overAccountSize.checked).toContain("balanceBasis");
+        expect(overAccountSize.refusal).toMatchObject({
+            field: "accountSize",
+            reason: "riskLimit",
+            messageKey: "orderGate.accountSizeAboveBalance",
+            values: { limit: "150", actual: "1000" },
+        });
+
+        // Confirmed balanceBasis >= displayed.accountSize passes
+        const withinAccountSize = orderGate.verify(
+            enlargingModify({ accountSize: new Decimal(150), availableMargin: new Decimal(6000) }),
+        );
+        expect(withinAccountSize.approved).toBe(true);
+        expect(withinAccountSize.checked).toContain("balanceBasis");
+    });
+
+    it("exempts reduceOnly modifies from margin ceiling and balanceBasis", () => {
+        registerBalanceBasis(() => null);
+        const reduceOnlyIntent = enlargingModify({
+            reduceOnly: true,
+            availableMargin: new Decimal(0),
+        });
+        const verdict = orderGate.verify(reduceOnlyIntent);
+        expect(verdict.approved).toBe(true);
+        expect(verdict.checked).not.toContain("availableMargin");
+        expect(verdict.checked).not.toContain("availableMarginUnmeasured");
+        expect(verdict.checked).not.toContain("balanceBasis");
     });
 
     it("fails closed on unmeasurable price or NaN/Infinity qty/price when availableMargin is present", () => {
@@ -2089,6 +2131,54 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
                 messageKey: "orderGate.availableMarginUnmeasured",
             });
         }
+
+        // Present non-finite payload.qty with finite displayed.modifyQuantity -> refused by checkModifyQuantities (never skipped)
+        for (const badPayloadQty of [new Decimal(NaN), new Decimal(Infinity), "NaN"]) {
+            const intent = enlargingModify({ modifyQuantity: new Decimal(1) });
+            intent.payload.qty = badPayloadQty;
+            const verdict = orderGate.verify(intent);
+            expect(verdict.approved).toBe(false);
+            expect(verdict.refusal).toMatchObject({
+                field: "qty",
+                reason: "mismatch",
+            });
+        }
+
+        // Present non-finite Decimal payload.price with undefined entryPrice -> refused as availableMarginUnmeasured
+        for (const badPayloadPrice of [new Decimal(NaN), new Decimal(Infinity)]) {
+            const intent = enlargingModify({ entryPrice: undefined });
+            intent.payload.price = badPayloadPrice;
+            const verdict = orderGate.verify(intent);
+            expect(verdict.approved).toBe(false);
+            expect(verdict.refusal).toMatchObject({
+                field: "availableMargin",
+                reason: "missing",
+                messageKey: "orderGate.availableMarginUnmeasured",
+            });
+        }
+
+        // Non-finite previousQuantity / previousPrice never trigger old-margin credit or required <= 0 early-approval
+        for (const badBaseline of [new Decimal(NaN), new Decimal(Infinity)]) {
+            const badPrevQty = orderGate.verify(
+                enlargingModify({ previousQuantity: badBaseline, previousPrice: new Decimal(50000) }),
+            );
+            expect(badPrevQty.approved).toBe(false);
+            expect(badPrevQty.refusal).toMatchObject({
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "1000", actual: "5000" },
+            });
+
+            const badPrevPrice = orderGate.verify(
+                enlargingModify({ previousQuantity: new Decimal(1), previousPrice: badBaseline }),
+            );
+            expect(badPrevPrice.approved).toBe(false);
+            expect(badPrevPrice.refusal).toMatchObject({
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "1000", actual: "5000" },
+            });
+        }
     });
 
     it("approves a funded quantity-increasing modify and exact-boundary margin", () => {
@@ -2117,7 +2207,7 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
 
     it("falls back to 1x notional when leverage is absent, non-positive, or non-finite", () => {
         // 1 × 50000 = 50000 > 10000
-        for (const lev of [undefined, new Decimal(0), new Decimal(-5), new Decimal(NaN)]) {
+        for (const lev of [undefined, new Decimal(0), new Decimal(-5), new Decimal(NaN), new Decimal(Infinity)]) {
             const verdict = orderGate.verify(
                 enlargingModify({ leverage: lev, availableMargin: new Decimal(10000) }),
             );
@@ -2248,6 +2338,23 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
         expect(withoutBalance.approved).toBe(true);
         expect(withoutBalance.checked).not.toContain("availableMargin");
         expect(withoutBalance.checked).not.toContain("availableMarginUnmeasured");
+
+        // /api/tpsl carrying payload.qty + modifyQuantity + unconfirmed balanceBasis stays exempt
+        registerBalanceBasis(() => null);
+        const tpslWithQty: OrderIntent = {
+            ...intent,
+            payload: { ...intent.payload, qty: "1" },
+            displayed: {
+                ...intent.displayed,
+                modifyQuantity: new Decimal(1),
+                availableMargin: new Decimal(1),
+            },
+        };
+        const tpslQtyVerdict = orderGate.verify(tpslWithQty);
+        expect(tpslQtyVerdict.approved).toBe(true);
+        expect(tpslQtyVerdict.checked).not.toContain("availableMargin");
+        expect(tpslQtyVerdict.checked).not.toContain("availableMarginUnmeasured");
+        expect(tpslQtyVerdict.checked).not.toContain("balanceBasis");
     });
 
     it("refuses over-margin modify before transport runs", async () => {

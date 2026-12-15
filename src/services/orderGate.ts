@@ -422,6 +422,13 @@ export interface DisplayedState {
      */
     previousPrice?: Decimal;
     /**
+     * For `modify` intents: whether the resting order is `reduceOnly`.
+     * A reduce-only order cannot add exposure, so it is exempt from the
+     * modify margin ceiling and live `balanceBasis` check while keeping
+     * quantity and RMS checks.
+     */
+    reduceOnly?: boolean;
+    /**
      * For `modify` intents: the per-leg take-profit quantity, read off the
      * nested TP/SL payload shape via `qtyFields` — BUG-0505.
      */
@@ -1433,12 +1440,21 @@ class OrderGate {
         if (intent.endpoint === "/api/tpsl") return null;
 
         const { payload, displayed } = intent;
+        if (displayed.reduceOnly === true) return null;
+
         const qtyStated = payload.qty !== undefined || displayed.modifyQuantity !== undefined;
         if (!qtyStated) return null;
 
-        const qty = toDecimal(payload.qty) ?? toDecimal(displayed.modifyQuantity);
+        const qty =
+            payload.qty === undefined
+                ? toDecimal(displayed.modifyQuantity)
+                : toDecimal(payload.qty);
         const pricePath = intent.priceFields?.price ?? DEFAULT_PRICE_FIELDS.price;
-        const price = toDecimal(resolvePath(payload, pricePath)) ?? toDecimal(displayed.entryPrice);
+        const rawPrice = resolvePath(payload, pricePath);
+        const price =
+            rawPrice === undefined
+                ? toDecimal(displayed.entryPrice)
+                : toDecimal(rawPrice);
 
         const leverage = toDecimal(displayed.leverage);
         const effectiveLeverage = leverage !== null && leverage.gt(0) ? leverage : new Decimal(1);
@@ -1468,30 +1484,38 @@ class OrderGate {
 
         // A live amend whose verified incremental margin is <= 0 frees or holds
         // reserved margin — genuinely no new exposure. Allow it even when
-        // `availableMargin` is 0 or the live balance is unconfirmed (BUG-0947).
+        // `availableMargin` is 0 or the live balance is unconfirmed (BUG-0947),
+        // without recording `availableMargin` because no balance comparison ran.
         if (required !== null && required.lte(0)) {
-            if (displayed.availableMargin !== undefined && displayed.availableMargin.isFinite()) {
-                checked.push("availableMargin");
-            }
             return null;
         }
 
         // BUG-0947 parity: manual live exposure-increasing modifies require a
-        // confirmed, fresh, account-epoch-matched balance basis when registered.
-        // Do not compare `displayed.accountSize` against `basis`: a modify is
-        // not sized from the calculator's accountSize field.
+        // confirmed, fresh, account-epoch-matched balance basis when registered,
+        // and `displayed.accountSize` must not exceed it (since `rmsService`
+        // evaluates `maxPositionSizePercent` against `displayed.accountSize`).
         if (
             displayed.paperMode !== true &&
             intent.origin !== "bot" &&
             balanceBasis !== null
         ) {
             checked.push("balanceBasis");
-            if (balanceBasis() === null) {
+            const basis = balanceBasis();
+            if (basis === null) {
                 return {
                     field: "accountSize",
                     reason: "stale",
                     messageKey: "orderGate.liveBalanceUnconfirmed",
                     values: {},
+                };
+            }
+            const size = displayed.accountSize;
+            if (size !== undefined && !size.lte(basis)) {
+                return {
+                    field: "accountSize",
+                    reason: "riskLimit",
+                    messageKey: "orderGate.accountSizeAboveBalance",
+                    values: { limit: basis.toString(), actual: size.toString() },
                 };
             }
         }
@@ -1810,8 +1834,15 @@ class OrderGate {
         ];
 
         for (const [field, expected, raw, orderTypePath, boundByPosition] of pairs) {
+            if (raw === undefined || raw === null || raw === "") continue;
             const actual = toDecimal(raw);
-            if (actual === null) continue;
+            if (actual === null) {
+                if (expected !== undefined) {
+                    checked.push(field);
+                    return mismatch(field, expected.toString(), String(raw));
+                }
+                continue;
+            }
             if (expected === undefined) {
                 checked.push(field);
                 return missing("qty.inputs");

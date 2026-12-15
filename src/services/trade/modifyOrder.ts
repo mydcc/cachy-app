@@ -312,20 +312,28 @@ async function modifyOrder(params: ModifyOrderParams) {
     }
     const balanceForMode = ports.usdtBalance();
 
-    // Credit resting order's reserved margin only when unfilled and not reduceOnly;
-    // partial fills freeze only their unfilled remainder, so omitting `previousPrice`
-    // fails closed to full amended notional rather than over-crediting.
-    let hasPartialFill = false;
-    if (liveOrder.filled !== undefined && liveOrder.filled !== "") {
+    // Credit resting order's reserved margin only when positively proven unfilled
+    // (explicit finite filled === 0 and an unfilled status) and not reduceOnly.
+    // Missing, negative, or non-zero `filled`, partial-fill statuses, and
+    // reduceOnly orders omit `previousPrice` (failing closed on partial fills;
+    // reduceOnly itself is exempted via `displayed.reduceOnly`).
+    const UNFILLED_ORDER_STATUSES = new Set(["NEW", "INIT"]);
+    const statusUpper = typeof liveOrder.status === "string" ? liveOrder.status.toUpperCase() : "";
+    let isUnfilled = false;
+    if (
+        UNFILLED_ORDER_STATUSES.has(statusUpper) &&
+        liveOrder.filled !== undefined &&
+        liveOrder.filled !== ""
+    ) {
         try {
             const filled = new Decimal(liveOrder.filled);
-            hasPartialFill = !filled.isFinite() || filled.gt(0);
+            isUnfilled = filled.isFinite() && filled.eq(0);
         } catch {
-            hasPartialFill = true;
+            isUnfilled = false;
         }
     }
     let previousPrice: Decimal | undefined;
-    if (!hasPartialFill && liveOrder.reduceOnly !== true && liveOrder.price) {
+    if (isUnfilled && liveOrder.reduceOnly !== true && liveOrder.price) {
         try {
             const parsed = new Decimal(liveOrder.price);
             previousPrice = parsed.isFinite() && parsed.gt(0) ? parsed : undefined;
@@ -354,6 +362,7 @@ async function modifyOrder(params: ModifyOrderParams) {
             // the new quantity against this one (BUG-0548).
             previousQuantity: liveAmount,
             previousPrice,
+            reduceOnly: liveOrder.reduceOnly === true ? true : undefined,
             accountSize,
             leverage,
             availableMargin: balanceForMode?.available,

@@ -27,13 +27,16 @@
 
 import { migrateAccounts } from "../stores/settings/accounts";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { Decimal } from "decimal.js";
 import { tradeService } from "./tradeService";
 import { rmsService } from "./rmsService";
-import { orderGate, type OrderIntent } from "./orderGate";
+import { orderGate, registerBalanceBasis, type OrderIntent } from "./orderGate";
+import { paperExchange, setPaperPriceFeed } from "./paperExchange";
 import { tradeState } from "../stores/trade.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { riskState } from "../stores/riskLimits.svelte";
 import { accountState } from "../stores/account.svelte";
+import { paperState } from "../stores/paperTrading.svelte";
 import type { NormalizedOrder } from "../types/exchange";
 
 vi.mock("$app/env", () => ({ browser: true, dev: true }));
@@ -88,7 +91,7 @@ function liveOrder(overrides: Partial<NormalizedOrder> = {}): NormalizedOrder {
         price: "50000",
         amount: "0.2",
         filled: "0",
-        status: "open",
+        status: "NEW",
         time: Date.now(),
         fee: "0",
         realizedPNL: "0",
@@ -138,6 +141,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    registerBalanceBasis(null);
+    setPaperPriceFeed(null);
+    paperState.setEnabled(false);
+    paperState.resetBook();
     tradeState.accountSize = originalAccountSize;
     accountState.reset();
     rmsService.uninstallGateHooks();
@@ -477,5 +484,88 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
         expect(verdict.approved).toBe(true);
         expect(verdict.checked).toContain("availableMarginUnmeasured");
         expect(verdict.checked).not.toContain("availableMargin");
+    });
+
+    it("exempts reduceOnly modifies from margin ceiling and balanceBasis at service level", async () => {
+        registerBalanceBasis(() => null);
+        const wire = mockLive({
+            reduceOnly: true,
+            side: "SELL",
+            price: "51000",
+            amount: "0.5",
+            leverage: "10",
+            tpPrice: undefined,
+            slPrice: undefined,
+        });
+        accountState.hydrateBalance({ available: "100", margin: "0", frozen: "0" }, "live");
+
+        await tradeService.modifyOrder({ orderId: "o-9", price: "50500" });
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "0.3" });
+        expect(wire).toHaveBeenCalledTimes(2);
+    });
+
+    it("enforces confirmed balanceBasis and accountSize <= basis through tradeService.modifyOrder", async () => {
+        const wire = mockLive({ leverage: "10", tpPrice: undefined });
+        accountState.hydrateBalance({ available: "6000", margin: "0", frozen: "1000" }, "live");
+
+        // Unconfirmed balanceBasis refuses enlarging modify, allows reducing modify
+        registerBalanceBasis(() => null);
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: { messageKey: "orderGate.liveBalanceUnconfirmed" },
+        });
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "0.1" });
+        expect(wire).toHaveBeenCalledTimes(1);
+
+        // Confirmed balanceBasis < tradeState.accountSize refuses enlarging modify
+        tradeState.accountSize = "1000";
+        registerBalanceBasis(() => new Decimal(500));
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: { messageKey: "orderGate.accountSizeAboveBalance" },
+        });
+
+        // Confirmed balanceBasis >= tradeState.accountSize approves funded enlarging modify
+        registerBalanceBasis(() => new Decimal(1000));
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "1" });
+        expect(wire).toHaveBeenCalledTimes(2);
+    });
+
+    it("unwraps paper getOrderDetail envelope so real tradeService.modifyOrder enforces 10x margin in paper mode", async () => {
+        paperState.resetBook();
+        paperState.setEnabled(true);
+        setPaperPriceFeed((s) => (s === "BTCUSDT" ? new Decimal(50000) : null));
+
+        const placed = (await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "LIMIT",
+            qty: "0.2",
+            price: "50000",
+            leverage: "10",
+        })) as { data: { orderId: string } };
+        accountState.hydrateBalance({ available: "6000", margin: "0", frozen: "0" }, "paper");
+
+        // 1 × 50 000 / 10 = 5 000 <= 6 000 => succeeds through real getOrderDetail + paperExchange
+        await tradeService.modifyOrder({ orderId: placed.data.orderId, qty: "1" });
+        expect(paperState.orders[0]?.qty).toBe("1");
+
+        // 1.5 × 50 000 / 10 = 7 500 > 6 000 => refused at gate
+        await expect(
+            tradeService.modifyOrder({ orderId: placed.data.orderId, qty: "1.5" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "6000", actual: "7500" },
+            },
+        });
+        expect(paperState.orders[0]?.qty).toBe("1");
     });
 });
