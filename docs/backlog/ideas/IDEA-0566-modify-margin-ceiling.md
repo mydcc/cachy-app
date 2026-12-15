@@ -2,7 +2,7 @@
 id: IDEA-0566
 title: Prospective margin ceiling for quantity-increasing modifies
 type: idea
-status: ready
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -47,10 +47,10 @@ open's skip (recorded, not silent — see `availableMarginUnmeasured`).
 
 ## Acceptance criteria
 
-- [ ] A quantity-increasing modify whose resulting margin exceeds the free balance is refused with `insufficientMargin`
-- [ ] A funded increase still passes; price-only and reducing modifies are unaffected (regression tests)
-- [ ] Absent balance on a modify records the skip instead of silently passing
-- [ ] `npm run backlog:check` passes with this item (the index is generated on demand and never committed)
+- [x] A quantity-increasing modify whose resulting margin exceeds the free balance is refused with `insufficientMargin`
+- [x] A funded increase still passes; price-only and reducing modifies are unaffected (regression tests)
+- [x] Absent balance on a modify records the skip instead of silently passing
+- [x] `npm run backlog:check` passes with this item (the index is generated on demand and never committed)
 
 ## Links
 

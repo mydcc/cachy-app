@@ -1373,15 +1373,18 @@ class OrderGate {
 
     /**
      * Leverage, margin mode and available margin, for intents that open
-     * exposure.
+     * exposure or amend a resting order's exposure (IDEA-0566).
      *
      * Leverage / margin mode:
      * Only meaningful when opening exposure. A reduce-only close inherits
      * the position's own leverage; re-checking it there would refuse valid
      * closes whenever the cached account read had gone stale — the exact
-     * situation in which closing matters most.
+     * situation in which closing matters most. A `modify` runs
+     * `checkModifyMargin` directly without `checkAccountState` or
+     * `checkBalanceBasis` so existing orders do not require a fresh
+     * `accountStateAt`.
      *
-     * Available margin (FEAT-0334, BUG-0549):
+     * Available margin (FEAT-0334, BUG-0549, IDEA-0566):
      * An add's size is the trader's own number and nothing else limits it,
      * so the balance is its only ceiling. An open is sized from account
      * size and risk, but the calculator can still show a required margin
@@ -1389,14 +1392,35 @@ class OrderGate {
      * then, and this refuses it here if it is asked for anyway. A balance
      * that has not loaded still skips an open (that refusal belongs to the
      * add, BUG-0511): an open keeps its risk-derived size check either way.
+     * A non-TP/SL modify carrying a quantity follows the open rule.
      */
     private checkExposure(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        if (intent.kind === "modify") {
+            return this.checkModifyMargin(intent, checked);
+        }
         if (intent.kind !== "open" && intent.kind !== "add" && intent.kind !== "grid") return null;
         return (
             this.checkAccountState(intent, checked) ??
             this.checkBalanceBasis(intent, checked) ??
             this.checkMargin(intent, checked)
         );
+    }
+
+    /**
+     * Prospective margin ceiling for `modify` intents (IDEA-0566, BUG-0568 parity).
+     *
+     * TP/SL plans (`/api/tpsl`) and quantity-less price-only modifies carry no
+     * new exposure and stay exempt without touching `checked`. Any modify that
+     * states a positive quantity (`payload.qty` first, `displayed.modifyQuantity`
+     * fallback — covering Bitget price-only modifies where `payload.qty` is
+     * omitted) is measured through `checkMargin`; an absent or non-finite
+     * balance records `availableMarginUnmeasured` and passes, matching `open`.
+     */
+    private checkModifyMargin(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        if (intent.endpoint === "/api/tpsl") return null;
+        const qty = toDecimal(intent.payload.qty) ?? toDecimal(intent.displayed.modifyQuantity);
+        if (qty === null || qty.lte(0)) return null;
+        return this.checkMargin(intent, checked, qty);
     }
 
     /** The registered risk limits (FEAT-0013). */
@@ -1766,7 +1790,7 @@ class OrderGate {
     }
 
     /**
-     * Whether the account can fund the add or open — FEAT-0334, BUG-0549.
+     * Whether the account can fund the add, open, or modify — FEAT-0334, BUG-0549, IDEA-0566.
      *
      * `qty × price / leverage` against the free margin the UI showed.
      * For an add this is the one ceiling: a reduce is bounded by the position
@@ -1807,7 +1831,11 @@ class OrderGate {
      * There is deliberately no locking here — the venue's matching engine
      * owns that race, not this gate.
      */
-    private checkMargin(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+    private checkMargin(
+        intent: OrderIntent,
+        checked: string[],
+        qtyOverride?: Decimal,
+    ): OrderRefusal | null {
         const { payload, displayed } = intent;
 
         const available = displayed.availableMargin;
@@ -1835,13 +1863,14 @@ class OrderGate {
             return null;
         }
 
-        const qty = toDecimal(payload.qty);
+        const qty = qtyOverride ?? toDecimal(payload.qty);
         if (qty === null) return null;
 
-        // The limit price for a limit add, the previewed mark for a market
-        // one — `entryPrice` carries whichever the caller committed to.
-        const price = toDecimal(resolvePath(payload, "price")) ?? displayed.entryPrice;
-        if (price === undefined || price === null || price.lte(0)) return null;
+        // The limit price for a limit add/modify, the previewed mark for a
+        // market one — `entryPrice` carries whichever the caller committed to.
+        const pricePath = intent.priceFields?.price ?? DEFAULT_PRICE_FIELDS.price;
+        const price = toDecimal(resolvePath(payload, pricePath)) ?? toDecimal(displayed.entryPrice);
+        if (price === null || price.lte(0)) return null;
 
         checked.push("availableMargin");
 

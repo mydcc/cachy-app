@@ -72,6 +72,7 @@ function ports(overrides: Partial<ModifyOrderPorts> = {}): ModifyOrderPorts {
         },
         activeVenue: () => "bitunix",
         accountSizeText: () => "10000",
+        usdtBalance: () => undefined,
         ...overrides,
     };
 }
@@ -286,4 +287,50 @@ describe("modifyOrder lane", () => {
         ).rejects.toBeInstanceOf(OrderRefusedError);
         expect(gatedRequest).not.toHaveBeenCalled();
     });
+
+    it("forwards availableMargin, availableMarginAt, and valid live leverage to the gate", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const svc = createModifyOrderService(
+            ports({
+                getOrderDetail: async () => ({ ...liveOrder(), leverage: "15" }),
+                gatedRequest,
+                usdtBalance: () => ({ available: new Decimal("2500"), at: 987654 }),
+            }),
+        );
+
+        await svc.modifyOrder({ orderId: "o1", qty: new Decimal("0.7") });
+
+        expect(seen).toHaveLength(1);
+        const intent = seen[0] as { displayed: Record<string, unknown> };
+        expect((intent.displayed["leverage"] as Decimal).toString()).toBe("15");
+        expect((intent.displayed["availableMargin"] as Decimal).toString()).toBe("2500");
+        expect(intent.displayed["availableMarginAt"]).toBe(987654);
+    });
+
+    it.each([undefined, "", "0", "-5", "bogus"])(
+        "maps absent or unusable live leverage (%s) to undefined without throwing",
+        async (rawLeverage) => {
+            const seen: unknown[] = [];
+            const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+                seen.push(intent);
+                return { code: "0" };
+            });
+            const svc = createModifyOrderService(
+                ports({
+                    getOrderDetail: async () => ({ ...liveOrder(), leverage: rawLeverage }),
+                    gatedRequest,
+                }),
+            );
+
+            await svc.modifyOrder({ orderId: "o1", qty: new Decimal("0.7") });
+
+            expect(seen).toHaveLength(1);
+            const intent = seen[0] as { displayed: Record<string, unknown> };
+            expect(intent.displayed["leverage"]).toBeUndefined();
+        },
+    );
 });

@@ -48,6 +48,8 @@ export interface ModifyOrderPorts {
     activeVenue(): TpSlVenue;
     /** Account equity text for the percentage position-size cap. */
     accountSizeText(): string;
+    /** Free-balance reading for the active mode (IDEA-0566, BUG-0565). */
+    usdtBalance(): { available: Decimal; at: number } | undefined;
 }
 
 export interface ModifyOrderService {
@@ -295,6 +297,21 @@ async function modifyOrder(params: ModifyOrderParams) {
     } catch {
         liveAmount = undefined;
     }
+
+    // Parse the live order's own leverage (finite and > 0); never fall back
+    // to tradeState.remoteLeverage, which may belong to another symbol.
+    // When absent/unusable, checkMargin falls back to 1x full notional.
+    let leverage: Decimal | undefined;
+    if (liveOrder.leverage !== undefined && liveOrder.leverage !== "") {
+        try {
+            const parsed = new Decimal(liveOrder.leverage);
+            leverage = parsed.isFinite() && parsed.gt(0) ? parsed : undefined;
+        } catch {
+            leverage = undefined;
+        }
+    }
+    const balanceForMode = ports.usdtBalance();
+
     return await ports.gatedRequest({
         kind: "modify",
         endpoint: "/api/orders",
@@ -315,6 +332,9 @@ async function modifyOrder(params: ModifyOrderParams) {
             // the new quantity against this one (BUG-0548).
             previousQuantity: liveAmount,
             accountSize,
+            leverage,
+            availableMargin: balanceForMode?.available,
+            availableMarginAt: balanceForMode?.at,
         },
     });
 }

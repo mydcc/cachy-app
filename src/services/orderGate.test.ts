@@ -1847,3 +1847,218 @@ describe("balance basis (BUG-0947)", () => {
         expect(orderGate.verify(intent).checked).not.toContain("balanceBasis");
     });
 });
+
+describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () => {
+    function enlargingModify(overrides: Partial<OrderIntent["displayed"]> = {}): OrderIntent {
+        return {
+            kind: "modify",
+            endpoint: "/api/orders",
+            payload: {
+                type: "modify-order",
+                orderId: "o-9",
+                symbol: "BTCUSDT",
+                qty: "1",
+                price: "50000",
+            },
+            displayed: {
+                ...ACCOUNT,
+                symbol: "BTCUSDT",
+                orderId: "o-9",
+                entryPrice: new Decimal(50000),
+                modifyQuantity: new Decimal(1),
+                previousQuantity: new Decimal("0.2"),
+                leverage: new Decimal(10),
+                availableMargin: new Decimal(1000),
+                ...overrides,
+            },
+        };
+    }
+
+    it("refuses a quantity-increasing modify whose resulting margin exceeds availableMargin", () => {
+        // 1 × 50000 / 10 = 5000 > 1000
+        const verdict = orderGate.verify(enlargingModify());
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "availableMargin",
+            reason: "riskLimit",
+            messageKey: "orderGate.insufficientMargin",
+            values: {
+                field: "availableMargin",
+                limit: "1000",
+                actual: "5000",
+            },
+        });
+        expect(verdict.checked).toContain("availableMargin");
+    });
+
+    it("approves a funded quantity-increasing modify and exact-boundary margin", () => {
+        const funded = orderGate.verify(enlargingModify({ availableMargin: new Decimal(6000) }));
+        expect(funded.approved).toBe(true);
+        expect(funded.checked).toContain("availableMargin");
+
+        const exact = orderGate.verify(enlargingModify({ availableMargin: new Decimal(5000) }));
+        expect(exact.approved).toBe(true);
+        expect(exact.checked).toContain("availableMargin");
+    });
+
+    it("records availableMarginUnmeasured when balance is absent or non-finite on a measured modify", () => {
+        const absent = orderGate.verify(enlargingModify({ availableMargin: undefined }));
+        expect(absent.approved).toBe(true);
+        expect(absent.checked).not.toContain("availableMargin");
+        expect(absent.checked).toContain("availableMarginUnmeasured");
+
+        for (const nonFinite of [new Decimal(NaN), new Decimal(Infinity)]) {
+            const verdict = orderGate.verify(enlargingModify({ availableMargin: nonFinite }));
+            expect(verdict.approved).toBe(true);
+            expect(verdict.checked).not.toContain("availableMargin");
+            expect(verdict.checked).toContain("availableMarginUnmeasured");
+        }
+    });
+
+    it("falls back to 1x notional when leverage is absent, non-positive, or non-finite", () => {
+        // 1 × 50000 = 50000 > 10000
+        for (const lev of [undefined, new Decimal(0), new Decimal(-5), new Decimal(NaN)]) {
+            const verdict = orderGate.verify(
+                enlargingModify({ leverage: lev, availableMargin: new Decimal(10000) }),
+            );
+            expect(verdict.approved).toBe(false);
+            expect(verdict.refusal?.messageKey).toBe("orderGate.insufficientMargin");
+            expect(verdict.refusal?.values.actual).toBe("50000");
+        }
+    });
+
+    it("approves a reducing modify at a sane funded price", () => {
+        const intent = enlargingModify({
+            modifyQuantity: new Decimal("0.1"),
+            previousQuantity: new Decimal("0.2"),
+            availableMargin: new Decimal(1000),
+        });
+        intent.payload.qty = "0.1";
+        // 0.1 × 50000 / 10 = 500 <= 1000
+        const verdict = orderGate.verify(intent);
+        expect(verdict.approved).toBe(true);
+        expect(verdict.checked).toContain("availableMargin");
+    });
+
+    it("refuses a reducing modify whose inflated price exceeds availableMargin (BUG-0568 parity)", () => {
+        const intent = enlargingModify({
+            entryPrice: new Decimal(500000),
+            modifyQuantity: new Decimal("0.9"),
+            previousQuantity: new Decimal(1),
+            availableMargin: new Decimal(10000),
+        });
+        intent.payload.qty = "0.9";
+        intent.payload.price = "500000";
+        // 0.9 × 500000 / 10 = 45000 > 10000
+        const verdict = orderGate.verify(intent);
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal?.messageKey).toBe("orderGate.insufficientMargin");
+        expect(verdict.refusal?.values).toMatchObject({ limit: "10000", actual: "45000" });
+    });
+
+    it("refuses an equal-quantity modify with inflated price, including Bitget shape without payload.qty", () => {
+        const intent = enlargingModify({
+            provider: "bitget",
+            entryPrice: new Decimal(500000),
+            modifyQuantity: new Decimal("0.9"),
+            previousQuantity: new Decimal("0.9"),
+            availableMargin: new Decimal(10000),
+        });
+        delete intent.payload.qty;
+        intent.payload.price = "500000";
+        // 0.9 × 500000 / 10 = 45000 > 10000
+        const verdict = orderGate.verify(intent);
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal?.messageKey).toBe("orderGate.insufficientMargin");
+    });
+
+    it("keeps quantity-less price-only modifies exempt without touching availableMargin checks", () => {
+        const intent: OrderIntent = {
+            kind: "modify",
+            endpoint: "/api/orders",
+            payload: {
+                type: "modify-order",
+                orderId: "o-9",
+                symbol: "BTCUSDT",
+                price: "500000",
+            },
+            displayed: {
+                ...ACCOUNT,
+                symbol: "BTCUSDT",
+                orderId: "o-9",
+                entryPrice: new Decimal(500000),
+                availableMargin: new Decimal(1),
+            },
+        };
+        const withTinyBalance = orderGate.verify(intent);
+        expect(withTinyBalance.approved).toBe(true);
+        expect(withTinyBalance.checked).not.toContain("availableMargin");
+        expect(withTinyBalance.checked).not.toContain("availableMarginUnmeasured");
+
+        delete intent.displayed.availableMargin;
+        const withoutBalance = orderGate.verify(intent);
+        expect(withoutBalance.approved).toBe(true);
+        expect(withoutBalance.checked).not.toContain("availableMargin");
+        expect(withoutBalance.checked).not.toContain("availableMarginUnmeasured");
+    });
+
+    it("keeps TP/SL modifies exempt without touching availableMargin checks", () => {
+        const intent: OrderIntent = {
+            kind: "modify",
+            endpoint: "/api/tpsl",
+            payload: {
+                exchange: "bitunix",
+                action: "place",
+                symbol: "BTCUSDT",
+                params: {
+                    symbol: "BTCUSDT",
+                    positionId: "pos-1",
+                    slPrice: "49500",
+                    slQty: "0.3",
+                    slStopType: "MARK_PRICE",
+                    slOrderType: "MARKET",
+                },
+            },
+            displayed: {
+                ...ACCOUNT,
+                symbol: "BTCUSDT",
+                positionId: "pos-1",
+                positionSide: "LONG",
+                entryPrice: new Decimal(50000),
+                positionAmount: new Decimal("0.5"),
+                stopLossPrice: new Decimal(49500),
+                stopLossQty: new Decimal("0.3"),
+                availableMargin: new Decimal(1),
+            },
+            priceFields: { takeProfit: "params.tpPrice", stopLoss: "params.slPrice" },
+            qtyFields: {
+                takeProfit: "params.tpQty",
+                takeProfitOrderType: "params.tpOrderType",
+                stopLoss: "params.slQty",
+                stopLossOrderType: "params.slOrderType",
+            },
+        };
+        const withTinyBalance = orderGate.verify(intent);
+        expect(withTinyBalance.approved).toBe(true);
+        expect(withTinyBalance.checked).not.toContain("availableMargin");
+        expect(withTinyBalance.checked).not.toContain("availableMarginUnmeasured");
+
+        delete intent.displayed.availableMargin;
+        const withoutBalance = orderGate.verify(intent);
+        expect(withoutBalance.approved).toBe(true);
+        expect(withoutBalance.checked).not.toContain("availableMargin");
+        expect(withoutBalance.checked).not.toContain("availableMarginUnmeasured");
+    });
+
+    it("refuses over-margin modify before transport runs", async () => {
+        const transport = vi.fn();
+        await expect(orderGate.submit(enlargingModify(), transport)).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+            },
+        });
+        expect(transport).not.toHaveBeenCalled();
+    });
+});

@@ -33,6 +33,7 @@ import { orderGate, type OrderIntent } from "./orderGate";
 import { tradeState } from "../stores/trade.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { riskState } from "../stores/riskLimits.svelte";
+import { accountState } from "../stores/account.svelte";
 import type { NormalizedOrder } from "../types/exchange";
 
 vi.mock("$app/env", () => ({ browser: true, dev: true }));
@@ -129,6 +130,7 @@ function wireParams(spy: ReturnType<typeof mockLive>): Record<string, unknown> {
 beforeEach(() => {
     vi.clearAllMocks();
     seen.length = 0;
+    accountState.reset();
     riskState.resetLimits();
     tradeState.accountSize = "1000";
     settingsState.apiProvider = "bitunix";
@@ -137,6 +139,7 @@ beforeEach(() => {
 
 afterEach(() => {
     tradeState.accountSize = originalAccountSize;
+    accountState.reset();
     rmsService.uninstallGateHooks();
     riskState.resetLimits();
     vi.restoreAllMocks();
@@ -372,5 +375,81 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
             refusal: { field: "maxLossPerTrade", reason: "riskLimit" },
         });
         expect(wire).not.toHaveBeenCalled();
+    });
+
+    it("refuses an over-margin quantity increase end to end before transport (IDEA-0566)", async () => {
+        const wire = mockLive({ leverage: "10" });
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "0" }, "live");
+
+        // 1 × 50 000 / 10 = 5 000 margin > 1 000 available
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                reason: "riskLimit",
+                messageKey: "orderGate.insufficientMargin",
+            },
+        });
+        expect(wire).not.toHaveBeenCalled();
+    });
+
+    it("approves a funded quantity increase end to end", async () => {
+        const wire = mockLive({ leverage: "10" });
+        accountState.hydrateBalance({ available: "5000", margin: "0", frozen: "0" }, "live");
+
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "1" });
+        expect(wire).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses a Bitget price-inflated equal-quantity amend past availableMargin", async () => {
+        settingsState.apiProvider = "bitget";
+        const wire = mockLive({ leverage: "10", amount: "0.2", tpPrice: undefined });
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "0" }, "live");
+
+        // 0.2 × 500 000 / 10 = 10 000 > 1 000
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", price: "500000" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+            },
+        });
+        expect(wire).not.toHaveBeenCalled();
+    });
+
+    it("approves a funded reducing amend and refuses a price-inflated reducing amend", async () => {
+        const wire = mockLive({ leverage: "10", amount: "0.2", tpPrice: undefined });
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "0" }, "live");
+
+        // 0.1 × 50 000 / 10 = 500 <= 1 000
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "0.1" });
+        expect(wire).toHaveBeenCalledTimes(1);
+
+        // 0.1 × 500 000 / 10 = 5 000 > 1 000
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "0.1", price: "500000" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+            },
+        });
+        expect(wire).toHaveBeenCalledTimes(1);
+    });
+
+    it("records availableMarginUnmeasured when balance is not loaded on a modify", async () => {
+        const wire = mockLive({ leverage: "10" });
+
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "1" });
+        expect(wire).toHaveBeenCalledTimes(1);
+        const verdict = realVerify(lastIntent());
+        expect(verdict.approved).toBe(true);
+        expect(verdict.checked).toContain("availableMarginUnmeasured");
+        expect(verdict.checked).not.toContain("availableMargin");
     });
 });
