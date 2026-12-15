@@ -39,6 +39,7 @@ vi.mock("../stores/settings.svelte", () => ({
 }));
 
 const journalSetMock = vi.hoisted(() => vi.fn());
+const journalApplySyncDiffMock = vi.hoisted(() => vi.fn());
 const journalFlushMock = vi.hoisted(() => vi.fn(async () => {}));
 const journalEntriesMock = vi.hoisted(() => ({ current: [] as unknown[] }));
 const journalBeyondLimitMock = vi.hoisted(() => ({ current: [] as unknown[] }));
@@ -63,6 +64,25 @@ vi.mock("../stores/journal.svelte", () => ({
             return ids;
         },
         set: journalSetMock,
+        applySyncDiff: (diff: {
+            upserts: ReadonlyArray<{ id: string | number; date: string }>;
+            deleteIds?: ReadonlyArray<string | number>;
+            sortByDateDesc?: boolean;
+        }) => {
+            const res = journalApplySyncDiffMock(diff);
+            if (res === false) return false;
+            const deleteSet = new Set((diff.deleteIds ?? []).map(String));
+            const upsertIds = new Set(diff.upserts.map((u) => String(u.id)));
+            const next = (journalEntriesMock.current as Array<{ id: string | number; date: string }>).filter(
+                (e) => !deleteSet.has(String(e.id)) && !upsertIds.has(String(e.id)),
+            );
+            next.push(...diff.upserts);
+            if (diff.sortByDateDesc) {
+                next.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            }
+            journalEntriesMock.current = next;
+            return true;
+        },
         flush: journalFlushMock,
     },
 }));
@@ -111,6 +131,7 @@ vi.mock("./feeRateService", () => ({
 }));
 
 import { syncService } from "./syncService";
+import { riskState } from "../stores/riskLimits.svelte";
 
 function okResponse(body: unknown) {
     return { ok: true, json: async () => body };
@@ -135,9 +156,9 @@ function historyPosition() {
 }
 
 function lastJournalWrite(): unknown[] {
-    const calls = journalSetMock.mock.calls;
-    expect(calls.length).toBeGreaterThan(0);
-    return calls[calls.length - 1][0] as unknown[];
+    expect(journalApplySyncDiffMock).toHaveBeenCalled();
+    expect(journalSetMock).not.toHaveBeenCalled();
+    return journalEntriesMock.current;
 }
 
 beforeEach(() => {
@@ -243,7 +264,9 @@ describe("FEAT-0879 review #8 — a live grid's position is not imported a secon
 
         await syncService.syncBitunixPositions();
 
-        const imported = journalSetMock.mock.calls.flatMap(([entries]) => entries as { tradeId?: string }[]);
+        const imported = journalApplySyncDiffMock.mock.calls.flatMap(
+            ([diff]) => (diff as { upserts: Array<{ tradeId?: string }> }).upserts,
+        );
         // Counted twice, the day's loss would stop the trader at half the limit.
         expect(imported.some((e) => e.tradeId === "POS-1")).toBe(false);
     });
@@ -261,7 +284,9 @@ describe("FEAT-0879 review #8 — a live grid's position is not imported a secon
 
         await syncService.syncBitunixPositions();
 
-        const imported = journalSetMock.mock.calls.flatMap(([entries]) => entries as { tradeId?: string }[]);
+        const imported = journalApplySyncDiffMock.mock.calls.flatMap(
+            ([diff]) => (diff as { upserts: Array<{ tradeId?: string }> }).upserts,
+        );
         expect(imported.some((e) => e.tradeId === "POS-2")).toBe(false);
     });
 
@@ -293,7 +318,9 @@ describe("FEAT-0879 review #8 — a live grid's position is not imported a secon
             gridStoreMock.states = {};
         }
 
-        const imported = journalSetMock.mock.calls.flatMap(([entries]) => entries as { tradeId?: string }[]);
+        const imported = journalApplySyncDiffMock.mock.calls.flatMap(
+            ([diff]) => (diff as { upserts: Array<{ tradeId?: string }> }).upserts,
+        );
         expect(imported.some((e) => e.tradeId === "POS-3")).toBe(false);
         // The short side is the trader's own: it is imported as before.
         expect(imported.some((e) => e.tradeId === "POS-4")).toBe(true);
@@ -320,14 +347,15 @@ describe("FEAT-0879 review 3 R13 — a grid's round trip the position id never r
 
     async function imported(entry: Record<string, unknown>) {
         journalEntriesMock.current = [entry];
+        journalApplySyncDiffMock.mockClear();
         journalSetMock.mockClear();
         appFetchMock.mockImplementation(async (url: string) => {
             if (url === "/api/sync/positions-history") return okResponse({ data: [historyPosition()] });
             return okResponse({ data: [] });
         });
         await syncService.syncBitunixPositions();
-        return journalSetMock.mock.calls
-            .flatMap(([entries]) => entries as { tradeId?: string }[])
+        return journalApplySyncDiffMock.mock.calls
+            .flatMap(([diff]) => (diff as { upserts: Array<{ tradeId?: string }> }).upserts)
             .some((e) => e.tradeId === "POS-1");
     }
 
@@ -419,10 +447,25 @@ describe("BUG-0956 — syncService deduplicates beyondLimit tradeIds and bot ven
 
         await syncService.syncBitunixPositions();
 
-        const importedIds = journalSetMock.mock.calls
-            .flatMap(([entries]) => entries as { tradeId?: string }[])
+        const importedIds = journalApplySyncDiffMock.mock.calls
+            .flatMap(([diff]) => (diff as { upserts: Array<{ tradeId?: string }> }).upserts)
             .map((e) => e.tradeId);
         expect(importedIds).not.toContain("HIST-100");
         expect(importedIds).not.toContain("BOT-POS-200");
+    });
+
+    it("does not call recordHistorySync() when applySyncDiff refuses the write (FEAT-0964)", async () => {
+        const recordSpy = vi.spyOn(riskState, "recordHistorySync");
+        journalApplySyncDiffMock.mockReturnValueOnce(false);
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-history") return okResponse({ data: [historyPosition()] });
+            return okResponse({ data: [] });
+        });
+
+        await syncService.syncBitunixPositions();
+
+        expect(journalApplySyncDiffMock).toHaveBeenCalledTimes(1);
+        expect(journalSetMock).not.toHaveBeenCalled();
+        expect(recordSpy).not.toHaveBeenCalled();
     });
 });
