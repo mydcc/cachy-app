@@ -2083,6 +2083,8 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
         delete missingPrice.payload.price;
         const missingVerdict = orderGate.verify(missingPrice);
         expect(missingVerdict.approved).toBe(false);
+        expect(missingVerdict.checked).not.toContain("availableMargin");
+        expect(missingVerdict.checked).toContain("price");
         expect(missingVerdict.refusal).toMatchObject({
             field: "price",
             reason: "missing",
@@ -2092,7 +2094,10 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
         // Zero price + finite availableMargin -> refused
         const zeroPrice = enlargingModify({ entryPrice: new Decimal(0) });
         zeroPrice.payload.price = "0";
-        expect(orderGate.verify(zeroPrice).refusal).toMatchObject({
+        const zeroPriceVerdict = orderGate.verify(zeroPrice);
+        expect(zeroPriceVerdict.checked).not.toContain("availableMargin");
+        expect(zeroPriceVerdict.checked).toContain("price");
+        expect(zeroPriceVerdict.refusal).toMatchObject({
             field: "price",
             reason: "missing",
             messageKey: "orderGate.missing",
@@ -2102,7 +2107,10 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
         for (const badPrice of ["NaN", "Infinity"]) {
             const intent = enlargingModify({ entryPrice: undefined });
             intent.payload.price = badPrice;
-            expect(orderGate.verify(intent).refusal).toMatchObject({
+            const badPriceVerdict = orderGate.verify(intent);
+            expect(badPriceVerdict.checked).not.toContain("availableMargin");
+            expect(badPriceVerdict.checked).toContain("price");
+            expect(badPriceVerdict.refusal).toMatchObject({
                 field: "price",
                 reason: "missing",
                 messageKey: "orderGate.missing",
@@ -2125,6 +2133,8 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             delete intent.payload.qty;
             const verdict = orderGate.verify(intent);
             expect(verdict.approved).toBe(false);
+            expect(verdict.checked).not.toContain("availableMargin");
+            expect(verdict.checked).toContain("qty");
             expect(verdict.refusal).toMatchObject({
                 field: "qty",
                 reason: "missing",
@@ -2166,6 +2176,8 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             intent.payload.price = badPayloadPrice;
             const verdict = orderGate.verify(intent);
             expect(verdict.approved).toBe(false);
+            expect(verdict.checked).not.toContain("availableMargin");
+            expect(verdict.checked).toContain("price");
             expect(verdict.refusal).toMatchObject({
                 field: "price",
                 reason: "missing",
@@ -2183,6 +2195,8 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             intent.payload.price = badPayloadPrice;
             const verdict = orderGate.verify(intent);
             expect(verdict.approved).toBe(false);
+            expect(verdict.checked).not.toContain("availableMargin");
+            expect(verdict.checked).toContain("price");
             expect(verdict.refusal).toMatchObject({
                 field: "price",
                 reason: "missing",

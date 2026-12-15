@@ -1251,6 +1251,25 @@ describe("paperExchange — adding a leg modifies the plan (BUG-0687)", () => {
                 orderId: fedPlaced.data.orderId,
             })) as { leverage?: string };
             expect(fedDetail.leverage).toBe("15");
+
+            // Legacy / pre-feed orders without a stored leverage stay undefined (fail closed to 1x)
+            // even if a leverage feed is installed later.
+            setPaperLeverageFeed(() => null);
+            const preFeedPlaced = (await paperExchange.handle("/api/orders", {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                orderType: "LIMIT",
+                qty: "0.5",
+                price: "49000",
+            })) as { data: { orderId: string } };
+
+            setPaperLeverageFeed(() => new Decimal(20));
+            const preFeedDetail = (await paperExchange.handle("/api/orders", {
+                type: "order-detail",
+                orderId: preFeedPlaced.data.orderId,
+            })) as { leverage?: string };
+            expect(preFeedDetail.leverage).toBeUndefined();
         } finally {
             setPaperLeverageFeed(() => null);
         }

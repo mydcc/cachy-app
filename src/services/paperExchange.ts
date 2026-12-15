@@ -1534,9 +1534,10 @@ class PaperExchange {
     }
 
     private wireOrder(order: PaperOrder): Record<string, unknown> {
-        const leverage =
-            order.leverage ??
-            (order.reduceOnly ? undefined : paperFedLeverage(order.symbol)?.toString());
+        // Only expose placement-time leverage recorded on the order. Legacy or
+        // pre-feed orders without a stored value omit `leverage` so the gate
+        // fails closed to 1x rather than borrowing a mutated current feed.
+        const leverage = order.reduceOnly ? undefined : order.leverage;
         return {
             orderId: order.orderId,
             clientId: order.clientOrderId,

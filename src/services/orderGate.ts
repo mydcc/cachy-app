@@ -1496,6 +1496,7 @@ class OrderGate {
         // evaluates `maxPositionSizePercent` against `displayed.accountSize`).
         if (
             displayed.paperMode !== true &&
+            // Defensive parity with checkBalanceBasis (checkProvenance refuses live bot modifies earlier as botPaperOnly).
             intent.origin !== "bot" &&
             balanceBasis !== null
         ) {
@@ -1526,7 +1527,6 @@ class OrderGate {
             return null;
         }
 
-        checked.push("availableMargin");
         if (required === null || !required.isFinite()) {
             const badField =
                 qty === null || !qty.gt(0)
@@ -1534,8 +1534,13 @@ class OrderGate {
                     : price === null || !price.gt(0)
                       ? "price"
                       : "availableMargin";
+            if (!checked.includes(badField)) {
+                checked.push(badField);
+            }
             return missing(badField);
         }
+
+        checked.push("availableMargin");
 
         if (required.gt(available)) {
             return {

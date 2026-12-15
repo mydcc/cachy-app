@@ -434,9 +434,10 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
     });
 
     it("refuses a Bitget price-inflated equal-quantity amend past availableMargin", async () => {
-        // Note: Bitget server-side executeOrder does not yet implement `order-detail`;
-        // this test mocks `getOrderDetail` to verify gate enforcement for the Bitget
-        // `payload.qty === undefined` shape.
+        // Gate-shape coverage only: Bitget server-side executeOrder does not yet
+        // implement `order-detail` (pre-existing gap in restSigningPlan.ts /
+        // venues/bitget.ts), so this test mocks `getOrderDetail` to pin the
+        // Bitget `payload.qty === undefined` path.
         settingsState.apiProvider = "bitget";
         const wire = mockLive({ leverage: "10", amount: "0.2", tpPrice: undefined });
         accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "1000" }, "live");
@@ -452,6 +453,9 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
                 values: { limit: "1000", actual: "9000" },
             },
         });
+        const intent = lastIntent();
+        expect(intent.payload.qty).toBeUndefined();
+        expect(intent.displayed.modifyQuantity?.toString()).toBe("0.2");
         expect(wire).not.toHaveBeenCalled();
     });
 
