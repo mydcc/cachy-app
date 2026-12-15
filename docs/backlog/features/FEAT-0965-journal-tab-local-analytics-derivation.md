@@ -2,7 +2,7 @@
 id: FEAT-0965
 title: Scope journal analytics derivations to the active tab to avoid fan-out on large journals
 type: feature
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -26,9 +26,9 @@ While inactive tab child components (`JournalStatistics`, `JournalCharts`, `Jour
 
 ## Acceptance criteria
 
-- [ ] While Tab I (Table) is active, background journal mutations (`patchEntries` / `addEntry`) or live `gridMarks` ticks do not recompute Overview-only `performanceData` / `qualityData` pipelines or `botOptions`, and the selection `$effect` does not scan `processedTrades` when no rows are selected.
-- [ ] Switching to Overview, Deep Dive, or Bots immediately renders up-to-date metrics matching the full journal and active filters.
-- [ ] Existing `JournalContent` component tests and scale benchmarks pass without regressions.
+- [x] While Tab I (Table) is active, background journal mutations (`patchEntries` / `addEntry`) or live `gridMarks` ticks do not recompute Overview-only `performanceData` / `qualityData` pipelines or `botOptions`, and the selection `$effect` does not scan `processedTrades` when no rows are selected.
+- [x] Switching to Overview, Deep Dive, or Bots immediately renders up-to-date metrics matching the full journal and active filters.
+- [x] Existing `JournalContent` component tests and scale benchmarks pass without regressions.
 
 ## Out of scope
 

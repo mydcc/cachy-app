@@ -45,7 +45,6 @@
     import { browser } from "$app/env";
     import { getComputedColor } from "../../utils/colors";
     import type { WindowBase } from "../../lib/windows/WindowBase.svelte";
-    import type { Snippet } from "svelte";
     import type { JournalEntry, JournalTableRow, JournalGroupSummary } from "../../stores/types";
 
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
@@ -542,7 +541,7 @@
      */
     let gridMarks = $derived.by(() => {
         const map = new Map<string, GridMarkInput>();
-        if (tradeMode === "live") return map;
+        if (activeMainTab !== "bots" || tradeMode === "live") return map;
         void alertState.gridsVersion;
         let grids: ReturnType<typeof readGrids>;
         let runtimeStates: ReturnType<typeof readGridStates>;
@@ -628,13 +627,14 @@
     }
 
     let botNames = $derived.by(() => {
-        const names = new Map<string, string | null>();
         // Re-read when the journal or grid store moves.
         void journalState.entries.length;
         void alertState.gridsVersion;
-        const known = readBotNames();
-        for (const record of botRecords) {
-            names.set(record.botId, known.get(record.botId) ?? null);
+        const names = readBotNames();
+        for (const record of botRecordsBase) {
+            if (!names.has(record.botId)) {
+                names.set(record.botId, null);
+            }
         }
         return names;
     });
@@ -642,7 +642,7 @@
     let botOptions = $derived.by(() => {
         const seen = new Set<string>();
         const options: Array<{ id: string; label: string }> = [];
-        for (const record of botRecords) {
+        for (const record of botRecordsBase) {
             if (seen.has(record.botId)) continue;
             seen.add(record.botId);
             const name = botNames.get(record.botId);
@@ -650,6 +650,26 @@
                 id: record.botId,
                 label: name === null || name === undefined ? record.botId : name,
             });
+        }
+        if (tradeMode !== "live") {
+            void alertState.gridsVersion;
+            try {
+                for (const grid of readGrids()) {
+                    if (!seen.has(grid.id)) {
+                        seen.add(grid.id);
+                        const name = botNames.get(grid.id);
+                        options.push({
+                            id: grid.id,
+                            label:
+                                name === null || name === undefined
+                                    ? grid.id
+                                    : name,
+                        });
+                    }
+                }
+            } catch {
+                // degraded grid store leaves grid-only options empty
+            }
         }
         return options;
     });
@@ -696,48 +716,56 @@
         });
     });
 
-    let groupedTrades: JournalGroupSummary[] = $derived(
-        groupBySymbol
-            ? Object.entries(
-                  calculator.calculateSymbolPerformance(processedTrades),
-              ).map(([symbol, data]) => {
-                  const symbolTrades = processedTrades.filter((t) => t.symbol === symbol);
-                  let totalFees = new Decimal(0);
-                  let rrSum = new Decimal(0);
-                  let rrCount = 0;
+    let groupedTrades: JournalGroupSummary[] = $derived.by(() => {
+        if (activeMainTab !== "table" || !groupBySymbol) return [];
+        const tradesBySymbol = new Map<string, JournalEntry[]>();
+        for (const t of processedTrades) {
+            let bucket = tradesBySymbol.get(t.symbol);
+            if (!bucket) {
+                bucket = [];
+                tradesBySymbol.set(t.symbol, bucket);
+            }
+            bucket.push(t);
+        }
+        return Object.entries(
+            calculator.calculateSymbolPerformance(processedTrades),
+        ).map(([symbol, data]) => {
+            const symbolTrades = tradesBySymbol.get(symbol) ?? [];
+            let totalFees = new Decimal(0);
+            let rrSum = new Decimal(0);
+            let rrCount = 0;
 
-                  for (const t of symbolTrades) {
-                      const fee =
-                          t.totalFees && t.totalFees.gt(0)
-                              ? t.totalFees
-                              : new Decimal(t.entryFee || 0).plus(t.exitFee || 0);
-                      totalFees = totalFees.plus(fee);
-                      const rVal = calculateTradeRMultiple(t);
-                      if (rVal !== null) {
-                          rrSum = rrSum.plus(rVal);
-                          rrCount++;
-                      }
-                  }
+            for (const t of symbolTrades) {
+                const fee =
+                    t.totalFees && t.totalFees.gt(0)
+                        ? t.totalFees
+                        : new Decimal(t.entryFee || 0).plus(t.exitFee || 0);
+                totalFees = totalFees.plus(fee);
+                const rVal = calculateTradeRMultiple(t);
+                if (rVal !== null) {
+                    rrSum = rrSum.plus(rVal);
+                    rrCount++;
+                }
+            }
 
-                  return {
-                      id: `group-${symbol}`,
-                      symbol,
-                      isGroup: true as const,
-                      totalTrades: data.totalTrades,
-                      wonTrades: data.wonTrades,
-                      totalProfitLoss: data.totalProfitLoss,
-                      date: new Date().toISOString(),
-                      tradeType: "group" as const,
-                      entryPrice: new Decimal(0),
-                      totalNetProfit: data.totalProfitLoss,
-                      totalRR: rrCount > 0 ? rrSum.div(rrCount) : new Decimal(0),
-                      totalFees,
-                      status: "Group" as const,
-                      trades: symbolTrades,
-                  };
-              })
-            : [],
-    );
+            return {
+                id: `group-${symbol}`,
+                symbol,
+                isGroup: true as const,
+                totalTrades: data.totalTrades,
+                wonTrades: data.wonTrades,
+                totalProfitLoss: data.totalProfitLoss,
+                date: new Date().toISOString(),
+                tradeType: "group" as const,
+                entryPrice: new Decimal(0),
+                totalNetProfit: data.totalProfitLoss,
+                totalRR: rrCount > 0 ? rrSum.div(rrCount) : new Decimal(0),
+                totalFees,
+                status: "Group" as const,
+                trades: symbolTrades,
+            };
+        });
+    });
 
     let displayTrades: JournalTableRow[] = $derived(
         groupBySymbol ? groupedTrades : processedTrades,
@@ -752,6 +780,8 @@
     let bulkRepairingCount = $state(0);
     let bulkRepairDone = $state(0);
     let lastFilterSignature = "";
+    let lastPrunedTrades: JournalEntry[] | null = null;
+    let cachedVisibleIds: Set<string> | null = null;
 
     $effect(() => {
         const filterSignature = [
@@ -765,28 +795,34 @@
             filterDateStart,
             filterDateEnd,
         ].join("\0");
-        const currentFiltered = processedTrades;
-        const hasSelection = untrack(() => selectedIds.size > 0);
-        const visibleIds = hasSelection
-            ? new Set(currentFiltered.map((t) => String(t.id)))
-            : null;
+        const hasSelection = selectedIds.size > 0;
+        const trades = hasSelection ? processedTrades : null;
 
         untrack(() => {
             if (lastFilterSignature !== "" && filterSignature !== lastFilterSignature) {
                 if (selectedIds.size > 0) {
                     selectedIds = new Set();
                 }
-            } else if (visibleIds) {
+                lastPrunedTrades = null;
+                cachedVisibleIds = null;
+            } else if (trades) {
+                if (trades !== lastPrunedTrades || !cachedVisibleIds) {
+                    cachedVisibleIds = new Set(trades.map((t) => String(t.id)));
+                    lastPrunedTrades = trades;
+                }
                 let changed = false;
                 const pruned = new Set<string>();
                 for (const id of selectedIds) {
-                    if (visibleIds.has(id)) {
+                    if (cachedVisibleIds.has(id)) {
                         pruned.add(id);
                     } else {
                         changed = true;
                     }
                 }
                 if (changed) selectedIds = pruned;
+            } else {
+                lastPrunedTrades = null;
+                cachedVisibleIds = null;
             }
             lastFilterSignature = filterSignature;
         });
@@ -1075,18 +1111,25 @@
         activeMainTab = "table";
     }
 
+    let shouldComputeOverviewStats = $derived(
+        (activeMainTab as JournalMainTab) === "overview",
+    );
     let filteredPerformance = $derived(
-        calculator.calculatePerformanceStats(processedTrades),
+        shouldComputeOverviewStats
+            ? calculator.calculatePerformanceStats(processedTrades)
+            : null,
     );
     let filteredJournal = $derived(
-        calculator.calculateJournalStats(processedTrades),
+        shouldComputeOverviewStats
+            ? calculator.calculateJournalStats(processedTrades)
+            : null,
     );
 
     let performanceData = $derived({
         totalTrades: filteredPerformance?.totalTrades ?? 0,
         winRate: filteredPerformance ? filteredPerformance.winRate : null,
         totalPnl: filteredPerformance
-            ? (filteredJournal.totalNetProfit?.toNumber() ?? 0)
+            ? (filteredJournal?.totalNetProfit?.toNumber() ?? 0)
             : null,
         profitFactor:
             filteredPerformance && filteredPerformance.profitFactor.isFinite()
@@ -1125,9 +1168,13 @@
         }
     }
 
-    function setHeaderSnippet(node: HTMLElement, snippet: Snippet) {
-        if (win) win.headerSnippet = snippet;
-    }
+    $effect(() => {
+        if (!win) return;
+        win.headerSnippet = shouldComputeOverviewStats ? headerStats : null;
+        return () => {
+            win.headerSnippet = null;
+        };
+    });
 
     function openTradeDetail(trade: JournalEntry) {
         activeTradeIdForDetail = trade.id;
@@ -1176,7 +1223,6 @@
 
 <div
     class="journal-content-wrapper p-4 sm:p-6"
-    use:setHeaderSnippet={headerStats}
 >
     <!-- Top-Level Tab Switcher -->
     <div class="main-tab-nav mb-6 border-b border-[var(--border-color)] pb-3">
