@@ -54,9 +54,8 @@ Build the Bitunix account-sync owner behind ADR-0037, in shadow mode first:
       not refused (shadow report only, then enforced after promotion).
 - [ ] Test: push/REST divergence marks the account unconfirmed until the
       next agreement; an empty list from a failed read does not.
-- [ ] Promotion criteria (shadow duration / divergence budget) are written
-      into this item from the shadow evidence before enforcement is
-      switched on.
+- [ ] Promotion criteria (below) are all met and the shadow evidence is
+      reviewed in this item before enforcement is switched on.
 - [ ] 👤 Human review before enforcement (execution path, sizing basis).
 
 ## Out of scope
@@ -66,11 +65,29 @@ Build the Bitunix account-sync owner behind ADR-0037, in shadow mode first:
   ADR-0037 governs; changes need an amendment there.
 - Server-side sync of any account data (Class A never leaves the device).
 
+## Promotion criteria (shadow → enforcement)
+
+Calendar time is not the gate; observed events are. Enforcement starts
+only when shadow has seen all of the following — with active trading use
+this is days, not weeks; unused calendars do not count:
+
+- At least 3 active trading days with the sync owner running against the
+  live Bitunix account.
+- At least 10 account/venue/mode switches observed by the sync owner.
+- At least 5 WebSocket disconnect/reconnect cycles observed.
+- At least 1 real session with orders/fills flowing through the sync
+  (eager sync after place/close included).
+- Divergence rate below 0.1 % of reconciliation cycles, and every single
+  divergence explained in the shadow log (race window, channel gap or
+  mapping bug). One unexplained divergence blocks promotion.
+- Every would-refuse in the shadow log reviewed: none may be a refusal
+  enforcement would have issued wrongly.
+
+The numbers may be tightened from the first shadow data; loosening them
+needs the account holder's explicit word in this item.
+
 ## Open questions
 
-- Promotion threshold: how long shadow runs and how much divergence
-  blocks enforcement. Decided from the shadow evidence, before the
-  enforcement step — does not block starting shadow mode.
 - Whether submit-time refresh (IDEA-0563 option 2) is needed if shadow
   shows the 15 s window refusing too often.
 
