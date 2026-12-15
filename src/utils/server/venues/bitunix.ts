@@ -247,11 +247,16 @@ async function fetchBitunixOrderDetail(
         side: o.side,
         price: formatApiNum(o.price) || null,
         amount: formatApiNum(o.qty) || "0",
-        filled: formatApiNum(o.tradeQty) || "0",
+        // Preserve absence/invalidity as "" rather than fabricating "0" —
+        // `modifyOrder` requires an explicitly reported finite zero to credit
+        // a resting order's frozen margin.
+        filled: formatApiNum(o.tradeQty) ?? "",
         avgPrice: formatApiNum(o.avgPrice ?? o.averagePrice) || "0",
         realizedPNL: formatApiNum(o.realizedPNL) || "0",
         fee: formatApiNum(o.fee) || "0",
-        reduceOnly: Boolean(o.reduceOnly),
+        // Strict boolean check so a malformed truthy value (e.g. "false")
+        // never falsely marks a normal order as reduceOnly.
+        reduceOnly: o.reduceOnly === true,
         status: o.status || "UNKNOWN",
         time: (o.ctime && !isNaN(Number(o.ctime))) ? Number(o.ctime) : 0, // audit: safe — epoch-ms timestamp validation and conversion, not a financial value
         mtime: o.mtime,

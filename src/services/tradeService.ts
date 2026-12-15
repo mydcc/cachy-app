@@ -321,6 +321,7 @@ class TradeService {
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         activeVenue: () => settingsState.apiProvider || "bitunix",
         accountSizeText: () => tradeState.accountSize,
+        usdtBalance: () => this.usdtBalance(),
     });
     /**
      * Open lane (see ./trade/placeOrder). Same gate port, same rule:

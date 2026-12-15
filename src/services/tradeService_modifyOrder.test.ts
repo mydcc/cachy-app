@@ -27,12 +27,16 @@
 
 import { migrateAccounts } from "../stores/settings/accounts";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { Decimal } from "decimal.js";
 import { tradeService } from "./tradeService";
 import { rmsService } from "./rmsService";
-import { orderGate, type OrderIntent } from "./orderGate";
+import { orderGate, registerBalanceBasis, type OrderIntent } from "./orderGate";
+import { paperExchange, setPaperLeverageFeed, setPaperPriceFeed } from "./paperExchange";
 import { tradeState } from "../stores/trade.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { riskState } from "../stores/riskLimits.svelte";
+import { accountState } from "../stores/account.svelte";
+import { paperState } from "../stores/paperTrading.svelte";
 import type { NormalizedOrder } from "../types/exchange";
 
 vi.mock("$app/env", () => ({ browser: true, dev: true }));
@@ -87,7 +91,7 @@ function liveOrder(overrides: Partial<NormalizedOrder> = {}): NormalizedOrder {
         price: "50000",
         amount: "0.2",
         filled: "0",
-        status: "open",
+        status: "NEW",
         time: Date.now(),
         fee: "0",
         realizedPNL: "0",
@@ -111,6 +115,7 @@ vi.spyOn(orderGate, "verify").mockImplementation((intent: OrderIntent) => {
 });
 
 const originalAccountSize = tradeState.accountSize;
+const originalLeverage = tradeState.leverage;
 
 function lastIntent(): OrderIntent {
     expect(seen).toHaveLength(1);
@@ -129,6 +134,7 @@ function wireParams(spy: ReturnType<typeof mockLive>): Record<string, unknown> {
 beforeEach(() => {
     vi.clearAllMocks();
     seen.length = 0;
+    accountState.reset();
     riskState.resetLimits();
     tradeState.accountSize = "1000";
     settingsState.apiProvider = "bitunix";
@@ -136,7 +142,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    registerBalanceBasis(null);
+    setPaperPriceFeed(() => null);
+    setPaperLeverageFeed(() => null);
+    paperState.setEnabled(false);
+    paperState.resetBook();
     tradeState.accountSize = originalAccountSize;
+    tradeState.leverage = originalLeverage;
+    accountState.reset();
     rmsService.uninstallGateHooks();
     riskState.resetLimits();
     vi.restoreAllMocks();
@@ -372,5 +385,201 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
             refusal: { field: "maxLossPerTrade", reason: "riskLimit" },
         });
         expect(wire).not.toHaveBeenCalled();
+    });
+
+    it("refuses an over-margin quantity increase end to end before transport (IDEA-0566)", async () => {
+        const wire = mockLive({ leverage: "10" });
+        // Resting 0.2 @ 50 000 / 10x = 1 000 frozen; 1.0 @ 50 000 / 10x = 5 000 -> delta 4 000 > 1 000 available
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "1000" }, "live");
+
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                reason: "riskLimit",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "1000", actual: "4000" },
+            },
+        });
+        expect(wire).not.toHaveBeenCalled();
+    });
+
+    it("approves a funded quantity increase end to end (crediting resting frozen margin)", async () => {
+        const wire = mockLive({ leverage: "10" });
+        // Resting 0.2 @ 50 000 / 10x = 1 000 frozen; delta to 1.0 is 4 000 <= 4 000 available
+        accountState.hydrateBalance({ available: "4000", margin: "0", frozen: "1000" }, "live");
+
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "1" });
+        expect(wire).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses a partially filled modify against full amended notional (omits previousPrice)", async () => {
+        const wire = mockLive({ leverage: "10", filled: "0.1" });
+        // Partial fill omits previousPrice: full 5 000 > 4 500 refuses even though 4 000 delta would fit
+        accountState.hydrateBalance({ available: "4500", margin: "0", frozen: "500" }, "live");
+
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "4500", actual: "5000" },
+            },
+        });
+        expect(wire).not.toHaveBeenCalled();
+    });
+
+    it("refuses a Bitget price-inflated equal-quantity amend past availableMargin", async () => {
+        // Gate-shape coverage only: Bitget server-side executeOrder does not yet
+        // implement `order-detail` (pre-existing gap in restSigningPlan.ts /
+        // venues/bitget.ts), so this test mocks `getOrderDetail` to pin the
+        // Bitget `payload.qty === undefined` path.
+        settingsState.apiProvider = "bitget";
+        const wire = mockLive({ leverage: "10", amount: "0.2", tpPrice: undefined });
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "1000" }, "live");
+
+        // 0.2 × 500 000 / 10 = 10 000 - 1 000 frozen = 9 000 delta > 1 000 available
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", price: "500000" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "1000", actual: "9000" },
+            },
+        });
+        const intent = lastIntent();
+        expect(intent.payload.qty).toBeUndefined();
+        expect(intent.displayed.modifyQuantity?.toString()).toBe("0.2");
+        expect(wire).not.toHaveBeenCalled();
+    });
+
+    it("approves a funded reducing amend even at zero available and refuses a price-inflated reducing amend", async () => {
+        const wire = mockLive({ leverage: "10", amount: "0.2", tpPrice: undefined });
+        accountState.hydrateBalance({ available: "0", margin: "0", frozen: "1000" }, "live");
+
+        // 0.1 × 50 000 / 10 = 500 - 1 000 frozen = -500 delta <= 0 => approved even with 0 available
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "0.1" });
+        expect(wire).toHaveBeenCalledTimes(1);
+
+        // 0.1 × 500 000 / 10 = 5 000 - 1 000 frozen = 4 000 delta > 1 000 available => refused
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "1000" }, "live");
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "0.1", price: "500000" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "1000", actual: "4000" },
+            },
+        });
+        expect(wire).toHaveBeenCalledTimes(1);
+    });
+
+    it("records availableMarginUnmeasured when balance is not loaded on a modify", async () => {
+        const wire = mockLive({ leverage: "10" });
+
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "1" });
+        expect(wire).toHaveBeenCalledTimes(1);
+        const verdict = realVerify(lastIntent());
+        expect(verdict.approved).toBe(true);
+        expect(verdict.checked).toContain("availableMarginUnmeasured");
+        expect(verdict.checked).not.toContain("availableMargin");
+    });
+
+    it("exempts reduceOnly modifies from margin ceiling and balanceBasis at service level", async () => {
+        registerBalanceBasis(() => null);
+        const wire = mockLive({
+            reduceOnly: true,
+            side: "SELL",
+            price: "51000",
+            amount: "0.5",
+            leverage: "10",
+            tpPrice: undefined,
+            slPrice: undefined,
+        });
+        accountState.hydrateBalance({ available: "100", margin: "0", frozen: "0" }, "live");
+
+        await tradeService.modifyOrder({ orderId: "o-9", price: "50500" });
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "0.3" });
+        expect(wire).toHaveBeenCalledTimes(2);
+    });
+
+    it("enforces confirmed balanceBasis and accountSize <= basis through tradeService.modifyOrder", async () => {
+        const wire = mockLive({ leverage: "10", tpPrice: undefined });
+        accountState.hydrateBalance({ available: "6000", margin: "0", frozen: "1000" }, "live");
+
+        // Unconfirmed balanceBasis refuses enlarging modify, allows reducing modify
+        registerBalanceBasis(() => null);
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: { messageKey: "orderGate.liveBalanceUnconfirmed" },
+        });
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "0.1" });
+        expect(wire).toHaveBeenCalledTimes(1);
+
+        // Confirmed balanceBasis < tradeState.accountSize refuses enlarging modify
+        tradeState.accountSize = "1000";
+        registerBalanceBasis(() => new Decimal(500));
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: { messageKey: "orderGate.accountSizeAboveBalance" },
+        });
+
+        // Confirmed balanceBasis >= tradeState.accountSize approves funded enlarging modify
+        registerBalanceBasis(() => new Decimal(1000));
+        await tradeService.modifyOrder({ orderId: "o-9", qty: "1" });
+        expect(wire).toHaveBeenCalledTimes(2);
+    });
+
+    it("returns flat paper order-detail with placement-time leverage so real tradeService.modifyOrder enforces 10x margin", async () => {
+        paperState.resetBook();
+        paperState.setEnabled(true);
+        tradeState.leverage = "10";
+        setPaperPriceFeed((s) => (s === "BTCUSDT" ? new Decimal(50000) : null));
+        setPaperLeverageFeed(() => {
+            const raw = tradeState.leverage;
+            return raw ? new Decimal(raw) : null;
+        });
+
+        // Production placeOrder payload carries no `leverage`; simulator captures it from the feed at placement.
+        const placed = (await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "LIMIT",
+            qty: "0.2",
+            price: "50000",
+        })) as { data: { orderId: string } };
+        // Mutating tradeState.leverage afterwards must NOT change the resting order's 10x leverage.
+        tradeState.leverage = "2";
+        accountState.hydrateBalance({ available: "6000", margin: "0", frozen: "0" }, "paper");
+
+        // 1 × 50 000 / 10 = 5 000 <= 6 000 => succeeds through real getOrderDetail + paperExchange
+        await tradeService.modifyOrder({ orderId: placed.data.orderId, qty: "1" });
+        expect(paperState.orders[0]?.qty).toBe("1");
+
+        // 1.5 × 50 000 / 10 = 7 500 > 6 000 => refused at gate
+        await expect(
+            tradeService.modifyOrder({ orderId: placed.data.orderId, qty: "1.5" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "6000", actual: "7500" },
+            },
+        });
+        expect(paperState.orders[0]?.qty).toBe("1");
     });
 });

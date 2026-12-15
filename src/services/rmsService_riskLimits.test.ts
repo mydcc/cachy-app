@@ -1366,9 +1366,17 @@ describe("BUG-0548 — quantity-increasing amendments face the open's limits", (
         const intent = enlargingModifyIntent();
         intent.payload.qty = "bogus";
         delete intent.displayed.modifyQuantity;
-        const refusal = orderGate.verify(intent).refusal;
-        expect(refusal?.field).toBe("maxPositionSize");
-        expect(refusal?.reason).toBe("missing");
+
+        // Gate refuses early at checkModifyQuantities (qty.inputs missing)
+        expect(orderGate.verify(intent).refusal).toMatchObject({
+            field: "qty.inputs",
+            reason: "missing",
+        });
+
+        // Defense-in-depth: rmsService.checkLimits still measures it as unmeasurable maxPositionSize
+        const rmsRefusal = rmsService.checkLimits(intent);
+        expect(rmsRefusal?.field).toBe("maxPositionSize");
+        expect(rmsRefusal?.reason).toBe("missing");
     });
 
     it("refuses a displayed/payload stop divergence before measuring it", () => {

@@ -47,7 +47,7 @@ function liveOrder(): NormalizedOrder {
         price: "50000",
         amount: "0.5",
         filled: "0",
-        status: "open",
+        status: "NEW",
         time: 1,
         fee: "0",
         realizedPNL: "0",
@@ -72,6 +72,7 @@ function ports(overrides: Partial<ModifyOrderPorts> = {}): ModifyOrderPorts {
         },
         activeVenue: () => "bitunix",
         accountSizeText: () => "10000",
+        usdtBalance: () => undefined,
         ...overrides,
     };
 }
@@ -285,5 +286,94 @@ describe("modifyOrder lane", () => {
             svc.modifyOrder({ orderId: "o1", slOrderPrice: "not-a-price" }),
         ).rejects.toBeInstanceOf(OrderRefusedError);
         expect(gatedRequest).not.toHaveBeenCalled();
+    });
+
+    it("forwards availableMargin, availableMarginAt, and valid live leverage to the gate", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const svc = createModifyOrderService(
+            ports({
+                getOrderDetail: async () => ({ ...liveOrder(), leverage: "15" }),
+                gatedRequest,
+                usdtBalance: () => ({ available: new Decimal("2500"), at: 987654 }),
+            }),
+        );
+
+        await svc.modifyOrder({ orderId: "o1", qty: new Decimal("0.7") });
+
+        expect(seen).toHaveLength(1);
+        const intent = seen[0] as { displayed: Record<string, unknown> };
+        expect((intent.displayed["leverage"] as Decimal).toString()).toBe("15");
+        expect((intent.displayed["availableMargin"] as Decimal).toString()).toBe("2500");
+        expect(intent.displayed["availableMarginAt"]).toBe(987654);
+    });
+
+    it.each([undefined, "", "0", "-5", "bogus"])(
+        "maps absent or unusable live leverage (%s) to undefined without throwing",
+        async (rawLeverage) => {
+            const seen: unknown[] = [];
+            const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+                seen.push(intent);
+                return { code: "0" };
+            });
+            const svc = createModifyOrderService(
+                ports({
+                    getOrderDetail: async () => ({ ...liveOrder(), leverage: rawLeverage }),
+                    gatedRequest,
+                }),
+            );
+
+            await svc.modifyOrder({ orderId: "o1", qty: new Decimal("0.7") });
+
+            expect(seen).toHaveLength(1);
+            const intent = seen[0] as { displayed: Record<string, unknown> };
+            expect(intent.displayed["leverage"]).toBeUndefined();
+        },
+    );
+
+    it("forwards previousPrice only when positively proven unfilled (NEW/INIT + filled===0) and forwards reduceOnly", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+
+        // Unfilled NEW / INIT non-reduceOnly -> previousPrice forwarded, reduceOnly undefined
+        for (const status of ["NEW", "INIT"]) {
+            seen.length = 0;
+            const svcOk = createModifyOrderService(
+                ports({ getOrderDetail: async () => ({ ...liveOrder(), status, filled: "0" }), gatedRequest }),
+            );
+            await svcOk.modifyOrder({ orderId: "o1", qty: new Decimal("0.7") });
+            const displayed = (seen[0] as { displayed: Record<string, unknown> }).displayed;
+            expect((displayed["previousPrice"] as Decimal).toString()).toBe("50000");
+            expect(displayed["reduceOnly"]).toBeUndefined();
+        }
+
+        // Partial/ambiguous/negative fills, non-unfilled statuses, or reduceOnly -> previousPrice omitted (fail closed)
+        for (const override of [
+            { filled: "0.1" },
+            { filled: "-1" },
+            { filled: "" },
+            { filled: undefined },
+            { filled: "bogus" },
+            { status: "PART_FILLED" },
+            { status: "FILLED" },
+            { status: "UNKNOWN" },
+            { status: "open" },
+            { reduceOnly: true },
+        ]) {
+            seen.length = 0;
+            const svc = createModifyOrderService(
+                ports({ getOrderDetail: async () => ({ ...liveOrder(), ...override }), gatedRequest }),
+            );
+            await svc.modifyOrder({ orderId: "o1", qty: new Decimal("0.7") });
+            const displayed = (seen[0] as { displayed: Record<string, unknown> }).displayed;
+            expect(displayed["previousPrice"]).toBeUndefined();
+            expect(displayed["reduceOnly"]).toBe(override.reduceOnly === true ? true : undefined);
+        }
     });
 });

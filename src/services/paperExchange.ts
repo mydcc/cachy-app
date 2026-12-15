@@ -871,6 +871,9 @@ class PaperExchange {
             const limitPrice = toDecimal(payload.price);
             const triggerPrice =
                 toDecimal(payload.triggerPrice) ?? toDecimal(payload.stopPrice);
+            const placementLeverage = !(closes || payload.reduceOnly === true)
+                ? (statedLeverage(payload) ?? paperFedLeverage(symbol))
+                : null;
             const resting: PaperOrder = {
                 orderId,
                 clientOrderId,
@@ -887,8 +890,8 @@ class PaperExchange {
                 createdAt: Date.now(),
                 // FEAT-0869 — an opening order fills later at the leverage it
                 // was placed with, not at whatever the account says by then.
-                ...(!closes && statedLeverage(payload) !== null
-                    ? { leverage: statedLeverage(payload)!.toString() }
+                ...(placementLeverage !== null
+                    ? { leverage: placementLeverage.toString() }
                     : {}),
                 // BUG-0839 — carry attached TP/SL levels on opening entries
                 // until the feed fills them, matching the MARKET branch.
@@ -1527,10 +1530,14 @@ class PaperExchange {
         if (!order) {
             throw new PaperExchangeError("PAPER_NO_ORDER", "tradeErrors.orderNotFound");
         }
-        return ok(this.wireOrder(order));
+        return this.wireOrder(order);
     }
 
     private wireOrder(order: PaperOrder): Record<string, unknown> {
+        // Only expose placement-time leverage recorded on the order. Legacy or
+        // pre-feed orders without a stored value omit `leverage` so the gate
+        // fails closed to 1x rather than borrowing a mutated current feed.
+        const leverage = order.reduceOnly ? undefined : order.leverage;
         return {
             orderId: order.orderId,
             clientId: order.clientOrderId,
@@ -1547,6 +1554,7 @@ class PaperExchange {
             reduceOnly: order.reduceOnly,
             status: "NEW",
             time: order.createdAt,
+            ...(leverage !== undefined ? { leverage } : {}),
             // The plan's trigger, under the names the order list already
             // renders, so an attached stop reads the same as a venue's does.
             ...(order.planType === "TP" ? { tpPrice: order.triggerPrice } : {}),

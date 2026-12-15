@@ -413,6 +413,22 @@ export interface DisplayedState {
      */
     previousQuantity?: Decimal;
     /**
+     * For `modify` intents: the resting order's price *before* this amendment
+     * on an unfilled live order (IDEA-0566). Paired with `previousQuantity`,
+     * it lets the gate credit the margin already locked in `frozen` so live
+     * accounts measure the incremental margin delta instead of double-counting
+     * reserved margin. Absent (e.g. partial fill, reduce-only, or omitted)
+     * fails closed to the full amended notional.
+     */
+    previousPrice?: Decimal;
+    /**
+     * For `modify` intents: whether the resting order is `reduceOnly`.
+     * A reduce-only order cannot add exposure, so it is exempt from the
+     * modify margin ceiling and live `balanceBasis` check while keeping
+     * quantity and RMS checks.
+     */
+    reduceOnly?: boolean;
+    /**
      * For `modify` intents: the per-leg take-profit quantity, read off the
      * nested TP/SL payload shape via `qtyFields` — BUG-0505.
      */
@@ -760,7 +776,10 @@ const SIZE_TOLERANCE_RELATIVE = new Decimal("0.001"); // 0.1 %
 
 function toDecimal(value: unknown): Decimal | null {
     if (value === null || value === undefined || value === "") return null;
-    if (value instanceof Decimal || Decimal.isDecimal(value)) return value as Decimal;
+    if (value instanceof Decimal || Decimal.isDecimal(value)) {
+        const d = value as Decimal;
+        return d.isFinite() ? d : null;
+    }
     if (typeof value !== "string" && typeof value !== "number") return null;
     try {
         const d = new Decimal(value);
@@ -1373,15 +1392,18 @@ class OrderGate {
 
     /**
      * Leverage, margin mode and available margin, for intents that open
-     * exposure.
+     * exposure or amend a resting order's exposure (IDEA-0566).
      *
      * Leverage / margin mode:
      * Only meaningful when opening exposure. A reduce-only close inherits
      * the position's own leverage; re-checking it there would refuse valid
      * closes whenever the cached account read had gone stale — the exact
-     * situation in which closing matters most.
+     * situation in which closing matters most. A `modify` runs
+     * `checkModifyMargin` directly without `checkAccountState` or
+     * `checkBalanceBasis` so existing orders do not require a fresh
+     * `accountStateAt`.
      *
-     * Available margin (FEAT-0334, BUG-0549):
+     * Available margin (FEAT-0334, BUG-0549, IDEA-0566):
      * An add's size is the trader's own number and nothing else limits it,
      * so the balance is its only ceiling. An open is sized from account
      * size and risk, but the calculator can still show a required margin
@@ -1389,14 +1411,151 @@ class OrderGate {
      * then, and this refuses it here if it is asked for anyway. A balance
      * that has not loaded still skips an open (that refusal belongs to the
      * add, BUG-0511): an open keeps its risk-derived size check either way.
+     * A non-TP/SL modify carrying a quantity runs `checkModifyMargin`:
+     * on live accounts with both `previousQuantity` and `previousPrice`, it
+     * measures incremental margin (`newRequired - oldRequired`) against
+     * `availableMargin` (and enforces `balanceBasis` on manual live increases);
+     * without a full baseline or in paper mode (`frozen: "0"`), it measures
+     * the full amended notional.
      */
     private checkExposure(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        if (intent.kind === "modify") {
+            return this.checkModifyMargin(intent, checked);
+        }
         if (intent.kind !== "open" && intent.kind !== "add" && intent.kind !== "grid") return null;
         return (
             this.checkAccountState(intent, checked) ??
             this.checkBalanceBasis(intent, checked) ??
             this.checkMargin(intent, checked)
         );
+    }
+
+    /**
+     * Prospective margin ceiling for `modify` intents (IDEA-0566, BUG-0568 parity).
+     *
+     * TP/SL plans (`/api/tpsl`) and quantity-less price-only modifies carry no
+     * new exposure and stay exempt without touching `checked`.
+     */
+    private checkModifyMargin(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        if (intent.endpoint === "/api/tpsl") return null;
+
+        const { payload, displayed } = intent;
+        if (displayed.reduceOnly === true) return null;
+
+        const qtyStated = payload.qty !== undefined || displayed.modifyQuantity !== undefined;
+        if (!qtyStated) return null;
+
+        const qty =
+            payload.qty === undefined
+                ? toDecimal(displayed.modifyQuantity)
+                : toDecimal(payload.qty);
+        const pricePath = intent.priceFields?.price ?? DEFAULT_PRICE_FIELDS.price;
+        const rawPrice = resolvePath(payload, pricePath);
+        const price =
+            rawPrice === undefined
+                ? toDecimal(displayed.entryPrice)
+                : toDecimal(rawPrice);
+
+        const leverage = toDecimal(displayed.leverage);
+        const effectiveLeverage = leverage !== null && leverage.gt(0) ? leverage : new Decimal(1);
+
+        let required: Decimal | null = null;
+        if (qty !== null && qty.gt(0) && price !== null && price.gt(0)) {
+            const newRequired = qty.times(price).div(effectiveLeverage);
+            const prevQty = toDecimal(displayed.previousQuantity);
+            const prevPrice = toDecimal(displayed.previousPrice);
+            // Live accounts exclude resting order margin (`frozen`) from `availableMargin`,
+            // so credit the resting order's reserved margin when both baseline fields are
+            // finite and positive. Paper accounts report `frozen: "0"` (`paperAccountFeed`),
+            // so paper compares the full `newRequired` directly.
+            if (
+                displayed.paperMode !== true &&
+                prevQty !== null &&
+                prevQty.gt(0) &&
+                prevPrice !== null &&
+                prevPrice.gt(0)
+            ) {
+                const oldRequired = prevQty.times(prevPrice).div(effectiveLeverage);
+                required = newRequired.minus(oldRequired);
+            } else {
+                required = newRequired;
+            }
+        }
+
+        // A live amend whose verified incremental margin is <= 0 frees or holds
+        // reserved margin — genuinely no new exposure. Allow it even when
+        // `availableMargin` is 0 or the live balance is unconfirmed (BUG-0947),
+        // without recording `availableMargin` because no balance comparison ran.
+        if (required !== null && required.lte(0)) {
+            return null;
+        }
+
+        // BUG-0947 parity: manual live exposure-increasing modifies require a
+        // confirmed, fresh, account-epoch-matched balance basis when registered,
+        // and `displayed.accountSize` must not exceed it (since `rmsService`
+        // evaluates `maxPositionSizePercent` against `displayed.accountSize`).
+        if (
+            displayed.paperMode !== true &&
+            // Defensive parity with checkBalanceBasis (checkProvenance refuses live bot modifies earlier as botPaperOnly).
+            intent.origin !== "bot" &&
+            balanceBasis !== null
+        ) {
+            checked.push("balanceBasis");
+            const basis = balanceBasis();
+            if (basis === null) {
+                return {
+                    field: "accountSize",
+                    reason: "stale",
+                    messageKey: "orderGate.liveBalanceUnconfirmed",
+                    values: {},
+                };
+            }
+            const size = displayed.accountSize;
+            if (size !== undefined && !size.lte(basis)) {
+                return {
+                    field: "accountSize",
+                    reason: "riskLimit",
+                    messageKey: "orderGate.accountSizeAboveBalance",
+                    values: { limit: basis.toString(), actual: size.toString() },
+                };
+            }
+        }
+
+        const available = displayed.availableMargin;
+        if (available === undefined || !available.isFinite()) {
+            checked.push("availableMarginUnmeasured");
+            return null;
+        }
+
+        if (required === null || !required.isFinite()) {
+            const badField =
+                qty === null || !qty.gt(0)
+                    ? "qty"
+                    : price === null || !price.gt(0)
+                      ? "price"
+                      : "availableMargin";
+            if (!checked.includes(badField)) {
+                checked.push(badField);
+            }
+            return missing(badField);
+        }
+
+        checked.push("availableMargin");
+
+        if (required.gt(available)) {
+            return {
+                field: "availableMargin",
+                reason: "riskLimit",
+                messageKey: "orderGate.insufficientMargin",
+                values: {
+                    field: "availableMargin",
+                    limit: available.toString(),
+                    actual: required.toString(),
+                },
+            };
+        }
+
+        return null;
     }
 
     /** The registered risk limits (FEAT-0013). */
@@ -1681,13 +1840,16 @@ class OrderGate {
         ];
 
         for (const [field, expected, raw, orderTypePath, boundByPosition] of pairs) {
+            if (raw === undefined || raw === null || raw === "") continue;
             const actual = toDecimal(raw);
-            if (actual === null) continue;
             if (expected === undefined) {
                 checked.push(field);
                 return missing("qty.inputs");
             }
             checked.push(field);
+            if (actual === null) {
+                return mismatch(field, expected.toString(), String(raw));
+            }
             if (!decimalsAgree(actual, expected)) {
                 return mismatch(field, expected.toString(), actual.toString());
             }
@@ -1766,7 +1928,7 @@ class OrderGate {
     }
 
     /**
-     * Whether the account can fund the add or open — FEAT-0334, BUG-0549.
+     * Whether the account can fund the add, open, or modify — FEAT-0334, BUG-0549, IDEA-0566.
      *
      * `qty × price / leverage` against the free margin the UI showed.
      * For an add this is the one ceiling: a reduce is bounded by the position
@@ -1838,10 +2000,11 @@ class OrderGate {
         const qty = toDecimal(payload.qty);
         if (qty === null) return null;
 
-        // The limit price for a limit add, the previewed mark for a market
-        // one — `entryPrice` carries whichever the caller committed to.
-        const price = toDecimal(resolvePath(payload, "price")) ?? displayed.entryPrice;
-        if (price === undefined || price === null || price.lte(0)) return null;
+        // The limit price for a limit add/modify, the previewed mark for a
+        // market one — `entryPrice` carries whichever the caller committed to.
+        const pricePath = intent.priceFields?.price ?? DEFAULT_PRICE_FIELDS.price;
+        const price = toDecimal(resolvePath(payload, pricePath)) ?? toDecimal(displayed.entryPrice);
+        if (price === null || price.lte(0)) return null;
 
         checked.push("availableMargin");
 

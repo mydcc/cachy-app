@@ -48,6 +48,8 @@ export interface ModifyOrderPorts {
     activeVenue(): TpSlVenue;
     /** Account equity text for the percentage position-size cap. */
     accountSizeText(): string;
+    /** Free-balance reading for the active mode (IDEA-0566, BUG-0565). */
+    usdtBalance(): { available: Decimal; at: number } | undefined;
 }
 
 export interface ModifyOrderService {
@@ -295,6 +297,51 @@ async function modifyOrder(params: ModifyOrderParams) {
     } catch {
         liveAmount = undefined;
     }
+
+    // Parse the live order's own leverage (finite and > 0); never fall back
+    // to tradeState.remoteLeverage, which may belong to another symbol.
+    // When absent/unusable, checkMargin falls back to 1x full notional.
+    let leverage: Decimal | undefined;
+    if (liveOrder.leverage !== undefined && liveOrder.leverage !== "") {
+        try {
+            const parsed = new Decimal(liveOrder.leverage);
+            leverage = parsed.isFinite() && parsed.gt(0) ? parsed : undefined;
+        } catch {
+            leverage = undefined;
+        }
+    }
+    const balanceForMode = ports.usdtBalance();
+
+    // Credit resting order's reserved margin only when positively proven unfilled
+    // (explicit finite filled === 0 and an unfilled status) and not reduceOnly.
+    // Missing, negative, or non-zero `filled`, partial-fill statuses, and
+    // reduceOnly orders omit `previousPrice` (failing closed on partial fills;
+    // reduceOnly itself is exempted via `displayed.reduceOnly`).
+    const UNFILLED_ORDER_STATUSES = new Set(["NEW", "INIT"]);
+    const statusUpper = typeof liveOrder.status === "string" ? liveOrder.status.toUpperCase() : "";
+    let isUnfilled = false;
+    if (
+        UNFILLED_ORDER_STATUSES.has(statusUpper) &&
+        liveOrder.filled !== undefined &&
+        liveOrder.filled !== ""
+    ) {
+        try {
+            const filled = new Decimal(liveOrder.filled);
+            isUnfilled = filled.isFinite() && filled.eq(0);
+        } catch {
+            isUnfilled = false;
+        }
+    }
+    let previousPrice: Decimal | undefined;
+    if (isUnfilled && liveOrder.reduceOnly !== true && liveOrder.price) {
+        try {
+            const parsed = new Decimal(liveOrder.price);
+            previousPrice = parsed.isFinite() && parsed.gt(0) ? parsed : undefined;
+        } catch {
+            previousPrice = undefined;
+        }
+    }
+
     return await ports.gatedRequest({
         kind: "modify",
         endpoint: "/api/orders",
@@ -314,7 +361,12 @@ async function modifyOrder(params: ModifyOrderParams) {
             // gate only knows an amendment enlarges exposure by comparing
             // the new quantity against this one (BUG-0548).
             previousQuantity: liveAmount,
+            previousPrice,
+            reduceOnly: liveOrder.reduceOnly === true ? true : undefined,
             accountSize,
+            leverage,
+            availableMargin: balanceForMode?.available,
+            availableMarginAt: balanceForMode?.at,
         },
     });
 }
