@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SHADOW_RING_SIZE, SHADOW_STORAGE_KEY, ShadowLog } from "./shadowLog";
 import { evaluateSyncCondition, classifyIntent, ACCOUNT_SYNC_MAX_AGE_MS } from "./syncCondition";
 
@@ -46,10 +46,59 @@ describe("ShadowLog", () => {
         const first = new ShadowLog(store);
         first.noteSwitch();
         first.noteCycle("positions", "diverge", "only venue [p1]");
+        first.flush();
 
         const second = new ShadowLog(store);
         expect(second.report().switches).toBe(1);
         expect(second.records().divergences[0]?.detail).toBe("only venue [p1]");
+    });
+
+    describe("persistence", () => {
+        beforeEach(() => vi.useFakeTimers());
+        afterEach(() => vi.useRealTimers());
+
+        it("never writes inside the call that notes something", () => {
+            const store = memoryStore();
+            const setItem = vi.spyOn(store, "setItem");
+            const log = new ShadowLog(store);
+
+            log.noteIntent({ at: 1, kind: "open", origin: "manual", gateRefused: false, failures: [{ input: "balance", state: "absent" }] });
+            log.noteSwitch();
+            log.noteCycle("positions", "diverge", "x");
+
+            expect(setItem).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(600);
+            expect(setItem).toHaveBeenCalledTimes(1); // one write for all three
+            expect(JSON.parse(store.map.get(SHADOW_STORAGE_KEY)!).switches).toBe(1);
+        });
+
+        it("writes at once on flush, and not again afterwards", () => {
+            const store = memoryStore();
+            const setItem = vi.spyOn(store, "setItem");
+            const log = new ShadowLog(store);
+            log.noteSwitch();
+            log.flush();
+            expect(setItem).toHaveBeenCalledTimes(1);
+            vi.advanceTimersByTime(2_000);
+            expect(setItem).toHaveBeenCalledTimes(1);
+        });
+
+        it("writes a persisting divergence at the normal pace, a new one at once", () => {
+            const store = memoryStore();
+            const setItem = vi.spyOn(store, "setItem");
+            const log = new ShadowLog(store);
+            log.noteCycle("positions", "diverge", "only venue [p1]");
+            vi.advanceTimersByTime(600);
+            expect(setItem).toHaveBeenCalledTimes(1);
+
+            log.noteCycle("positions", "diverge", "only venue [p1]");
+            vi.advanceTimersByTime(600);
+            expect(setItem).toHaveBeenCalledTimes(1);
+
+            log.noteCycle("positions", "diverge", "changed [p1]");
+            vi.advanceTimersByTime(600);
+            expect(setItem).toHaveBeenCalledTimes(2);
+        });
     });
 
     it("bounds the records it keeps", () => {
@@ -87,10 +136,65 @@ describe("ShadowLog", () => {
             reconnects: true,
             activity: true,
             divergenceRate: true,
+            reviewed: true,
         });
 
         log.noteCycle("balance", "diverge");
         expect(log.report().criteriaMet.divergenceRate).toBe(false);
+    });
+
+    it("holds the review criterion open until a human marked every record read", () => {
+        const log = new ShadowLog(null);
+        log.noteCycle("positions", "diverge", "only venue [p1]");
+        log.noteIntent({ at: 1, kind: "open", origin: "manual", gateRefused: false, failures: [{ input: "balance", state: "absent" }] });
+
+        const open = log.report();
+        expect(open.unreviewed).toEqual({ divergences: 1, wouldRefuse: 1, lost: 0 });
+        expect(open.criteriaMet.reviewed).toBe(false);
+
+        log.markReviewed();
+        const done = log.report();
+        expect(done.unreviewed).toEqual({ divergences: 0, wouldRefuse: 0, lost: 0 });
+        expect(done.criteriaMet.reviewed).toBe(true);
+
+        log.noteCycle("positions", "diverge", "changed [p1]");
+        expect(log.report().criteriaMet.reviewed).toBe(false);
+    });
+
+    it("never lets a record leave the ring unread without saying so", () => {
+        const log = new ShadowLog(null);
+        for (let i = 0; i < SHADOW_RING_SIZE + 3; i++) log.noteCycle("openOrders", "diverge", String(i));
+
+        expect(log.report().unreviewed).toEqual({ divergences: SHADOW_RING_SIZE + 3, wouldRefuse: 0, lost: 3 });
+        log.markReviewed();
+        // Three were gone before anyone read them: they stay owed until a new window starts.
+        expect(log.report().unreviewed).toEqual({ divergences: 3, wouldRefuse: 0, lost: 3 });
+        expect(log.report().criteriaMet.reviewed).toBe(false);
+
+        log.clear();
+        expect(log.report().criteriaMet.reviewed).toBe(true);
+    });
+
+    it("keeps a reviewed record from counting as lost once it leaves the ring", () => {
+        const log = new ShadowLog(null);
+        for (let i = 0; i < SHADOW_RING_SIZE; i++) log.noteCycle("openOrders", "diverge", String(i));
+        log.markReviewed();
+        for (let i = 0; i < 3; i++) log.noteCycle("openOrders", "diverge", `new ${i}`);
+
+        expect(log.report().unreviewed).toEqual({ divergences: 3, wouldRefuse: 0, lost: 0 });
+    });
+
+    it("counts the reasons cycles were inconclusive, and stays bounded", () => {
+        const log = new ShadowLog(null);
+        log.noteCycle("positions", "inconclusive", "timeout");
+        log.noteCycle("positions", "inconclusive", "timeout");
+        log.noteCycle("balance", "inconclusive");
+        for (let i = 0; i < 400; i++) log.noteCycle("openOrders", "inconclusive", `http ${i}`);
+
+        const reasons = log.report().inconclusiveReasons;
+        expect(reasons["positions:timeout"]).toBe(2);
+        expect(reasons["balance:unspecified"]).toBe(1);
+        expect(Object.keys(reasons).length).toBeLessThanOrEqual(120);
     });
 
     it("does not count a day without an order intent as a trading day", () => {

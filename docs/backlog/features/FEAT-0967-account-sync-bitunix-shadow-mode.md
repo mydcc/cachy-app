@@ -78,15 +78,24 @@ What exists:
   filled, TP/SL (orders). Not compared: mark/liquidation price and
   unrealised PnL (move without a push) and `reduceOnly` (the order channel
   never carries it).
-- Inconclusive, never agree or diverge: a failed or hung read (8 s), an
-  answer from before a switch or key edit, one overtaken by a later read, a
-  store write during the read, or a store lane nothing has written since
+- Inconclusive, never agree or diverge: a failed or hung read (aborted
+  after 8 s, and when the owner stops), an answer from before a switch or
+  key edit, one overtaken by a later read, a change of the compared lane
+  content during the read (a write that leaves it as it was, such as the
+  panel's own poll, is no race), or a store lane nothing has written since
   its reset (`positionsLiveRevision` / `openOrdersLiveRevision` in the
-  account store, 0 = untouched).
+  account store, 0 = untouched). Every inconclusive cycle names its reason
+  (`report().inconclusiveReasons`), so a permanent failure is visible.
+- A stamp of an earlier epoch survives a settled switch, so a would-refuse
+  after it reads `previousEpoch` with the age of the old read (ADR-0037
+  rule 4), not `absent`. A switch is a change of venue, account or mode;
+  editing the keys rotates the epoch but is not counted.
 - `liveBalanceSync` reports each balance read as agree/diverge/inconclusive
   against the balance the store held, after applying it exactly as before,
   and exposes `readStamp()`: the last confirming read, stamped when issued.
-  A push that overtakes the read adds no confirmation.
+  A push that overtakes the read adds no confirmation. The first read after
+  a private-stream gap is compared with the balance the trader saw, not
+  skipped.
 - The order gate hands every `verifyOrThrow` verdict to the observer, which
   cannot change it (a throw is rethrown outside the call stack).
 - `onPrivateStreamGap` now passes `teardown` (an authenticated stream was
@@ -94,9 +103,20 @@ What exists:
   teardown followed by a resume counts as one reconnect, and a switch drops
   a pending teardown. Switches count only while the owner runs live.
 - Evidence lives in localStorage (`cachy_account_sync_shadow_v1`, last 200
-  divergences and would-refuses). Read it in DevTools:
-  `cachyAccountSyncShadow.report()` (criteria), `.records()` (every entry),
-  `.clear()`.
+  divergences and would-refuses). It is written shortly after a note, never
+  inside the order gate's call, and at once on page hide. Read it in
+  DevTools: `cachyAccountSyncShadow.report()`, `.records()` (every entry),
+  `.markReviewed()`, `.clear()`.
+- `report().criteriaMet` covers six criteria. Five are measured: trading
+  days, switches, reconnects, activity, divergence rate. `activityDays` is a
+  proxy: days on which a position or resting order appeared, went or changed
+  between two agreeing reads — it cannot tell this app's order from one
+  placed elsewhere. The sixth, `reviewed` ("every divergence explained,
+  every would-refuse reviewed"), is the human step: read `.records()`,
+  explain each divergence, then call `.markReviewed()`. A record that left
+  the 200-entry ring before it was marked is counted in
+  `unreviewed.lost` and keeps `reviewed` unmet until `.clear()` starts a
+  new window — review before the ring turns over.
 
 Known limits of the shadow step, to settle before enforcement:
 

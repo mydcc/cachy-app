@@ -124,10 +124,19 @@ export function registerBalanceReconcileObserver(fn: BalanceReconcileObserver | 
 
 type HeldBalance = { available: Decimal; total: Decimal } | undefined;
 
-/** What the store held before a read is applied; never throws. */
+/**
+ * What the store held before a read is applied; never throws. A live balance
+ * that lost its measurement (the private stream dropped) is still what the
+ * trader saw, and a change missed during that gap is exactly what a first
+ * read after it has to be able to show. A paper snapshot is never compared.
+ */
 function heldBalance(): HeldBalance {
     try {
-        return accountState.readUsdtBalance("live");
+        const live = accountState.readUsdtBalance("live");
+        if (live) return live;
+        if (accountState.snapshotMode !== undefined) return undefined;
+        const asset = accountState.assets.find((a) => a.currency === "USDT");
+        return asset ? { available: asset.available, total: asset.total } : undefined;
     } catch {
         return undefined;
     }
@@ -337,7 +346,10 @@ class LiveBalanceSync {
 
         this.basis = null;
         this.readAt = 0;
-        this.confirmedStamp = null;
+        // A confirmation of an earlier epoch stays for the sync condition to
+        // age and name (`previousEpoch`); one that would still look current
+        // is withdrawn.
+        if (this.confirmedStamp && this.confirmedStamp.epoch === accountEpoch.seq) this.confirmedStamp = null;
         this.inFlightSince = 0;
         this.status = hasCredentials ? "loading" : "off";
         if (!switched && !gained && !(lost && carried)) return;

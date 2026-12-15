@@ -48,7 +48,13 @@ import {
 import { unwrapApiEnvelope } from "../utils/utils";
 import type { NormalizedOrder, NormalizedPosition } from "../types/exchange";
 import { logger } from "../services/logger";
-import { AccountShadow, decimalShape, type Entry, type ListRead } from "../services/accountSync/accountShadow";
+import {
+    AccountShadow,
+    decimalShape,
+    laneRevision,
+    type Entry,
+    type ListRead,
+} from "../services/accountSync/accountShadow";
 import { ShadowLog, type ShadowReport } from "../services/accountSync/shadowLog";
 
 /** Decision D3. */
@@ -131,10 +137,11 @@ function orderEntry(o: OrderFields): Entry {
     };
 }
 
-async function readPositions(): Promise<ListRead> {
+async function readPositions(signal: AbortSignal): Promise<ListRead> {
     const keys = signedKeys();
-    if (!keys) return { ok: false };
+    if (!keys) return { ok: false, reason: "no credentials" };
     const response = await exchangeSignedFetch({
+        signal,
         cachyPath: "/api/positions",
         keys,
         venue: VENUE,
@@ -143,9 +150,9 @@ async function readPositions(): Promise<ListRead> {
         headers: { "X-Provider": VENUE },
         fetchFn: appFetch,
     });
-    if (!response.ok) return { ok: false };
+    if (!response.ok) return { ok: false, reason: `http ${response.status}` };
     const { data } = unwrapApiEnvelope<{ positions: NormalizedPosition[] }>(await response.json());
-    if (!data || !Array.isArray(data.positions)) return { ok: false };
+    if (!data || !Array.isArray(data.positions)) return { ok: false, reason: "unexpected answer shape" };
     return {
         ok: true,
         complete: true,
@@ -153,10 +160,11 @@ async function readPositions(): Promise<ListRead> {
     };
 }
 
-async function readOpenOrders(): Promise<ListRead> {
+async function readOpenOrders(signal: AbortSignal): Promise<ListRead> {
     const keys = signedKeys();
-    if (!keys) return { ok: false };
+    if (!keys) return { ok: false, reason: "no credentials" };
     const response = await exchangeSignedFetch({
+        signal,
         cachyPath: "/api/orders",
         keys,
         venue: VENUE,
@@ -166,10 +174,11 @@ async function readOpenOrders(): Promise<ListRead> {
         headers: { "X-Provider": VENUE },
         fetchFn: appFetch,
     });
-    if (!response.ok) return { ok: false };
+    if (!response.ok) return { ok: false, reason: `http ${response.status}` };
     const data = (await response.json()) as { error?: unknown; orders?: NormalizedOrder[] };
     // An absent list is a failed read, never an empty book.
-    if (data.error || !Array.isArray(data.orders)) return { ok: false };
+    if (data.error) return { ok: false, reason: "venue error in answer" };
+    if (!Array.isArray(data.orders)) return { ok: false, reason: "unexpected answer shape" };
     return {
         ok: true,
         // One page only: a full page cannot prove there is no second one.
@@ -179,22 +188,37 @@ async function readOpenOrders(): Promise<ListRead> {
 }
 
 /**
- * A failed or hung read is an inconclusive cycle; the reason goes to the
- * debug log only. The request itself is not aborted — its answer is ignored.
+ * A failed or hung read is an inconclusive cycle that names its reason. A
+ * read past its deadline is aborted — not left to pile up behind the next
+ * one — and so is every read still in flight when the owner stops.
  */
-function guarded(read: () => Promise<ListRead>, name: string): () => Promise<ListRead> {
+function guarded(
+    read: (signal: AbortSignal) => Promise<ListRead>,
+    name: string,
+    inFlight: Set<AbortController>,
+): () => Promise<ListRead> {
     return async () => {
+        const controller = new AbortController();
+        inFlight.add(controller);
+        let timedOut = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const timeout = new Promise<ListRead>((resolve) => {
-            timer = setTimeout(() => resolve({ ok: false }), IN_FLIGHT_TIMEOUT_MS);
+            timer = setTimeout(() => {
+                timedOut = true;
+                controller.abort();
+                resolve({ ok: false, reason: "timeout" });
+            }, IN_FLIGHT_TIMEOUT_MS);
         });
         try {
-            return await Promise.race([read(), timeout]);
+            return await Promise.race([read(controller.signal), timeout]);
         } catch (error) {
             logger.debug("api", `[AccountSyncShadow] ${name} read failed`, error instanceof Error ? error : undefined);
-            return { ok: false };
+            if (timedOut) return { ok: false, reason: "timeout" };
+            if (controller.signal.aborted) return { ok: false, reason: "stopped" };
+            return { ok: false, reason: `error ${error instanceof Error ? error.name : "unknown"}` };
         } finally {
             clearTimeout(timer);
+            inFlight.delete(controller);
         }
     };
 }
@@ -219,6 +243,8 @@ export type StreamGapSource = (
 interface ShadowConsole {
     report(): ShadowReport;
     records(): ReturnType<ShadowLog["records"]>;
+    /** After reading every record and explaining each divergence (FEAT-0967 criteria). */
+    markReviewed(): void;
     clear(): void;
 }
 
@@ -246,18 +272,18 @@ class BitunixAccountShadow {
 
     start(onStreamGap: StreamGapSource): () => void {
         const log = new ShadowLog(storageOrNull());
+        const inFlight = new Set<AbortController>();
         const shadow = new AccountShadow({
             epoch: accountEpoch,
             log,
             now: Date.now,
             readVenue: {
-                positions: guarded(readPositions, "positions"),
-                openOrders: guarded(readOpenOrders, "open orders"),
+                positions: guarded(readPositions, "positions", inFlight),
+                openOrders: guarded(readOpenOrders, "open orders", inFlight),
             },
             readStore: {
-                positions: () => ({
-                    revision: accountState.positionsLiveRevision,
-                    entries: accountState.positions.map((p, i) => positionEntry(
+                positions: () => {
+                    const entries = accountState.positions.map((p, i) => positionEntry(
                         {
                             positionId: p.positionId,
                             side: p.side,
@@ -268,11 +294,13 @@ class BitunixAccountShadow {
                         },
                         i,
                         p.symbol,
-                    )),
-                }),
-                openOrders: () => ({
-                    revision: accountState.openOrdersLiveRevision,
-                    entries: accountState.openOrders.map((o) => orderEntry({
+                    ));
+                    // 0 = nothing written since the reset; otherwise the revision
+                    // follows the compared content, not the number of writes.
+                    return { entries, revision: accountState.positionsLiveRevision === 0 ? 0 : laneRevision(entries) };
+                },
+                openOrders: () => {
+                    const entries = accountState.openOrders.map((o) => orderEntry({
                         orderId: o.orderId,
                         side: o.side,
                         type: o.type,
@@ -281,8 +309,9 @@ class BitunixAccountShadow {
                         filled: o.filled.toString(),
                         tpPrice: o.tpPrice,
                         slPrice: o.slPrice,
-                    })),
-                }),
+                    }));
+                    return { entries, revision: accountState.openOrdersLiveRevision === 0 ? 0 : laneRevision(entries) };
+                },
             },
             balanceStamp: () => liveBalanceSync.readStamp(),
         });
@@ -303,6 +332,7 @@ class BitunixAccountShadow {
         const consoleApi: ShadowConsole = {
             report: () => log.report(),
             records: () => log.records(),
+            markReviewed: () => log.markReviewed(),
             clear: () => log.clear(),
         };
         const host = globalThis as { cachyAccountSyncShadow?: ShadowConsole };
@@ -313,12 +343,20 @@ class BitunixAccountShadow {
 
         let identity: string | null = null;
         let wasRunning = false;
+        let lastSwitchId: string | null = null;
+        // The timer effect re-runs only when the identity really changed:
+        // a settings write that changes nothing must not restart the cadence.
+        let runId = $state(0);
+        let running = $state(false);
         const stop = $effect.root(() => {
             $effect(() => {
                 const seq = accountEpoch.seq;
                 const keys = credentials();
                 const next = `${seq}|${settingsState.activeAccountId}|${keys?.key ?? ""}|${keys?.secret ?? ""}`;
-                const running = keys !== null;
+                // What a trader means by a switch: another venue, account or mode.
+                // A key edit rotates the epoch too, but it is no switch.
+                const switchId = `${settingsState.apiProvider}|${settingsState.activeAccountId}|${paperState.enabled}`;
+                const active = keys !== null;
 
                 untrack(() => {
                     // Reassigning settings without changing them is no switch.
@@ -326,13 +364,20 @@ class BitunixAccountShadow {
                     const previous = identity;
                     identity = next;
                     // Counted while this owner runs against a live account.
-                    if (previous !== null && previous.split("|")[0] !== String(seq) && (wasRunning || running)) {
+                    if (previous !== null && switchId !== lastSwitchId && (wasRunning || active)) {
                         log.noteSwitch();
                     }
-                    wasRunning = running;
+                    lastSwitchId = switchId;
+                    wasRunning = active;
                     shadow.resetForEpoch();
                     this.inFlightSince = 0;
+                    running = active;
+                    runId += 1;
                 });
+            });
+
+            $effect(() => {
+                void runId;
                 if (!running) return;
 
                 let poll: ReturnType<typeof setInterval> | undefined;
@@ -355,6 +400,10 @@ class BitunixAccountShadow {
 
         return () => {
             stop();
+            // Answers still on their way describe nothing once the owner is gone.
+            shadow.resetForEpoch();
+            for (const controller of inFlight) controller.abort();
+            inFlight.clear();
             stopGaps();
             registerAccountSyncObserver(null);
             registerBalanceReconcileObserver(null);

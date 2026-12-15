@@ -17,7 +17,7 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 import type { OrderGateVerdict, OrderIntent } from "../orderGate";
-import { AccountShadow, describeDifference, type Entry, type ListRead } from "./accountShadow";
+import { AccountShadow, describeDifference, laneRevision, type Entry, type ListRead } from "./accountShadow";
 import { ShadowLog } from "./shadowLog";
 import { ACCOUNT_SYNC_MAX_AGE_MS, type ReadStamp } from "./syncCondition";
 
@@ -116,6 +116,47 @@ describe("AccountShadow — would-refuse under ADR-0037", () => {
         expect(h.shadow.observe(intent("cancel"), APPROVED)).toEqual([]);
         expect(h.shadow.observe(intent("open", { paperMode: true }), APPROVED)).toEqual([]);
         expect(h.log.records().wouldRefuse).toEqual([]);
+    });
+
+    it("after a settled switch the earlier epoch's stamps still name their age", async () => {
+        await h.confirmAll();
+        h.clock += 2_000;
+        h.epoch.seq = 2;
+        h.shadow.resetForEpoch(); // what the lifecycle does once the switch has settled
+
+        const failures = h.shadow.observe(intent("open"), APPROVED);
+
+        expect(failures).toContainEqual({ input: "positions", state: "previousEpoch", ageMs: 2_000 });
+        expect(failures).toContainEqual({ input: "openOrders", state: "previousEpoch", ageMs: 2_000 });
+    });
+
+    it("a reset under the same epoch withdraws a stamp that would still look current", async () => {
+        await h.confirmAll();
+        h.shadow.resetForEpoch();
+
+        const failures = h.shadow.observe(intent("open"), APPROVED);
+
+        expect(failures).toContainEqual({ input: "positions", state: "absent" });
+        expect(failures).toContainEqual({ input: "openOrders", state: "absent" });
+    });
+
+    it("names why a cycle was inconclusive, so a silent failure shows in the report", async () => {
+        h.venue.positions = async () => ({ ok: false, reason: "http 401" });
+        await h.shadow.reconcile("positions");
+        h.lanes.openOrders = { entries: [], revision: 0 };
+        await h.shadow.reconcile("openOrders");
+        const moved: Entry = { id: "p1", shape: "long|1" };
+        h.venue.positions = async () => {
+            h.write("positions", [moved]);
+            return { ok: true, complete: true, entries: [moved] };
+        };
+        await h.shadow.reconcile("positions");
+
+        expect(h.log.report().inconclusiveReasons).toEqual({
+            "positions:http 401": 1,
+            "openOrders:store untouched": 1,
+            "positions:store changed during read": 1,
+        });
     });
 
     it("leaves Bitget to FEAT-0968", () => {
@@ -276,12 +317,12 @@ describe("AccountShadow — reconciliation", () => {
         await h.shadow.reconcile("positions");
         h.write("positions", [pos]);
         await h.shadow.reconcile("positions");
-        expect(h.log.report().activitySessions).toBe(1);
+        expect(h.log.report().activityDays).toBe(1);
     });
 
     it("an approved order alone is not activity", () => {
         h.shadow.observe(intent("open"), APPROVED);
-        expect(h.log.report().activitySessions).toBe(0);
+        expect(h.log.report().activityDays).toBe(0);
     });
 });
 
@@ -293,5 +334,19 @@ describe("describeDifference", () => {
         );
         expect(text).toBe("store 2, venue 2; only venue [c]; only store [a]; changed [b]");
         expect(text).not.toContain("long|");
+    });
+});
+
+describe("laneRevision", () => {
+    const a: Entry = { id: "a", shape: "long|1" };
+    const b: Entry = { id: "b", shape: "short|2" };
+
+    it("follows the compared content, not the order or the number of writes", () => {
+        expect(laneRevision([a, b])).toBe(laneRevision([b, a]));
+        expect(laneRevision([a, { ...b, shape: "short|3" }])).not.toBe(laneRevision([a, b]));
+    });
+
+    it("is never 0, which means untouched", () => {
+        expect(laneRevision([])).not.toBe(0);
     });
 });

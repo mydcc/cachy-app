@@ -56,7 +56,8 @@ export interface Entry {
 
 export type ListRead =
     | { ok: true; entries: Entry[]; complete: boolean }
-    | { ok: false };
+    /** `reason` is what the report shows for an inconclusive cycle: a silent failure must be diagnosable. */
+    | { ok: false; reason?: string };
 
 export interface EpochSource {
     readonly seq: number;
@@ -64,10 +65,25 @@ export interface EpochSource {
 
 type ListInput = "positions" | "openOrders";
 
-/** The store's lane as it stands, and its live-write counter (0 = untouched). */
+/**
+ * The store's lane as it stands, and a revision of it: 0 while nothing has
+ * been written since the reset, otherwise a value that changes whenever the
+ * compared content does — a write that leaves it as it was (a panel read of
+ * the same book, a mark-price push) is no race with a reconciliation.
+ */
 export interface StoreLane {
     entries: Entry[];
     revision: number;
+}
+
+/** 32-bit FNV-1a of a lane's compared content; never 0, which means untouched. */
+export function laneRevision(entries: Entry[]): number {
+    const text = fingerprint(entries);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i += 1) {
+        h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    }
+    return (h >>> 0) || 1;
 }
 
 export interface AccountShadowDeps {
@@ -123,10 +139,18 @@ export class AccountShadow {
 
     constructor(private readonly deps: AccountShadowDeps) {}
 
-    /** The account or its keys changed: nothing read before confirms anything. */
+    /**
+     * The account or its keys changed: nothing read before confirms anything
+     * and every answer still on its way is dropped. A stamp of an earlier
+     * epoch stays — it is what lets a refusal say "read under the previous
+     * account, N s ago" instead of "never read" (ADR-0037 rule 4); one that
+     * would still look current is withdrawn.
+     */
     resetForEpoch(): void {
         this.generation += 1;
-        this.stamps = { positions: null, openOrders: null };
+        const seq = this.deps.epoch.seq;
+        const keep = (s: ReadStamp | null) => (s !== null && s.epoch !== seq ? s : null);
+        this.stamps = { positions: keep(this.stamps.positions), openOrders: keep(this.stamps.openOrders) };
         this.divergent = { balance: false, positions: false, openOrders: false };
         this.lastAgreed = { positions: null, openOrders: null };
     }
@@ -164,14 +188,14 @@ export class AccountShadow {
         // A later read already landed: it is the better answer, agree or not.
         if (token <= this.applied[input]) return;
         this.applied[input] = token;
-        if (!read.ok) return log.noteCycle(input, "inconclusive");
-        if (!read.complete) return log.noteCycle(input, "inconclusive");
+        if (!read.ok) return log.noteCycle(input, "inconclusive", read.reason ?? "read failed");
+        if (!read.complete) return log.noteCycle(input, "inconclusive", "page may be incomplete");
 
         const store = this.deps.readStore[input]();
         // Untouched since the reset: an empty lane is no claim to compare.
-        if (store.revision === 0) return log.noteCycle(input, "inconclusive");
-        // A push or a panel read wrote while this was in flight.
-        if (store.revision !== before) return log.noteCycle(input, "inconclusive");
+        if (store.revision === 0) return log.noteCycle(input, "inconclusive", "store untouched");
+        // A push or a panel read changed the lane while this was in flight.
+        if (store.revision !== before) return log.noteCycle(input, "inconclusive", "store changed during read");
 
         const held = fingerprint(store.entries);
         const venue = fingerprint(read.entries);

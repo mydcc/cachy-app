@@ -285,6 +285,53 @@ describe("liveBalanceSync — FEAT-0967 shadow reconciliation", () => {
         expect(liveBalanceSync.readStamp()).toBeNull();
     });
 
+    it("compares the first read after a stream gap with what the trader saw", async () => {
+        const seen: string[] = [];
+        registerBalanceReconcileObserver((_venue, outcome) => seen.push(outcome));
+        accountState.reset();
+        saveKeys();
+        await settle();
+        accountState.updateBalanceFromWs({ coin: "USDT", available: "149.47", margin: "0", frozen: "0" });
+        // The private stream drops: the value stays, its measurement goes.
+        accountState.markBalanceUnmeasured();
+        expect(accountState.readUsdtBalance("live")).toBeUndefined();
+        seen.length = 0;
+
+        signedFetch.mockImplementation(async () => answer("120"));
+        await settle(BALANCE_POLL_MS);
+
+        expect(seen).toEqual(["diverge"]);
+    });
+
+    it("never compares a read with a paper balance", async () => {
+        const seen: string[] = [];
+        registerBalanceReconcileObserver((_venue, outcome) => seen.push(outcome));
+        accountState.reset();
+        saveKeys();
+        await settle();
+        accountState.hydrateBalance({ available: "10000", margin: "0", frozen: "0" }, "paper");
+        seen.length = 0;
+
+        await settle(BALANCE_POLL_MS);
+
+        expect(seen).not.toContain("diverge");
+    });
+
+    it("keeps an earlier epoch's confirmation, so the sync condition can age and name it", async () => {
+        accountState.reset();
+        saveKeys();
+        await settle();
+        const confirmed = liveBalanceSync.readStamp();
+        expect(confirmed).not.toBeNull();
+
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        accountEpoch.rotate("account-switch");
+        await settle();
+
+        expect(liveBalanceSync.readStamp()).toEqual(confirmed);
+        expect(confirmed!.epoch).not.toBe(accountEpoch.seq);
+    });
+
     it("a push that overtakes the read adds no confirmation", async () => {
         const seen: string[] = [];
         registerBalanceReconcileObserver((_venue, outcome) => seen.push(outcome));

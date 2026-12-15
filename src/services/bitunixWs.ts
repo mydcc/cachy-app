@@ -685,24 +685,7 @@ export class BitunixWebSocketService {
         }
       };
 
-      ws.onclose = () => {
-        if (this.isDestroyed) return;
-        if (this.wsPrivate === ws) {
-          this.isAuthenticated = false;
-          // BUG-0565 / IDEA-0563: the authenticated stream is gone, so the
-          // live measurement stops being one. The value stays for display;
-          // the qualified read stops trusting it until the next wallet push
-          // or REST poll re-stamps it.
-          accountState.markBalanceUnmeasured();
-          if (typeof navigator !== "undefined" && !navigator.onLine) {
-            marketState.connectionStatus = "disconnected";
-            this.cleanup("private");
-          } else {
-            this.cleanup("private");
-            this.scheduleReconnect("private");
-          }
-        }
-      };
+      ws.onclose = () => this.handlePrivateClose(ws);
 
       ws.onerror = () => {
           // [HYBRID FIX] Quietly handle connection errors — onclose drives the
@@ -1039,6 +1022,29 @@ export class BitunixWebSocketService {
       // see the onclose hook above for why this is also needed there.
       accountState.markBalanceUnmeasured();
       announcePrivateStreamGap(hadSession ? "teardown" : "aborted");
+    }
+  }
+
+  /**
+   * The private socket closed. `cleanup` is the one place that clears
+   * `isAuthenticated`: clearing it here first would make it announce an
+   * authenticated stream's end as "aborted" (FEAT-0967 counts reconnects
+   * from "teardown").
+   */
+  private handlePrivateClose(ws: WebSocket) {
+    if (this.isDestroyed) return;
+    if (this.wsPrivate !== ws) return;
+    // BUG-0565 / IDEA-0563: the authenticated stream is gone, so the
+    // live measurement stops being one. The value stays for display;
+    // the qualified read stops trusting it until the next wallet push
+    // or REST poll re-stamps it.
+    accountState.markBalanceUnmeasured();
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      marketState.connectionStatus = "disconnected";
+      this.cleanup("private");
+    } else {
+      this.cleanup("private");
+      this.scheduleReconnect("private");
     }
   }
 

@@ -185,8 +185,16 @@ describe("bitunixAccountShadow", () => {
         else expect((thrown as OrderRefusedError).refusal).toEqual(expected.refusal);
     });
 
-    it("counts an account switch", () => {
+    it("counts a switch of mode, and not an edit of the keys", async () => {
+        await settle(FIRST_CYCLE_MS);
+        // A key edit rotates the epoch too, as appEffects does — it is no switch.
+        saveKeys("k2", "s2");
         accountEpoch.rotate("account-switch");
+        flushSync();
+        expect(shadowConsole()!.report().switches).toBe(0);
+
+        paperState.setEnabled(true);
+        accountEpoch.rotate("mode-switch");
         flushSync();
         expect(shadowConsole()!.report().switches).toBe(1);
     });
@@ -229,6 +237,107 @@ describe("bitunixAccountShadow", () => {
         gapListener!("teardown");
         gapListener!("resume");
         expect(shadowConsole()!.report().reconnects).toBe(1);
+    });
+
+    it("does not restart its cadence on a settings write that changes nothing", async () => {
+        await settle(FIRST_CYCLE_MS);
+        const reads = () => signedFetch.mock.calls.length;
+        expect(reads()).toBe(2);
+
+        await settle(2_500);
+        settingsState.accounts = [...settingsState.accounts];
+        await settle(2_000); // 5 s after the first cycle has not come yet
+        expect(reads()).toBe(2);
+
+        await settle(1_000);
+        expect(reads()).toBe(4);
+    });
+
+    it("aborts a read past its deadline and says why the cycle was inconclusive", async () => {
+        let signal: AbortSignal | undefined;
+        signedFetch.mockImplementation(({ signal: s }: { signal?: AbortSignal }) => {
+            signal = s;
+            return new Promise(() => {});
+        });
+        accountState.hydratePositions([], "live");
+        await settle(FIRST_CYCLE_MS + 8_000);
+
+        expect(signal?.aborted).toBe(true);
+        expect(shadowConsole()!.report().inconclusiveReasons["positions:timeout"]).toBeGreaterThanOrEqual(1);
+    });
+
+    it("names the status of a failed read", async () => {
+        signedFetch.mockImplementation(async () => ({ ok: false, status: 401, json: async () => ({}) }));
+        accountState.hydratePositions([], "live");
+        await settle(FIRST_CYCLE_MS);
+        expect(shadowConsole()!.report().inconclusiveReasons["positions:http 401"]).toBe(1);
+    });
+
+    it("aborts what is still in flight when stopped, and records nothing afterwards", async () => {
+        const signals: AbortSignal[] = [];
+        signedFetch.mockImplementation(({ signal }: { signal?: AbortSignal }) => {
+            if (signal) signals.push(signal);
+            return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+        });
+        accountState.hydratePositions([], "live");
+        await settle(FIRST_CYCLE_MS);
+        const report = shadowConsole()!.report;
+        const before = JSON.stringify(report().cycles);
+
+        stop();
+        stop = () => {};
+        await settle(100);
+
+        expect(signals.length).toBe(2);
+        expect(signals.every((s) => s.aborted)).toBe(true);
+        expect(report().inconclusiveReasons).toEqual({});
+        expect(JSON.stringify(report().cycles)).toBe(before);
+    });
+
+    it("a panel read of the same book mid-read is no race, a changed book is", async () => {
+        venuePositions = [VENUE_POSITION];
+        accountState.hydratePositions(venuePositions as NormalizedPosition[], "live");
+        signedFetch.mockImplementation(async ({ cachyPath }: { cachyPath: string }) => {
+            if (cachyPath !== "/api/positions") return respond({ orders: [] });
+            accountState.hydratePositions(venuePositions as NormalizedPosition[], "live"); // the panel's own poll
+            return respond({ success: true, data: { positions: venuePositions } });
+        });
+        await settle(FIRST_CYCLE_MS);
+        expect(shadowConsole()!.report().cycles.positions).toEqual({ agree: 1, diverge: 0, inconclusive: 0 });
+
+        signedFetch.mockImplementation(async ({ cachyPath }: { cachyPath: string }) => {
+            if (cachyPath !== "/api/positions") return respond({ orders: [] });
+            accountState.hydratePositions([{ ...VENUE_POSITION, size: "0.9" }] as NormalizedPosition[], "live");
+            return respond({ success: true, data: { positions: venuePositions } });
+        });
+        await settle(5_000);
+        expect(shadowConsole()!.report().cycles.positions.inconclusive).toBe(1);
+    });
+
+    it("after a switch has settled, a would-refuse names the previous epoch and its age", async () => {
+        accountState.hydratePositions([], "live");
+        accountState.hydrateOpenOrders([], "live");
+        await settle(FIRST_CYCLE_MS);
+
+        paperState.setEnabled(true);
+        paperState.setEnabled(false);
+        accountEpoch.rotate("mode-switch");
+        flushSync();
+        try {
+            orderGate.verifyOrThrow({
+                kind: "open",
+                endpoint: "/api/orders",
+                payload: {},
+                displayed: { provider: "bitunix", accountFingerprint: "fp", paperMode: false },
+            } as unknown as OrderIntent);
+        } catch {
+            // Only the shadow record matters here.
+        }
+
+        const records = shadowConsole()!.records().wouldRefuse as Array<{ failures: Array<{ input: string; state: string; ageMs?: number }> }>;
+        const positions = records.at(-1)!.failures.find((f) => f.input === "positions");
+        expect(positions?.state).toBe("previousEpoch");
+        expect(positions?.ageMs).toBeGreaterThanOrEqual(0);
     });
 
     it("withdraws its console handle and gap listener when stopped", () => {
