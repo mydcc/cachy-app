@@ -1083,7 +1083,7 @@
     }
 
     let shouldComputeOverviewStats = $derived(
-        activeMainTab === "overview" || Boolean(win),
+        (activeMainTab as JournalMainTab) === "overview" || Boolean(win),
     );
     let filteredPerformance = $derived(
         shouldComputeOverviewStats
