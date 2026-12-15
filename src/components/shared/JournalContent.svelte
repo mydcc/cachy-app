@@ -655,11 +655,7 @@
             void alertState.gridsVersion;
             try {
                 for (const grid of readGrids()) {
-                    if (
-                        grid.paperPosition &&
-                        grid.paperPosition.status === "open" &&
-                        !seen.has(grid.id)
-                    ) {
+                    if (!seen.has(grid.id)) {
                         seen.add(grid.id);
                         const name = botNames.get(grid.id);
                         options.push({
