@@ -5961,7 +5961,14 @@
     "quotaWarningDesc": "Exportiere ein CSV-Backup oder entferne alte Daten, damit Journal-Einträge zuverlässig gespeichert bleiben.",
     "quotaCriticalDesc": "Der Browser-Speicher ist fast erschöpft. Exportiere sofort ein Backup, um fehlgeschlagene Speicherungen zu vermeiden.",
     "exportCsv": "CSV exportieren",
-    "dismiss": "Ausblenden"
+    "dismiss": "Ausblenden",
+    "backupReminderNeverTitle": "Noch kein lokales Backup exportiert",
+    "backupReminderOverdueTitle": "Letztes lokales Backup vor {days} Tagen",
+    "backupReminderDesc": "Dein Journal bleibt ausschließlich lokal auf diesem Gerät. Exportiere regelmäßig ein JSON-Backup oder CSV, damit deine Historie bei einem Browser-Reset erhalten bleibt.",
+    "exportJsonBackup": "JSON exportieren",
+    "remindLater": "Später erinnern",
+    "backupJournalUnavailable": "Backup wurde ohne Journal-Daten heruntergeladen, da der lokale Journal-Speicher nicht gelesen werden konnte.",
+    "backupExportFailed": "Backup-Export fehlgeschlagen. Bitte erneut versuchen."
   },
   "depthBar": {
     "bids": "Gebote",

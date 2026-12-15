@@ -43,6 +43,7 @@ import { buildTelemetryContext } from "./telemetryContext";
 import { marketWatcher } from "./marketWatcher";
 import { connectionManager } from "./connectionManager";
 import { tradeCalculator } from "./tradeCalculator.svelte";
+import { recordExternalBackup } from "./backupReminderService";
 import { marketAnalyst } from "./marketAnalyst";
 import { logger } from "./logger";
 import { presetBudget } from "./presetBudget";
@@ -446,6 +447,7 @@ export const app = {
     link.href = url;
     link.download = "Journal.csv";
     link.click();
+    recordExternalBackup();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 

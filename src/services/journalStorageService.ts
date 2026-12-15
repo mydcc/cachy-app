@@ -47,6 +47,7 @@ import {
 } from "./journalWalService";
 
 export {
+  JOURNAL_GRID_RECEIPT_MAX_IDS,
   JOURNAL_WAL_MAX_BYTES,
   JOURNAL_WAL_MAX_OPS,
   toStoredJournalRecord,

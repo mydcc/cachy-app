@@ -21,6 +21,7 @@ import { CREDENTIAL_SCHEMA_VERSION } from "../stores/settings/accounts";
 import { SENSITIVE_KEYS } from "../stores/settings/secretsLoader";
 import { cryptoService } from "./cryptoService";
 import { journalStorageService } from "./journalStorageService";
+import { recordExternalBackup } from "./backupReminderService";
 import { safeLocalStorage } from "../utils/storageWrapper";
 
 // Version 4: PBKDF2 600k Iterations + Strict Data Validation
@@ -563,7 +564,9 @@ function sanitizeRestoredSettings(settingsJson: string): string | null {
 /**
  * Generates the BackupFile structure containing validated data from localStorage.
  */
-export async function getBackupPayload(password?: string): Promise<BackupFile | null> {
+async function buildBackupPayloadWithMeta(
+  password?: string,
+): Promise<{ backupFile: BackupFile; journalIncluded: boolean } | null> {
   if (!browser && typeof localStorage === "undefined") return null;
 
   // Validation: Ensure we are not backing up garbage
@@ -676,19 +679,32 @@ export async function getBackupPayload(password?: string): Promise<BackupFile | 
     backupFile.isEncrypted = false;
   }
 
-  return backupFile;
+  return {
+    backupFile,
+    journalIncluded: !journalUnavailable,
+  };
+}
+
+/**
+ * Generates the BackupFile structure containing validated data from localStorage.
+ */
+export async function getBackupPayload(password?: string): Promise<BackupFile | null> {
+  const built = await buildBackupPayloadWithMeta(password);
+  return built ? built.backupFile : null;
 }
 
 /**
  * Creates a JSON backup file of the user's data and triggers a download.
  */
-export async function createBackup(password?: string) {
-  if (!browser) return;
+export async function createBackup(
+  password?: string,
+): Promise<{ downloaded: boolean; journalIncluded: boolean }> {
+  if (!browser) return { downloaded: false, journalIncluded: false };
 
-  const backupFile = await getBackupPayload(password);
-  if (!backupFile) return;
+  const built = await buildBackupPayloadWithMeta(password);
+  if (!built) return { downloaded: false, journalIncluded: false };
 
-  const jsonString = JSON.stringify(backupFile, null, 2);
+  const jsonString = JSON.stringify(built.backupFile, null, 2);
   const blob = new Blob([jsonString], { type: "application/json" });
 
   const link = document.createElement("a");
@@ -700,6 +716,10 @@ export async function createBackup(password?: string) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(link.href);
+  if (built.journalIncluded) {
+    recordExternalBackup();
+  }
+  return { downloaded: true, journalIncluded: built.journalIncluded };
 }
 
 /**

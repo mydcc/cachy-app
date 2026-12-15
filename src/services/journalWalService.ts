@@ -24,6 +24,7 @@
  */
 
 import { browser } from "$app/env";
+import { Decimal } from "decimal.js";
 import { CONSTANTS } from "../lib/constants";
 import type { JournalEntry } from "../stores/types";
 import { generateId } from "../utils/utils";
@@ -32,6 +33,7 @@ export const INTERNAL_ORDER_FIELD = "_order";
 export const JOURNAL_WAL_MAX_OPS = 500;
 /** 1 MB UTF-16 (~500k characters), safely within the ~5 MB localStorage origin cap. */
 export const JOURNAL_WAL_MAX_BYTES = 1_000_000;
+export const JOURNAL_GRID_RECEIPT_MAX_IDS = 1000;
 
 export type StoredJournalRecord = Record<string, unknown> & { id: string };
 
@@ -497,23 +499,54 @@ export class JournalWalHelper {
 
   // -- Synchronous Grid-Fill ID Receipt (localStorage["cachy_journal_grid_ids_v1"]) --
 
-  readGridFillIdsSync(): Set<string> | null {
-    if (!hasLocalStorageSafe()) return new Set();
+  private readGridFillIdListSync(): string[] | null {
+    if (!hasLocalStorageSafe()) return [];
     try {
       const raw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY);
-      if (raw === null || raw === "") return new Set();
+      if (raw === null || raw === "") return [];
       const parsed: unknown = JSON.parse(raw);
       if (!Array.isArray(parsed) || !parsed.every((v) => typeof v === "string")) {
         return null;
       }
-      return new Set(parsed as string[]);
+      return parsed as string[];
     } catch {
       return null;
     }
   }
 
+  readGridFillIdsSync(): Set<string> | null {
+    const list = this.readGridFillIdListSync();
+    return list === null ? null : new Set(list);
+  }
+
+  private pruneOrderedGridFillIds(
+    ordered: Set<string>,
+    maxIds = JOURNAL_GRID_RECEIPT_MAX_IDS,
+  ): void {
+    if (ordered.size <= maxIds) return;
+    const protectedIds = readPendingGridFillIdsFromStorage();
+    let nonProtectedCount = 0;
+    for (const id of ordered) {
+      if (!protectedIds.has(id)) nonProtectedCount++;
+    }
+    if (nonProtectedCount <= maxIds) return;
+    for (const id of [...ordered]) {
+      if (nonProtectedCount <= maxIds) break;
+      if (protectedIds.has(id)) continue;
+      ordered.delete(id);
+      nonProtectedCount--;
+    }
+  }
+
   syncGridFillIdsFromEntries(
-    entries: ReadonlyArray<{ id?: unknown; botId?: unknown; ruleId?: unknown; gridId?: unknown }>,
+    entries: ReadonlyArray<{
+      id?: unknown;
+      botId?: unknown;
+      ruleId?: unknown;
+      gridId?: unknown;
+      date?: unknown;
+      exitDate?: unknown;
+    }>,
     options?: { force?: boolean },
   ): boolean {
     if (!hasLocalStorageSafe()) return true;
@@ -521,14 +554,20 @@ export class JournalWalHelper {
     if (existing === null && !options?.force) {
       return false;
     }
-    const ids = new Set<string>();
-    for (const entry of entries) {
+    const byId = new Map<string, { id: string; ts: number; idx: number }>();
+    for (let idx = 0; idx < entries.length; idx++) {
+      const entry = entries[idx];
       const id = extractValidId(entry);
       if (id !== null && isGridEntryRecord(entry)) {
-        ids.add(id);
+        byId.set(id, { id, ts: parseReceiptRecencyMs(entry), idx });
       }
     }
-    return this.writeGridFillIdsSync(ids);
+    const sorted = [...byId.values()].sort((a, b) =>
+      a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx,
+    );
+    const ordered = new Set(sorted.map((item) => item.id));
+    this.pruneOrderedGridFillIds(ordered);
+    return this.writeGridFillIdsSync(ordered);
   }
 
   updateGridFillIdsForChanges(changes: JournalCommitChanges): boolean {
@@ -536,32 +575,48 @@ export class JournalWalHelper {
     if (changes.replaceAll !== undefined) {
       return this.syncGridFillIdsFromEntries(changes.replaceAll);
     }
-    const existing = this.readGridFillIdsSync();
-    if (existing === null) return false;
+    const existingList = this.readGridFillIdListSync();
+    if (existingList === null) return false;
+    const ordered = new Set(existingList);
     let changed = false;
     if (changes.upserts) {
-      for (const entry of changes.upserts) {
+      const newGridEntries: Array<{ id: string; ts: number; idx: number }> = [];
+      for (let idx = 0; idx < changes.upserts.length; idx++) {
+        const entry = changes.upserts[idx];
         const id = extractValidId(entry);
         if (id === null) continue;
         if (isGridEntryRecord(entry)) {
-          if (!existing.has(id)) {
-            existing.add(id);
-            changed = true;
+          if (!ordered.has(id)) {
+            newGridEntries.push({ id, ts: parseReceiptRecencyMs(entry), idx });
           }
-        } else if (existing.delete(id)) {
+        } else if (ordered.delete(id)) {
           changed = true;
         }
+      }
+      if (newGridEntries.length > 0) {
+        newGridEntries.sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx));
+        for (const item of newGridEntries) {
+          ordered.add(item.id);
+        }
+        changed = true;
       }
     }
     if (changes.deletes) {
       for (const rawId of changes.deletes) {
-        if (existing.delete(String(rawId))) {
+        if (ordered.delete(String(rawId))) {
           changed = true;
         }
       }
     }
+    if (ordered.size > JOURNAL_GRID_RECEIPT_MAX_IDS) {
+      const sizeBeforePrune = ordered.size;
+      this.pruneOrderedGridFillIds(ordered);
+      if (ordered.size < sizeBeforePrune) {
+        changed = true;
+      }
+    }
     if (changed) {
-      return this.writeGridFillIdsSync(existing);
+      return this.writeGridFillIdsSync(ordered);
     }
     return true;
   }
@@ -574,7 +629,7 @@ export class JournalWalHelper {
       } else {
         localStorage.setItem(
           CONSTANTS.LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY,
-          JSON.stringify([...ids].sort()),
+          JSON.stringify([...ids]),
         );
       }
       return true;
@@ -582,4 +637,89 @@ export class JournalWalHelper {
       return false;
     }
   }
+}
+
+function parseReceiptRecencyMs(entry: { date?: unknown; exitDate?: unknown }): number {
+  if (typeof entry.exitDate === "string" && entry.exitDate !== "") {
+    const exitMs = Date.parse(entry.exitDate);
+    if (!Number.isNaN(exitMs)) return exitMs;
+  }
+  if (typeof entry.date === "string" && entry.date !== "") {
+    const dateMs = Date.parse(entry.date);
+    if (!Number.isNaN(dateMs)) return dateMs;
+  }
+  return Number.NEGATIVE_INFINITY;
+}
+
+let cachedPendingKey = "";
+let cachedPendingIds: Set<string> | null = null;
+
+/**
+ * Reads all queued or ADR-0032-held grid fill IDs currently stored on device
+ * so receipt pruning never evicts an active fill that `liveGridFillHold` may still query.
+ */
+export function readPendingGridFillIdsFromStorage(): Set<string> {
+  if (!hasLocalStorageSafe()) return new Set();
+
+  let heldRaw: string | null;
+  let marksRaw: string | null;
+  try {
+    heldRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILLS_HELD_KEY);
+    marksRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY);
+  } catch {
+    return new Set();
+  }
+
+  const cacheKey = `${heldRaw ?? ""}\u0000${marksRaw ?? ""}`;
+  if (cachedPendingIds !== null && cachedPendingKey === cacheKey) {
+    return cachedPendingIds;
+  }
+
+  const protectedIds = new Set<string>();
+
+  try {
+    if (heldRaw !== null && heldRaw !== "") {
+      const heldParsed: unknown = JSON.parse(heldRaw);
+      if (Array.isArray(heldParsed)) {
+        for (const id of heldParsed) {
+          if (typeof id === "string" && id !== "") {
+            protectedIds.add(id);
+          }
+        }
+      }
+    }
+  } catch {
+    // Corrupt held store is handled fail-closed by liveGridFillHold.
+  }
+
+  try {
+    if (marksRaw !== null && marksRaw !== "") {
+      const marksParsed: unknown = JSON.parse(marksRaw);
+      if (isPlainObject(marksParsed)) {
+        for (const mark of Object.values(marksParsed)) {
+          if (!isPlainObject(mark) || !Array.isArray(mark.queued)) continue;
+          for (const item of mark.queued) {
+            if (!isPlainObject(item) || item.cumulative === undefined) continue;
+            try {
+              const cum = new Decimal(String(item.cumulative));
+              if (!cum.isFinite()) continue;
+              const order =
+                typeof item.orderId === "string"
+                  ? item.orderId
+                  : `${String(item.gridId)}:${String(item.slotIndex)}:${String(item.leg)}:${String(item.at)}`;
+              protectedIds.add(`live:${order}:${cum.toString()}`);
+            } catch {
+              // Ignore unparseable queued item; liveGridFillHold handles it fail-closed.
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // Corrupt marks store is handled fail-closed by liveGridFillHold.
+  }
+
+  cachedPendingKey = cacheKey;
+  cachedPendingIds = protectedIds;
+  return protectedIds;
 }

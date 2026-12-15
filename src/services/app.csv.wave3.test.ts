@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Decimal from "decimal.js";
 import type { JournalEntry } from "../stores/types";
+import { CONSTANTS } from "../lib/constants";
 
 const {
     mockShowToast,
@@ -128,6 +129,15 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         expect(anchorMock.href).toBe("blob:mock-journal-csv");
         expect(anchorMock.download).toBe("Journal.csv");
         expect(clickSpy).toHaveBeenCalledTimes(1);
+        const reminderRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_BACKUP_REMINDER_KEY);
+        expect(reminderRaw).not.toBeNull();
+        expect(JSON.parse(reminderRaw!).lastBackupAt).toEqual(expect.any(Number));
+    });
+
+    it("exportToCSV does not record backup timestamp when journal is empty", () => {
+        localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_BACKUP_REMINDER_KEY);
+        app.exportToCSV();
+        expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_BACKUP_REMINDER_KEY)).toBeNull();
     });
 
     it("importFromCSV surfaces reader.onerror via uiState.showToast", () => {
