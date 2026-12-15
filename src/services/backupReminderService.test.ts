@@ -39,6 +39,7 @@ describe("FEAT-0966 — backupReminderService", () => {
     const status = getBackupReminderStatus(BACKUP_REMINDER_MIN_ENTRIES - 1, now);
     expect(status.shouldShow).toBe(false);
     expect(status.neverBackedUp).toBe(true);
+    expect(status.nextCheckAt).toBeNull();
   });
 
   it("shows neverBackedUp reminder once entryCount reaches threshold", () => {
@@ -47,6 +48,7 @@ describe("FEAT-0966 — backupReminderService", () => {
     expect(status.shouldShow).toBe(true);
     expect(status.neverBackedUp).toBe(true);
     expect(status.daysSinceBackup).toBeNull();
+    expect(status.nextCheckAt).toBeNull();
   });
 
   it("hides reminder after recordExternalBackup and becomes overdue after 30 days", () => {
@@ -61,11 +63,13 @@ describe("FEAT-0966 — backupReminderService", () => {
     expect(before30d.shouldShow).toBe(false);
     expect(before30d.neverBackedUp).toBe(false);
     expect(before30d.daysSinceBackup).toBe(29);
+    expect(before30d.nextCheckAt).toBe(t0 + BACKUP_REMINDER_INTERVAL_MS);
 
     const at30d = getBackupReminderStatus(15, t0 + BACKUP_REMINDER_INTERVAL_MS);
     expect(at30d.shouldShow).toBe(true);
     expect(at30d.neverBackedUp).toBe(false);
     expect(at30d.daysSinceBackup).toBe(30);
+    expect(at30d.nextCheckAt).toBeNull();
 
     unsub();
   });
@@ -80,10 +84,12 @@ describe("FEAT-0966 — backupReminderService", () => {
     const whileSnoozed = getBackupReminderStatus(20, overdueAt + BACKUP_REMINDER_SNOOZE_MS - 1000);
     expect(whileSnoozed.shouldShow).toBe(false);
     expect(whileSnoozed.lastBackupAt).toBe(t0);
+    expect(whileSnoozed.nextCheckAt).toBe(overdueAt + BACKUP_REMINDER_SNOOZE_MS);
 
     const afterSnooze = getBackupReminderStatus(20, overdueAt + BACKUP_REMINDER_SNOOZE_MS);
     expect(afterSnooze.shouldShow).toBe(true);
     expect(afterSnooze.daysSinceBackup).toBe(45);
+    expect(afterSnooze.nextCheckAt).toBeNull();
   });
 
   it("handles corrupt JSON and future-skewed timestamps safely", () => {

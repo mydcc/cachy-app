@@ -20,9 +20,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import { Decimal } from "decimal.js";
 import type { JournalEntry } from "../../stores/types";
+import { CONSTANTS } from "../../lib/constants";
 
 const mockExportToCSV = vi.fn();
 const mockCreateBackup = vi.fn();
+const mockModalShow = vi.fn();
 
 vi.mock("../../services/app", () => ({
   app: {
@@ -39,10 +41,20 @@ vi.mock("../../services/backupService", () => ({
   createBackup: (...args: unknown[]) => mockCreateBackup(...args),
 }));
 
+vi.mock("../../stores/modal.svelte", () => ({
+  modalState: {
+    show: (...args: unknown[]) => mockModalShow(...args),
+  },
+}));
+
 import JournalContent from "./JournalContent.svelte";
 import { journalStorageService } from "../../services/journalStorageService";
 import { journalState } from "../../stores/journal.svelte";
-import { recordExternalBackup } from "../../services/backupReminderService";
+import { uiState } from "../../stores/ui.svelte";
+import {
+  BACKUP_REMINDER_INTERVAL_MS,
+  recordExternalBackup,
+} from "../../services/backupReminderService";
 
 function makeEntries(count: number): JournalEntry[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -79,6 +91,7 @@ describe("FEAT-0966 — proactive local backup reminder UI", () => {
     localStorage.clear();
     mockExportToCSV.mockReset();
     mockCreateBackup.mockReset();
+    mockModalShow.mockReset();
     vi.spyOn(journalStorageService, "getQuotaStatus").mockResolvedValue({
       used: 1024,
       quota: 500 * 1024 * 1024,
@@ -110,10 +123,15 @@ describe("FEAT-0966 — proactive local backup reminder UI", () => {
     expect(host.querySelector('[data-testid="journal-backup-reminder-banner"]')).toBeNull();
   });
 
-  it("shows when >= 10 entries and never backed up, and hides on Export JSON", async () => {
+  it("uses the shared encryption-choice flow on Export JSON and hides on completion", async () => {
+    mockModalShow
+      .mockResolvedValueOnce(true) // confirm: encrypt backup
+      .mockResolvedValueOnce("secret-pw"); // prompt: password
     mockCreateBackup.mockImplementation(async () => {
       recordExternalBackup();
+      return { downloaded: true, journalIncluded: true };
     });
+
     mounted = mount(JournalContent, { target: host }) as object;
     await Promise.resolve();
     flushSync();
@@ -124,11 +142,46 @@ describe("FEAT-0966 — proactive local backup reminder UI", () => {
     const jsonBtn = host.querySelector<HTMLButtonElement>("#journal-backup-reminder-json");
     expect(jsonBtn).not.toBeNull();
     jsonBtn!.click();
+    await vi.waitFor(() => {
+      expect(mockCreateBackup).toHaveBeenCalledWith("secret-pw");
+    });
+    flushSync();
+
+    expect(mockModalShow).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('[data-testid="journal-backup-reminder-banner"]')).toBeNull();
+  });
+
+  it("shows an error toast when backup download omits journal or rejects", async () => {
+    const showErrorSpy = vi.spyOn(uiState, "showError").mockImplementation(() => {});
+    mockModalShow.mockResolvedValue(false); // unencrypted
+    mockCreateBackup.mockResolvedValueOnce({ downloaded: true, journalIncluded: false });
+
+    mounted = mount(JournalContent, { target: host }) as object;
     await Promise.resolve();
     flushSync();
 
-    expect(mockCreateBackup).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('[data-testid="journal-backup-reminder-banner"]')).toBeNull();
+    const jsonBtn = host.querySelector<HTMLButtonElement>("#journal-backup-reminder-json");
+    jsonBtn!.click();
+    await vi.waitFor(() => {
+      expect(showErrorSpy).toHaveBeenCalledTimes(1);
+    });
+
+    mockCreateBackup.mockRejectedValueOnce(new Error("boom"));
+    jsonBtn!.click();
+    await vi.waitFor(() => {
+      expect(showErrorSpy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("renders overdue day count when last backup is >= 30 days old", async () => {
+    recordExternalBackup(Date.now() - BACKUP_REMINDER_INTERVAL_MS - 5 * 86_400_000);
+    mounted = mount(JournalContent, { target: host }) as object;
+    await Promise.resolve();
+    flushSync();
+
+    const banner = host.querySelector('[data-testid="journal-backup-reminder-banner"]');
+    expect(banner).not.toBeNull();
+    expect(banner!.textContent).toContain("35");
   });
 
   it("wires Export CSV and Remind later snooze", async () => {
@@ -149,7 +202,7 @@ describe("FEAT-0966 — proactive local backup reminder UI", () => {
     expect(host.querySelector('[data-testid="journal-backup-reminder-banner"]')).toBeNull();
   });
 
-  it("yields to the quota warning banner when quota is >= 80%", async () => {
+  it("yields to quota warning banner and reappears once quota warning is dismissed", async () => {
     vi.spyOn(journalStorageService, "getQuotaStatus").mockResolvedValue({
       used: 85 * 1024 * 1024,
       quota: 100 * 1024 * 1024,
@@ -163,6 +216,32 @@ describe("FEAT-0966 — proactive local backup reminder UI", () => {
       flushSync();
       expect(host.querySelector('[data-testid="journal-quota-banner"]')).not.toBeNull();
     });
+    expect(host.querySelector('[data-testid="journal-backup-reminder-banner"]')).toBeNull();
+
+    const dismissBtn = host.querySelector<HTMLButtonElement>("#journal-quota-dismiss");
+    expect(dismissBtn).not.toBeNull();
+    dismissBtn!.click();
+    flushSync();
+
+    expect(host.querySelector('[data-testid="journal-quota-banner"]')).toBeNull();
+    expect(host.querySelector('[data-testid="journal-backup-reminder-banner"]')).not.toBeNull();
+  });
+
+  it("reacts to cross-tab StorageEvent updates on cachy_backup_reminder_v1", async () => {
+    mounted = mount(JournalContent, { target: host }) as object;
+    await Promise.resolve();
+    flushSync();
+    expect(host.querySelector('[data-testid="journal-backup-reminder-banner"]')).not.toBeNull();
+
+    localStorage.setItem(
+      CONSTANTS.LOCAL_STORAGE_BACKUP_REMINDER_KEY,
+      JSON.stringify({ lastBackupAt: Date.now(), snoozedUntil: null }),
+    );
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: CONSTANTS.LOCAL_STORAGE_BACKUP_REMINDER_KEY }),
+    );
+    flushSync();
+
     expect(host.querySelector('[data-testid="journal-backup-reminder-banner"]')).toBeNull();
   });
 });

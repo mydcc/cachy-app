@@ -580,16 +580,25 @@ export class JournalWalHelper {
     const ordered = new Set(existingList);
     let changed = false;
     if (changes.upserts) {
-      for (const entry of changes.upserts) {
+      const newGridEntries: Array<{ id: string; ts: number; idx: number }> = [];
+      for (let idx = 0; idx < changes.upserts.length; idx++) {
+        const entry = changes.upserts[idx];
         const id = extractValidId(entry);
         if (id === null) continue;
         if (isGridEntryRecord(entry)) {
-          ordered.delete(id);
-          ordered.add(id);
-          changed = true;
+          if (!ordered.has(id)) {
+            newGridEntries.push({ id, ts: parseReceiptRecencyMs(entry), idx });
+          }
         } else if (ordered.delete(id)) {
           changed = true;
         }
+      }
+      if (newGridEntries.length > 0) {
+        newGridEntries.sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx));
+        for (const item of newGridEntries) {
+          ordered.add(item.id);
+        }
+        changed = true;
       }
     }
     if (changes.deletes) {
@@ -600,8 +609,11 @@ export class JournalWalHelper {
       }
     }
     if (ordered.size > JOURNAL_GRID_RECEIPT_MAX_IDS) {
+      const sizeBeforePrune = ordered.size;
       this.pruneOrderedGridFillIds(ordered);
-      changed = true;
+      if (ordered.size < sizeBeforePrune) {
+        changed = true;
+      }
     }
     if (changed) {
       return this.writeGridFillIdsSync(ordered);
@@ -639,16 +651,33 @@ function parseReceiptRecencyMs(entry: { date?: unknown; exitDate?: unknown }): n
   return Number.NEGATIVE_INFINITY;
 }
 
+let cachedPendingKey = "";
+let cachedPendingIds: Set<string> | null = null;
+
 /**
  * Reads all queued or ADR-0032-held grid fill IDs currently stored on device
  * so receipt pruning never evicts an active fill that `liveGridFillHold` may still query.
  */
 export function readPendingGridFillIdsFromStorage(): Set<string> {
+  if (!hasLocalStorageSafe()) return new Set();
+
+  let heldRaw: string | null;
+  let marksRaw: string | null;
+  try {
+    heldRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILLS_HELD_KEY);
+    marksRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY);
+  } catch {
+    return new Set();
+  }
+
+  const cacheKey = `${heldRaw ?? ""}\u0000${marksRaw ?? ""}`;
+  if (cachedPendingIds !== null && cachedPendingKey === cacheKey) {
+    return cachedPendingIds;
+  }
+
   const protectedIds = new Set<string>();
-  if (!hasLocalStorageSafe()) return protectedIds;
 
   try {
-    const heldRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILLS_HELD_KEY);
     if (heldRaw !== null && heldRaw !== "") {
       const heldParsed: unknown = JSON.parse(heldRaw);
       if (Array.isArray(heldParsed)) {
@@ -664,7 +693,6 @@ export function readPendingGridFillIdsFromStorage(): Set<string> {
   }
 
   try {
-    const marksRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY);
     if (marksRaw !== null && marksRaw !== "") {
       const marksParsed: unknown = JSON.parse(marksRaw);
       if (isPlainObject(marksParsed)) {
@@ -691,5 +719,7 @@ export function readPendingGridFillIdsFromStorage(): Set<string> {
     // Corrupt marks store is handled fail-closed by liveGridFillHold.
   }
 
+  cachedPendingKey = cacheKey;
+  cachedPendingIds = protectedIds;
   return protectedIds;
 }

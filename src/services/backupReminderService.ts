@@ -42,6 +42,7 @@ export interface BackupReminderStatus {
   neverBackedUp: boolean;
   daysSinceBackup: number | null;
   lastBackupAt: number | null;
+  nextCheckAt: number | null;
 }
 
 const listeners = new Set<() => void>();
@@ -150,6 +151,7 @@ export function getBackupReminderStatus(
       neverBackedUp: state.lastBackupAt === null,
       daysSinceBackup,
       lastBackupAt: state.lastBackupAt,
+      nextCheckAt: null,
     };
   }
 
@@ -159,6 +161,7 @@ export function getBackupReminderStatus(
       neverBackedUp: state.lastBackupAt === null,
       daysSinceBackup,
       lastBackupAt: state.lastBackupAt,
+      nextCheckAt: state.snoozedUntil,
     };
   }
 
@@ -168,6 +171,7 @@ export function getBackupReminderStatus(
       neverBackedUp: true,
       daysSinceBackup: null,
       lastBackupAt: null,
+      nextCheckAt: null,
     };
   }
 
@@ -177,5 +181,6 @@ export function getBackupReminderStatus(
     neverBackedUp: false,
     daysSinceBackup,
     lastBackupAt: state.lastBackupAt,
+    nextCheckAt: overdue ? null : state.lastBackupAt + intervalMs,
   };
 }

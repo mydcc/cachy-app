@@ -5966,7 +5966,9 @@
     "backupReminderOverdueTitle": "Last local backup was {days} days ago",
     "backupReminderDesc": "Your journal stays on this device only. Export a JSON backup or CSV regularly so browser data resets cannot wipe your history.",
     "exportJsonBackup": "Export JSON",
-    "remindLater": "Remind later"
+    "remindLater": "Remind later",
+    "backupJournalUnavailable": "Backup downloaded without journal data because local journal storage could not be read.",
+    "backupExportFailed": "Backup export failed. Please try again."
   },
   "depthBar": {
     "bids": "Bids",

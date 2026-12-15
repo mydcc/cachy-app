@@ -30,7 +30,7 @@ Two Class A durability gaps remain for long-running local-first traders after `F
 
 - [x] Active grid-bot fill-hold protection (`ADR-0032` / `liveGridFillHold`) remains fail-closed: unjournalled fills still block bot deletion/editing.
 - [x] Grid-fill receipt storage no longer grows unboundedly in `localStorage` across 5,000+ historical grid fills.
-- [x] Exporting a JSON backup or CSV updates the last-backup timestamp; when overdue (and entries exist), a dismissible reminder is shown in both `de` and `en` locales without sending any Class A data off-device.
+- [x] Exporting a JSON backup or CSV updates the last-backup timestamp; when overdue (and at least 10 journal entries exist), a dismissible reminder is shown in both `de` and `en` locales without sending any Class A data off-device.
 - [x] Unit/component tests cover receipt pruning/storage and backup-reminder visibility/dismissal.
 
 ## Out of scope
@@ -41,6 +41,7 @@ Two Class A durability gaps remain for long-running local-first traders after `F
 ## Open questions
 
 - **Resolved:** Keep `cachy_journal_grid_ids_v1` as a synchronous `localStorage` recency window capped at `JOURNAL_GRID_RECEIPT_MAX_IDS = 1000` settled IDs, while always retaining any fill IDs currently referenced by `cachy_live_grid_fill_marks` (`queued`) or `cachy_live_grid_fills_held` (`ADR-0032`).
+- **Resolved:** Gate the backup reminder at `BACKUP_REMINDER_MIN_ENTRIES = 10` so first-time users testing a handful of trades are not nagged before accumulating a meaningful journal.
 
 ## Links
 

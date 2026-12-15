@@ -21,6 +21,7 @@
     import { journalState } from "../../stores/journal.svelte";
     import { paperState } from "../../stores/paperTrading.svelte";
     import { uiState } from "../../stores/ui.svelte";
+    import { modalState } from "../../stores/modal.svelte";
     import { app } from "../../services/app";
     import { imgbbService } from "../../services/imgbbService";
     import { calculator } from "../../lib/calculator";
@@ -47,7 +48,7 @@
     } from "../../lib/journalDateRange";
     import { _ } from "../../locales/i18n";
     import type { TranslationKey } from "../../locales/schema";
-    import { icons } from "../../lib/constants";
+    import { CONSTANTS, icons } from "../../lib/constants";
     import { browser } from "$app/env";
     import { getComputedColor } from "../../utils/colors";
     import type { WindowBase } from "../../lib/windows/WindowBase.svelte";
@@ -194,6 +195,7 @@
         ),
     );
     let backupReminderVersion = $state(0);
+    let isExportingBackup = $state(false);
     let backupReminder = $derived.by(() => {
         void backupReminderVersion;
         if (journalState.hydrationState !== "ready") return null;
@@ -201,13 +203,78 @@
     });
 
     $effect(() => {
-        const unsubscribe = subscribeBackupReminder(() => {
+        const bump = () => {
             backupReminderVersion += 1;
-        });
+        };
+        const unsubscribe = subscribeBackupReminder(bump);
+        const onStorage = (event: StorageEvent) => {
+            if (
+                event.key === null ||
+                event.key === CONSTANTS.LOCAL_STORAGE_BACKUP_REMINDER_KEY
+            ) {
+                bump();
+            }
+        };
+        const onFocus = () => bump();
+        const onVisibility = () => {
+            if (document.visibilityState === "visible") bump();
+        };
+        window.addEventListener("storage", onStorage);
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", onVisibility);
         return () => {
             unsubscribe();
+            window.removeEventListener("storage", onStorage);
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onVisibility);
         };
     });
+
+    $effect(() => {
+        const nextCheckAt = backupReminder?.nextCheckAt ?? null;
+        if (nextCheckAt === null) return;
+        const delayMs = Math.min(2_147_483_647, Math.max(0, nextCheckAt - Date.now()));
+        const timer = setTimeout(() => {
+            backupReminderVersion += 1;
+        }, delayMs);
+        return () => clearTimeout(timer);
+    });
+
+    async function handleReminderJsonBackup() {
+        if (isExportingBackup) return;
+        const useEncryption = await modalState.show(
+            $_("settings.system.dataMaintenance"),
+            $_("app.backupEncryptQuestion"),
+            "confirm",
+        );
+        let password = "";
+
+        if (useEncryption) {
+            const result = await modalState.show(
+                $_("settings.system.dataMaintenance"),
+                $_("app.backupPasswordPrompt"),
+                "prompt",
+            );
+            password = typeof result === "string" ? result : "";
+
+            if (!password) {
+                uiState.showError($_("app.backupPasswordRequired"));
+                return;
+            }
+        }
+
+        try {
+            isExportingBackup = true;
+            const result = await createBackup(password);
+            if (result.downloaded && !result.journalIncluded) {
+                uiState.showError($_("storage.backupJournalUnavailable"));
+            }
+        } catch {
+            uiState.showError($_("storage.backupExportFailed"));
+        } finally {
+            isExportingBackup = false;
+        }
+    }
 
     async function refreshQuotaStatus() {
         if (typeof journalStorageService?.getQuotaStatus !== "function") return;
@@ -1378,7 +1445,8 @@
                     id="journal-backup-reminder-json"
                     variant="outline"
                     size="xs"
-                    onClick={() => void createBackup()}
+                    disabled={isExportingBackup}
+                    onClick={() => void handleReminderJsonBackup()}
                 >
                     {$_("storage.exportJsonBackup")}
                 </Button>

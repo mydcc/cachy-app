@@ -4958,6 +4958,8 @@ export type TranslationKey =
   | "storage.backupReminderDesc"
   | "storage.exportJsonBackup"
   | "storage.remindLater"
+  | "storage.backupJournalUnavailable"
+  | "storage.backupExportFailed"
   | "depthBar.bids"
   | "depthBar.asks"
   | "news.regime"

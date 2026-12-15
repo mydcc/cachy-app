@@ -757,5 +757,32 @@ describe("backupService", () => {
       expect(payload?.data.journal).toBeNull();
       expect(payload?.data.journalUnavailable).toBe(true);
     });
+
+    it("records external backup timestamp only when journal is included in createBackup (FEAT-0966)", async () => {
+      global.URL.createObjectURL = vi.fn(() => "mock-url");
+      const mockLink = {
+        href: "",
+        download: "",
+        click: vi.fn(),
+        style: {},
+      } as unknown as HTMLAnchorElement;
+      vi.spyOn(document, "createElement").mockReturnValue(mockLink);
+      vi.spyOn(document.body, "appendChild").mockImplementation(() => mockLink);
+      vi.spyOn(document.body, "removeChild").mockImplementation(() => mockLink);
+
+      // Corrupt WAL -> journalUnavailable: true -> must NOT clear backup reminder.
+      localStorage.setItem(`${CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY}__tab1`, "{corrupt-wal");
+      const incompleteResult = await backupService.createBackup();
+      expect(incompleteResult).toEqual({ downloaded: true, journalIncluded: false });
+      expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_BACKUP_REMINDER_KEY)).toBeNull();
+
+      // Clean WAL -> journalIncluded: true -> records backup timestamp.
+      localStorage.removeItem(`${CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY}__tab1`);
+      const completeResult = await backupService.createBackup();
+      expect(completeResult).toEqual({ downloaded: true, journalIncluded: true });
+      const rawReminder = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_BACKUP_REMINDER_KEY);
+      expect(rawReminder).not.toBeNull();
+      expect(JSON.parse(rawReminder!).lastBackupAt).toEqual(expect.any(Number));
+    });
   });
 });

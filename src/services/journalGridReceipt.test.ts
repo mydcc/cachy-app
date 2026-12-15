@@ -229,4 +229,53 @@ describe("FEAT-0966 — bounded fail-closed grid-fill receipt", () => {
     expect(gridJournalHold("grid-1")).toBe("waiting");
     vi.restoreAllMocks();
   });
+
+  it("skips localStorage.setItem on duplicate incremental upserts and preserves recency order on edits", () => {
+    const wal = new JournalWalHelper();
+    const baseMs = Date.UTC(2026, 0, 1);
+    const initial = Array.from({ length: JOURNAL_GRID_RECEIPT_MAX_IDS }, (_, i) =>
+      makeGridEntry(i, baseMs + i * 1000),
+    );
+    expect(wal.syncGridFillIdsFromEntries(initial)).toBe(true);
+
+    const setItemSpy = vi.spyOn(localStorage, "setItem");
+    setItemSpy.mockClear();
+
+    // Re-upserting an existing entry (e.g. second call from executeCommitChanges) must be a true no-op.
+    expect(wal.updateGridFillIdsForChanges({ upserts: [initial[0]] })).toBe(true);
+    expect(setItemSpy).not.toHaveBeenCalled();
+
+    // Verify oldest entry (ord-0) was NOT promoted ahead of newer entries when ord-1000 arrives.
+    const newest = makeGridEntry(JOURNAL_GRID_RECEIPT_MAX_IDS, baseMs + JOURNAL_GRID_RECEIPT_MAX_IDS * 1000);
+    expect(wal.updateGridFillIdsForChanges({ upserts: [newest] })).toBe(true);
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
+
+    const stored = wal.readGridFillIdsSync()!;
+    expect(stored.has("live:ord-0:0")).toBe(false);
+    expect(stored.has("live:ord-1:1")).toBe(true);
+    expect(stored.has(`live:ord-${JOURNAL_GRID_RECEIPT_MAX_IDS}:${JOURNAL_GRID_RECEIPT_MAX_IDS}`)).toBe(true);
+
+    setItemSpy.mockRestore();
+  });
+
+  it("sorts bulk newest-first incremental upserts by timestamp before pruning", () => {
+    const wal = new JournalWalHelper();
+    const baseMs = Date.UTC(2026, 0, 1);
+    const newestFirst = Array.from({ length: JOURNAL_GRID_RECEIPT_MAX_IDS + 50 }, (_, i) =>
+      makeGridEntry(i, baseMs + i * 1000),
+    ).reverse();
+
+    expect(wal.updateGridFillIdsForChanges({ upserts: newestFirst })).toBe(true);
+
+    const stored = wal.readGridFillIdsSync()!;
+    expect(stored.size).toBe(JOURNAL_GRID_RECEIPT_MAX_IDS);
+    expect(stored.has("live:ord-0:0")).toBe(false);
+    expect(stored.has("live:ord-49:49")).toBe(false);
+    expect(stored.has("live:ord-50:50")).toBe(true);
+    expect(
+      stored.has(
+        `live:ord-${JOURNAL_GRID_RECEIPT_MAX_IDS + 49}:${JOURNAL_GRID_RECEIPT_MAX_IDS + 49}`,
+      ),
+    ).toBe(true);
+  });
 });
