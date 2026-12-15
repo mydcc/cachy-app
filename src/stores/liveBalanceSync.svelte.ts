@@ -104,6 +104,52 @@ export function sizingBasis(snapshot: AccountSnapshot, venue: string): Decimal |
     }
 }
 
+export type BalanceReconcileOutcome = "agree" | "diverge" | "inconclusive";
+
+/**
+ * FEAT-0967 — what a balance read found against the balance the store held
+ * (pushed or read before). Observation only: the read is applied as before.
+ */
+export type BalanceReconcileObserver = (
+    venue: string,
+    outcome: BalanceReconcileOutcome,
+    detail: string,
+) => void;
+
+let balanceReconcileObserver: BalanceReconcileObserver | null = null;
+
+export function registerBalanceReconcileObserver(fn: BalanceReconcileObserver | null): void {
+    balanceReconcileObserver = fn;
+}
+
+/** An observer's failure must not turn a good read into a stale balance. */
+function notifyBalanceReconcile(venue: string, outcome: BalanceReconcileOutcome, detail: string): void {
+    try {
+        balanceReconcileObserver?.(venue, outcome, detail);
+    } catch (error) {
+        logger.warn("api", "liveBalanceSync: balance reconcile observer failed", error instanceof Error ? error : undefined);
+    }
+}
+
+/** Compares before the read is applied; a first read has nothing to agree with. */
+function reconcileBalance(data: AccountSnapshot): { outcome: BalanceReconcileOutcome; detail: string } {
+    const held = accountState.readUsdtBalance("live");
+    if (!held) return { outcome: "inconclusive", detail: "" };
+    try {
+        const available = new Decimal(data.available);
+        const total = available.plus(data.margin || "0").plus(data.frozen || "0");
+        const agree = held.available.eq(available) && held.total.eq(total);
+        return agree
+            ? { outcome: "agree", detail: "" }
+            : {
+                  outcome: "diverge",
+                  detail: `available ${held.available.eq(available) ? "same" : "differs"}, total ${held.total.eq(total) ? "same" : "differs"}`,
+              };
+    } catch {
+        return { outcome: "inconclusive", detail: "unreadable" };
+    }
+}
+
 class LiveBalanceSync {
     /** `off` means paper mode or no usable credentials. */
     status = $state<"off" | "loading" | "live" | "stale">("off");
@@ -122,6 +168,15 @@ class LiveBalanceSync {
     private wasPaper = false;
     private identity: string | null = null;
     private hadCredentials = false;
+
+    /**
+     * When the basis was last read and under which epoch (FEAT-0967), or null
+     * before the first read of this session. Age is the reader's question.
+     */
+    readStamp(): { at: number; epoch: number } | null {
+        if (this.status === "off" || this.readAt === 0) return null;
+        return { at: this.readAt, epoch: this.epoch };
+    }
 
     /** The basis a live order may use right now, or null. */
     confirmedBasis(): Decimal | null {
@@ -181,6 +236,8 @@ class LiveBalanceSync {
             this.appliedSeq = seq;
             // A wallet push that arrived while this was in flight is newer.
             if (accountState.balanceWsAt === wsAt) {
+                const { outcome, detail } = reconcileBalance(data);
+                notifyBalanceReconcile(provider, outcome, detail);
                 accountState.hydrateBalance(
                     {
                         available: String(data.available),
@@ -189,6 +246,8 @@ class LiveBalanceSync {
                     },
                     "live",
                 );
+            } else {
+                notifyBalanceReconcile(provider, "inconclusive", "push during read");
             }
             // Bitget states no mode here; writing nothing would erase the one
             // its positions supplied, and closes are built from it.

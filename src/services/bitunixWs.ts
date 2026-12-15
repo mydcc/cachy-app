@@ -60,20 +60,28 @@ const CONNECTION_TIMEOUT_MS = 10000;
  * back. Order messages sent in between were missed, so a reader that keeps
  * its own book of the venue (a live grid) must read it again.
  */
-const privateStreamGapListeners = new Set<() => void>();
+/**
+ * `teardown` — the private stream just went away; `resume` — it is
+ * authenticated again. A teardown followed by a resume is one reconnect
+ * cycle (FEAT-0967 counts them); listeners that only need "messages may have
+ * been missed" ignore the phase.
+ */
+export type PrivateStreamGapPhase = "teardown" | "resume";
+
+const privateStreamGapListeners = new Set<(phase: PrivateStreamGapPhase) => void>();
 
 /** Adds a gap listener; the returned function removes exactly that one. */
-export function onPrivateStreamGap(fn: () => void): () => void {
+export function onPrivateStreamGap(fn: (phase: PrivateStreamGapPhase) => void): () => void {
   privateStreamGapListeners.add(fn);
   return () => {
     privateStreamGapListeners.delete(fn);
   };
 }
 
-function announcePrivateStreamGap(): void {
+function announcePrivateStreamGap(phase: PrivateStreamGapPhase): void {
   for (const listener of privateStreamGapListeners) {
     try {
-      listener();
+      listener(phase);
     } catch (e) {
       logger.error("network", "[BitunixWS] A private stream gap listener failed", e);
     }
@@ -1028,7 +1036,7 @@ export class BitunixWebSocketService {
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
       accountState.markBalanceUnmeasured();
-      announcePrivateStreamGap();
+      announcePrivateStreamGap("teardown");
     }
   }
 
@@ -1142,7 +1150,7 @@ export class BitunixWebSocketService {
             if (!this.privateSubscribed) {
               this.subscribePrivate();
               // Back after a gap: what the venue sent meanwhile is unknown here.
-              announcePrivateStreamGap();
+              announcePrivateStreamGap("resume");
             }
           } else if (validatedMessage.op === "login" && loginResult !== false) {
             // Swarm #1: an unrecognized reply shape (drift, hiccup) must

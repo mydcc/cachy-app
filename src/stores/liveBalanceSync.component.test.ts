@@ -14,7 +14,7 @@ const signedFetch = vi.hoisted(() => vi.fn());
 vi.mock("../utils/exchange/browserSigning", () => ({ exchangeSignedFetch: signedFetch }));
 vi.mock("../services/logger", () => ({ logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
-import { liveBalanceSync, sizingBasis, BALANCE_POLL_MS } from "./liveBalanceSync.svelte";
+import { liveBalanceSync, sizingBasis, BALANCE_POLL_MS, registerBalanceReconcileObserver } from "./liveBalanceSync.svelte";
 import { accountEpoch } from "../services/accountEpoch.svelte";
 import { accountState } from "./account.svelte";
 import { settingsState } from "./settings.svelte";
@@ -245,5 +245,38 @@ describe("liveBalanceSync", () => {
         });
         await settle();
         expect(balanceRefusal({ ...open(100), kind: "reduce" } as OrderIntent)).toBeNull();
+    });
+});
+
+describe("liveBalanceSync — FEAT-0967 shadow reconciliation", () => {
+    afterEach(() => registerBalanceReconcileObserver(null));
+
+    it("reports agreement, then a divergence, and still applies every read", async () => {
+        const seen: string[] = [];
+        registerBalanceReconcileObserver((venue, outcome) => seen.push(`${venue}:${outcome}`));
+        accountState.reset();
+        saveKeys();
+        await settle();
+        await settle(BALANCE_POLL_MS);
+        signedFetch.mockImplementation(async () => answer("150"));
+        await settle(BALANCE_POLL_MS);
+
+        expect(seen).toEqual(["bitunix:inconclusive", "bitunix:agree", "bitunix:diverge"]);
+        expect(accountState.readUsdtBalance("live")?.available.toString()).toBe("150");
+        expect(liveBalanceSync.readStamp()?.epoch).toBe(accountEpoch.seq);
+    });
+
+    it("a throwing observer leaves the balance confirmed", async () => {
+        registerBalanceReconcileObserver(() => {
+            throw new Error("observer bug");
+        });
+        saveKeys();
+        await settle();
+        expect(liveBalanceSync.status).toBe("live");
+        expect(tradeState.accountSize).toBe("149.47");
+    });
+
+    it("has no read stamp before the first read", () => {
+        expect(liveBalanceSync.readStamp()).toBeNull();
     });
 });

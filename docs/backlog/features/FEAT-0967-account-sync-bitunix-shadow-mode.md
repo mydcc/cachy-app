@@ -2,7 +2,9 @@
 id: FEAT-0967
 title: Add Bitunix AccountSync in shadow mode, then enforce ADR-0037
 type: feature
-status: ready
+status: in-progress
+assignee: opencode
+branch: feature/feat-0967-bitunix-account-sync
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -44,19 +46,55 @@ Build the Bitunix account-sync owner behind ADR-0037, in shadow mode first:
 
 ## Acceptance criteria
 
-- [ ] Shadow mode runs on Bitunix and reports divergence counts and
+- [x] Shadow mode runs on Bitunix and reports divergence counts and
       would-refuse reasons (input + age) without refusing any order it
       does not already refuse today.
-- [ ] Positions and open orders carry read stamps; a venue/account/mode
+- [x] Positions and open orders carry read stamps; a venue/account/mode
       switch invalidates all three inputs at once.
-- [ ] Test: after a switch, a risk-increasing intent is refused under
+- [x] Test: after a switch, a risk-increasing intent is refused under
       ADR-0037 with the stale input and age named; a close/stop/cancel is
       not refused (shadow report only, then enforced after promotion).
-- [ ] Test: push/REST divergence marks the account unconfirmed until the
+- [x] Test: push/REST divergence marks the account unconfirmed until the
       next agreement; an empty list from a failed read does not.
 - [ ] Promotion criteria (below) are all met and the shadow evidence is
       reviewed in this item before enforcement is switched on.
 - [ ] 👤 Human review before enforcement (execution path, sizing basis).
+
+## State (shadow step)
+
+What exists:
+
+- `src/services/accountSync/` — `syncCondition.ts` (ADR-0037 rule 2 as a
+  pure function, 15 s window, intent classification), `accountShadow.ts`
+  (reconciliation core), `shadowLog.ts` (local evidence and the promotion
+  criteria report).
+- `src/stores/bitunixAccountShadow.svelte.ts` — the lifecycle, started next
+  to `liveBalanceSync` in `src/routes/+page.svelte`. Every 5 s it reads
+  `/api/positions` and `/api/orders?action=pending` for live Bitunix and
+  compares them with the account store. Agreement under the current epoch
+  stamps the input; disagreement marks it divergent until the next
+  agreement. It writes nothing to the account store.
+- `liveBalanceSync` reports each balance read as agree/diverge/inconclusive
+  against the balance the store held, and exposes `readStamp()`.
+- The order gate hands every `verifyOrThrow` verdict to the observer, which
+  cannot change it (a throw is rethrown outside the call stack).
+- `onPrivateStreamGap` now passes `teardown` / `resume`; a teardown followed
+  by a resume counts as one reconnect.
+- Evidence lives in localStorage (`cachy_account_sync_shadow_v1`, last 200
+  divergences and would-refuses). Read it in DevTools:
+  `cachyAccountSyncShadow.report()` (criteria), `.records()` (every entry),
+  `.clear()`.
+
+Known limits of the shadow step, to settle before enforcement:
+
+- `modify` and `bulk` intents are counted as unclassified, not evaluated:
+  telling a quantity-increasing modify or a widened stop apart needs the
+  position it modifies (IDEA-0566, BUG-0567).
+- A full page of resting orders (100) is inconclusive, never confirmed.
+- Divergence is measured against the store as push and the existing panel
+  reads keep it; whether enforcement needs the owner to also *apply* its
+  reads (open orders have no periodic read besides this one) is a question
+  the shadow evidence answers.
 
 ## Out of scope
 
