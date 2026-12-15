@@ -16,18 +16,18 @@ depends_on: []
 
 ## Problem
 
-`JournalContent.svelte` and its child views compute dozens of `$derived` KPI, chart, and breakdown metrics over `journalState.entries`. Even after switching `JournalManager.entries` to `$state.raw` (`FEAT-0959`), every background mutation (such as live grid-bot fills or background ATR/MFE repairs) invalidates and recomputes derivations for tabs the trader is not currently viewing (Overview, Table, Deep Dive). On journals with 5,000–20,000+ entries, this creates unnecessary main-thread work.
+While inactive tab child components (`JournalStatistics`, `JournalCharts`, `JournalDeepDive`, `JournalBotCards`) are conditionally unmounted behind `{#if activeMainTab === ...}` in `JournalContent.svelte`, parent-level `$derived` chains and reactive effects still run on every background journal mutation (`patchEntries`, `addEntry`) or live market tick: the `filteredPerformance` → `filteredJournal` → `performanceData` / `qualityData` pipeline (consumed by the always-visible header stats), `processedTrades`, the bulk-selection `$effect` reading `processedTrades` even when no rows are selected, `botOptions` coupled to live-ticking `gridMarks`, and O(N²) symbol grouping in `groupedTrades`. On journals with 5,000–20,000+ entries, this creates unnecessary main-thread work while viewing Tab I (Table).
 
 ## Proposal
 
-- Gate heavy tab-specific `$derived` analytics and chart aggregations so only the currently active journal tab (and safety-critical summaries if visible) evaluates against the full filtered entry list.
-- Avoid recomputing hidden-tab breakdowns on every store version bump; compute them lazily when the user switches to that tab.
+- Gate parent-level `$derived` analytics (`performanceData`, `qualityData`) and header-summary derivations so Overview-only metrics do not recompute on every background mutation while Tab I (Table) is active.
+- Decouple `botOptions` from live-ticking `gridMarks`, guard the selection `$effect` so it skips `processedTrades` when selection is empty, and replace O(N²) symbol grouping in `groupedTrades` with an O(N) pass.
 - Keep `JournalTable` pagination, bulk selection, and RMS daily-loss calculations unaffected.
 
 ## Acceptance criteria
 
-- [ ] While Tab I (Table) is active, background journal mutations (`patchEntries` / `addEntry`) do not recompute Overview or Deep Dive chart aggregations until those tabs are selected.
-- [ ] Switching to Overview or Deep Dive immediately renders up-to-date metrics matching the full journal and active filters.
+- [ ] While Tab I (Table) is active, background journal mutations (`patchEntries` / `addEntry`) or live `gridMarks` ticks do not recompute Overview-only `performanceData` / `qualityData` pipelines or `botOptions`, and the selection `$effect` does not scan `processedTrades` when no rows are selected.
+- [ ] Switching to Overview, Deep Dive, or Bots immediately renders up-to-date metrics matching the full journal and active filters.
 - [ ] Existing `JournalContent` component tests and scale benchmarks pass without regressions.
 
 ## Out of scope

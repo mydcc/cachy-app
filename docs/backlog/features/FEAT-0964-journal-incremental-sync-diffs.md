@@ -2,7 +2,9 @@
 id: FEAT-0964
 title: Persist exchange history sync as incremental journal diffs instead of full replaceAll
 type: feature
-status: specced
+status: in-progress
+assignee: antigravity
+branch: feat/feat-0964-incremental-sync
 priority: P2
 milestone: none
 editions: [pro, private]
@@ -16,7 +18,7 @@ depends_on: []
 
 ## Problem
 
-When `syncService` merges newly fetched closed positions, pending positions, or orders into the trading journal, it writes the entire resulting array back through `journalState.set(...)`. Under IndexedDB persistence (`CachyJournalDB`, `ADR-0036`), a full `set()` triggers `dirtyReplaceAll` — clearing and re-putting every stored record and overflowing the bounded `localStorage` WAL (~500 KB) on journals with 5,000–20,000 entries. Even when only a handful of trades changed, users pay full serialization and IndexedDB rewrite cost on every sync batch.
+When `syncService` merges newly fetched closed history positions and pending positions into the trading journal (using `/api/sync/orders` only to build the stop-loss lookup map), it writes the entire resulting array back through `journalState.set(...)`. Under IndexedDB persistence (`CachyJournalDB`, `ADR-0036`), a full `set()` triggers `dirtyReplaceAll` — clearing and re-putting every stored record and hitting the bounded `localStorage` WAL limits (`JOURNAL_WAL_MAX_OPS = 500`, `JOURNAL_WAL_MAX_BYTES = 1_000_000` UTF-16 bytes) on journals with 5,000–20,000 entries. A `replaceAll` batch exceeding 500 entries is rejected before serialization with `reason: "oversize"`, causing `persistNow()` to fail closed on unload. Even when only a handful of trades changed, users pay full serialization and IndexedDB rewrite cost on every sync batch.
 
 ## Proposal
 
