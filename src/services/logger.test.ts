@@ -89,6 +89,16 @@ describe('LoggerService', () => {
         );
     });
 
+    it('should keep log message out of the format string when data is omitted', () => {
+        logger.log('general', 'user says %s');
+        expect(consoleLogSpy).toHaveBeenCalledWith(
+            '%c%s %s',
+            expect.any(String),
+            '[GENERAL]',
+            'user says %s'
+        );
+    });
+
     it('should keep warn message out of the format string so %-sequences are not interpreted', () => {
         // CodeQL js/tainted-format-string: same rule as log/error.
         logger.warn('general', 'user says %s', 'the-data');
