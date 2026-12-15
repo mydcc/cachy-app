@@ -1528,12 +1528,13 @@ class OrderGate {
 
         checked.push("availableMargin");
         if (required === null || !required.isFinite()) {
-            return {
-                field: "availableMargin",
-                reason: "missing",
-                messageKey: "orderGate.availableMarginUnmeasured",
-                values: { field: "availableMargin" },
-            };
+            const badField =
+                qty === null || !qty.gt(0)
+                    ? "qty"
+                    : price === null || !price.gt(0)
+                      ? "price"
+                      : "availableMargin";
+            return missing(badField);
         }
 
         if (required.gt(available)) {
@@ -1836,18 +1837,14 @@ class OrderGate {
         for (const [field, expected, raw, orderTypePath, boundByPosition] of pairs) {
             if (raw === undefined || raw === null || raw === "") continue;
             const actual = toDecimal(raw);
-            if (actual === null) {
-                if (expected !== undefined) {
-                    checked.push(field);
-                    return mismatch(field, expected.toString(), String(raw));
-                }
-                continue;
-            }
             if (expected === undefined) {
                 checked.push(field);
                 return missing("qty.inputs");
             }
             checked.push(field);
+            if (actual === null) {
+                return mismatch(field, expected.toString(), String(raw));
+            }
             if (!decimalsAgree(actual, expected)) {
                 return mismatch(field, expected.toString(), actual.toString());
             }

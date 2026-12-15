@@ -31,7 +31,7 @@ import { Decimal } from "decimal.js";
 import { tradeService } from "./tradeService";
 import { rmsService } from "./rmsService";
 import { orderGate, registerBalanceBasis, type OrderIntent } from "./orderGate";
-import { paperExchange, setPaperPriceFeed } from "./paperExchange";
+import { paperExchange, setPaperLeverageFeed, setPaperPriceFeed } from "./paperExchange";
 import { tradeState } from "../stores/trade.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { riskState } from "../stores/riskLimits.svelte";
@@ -115,6 +115,7 @@ vi.spyOn(orderGate, "verify").mockImplementation((intent: OrderIntent) => {
 });
 
 const originalAccountSize = tradeState.accountSize;
+const originalLeverage = tradeState.leverage;
 
 function lastIntent(): OrderIntent {
     expect(seen).toHaveLength(1);
@@ -142,10 +143,12 @@ beforeEach(() => {
 
 afterEach(() => {
     registerBalanceBasis(null);
-    setPaperPriceFeed(null);
+    setPaperPriceFeed(() => null);
+    setPaperLeverageFeed(() => null);
     paperState.setEnabled(false);
     paperState.resetBook();
     tradeState.accountSize = originalAccountSize;
+    tradeState.leverage = originalLeverage;
     accountState.reset();
     rmsService.uninstallGateHooks();
     riskState.resetLimits();
@@ -535,11 +538,17 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
         expect(wire).toHaveBeenCalledTimes(2);
     });
 
-    it("unwraps paper getOrderDetail envelope so real tradeService.modifyOrder enforces 10x margin in paper mode", async () => {
+    it("returns flat paper order-detail with placement-time leverage so real tradeService.modifyOrder enforces 10x margin", async () => {
         paperState.resetBook();
         paperState.setEnabled(true);
+        tradeState.leverage = "10";
         setPaperPriceFeed((s) => (s === "BTCUSDT" ? new Decimal(50000) : null));
+        setPaperLeverageFeed(() => {
+            const raw = tradeState.leverage;
+            return raw ? new Decimal(raw) : null;
+        });
 
+        // Production placeOrder payload carries no `leverage`; simulator captures it from the feed at placement.
         const placed = (await paperExchange.handle("/api/orders", {
             type: "place-order",
             symbol: "BTCUSDT",
@@ -547,8 +556,9 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
             orderType: "LIMIT",
             qty: "0.2",
             price: "50000",
-            leverage: "10",
         })) as { data: { orderId: string } };
+        // Mutating tradeState.leverage afterwards must NOT change the resting order's 10x leverage.
+        tradeState.leverage = "2";
         accountState.hydrateBalance({ available: "6000", margin: "0", frozen: "0" }, "paper");
 
         // 1 × 50 000 / 10 = 5 000 <= 6 000 => succeeds through real getOrderDetail + paperExchange

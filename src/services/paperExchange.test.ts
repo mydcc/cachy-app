@@ -1212,8 +1212,8 @@ describe("paperExchange — adding a leg modifies the plan (BUG-0687)", () => {
         const detail = (await paperExchange.handle("/api/orders", {
             type: "order-detail",
             orderId: placed.data.orderId,
-        })) as { data: { leverage?: string } };
-        expect(detail.data.leverage).toBe("10");
+        })) as { leverage?: string };
+        expect(detail.leverage).toBe("10");
 
         const reducePlaced = (await paperExchange.handle("/api/orders", {
             type: "place-order",
@@ -1229,10 +1229,11 @@ describe("paperExchange — adding a leg modifies the plan (BUG-0687)", () => {
         const reduceDetail = (await paperExchange.handle("/api/orders", {
             type: "order-detail",
             orderId: reducePlaced.data.orderId,
-        })) as { data: { leverage?: string } };
-        expect(reduceDetail.data.leverage).toBeUndefined();
+        })) as { leverage?: string };
+        expect(reduceDetail.leverage).toBeUndefined();
 
-        // When place-order omits leverage, wireOrder falls back to paperFedLeverage
+        // When place-order omits leverage, it captures paperFedLeverage at placement
+        // so changing the feed later does not alter the resting order's leverage.
         setPaperLeverageFeed(() => new Decimal(15));
         try {
             const fedPlaced = (await paperExchange.handle("/api/orders", {
@@ -1244,13 +1245,14 @@ describe("paperExchange — adding a leg modifies the plan (BUG-0687)", () => {
                 price: "49000",
             })) as { data: { orderId: string } };
 
+            setPaperLeverageFeed(() => new Decimal(3));
             const fedDetail = (await paperExchange.handle("/api/orders", {
                 type: "order-detail",
                 orderId: fedPlaced.data.orderId,
-            })) as { data: { leverage?: string } };
-            expect(fedDetail.data.leverage).toBe("15");
+            })) as { leverage?: string };
+            expect(fedDetail.leverage).toBe("15");
         } finally {
-            setPaperLeverageFeed(null);
+            setPaperLeverageFeed(() => null);
         }
     });
 });

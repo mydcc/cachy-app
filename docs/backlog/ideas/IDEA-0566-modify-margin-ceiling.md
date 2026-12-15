@@ -42,7 +42,7 @@ modifies, reusing `orderGate.insufficientMargin`:
   `displayed.accountSize <= basis`.
 - **Fail-closed unmeasurability:** absent/non-finite balance records
   `availableMarginUnmeasured`; present finite balance with unmeasurable qty or
-  price refuses with `availableMarginUnmeasured`; absent/non-positive/non-finite
+  price refuses with `orderGate.missing` naming `qty`/`price`; absent/non-positive/non-finite
   leverage falls back to `1x` notional.
 
 ## Out of scope
@@ -67,7 +67,7 @@ modifies, reusing `orderGate.insufficientMargin`:
 - [x] A quantity-bearing modify whose incremental live (or full paper/partial-fill) margin exceeds `availableMargin` is refused with `insufficientMargin` (including BUG-0568 price-inflated reduces and equal-quantity amends)
 - [x] A funded live increase (crediting resting `frozen` margin) and verified non-increasing live amends (`required <= 0`) pass; `reduceOnly`, `/api/tpsl`, and quantity-less price-only modifies remain exempt
 - [x] Manual live exposure-increasing modifies enforce confirmed `balanceBasis` and `accountSize <= basis`; paper and bot modifies remain exempt from `balanceBasis`
-- [x] Absent/non-finite balance on an exposure-increasing modify records `availableMarginUnmeasured`; present finite balance with unmeasurable qty/price fails closed; paper `getOrderDetail` unwraps the simulator envelope so paper modifies use simulated order leverage
+- [x] Absent/non-finite balance on an exposure-increasing modify records `availableMarginUnmeasured`; present finite balance with unmeasurable qty/price fails closed with `orderGate.missing`; paper `order-detail` returns the flat `NormalizedOrder` shape with placement-time leverage capture so paper modifies use simulated order leverage
 - [x] `npm run backlog:check` passes with this item (the index is generated on demand and never committed)
 
 ## Links

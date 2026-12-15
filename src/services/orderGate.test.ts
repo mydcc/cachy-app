@@ -2078,24 +2078,24 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
     });
 
     it("fails closed on unmeasurable price or NaN/Infinity qty/price when availableMargin is present", () => {
-        // Missing price + finite availableMargin -> refused as availableMarginUnmeasured
+        // Missing price + finite availableMargin -> refused with missing("price")
         const missingPrice = enlargingModify({ entryPrice: undefined });
         delete missingPrice.payload.price;
         const missingVerdict = orderGate.verify(missingPrice);
         expect(missingVerdict.approved).toBe(false);
         expect(missingVerdict.refusal).toMatchObject({
-            field: "availableMargin",
+            field: "price",
             reason: "missing",
-            messageKey: "orderGate.availableMarginUnmeasured",
+            messageKey: "orderGate.missing",
         });
 
         // Zero price + finite availableMargin -> refused
         const zeroPrice = enlargingModify({ entryPrice: new Decimal(0) });
         zeroPrice.payload.price = "0";
         expect(orderGate.verify(zeroPrice).refusal).toMatchObject({
-            field: "availableMargin",
+            field: "price",
             reason: "missing",
-            messageKey: "orderGate.availableMarginUnmeasured",
+            messageKey: "orderGate.missing",
         });
 
         // Non-finite price + finite availableMargin -> refused
@@ -2103,9 +2103,9 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             const intent = enlargingModify({ entryPrice: undefined });
             intent.payload.price = badPrice;
             expect(orderGate.verify(intent).refusal).toMatchObject({
-                field: "availableMargin",
+                field: "price",
                 reason: "missing",
-                messageKey: "orderGate.availableMarginUnmeasured",
+                messageKey: "orderGate.missing",
             });
         }
 
@@ -2126,9 +2126,9 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             const verdict = orderGate.verify(intent);
             expect(verdict.approved).toBe(false);
             expect(verdict.refusal).toMatchObject({
-                field: "availableMargin",
+                field: "qty",
                 reason: "missing",
-                messageKey: "orderGate.availableMarginUnmeasured",
+                messageKey: "orderGate.missing",
             });
         }
 
@@ -2144,16 +2144,49 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             });
         }
 
-        // Present non-finite Decimal payload.price with undefined entryPrice -> refused as availableMarginUnmeasured
+        // Present-invalid payload.qty with displayed.modifyQuantity: undefined AND availableMargin: undefined -> refused
+        for (const badPayloadQty of ["bogus", new Decimal(NaN)]) {
+            const intent = enlargingModify({
+                modifyQuantity: undefined,
+                availableMargin: undefined,
+            });
+            intent.payload.qty = badPayloadQty;
+            const verdict = orderGate.verify(intent);
+            expect(verdict.approved).toBe(false);
+            expect(verdict.refusal).toMatchObject({
+                field: "qty.inputs",
+                reason: "missing",
+                messageKey: "orderGate.missing",
+            });
+        }
+
+        // Present non-finite Decimal payload.price with undefined entryPrice -> refused as missing("price")
         for (const badPayloadPrice of [new Decimal(NaN), new Decimal(Infinity)]) {
             const intent = enlargingModify({ entryPrice: undefined });
             intent.payload.price = badPayloadPrice;
             const verdict = orderGate.verify(intent);
             expect(verdict.approved).toBe(false);
             expect(verdict.refusal).toMatchObject({
-                field: "availableMargin",
+                field: "price",
                 reason: "missing",
-                messageKey: "orderGate.availableMarginUnmeasured",
+                messageKey: "orderGate.missing",
+            });
+        }
+
+        // Discriminating present-invalid payload.price with finite displayed.entryPrice -> refused, never falls back to entryPrice
+        for (const badPayloadPrice of ["NaN", new Decimal(NaN), "", null]) {
+            const intent = enlargingModify({
+                entryPrice: new Decimal(50000),
+                availableMargin: new Decimal(6000),
+            });
+            intent.payload.orderType = "MARKET";
+            intent.payload.price = badPayloadPrice;
+            const verdict = orderGate.verify(intent);
+            expect(verdict.approved).toBe(false);
+            expect(verdict.refusal).toMatchObject({
+                field: "price",
+                reason: "missing",
+                messageKey: "orderGate.missing",
             });
         }
 

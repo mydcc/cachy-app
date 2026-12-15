@@ -1226,7 +1226,7 @@ class TradeService {
         if (!orderId && !clientId) {
             throw new Error("Either orderId or clientId must be provided");
         }
-        const raw = await this.signedRequest<NormalizedOrder | { data?: NormalizedOrder }>(
+        return await this.signedRequest<NormalizedOrder>(
             "/api/orders",
             {
                 type: "order-detail",
@@ -1239,17 +1239,6 @@ class TradeService {
             // built here through the same function the route rebuilds them with.
             buildOrderDetailQueryParams({ orderId, clientId }),
         );
-        if (
-            paperState.enabled &&
-            raw !== null &&
-            typeof raw === "object" &&
-            "data" in raw &&
-            raw.data !== null &&
-            typeof raw.data === "object"
-        ) {
-            return raw.data as NormalizedOrder;
-        }
-        return raw as NormalizedOrder;
     }
 
     /**
