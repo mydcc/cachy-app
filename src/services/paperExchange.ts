@@ -1531,6 +1531,9 @@ class PaperExchange {
     }
 
     private wireOrder(order: PaperOrder): Record<string, unknown> {
+        const leverage =
+            order.leverage ??
+            (order.reduceOnly ? undefined : paperFedLeverage(order.symbol)?.toString());
         return {
             orderId: order.orderId,
             clientId: order.clientOrderId,
@@ -1547,6 +1550,7 @@ class PaperExchange {
             reduceOnly: order.reduceOnly,
             status: "NEW",
             time: order.createdAt,
+            ...(leverage !== undefined ? { leverage } : {}),
             // The plan's trigger, under the names the order list already
             // renders, so an attached stop reads the same as a venue's does.
             ...(order.planType === "TP" ? { tpPrice: order.triggerPrice } : {}),

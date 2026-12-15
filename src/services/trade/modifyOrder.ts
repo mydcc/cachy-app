@@ -312,6 +312,28 @@ async function modifyOrder(params: ModifyOrderParams) {
     }
     const balanceForMode = ports.usdtBalance();
 
+    // Credit resting order's reserved margin only when unfilled and not reduceOnly;
+    // partial fills freeze only their unfilled remainder, so omitting `previousPrice`
+    // fails closed to full amended notional rather than over-crediting.
+    let hasPartialFill = false;
+    if (liveOrder.filled !== undefined && liveOrder.filled !== "") {
+        try {
+            const filled = new Decimal(liveOrder.filled);
+            hasPartialFill = !filled.isFinite() || filled.gt(0);
+        } catch {
+            hasPartialFill = true;
+        }
+    }
+    let previousPrice: Decimal | undefined;
+    if (!hasPartialFill && liveOrder.reduceOnly !== true && liveOrder.price) {
+        try {
+            const parsed = new Decimal(liveOrder.price);
+            previousPrice = parsed.isFinite() && parsed.gt(0) ? parsed : undefined;
+        } catch {
+            previousPrice = undefined;
+        }
+    }
+
     return await ports.gatedRequest({
         kind: "modify",
         endpoint: "/api/orders",
@@ -331,6 +353,7 @@ async function modifyOrder(params: ModifyOrderParams) {
             // gate only knows an amendment enlarges exposure by comparing
             // the new quantity against this one (BUG-0548).
             previousQuantity: liveAmount,
+            previousPrice,
             accountSize,
             leverage,
             availableMargin: balanceForMode?.available,

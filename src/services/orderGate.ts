@@ -413,6 +413,15 @@ export interface DisplayedState {
      */
     previousQuantity?: Decimal;
     /**
+     * For `modify` intents: the resting order's price *before* this amendment
+     * on an unfilled live order (IDEA-0566). Paired with `previousQuantity`,
+     * it lets the gate credit the margin already locked in `frozen` so live
+     * accounts measure the incremental margin delta instead of double-counting
+     * reserved margin. Absent (e.g. partial fill, reduce-only, or omitted)
+     * fails closed to the full amended notional.
+     */
+    previousPrice?: Decimal;
+    /**
      * For `modify` intents: the per-leg take-profit quantity, read off the
      * nested TP/SL payload shape via `qtyFields` — BUG-0505.
      */
@@ -760,7 +769,10 @@ const SIZE_TOLERANCE_RELATIVE = new Decimal("0.001"); // 0.1 %
 
 function toDecimal(value: unknown): Decimal | null {
     if (value === null || value === undefined || value === "") return null;
-    if (value instanceof Decimal || Decimal.isDecimal(value)) return value as Decimal;
+    if (value instanceof Decimal || Decimal.isDecimal(value)) {
+        const d = value as Decimal;
+        return d.isFinite() ? d : null;
+    }
     if (typeof value !== "string" && typeof value !== "number") return null;
     try {
         const d = new Decimal(value);
@@ -1392,7 +1404,12 @@ class OrderGate {
      * then, and this refuses it here if it is asked for anyway. A balance
      * that has not loaded still skips an open (that refusal belongs to the
      * add, BUG-0511): an open keeps its risk-derived size check either way.
-     * A non-TP/SL modify carrying a quantity follows the open rule.
+     * A non-TP/SL modify carrying a quantity runs `checkModifyMargin`:
+     * on live accounts with both `previousQuantity` and `previousPrice`, it
+     * measures incremental margin (`newRequired - oldRequired`) against
+     * `availableMargin` (and enforces `balanceBasis` on manual live increases);
+     * without a full baseline or in paper mode (`frozen: "0"`), it measures
+     * the full amended notional.
      */
     private checkExposure(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         if (intent.kind === "modify") {
@@ -1410,17 +1427,105 @@ class OrderGate {
      * Prospective margin ceiling for `modify` intents (IDEA-0566, BUG-0568 parity).
      *
      * TP/SL plans (`/api/tpsl`) and quantity-less price-only modifies carry no
-     * new exposure and stay exempt without touching `checked`. Any modify that
-     * states a positive quantity (`payload.qty` first, `displayed.modifyQuantity`
-     * fallback — covering Bitget price-only modifies where `payload.qty` is
-     * omitted) is measured through `checkMargin`; an absent or non-finite
-     * balance records `availableMarginUnmeasured` and passes, matching `open`.
+     * new exposure and stay exempt without touching `checked`.
      */
     private checkModifyMargin(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         if (intent.endpoint === "/api/tpsl") return null;
-        const qty = toDecimal(intent.payload.qty) ?? toDecimal(intent.displayed.modifyQuantity);
-        if (qty === null || qty.lte(0)) return null;
-        return this.checkMargin(intent, checked, qty);
+
+        const { payload, displayed } = intent;
+        const qtyStated = payload.qty !== undefined || displayed.modifyQuantity !== undefined;
+        if (!qtyStated) return null;
+
+        const qty = toDecimal(payload.qty) ?? toDecimal(displayed.modifyQuantity);
+        const pricePath = intent.priceFields?.price ?? DEFAULT_PRICE_FIELDS.price;
+        const price = toDecimal(resolvePath(payload, pricePath)) ?? toDecimal(displayed.entryPrice);
+
+        const leverage = toDecimal(displayed.leverage);
+        const effectiveLeverage = leverage !== null && leverage.gt(0) ? leverage : new Decimal(1);
+
+        let required: Decimal | null = null;
+        if (qty !== null && qty.gt(0) && price !== null && price.gt(0)) {
+            const newRequired = qty.times(price).div(effectiveLeverage);
+            const prevQty = toDecimal(displayed.previousQuantity);
+            const prevPrice = toDecimal(displayed.previousPrice);
+            // Live accounts exclude resting order margin (`frozen`) from `availableMargin`,
+            // so credit the resting order's reserved margin when both baseline fields are
+            // finite and positive. Paper accounts report `frozen: "0"` (`paperAccountFeed`),
+            // so paper compares the full `newRequired` directly.
+            if (
+                displayed.paperMode !== true &&
+                prevQty !== null &&
+                prevQty.gt(0) &&
+                prevPrice !== null &&
+                prevPrice.gt(0)
+            ) {
+                const oldRequired = prevQty.times(prevPrice).div(effectiveLeverage);
+                required = newRequired.minus(oldRequired);
+            } else {
+                required = newRequired;
+            }
+        }
+
+        // A live amend whose verified incremental margin is <= 0 frees or holds
+        // reserved margin — genuinely no new exposure. Allow it even when
+        // `availableMargin` is 0 or the live balance is unconfirmed (BUG-0947).
+        if (required !== null && required.lte(0)) {
+            if (displayed.availableMargin !== undefined && displayed.availableMargin.isFinite()) {
+                checked.push("availableMargin");
+            }
+            return null;
+        }
+
+        // BUG-0947 parity: manual live exposure-increasing modifies require a
+        // confirmed, fresh, account-epoch-matched balance basis when registered.
+        // Do not compare `displayed.accountSize` against `basis`: a modify is
+        // not sized from the calculator's accountSize field.
+        if (
+            displayed.paperMode !== true &&
+            intent.origin !== "bot" &&
+            balanceBasis !== null
+        ) {
+            checked.push("balanceBasis");
+            if (balanceBasis() === null) {
+                return {
+                    field: "accountSize",
+                    reason: "stale",
+                    messageKey: "orderGate.liveBalanceUnconfirmed",
+                    values: {},
+                };
+            }
+        }
+
+        const available = displayed.availableMargin;
+        if (available === undefined || !available.isFinite()) {
+            checked.push("availableMarginUnmeasured");
+            return null;
+        }
+
+        checked.push("availableMargin");
+        if (required === null || !required.isFinite()) {
+            return {
+                field: "availableMargin",
+                reason: "missing",
+                messageKey: "orderGate.availableMarginUnmeasured",
+                values: { field: "availableMargin" },
+            };
+        }
+
+        if (required.gt(available)) {
+            return {
+                field: "availableMargin",
+                reason: "riskLimit",
+                messageKey: "orderGate.insufficientMargin",
+                values: {
+                    field: "availableMargin",
+                    limit: available.toString(),
+                    actual: required.toString(),
+                },
+            };
+        }
+
+        return null;
     }
 
     /** The registered risk limits (FEAT-0013). */
@@ -1831,11 +1936,7 @@ class OrderGate {
      * There is deliberately no locking here — the venue's matching engine
      * owns that race, not this gate.
      */
-    private checkMargin(
-        intent: OrderIntent,
-        checked: string[],
-        qtyOverride?: Decimal,
-    ): OrderRefusal | null {
+    private checkMargin(intent: OrderIntent, checked: string[]): OrderRefusal | null {
         const { payload, displayed } = intent;
 
         const available = displayed.availableMargin;
@@ -1863,7 +1964,7 @@ class OrderGate {
             return null;
         }
 
-        const qty = qtyOverride ?? toDecimal(payload.qty);
+        const qty = toDecimal(payload.qty);
         if (qty === null) return null;
 
         // The limit price for a limit add/modify, the previewed mark for a

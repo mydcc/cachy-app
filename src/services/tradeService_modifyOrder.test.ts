@@ -379,9 +379,9 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
 
     it("refuses an over-margin quantity increase end to end before transport (IDEA-0566)", async () => {
         const wire = mockLive({ leverage: "10" });
-        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "0" }, "live");
+        // Resting 0.2 @ 50 000 / 10x = 1 000 frozen; 1.0 @ 50 000 / 10x = 5 000 -> delta 4 000 > 1 000 available
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "1000" }, "live");
 
-        // 1 × 50 000 / 10 = 5 000 margin > 1 000 available
         await expect(
             tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
         ).rejects.toMatchObject({
@@ -390,25 +390,48 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
                 field: "availableMargin",
                 reason: "riskLimit",
                 messageKey: "orderGate.insufficientMargin",
+                values: { limit: "1000", actual: "4000" },
             },
         });
         expect(wire).not.toHaveBeenCalled();
     });
 
-    it("approves a funded quantity increase end to end", async () => {
+    it("approves a funded quantity increase end to end (crediting resting frozen margin)", async () => {
         const wire = mockLive({ leverage: "10" });
-        accountState.hydrateBalance({ available: "5000", margin: "0", frozen: "0" }, "live");
+        // Resting 0.2 @ 50 000 / 10x = 1 000 frozen; delta to 1.0 is 4 000 <= 4 000 available
+        accountState.hydrateBalance({ available: "4000", margin: "0", frozen: "1000" }, "live");
 
         await tradeService.modifyOrder({ orderId: "o-9", qty: "1" });
         expect(wire).toHaveBeenCalledTimes(1);
     });
 
+    it("refuses a partially filled modify against full amended notional (omits previousPrice)", async () => {
+        const wire = mockLive({ leverage: "10", filled: "0.1" });
+        // Partial fill omits previousPrice: full 5 000 > 4 500 refuses even though 4 000 delta would fit
+        accountState.hydrateBalance({ available: "4500", margin: "0", frozen: "500" }, "live");
+
+        await expect(
+            tradeService.modifyOrder({ orderId: "o-9", qty: "1" }),
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "availableMargin",
+                messageKey: "orderGate.insufficientMargin",
+                values: { limit: "4500", actual: "5000" },
+            },
+        });
+        expect(wire).not.toHaveBeenCalled();
+    });
+
     it("refuses a Bitget price-inflated equal-quantity amend past availableMargin", async () => {
+        // Note: Bitget server-side executeOrder does not yet implement `order-detail`;
+        // this test mocks `getOrderDetail` to verify gate enforcement for the Bitget
+        // `payload.qty === undefined` shape.
         settingsState.apiProvider = "bitget";
         const wire = mockLive({ leverage: "10", amount: "0.2", tpPrice: undefined });
-        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "0" }, "live");
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "1000" }, "live");
 
-        // 0.2 × 500 000 / 10 = 10 000 > 1 000
+        // 0.2 × 500 000 / 10 = 10 000 - 1 000 frozen = 9 000 delta > 1 000 available
         await expect(
             tradeService.modifyOrder({ orderId: "o-9", price: "500000" }),
         ).rejects.toMatchObject({
@@ -416,20 +439,22 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
             refusal: {
                 field: "availableMargin",
                 messageKey: "orderGate.insufficientMargin",
+                values: { limit: "1000", actual: "9000" },
             },
         });
         expect(wire).not.toHaveBeenCalled();
     });
 
-    it("approves a funded reducing amend and refuses a price-inflated reducing amend", async () => {
+    it("approves a funded reducing amend even at zero available and refuses a price-inflated reducing amend", async () => {
         const wire = mockLive({ leverage: "10", amount: "0.2", tpPrice: undefined });
-        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "0" }, "live");
+        accountState.hydrateBalance({ available: "0", margin: "0", frozen: "1000" }, "live");
 
-        // 0.1 × 50 000 / 10 = 500 <= 1 000
+        // 0.1 × 50 000 / 10 = 500 - 1 000 frozen = -500 delta <= 0 => approved even with 0 available
         await tradeService.modifyOrder({ orderId: "o-9", qty: "0.1" });
         expect(wire).toHaveBeenCalledTimes(1);
 
-        // 0.1 × 500 000 / 10 = 5 000 > 1 000
+        // 0.1 × 500 000 / 10 = 5 000 - 1 000 frozen = 4 000 delta > 1 000 available => refused
+        accountState.hydrateBalance({ available: "1000", margin: "0", frozen: "1000" }, "live");
         await expect(
             tradeService.modifyOrder({ orderId: "o-9", qty: "0.1", price: "500000" }),
         ).rejects.toMatchObject({
@@ -437,6 +462,7 @@ describe("modifyOrder — constructor mapping reaches the gate intact", () => {
             refusal: {
                 field: "availableMargin",
                 messageKey: "orderGate.insufficientMargin",
+                values: { limit: "1000", actual: "4000" },
             },
         });
         expect(wire).toHaveBeenCalledTimes(1);

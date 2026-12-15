@@ -1197,4 +1197,39 @@ describe("paperExchange — adding a leg modifies the plan (BUG-0687)", () => {
             }),
         ).rejects.toMatchObject({ code: "PAPER_TPSL_INVALID" });
     });
+
+    it("exposes leverage on resting entry orders via order-detail and omits it on reduceOnly", async () => {
+        const placed = (await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "LIMIT",
+            qty: "0.5",
+            price: "49000",
+            leverage: "10",
+        })) as { data: { orderId: string } };
+
+        const detail = (await paperExchange.handle("/api/orders", {
+            type: "order-detail",
+            orderId: placed.data.orderId,
+        })) as { data: { leverage?: string } };
+        expect(detail.data.leverage).toBe("10");
+
+        const reducePlaced = (await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "SELL",
+            orderType: "LIMIT",
+            qty: "0.5",
+            price: "51000",
+            leverage: "10",
+            reduceOnly: true,
+        })) as { data: { orderId: string } };
+
+        const reduceDetail = (await paperExchange.handle("/api/orders", {
+            type: "order-detail",
+            orderId: reducePlaced.data.orderId,
+        })) as { data: { leverage?: string } };
+        expect(reduceDetail.data.leverage).toBeUndefined();
+    });
 });

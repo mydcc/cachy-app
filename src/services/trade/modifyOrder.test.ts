@@ -333,4 +333,33 @@ describe("modifyOrder lane", () => {
             expect(intent.displayed["leverage"]).toBeUndefined();
         },
     );
+
+    it("forwards previousPrice when unfilled and omits it on partial fills or reduceOnly", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+
+        // Unfilled non-reduceOnly -> previousPrice forwarded
+        const svcOk = createModifyOrderService(
+            ports({ getOrderDetail: async () => ({ ...liveOrder(), filled: "0" }), gatedRequest }),
+        );
+        await svcOk.modifyOrder({ orderId: "o1", qty: new Decimal("0.7") });
+        expect(((seen[0] as { displayed: Record<string, unknown> }).displayed["previousPrice"] as Decimal).toString()).toBe("50000");
+
+        // Partial fill, corrupt filled, or reduceOnly -> previousPrice omitted (fail closed)
+        for (const override of [
+            { filled: "0.1" },
+            { filled: "bogus" },
+            { reduceOnly: true },
+        ]) {
+            seen.length = 0;
+            const svc = createModifyOrderService(
+                ports({ getOrderDetail: async () => ({ ...liveOrder(), ...override }), gatedRequest }),
+            );
+            await svc.modifyOrder({ orderId: "o1", qty: new Decimal("0.7") });
+            expect((seen[0] as { displayed: Record<string, unknown> }).displayed["previousPrice"]).toBeUndefined();
+        }
+    });
 });
