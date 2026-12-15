@@ -542,7 +542,7 @@
      */
     let gridMarks = $derived.by(() => {
         const map = new Map<string, GridMarkInput>();
-        if (tradeMode === "live") return map;
+        if (activeMainTab !== "bots" || tradeMode === "live") return map;
         void alertState.gridsVersion;
         let grids: ReturnType<typeof readGrids>;
         let runtimeStates: ReturnType<typeof readGridStates>;
@@ -633,7 +633,7 @@
         void journalState.entries.length;
         void alertState.gridsVersion;
         const known = readBotNames();
-        for (const record of botRecords) {
+        for (const record of botRecordsBase) {
             names.set(record.botId, known.get(record.botId) ?? null);
         }
         return names;
@@ -642,7 +642,7 @@
     let botOptions = $derived.by(() => {
         const seen = new Set<string>();
         const options: Array<{ id: string; label: string }> = [];
-        for (const record of botRecords) {
+        for (const record of botRecordsBase) {
             if (seen.has(record.botId)) continue;
             seen.add(record.botId);
             const name = botNames.get(record.botId);
@@ -696,48 +696,56 @@
         });
     });
 
-    let groupedTrades: JournalGroupSummary[] = $derived(
-        groupBySymbol
-            ? Object.entries(
-                  calculator.calculateSymbolPerformance(processedTrades),
-              ).map(([symbol, data]) => {
-                  const symbolTrades = processedTrades.filter((t) => t.symbol === symbol);
-                  let totalFees = new Decimal(0);
-                  let rrSum = new Decimal(0);
-                  let rrCount = 0;
+    let groupedTrades: JournalGroupSummary[] = $derived.by(() => {
+        if (activeMainTab !== "table" || !groupBySymbol) return [];
+        const tradesBySymbol = new Map<string, JournalEntry[]>();
+        for (const t of processedTrades) {
+            let bucket = tradesBySymbol.get(t.symbol);
+            if (!bucket) {
+                bucket = [];
+                tradesBySymbol.set(t.symbol, bucket);
+            }
+            bucket.push(t);
+        }
+        return Object.entries(
+            calculator.calculateSymbolPerformance(processedTrades),
+        ).map(([symbol, data]) => {
+            const symbolTrades = tradesBySymbol.get(symbol) ?? [];
+            let totalFees = new Decimal(0);
+            let rrSum = new Decimal(0);
+            let rrCount = 0;
 
-                  for (const t of symbolTrades) {
-                      const fee =
-                          t.totalFees && t.totalFees.gt(0)
-                              ? t.totalFees
-                              : new Decimal(t.entryFee || 0).plus(t.exitFee || 0);
-                      totalFees = totalFees.plus(fee);
-                      const rVal = calculateTradeRMultiple(t);
-                      if (rVal !== null) {
-                          rrSum = rrSum.plus(rVal);
-                          rrCount++;
-                      }
-                  }
+            for (const t of symbolTrades) {
+                const fee =
+                    t.totalFees && t.totalFees.gt(0)
+                        ? t.totalFees
+                        : new Decimal(t.entryFee || 0).plus(t.exitFee || 0);
+                totalFees = totalFees.plus(fee);
+                const rVal = calculateTradeRMultiple(t);
+                if (rVal !== null) {
+                    rrSum = rrSum.plus(rVal);
+                    rrCount++;
+                }
+            }
 
-                  return {
-                      id: `group-${symbol}`,
-                      symbol,
-                      isGroup: true as const,
-                      totalTrades: data.totalTrades,
-                      wonTrades: data.wonTrades,
-                      totalProfitLoss: data.totalProfitLoss,
-                      date: new Date().toISOString(),
-                      tradeType: "group" as const,
-                      entryPrice: new Decimal(0),
-                      totalNetProfit: data.totalProfitLoss,
-                      totalRR: rrCount > 0 ? rrSum.div(rrCount) : new Decimal(0),
-                      totalFees,
-                      status: "Group" as const,
-                      trades: symbolTrades,
-                  };
-              })
-            : [],
-    );
+            return {
+                id: `group-${symbol}`,
+                symbol,
+                isGroup: true as const,
+                totalTrades: data.totalTrades,
+                wonTrades: data.wonTrades,
+                totalProfitLoss: data.totalProfitLoss,
+                date: new Date().toISOString(),
+                tradeType: "group" as const,
+                entryPrice: new Decimal(0),
+                totalNetProfit: data.totalProfitLoss,
+                totalRR: rrCount > 0 ? rrSum.div(rrCount) : new Decimal(0),
+                totalFees,
+                status: "Group" as const,
+                trades: symbolTrades,
+            };
+        });
+    });
 
     let displayTrades: JournalTableRow[] = $derived(
         groupBySymbol ? groupedTrades : processedTrades,
@@ -765,10 +773,9 @@
             filterDateStart,
             filterDateEnd,
         ].join("\0");
-        const currentFiltered = processedTrades;
-        const hasSelection = untrack(() => selectedIds.size > 0);
+        const hasSelection = selectedIds.size > 0;
         const visibleIds = hasSelection
-            ? new Set(currentFiltered.map((t) => String(t.id)))
+            ? new Set(processedTrades.map((t) => String(t.id)))
             : null;
 
         untrack(() => {
@@ -1075,18 +1082,25 @@
         activeMainTab = "table";
     }
 
+    let shouldComputeOverviewStats = $derived(
+        activeMainTab === "overview" || Boolean(win),
+    );
     let filteredPerformance = $derived(
-        calculator.calculatePerformanceStats(processedTrades),
+        shouldComputeOverviewStats
+            ? calculator.calculatePerformanceStats(processedTrades)
+            : null,
     );
     let filteredJournal = $derived(
-        calculator.calculateJournalStats(processedTrades),
+        shouldComputeOverviewStats
+            ? calculator.calculateJournalStats(processedTrades)
+            : null,
     );
 
     let performanceData = $derived({
         totalTrades: filteredPerformance?.totalTrades ?? 0,
         winRate: filteredPerformance ? filteredPerformance.winRate : null,
         totalPnl: filteredPerformance
-            ? (filteredJournal.totalNetProfit?.toNumber() ?? 0)
+            ? (filteredJournal?.totalNetProfit?.toNumber() ?? 0)
             : null,
         profitFactor:
             filteredPerformance && filteredPerformance.profitFactor.isFinite()
