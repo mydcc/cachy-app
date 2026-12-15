@@ -38,7 +38,6 @@ import { paperState } from "./paperTrading.svelte";
 import { liveBalanceSync, registerBalanceReconcileObserver } from "./liveBalanceSync.svelte";
 import { accountEpoch } from "../services/accountEpoch.svelte";
 import { registerAccountSyncObserver } from "../services/orderGate";
-import { onPrivateStreamGap } from "../services/bitunixWs";
 import { appFetch } from "../lib/appAuth";
 import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
 import {
@@ -208,6 +207,15 @@ function storageOrNull(): Storage | null {
     }
 }
 
+/**
+ * The venue's private-stream gap feed (`onPrivateStreamGap` in the Bitunix
+ * WS service), passed in by the app shell: stores do not import venue
+ * modules (FEAT-0016).
+ */
+export type StreamGapSource = (
+    listener: (phase: "teardown" | "aborted" | "resume") => void,
+) => () => void;
+
 interface ShadowConsole {
     report(): ShadowReport;
     records(): ReturnType<ShadowLog["records"]>;
@@ -236,7 +244,7 @@ class BitunixAccountShadow {
         }
     }
 
-    start(): () => void {
+    start(onStreamGap: StreamGapSource): () => void {
         const log = new ShadowLog(storageOrNull());
         const shadow = new AccountShadow({
             epoch: accountEpoch,
@@ -288,7 +296,7 @@ class BitunixAccountShadow {
         });
         // Phases go to the log unfiltered, so a teardown and its resume are
         // never split by a credentials check; a switch drops a pending one.
-        const stopGaps = onPrivateStreamGap((phase) => {
+        const stopGaps = onStreamGap((phase) => {
             if (phase !== "aborted") log.noteStreamGap(phase);
         });
 

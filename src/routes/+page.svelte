@@ -30,6 +30,7 @@
   import { app } from "../services/app";
   import { liveBalanceSync } from "../stores/liveBalanceSync.svelte";
   import { bitunixAccountShadow } from "../stores/bitunixAccountShadow.svelte";
+  import { onPrivateStreamGap } from "../services/bitunixWs";
   import { tradeState } from "../stores/trade.svelte";
   import { resultsState } from "../stores/results.svelte";
   import { presetState } from "../stores/preset.svelte";
@@ -92,7 +93,7 @@
     // BUG-0947 — owns the live account balance while the calculator is open.
     const stopBalanceSync = liveBalanceSync.start();
     // FEAT-0967 — Bitunix account sync in shadow mode: records, refuses nothing.
-    const stopAccountShadow = bitunixAccountShadow.start();
+    const stopAccountShadow = bitunixAccountShadow.start(onPrivateStreamGap);
     effectsState.triggerDuckEvent({ type: "daily_login" });
 
     // Global listener for markdown anchor links

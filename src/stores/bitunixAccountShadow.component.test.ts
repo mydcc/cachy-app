@@ -76,6 +76,13 @@ function shadowConsole() {
 }
 
 let stop: () => void;
+let gapListener: ((phase: "teardown" | "aborted" | "resume") => void) | null = null;
+const onGap = (fn: (phase: "teardown" | "aborted" | "resume") => void) => {
+    gapListener = fn;
+    return () => {
+        gapListener = null;
+    };
+};
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -92,7 +99,7 @@ beforeEach(() => {
     paperState.setEnabled(false);
     accountState.reset();
     saveKeys();
-    stop = bitunixAccountShadow.start();
+    stop = bitunixAccountShadow.start(onGap);
     flushSync();
 });
 
@@ -216,9 +223,18 @@ describe("bitunixAccountShadow", () => {
         expect(signedFetch).not.toHaveBeenCalled();
     });
 
-    it("withdraws its console handle when stopped", () => {
+    it("counts a reconnect from the injected gap feed, and ignores an aborted connect", () => {
+        gapListener!("aborted");
+        gapListener!("resume");
+        gapListener!("teardown");
+        gapListener!("resume");
+        expect(shadowConsole()!.report().reconnects).toBe(1);
+    });
+
+    it("withdraws its console handle and gap listener when stopped", () => {
         stop();
         expect(shadowConsole()).toBeUndefined();
+        expect(gapListener).toBeNull();
         stop = () => {};
     });
 });
