@@ -44,6 +44,7 @@ vi.mock("./charts/DoughnutChart.svelte", async () => ({
 import JournalContent from "./JournalContent.svelte";
 import { calculator } from "../../lib/calculator";
 import { journalState } from "../../stores/journal.svelte";
+import type { WindowBase } from "../../lib/windows/WindowBase.svelte";
 import type { JournalEntry } from "../../stores/types";
 
 function makeTrade(id: string, symbol = "BTCUSDT", pnl = "100"): JournalEntry {
@@ -93,15 +94,17 @@ describe("FEAT-0965 — tab-local analytics derivations in JournalContent", () =
         vi.restoreAllMocks();
     });
 
-    it("does not run Overview KPI derivations while Tab I (Table) is active, and computes them on switch", () => {
+    it("does not run Overview KPI derivations while Tab I (Table) is active even with a window prop, and computes them on switch", () => {
         const perfSpy = vi.spyOn(calculator, "calculatePerformanceStats");
         const journalSpy = vi.spyOn(calculator, "calculateJournalStats");
+        const winStub = { headerSnippet: null } as unknown as WindowBase;
 
-        mounted = mount(JournalContent, { target: host, props: {} });
+        mounted = mount(JournalContent, { target: host, props: { window: winStub } });
         flushSync();
 
         expect(perfSpy).not.toHaveBeenCalled();
         expect(journalSpy).not.toHaveBeenCalled();
+        expect(winStub.headerSnippet).toBeNull();
 
         // Background journal mutations on Tab I must not trigger Overview KPIs
         journalState.entries = [
@@ -112,8 +115,9 @@ describe("FEAT-0965 — tab-local analytics derivations in JournalContent", () =
 
         expect(perfSpy).not.toHaveBeenCalled();
         expect(journalSpy).not.toHaveBeenCalled();
+        expect(winStub.headerSnippet).toBeNull();
 
-        // Switching to Overview immediately computes up-to-date KPIs
+        // Switching to Overview immediately computes up-to-date KPIs and attaches headerStats
         const overviewTabBtn = host.querySelectorAll<HTMLButtonElement>(
             ".main-tab-nav .tab-btn",
         )[1];
@@ -124,6 +128,7 @@ describe("FEAT-0965 — tab-local analytics derivations in JournalContent", () =
         expect(perfSpy).toHaveBeenCalledTimes(1);
         expect(journalSpy).toHaveBeenCalledTimes(1);
         expect(perfSpy.mock.calls[0][0]).toHaveLength(2);
+        expect(winStub.headerSnippet).not.toBeNull();
     });
 
     it("gates symbol grouping to active Table tab with groupBySymbol enabled", () => {
@@ -139,22 +144,29 @@ describe("FEAT-0965 — tab-local analytics derivations in JournalContent", () =
 
         expect(symbolSpy).not.toHaveBeenCalled();
 
-        const groupBtn = host.querySelector<HTMLButtonElement>('[data-testid="journal-group-btn"]');
-        if (groupBtn) {
-            groupBtn.click();
-            flushSync();
-            expect(symbolSpy).toHaveBeenCalledTimes(1);
+        const groupToggle = host.querySelector<HTMLInputElement>(
+            '.pivot-toggle input[role="switch"]',
+        );
+        expect(groupToggle).not.toBeNull();
+        groupToggle!.click();
+        flushSync();
 
-            const overviewTabBtn = host.querySelector<HTMLButtonElement>(
-                'button[role="tab"][aria-controls="journal-tabpanel-overview"]',
-            );
-            overviewTabBtn?.click();
-            flushSync();
+        expect(symbolSpy).toHaveBeenCalledTimes(1);
+        expect(symbolSpy.mock.calls[0][0]).toHaveLength(3);
+        expect(host.textContent).toContain("BTCUSDT");
+        expect(host.textContent).toContain("SOLUSDT");
+        expect(host.textContent).toContain("150");
 
-            const countBeforeMutation = symbolSpy.mock.calls.length;
-            journalState.entries = [...journalState.entries, makeTrade("g-4", "ETHUSDT", "40")];
-            flushSync();
-            expect(symbolSpy.mock.calls.length).toBe(countBeforeMutation);
-        }
+        const overviewTabBtn = host.querySelectorAll<HTMLButtonElement>(
+            ".main-tab-nav .tab-btn",
+        )[1];
+        expect(overviewTabBtn).toBeDefined();
+        overviewTabBtn.click();
+        flushSync();
+
+        const countBeforeMutation = symbolSpy.mock.calls.length;
+        journalState.entries = [...journalState.entries, makeTrade("g-4", "ETHUSDT", "40")];
+        flushSync();
+        expect(symbolSpy.mock.calls.length).toBe(countBeforeMutation);
     });
 });

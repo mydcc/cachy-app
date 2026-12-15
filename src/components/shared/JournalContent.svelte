@@ -45,7 +45,6 @@
     import { browser } from "$app/env";
     import { getComputedColor } from "../../utils/colors";
     import type { WindowBase } from "../../lib/windows/WindowBase.svelte";
-    import type { Snippet } from "svelte";
     import type { JournalEntry, JournalTableRow, JournalGroupSummary } from "../../stores/types";
 
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
@@ -628,13 +627,14 @@
     }
 
     let botNames = $derived.by(() => {
-        const names = new Map<string, string | null>();
         // Re-read when the journal or grid store moves.
         void journalState.entries.length;
         void alertState.gridsVersion;
-        const known = readBotNames();
+        const names = readBotNames();
         for (const record of botRecordsBase) {
-            names.set(record.botId, known.get(record.botId) ?? null);
+            if (!names.has(record.botId)) {
+                names.set(record.botId, null);
+            }
         }
         return names;
     });
@@ -650,6 +650,30 @@
                 id: record.botId,
                 label: name === null || name === undefined ? record.botId : name,
             });
+        }
+        if (tradeMode !== "live") {
+            void alertState.gridsVersion;
+            try {
+                for (const grid of readGrids()) {
+                    if (
+                        grid.paperPosition &&
+                        grid.paperPosition.status === "open" &&
+                        !seen.has(grid.id)
+                    ) {
+                        seen.add(grid.id);
+                        const name = botNames.get(grid.id);
+                        options.push({
+                            id: grid.id,
+                            label:
+                                name === null || name === undefined
+                                    ? grid.id
+                                    : name,
+                        });
+                    }
+                }
+            } catch {
+                // degraded grid store leaves grid-only options empty
+            }
         }
         return options;
     });
@@ -760,6 +784,8 @@
     let bulkRepairingCount = $state(0);
     let bulkRepairDone = $state(0);
     let lastFilterSignature = "";
+    let lastPrunedTrades: JournalEntry[] | null = null;
+    let cachedVisibleIds: Set<string> | null = null;
 
     $effect(() => {
         const filterSignature = [
@@ -774,26 +800,33 @@
             filterDateEnd,
         ].join("\0");
         const hasSelection = selectedIds.size > 0;
-        const visibleIds = hasSelection
-            ? new Set(processedTrades.map((t) => String(t.id)))
-            : null;
+        const trades = hasSelection ? processedTrades : null;
 
         untrack(() => {
             if (lastFilterSignature !== "" && filterSignature !== lastFilterSignature) {
                 if (selectedIds.size > 0) {
                     selectedIds = new Set();
                 }
-            } else if (visibleIds) {
+                lastPrunedTrades = null;
+                cachedVisibleIds = null;
+            } else if (trades) {
+                if (trades !== lastPrunedTrades || !cachedVisibleIds) {
+                    cachedVisibleIds = new Set(trades.map((t) => String(t.id)));
+                    lastPrunedTrades = trades;
+                }
                 let changed = false;
                 const pruned = new Set<string>();
                 for (const id of selectedIds) {
-                    if (visibleIds.has(id)) {
+                    if (cachedVisibleIds.has(id)) {
                         pruned.add(id);
                     } else {
                         changed = true;
                     }
                 }
                 if (changed) selectedIds = pruned;
+            } else {
+                lastPrunedTrades = null;
+                cachedVisibleIds = null;
             }
             lastFilterSignature = filterSignature;
         });
@@ -1083,7 +1116,7 @@
     }
 
     let shouldComputeOverviewStats = $derived(
-        (activeMainTab as JournalMainTab) === "overview" || Boolean(win),
+        (activeMainTab as JournalMainTab) === "overview",
     );
     let filteredPerformance = $derived(
         shouldComputeOverviewStats
@@ -1139,9 +1172,13 @@
         }
     }
 
-    function setHeaderSnippet(node: HTMLElement, snippet: Snippet) {
-        if (win) win.headerSnippet = snippet;
-    }
+    $effect(() => {
+        if (!win) return;
+        win.headerSnippet = shouldComputeOverviewStats ? headerStats : null;
+        return () => {
+            win.headerSnippet = null;
+        };
+    });
 
     function openTradeDetail(trade: JournalEntry) {
         activeTradeIdForDetail = trade.id;
@@ -1190,7 +1227,6 @@
 
 <div
     class="journal-content-wrapper p-4 sm:p-6"
-    use:setHeaderSnippet={headerStats}
 >
     <!-- Top-Level Tab Switcher -->
     <div class="main-tab-nav mb-6 border-b border-[var(--border-color)] pb-3">
