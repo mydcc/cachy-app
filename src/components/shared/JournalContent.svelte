@@ -35,6 +35,12 @@
         journalStorageService,
         type JournalQuotaStatus,
     } from "../../services/journalStorageService";
+    import { createBackup } from "../../services/backupService";
+    import {
+        getBackupReminderStatus,
+        snoozeBackupReminder,
+        subscribeBackupReminder,
+    } from "../../services/backupReminderService";
     import {
         isJournalDateInRange,
         journalDateRange,
@@ -180,6 +186,28 @@
     let quotaDisplayPercent = $derived(
         quotaStatus ? Math.min(100, Math.round(quotaStatus.percentUsed)) : 0,
     );
+    let isQuotaBannerVisible = $derived(
+        Boolean(
+            quotaStatus &&
+                quotaStatus.level !== "ok" &&
+                !(quotaStatus.level === "warning" && quotaWarningDismissed),
+        ),
+    );
+    let backupReminderVersion = $state(0);
+    let backupReminder = $derived.by(() => {
+        void backupReminderVersion;
+        if (journalState.hydrationState !== "ready") return null;
+        return getBackupReminderStatus(journalState.entries.length);
+    });
+
+    $effect(() => {
+        const unsubscribe = subscribeBackupReminder(() => {
+            backupReminderVersion += 1;
+        });
+        return () => {
+            unsubscribe();
+        };
+    });
 
     async function refreshQuotaStatus() {
         if (typeof journalStorageService?.getQuotaStatus !== "function") return;
@@ -1272,7 +1300,7 @@
         </div>
     </div>
 
-    {#if quotaStatus && quotaStatus.level !== "ok" && !(quotaStatus.level === "warning" && quotaWarningDismissed)}
+    {#if isQuotaBannerVisible && quotaStatus}
         <div
             class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs {quotaStatus.level === 'critical'
                 ? 'border-[var(--danger-color)] bg-[var(--danger-color)]/10 text-[var(--text-primary)]'
@@ -1321,6 +1349,55 @@
                         {$_("storage.dismiss")}
                     </Button>
                 {/if}
+            </div>
+        </div>
+    {/if}
+
+    {#if !isQuotaBannerVisible && backupReminder?.shouldShow}
+        <div
+            class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)]/80 text-xs text-[var(--text-primary)]"
+            role="status"
+            data-testid="journal-backup-reminder-banner"
+        >
+            <div class="space-y-0.5">
+                <div class="font-semibold text-[var(--text-primary)]">
+                    {#if backupReminder.neverBackedUp}
+                        {$_("storage.backupReminderNeverTitle")}
+                    {:else}
+                        {$_("storage.backupReminderOverdueTitle", {
+                            values: { days: backupReminder.daysSinceBackup ?? 0 },
+                        })}
+                    {/if}
+                </div>
+                <div class="text-[var(--text-secondary)]">
+                    {$_("storage.backupReminderDesc")}
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <Button
+                    id="journal-backup-reminder-json"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => void createBackup()}
+                >
+                    {$_("storage.exportJsonBackup")}
+                </Button>
+                <Button
+                    id="journal-backup-reminder-csv"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => void app.exportToCSV()}
+                >
+                    {$_("storage.exportCsv")}
+                </Button>
+                <Button
+                    id="journal-backup-reminder-snooze"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => snoozeBackupReminder()}
+                >
+                    {$_("storage.remindLater")}
+                </Button>
             </div>
         </div>
     {/if}

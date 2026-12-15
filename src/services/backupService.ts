@@ -21,6 +21,7 @@ import { CREDENTIAL_SCHEMA_VERSION } from "../stores/settings/accounts";
 import { SENSITIVE_KEYS } from "../stores/settings/secretsLoader";
 import { cryptoService } from "./cryptoService";
 import { journalStorageService } from "./journalStorageService";
+import { recordExternalBackup } from "./backupReminderService";
 import { safeLocalStorage } from "../utils/storageWrapper";
 
 // Version 4: PBKDF2 600k Iterations + Strict Data Validation
@@ -700,6 +701,7 @@ export async function createBackup(password?: string) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(link.href);
+  recordExternalBackup();
 }
 
 /**

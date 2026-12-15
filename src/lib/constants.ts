@@ -36,6 +36,8 @@ export const CONSTANTS = {
   INDEXED_DB_JOURNAL_VERSION: 1,
   LOCAL_STORAGE_JOURNAL_WAL_KEY: "cachy_journal_wal_v1",
   LOCAL_STORAGE_JOURNAL_GRID_IDS_KEY: "cachy_journal_grid_ids_v1",
+  // FEAT-0966. Class A: timestamp of the last local JSON/CSV export & snooze state.
+  LOCAL_STORAGE_BACKUP_REMINDER_KEY: "cachy_backup_reminder_v1",
   LOCAL_STORAGE_PRESETS_KEY: "cryptoCalculatorPresets",
   // FEAT-0013. Class A, and deliberately its own key rather than a corner of
   // the settings blob: the kill switch is written synchronously on every
