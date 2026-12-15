@@ -713,6 +713,80 @@ export class JournalManager {
   }
 
   /**
+   * Atomically applies an incremental exchange history sync diff (upserts +
+   * deletions of stale open synced positions) in a single store mutation and
+   * debounced save without triggering `dirtyReplaceAll` (`FEAT-0964`).
+   *
+   * Returns `false` fail-closed while hydration is incomplete or writes are blocked.
+   */
+  applySyncDiff(diff: {
+    upserts: ReadonlyArray<JournalEntry>;
+    deleteIds?: ReadonlyArray<string | number>;
+    sortByDateDesc?: boolean;
+  }): boolean {
+    if (this.hydrationState !== "ready" || !this.hydratedOnce || !this.mayWrite()) {
+      console.warn(
+        `[Journal] Refused applySyncDiff() while hydrationState is '${this.hydrationState}'`,
+      );
+      return false;
+    }
+
+    const upsertById = new Map<string, JournalEntry>();
+    for (const entry of diff.upserts) {
+      upsertById.set(String(entry.id), entry);
+    }
+
+    const deleteSet = new Set<string>();
+    for (const id of diff.deleteIds ?? []) {
+      const idStr = String(id);
+      if (!upsertById.has(idStr)) {
+        deleteSet.add(idStr);
+      }
+    }
+
+    if (upsertById.size === 0 && deleteSet.size === 0) {
+      return true;
+    }
+
+    let next: JournalEntry[];
+    if (deleteSet.size > 0) {
+      for (const idStr of deleteSet) {
+        clearRepairCooldownForTrade(idStr);
+        this.dirtyUpserts.delete(idStr);
+        this.dirtyDeletes.add(idStr);
+      }
+      next = this._entries.filter((e) => !deleteSet.has(String(e.id)));
+    } else {
+      next = this._entries.slice();
+    }
+
+    const indexById = new Map<string, number>();
+    for (let i = 0; i < next.length; i++) {
+      indexById.set(String(next[i].id), i);
+    }
+
+    for (const [idStr, entry] of upsertById) {
+      const existingIdx = indexById.get(idStr);
+      if (existingIdx !== undefined) {
+        next[existingIdx] = entry;
+      } else {
+        indexById.set(idStr, next.length);
+        next.push(entry);
+      }
+      this.dirtyDeletes.delete(idStr);
+      this.dirtyUpserts.set(idStr, entry);
+    }
+
+    if (diff.sortByDateDesc) {
+      next.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }
+
+    this.entries = next;
+    this.scheduleSave();
+    return true;
+  }
+
+  /**
    * Replaces all stored entries. Fail-closed while hydration is incomplete so a
    * pre-hydration `set()` can never wipe IndexedDB with a partial list (H2).
    */

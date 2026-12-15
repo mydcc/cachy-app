@@ -2,7 +2,7 @@
 id: FEAT-0964
 title: Persist exchange history sync as incremental journal diffs instead of full replaceAll
 type: feature
-status: in-progress
+status: done
 assignee: antigravity
 branch: feat/feat-0964-incremental-sync
 priority: P2
@@ -28,10 +28,10 @@ When `syncService` merges newly fetched closed history positions and pending pos
 
 ## Acceptance criteria
 
-- [ ] Running `syncService` with 5,000+ existing journal entries and ≤ 50 new/updated trades does not trigger `dirtyReplaceAll` or clear the IndexedDB object store.
-- [ ] New trades are appended and changed trades are patched atomically without dropping concurrent edits or duplicating `tradeId` / `venuePositionId` entries.
-- [ ] If `JournalManager` rejects a sync write (e.g. `hydrationState !== "ready"` or `mayWrite() === false`), `recordHistorySync()` is not updated.
-- [ ] Unit tests verify incremental sync diffing, dedupe, and failed-write refusal.
+- [x] Running `syncService` with 5,000+ existing journal entries and ≤ 50 new/updated trades does not trigger `dirtyReplaceAll` or clear the IndexedDB object store.
+- [x] New trades are appended and changed trades are patched atomically without dropping concurrent edits or duplicating `tradeId` / `venuePositionId` entries.
+- [x] If `JournalManager` rejects a sync write (e.g. `hydrationState !== "ready"` or `mayWrite() === false`), `recordHistorySync()` is not updated.
+- [x] Unit tests verify incremental sync diffing, dedupe, and failed-write refusal.
 
 ## Out of scope
 

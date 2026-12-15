@@ -729,19 +729,19 @@ export const syncService = {
       if (newEntries.length > 0 || pendingEntries.length > 0) {
         if (!accountEpoch.isCurrent(session)) return;
 
-        const pendingIds = new Set(pendingEntries.map((e) => e.id));
-        const newIds = new Set(newEntries.map((e) => e.id));
-        const currentJournalState = journalState.entries;
-        const keptJournal = currentJournalState.filter(
-          (j) =>
-            !pendingIds.has(j.id) &&
-            !newIds.has(j.id) &&
-            !(
+        const pendingIds = new Set(pendingEntries.map((e) => String(e.id)));
+        const newIds = new Set(newEntries.map((e) => String(e.id)));
+        const staleOpenIds = journalState.entries
+          .filter(
+            (j) =>
+              !pendingIds.has(String(j.id)) &&
+              !newIds.has(String(j.id)) &&
               belongsToSyncedAccount(j) &&
               j.isManual === false &&
-              j.status === "Open"
-            ),
-        );
+              j.status === "Open",
+          )
+          .map((j) => j.id);
+
         const stampedNew = newEntries.map((entry) => ({
           ...entry,
           accountId: syncAccountId,
@@ -750,12 +750,13 @@ export const syncService = {
           ...entry,
           accountId: syncAccountId,
         }));
-        const updatedJournal = [...keptJournal, ...stampedNew, ...stampedPending];
-        updatedJournal.sort(
-          (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-        );
 
-        journalSetOk = journalState.set(updatedJournal) !== false;
+        journalSetOk =
+          journalState.applySyncDiff({
+            upserts: [...stampedNew, ...stampedPending],
+            deleteIds: staleOpenIds,
+            sortByDateDesc: true,
+          }) !== false;
       }
 
       // Flush any pending debounced journal state immediately
