@@ -2,9 +2,7 @@
 id: FEAT-0967
 title: Add Bitunix AccountSync in shadow mode, then enforce ADR-0037
 type: feature
-status: in-progress
-assignee: opencode
-branch: feature/feat-0967-bitunix-account-sync
+status: ready
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -61,6 +59,12 @@ Build the Bitunix account-sync owner behind ADR-0037, in shadow mode first:
 - [ ] 👤 Human review before enforcement (execution path, sizing basis).
 
 ## State (shadow step)
+
+Merged: PR #4997, squash `ec1a6bf17` on `develop`. The shadow owner runs in
+builds from `develop` and collects evidence during normal use; the promotion
+criteria below fill from that evidence. The item is back to `ready` while it
+waits on that evidence and its review; enforcement is claimed again in a
+separate step once the criteria are met.
 
 What exists:
 
