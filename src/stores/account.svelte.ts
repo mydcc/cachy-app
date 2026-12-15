@@ -266,6 +266,14 @@ class AccountManager {
   positionModeVerifying = $state(false);
   marginModeVerifying = $state(false);
 
+  /**
+   * FEAT-0967 — live writes per lane since `reset()`. 0 means untouched: an
+   * empty lane then proves nothing (ADR-0037). Two readings that differ tell
+   * a reader a write landed in between. Counters, like `balanceWsAt`.
+   */
+  positionsLiveRevision = 0;
+  openOrdersLiveRevision = 0;
+
   private syncCallback: (() => void) | null = null;
   // Fired when a WS push closes an open order (FILLED/CANCELED/...) — lets
   // the UI eagerly refresh the (REST-only, non-live) order history instead
@@ -294,6 +302,8 @@ class AccountManager {
     this.#positionModeAt = undefined;
     this.#snapshotMode = undefined;
     this.#snapshotAt = undefined;
+    this.positionsLiveRevision = 0;
+    this.openOrdersLiveRevision = 0;
     this.positionModeVerifying = false;
     this.marginModeVerifying = false;
     this.notifyListeners();
@@ -322,6 +332,7 @@ class AccountManager {
     if (this.#snapshotMode === "paper") return;
     this.#snapshotMode = "live";
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+    this.positionsLiveRevision += 1;
     const index = this.positions.findIndex(
       (p) => String(p.positionId) === String(data.positionId),
     );
@@ -444,6 +455,7 @@ class AccountManager {
     if (this.#snapshotMode === "paper") return;
     this.#snapshotMode = "live";
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+    this.openOrdersLiveRevision += 1;
     const index = this.openOrders.findIndex(
       (o) => String(o.orderId) === String(data.orderId),
     );
@@ -607,6 +619,7 @@ class AccountManager {
     // take the live path (the BUG-0494 `origin: "manual"` precedent).
     this.#snapshotMode = mode;
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+    if (mode === "live") this.positionsLiveRevision += 1;
     this.positions = raw.map((p, i) => {
       const side = (p.side || "long").toLowerCase() as "long" | "short";
       const entryPrice = parseDecimal(p.entryPrice);
@@ -661,6 +674,7 @@ class AccountManager {
     // BUG-0565: `mode` is required — see hydratePositions.
     this.#snapshotMode = mode;
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+    if (mode === "live") this.openOrdersLiveRevision += 1;
     this.openOrders = raw.map((o) => ({
       orderId: String(o.orderId ?? o.id ?? ""),
       clientId: o.clientId,

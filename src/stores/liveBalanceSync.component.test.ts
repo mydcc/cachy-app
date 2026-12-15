@@ -14,7 +14,7 @@ const signedFetch = vi.hoisted(() => vi.fn());
 vi.mock("../utils/exchange/browserSigning", () => ({ exchangeSignedFetch: signedFetch }));
 vi.mock("../services/logger", () => ({ logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
-import { liveBalanceSync, sizingBasis, BALANCE_POLL_MS } from "./liveBalanceSync.svelte";
+import { liveBalanceSync, sizingBasis, BALANCE_POLL_MS, registerBalanceReconcileObserver } from "./liveBalanceSync.svelte";
 import { accountEpoch } from "../services/accountEpoch.svelte";
 import { accountState } from "./account.svelte";
 import { settingsState } from "./settings.svelte";
@@ -245,5 +245,111 @@ describe("liveBalanceSync", () => {
         });
         await settle();
         expect(balanceRefusal({ ...open(100), kind: "reduce" } as OrderIntent)).toBeNull();
+    });
+});
+
+describe("liveBalanceSync — FEAT-0967 shadow reconciliation", () => {
+    afterEach(() => registerBalanceReconcileObserver(null));
+
+    it("reports agreement, then a divergence, and still applies every read", async () => {
+        const seen: string[] = [];
+        registerBalanceReconcileObserver((venue, outcome) => seen.push(`${venue}:${outcome}`));
+        accountState.reset();
+        saveKeys();
+        await settle();
+        await settle(BALANCE_POLL_MS);
+        signedFetch.mockImplementation(async () => answer("150"));
+        await settle(BALANCE_POLL_MS);
+
+        expect(seen).toEqual(["bitunix:inconclusive", "bitunix:agree", "bitunix:diverge"]);
+        expect(accountState.readUsdtBalance("live")?.available.toString()).toBe("150");
+        expect(liveBalanceSync.readStamp()?.epoch).toBe(accountEpoch.seq);
+    });
+
+    it("a throwing observer leaves the balance confirmed", async () => {
+        registerBalanceReconcileObserver(() => {
+            throw new Error("observer bug");
+        });
+        saveKeys();
+        await settle();
+        expect(liveBalanceSync.status).toBe("live");
+        expect(tradeState.accountSize).toBe("149.47");
+    });
+
+    it("has no read stamp before the first read, with or without keys", async () => {
+        expect(liveBalanceSync.readStamp()).toBeNull();
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        saveKeys();
+        await settle();
+        expect(liveBalanceSync.status).toBe("loading");
+        expect(liveBalanceSync.readStamp()).toBeNull();
+    });
+
+    it("compares the first read after a stream gap with what the trader saw", async () => {
+        const seen: string[] = [];
+        registerBalanceReconcileObserver((_venue, outcome) => seen.push(outcome));
+        accountState.reset();
+        saveKeys();
+        await settle();
+        accountState.updateBalanceFromWs({ coin: "USDT", available: "149.47", margin: "0", frozen: "0" });
+        // The private stream drops: the value stays, its measurement goes.
+        accountState.markBalanceUnmeasured();
+        expect(accountState.readUsdtBalance("live")).toBeUndefined();
+        seen.length = 0;
+
+        signedFetch.mockImplementation(async () => answer("120"));
+        await settle(BALANCE_POLL_MS);
+
+        expect(seen).toEqual(["diverge"]);
+    });
+
+    it("never compares a read with a paper balance", async () => {
+        const seen: string[] = [];
+        registerBalanceReconcileObserver((_venue, outcome) => seen.push(outcome));
+        accountState.reset();
+        saveKeys();
+        await settle();
+        accountState.hydrateBalance({ available: "10000", margin: "0", frozen: "0" }, "paper");
+        seen.length = 0;
+
+        await settle(BALANCE_POLL_MS);
+
+        expect(seen).not.toContain("diverge");
+    });
+
+    it("keeps an earlier epoch's confirmation, so the sync condition can age and name it", async () => {
+        accountState.reset();
+        saveKeys();
+        await settle();
+        const confirmed = liveBalanceSync.readStamp();
+        expect(confirmed).not.toBeNull();
+
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        accountEpoch.rotate("account-switch");
+        await settle();
+
+        expect(liveBalanceSync.readStamp()).toEqual(confirmed);
+        expect(confirmed!.epoch).not.toBe(accountEpoch.seq);
+    });
+
+    it("a push that overtakes the read adds no confirmation", async () => {
+        const seen: string[] = [];
+        registerBalanceReconcileObserver((_venue, outcome) => seen.push(outcome));
+        accountState.reset();
+        saveKeys();
+        await settle();
+        const confirmed = liveBalanceSync.readStamp();
+        expect(confirmed).not.toBeNull();
+
+        signedFetch.mockImplementation(async () => {
+            accountState.updateBalanceFromWs({ coin: "USDT", available: "151", margin: "0", frozen: "0" });
+            return answer("150");
+        });
+        await settle(BALANCE_POLL_MS);
+
+        expect(seen.at(-1)).toBe("inconclusive");
+        expect(liveBalanceSync.readStamp()).toEqual(confirmed);
+        // What the balance owner applies is unchanged: the newer push stays.
+        expect(accountState.readUsdtBalance("live")?.available.toString()).toBe("151");
     });
 });

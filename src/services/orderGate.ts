@@ -662,6 +662,19 @@ export function registerBalanceBasis(fn: (() => Decimal | null) | null): void {
     balanceBasis = fn;
 }
 
+/**
+ * FEAT-0967 — ADR-0037 shadow mode. Sees every verdict `verifyOrThrow`
+ * reaches and changes none: it records what the sync condition would have
+ * refused, so enforcement can be judged on evidence before it exists.
+ */
+export type AccountSyncObserver = (intent: OrderIntent, verdict: OrderGateVerdict) => void;
+
+let accountSyncObserver: AccountSyncObserver | null = null;
+
+export function registerAccountSyncObserver(fn: AccountSyncObserver | null): void {
+    accountSyncObserver = fn;
+}
+
 let liveGridHold: LiveGridHold | null = null;
 
 /** The live grid runtime registers its hold here (FEAT-0879). */
@@ -2272,6 +2285,7 @@ class OrderGate {
      */
     public verifyOrThrow(intent: OrderIntent): OrderGateVerdict {
         const verdict = this.verify(intent);
+        this.observeAccountSync(intent, verdict);
 
         if (!verdict.approved && verdict.refusal) {
             this.audit(intent, {
@@ -2285,6 +2299,22 @@ class OrderGate {
         }
 
         return verdict;
+    }
+
+    /**
+     * The shadow observer must never decide an order — a throw here would
+     * block a close as readily as an open. Its error is rethrown outside this
+     * call stack, so it surfaces as an uncaught error instead of vanishing,
+     * and the verdict stands as `verify` reached it.
+     */
+    private observeAccountSync(intent: OrderIntent, verdict: OrderGateVerdict): void {
+        try {
+            accountSyncObserver?.(intent, verdict);
+        } catch (error) {
+            queueMicrotask(() => {
+                throw error;
+            });
+        }
     }
 
     public async submit<T>(

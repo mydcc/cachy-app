@@ -60,20 +60,29 @@ const CONNECTION_TIMEOUT_MS = 10000;
  * back. Order messages sent in between were missed, so a reader that keeps
  * its own book of the venue (a live grid) must read it again.
  */
-const privateStreamGapListeners = new Set<() => void>();
+/**
+ * `teardown` — an authenticated private stream just went away; `aborted` —
+ * the private socket was torn down before it ever authenticated; `resume` —
+ * it is authenticated again. A teardown followed by a resume is one
+ * reconnect cycle (FEAT-0967 counts them); listeners that only need
+ * "messages may have been missed" ignore the phase and fire as before.
+ */
+export type PrivateStreamGapPhase = "teardown" | "aborted" | "resume";
+
+const privateStreamGapListeners = new Set<(phase: PrivateStreamGapPhase) => void>();
 
 /** Adds a gap listener; the returned function removes exactly that one. */
-export function onPrivateStreamGap(fn: () => void): () => void {
+export function onPrivateStreamGap(fn: (phase: PrivateStreamGapPhase) => void): () => void {
   privateStreamGapListeners.add(fn);
   return () => {
     privateStreamGapListeners.delete(fn);
   };
 }
 
-function announcePrivateStreamGap(): void {
+function announcePrivateStreamGap(phase: PrivateStreamGapPhase): void {
   for (const listener of privateStreamGapListeners) {
     try {
-      listener();
+      listener(phase);
     } catch (e) {
       logger.error("network", "[BitunixWS] A private stream gap listener failed", e);
     }
@@ -676,24 +685,7 @@ export class BitunixWebSocketService {
         }
       };
 
-      ws.onclose = () => {
-        if (this.isDestroyed) return;
-        if (this.wsPrivate === ws) {
-          this.isAuthenticated = false;
-          // BUG-0565 / IDEA-0563: the authenticated stream is gone, so the
-          // live measurement stops being one. The value stays for display;
-          // the qualified read stops trusting it until the next wallet push
-          // or REST poll re-stamps it.
-          accountState.markBalanceUnmeasured();
-          if (typeof navigator !== "undefined" && !navigator.onLine) {
-            marketState.connectionStatus = "disconnected";
-            this.cleanup("private");
-          } else {
-            this.cleanup("private");
-            this.scheduleReconnect("private");
-          }
-        }
-      };
+      ws.onclose = () => this.handlePrivateClose(ws);
 
       ws.onerror = () => {
           // [HYBRID FIX] Quietly handle connection errors — onclose drives the
@@ -1022,13 +1014,37 @@ export class BitunixWebSocketService {
       }
       this.wsPrivate = null;
       this.isReconnectingPrivate = false;
+      const hadSession = this.isAuthenticated;
       this.isAuthenticated = false;
       this.privateSubscribed = false;
       // BUG-0565 / IDEA-0563: single funnel for private teardown (close,
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
       accountState.markBalanceUnmeasured();
-      announcePrivateStreamGap();
+      announcePrivateStreamGap(hadSession ? "teardown" : "aborted");
+    }
+  }
+
+  /**
+   * The private socket closed. `cleanup` is the one place that clears
+   * `isAuthenticated`: clearing it here first would make it announce an
+   * authenticated stream's end as "aborted" (FEAT-0967 counts reconnects
+   * from "teardown").
+   */
+  private handlePrivateClose(ws: WebSocket) {
+    if (this.isDestroyed) return;
+    if (this.wsPrivate !== ws) return;
+    // BUG-0565 / IDEA-0563: the authenticated stream is gone, so the
+    // live measurement stops being one. The value stays for display;
+    // the qualified read stops trusting it until the next wallet push
+    // or REST poll re-stamps it.
+    accountState.markBalanceUnmeasured();
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      marketState.connectionStatus = "disconnected";
+      this.cleanup("private");
+    } else {
+      this.cleanup("private");
+      this.scheduleReconnect("private");
     }
   }
 
@@ -1142,7 +1158,7 @@ export class BitunixWebSocketService {
             if (!this.privateSubscribed) {
               this.subscribePrivate();
               // Back after a gap: what the venue sent meanwhile is unknown here.
-              announcePrivateStreamGap();
+              announcePrivateStreamGap("resume");
             }
           } else if (validatedMessage.op === "login" && loginResult !== false) {
             // Swarm #1: an unrecognized reply shape (drift, hiccup) must

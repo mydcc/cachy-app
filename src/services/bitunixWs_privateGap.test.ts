@@ -32,6 +32,9 @@ vi.mock("./logger", () => ({
 type WsInternals = {
   handleMessage: (message: unknown, type: "public" | "private") => void;
   cleanup: (type: "public" | "private") => void;
+  handlePrivateClose: (ws: WebSocket) => void;
+  scheduleReconnect: (type: "public" | "private") => void;
+  wsPrivate: WebSocket | null;
 };
 
 const internals = bitunixWs as unknown as WsInternals;
@@ -52,6 +55,45 @@ describe("the private stream names its gaps", () => {
     internals.cleanup("private");
 
     expect(gap).toHaveBeenCalledTimes(1);
+    // FEAT-0967: no session had authenticated, so nothing was lost.
+    expect(gap).toHaveBeenCalledWith("aborted");
+  });
+
+  it("names a teardown of an authenticated stream as such", () => {
+    const gap = vi.fn();
+    unsubscribe = onPrivateStreamGap(gap);
+    internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
+    gap.mockClear();
+
+    internals.cleanup("private");
+
+    expect(gap).toHaveBeenCalledWith("teardown");
+  });
+
+  it("names the close of an authenticated socket a teardown, not an abort", () => {
+    const gap = vi.fn();
+    unsubscribe = onPrivateStreamGap(gap);
+    const reconnect = vi.spyOn(internals, "scheduleReconnect").mockImplementation(() => {});
+    const socket = { close: vi.fn() } as unknown as WebSocket;
+    internals.wsPrivate = socket;
+    internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
+    gap.mockClear();
+
+    internals.handlePrivateClose(socket);
+
+    expect(gap).toHaveBeenCalledTimes(1);
+    expect(gap).toHaveBeenCalledWith("teardown");
+    reconnect.mockRestore();
+  });
+
+  it("ignores the close of a socket that is no longer the private one", () => {
+    const gap = vi.fn();
+    unsubscribe = onPrivateStreamGap(gap);
+    internals.wsPrivate = { close: vi.fn() } as unknown as WebSocket;
+
+    internals.handlePrivateClose({} as WebSocket);
+
+    expect(gap).not.toHaveBeenCalled();
   });
 
   it("tells a listener when the private stream logged in again", () => {
@@ -60,7 +102,7 @@ describe("the private stream names its gaps", () => {
 
     internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
 
-    expect(gap).toHaveBeenCalled();
+    expect(gap).toHaveBeenCalledWith("resume");
   });
 
   it("tells nobody once the listener unsubscribed, and survives a throwing one", () => {
