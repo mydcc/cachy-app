@@ -546,22 +546,6 @@
             .filter((bot) => pendingDelete?.id === bot.id || matchesSearch(bot.name, bot.symbol))
             .sort(bySymbol),
     );
-    /* A search never hides an open question or a failure waiting to be read. */
-    let shownGrids = $derived(
-        gridViews
-            .filter(
-                ({ grid }) =>
-                    matchesSearch(grid.name, grid.symbol) ||
-                    liveAsk?.id === grid.id ||
-                    liveConfirmId === grid.id ||
-                    gridStopConfirmId === grid.id ||
-                    orphanEndId === grid.id ||
-                    pendingDelete?.id === grid.id ||
-                    gridActionError[grid.id] !== undefined,
-            )
-            .sort((a, b) => bySymbol(a.grid, b.grid)),
-    );
-
     /** BUG-0975 — one open question at a time, so an answer cannot go to the wrong one. */
     function closeQuestions(): void {
         gridStopConfirmId = null;
@@ -1096,6 +1080,22 @@
             };
         }),
     );
+    /* A search never hides an open question or a failure waiting to be read. */
+    let shownGrids = $derived(
+        gridViews
+            .filter(
+                ({ grid }) =>
+                    matchesSearch(grid.name, grid.symbol) ||
+                    liveAsk?.id === grid.id ||
+                    liveConfirmId === grid.id ||
+                    gridStopConfirmId === grid.id ||
+                    orphanEndId === grid.id ||
+                    pendingDelete?.id === grid.id ||
+                    gridActionError[grid.id] !== undefined,
+            )
+            .sort((a, b) => bySymbol(a.grid, b.grid)),
+    );
+
     let activeGridCount = $derived(
         gridViews.filter(
             (view) =>
