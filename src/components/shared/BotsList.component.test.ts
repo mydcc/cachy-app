@@ -1272,6 +1272,67 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(has("grid-trend-blocked")).toBe(shown);
         });
 
+        /** Opens the live resume question on the bound account. */
+        function askToResume(): () => void {
+            const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
+            settingsState.accounts = [
+                { ...before.accounts[0], id: "acc-1", exchange: "bitunix" as const },
+            ];
+            settingsState.activeAccountId = "acc-1";
+            riskState.setLiveGridsEnabled(true);
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            resumeGridBotMock.mockClear();
+            seedLive("paused");
+            render();
+            row()!.querySelector<HTMLButtonElement>('[data-testid="grid-pause-toggle"]')!.click();
+            flushSync();
+            expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+            return () => {
+                settingsState.accounts = before.accounts;
+                riskState.setLiveGridsEnabled(false);
+                settingsState.activeAccountId = before.id;
+            };
+        }
+
+        it("withdraws the resume question once the grid is edited", () => {
+            const restore = askToResume();
+            try {
+                const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+                grids[0].name = "Edited";
+                localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+                alertState.gridsVersion += 1;
+                flushSync();
+
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+                expect(resumeGridBotMock).not.toHaveBeenCalled();
+            } finally {
+                restore();
+            }
+        });
+
+        it("answers no to the stop question on Escape and returns the focus", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            render();
+            const stop = row()!.querySelector<HTMLButtonElement>('[data-testid="grid-stop"]')!;
+            stop.click();
+            flushSync();
+            const question = row()!.querySelector<HTMLElement>('[data-testid="grid-stop-confirm"]')!;
+            expect(document.activeElement).toBe(question);
+            const escape = new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+            });
+
+            question.dispatchEvent(escape);
+            flushSync();
+
+            expect(escape.defaultPrevented).toBe(true);
+            expect(row()!.querySelector('[data-testid="grid-stop-confirm"]')).toBeNull();
+            expect(document.activeElement).toBe(stop);
+        });
+
         it.each([
             ["the bound account", "acc-1", true],
             ["another account", "acc-2", false],
@@ -1295,7 +1356,11 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
                 expect(dialog() !== null).toBe(allowed);
                 if (!allowed) return;
                 row()!.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
-                await vi.waitFor(() => expect(resumeGridBotMock).toHaveBeenCalledWith("grid-live"));
+                await vi.waitFor(() =>
+                    expect(resumeGridBotMock).toHaveBeenCalledWith("grid-live", {
+                        expectedAccountId: "acc-1",
+                    }),
+                );
             } finally {
                 settingsState.accounts = before.accounts;
                 riskState.setLiveGridsEnabled(false);

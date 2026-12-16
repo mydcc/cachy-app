@@ -46,6 +46,7 @@
   } from "../../lib/rules/ruleSentence";
   import type { GridDocument, GridSide, RuleDocument } from "../../lib/rules/types";
   import LiveGridConfirm from "../alerts/bots/LiveGridConfirm.svelte";
+  import RowConfirm from "./RowConfirm.svelte";
   import type { GridActionResult, GridStartOptions } from "../../services/alertEngine/gridRuntime";
   import { riskState } from "../../stores/riskLimits.svelte";
   import type { BotLifeState } from "../../services/alertEngine/botState";
@@ -704,6 +705,7 @@
   }
 
   let stopConfirmGridId = $state<string | null>(null);
+  let stopTrigger: HTMLButtonElement | null = null;
   let gridErrorById = $state<Record<string, string>>({});
   let pendingGridIds = $state(new Set<string>());
 
@@ -781,6 +783,8 @@
     grid: GridDocument;
     accountId: string;
     accountName: string;
+    /** The grid as asked about; an edit withdraws the question. */
+    revision: string;
     answered: boolean;
     trigger: HTMLButtonElement;
   } | null>(null);
@@ -797,6 +801,7 @@
   function askResume(row: GridRow, trigger: HTMLButtonElement): void {
     if (runningResumeId !== null) return;
     delete gridErrorById[row.id];
+    delete gridRiskOfferById[row.id];
     stopConfirmGridId = null;
     liveResume = null;
     const grid = readGrids().find((candidate) => candidate.id === row.id);
@@ -806,7 +811,14 @@
       gridErrorById[row.id] = $_(gridRefusalKey(reason, true));
       return;
     }
-    liveResume = { grid, accountId: account.id, accountName: account.name, answered: false, trigger };
+    liveResume = {
+      grid,
+      accountId: account.id,
+      accountName: account.name,
+      revision: JSON.stringify(grid),
+      answered: false,
+      trigger,
+    };
   }
 
   async function runResumeAsked(options?: GridStartOptions): Promise<GridActionResult> {
@@ -816,16 +828,21 @@
     }
     const id = asked.grid.id;
     const stored = readGrids().find((grid) => grid.id === id);
-    if (JSON.stringify(stored) !== JSON.stringify(asked.grid)) {
+    if (JSON.stringify(stored) !== asked.revision) {
       return { ok: false, reason: "grid-changed" };
     }
     asked.answered = true;
     runningResumeId = id;
     pendingGridIds.add(id);
     try {
-      const res = options ? await resumeGridBot(id, options) : await resumeGridBot(id);
+      // BUG-0976: the runtime holds the run to the account named here.
+      const res = await resumeGridBot(id, { ...options, expectedAccountId: asked.accountId });
       // The question was withdrawn while it ran: the row says what happened.
-      if (!res.ok && liveResume !== asked) gridErrorById[id] = $_(gridRefusalKey(res.reason, true));
+      if (!res.ok && liveResume !== asked) {
+        gridErrorById[id] = $_(gridRefusalKey(res.reason, true));
+        const next = gridRiskOffer<GridLifeStatus>(res.reason, "resume", "paused");
+        if (next !== null) gridRiskOfferById[id] = next;
+      }
       return res;
     } finally {
       runningResumeId = null;
@@ -850,12 +867,19 @@
 
   $effect(() => {
     const asked = liveResume;
-    if (!asked || asked.answered || runningResumeId === asked.grid.id) return;
+    if (!asked || runningResumeId === asked.grid.id) return;
     const status = gridRowList.find((row) => row.id === asked.grid.id)?.life.status;
-    if (status !== "paused") liveResume = null;
+    // An edit changes what the button would do, so it is asked again.
+    const stored = readGrids().find((grid) => grid.id === asked.grid.id);
+    if (stored !== undefined && JSON.stringify(stored) !== asked.revision) {
+      liveResume = null;
+      return;
+    }
+    if (!asked.answered && status !== "paused") liveResume = null;
   });
 
-  function requestStopGrid(row: GridRow): void {
+  function requestStopGrid(row: GridRow, trigger: HTMLButtonElement): void {
+    stopTrigger = trigger;
     delete gridErrorById[row.id];
     if (runningResumeId === null) liveResume = null;
     stopConfirmGridId = row.id;
@@ -878,6 +902,7 @@
 
   function cancelStopGrid(): void {
     stopConfirmGridId = null;
+    stopTrigger?.focus();
   }
 </script>
 
@@ -1047,7 +1072,7 @@
                       class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                       data-testid="grid-stop"
                       aria-label={$_("botsList.stopNamed", { values: { name: row.name } })}
-                      onclick={() => requestStopGrid(row)}
+                      onclick={(event) => requestStopGrid(row, event.currentTarget)}
                       disabled={pendingGridIds.has(row.id)}
                     >
                       {$_("botsList.stop")}
@@ -1057,23 +1082,21 @@
               {/if}
             </div>
 
-            {#if liveResume?.grid.id === row.id}
-              <LiveGridConfirm
-                mode="resume"
-                grid={liveResume.grid}
-                accountName={liveResume.accountName}
-                limits={riskState.liveGridLimits()}
-                onrun={runResumeAsked}
-                onclose={closeResume}
-              />
-            {/if}
+            {#key liveResume}
+              {#if liveResume?.grid.id === row.id}
+                <LiveGridConfirm
+                  mode="resume"
+                  grid={liveResume.grid}
+                  accountName={liveResume.accountName}
+                  limits={riskState.liveGridLimits()}
+                  onrun={runResumeAsked}
+                  onclose={closeResume}
+                />
+              {/if}
+            {/key}
 
             {#if stopConfirmGridId === row.id && !row.readOnly && row.life.status !== "account_unavailable"}
-              <p
-                class="text-xs text-[var(--warning-ink)] flex items-center gap-2 flex-wrap"
-                data-testid="grid-stop-confirm"
-                role="alert"
-              >
+              <RowConfirm oncancel={cancelStopGrid} testid="grid-stop-confirm">
                 {#if row.positions.length > 0}
                   {$_(row.live ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
                     values: {
@@ -1110,7 +1133,7 @@
                 >
                   {$_("botsList.grid.stopConfirmCancel")}
                 </button>
-              </p>
+              </RowConfirm>
             {/if}
 
             <div class="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)] flex-wrap">

@@ -268,6 +268,8 @@
     let pendingGridIds = $state(new Set<string>());
     /** FEAT-0879 — the paper grid whose "Run live" waits for its confirmation. */
     let liveConfirmId = $state<string | null>(null);
+    /* BUG-0976 — the account that question names; the start is held to it. */
+    let liveConfirmAccount = $state<{ id: string; name: string } | null>(null);
     /** The account a live grid would run on now; none while paper executes. */
     let liveAccount = $derived.by(() => {
         if (paperState.enabled || !riskState.liveGridsEnabled) return null;
@@ -1116,13 +1118,14 @@
     }
 
     /** ADR-0031 decision 2: called by the confirmation only. */
-    async function runLiveCopy(paperGridId: string, options?: GridStartOptions) {
+    async function runLiveCopy(paperGridId: string, accountId: string, options?: GridStartOptions) {
         runningCopyId = paperGridId;
+        pendingGridIds.add(paperGridId);
         try {
             const res = await runGridLive(
                 paperGridId,
                 { start: startGridBot, newId: () => `grid-${crypto.randomUUID()}`, now: Date.now },
-                options,
+                { ...options, expectedAccountId: accountId },
             );
             // The account was left while it ran: the row says what happened.
             if (!res.ok && liveConfirmId !== paperGridId) {
@@ -1131,6 +1134,7 @@
             return res;
         } finally {
             runningCopyId = null;
+            pendingGridIds.delete(paperGridId);
             alertState.gridsVersion += 1;
         }
     }
@@ -1144,6 +1148,8 @@
         mode: "start" | "arm" | "resume";
         accountId: string;
         accountName: string;
+        /** The state the grid was in; a late refusal's offer holds to it. */
+        status: GridLifeStatus;
         /** The grid as the question described it. */
         revision: string;
         /** Pressed: the dialog now stays until it has shown the answer. */
@@ -1152,6 +1158,8 @@
     } | null>(null);
     let runningLiveId = $state<string | null>(null);
     let runningCopyId = $state<string | null>(null);
+    /* A new attempt gets a fresh dialog, so no refusal or offer survives a re-ask. */
+    let runLiveAttempt = $state(0);
 
     /** The account a live grid would trade on now; none when that is not certain. */
     function liveBoundAccount(gridId: string) {
@@ -1178,6 +1186,7 @@
             mode,
             accountId: account.id,
             accountName: account.name,
+            status: view.status,
             revision: JSON.stringify(view.grid),
             answered: false,
             trigger,
@@ -1196,9 +1205,13 @@
         pendingGridIds.add(asked.id);
         try {
             const run = asked.mode === "resume" ? resumeGridBot : startGridBot;
-            const res = options ? await run(asked.id, options) : await run(asked.id);
+            // BUG-0976: the runtime holds the run to the account named here.
+            const res = await run(asked.id, { ...options, expectedAccountId: asked.accountId });
             if (!res.ok && liveAsk !== asked) {
                 gridActionError[asked.id] = $_(gridRefusalKey(res.reason, true));
+                const action = asked.mode === "resume" ? "resume" : "start";
+                const next = gridRiskOffer(res.reason, action, asked.status);
+                if (next !== null) gridRiskOffers[asked.id] = next;
             }
             return res;
         } finally {
@@ -1320,13 +1333,21 @@
     }
 
     function requestRunLive(gridId: string): void {
+        // One copy at a time: a second question would unmount the running one.
+        if (runningCopyId !== null) return;
+        const account = liveAccount;
+        if (!account) return;
         closeQuestions();
+        liveConfirmAccount = { id: account.id, name: account.name };
         liveConfirmId = gridId;
+        runLiveAttempt += 1;
     }
 
     async function closeRunLive(gridId: string): Promise<void> {
-        liveConfirmId = null;
+        if (liveConfirmId === gridId) liveConfirmId = null;
         await tick();
+        // Another question owns the dialog now: leave its focus alone.
+        if (liveConfirmId !== null) return;
         const row = document.querySelector<HTMLElement>(`[data-testid="control-grid-row-${gridId}"]`);
         row?.querySelector<HTMLElement>('[data-run-live-wrap] button')?.focus();
     }
@@ -2142,33 +2163,38 @@
                                     <td colspan="10">{@render deleteConfirm("grid")}</td>
                                 </tr>
                             {/if}
-                            {#if liveAsk?.id === g.id}
-                                <tr class="confirm-row">
-                                    <td colspan="10">
-                                        <LiveGridConfirm
-                                            mode={liveAsk.mode}
-                                            grid={g}
-                                            accountName={liveAsk.accountName}
-                                            limits={riskState.liveGridLimits()}
-                                            onrun={runLiveAsked}
-                                            onclose={() => void closeLiveAsk()}
-                                        />
-                                    </td>
-                                </tr>
-                            {/if}
-                            {#if goingLive?.id === g.id && liveAccount}
-                                <tr class="confirm-row">
-                                    <td colspan="10">
-                                        <LiveGridConfirm
-                                            grid={g}
-                                            accountName={liveAccount.name}
-                                            limits={riskState.liveGridLimits()}
-                                            onrun={(options) => runLiveCopy(g.id, options)}
-                                            onclose={() => void closeRunLive(g.id)}
-                                        />
-                                    </td>
-                                </tr>
-                            {/if}
+                            {#key liveAsk}
+                                {#if liveAsk?.id === g.id}
+                                    <tr class="confirm-row">
+                                        <td colspan="10">
+                                            <LiveGridConfirm
+                                                mode={liveAsk.mode}
+                                                grid={g}
+                                                accountName={liveAsk.accountName}
+                                                limits={riskState.liveGridLimits()}
+                                                onrun={runLiveAsked}
+                                                onclose={() => void closeLiveAsk()}
+                                            />
+                                        </td>
+                                    </tr>
+                                {/if}
+                            {/key}
+                            {#key runLiveAttempt}
+                                {#if goingLive?.id === g.id && liveAccount && liveConfirmAccount}
+                                    {@const confirmedAccountId = liveConfirmAccount.id}
+                                    <tr class="confirm-row">
+                                        <td colspan="10">
+                                            <LiveGridConfirm
+                                                grid={g}
+                                                accountName={liveConfirmAccount.name}
+                                                limits={riskState.liveGridLimits()}
+                                                onrun={(options) => runLiveCopy(g.id, confirmedAccountId, options)}
+                                                onclose={() => void closeRunLive(g.id)}
+                                            />
+                                        </td>
+                                    </tr>
+                                {/if}
+                            {/key}
                             {#if g.leverage === undefined}
                                 <tr class="error-row" data-testid={`control-grid-leverage-missing-${g.id}`}>
                                     <td colspan="10">
