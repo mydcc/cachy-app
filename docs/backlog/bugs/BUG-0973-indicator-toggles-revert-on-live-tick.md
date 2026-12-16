@@ -62,6 +62,7 @@ INITIALIZE.
 
 - [x] A test reproduces the missing settings handoff and fails without the fix
 - [x] The test passes with the fix
+- [x] The service-to-worker UPDATE payload forwards the current settings snapshot
 - [x] The existing technicals manager and service tests stay green
 
 ## Out of scope
@@ -73,6 +74,7 @@ INITIALIZE.
 
 - `src/services/activeTechnicals/calculationExecutor.ts`
 - `src/services/activeTechnicals/calculationExecutor.test.ts`
+- `src/services/technicalsService.updateTechnicals.test.ts`
 - `src/services/technicalsService.ts`
 - `src/workers/technicals.worker.ts`
 - `src/utils/technicalsCalculator.ts`
