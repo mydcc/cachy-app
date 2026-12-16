@@ -441,7 +441,48 @@ describe("FEAT-0879 — Run live from the grid list", () => {
 
     const written = readGrids();
     expect(written.map((g) => g.consequence_level)).toEqual(["simulate", "send"]);
-    expect(start).toHaveBeenCalledWith(written[1].id, undefined);
+    expect(start).toHaveBeenCalledWith(written[1].id, {
+      expectedAccountId: activeAccount()!.id,
+      expectedGridRevision: JSON.stringify(written[1]),
+    });
+  });
+
+  it("asks no second time while a live copy is still starting", async () => {
+    let finish: (result: { ok: true }) => void = () => {};
+    const start = vi
+      .spyOn(gridRuntime, "startGrid")
+      .mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    saveGrid(grid("grid-b"));
+    listPaperGrid({ paper: false, liveGrids: true });
+    rowButton("control-grid-row-grid-a", label()).click();
+    flushSync();
+    host.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+    flushSync();
+
+    rowButton("control-grid-row-grid-b", label()).click();
+    flushSync();
+
+    // The running question stays with its own grid.
+    const questionRow = host.querySelector('[data-testid="live-grid-confirm"]')?.closest("tr");
+    expect(questionRow?.previousElementSibling?.getAttribute("data-testid")).toBe(
+      "control-grid-row-grid-a",
+    );
+    expect(start).toHaveBeenCalledTimes(1);
+    finish({ ok: true });
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull());
+  });
+
+  it("withdraws the Run live question once the paper grid is edited", () => {
+    listPaperGrid({ paper: false, liveGrids: true });
+    rowButton("control-grid-row-grid-a", label()).click();
+    flushSync();
+    expect(host.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+
+    saveGrid({ ...grid("grid-a"), name: "Edited paper grid" });
+    alertState.gridsVersion += 1;
+    flushSync();
+
+    expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
   });
 });
 
@@ -1015,6 +1056,29 @@ describe("FEAT-0841 — compact automation desk", () => {
       } finally {
         toast.mockRestore();
       }
+    });
+
+    it("BUG-0975 — a second delete question shows nothing of the first one's journal", async () => {
+        const journal = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
+        saveGrid(grid("grid-a"));
+        saveGrid(grid("grid-b"));
+        storeWaitingFill();
+        localStorage.setItem(journal, "{broken");
+        try {
+          askToDelete();
+          const offered = (id: string) => host.querySelector(`[data-testid="${id}"]`) !== null;
+          expect(offered("grid-delete-journal-save-grid-a")).toBe(true);
+
+          rowButton("control-grid-row-grid-b", translation(en as Record<string, unknown>, "settings.automation.delete")).click();
+          flushSync();
+
+          expect(offered("grid-delete-confirm-grid-b")).toBe(true);
+          expect(offered("grid-delete-confirm-grid-a")).toBe(false);
+          expect(offered("grid-delete-journal-save-grid-a")).toBe(false);
+          expect(offered("grid-delete-journal-save-grid-b")).toBe(false);
+        } finally {
+          localStorage.removeItem(journal);
+        }
     });
 
     it("keeps an orphaned grid and says why when its fill cannot be journalled", () => {
@@ -1950,5 +2014,339 @@ describe("FEAT-0847 — a bot row names where it came from", () => {
     render();
 
     expect(host.querySelector('[data-testid="bot-lineage-bot-1"]')).toBeNull();
+  });
+});
+
+describe("BUG-0975 — a live grid asks before it places orders", () => {
+  const t = (key: string) => translation(en as Record<string, unknown>, key);
+  const dialog = () => host.querySelector<HTMLElement>('[data-testid="live-grid-confirm"]');
+  const run = () => host.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!;
+  const press = (label: string) => {
+    rowButton("control-grid-row-grid-live", label).click();
+    flushSync();
+  };
+
+  function listLiveGrid(status: "armed" | "paused", overrides: Partial<GridDocument> = {}) {
+    paperState.setEnabled(false);
+    riskState.setLiveGridsEnabled(true);
+    vi.spyOn(gridRuntime, "liveBook").mockImplementation(() => ({
+      executingAccount: `live:${activeAccount()!.id}`,
+      positions: [],
+      orders: [],
+      bookUnreadable: false,
+    }));
+    saveGrid(grid("grid-live", { consequence_level: "send", ...overrides }));
+    writeGridState("grid-live", { status, openSlots: [], liveAccountId: activeAccount()!.id });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+  }
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    riskState.setLiveGridsEnabled(false);
+    vi.restoreAllMocks();
+  });
+
+  it("starts only after the confirmation, which names the account", async () => {
+    const start = vi.spyOn(gridRuntime, "startGrid").mockResolvedValue({ ok: true });
+    listLiveGrid("armed");
+
+    press(t("botsList.grid.start"));
+
+    expect(start).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="live-fact-account"]')?.textContent).toBe(activeAccount()!.name);
+    expect(host.querySelector('[data-testid="live-fact-market"]')?.textContent).toBe("BTCUSDT");
+    expect(run().textContent?.trim()).toBe(t("botsList.grid.liveAction.start.confirm"));
+    run().click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith("grid-live", {
+      expectedAccountId: activeAccount()!.id,
+      expectedGridRevision: JSON.stringify(readGrids().find((g) => g.id === "grid-live")),
+    });
+  });
+
+  const armedByTrigger = {
+    start_trigger: {
+      kind: "compare" as const,
+      left: { kind: "price" as const, field: "close" as const },
+      op: "gt" as const,
+      right: { kind: "constant" as const, value: "1" },
+      timeframe: "1h",
+    },
+  };
+
+  it("asks in the words of arming for a grid with a start trigger", async () => {
+    const start = vi.spyOn(gridRuntime, "startGrid").mockResolvedValue({ ok: true });
+    listLiveGrid("armed", armedByTrigger);
+
+    press(t("botsList.grid.arm"));
+
+    expect(run().textContent?.trim()).toBe(t("botsList.grid.liveAction.arm.confirm"));
+    expect(host.querySelector('[data-testid="live-fact-market"]')?.textContent).toBe("BTCUSDT");
+    run().click();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    expect(start).toHaveBeenCalledWith("grid-live", {
+      expectedAccountId: activeAccount()!.id,
+      expectedGridRevision: JSON.stringify(readGrids().find((g) => g.id === "grid-live")),
+    });
+  });
+
+  it("runs once however often the answer is pressed", async () => {
+    let finish: (result: { ok: true }) => void = () => {};
+    const start = vi
+      .spyOn(gridRuntime, "startGrid")
+      .mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    listLiveGrid("armed");
+    press(t("botsList.grid.start"));
+
+    run().click();
+    run().click();
+    flushSync();
+    run().click();
+
+    expect(start).toHaveBeenCalledTimes(1);
+    finish({ ok: true });
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+  });
+
+  it("shows on the row a refusal that arrives after the account was left", async () => {
+    let finish: (result: { ok: false; reason: string }) => void = () => {};
+    vi.spyOn(gridRuntime, "startGrid").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    listLiveGrid("armed");
+    press(t("botsList.grid.start"));
+    run().click();
+    paperState.setEnabled(true);
+    flushSync();
+    paperState.setEnabled(false);
+    flushSync();
+    expect(dialog()).toBeNull();
+
+    finish({ ok: false, reason: "liquidation-unconfirmed:no-price-stop" });
+
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain(t("botsList.grid.refusal.liquidationUnconfirmed")),
+    );
+    // The named risk and its way on survive the withdrawn dialog.
+    expect(host.querySelector('[data-testid="control-grid-start-anyway-grid-live"]')).not.toBeNull();
+  });
+
+  it("resumes only after the confirmation", async () => {
+    const resume = vi.spyOn(gridRuntime, "resumeGrid").mockResolvedValue({ ok: true });
+    listLiveGrid("paused");
+
+    press(t("botsList.resume"));
+
+    expect(resume).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="live-fact-market"]')?.textContent).toBe("BTCUSDT");
+    run().click();
+    await vi.waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
+    expect(resume).toHaveBeenCalledWith("grid-live", {
+      expectedAccountId: activeAccount()!.id,
+      expectedGridRevision: JSON.stringify(readGrids().find((g) => g.id === "grid-live")),
+    });
+  });
+
+  it("closes on Escape without starting and returns the focus", async () => {
+    const start = vi.spyOn(gridRuntime, "startGrid").mockResolvedValue({ ok: true });
+    listLiveGrid("armed");
+    press(t("botsList.grid.start"));
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+
+    (document.activeElement as HTMLElement).dispatchEvent(escape);
+
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(escape.defaultPrevented).toBe(true);
+    expect(start).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent?.trim()).toBe(t("botsList.grid.start"));
+  });
+
+  it("withdraws the question once the executing account is left", () => {
+    listLiveGrid("armed");
+    press(t("botsList.grid.start"));
+    expect(dialog()).not.toBeNull();
+
+    paperState.setEnabled(true);
+    flushSync();
+    paperState.setEnabled(false);
+    flushSync();
+
+    expect(dialog()).toBeNull();
+  });
+
+  it("keeps a refusal on screen when the run left the grid running", async () => {
+    vi.spyOn(gridRuntime, "resumeGrid").mockImplementation(async () => {
+      writeGridState("grid-live", { status: "active", openSlots: [], liveAccountId: activeAccount()!.id });
+      return { ok: false, reason: "start-failed" };
+    });
+    listLiveGrid("paused");
+    press(t("botsList.resume"));
+
+    run().click();
+
+    await vi.waitFor(() =>
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(t("botsList.grid.refusal.internal")),
+    );
+  });
+
+  it("withdraws the question once the grid is edited", () => {
+    const start = vi.spyOn(gridRuntime, "startGrid").mockResolvedValue({ ok: true });
+    listLiveGrid("armed");
+    press(t("botsList.grid.start"));
+
+    saveGrid(grid("grid-live", { consequence_level: "send", name: "Edited" }));
+    alertState.gridsVersion += 1;
+    flushSync();
+
+    expect(dialog()).toBeNull();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("says on the row whether a grid is live or paper", () => {
+    saveGrid(grid("grid-a"));
+    listLiveGrid("armed");
+
+    const mode = (id: string) => host.querySelector(`[data-testid="control-grid-mode-${id}"]`)?.textContent?.trim();
+    expect(mode("grid-live")).toBe(t("botsList.grid.mode.live"));
+    expect(mode("grid-a")).toBe(t("botsList.grid.mode.paper"));
+  });
+
+  it("withdraws an open question when live grids are switched off or the account changes", () => {
+    listLiveGrid("armed");
+    press(t("botsList.grid.start"));
+    expect(dialog()).not.toBeNull();
+    riskState.setLiveGridsEnabled(false);
+    flushSync();
+    expect(dialog()).toBeNull();
+
+    riskState.setLiveGridsEnabled(true);
+    flushSync();
+    press(t("botsList.grid.start"));
+    expect(dialog()).not.toBeNull();
+    const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
+    try {
+      const other = settingsState.addAccount("bitunix");
+      settingsState.activeAccountId = other.id;
+      alertState.gridsVersion += 1;
+      flushSync();
+      expect(dialog()).toBeNull();
+    } finally {
+      settingsState.accounts = before.accounts;
+      settingsState.activeAccountId = before.id;
+      alertState.gridsVersion += 1;
+      flushSync();
+    }
+  });
+
+  it("carries a risk offer accepted on the row into the first live confirmation", async () => {
+    let finish: (result: { ok: false; reason: string }) => void = () => {};
+    const start = vi
+      .spyOn(gridRuntime, "startGrid")
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    listLiveGrid("armed");
+    press(t("botsList.grid.start"));
+    run().click();
+    paperState.setEnabled(true);
+    flushSync();
+    paperState.setEnabled(false);
+    flushSync();
+    expect(dialog()).toBeNull();
+    finish({ ok: false, reason: "liquidation-unconfirmed:no-price-stop" });
+    await vi.waitFor(() =>
+      expect(host.querySelector('[data-testid="control-grid-start-anyway-grid-live"]')).not.toBeNull(),
+    );
+
+    start.mockResolvedValueOnce({ ok: true });
+    host.querySelector<HTMLButtonElement>('[data-testid="control-grid-start-anyway-grid-live"]')!.click();
+    flushSync();
+    expect(dialog()).not.toBeNull();
+    expect(dialog()!.querySelector('[data-testid="live-grid-risks"]')).not.toBeNull();
+    run().click();
+
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    expect(start).toHaveBeenLastCalledWith(
+      "grid-live",
+      expect.objectContaining({
+        confirmLiquidationRisk: true,
+        acceptedRisks: expect.any(Array),
+        expectedAccountId: activeAccount()!.id,
+      }),
+    );
+  });
+
+  it("keeps a late refusal when the grid is edited while the live start runs", async () => {
+    let finish: (result: { ok: false; reason: string }) => void = () => {};
+    vi.spyOn(gridRuntime, "startGrid").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    listLiveGrid("armed");
+    press(t("botsList.grid.start"));
+    run().click();
+    flushSync();
+    saveGrid(grid("grid-live", { consequence_level: "send", name: "Edited while running" }));
+    alertState.gridsVersion += 1;
+    flushSync();
+
+    finish({ ok: false, reason: "grid-changed" });
+
+    await vi.waitFor(() =>
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(t("botsList.grid.refusal.changed")),
+    );
+    expect(dialog()).not.toBeNull();
+    host.querySelector<HTMLButtonElement>('button[id^="live-grid-cancel-"]')!.click();
+    flushSync();
+    expect(dialog()).toBeNull();
+    expect(host.textContent).toContain(t("botsList.grid.refusal.changed"));
+  });
+
+  it("opens no Run live question while a live start is running", async () => {
+    let finish: (result: { ok: true }) => void = () => {};
+    const start = vi
+      .spyOn(gridRuntime, "startGrid")
+      .mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    listLiveGrid("armed");
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    flushSync();
+    press(t("botsList.grid.start"));
+    run().click();
+    flushSync();
+    expect(start).toHaveBeenCalledTimes(1);
+
+    rowButton("control-grid-row-grid-a", t("botsList.grid.runLive.action")).click();
+    flushSync();
+
+    expect(host.querySelectorAll('[data-testid="live-grid-confirm"]')).toHaveLength(1);
+    expect(
+      host.querySelector('[data-testid="live-grid-confirm"]')?.closest("tr")?.previousElementSibling?.getAttribute("data-testid"),
+    ).toBe("control-grid-row-grid-live");
+    finish({ ok: true });
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+  });
+
+  it("opens no second live question while a Run live copy is starting", async () => {
+    let finish: (result: { ok: true }) => void = () => {};
+    const start = vi
+      .spyOn(gridRuntime, "startGrid")
+      .mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    listLiveGrid("armed");
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    flushSync();
+
+    rowButton("control-grid-row-grid-a", t("botsList.grid.runLive.action")).click();
+    flushSync();
+    run().click();
+    flushSync();
+    expect(start).toHaveBeenCalledTimes(1);
+
+    rowButton("control-grid-row-grid-live", t("botsList.grid.start")).click();
+    flushSync();
+
+    expect(host.querySelectorAll('[data-testid="live-grid-confirm"]')).toHaveLength(1);
+    expect(
+      host.querySelector('[data-testid="live-grid-confirm"]')?.closest("tr")?.previousElementSibling?.getAttribute("data-testid"),
+    ).toBe("control-grid-row-grid-a");
+    finish({ ok: true });
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull());
   });
 });

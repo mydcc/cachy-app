@@ -325,6 +325,30 @@ export interface GridStartOptions {
    * tiers gone) is asked for again. Absent, it covers whatever the gate finds.
    */
   acceptedRisks?: readonly GridLiquidationRisk[];
+  /**
+   * BUG-0976 — the account the trader's confirmation named. A live start,
+   * arming or resume that finds another one executing when its turn comes is
+   * refused: the request waits behind the live lock and on the venue.
+   */
+  expectedAccountId?: string;
+  /**
+   * BUG-0976 (review) — the canonical grid the trader confirmed, as
+   * `gridConfirmationRevision` returns it. A start, arming or resume that
+   * waited behind the live lock or on the venue is refused when the stored
+   * grid no longer matches: an edit while queued must be confirmed again.
+   */
+  expectedGridRevision?: string;
+}
+
+/** The canonical form a confirmation names; any edit makes a new revision. */
+export function gridConfirmationRevision(grid: GridDocument): string {
+  // Before the core has loaded there is nothing to canonicalise with; the
+  // stored document is already the canonical form a save wrote, and the
+  // runtime refuses the run if it ever disagrees with its own validation.
+  if (typeof ruleSchema.isReady === "function" && !ruleSchema.isReady()) {
+    return JSON.stringify(grid);
+  }
+  return JSON.stringify(ruleSchema.validateGrid(grid));
 }
 
 /** FEAT-0876 — whether `options` confirm every one of `risks`. */
@@ -928,6 +952,18 @@ export class GridRuntime {
     }
     if (!live) return this.withGridLock(gridId, task);
     return this.withGridLock(LIVE_START_LOCK, () => this.withGridLock(gridId, task));
+  }
+
+  /**
+   * BUG-0976 — whether `accountId` executes right now and, where the trader
+   * confirmed one, is that account.
+   */
+  private stillExecutes(
+    env: GridRuntimeEnvironment,
+    accountId: string,
+    confirmed: string = accountId,
+  ): boolean {
+    return accountId === confirmed && env.live?.executingAccount()?.id === accountId;
   }
 
   private async runSelfMutation<T>(fn: () => Promise<T> | T): Promise<T> {
@@ -1610,6 +1646,14 @@ export class GridRuntime {
     let rollback: (() => void) | null = null;
     try {
       const canonical = ruleSchema.validateGrid(grid);
+      // BUG-0976: the trader confirmed this exact document; anything else
+      // stored while the request waited for the live lock is a new question.
+      if (
+        options.expectedGridRevision !== undefined &&
+        JSON.stringify(canonical) !== options.expectedGridRevision
+      ) {
+        return { ok: false, reason: "grid-changed" };
+      }
       // FEAT-0876: no new exposure at a leverage the grid does not state.
       if (canonical.leverage === undefined) return { ok: false, reason: GRID_LEVERAGE_REQUIRED };
       let prevState: GridRuntimeRecord | undefined;
@@ -1645,6 +1689,12 @@ export class GridRuntime {
       // the executing account; a triggered start holds to the stored one.
       let liveAccountId: string | undefined;
       if (isLiveGrid(canonical)) {
+        // BUG-0976: a start that waited for the lock asks the venue nothing
+        // once the confirmed account no longer executes.
+        const confirmed = options.expectedAccountId;
+        if (env.live && confirmed !== undefined && !this.stillExecutes(env, confirmed)) {
+          return { ok: false, reason: "account_unavailable" };
+        }
         const live = await this.checkLiveStart(
           canonical,
           env,
@@ -1653,10 +1703,10 @@ export class GridRuntime {
         );
         if (!live.ok) return { ok: false, reason: live.reason };
         liveAccountId = live.accountId;
-        // BUG-0888: before the binding is written, after which a waiting fill
-        // would be journalled under the new account.
-        if (env.releaseReboundFills?.(canonical.id, prevState?.liveAccountId, liveAccountId) === false) {
-          return { ok: false, reason: "fills-unjournalled" };
+        // BUG-0976: the venue read above yields, and the caller may have waited
+        // for the lock. Before anything is bound to this account.
+        if (!this.stillExecutes(env, liveAccountId, options.expectedAccountId)) {
+          return { ok: false, reason: "account_unavailable" };
         }
       }
 
@@ -1694,6 +1744,20 @@ export class GridRuntime {
         JSON.stringify(ruleSchema.validateGrid(current)) !== JSON.stringify(canonical)
       ) {
         return { ok: false, reason: "grid-changed" };
+      }
+      // BUG-0976: the loads above yield too. From here to the write and the
+      // first order nothing does.
+      if (liveAccountId !== undefined && !this.stillExecutes(env, liveAccountId)) {
+        return { ok: false, reason: "account_unavailable" };
+      }
+      // BUG-0888: before the binding is written, after which a waiting fill
+      // would be journalled under the new account. After the loads, so a
+      // refused start does not release anything for an edited grid.
+      if (
+        liveAccountId !== undefined &&
+        env.releaseReboundFills?.(canonical.id, prevState?.liveAccountId, liveAccountId) === false
+      ) {
+        return { ok: false, reason: "fills-unjournalled" };
       }
       const book = this.buildBook(env);
       const conflict = findGridSlotConflict(canonical.symbol, canonical.side, canonical.id, book);
@@ -1976,12 +2040,26 @@ export class GridRuntime {
         logger.error("alerts", `[GridRuntime] Failed to validate grid ${gridId} on resume`, e);
         return { ok: false, reason: "resume-validation-failed" };
       }
+      // BUG-0976: an edit while the resume waited for the live lock is a
+      // new question, not the one the trader answered.
+      if (
+        options.expectedGridRevision !== undefined &&
+        JSON.stringify(canonical) !== options.expectedGridRevision
+      ) {
+        return { ok: false, reason: "grid-changed" };
+      }
       // FEAT-0876: a resume opens again, so it needs what a start needs.
       if (canonical.leverage === undefined) return { ok: false, reason: GRID_LEVERAGE_REQUIRED };
       // FEAT-0879: a live resume is checked like a start, on the bound account.
+      let liveAccountId: string | undefined;
       if (isLiveGrid(canonical)) {
         const live = await this.checkLiveStart(canonical, env, false, state.liveAccountId);
         if (!live.ok) return { ok: false, reason: live.reason };
+        liveAccountId = live.accountId;
+        // BUG-0976: the account the trader confirmed, still executing.
+        if (!this.stillExecutes(env, liveAccountId, options.expectedAccountId)) {
+          return { ok: false, reason: "account_unavailable" };
+        }
       }
 
       await env.ensureSymbolMeta?.(canonical.symbol);
@@ -1994,6 +2072,10 @@ export class GridRuntime {
       }
       if (this.bookEpoch !== resumeEpoch || readGridState(gridId)?.status !== "paused") {
         return { ok: false, reason: GRID_INTERRUPTED };
+      }
+      // BUG-0976: the loads above yield; nothing does from here to the orders.
+      if (liveAccountId !== undefined && !this.stillExecutes(env, liveAccountId)) {
+        return { ok: false, reason: "account_unavailable" };
       }
 
       const book = this.buildBook(env);

@@ -120,10 +120,11 @@
     import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import LiveGridConfirm from "./LiveGridConfirm.svelte";
+    import RowConfirm from "../../shared/RowConfirm.svelte";
     import LiveGridUnsettled from "./LiveGridUnsettled.svelte";
     import { runGridLive } from "../../../services/alertEngine/runGridLive";
     import { isGridPaperOnly, isLiveGrid } from "../../../services/alertEngine/botAccount";
-    import { gridRuntime, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
+    import { gridConfirmationRevision, gridRuntime, type GridActionResult, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
     import { riskState } from "../../../stores/riskLimits.svelte";
     import { activeAccount } from "../../../stores/settings/activeAccount";
     import { gridFilledInWindow } from "../../../lib/calculators/gridLadder";
@@ -192,7 +193,8 @@
     let promoteOpen = $state(false);
     let promotionComplete = $state(false);
     let gridSettingsOpen = $state(false);
-    let stopConfirmEl = $state<HTMLElement | null>(null);
+    let stopTrigger: HTMLButtonElement | null = null;
+    let orphanTrigger: HTMLButtonElement | null = null;
     const popoverCleanups = new Map<HTMLElement, () => void>();
 
     function placePopover(popover: HTMLElement | null, anchor: HTMLButtonElement | null): void {
@@ -261,12 +263,15 @@
      * question takes focus, never the danger button.
      */
     let pendingDelete = $state<{ kind: "bot" | "grid"; id: string; name: string } | null>(null);
-    let deleteConfirmEl = $state<HTMLElement | null>(null);
     let deleteTrigger: HTMLButtonElement | null = null;
     let gridActionError = $state<Record<string, string>>({});
     let pendingGridIds = $state(new Set<string>());
     /** FEAT-0879 — the paper grid whose "Run live" waits for its confirmation. */
     let liveConfirmId = $state<string | null>(null);
+    /* BUG-0976 — the account that question names; the start is held to it. */
+    let liveConfirmAccount = $state<{ id: string; name: string } | null>(null);
+    /* The paper grid the Run live question described; an edit withdraws it. */
+    let liveConfirmRevision = $state<string | null>(null);
     /** The account a live grid would run on now; none while paper executes. */
     let liveAccount = $derived.by(() => {
         if (paperState.enabled || !riskState.liveGridsEnabled) return null;
@@ -279,6 +284,7 @@
     $effect(() => {
         void liveAccountId;
         liveConfirmId = null;
+        liveConfirmRevision = null;
     });
 
     /**
@@ -521,24 +527,35 @@
         }
     }
 
+    /** BUG-0975 — one open question at a time, so an answer cannot go to the wrong one. */
+    function closeQuestions(): void {
+        gridStopConfirmId = null;
+        orphanEndId = null;
+        // A run in flight keeps its dialog: the answer has to show somewhere.
+        if (runningCopyId === null) {
+            liveConfirmId = null;
+            liveConfirmRevision = null;
+        }
+        if (runningLiveId === null) liveAsk = null;
+        pendingDelete = null;
+    }
+
     function requestDelete(
         kind: "bot" | "grid",
         id: string,
         name: string,
         trigger: HTMLButtonElement,
     ): void {
-        gridStopConfirmId = null;
+        closeQuestions();
         deleteTrigger = trigger;
         pendingDelete = { kind, id, name };
+        // Nothing an earlier question showed belongs to this one.
         unreadableFills = "";
+        journalText = "";
+        journalSaved = false;
+        journalResetAsked = false;
+        heldFills = [];
     }
-
-    // The question takes focus the moment it exists; nothing to clean up.
-    $effect(() => {
-        if (!deleteConfirmEl) return;
-        deleteConfirmEl.scrollIntoView?.({ block: "nearest" });
-        deleteConfirmEl.focus({ preventScroll: true });
-    });
 
     function cancelDelete(): void {
         const trigger = deleteTrigger;
@@ -614,6 +631,7 @@
         // entry must not reach the new journal first.
         const held = heldFillIds();
         journalState.deleteEntries(held);
+        if (pendingDelete !== pending) return;
         journalText = "";
         journalSaved = false;
         journalResetAsked = false;
@@ -732,14 +750,6 @@
             logger.error("alerts", "[Automation] Deleting a bot failed", e);
             uiState.showToast($_(storageFailureKey(e)), "error");
         }
-    }
-
-    function onDeleteConfirmKeydown(event: KeyboardEvent): void {
-        if (event.key !== "Escape") return;
-        // Escape answers the question; it must not also close the window.
-        event.preventDefault();
-        event.stopPropagation();
-        cancelDelete();
     }
 
     function closePromotePopover(): void {
@@ -1113,18 +1123,208 @@
         }
     }
 
-    /** ADR-0031 decision 2: called by the confirmation only. */
-    async function runLiveCopy(paperGridId: string, options?: GridStartOptions) {
+    /** The stored grid's canonical revision, or null when it is gone or unreadable. */
+    function storedGridRevision(gridId: string): string | null {
         try {
-            return await runGridLive(
+            const stored = gridRead.grids.find((grid) => grid.id === gridId);
+            return stored === undefined ? null : gridConfirmationRevision(stored);
+        } catch {
+            return null;
+        }
+    }
+
+    /** ADR-0031 decision 2: called by the confirmation only. */
+    async function runLiveCopy(
+        paperGridId: string,
+        accountId: string,
+        options: GridStartOptions | undefined,
+        confirmedRevision: string,
+    ) {
+        if (confirmedRevision === "") {
+            gridActionError[paperGridId] = $_(gridRefusalKey("grid-changed", true));
+            return { ok: false as const, reason: "grid-changed" };
+        }
+        runningCopyId = paperGridId;
+        pendingGridIds.add(paperGridId);
+        try {
+            const res = await runGridLive(
                 paperGridId,
                 { start: startGridBot, newId: () => `grid-${crypto.randomUUID()}`, now: Date.now },
-                options,
+                {
+                    ...options,
+                    expectedAccountId: accountId,
+                    expectedPaperRevision: confirmedRevision,
+                },
             );
+            // The account or the grid changed while it ran: the row says what happened.
+            const changed = storedGridRevision(paperGridId) !== confirmedRevision;
+            if (!res.ok && (liveConfirmId !== paperGridId || changed)) {
+                gridActionError[paperGridId] = $_(gridRefusalKey(res.reason, true));
+            }
+            return res;
         } finally {
+            runningCopyId = null;
+            pendingGridIds.delete(paperGridId);
             alertState.gridsVersion += 1;
         }
     }
+
+    /**
+     * BUG-0975 — a live start, arming or resume waiting for its answer. It
+     * names one account, and only that account may answer it.
+     */
+    let liveAsk = $state<{
+        id: string;
+        mode: "start" | "arm" | "resume";
+        accountId: string;
+        accountName: string;
+        /** The state the grid was in; a late refusal's offer holds to it. */
+        status: GridLifeStatus;
+        /** The grid as the question described it. */
+        revision: string;
+        /** Pressed: the dialog now stays until it has shown the answer. */
+        answered: boolean;
+        /** FEAT-0876 — risks the row already offered, accepted before this question. */
+        offer: GridRiskOffer<GridLifeStatus> | null;
+        trigger: HTMLButtonElement;
+    } | null>(null);
+    let runningLiveId = $state<string | null>(null);
+    let runningCopyId = $state<string | null>(null);
+    /* A new attempt gets a fresh dialog, so no refusal or offer survives a re-ask. */
+    let runLiveAttempt = $state(0);
+
+    /** The account a live grid would trade on now; none when that is not certain. */
+    function liveBoundAccount(gridId: string) {
+        const account = liveAccount;
+        if (!account) return null;
+        const bound = gridRead.states[gridId]?.liveAccountId;
+        return bound === undefined || bound === account.id ? account : null;
+    }
+
+    function askLive(
+        view: ControlGridView,
+        mode: "start" | "arm" | "resume",
+        trigger: HTMLButtonElement,
+        offer?: GridRiskOffer<GridLifeStatus>,
+    ): void {
+        if (runningLiveId !== null || runningCopyId !== null) return;
+        const gridId = view.grid.id;
+        let revision: string;
+        try {
+            revision = gridConfirmationRevision(view.grid);
+        } catch {
+            gridActionError[gridId] = $_(gridRefusalKey("start-failed", true));
+            return;
+        }
+        closeQuestions();
+        delete gridActionError[gridId];
+        delete gridRiskOffers[gridId];
+        const account = liveBoundAccount(gridId);
+        if (!account) {
+            const reason = riskState.liveGridsEnabled ? "account_unavailable" : "live-not-ready:live-grids-off";
+            gridActionError[gridId] = $_(gridRefusalKey(reason, true));
+            return;
+        }
+        liveAsk = {
+            id: gridId,
+            mode,
+            accountId: account.id,
+            accountName: account.name,
+            status: view.status,
+            revision,
+            answered: false,
+            offer: offer ?? null,
+            trigger,
+        };
+    }
+
+    async function runLiveAsked(options?: GridStartOptions): Promise<GridActionResult> {
+        const asked = liveAsk;
+        if (!asked || liveBoundAccount(asked.id)?.id !== asked.accountId) {
+            return { ok: false, reason: "account_unavailable" };
+        }
+        const storedRevision = storedGridRevision(asked.id);
+        if (storedRevision === null || storedRevision !== asked.revision) {
+            return { ok: false, reason: "grid-changed" };
+        }
+        asked.answered = true;
+        runningLiveId = asked.id;
+        pendingGridIds.add(asked.id);
+        try {
+            const run = asked.mode === "resume" ? resumeGridBot : startGridBot;
+            // FEAT-0876: an offer accepted on the row carries into the first confirm.
+            const accepted =
+                options ??
+                (asked.offer
+                    ? { confirmLiquidationRisk: true, acceptedRisks: asked.offer.risks }
+                    : undefined);
+            // BUG-0976: the runtime holds the run to the account and grid named here.
+            const res = await run(asked.id, {
+                ...accepted,
+                expectedAccountId: asked.accountId,
+                expectedGridRevision: asked.revision,
+            });
+            const changed = storedGridRevision(asked.id) !== asked.revision;
+            if (!res.ok && (liveAsk !== asked || changed)) {
+                gridActionError[asked.id] = $_(gridRefusalKey(res.reason, true));
+                const action = asked.mode === "resume" ? "resume" : "start";
+                const next = gridRiskOffer(res.reason, action, asked.status);
+                if (next !== null) gridRiskOffers[asked.id] = next;
+            }
+            return res;
+        } finally {
+            runningLiveId = null;
+            pendingGridIds.delete(asked.id);
+            alertState.gridsVersion += 1;
+        }
+    }
+
+    async function closeLiveAsk(): Promise<void> {
+        const asked = liveAsk;
+        liveAsk = null;
+        if (!asked) return;
+        await tick();
+        // Another question owns the dialog now: leave its focus alone.
+        if (liveConfirmId !== null) return;
+        // A started grid no longer has its Start button; the row still does.
+        if (asked.trigger.isConnected) asked.trigger.focus();
+        else document.querySelector<HTMLElement>(`[data-testid="grid-select-${asked.id}"]`)?.focus();
+    }
+
+    /* Leaving the account withdraws the question, as for "Run live". */
+    $effect(() => {
+        void liveAccountId;
+        liveAsk = null;
+    });
+
+    /* An edit changes what the button would do, so an unanswered question closes. */
+    $effect(() => {
+        const asked = liveAsk;
+        if (!asked || runningLiveId === asked.id) return;
+        const stored = gridRead.grids.find((grid) => grid.id === asked.id);
+        let current: string | null = null;
+        if (stored !== undefined) {
+            try {
+                current = gridConfirmationRevision(stored);
+            } catch {
+                current = null;
+            }
+        }
+        if (stored === undefined || current !== asked.revision) {
+            // A pressed question stays until its answer arrives; an edit while
+            // it runs must not unmount the refusal it is about to show.
+            if (!asked.answered) liveAsk = null;
+        }
+    });
+
+    /* A grid that moved on is not asked about again when it comes back. */
+    $effect(() => {
+        const asked = liveAsk;
+        if (!asked || asked.answered || runningLiveId === asked.id) return;
+        const status = gridViews.find((candidate) => candidate.grid.id === asked.id)?.status;
+        const applies = asked.mode === "resume" ? status === "paused" : status === "armed" || status === "closed";
+        if (!applies) liveAsk = null;
+    });
 
     async function runGridDisarm(gridId: string): Promise<void> {
         if (pendingGridIds.has(gridId)) return;
@@ -1183,17 +1383,78 @@
         }
     }
 
-    async function requestGridStop(gridId: string): Promise<void> {
-        // One open question at a time, so the answer cannot go to the wrong one.
-        pendingDelete = null;
+    function requestGridStop(gridId: string, trigger: HTMLButtonElement): void {
+        closeQuestions();
+        stopTrigger = trigger;
         gridStopConfirmId = gridId;
-        await tick();
-        // Focus the confirmation container, never its first button: that one
-        // is the danger action, and a keyboard user's Enter would stop a live
-        // grid without reading the sentence.
-        stopConfirmEl?.scrollIntoView?.({ block: "nearest" });
-        stopConfirmEl?.focus({ preventScroll: true });
     }
+
+    function cancelGridStop(): void {
+        gridStopConfirmId = null;
+        stopTrigger?.focus();
+    }
+
+    function requestEndOrphan(gridId: string, trigger: HTMLButtonElement): void {
+        closeQuestions();
+        orphanTrigger = trigger;
+        orphanEndId = gridId;
+    }
+
+    function cancelEndOrphan(): void {
+        orphanEndId = null;
+        orphanTrigger?.focus();
+    }
+
+    function requestRunLive(gridId: string): void {
+        // One live question at a time: a second would unmount the running one.
+        if (runningCopyId !== null || runningLiveId !== null) return;
+        const account = liveAccount;
+        if (!account) return;
+        const stored = gridRead.grids.find((grid) => grid.id === gridId);
+        if (!stored) return;
+        let revision: string;
+        try {
+            revision = gridConfirmationRevision(stored);
+        } catch {
+            return;
+        }
+        closeQuestions();
+        liveConfirmAccount = { id: account.id, name: account.name };
+        liveConfirmRevision = revision;
+        liveConfirmId = gridId;
+        runLiveAttempt += 1;
+    }
+
+    async function closeRunLive(gridId: string): Promise<void> {
+        if (liveConfirmId === gridId) {
+            liveConfirmId = null;
+            liveConfirmRevision = null;
+            liveConfirmAccount = null;
+        }
+        await tick();
+        // Another question owns the dialog now: leave its focus alone.
+        if (liveConfirmId !== null || liveAsk !== null) return;
+        const row = document.querySelector<HTMLElement>(`[data-testid="control-grid-row-${gridId}"]`);
+        row?.querySelector<HTMLElement>('[data-run-live-wrap] button')?.focus();
+    }
+
+    /* An edit while the Run live question is open withdraws it. */
+    $effect(() => {
+        const id = liveConfirmId;
+        if (id === null || runningCopyId === id) return;
+        const revision = liveConfirmRevision;
+        if (revision === null) return;
+        const stored = gridRead.grids.find((grid) => grid.id === id);
+        if (!stored) {
+            liveConfirmId = null;
+            return;
+        }
+        try {
+            if (gridConfirmationRevision(stored) !== revision) liveConfirmId = null;
+        } catch {
+            liveConfirmId = null;
+        }
+    });
 
     function removeGrid(gridId: string): boolean {
         try {
@@ -1404,15 +1665,7 @@
 
     {#snippet deleteConfirm(kind: "bot" | "grid")}
         {#if pendingDelete?.kind === kind}
-            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-            <div
-                class="inline-confirm"
-                role="alert"
-                tabindex="-1"
-                bind:this={deleteConfirmEl}
-                onkeydown={onDeleteConfirmKeydown}
-                data-testid={`${kind}-delete-confirm-${pendingDelete.id}`}
-            >
+            <RowConfirm oncancel={cancelDelete} testid={`${kind}-delete-confirm-${pendingDelete.id}`}>
                 <span>
                     {$_(kind === "bot"
                         ? "settings.automation.deleteBotConfirm"
@@ -1498,7 +1751,7 @@
                         </Button>
                     </span>
                 {/if}
-            </div>
+            </RowConfirm>
         {/if}
     {/snippet}
 
@@ -1526,7 +1779,10 @@
                 </h2>
                 <div class="toolbar-actions">{@render signalActions()}</div>
             </div>
-            {@render deleteConfirm("bot")}
+            <!-- Asked beside its row; here only once the row is gone. -->
+            {#if pendingDelete && !bots.some((bot) => bot.id === pendingDelete?.id)}
+                {@render deleteConfirm("bot")}
+            {/if}
 
             {#if bots.length === 0 && hiddenBotCount === 0}
                 <div class="empty-row">
@@ -1639,6 +1895,11 @@
                                     </div>
                                 </td>
                             </tr>
+                            {#if pendingDelete?.id === bot.id}
+                                <tr class="confirm-row">
+                                    <td colspan="7">{@render deleteConfirm("bot")}</td>
+                                </tr>
+                            {/if}
                             <tr class="details-row">
                                 <td colspan="7">
                                     <details data-testid={`bot-details-${bot.id}`}>
@@ -1716,79 +1977,10 @@
                 </p>
             {/if}
 
-            {#if stoppingGrid}
-                {@const g = stoppingGrid.grid}
-                <div
-                    class="inline-confirm"
-                    role="alert"
-                    tabindex="-1"
-                    bind:this={stopConfirmEl}
-                    data-testid={`control-grid-stop-confirm-${g.id}`}
-                >
-                    <span>
-                        {#if stoppingGrid.positions.length > 0}
-                            {$_(isLiveGrid(g) ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
-                                values: {
-                                    orders: stoppingGrid.restingOrderCount,
-                                    side: stoppingGrid.positions.map((p) => p.side.toUpperCase()).join(" + "),
-                                    amount: stoppingGrid.positions
-                                        .map((p) => formatDynamicDecimal(gridOwnedAmount(p).toString()))
-                                        .join(" + "),
-                                    symbol: g.symbol,
-                                },
-                            })}
-                        {:else}
-                            {$_("botsList.grid.stopConfirmOrdersOnly", {
-                                values: {
-                                    orders: stoppingGrid.restingOrderCount,
-                                    symbol: g.symbol,
-                                },
-                            })}
-                        {/if}
-                    </span>
-                    <Button
-                        variant="danger"
-                        size="xs"
-                        onClick={() => void confirmControlGridStop(g.id)}
-                        disabled={pendingGridIds.has(g.id)}
-                    >
-                        {$_("botsList.grid.stopConfirmExecute")}
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => (gridStopConfirmId = null)}
-                    >
-                        {$_("botsList.grid.stopConfirmCancel")}
-                    </Button>
-                </div>
+            <!-- Asked beside its row; here only once the row is gone. -->
+            {#if pendingDelete && !gridViews.some((view) => view.grid.id === pendingDelete?.id)}
+                {@render deleteConfirm("grid")}
             {/if}
-
-            {#if goingLive && liveAccount}
-                {@const paperGridId = goingLive.id}
-                <LiveGridConfirm
-                    grid={goingLive}
-                    accountName={liveAccount.name}
-                    limits={riskState.liveGridLimits()}
-                    onrun={(options) => runLiveCopy(paperGridId, options)}
-                    onclose={() => (liveConfirmId = null)}
-                />
-            {/if}
-
-            {#if orphanEndId}
-                {@const orphanId = orphanEndId}
-                <div class="inline-confirm" role="alert" data-testid={`grid-end-orphan-confirm-${orphanId}`}>
-                    <span>{$_("botsList.grid.endOrphan.confirm")}</span>
-                    <Button variant="danger" size="xs" onClick={() => void endOrphan(orphanId)}>
-                        {$_("botsList.grid.endOrphan.execute")}
-                    </Button>
-                    <Button variant="ghost" size="xs" onClick={() => (orphanEndId = null)}>
-                        {$_("botsList.grid.stopConfirmCancel")}
-                    </Button>
-                </div>
-            {/if}
-
-            {@render deleteConfirm("grid")}
 
             {#if gridViews.length === 0}
                 <div class="empty-row">
@@ -1844,6 +2036,9 @@
                                     >
                                         {g.name}
                                     </button>
+                                    <span class="mode-badge" class:live={isLiveGrid(g)} data-testid={`control-grid-mode-${g.id}`}>
+                                        {$_(isLiveGrid(g) ? "botsList.grid.mode.live" : "botsList.grid.mode.paper")}
+                                    </span>
                                 </th>
                                 <td>{g.symbol}</td>
                                 <td>{g.side === "long" ? $_("settings.automation.grid.sideLong") : g.side === "short" ? $_("settings.automation.grid.sideShort") : $_("settings.automation.grid.sideNeutral")}</td>
@@ -1916,7 +2111,7 @@
                                             <Button
                                                 variant="ghost-danger"
                                                 size="xs"
-                                                onClick={() => (orphanEndId = g.id)}
+                                                onClick={(event) => requestEndOrphan(g.id, event.currentTarget as HTMLButtonElement)}
                                                 disabled={pendingGridIds.has(g.id)}
                                             >
                                                 {$_("botsList.grid.endOrphan.action")}
@@ -1927,7 +2122,10 @@
                                                 <Button
                                                     variant="accent"
                                                     size="xs"
-                                                    onClick={() => void runGridStart(view)}
+                                                    onClick={(event) =>
+                                                        isLiveGrid(g)
+                                                            ? askLive(view, g.start_trigger ? "arm" : "start", event.currentTarget as HTMLButtonElement)
+                                                            : void runGridStart(view)}
                                                     disabled={pendingGridIds.has(g.id)}
                                                 >
                                                     <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
@@ -1957,14 +2155,17 @@
                                             {/if}
                                         {/if}
                                         {#if liveAccount && isGridPaperOnly(g)}
-                                            <Button
-                                                variant="ghost"
-                                                size="xs"
-                                                onClick={() => (liveConfirmId = g.id)}
-                                                disabled={pendingGridIds.has(g.id)}
-                                            >
-                                                {$_("botsList.grid.runLive.action")}
-                                            </Button>
+                                            <span data-run-live-wrap>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    id={`grid-run-live-${g.id}`}
+                                                    onClick={() => requestRunLive(g.id)}
+                                                    disabled={pendingGridIds.has(g.id)}
+                                                >
+                                                    {$_("botsList.grid.runLive.action")}
+                                                </Button>
+                                            </span>
                                         {/if}
                                         {#if view.status === "waiting"}
                                             <Button
@@ -1980,7 +2181,10 @@
                                             <Button
                                                 variant="ghost"
                                                 size="xs"
-                                                onClick={() => void runGridPauseToggle(view)}
+                                                onClick={(event) =>
+                                                    view.status === "paused" && isLiveGrid(g)
+                                                        ? askLive(view, "resume", event.currentTarget as HTMLButtonElement)
+                                                        : void runGridPauseToggle(view)}
                                                 disabled={pendingGridIds.has(g.id)}
                                             >
                                                 {view.status === "paused"
@@ -1993,7 +2197,7 @@
                                                 <Button
                                                     variant="ghost-danger"
                                                     size="xs"
-                                                    onClick={() => void requestGridStop(g.id)}
+                                                    onClick={(event) => requestGridStop(g.id, event.currentTarget as HTMLButtonElement)}
                                                     disabled={pendingGridIds.has(g.id)}
                                                 >
                                                     {$_("botsList.stop")}
@@ -2003,6 +2207,100 @@
                                     </div>
                                 </td>
                             </tr>
+                            {#if stoppingGrid?.grid.id === g.id}
+                                <tr class="confirm-row">
+                                    <td colspan="10">
+                                        <RowConfirm oncancel={cancelGridStop} testid={`control-grid-stop-confirm-${g.id}`}>
+                                            <span>
+                                                {#if stoppingGrid.positions.length > 0}
+                                                    {$_(isLiveGrid(g) ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
+                                                        values: {
+                                                            orders: stoppingGrid.restingOrderCount,
+                                                            side: stoppingGrid.positions.map((p) => p.side.toUpperCase()).join(" + "),
+                                                            amount: stoppingGrid.positions
+                                                                .map((p) => formatDynamicDecimal(gridOwnedAmount(p).toString()))
+                                                                .join(" + "),
+                                                            symbol: g.symbol,
+                                                        },
+                                                    })}
+                                                {:else}
+                                                    {$_("botsList.grid.stopConfirmOrdersOnly", {
+                                                        values: {
+                                                            orders: stoppingGrid.restingOrderCount,
+                                                            symbol: g.symbol,
+                                                        },
+                                                    })}
+                                                {/if}
+                                            </span>
+                                            <Button
+                                                variant="danger"
+                                                size="xs"
+                                                onClick={() => void confirmControlGridStop(g.id)}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
+                                                {$_("botsList.grid.stopConfirmExecute")}
+                                            </Button>
+                                            <Button variant="ghost" size="xs" onClick={cancelGridStop}>
+                                                {$_("botsList.grid.stopConfirmCancel")}
+                                            </Button>
+                                        </RowConfirm>
+                                    </td>
+                                </tr>
+                            {/if}
+                            {#if orphanEndId === g.id}
+                                <tr class="confirm-row">
+                                    <td colspan="10">
+                                        <RowConfirm oncancel={cancelEndOrphan} testid={`grid-end-orphan-confirm-${g.id}`}>
+                                            <span>{$_("botsList.grid.endOrphan.confirm")}</span>
+                                            <Button variant="danger" size="xs" onClick={() => void endOrphan(g.id)}>
+                                                {$_("botsList.grid.endOrphan.execute")}
+                                            </Button>
+                                            <Button variant="ghost" size="xs" onClick={cancelEndOrphan}>
+                                                {$_("botsList.grid.stopConfirmCancel")}
+                                            </Button>
+                                        </RowConfirm>
+                                    </td>
+                                </tr>
+                            {/if}
+                            {#if pendingDelete?.id === g.id}
+                                <tr class="confirm-row">
+                                    <td colspan="10">{@render deleteConfirm("grid")}</td>
+                                </tr>
+                            {/if}
+                            {#key liveAsk}
+                                {#if liveAsk?.id === g.id}
+                                    <tr class="confirm-row">
+                                        <td colspan="10">
+                                            <LiveGridConfirm
+                                                mode={liveAsk.mode}
+                                                grid={g}
+                                                accountName={liveAsk.accountName}
+                                                limits={riskState.liveGridLimits()}
+                                                initialOffer={liveAsk.offer}
+                                                onrun={runLiveAsked}
+                                                onclose={() => void closeLiveAsk()}
+                                            />
+                                        </td>
+                                    </tr>
+                                {/if}
+                            {/key}
+                            {#key runLiveAttempt}
+                                {#if goingLive?.id === g.id && liveAccount && liveConfirmAccount}
+                                    {@const confirmedAccountId = liveConfirmAccount.id}
+                                    {@const confirmedRevision = liveConfirmRevision ?? ""}
+                                    <tr class="confirm-row">
+                                        <td colspan="10">
+                                            <LiveGridConfirm
+                                                grid={g}
+                                                accountName={liveConfirmAccount.name}
+                                                limits={riskState.liveGridLimits()}
+                                                onrun={(options) => runLiveCopy(g.id, confirmedAccountId, options, confirmedRevision)}
+                                                onclose={() => void closeRunLive(g.id)}
+                                            />
+                                        </td>
+                                    </tr>
+                                {/if}
+                            {/key}
                             {#if g.leverage === undefined}
                                 <tr class="error-row" data-testid={`control-grid-leverage-missing-${g.id}`}>
                                     <td colspan="10">
@@ -2058,10 +2356,17 @@
                                                 type="button"
                                                 class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
                                                 data-testid={`control-grid-start-anyway-${g.id}`}
-                                                onclick={() =>
-                                                    offer.action === "resume"
-                                                        ? runGridPauseToggle(view, offer)
-                                                        : runGridStart(view, offer)}
+                                                onclick={(event) =>
+                                                    isLiveGrid(g)
+                                                        ? askLive(
+                                                              view,
+                                                              offer.action === "resume" ? "resume" : g.start_trigger ? "arm" : "start",
+                                                              event.currentTarget as HTMLButtonElement,
+                                                              offer,
+                                                          )
+                                                        : offer.action === "resume"
+                                                          ? runGridPauseToggle(view, offer)
+                                                          : runGridStart(view, offer)}
                                             >
                                                 {offer.action === "resume"
                                                     ? $_("botsList.grid.resumeAnyway")
@@ -2417,16 +2722,26 @@
         color: var(--text-secondary);
     }
 
-    .inline-confirm {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        flex-wrap: wrap;
-        padding: var(--space-2);
-        border: 1px solid var(--warning-ink);
+    .confirm-row td {
+        padding-block: var(--space-1);
+        white-space: normal;
+    }
+
+    .mode-badge {
+        display: inline-block;
+        margin-inline-start: var(--space-2);
+        padding: 0 var(--space-1);
+        border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
-        color: var(--warning-ink);
-        font-size: 0.75rem;
+        color: var(--text-secondary);
+        font-size: 0.62rem;
+        font-weight: 700;
+        text-transform: uppercase;
+    }
+
+    .mode-badge.live {
+        border-color: var(--warning-color);
+        color: var(--text-primary);
     }
 
     .details-row td {

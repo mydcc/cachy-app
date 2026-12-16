@@ -72,7 +72,12 @@ import { paperTradingService } from "../paperTradingService";
 import { tradeService } from "../tradeService";
 import { externalFeedStore } from "./externalFeedStore";
 import { notifyGridBookReset, setGridBookChangeListener, setGridJournalPort } from "./gridBookBus";
-import { gridRuntime, type GridRuntimeEnvironment, type LiveGridPorts } from "./gridRuntime";
+import {
+  gridConfirmationRevision,
+  gridRuntime,
+  type GridRuntimeEnvironment,
+  type LiveGridPorts,
+} from "./gridRuntime";
 import { patchGridState, readGridState, readGridStates, readGrids, saveGrid } from "./gridStore";
 import { createLiveGridEnvironment } from "./liveGridEnvironment";
 import { createLiveVenueBook } from "./liveVenueBook";
@@ -431,6 +436,224 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(await first).toEqual({ ok: true });
     expect(await second).toEqual({ ok: true });
     expect(order).toEqual(["read:BTCUSDT", "answer:BTCUSDT", "read:BTCUSDT", "answer:BTCUSDT"]);
+  });
+
+  describe("BUG-0976 — the account and grid the trader confirmed", () => {
+    let executing = "acc-1";
+    const ports = (overrides: Partial<LiveGridPorts> = {}) =>
+      livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }), ...overrides });
+    const confirmed = { expectedAccountId: "acc-1" };
+    const refused = { ok: false, reason: "account_unavailable" };
+    const configureWith = (
+      liveOverrides: Partial<LiveGridPorts> = {},
+      envOverrides: Partial<GridRuntimeEnvironment> = {},
+    ) => {
+      const spies = {
+        placeGridOrder: vi.fn(async () => ({ result: { orderId: "o-1" } })),
+        bindOpenings: vi.fn(),
+        releaseReboundFills: vi.fn(() => true),
+      };
+      gridRuntime.configure(
+        buildTestEnv({
+          now: () => clockMs,
+          live: ports(liveOverrides),
+          placeGridOrder: spies.placeGridOrder,
+          bindOpenings: spies.bindOpenings,
+          releaseReboundFills: spies.releaseReboundFills,
+          ...envOverrides,
+        }),
+      );
+      return spies;
+    };
+    const refusedChecks = (spies: ReturnType<typeof configureWith>, gridId: string) => {
+      expect(spies.placeGridOrder).not.toHaveBeenCalled();
+      expect(spies.releaseReboundFills.mock.calls.some(([id]) => id === gridId)).toBe(false);
+      expect(spies.bindOpenings.mock.calls.some(([id]) => id === gridId)).toBe(false);
+    };
+
+    beforeEach(() => {
+      executing = "acc-1";
+    });
+
+    it.each([
+      ["a start", {}],
+      ["an arming", { start_trigger: closeAbove("46000") }],
+    ])("refuses %s on any other account and sends and binds nothing", async (_label, overrides) => {
+      executing = "acc-2";
+      const spies = configureWith();
+      saveGrid(liveGrid(overrides));
+
+      expect(await gridRuntime.startGrid("grid-1", confirmed)).toEqual(refused);
+      expect(readGridState("grid-1")).toBeUndefined();
+      refusedChecks(spies, "grid-1");
+    });
+
+    it.each([
+      ["a start", {}],
+      ["an arming", { start_trigger: closeAbove("46000") }],
+    ])("refuses %s when the account changes while it still loads", async (_label, overrides) => {
+      const spies = configureWith({}, {
+        ensureSymbolMeta: async () => {
+          executing = "acc-2";
+        },
+      });
+      saveGrid(liveGrid(overrides));
+
+      expect(await gridRuntime.startGrid("grid-1", confirmed)).toEqual(refused);
+      expect(readGridState("grid-1")).toBeUndefined();
+      refusedChecks(spies, "grid-1");
+    });
+
+    it("starts on the confirmed account", async () => {
+      configureWith();
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+      expect(await gridRuntime.startGrid("grid-1", confirmed)).toEqual({ ok: true });
+      expect(readGridState("grid-1")?.liveAccountId).toBe("acc-1");
+    });
+
+    it("refuses a start that waited behind the live lock while the account changed", async () => {
+      const releases: Array<() => void> = [];
+      const spies = configureWith({
+        venueSettings: async () => {
+          await new Promise<void>((resolve) => releases.push(resolve));
+          return { marginMode: "ISOLATION", leverage: new Decimal(10), positionMode: "HEDGE" };
+        },
+      });
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+      saveGrid(liveGrid({ id: "grid-2", symbol: "ETHUSDT", start_trigger: closeAbove("46000") }));
+
+      const first = gridRuntime.startGrid("grid-1", confirmed);
+      const queued = gridRuntime.startGrid("grid-2", confirmed);
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      executing = "acc-2";
+      releases[0]();
+
+      // The first one's venue read spanned the switch; the second never asked.
+      expect(await first).toEqual(refused);
+      expect(await queued).toEqual(refused);
+      expect(readGridState("grid-1")).toBeUndefined();
+      expect(readGridState("grid-2")).toBeUndefined();
+      expect(spies.placeGridOrder).not.toHaveBeenCalled();
+      expect(spies.releaseReboundFills).not.toHaveBeenCalled();
+      expect(spies.bindOpenings).not.toHaveBeenCalled();
+    });
+
+    it("refuses a start queued behind the live lock once the grid was edited", async () => {
+      const releases: Array<() => void> = [];
+      const spies = configureWith({
+        venueSettings: async () => {
+          await new Promise<void>((resolve) => releases.push(resolve));
+          return { marginMode: "ISOLATION", leverage: new Decimal(10), positionMode: "HEDGE" };
+        },
+      });
+      const queuedGrid = liveGrid({ id: "grid-2", symbol: "ETHUSDT" });
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+      saveGrid(queuedGrid);
+
+      const first = gridRuntime.startGrid("grid-1", confirmed);
+      const queued = gridRuntime.startGrid("grid-2", {
+        ...confirmed,
+        expectedGridRevision: gridConfirmationRevision(queuedGrid),
+      });
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      saveGrid({ ...queuedGrid, name: "Edited while queued" });
+      releases[0]();
+
+      expect(await first).toEqual({ ok: true });
+      expect(await queued).toEqual({ ok: false, reason: "grid-changed" });
+      expect(readGridState("grid-2")).toBeUndefined();
+      refusedChecks(spies, "grid-2");
+    });
+
+    it("refuses a start edited while its loads yield", async () => {
+      const confirmedGrid = liveGrid();
+      const spies = configureWith({}, {
+        ensureSymbolMeta: async () => {
+          saveGrid({ ...confirmedGrid, leverage: "20" });
+        },
+      });
+      saveGrid(confirmedGrid);
+
+      expect(
+        await gridRuntime.startGrid("grid-1", {
+          ...confirmed,
+          expectedGridRevision: gridConfirmationRevision(confirmedGrid),
+        }),
+      ).toEqual({ ok: false, reason: "grid-changed" });
+      expect(readGridState("grid-1")).toBeUndefined();
+      refusedChecks(spies, "grid-1");
+    });
+
+    it("refuses a resume confirmed for another account and stays paused", async () => {
+      const spies = configureWith();
+      saveGrid(liveGrid());
+      patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1" });
+
+      expect(await gridRuntime.resumeGrid("grid-1", { expectedAccountId: "acc-2" })).toEqual(refused);
+      expect(readGridState("grid-1")?.status).toBe("paused");
+      expect(spies.placeGridOrder).not.toHaveBeenCalled();
+    });
+
+    it("refuses a resume when the account changes while it still loads", async () => {
+      const spies = configureWith({}, {
+        ensureSymbolMeta: async () => {
+          executing = "acc-2";
+        },
+      });
+      saveGrid(liveGrid());
+      patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1" });
+
+      expect(await gridRuntime.resumeGrid("grid-1", confirmed)).toEqual(refused);
+      expect(readGridState("grid-1")).toMatchObject({ status: "paused", liveAccountId: "acc-1" });
+      expect(spies.placeGridOrder).not.toHaveBeenCalled();
+      expect(spies.bindOpenings).not.toHaveBeenCalled();
+    });
+
+    it("refuses a resume confirmed for an edited grid and stays paused", async () => {
+      const spies = configureWith();
+      const paused = liveGrid();
+      saveGrid(paused);
+      patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1" });
+      saveGrid({ ...paused, name: "Edited after the question" });
+
+      expect(
+        await gridRuntime.resumeGrid("grid-1", {
+          ...confirmed,
+          expectedGridRevision: gridConfirmationRevision(paused),
+        }),
+      ).toEqual({ ok: false, reason: "grid-changed" });
+      expect(readGridState("grid-1")).toMatchObject({ status: "paused", liveAccountId: "acc-1" });
+      expect(spies.placeGridOrder).not.toHaveBeenCalled();
+    });
+
+    it("refuses a resume queued behind the live lock once the grid was edited", async () => {
+      const releases: Array<() => void> = [];
+      const spies = configureWith({
+        venueSettings: async () => {
+          await new Promise<void>((resolve) => releases.push(resolve));
+          return { marginMode: "ISOLATION", leverage: new Decimal(10), positionMode: "HEDGE" };
+        },
+      });
+      const pausedGrid = liveGrid({ id: "grid-2", symbol: "ETHUSDT" });
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+      saveGrid(pausedGrid);
+      patchGridState("grid-2", { status: "paused", liveAccountId: "acc-1" });
+
+      const first = gridRuntime.startGrid("grid-1", confirmed);
+      const queued = gridRuntime.resumeGrid("grid-2", {
+        ...confirmed,
+        expectedGridRevision: gridConfirmationRevision(pausedGrid),
+      });
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      saveGrid({ ...pausedGrid, name: "Edited while queued" });
+      releases[0]();
+
+      expect(await first).toEqual({ ok: true });
+      expect(await queued).toEqual({ ok: false, reason: "grid-changed" });
+      expect(readGridState("grid-2")).toMatchObject({ status: "paused", liveAccountId: "acc-1" });
+      refusedChecks(spies, "grid-2");
+    });
   });
 
   it("refuses a triggered start on any account but the bound one, never rebinding", async () => {

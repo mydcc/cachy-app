@@ -170,6 +170,7 @@
     "controlCenter": {
       "title": "Automatisierung",
       "automationTitle": "Automatisierung",
+      "liveBadge": "Live",
       "paperBadge": "Paper",
       "description": "Scharf gestellte Alerts, ihr Auslöse-Log und die Bots, die daraus handeln.",
       "unreadAria": "{label}, {count} ungelesen",
@@ -1334,6 +1335,27 @@
       "startRefused": "Der Auslöser hat ausgelöst, der Start wurde aber abgelehnt: {reason} Er wird nicht wiederholt.",
       "resumeAnyway": "Trotzdem fortsetzen",
       "leverageMissing": "Dieses Grid hat keinen eigenen Hebel. Es eröffnet nichts Neues, bis du es bearbeitest und einen setzt; offene Stufen werden weiter geschlossen.",
+      "mode": {
+        "live": "Live",
+        "paper": "Paper"
+      },
+      "liveAction": {
+        "start": {
+          "title": "Live-Grid „{name}“ starten?",
+          "confirm": "Live starten",
+          "confirmAnyway": "Trotzdem live starten"
+        },
+        "arm": {
+          "title": "Live-Grid „{name}“ scharf schalten?",
+          "confirm": "Live scharf schalten",
+          "confirmAnyway": "Trotzdem live scharf schalten"
+        },
+        "resume": {
+          "title": "Live-Grid „{name}“ fortsetzen?",
+          "confirm": "Live fortsetzen",
+          "confirmAnyway": "Trotzdem live fortsetzen"
+        }
+      },
       "runLive": {
         "action": "Live schalten",
         "title": "„{name}“ auf einem Live-Konto starten?",

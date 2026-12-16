@@ -68,7 +68,6 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
 
     expect(await runGridLive("grid-paper", { ...ports, start })).toEqual({ ok: true });
 
-    expect(start).toHaveBeenCalledWith("grid-live", undefined);
     expect(readGrids()).toEqual([
       paper,
       expect.objectContaining({
@@ -77,6 +76,23 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
         provenance: { source: "human", created_at_ms: 5, derived_from_hash: "hash-grid-paper" },
       }),
     ]);
+    // BUG-0976: the start checks the exact copy the confirmation described.
+    expect(start).toHaveBeenCalledWith("grid-live", {
+      expectedGridRevision: JSON.stringify(readGrids()[1]),
+    });
+  });
+
+  it("refuses a Run live whose paper grid changed since the confirmation — BUG-0976", async () => {
+    const start = vi.fn(async () => ({ ok: true as const }));
+    const options = { expectedPaperRevision: JSON.stringify(paper) };
+    saveGrid({ ...paper, name: "Edited after the question" });
+
+    expect(await runGridLive("grid-paper", { ...ports, start }, options)).toEqual({
+      ok: false,
+      reason: "grid-changed",
+    });
+    expect(start).not.toHaveBeenCalled();
+    expect(readGrids().map((grid) => grid.id)).toEqual(["grid-paper"]);
   });
 
   it("leaves no copy behind when the start is refused before anything was recorded", async () => {
@@ -132,7 +148,10 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
 
     await runGridLive("grid-paper", { ...ports, start }, options);
 
-    expect(start).toHaveBeenCalledWith("grid-live", options);
+    expect(start).toHaveBeenCalledWith("grid-live", {
+      ...options,
+      expectedGridRevision: JSON.stringify(readGrids()[1]),
+    });
   });
 
   it("refuses a grid that is gone, or is itself live, and writes nothing", async () => {

@@ -124,6 +124,7 @@ import BotsList from "./BotsList.svelte";
 import { alertState } from "../../stores/alerts.svelte";
 import { botsState } from "../../stores/botsState.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
+import { riskState } from "../../stores/riskLimits.svelte";
 import { settingsState } from "../../stores/settings.svelte";
 import { gridRuntime } from "../../services/alertEngine/gridRuntime";
 import { liveBotAccount } from "../../services/alertEngine/botAccount";
@@ -1271,6 +1272,106 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(has("grid-trend-blocked")).toBe(shown);
         });
 
+        /** Opens the live resume question on the bound account. */
+        function askToResume(): () => void {
+            const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
+            settingsState.accounts = [
+                { ...before.accounts[0], id: "acc-1", exchange: "bitunix" as const },
+            ];
+            settingsState.activeAccountId = "acc-1";
+            riskState.setLiveGridsEnabled(true);
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            resumeGridBotMock.mockClear();
+            seedLive("paused");
+            render();
+            row()!.querySelector<HTMLButtonElement>('[data-testid="grid-pause-toggle"]')!.click();
+            flushSync();
+            expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+            return () => {
+                settingsState.accounts = before.accounts;
+                riskState.setLiveGridsEnabled(false);
+                settingsState.activeAccountId = before.id;
+            };
+        }
+
+        it("withdraws the resume question once the grid is edited", () => {
+            const restore = askToResume();
+            try {
+                const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+                grids[0].name = "Edited";
+                localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+                alertState.gridsVersion += 1;
+                flushSync();
+
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+                expect(resumeGridBotMock).not.toHaveBeenCalled();
+            } finally {
+                restore();
+            }
+        });
+
+        it("answers no to the stop question on Escape and returns the focus", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            render();
+            const stop = row()!.querySelector<HTMLButtonElement>('[data-testid="grid-stop"]')!;
+            stop.click();
+            flushSync();
+            const question = row()!.querySelector<HTMLElement>('[data-testid="grid-stop-confirm"]')!;
+            expect(document.activeElement).toBe(question);
+            const escape = new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+            });
+
+            question.dispatchEvent(escape);
+            flushSync();
+
+            expect(escape.defaultPrevented).toBe(true);
+            expect(row()!.querySelector('[data-testid="grid-stop-confirm"]')).toBeNull();
+            expect(document.activeElement).toBe(stop);
+        });
+
+        it.each([
+            ["the bound account", "acc-1", true],
+            ["another account", "acc-2", false],
+        ])("BUG-0975 — resumes a live grid only after the confirmation, on %s", async (_case, active, allowed) => {
+            const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
+            const account = (id: string) => ({ ...before.accounts[0], id, exchange: "bitunix" as const });
+            settingsState.accounts = [account("acc-1"), account("acc-2")];
+            settingsState.activeAccountId = active;
+        riskState.setLiveGridsEnabled(true);
+            try {
+                vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+                resumeGridBotMock.mockClear();
+                seedLive("paused");
+                render();
+                const dialog = () => row()!.querySelector('[data-testid="live-grid-confirm"]');
+
+                row()!.querySelector<HTMLButtonElement>('[data-testid="grid-pause-toggle"]')!.click();
+                flushSync();
+
+                expect(resumeGridBotMock).not.toHaveBeenCalled();
+                expect(dialog() !== null).toBe(allowed);
+                if (!allowed) return;
+                const expectedRevision = JSON.stringify(
+                    (JSON.parse(localStorage.getItem("cachy_grids_v1")!) as unknown[])[0],
+                );
+                row()!.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+                await vi.waitFor(() =>
+                    expect(resumeGridBotMock).toHaveBeenCalledWith("grid-live", {
+                        expectedAccountId: "acc-1",
+                        expectedGridRevision: expectedRevision,
+                    }),
+                );
+            } finally {
+                settingsState.accounts = before.accounts;
+                riskState.setLiveGridsEnabled(false);
+        settingsState.activeAccountId = before.id;
+            }
+        });
+
         it("offers no start for a live grid, which needs its own confirmation", () => {
             vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook([]));
             seedLive("armed");
@@ -1341,6 +1442,186 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             flushSync();
 
             expect(has("grid-pause-toggle")).toBe(true);
+        });
+
+        it("says on the row that a live grid is live", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            render();
+
+            expect(
+                row()?.querySelector('[data-testid="grid-mode-grid-live"]')?.textContent?.trim(),
+            ).toBe(lookup(en, "botsList.grid.mode.live"));
+        });
+
+        it("says on the row that a paper grid is paper", () => {
+            seedGrid("grid-paper");
+            setGridState("grid-paper", "armed");
+            render();
+
+            expect(
+                host.querySelector('[data-testid="grid-mode-grid-paper"]')?.textContent?.trim(),
+            ).toBe(lookup(en, "botsList.grid.mode.paper"));
+        });
+
+        it("closes the resume question on Escape and returns focus to Resume", () => {
+            const restore = askToResume();
+            try {
+                const trigger = row()!.querySelector<HTMLButtonElement>('[data-testid="grid-pause-toggle"]')!;
+                const question = row()!
+                    .querySelector<HTMLElement>('[data-testid="live-grid-confirm"]')!
+                    .closest<HTMLElement>(".row-confirm")!;
+                expect(document.activeElement).toBe(question);
+                const escape = new KeyboardEvent("keydown", {
+                    key: "Escape",
+                    bubbles: true,
+                    cancelable: true,
+                });
+
+                question.dispatchEvent(escape);
+                flushSync();
+
+                expect(escape.defaultPrevented).toBe(true);
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+                expect(document.activeElement).toBe(trigger);
+                expect(resumeGridBotMock).not.toHaveBeenCalled();
+            } finally {
+                restore();
+            }
+        });
+
+        it("withdraws the resume question when live grids are switched off", () => {
+            const restore = askToResume();
+            try {
+                riskState.setLiveGridsEnabled(false);
+                flushSync();
+
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+            } finally {
+                restore();
+            }
+        });
+
+        it("withdraws the resume question when the active account changes", () => {
+            const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
+            const account = (id: string) => ({ ...before.accounts[0], id, exchange: "bitunix" as const });
+            settingsState.accounts = [account("acc-1"), account("acc-2")];
+            settingsState.activeAccountId = "acc-1";
+            riskState.setLiveGridsEnabled(true);
+            try {
+                vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+                seedLive("paused");
+                render();
+                row()!.querySelector<HTMLButtonElement>('[data-testid="grid-pause-toggle"]')!.click();
+                flushSync();
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+
+                settingsState.activeAccountId = "acc-2";
+                alertState.gridsVersion += 1;
+                flushSync();
+
+                expect(row()?.querySelector('[data-testid="live-grid-confirm"]') ?? null).toBeNull();
+            } finally {
+                settingsState.accounts = before.accounts;
+                settingsState.activeAccountId = before.id;
+                riskState.setLiveGridsEnabled(false);
+            }
+        });
+
+        it("keeps a late refusal on the row when the grid is edited while resume runs", async () => {
+            let finish: (result: { ok: false; reason: string }) => void = () => {};
+            resumeGridBotMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+            const restore = askToResume();
+            try {
+                row()!.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+                flushSync();
+                const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+                grids[0].name = "Edited while running";
+                localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+                alertState.gridsVersion += 1;
+                flushSync();
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+
+                finish({ ok: false, reason: "grid-changed" });
+
+                await vi.waitFor(() =>
+                    expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.changed")),
+                );
+                row()!.querySelector<HTMLButtonElement>('button[id^="live-grid-cancel-"]')?.click();
+                flushSync();
+                expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.changed"));
+            } finally {
+                restore();
+            }
+        });
+
+        it("carries a risk offer accepted on the row into the first resume confirmation", async () => {
+            let finish: (result: { ok: false; reason: string }) => void = () => {};
+            resumeGridBotMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+            const restore = askToResume();
+            try {
+                row()!.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+                riskState.setLiveGridsEnabled(false);
+                flushSync();
+                riskState.setLiveGridsEnabled(true);
+                flushSync();
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+
+                finish({ ok: false, reason: "liquidation-unconfirmed:no-price-stop" });
+                await vi.waitFor(() =>
+                    expect(row()!.querySelector('[data-testid="grid-start-anyway-grid-live"]')).not.toBeNull(),
+                );
+                resumeGridBotMock.mockResolvedValueOnce({ ok: true });
+                row()!.querySelector<HTMLButtonElement>('[data-testid="grid-start-anyway-grid-live"]')!.click();
+                flushSync();
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+                expect(row()!.querySelector('[data-testid="live-grid-risks"]')).not.toBeNull();
+                row()!.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+
+                await vi.waitFor(() => expect(resumeGridBotMock).toHaveBeenCalledTimes(2));
+                expect(resumeGridBotMock).toHaveBeenLastCalledWith(
+                    "grid-live",
+                    expect.objectContaining({
+                        confirmLiquidationRisk: true,
+                        acceptedRisks: expect.any(Array),
+                        expectedAccountId: "acc-1",
+                    }),
+                );
+            } finally {
+                restore();
+            }
+        });
+
+        it("shows a refusal instead of throwing when the grid store becomes unreadable", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("paused");
+            render();
+            const original = localStorage.getItem("cachy_grids_v1")!;
+            localStorage.setItem("cachy_grids_v1", "{ not json");
+            try {
+                row()!.querySelector<HTMLButtonElement>('[data-testid="grid-pause-toggle"]')!.click();
+                flushSync();
+
+                expect(row()!.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+                expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.internal"));
+            } finally {
+                localStorage.setItem("cachy_grids_v1", original);
+            }
+        });
+
+        it("closes the resume question when the grid store becomes unreadable", () => {
+            const restore = askToResume();
+            const original = localStorage.getItem("cachy_grids_v1")!;
+            try {
+                localStorage.setItem("cachy_grids_v1", "{ not json");
+                alertState.gridsVersion += 1;
+                flushSync();
+
+                expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+            } finally {
+                localStorage.setItem("cachy_grids_v1", original);
+                restore();
+            }
         });
     });
 

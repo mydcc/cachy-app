@@ -166,4 +166,45 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
 
     expect(onrun).toHaveBeenLastCalledWith({ confirmLiquidationRisk: true, acceptedRisks: ["tiers-unknown"] });
   });
+
+  it("maps a failed Run live to the live refusal, not the paper one — BUG-0910", async () => {
+    const onrun = vi.fn(async () => ({ ok: false as const, reason: "book-unreadable" }));
+    const onclose = vi.fn();
+    component = mount(LiveGridConfirm, {
+      target: host,
+      props: { grid, accountName: "Main account", limits, onrun, onclose },
+    });
+    flushSync();
+
+    click("live-grid-run");
+
+    await vi.waitFor(() =>
+      expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+        en.botsList.grid.refusal.liveBookUnreadable,
+      ),
+    );
+  });
+
+  it("carries a risk offer accepted on the row into the first confirm — FEAT-0876", async () => {
+    const initialOffer = {
+      keys: ["botsList.grid.risk.tiersUnknown" as const],
+      risks: ["tiers-unknown" as const],
+      action: "start" as const,
+      status: "armed",
+    };
+    const onrun = vi.fn(async () => ({ ok: true as const }));
+    component = mount(LiveGridConfirm, {
+      target: host,
+      props: { mode: "start", grid, accountName: "Main account", limits, initialOffer, onrun, onclose: vi.fn() },
+    });
+    flushSync();
+
+    expect(host.querySelector('[data-testid="live-grid-risks"]')).not.toBeNull();
+    click("live-grid-run");
+
+    expect(onrun).toHaveBeenCalledWith({
+      confirmLiquidationRisk: true,
+      acceptedRisks: ["tiers-unknown"],
+    });
+  });
 });
