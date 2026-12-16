@@ -121,6 +121,17 @@
         trigger?.focus();
     }
 
+    /*
+      Focus leaving the panel closes it. Without this, tabbing to the search
+      field left the panel open and the next Escape closed the desk instead.
+      A null target (click on inert panel space) is not a leave.
+    */
+    function onPanelFocusout(event: FocusEvent) {
+        const next = event.relatedTarget as Node | null;
+        if (!open || !next || (anchor && anchor.contains(next))) return;
+        open = false;
+    }
+
     $effect(() => {
         if (!open) return;
         const outside = (event: PointerEvent) => {
@@ -129,12 +140,18 @@
         document.addEventListener("pointerdown", outside);
         return () => document.removeEventListener("pointerdown", outside);
     });
+
+    /* The panel cannot stay open over a section that has no filters. */
+    $effect(() => {
+        if (!filterable) open = false;
+    });
 </script>
 
 <div class="manage-filters">
     <input
         class="search"
         type="search"
+        data-testid="desk-search-input"
         bind:value={query}
         onkeydown={onSearchKeydown}
         aria-label={$_("dashboard.alerts.manageList.searchLabel")}
@@ -143,7 +160,13 @@
     />
 
     {#if filterable}
-        <div class="anchor" bind:this={anchor} onkeydown={onPanelKeydown} role="presentation">
+        <div
+            class="anchor"
+            bind:this={anchor}
+            onkeydown={onPanelKeydown}
+            onfocusout={onPanelFocusout}
+            role="presentation"
+        >
             <button
                 bind:this={trigger}
                 type="button"
@@ -178,16 +201,19 @@
         </div>
     {/if}
 
-    <div class="sort">
-        <SelectDropdown
-            id="desk-sort-{instanceId}"
-            testId="desk-sort"
-            label={$_("dashboard.alerts.manageList.sort")}
-            value={sort}
-            options={sortOptions}
-            onSelect={(value) => (sort = value as ManageSort)}
-        />
-    </div>
+    <!-- Bots and grids are ordered by symbol; the alarm orderings would lie there. -->
+    {#if filterable}
+        <div class="sort">
+            <SelectDropdown
+                id="desk-sort-{instanceId}"
+                testId="desk-sort"
+                label={$_("dashboard.alerts.manageList.sort")}
+                value={sort}
+                options={sortOptions}
+                onSelect={(value) => (sort = value as ManageSort)}
+            />
+        </div>
+    {/if}
 
     {#if query.trim() !== "" || activeCount > 0}
         <button type="button" class="trigger clear" onclick={reset}>

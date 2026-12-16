@@ -908,6 +908,8 @@
         "validUntil": "valid until {date}",
         "lastFired": "last {date}",
         "noMatches": "No alerts match these filters",
+        "noMatchesBots": "No bots match these filters",
+        "noMatchesGrids": "No grids match these filters",
         "emptyAlerts": "No alerts armed — create one from the chart or the bell",
         "logEmpty": "Nothing has fired yet",
         "logCap": "The ledger keeps the last {count} firings; recovered fires appear in addition.",

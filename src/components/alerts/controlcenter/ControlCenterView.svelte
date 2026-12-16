@@ -475,7 +475,7 @@
             </aside>
         {/if}
 
-        {#if logOpen}
+        {#if logOpen && !inspectorOpen}
             <aside
                 class="cc-log"
                 id="cc-log-{instanceId}"

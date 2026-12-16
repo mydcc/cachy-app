@@ -40,15 +40,36 @@
     const instanceId = $props.id();
     let trigger: HTMLButtonElement | undefined = $state();
     let menu: HTMLDivElement | undefined = $state();
+    let open = $state(false);
 
     /* The top layer positions against the viewport, so place it by hand. */
-    function place(event: Event) {
-        if ((event as ToggleEvent).newState !== "open" || !menu || !trigger) return;
+    function place() {
+        if (!menu || !trigger) return;
         const anchor = trigger.getBoundingClientRect();
         const below = anchor.bottom + menu.offsetHeight <= window.innerHeight;
-        menu.style.top = `${below ? anchor.bottom : anchor.top - menu.offsetHeight}px`;
-        menu.style.left = `${Math.max(0, anchor.right - menu.offsetWidth)}px`;
+        menu.style.top = `${Math.max(0, below ? anchor.bottom : anchor.top - menu.offsetHeight)}px`;
+        menu.style.left = `${Math.max(
+            0,
+            Math.min(anchor.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth),
+        )}px`;
     }
+
+    function onToggle(event: Event) {
+        open = (event as ToggleEvent).newState === "open";
+        if (open) place();
+    }
+
+    /* Rows move under a fixed menu: follow them, or it hovers over another row. */
+    $effect(() => {
+        if (!open) return;
+        const follow = () => place();
+        window.addEventListener("scroll", follow, true);
+        window.addEventListener("resize", follow);
+        return () => {
+            window.removeEventListener("scroll", follow, true);
+            window.removeEventListener("resize", follow);
+        };
+    });
 
     function choose(item: RowMenuItem) {
         menu?.hidePopover?.();
@@ -62,11 +83,13 @@
     class="row-menu-trigger"
     popovertarget="row-menu-{instanceId}"
     aria-label={label}
+    aria-expanded={open}
+    aria-controls="row-menu-{instanceId}"
     title={label}
 >
     ⋯
 </button>
-<div bind:this={menu} id="row-menu-{instanceId}" class="row-menu" popover="auto" ontoggle={place}>
+<div bind:this={menu} id="row-menu-{instanceId}" class="row-menu" popover="auto" ontoggle={onToggle}>
     {#each items as item (item.label)}
         <button
             type="button"

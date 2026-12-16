@@ -54,6 +54,7 @@
         onDuplicate,
         onDelete,
         onTest,
+        onConfirming,
     }: {
         row: ManageRow;
         broken?: { reason: string } | undefined;
@@ -69,6 +70,8 @@
         onDuplicate: (row: ManageRow) => void;
         onDelete: (id: string) => void;
         onTest: (row: ManageRow) => void;
+        /** The row id while its delete question is open: a search must not unmount it. */
+        onConfirming?: (id: string | null) => void;
     } = $props();
 
     /**
@@ -142,16 +145,19 @@
     function requestDelete(trigger: HTMLButtonElement) {
         deleteButton = trigger;
         confirmingDelete = true;
+        onConfirming?.(row.id);
     }
 
     function cancelDelete() {
         confirmingDelete = false;
+        onConfirming?.(null);
         // Back to where the question came from, not to the top of the page.
         deleteButton?.focus();
     }
 
     function confirmDelete() {
         confirmingDelete = false;
+        onConfirming?.(null);
         onDelete(row.id);
     }
 </script>

@@ -581,7 +581,7 @@
         pendingDelete = null;
         deleteTrigger = null;
         // Back to the row action that opened the question, not to <body>.
-        trigger?.focus();
+        refocusAfterClose(trigger);
     }
 
     /** BUG-0889 — what the open question shows as unreadable, or "". */
@@ -1084,14 +1084,16 @@
     let shownGrids = $derived(
         gridViews
             .filter(
-                ({ grid }) =>
-                    matchesSearch(grid.name, grid.symbol) ||
-                    liveAsk?.id === grid.id ||
-                    liveConfirmId === grid.id ||
-                    gridStopConfirmId === grid.id ||
-                    orphanEndId === grid.id ||
-                    pendingDelete?.id === grid.id ||
-                    gridActionError[grid.id] !== undefined,
+                (view) =>
+                    matchesSearch(view.grid.name, view.grid.symbol) ||
+                    liveAsk?.id === view.grid.id ||
+                    liveConfirmId === view.grid.id ||
+                    gridStopConfirmId === view.grid.id ||
+                    orphanEndId === view.grid.id ||
+                    pendingDelete?.id === view.grid.id ||
+                    gridActionError[view.grid.id] !== undefined ||
+                    view.startRefusedReason !== null ||
+                    (view.status === "account_unavailable" && isLiveGrid(view.grid)),
             )
             .sort((a, b) => bySymbol(a.grid, b.grid)),
     );
@@ -1314,16 +1316,28 @@
         }
     }
 
-    async function closeLiveAsk(): Promise<void> {
+    function closeLiveAsk(): void {
         const asked = liveAsk;
         liveAsk = null;
         if (!asked) return;
-        await tick();
         // Another question owns the dialog now: leave its focus alone.
         if (liveConfirmId !== null) return;
         // A started grid no longer has its Start button; the row still does.
-        if (asked.trigger.isConnected) asked.trigger.focus();
-        else document.querySelector<HTMLElement>(`[data-testid="grid-select-${asked.id}"]`)?.focus();
+        refocusAfterClose(asked.trigger, `[data-testid="grid-select-${asked.id}"]`);
+    }
+
+    /*
+      A question can belong to a row that a search hides again once it closes.
+      Focus its trigger while that exists; after the update, move to the
+      search field (or the row fallback) if the row is gone.
+    */
+    function refocusAfterClose(trigger: HTMLElement | null | undefined, fallback?: string): void {
+        if (trigger?.isConnected) trigger.focus();
+        void tick().then(() => {
+            if (trigger?.isConnected) return;
+            const row = fallback ? document.querySelector<HTMLElement>(fallback) : null;
+            (row ?? document.querySelector<HTMLElement>('[data-testid="desk-search-input"]'))?.focus();
+        });
     }
 
     /* Leaving the account withdraws the question, as for "Run live". */
@@ -1426,7 +1440,7 @@
 
     function cancelGridStop(): void {
         gridStopConfirmId = null;
-        stopTrigger?.focus();
+        refocusAfterClose(stopTrigger);
     }
 
     function requestEndOrphan(gridId: string, trigger: HTMLButtonElement): void {
@@ -1437,7 +1451,7 @@
 
     function cancelEndOrphan(): void {
         orphanEndId = null;
-        orphanTrigger?.focus();
+        refocusAfterClose(orphanTrigger);
     }
 
     function requestRunLive(gridId: string): void {
@@ -1460,17 +1474,16 @@
         runLiveAttempt += 1;
     }
 
-    async function closeRunLive(gridId: string): Promise<void> {
+    function closeRunLive(gridId: string): void {
         if (liveConfirmId === gridId) {
             liveConfirmId = null;
             liveConfirmRevision = null;
             liveConfirmAccount = null;
         }
-        await tick();
         // Another question owns the dialog now: leave its focus alone.
         if (liveConfirmId !== null || liveAsk !== null) return;
         const row = document.querySelector<HTMLElement>(`[data-testid="control-grid-row-${gridId}"]`);
-        row?.querySelector<HTMLElement>(".row-menu-trigger")?.focus();
+        refocusAfterClose(row?.querySelector<HTMLElement>(".row-menu-trigger"));
     }
 
     /* An edit while the Run live question is open withdraws it. */
@@ -1847,8 +1860,8 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {#if shownBots.length === 0}
-                            <tr><td colspan="7" class="control-table-muted">{$_("dashboard.alerts.manageList.noMatches")}</td></tr>
+                        {#if shownBots.length === 0 && bots.length > 0}
+                            <tr><td colspan="7" class="control-table-muted">{$_("dashboard.alerts.manageList.noMatchesBots")}</td></tr>
                         {/if}
                         {#each shownBots as bot (bot.id)}
                             {@const life = botLifeOf(bot)}
@@ -2064,7 +2077,7 @@
                     </thead>
                     <tbody>
                         {#if shownGrids.length === 0}
-                            <tr><td colspan="10" class="control-table-muted">{$_("dashboard.alerts.manageList.noMatches")}</td></tr>
+                            <tr><td colspan="10" class="control-table-muted">{$_("dashboard.alerts.manageList.noMatchesGrids")}</td></tr>
                         {/if}
                         {#each shownGrids as view (view.grid.id)}
                             {@const g = view.grid}

@@ -799,6 +799,8 @@ export type TranslationKey =
   | "dashboard.alerts.manageList.validUntil"
   | "dashboard.alerts.manageList.lastFired"
   | "dashboard.alerts.manageList.noMatches"
+  | "dashboard.alerts.manageList.noMatchesBots"
+  | "dashboard.alerts.manageList.noMatchesGrids"
   | "dashboard.alerts.manageList.emptyAlerts"
   | "dashboard.alerts.manageList.logEmpty"
   | "dashboard.alerts.manageList.logCap"

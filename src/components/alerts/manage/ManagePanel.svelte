@@ -179,9 +179,20 @@
         return buildManageRows(alarmRows(), drawingIds, translator, lastFiring);
     });
 
-    let visibleRows = $derived(
-        sortManageRows(filterManageRows(baseRows, filters, query), sort),
-    );
+    let confirmingDeleteId = $state<string | null>(null);
+
+    let visibleRows = $derived.by(() => {
+        const filtered = filterManageRows(baseRows, filters, query);
+        /*
+          An open delete question keeps its row in the list: changing the
+          search or a filter must not unmount the question unanswered.
+        */
+        if (confirmingDeleteId && !filtered.some((row) => row.id === confirmingDeleteId)) {
+            const pending = baseRows.find((row) => row.id === confirmingDeleteId);
+            if (pending) filtered.push(pending);
+        }
+        return sortManageRows(filtered, sort);
+    });
 
     /*
      * FEAT-0847 — the bots derived from each alarm as it stands now, by the
@@ -576,6 +587,7 @@
                         onDuplicate={duplicateRow}
                         onDelete={deleteRow}
                         onTest={testRow}
+                        onConfirming={(id) => (confirmingDeleteId = id)}
                     />
                 {/each}
             </tbody>
