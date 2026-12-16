@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Report the worktrees of the tracked repositories, the sessions working in
 # them, and the checkouts Gortex still has on record. Read-only except
-# `clean` (git worktree prune).
+# `clean` (git worktree prune) and `reset` (deletes the Gortex store).
 #
 #   status  full report (default)
 #   check   same report; exit 1 when a registered worktree is missing on disk
 #   clean   git worktree prune for this repository
+#   reset   preview deleting the Gortex store and restarting the daemon;
+#           runs only with --confirm and only when no other worktree or
+#           checkout is active (GORTEX_STORE and GORTEX_SERVICE override
+#           the default store path and systemd unit)
 #
 # Works from any checkout of a tracked repository. Gortex data is optional:
 # without a running daemon the git part is still reported.
@@ -17,7 +21,15 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || {
 }
 
 usage() {
-  sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+  cat >&2 <<'EOF'
+usage: agent-workspace.sh [status|check|clean|reset [--confirm]]
+
+  status   report worktrees, processes and Gortex checkouts (default)
+  check    same report; exit 1 when a registered worktree is missing on disk
+  clean    git worktree prune for this repository
+  reset    delete the Gortex store and restart the daemon; needs --confirm
+           and no other active worktree or checkout
+EOF
 }
 
 sessions_in() {
@@ -58,6 +70,67 @@ gortex_checkouts() {
       gortex repos families --index "$repo" 2>/dev/null | awk -v repo="$repo" '/^  checkout / { split($3, m, "/"); print $2 "\t" m[1] "\t" $4 "\t" repo }'
     fi
   done
+}
+
+store_path() { printf '%s' "${GORTEX_STORE:-$HOME/.gortex/store/store.sqlite}"; }
+
+service_name() { printf '%s' "${GORTEX_SERVICE:-com.zzet.gortex.service}"; }
+
+active_foreign_checkouts() {
+  local name mode gpath repo
+  while IFS=$'\t' read -r name mode gpath repo; do
+    [ "$name" = "@main" ] && continue
+    [ -e "$gpath" ] || continue
+    printf '  %s  (%s, %s)\n' "$gpath" "$name" "$mode"
+  done < <(gortex_checkouts)
+}
+
+reset_store() {
+  local confirm=0 store svc n_wt foreign i=0
+  [ "${1:-}" = "--confirm" ] && confirm=1
+  store=$(store_path)
+  svc=$(service_name)
+  n_wt=$(git_worktrees | wc -l)
+  foreign=$(active_foreign_checkouts)
+
+  echo "store:   $store"
+  [ -e "$store" ] && echo "size:    $(du -h "$store" 2>/dev/null | cut -f1)"
+  echo "service: $svc"
+  echo "worktrees of $root: $n_wt"
+
+  if [ "$n_wt" -gt 1 ]; then
+    echo "refused: other worktrees still exist (git worktree list)" >&2
+    return 1
+  fi
+  if [ -n "$foreign" ]; then
+    echo "refused: other checkouts are still active:" >&2
+    printf '%s\n' "$foreign" >&2
+    return 1
+  fi
+  if [ "$confirm" -ne 1 ]; then
+    echo "plan: stop $svc, delete $store{,-wal,-shm}, start $svc"
+    echo "re-run with --confirm to execute"
+    return 0
+  fi
+  command -v systemctl >/dev/null 2>&1 || {
+    echo "refused: systemctl not available to restart $svc" >&2
+    return 1
+  }
+  systemctl --user stop "$svc" 2>/dev/null
+  rm -f "$store" "$store-wal" "$store-shm" "$store.lock"
+  systemctl --user reset-failed "$svc" 2>/dev/null
+  systemctl --user start "$svc"
+  while [ "$i" -lt 60 ] && [ ! -e "$store" ]; do
+    sleep 1
+    i=$((i + 1))
+  done
+  if [ -e "$store" ]; then
+    echo "reset done: daemon restarted, store recreated ($(du -h "$store" 2>/dev/null | cut -f1))"
+    echo "the reindex runs in the background; verify with: $0 status"
+  else
+    echo "error: $svc did not recreate the store within 60s" >&2
+    return 1
+  fi
 }
 
 status() {
@@ -114,6 +187,10 @@ case "${1:-status}" in
   clean)
     git -C "$root" worktree prune
     echo "pruned worktree records of $root"
+    ;;
+  reset)
+    shift
+    reset_store "$@"
     ;;
   *)
     usage
