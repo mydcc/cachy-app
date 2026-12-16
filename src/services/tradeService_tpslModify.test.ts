@@ -27,6 +27,7 @@
 import { migrateAccounts } from "../stores/settings/accounts";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Decimal } from "decimal.js";
+import { OrderRefusedError } from "./orderGate";
 import { tradeService } from "./tradeService";
 
 vi.mock("./omsService", () => ({
@@ -208,6 +209,75 @@ describe("modifyTpSlOrder — wire shape", () => {
             }),
         ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.tpSlMustBeAbove" } });
         expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("refuses a tick-misaligned modify before transport (IDEA-0564)", async () => {
+        const spy = spyRequest();
+        const tickSize = new Decimal("0.1");
+
+        const slRejection = tradeService.modifyTpSlOrder({
+            orderId: "1",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "55000.05",
+            context: CONTEXT,
+            tickSize,
+        });
+        await expect(slRejection).rejects.toBeInstanceOf(OrderRefusedError);
+        await expect(slRejection).rejects.toMatchObject({
+            refusal: {
+                field: "stopLoss",
+                reason: "unsupported",
+                messageKey: "orderGate.invalidTpSlLevel",
+                values: expect.objectContaining({
+                    field: "stopLoss",
+                    actual: "55000.05",
+                    side: "LONG",
+                    referencePrice: "60000",
+                }),
+            },
+        });
+
+        const tpRejection = tradeService.modifyTpSlOrder({
+            orderId: "1",
+            symbol: "BTCUSDT",
+            planType: "PROFIT",
+            triggerPrice: "70000.05",
+            context: CONTEXT,
+            tickSize,
+        });
+        await expect(tpRejection).rejects.toBeInstanceOf(OrderRefusedError);
+        await expect(tpRejection).rejects.toMatchObject({
+            refusal: {
+                field: "takeProfit",
+                reason: "unsupported",
+                messageKey: "orderGate.invalidTpSlLevel",
+                values: expect.objectContaining({
+                    field: "takeProfit",
+                    actual: "70000.05",
+                    side: "LONG",
+                    referencePrice: "60000",
+                }),
+            },
+        });
+
+        expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("accepts a tick-aligned modify when tickSize is given (IDEA-0564)", async () => {
+        const spy = spyRequest();
+
+        await tradeService.modifyTpSlOrder({
+            orderId: "1",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "55000.1",
+            context: CONTEXT,
+            tickSize: new Decimal("0.1"),
+        });
+
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(sentParams(spy).slPrice).toBe("55000.1");
     });
 
     it.each([

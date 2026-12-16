@@ -32,6 +32,8 @@ import {
     paperExchange,
     setPaperPriceFeed,
     setPaperLeverageFeed,
+    setPaperTickSizeFeed,
+    setPaperBookListener,
     paperFedLeverage,
     PaperExchangeError,
 } from "./paperExchange";
@@ -53,6 +55,7 @@ beforeEach(() => {
     paperState.resetBook();
     feed = { BTCUSDT: PRICE };
     setPaperPriceFeed((symbol) => feed[symbol] ?? null);
+    setPaperTickSizeFeed(() => null);
 });
 
 function open(qty: string, side: "BUY" | "SELL" = "BUY") {
@@ -996,6 +999,64 @@ describe("paperExchange — TP/SL plans are reported", () => {
             code: "PAPER_TPSL_INVALID",
             values: { field: "stopLoss", actual: "51000", side: "LONG" },
         });
+    });
+
+    it("refuses a tick-misaligned TP/SL modify without mutating the resting plan (IDEA-0564)", async () => {
+        setPaperTickSizeFeed((sym) => (sym === "BTCUSDT" ? new Decimal("0.1") : null));
+        await openWithPlans();
+        const [row] = await pending();
+        const listener = vi.fn();
+        setPaperBookListener(listener);
+
+        try {
+            await expect(
+                paperExchange.handle("/api/tpsl", {
+                    action: "modify",
+                    params: { orderId: row.id, slPrice: "49500.05" },
+                }),
+            ).rejects.toMatchObject({
+                code: "PAPER_TPSL_INVALID",
+                message: "orderGate.invalidTpSlLevel",
+                values: {
+                    field: "stopLoss",
+                    actual: "49500.05",
+                    side: "LONG",
+                    referencePrice: "50000",
+                },
+            });
+
+            await expect(
+                paperExchange.handle("/api/tpsl", {
+                    action: "modify",
+                    params: { orderId: row.id, tpPrice: "52000.05" },
+                }),
+            ).rejects.toMatchObject({
+                code: "PAPER_TPSL_INVALID",
+                message: "orderGate.invalidTpSlLevel",
+                values: {
+                    field: "takeProfit",
+                    actual: "52000.05",
+                    side: "LONG",
+                    referencePrice: "50000",
+                },
+            });
+
+            expect(listener).not.toHaveBeenCalled();
+            const [unchanged] = await pending();
+            expect(unchanged.slPrice).toBe("49000");
+            expect(unchanged.tpPrice).toBe("52000");
+
+            listener.mockClear();
+            await paperExchange.handle("/api/tpsl", {
+                action: "modify",
+                params: { orderId: row.id, slPrice: "49500.1" },
+            });
+            expect(listener).toHaveBeenCalledTimes(1);
+            const [updated] = await pending();
+            expect(updated.slPrice).toBe("49500.1");
+        } finally {
+            setPaperBookListener(null);
+        }
     });
 
     it("refuses a short take-profit above entry", async () => {

@@ -1069,6 +1069,32 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
         expect(tpSlState.invalidate).toHaveBeenCalled();
     });
 
+    it("refuses a drop when no position backs the dragged line (IDEA-0564)", async () => {
+        seedPositionAndPlans();
+        accountState.positions = [] as never;
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const container = host.querySelector(".chart-container") as HTMLElement;
+        vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
+            top: 0, left: 0, bottom: 300, right: 300, width: 300, height: 300, x: 0, y: 0,
+            toJSON: () => ({}),
+        } as DOMRect);
+
+        dragSlLineTo(container, 90, 95);
+        await settle();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(toastService.error).toHaveBeenCalledTimes(1);
+        expect(toastService.error).toHaveBeenCalledWith(expect.stringContaining("SL"));
+        expect(toastService.error).toHaveBeenCalledWith(expect.stringContaining("95"));
+        expect(toastService.error).toHaveBeenCalledWith(expect.not.stringContaining("{"));
+        expect(tpSlState.invalidate).toHaveBeenCalled();
+    });
+
     it.each([
         ["accepts a break-even stop above entry below the market (BUG-0881)", new Decimal(110), 105, 1],
         // 95 is fine by the entry rule: only the stale quote can refuse it.

@@ -81,6 +81,9 @@ export type PriceFeed = (symbol: string) => Decimal | null;
 /** Resolves the leverage an entry on this symbol should be recorded at. */
 export type LeverageFeed = (symbol: string) => Decimal | null;
 
+/** Resolves the minimum price increment for a symbol, or null when unknown. */
+export type TickSizeFeed = (symbol: string) => Decimal | null;
+
 const BPS = new Decimal(10000);
 
 /**
@@ -94,6 +97,7 @@ const MIN_FILL_PRICE = new Decimal("0.00000001");
 
 let priceFeed: PriceFeed = () => null;
 let leverageFeed: LeverageFeed = () => null;
+let tickSizeFeed: TickSizeFeed = () => null;
 let bookListener: (() => void) | null = null;
 
 /**
@@ -115,6 +119,15 @@ export function setPaperPriceFeed(feed: PriceFeed): void {
  */
 export function setPaperLeverageFeed(feed: LeverageFeed): void {
     leverageFeed = feed;
+}
+
+/**
+ * Points the simulator at the symbol's tick size so position TP/SL checks
+ * (`assertPositionTpSlLevels`) enforce the same precision boundary as the
+ * live `tpSlService` / `orderGate.checkPositionTpSl` path.
+ */
+export function setPaperTickSizeFeed(feed: TickSizeFeed): void {
+    tickSizeFeed = feed;
 }
 
 /**
@@ -169,6 +182,11 @@ export function paperFillLeverage(symbol: string): Decimal {
 export function paperFedLeverage(symbol: string): Decimal | null {
     const fed = leverageFeed(symbol);
     return fed !== null && fed.isFinite() && fed.gt(0) ? fed : null;
+}
+
+function paperFedTickSize(symbol: string): Decimal | undefined {
+    const fed = tickSizeFeed(symbol);
+    return fed !== null && fed.isFinite() && fed.gt(0) ? fed : undefined;
 }
 
 /** FEAT-0869 — the positive leverage a payload states, or null. */
@@ -517,6 +535,7 @@ class PaperExchange {
                 toDecimal(raw) ?? new Decimal(NaN),
                 side,
                 this.referencePrice(position.symbol),
+                paperFedTickSize(position.symbol),
             );
             if (refusal) {
                 throw new PaperExchangeError("PAPER_TPSL_INVALID", refusal.messageKey, { ...refusal.values, field });
