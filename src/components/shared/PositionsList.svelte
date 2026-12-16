@@ -411,7 +411,7 @@
       {#if oncloseAll}
         <button
           type="button"
-          class="w-full py-1.5 text-[11px] font-bold bg-danger-paired rounded-lg border border-[var(--danger-color)] transition-colors"
+          class="w-full py-1.5 text-[11px] font-bold bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded-lg border border-[var(--btn-danger-bg)] transition-colors"
           onclick={() => oncloseAll?.()}
         >
           {$_("positionsList.closeAll")}
@@ -774,7 +774,7 @@
                   looks reversed: there the X is last and stays on the edge.
                 -->
                 <button
-                  class="flex-1 py-1 text-[10px] bg-danger-paired rounded border border-[var(--danger-color)] transition-colors font-bold"
+                  class="flex-1 py-1 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--btn-danger-bg)] transition-colors font-bold"
                   data-track-id="btn-flash-close"
                   onclick={() => onflashClose?.(pos)}
                   title={$_("positionsList.flashCloseHint")}
@@ -863,7 +863,7 @@
                 control that only opens a dialog.
               -->
               <button
-                class="w-8 h-8 mr-1 flex items-center justify-center bg-danger-paired rounded border border-[var(--danger-color)] transition-colors shadow-sm"
+                class="w-8 h-8 mr-1 flex items-center justify-center bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--btn-danger-bg)] transition-colors shadow-sm"
                 data-track-id="btn-flash-close-focus"
                 onclick={() => onflashClose?.(pos)}
                 title={$_("positionsList.flashCloseHint")}
