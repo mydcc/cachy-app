@@ -271,6 +271,8 @@ Guideline: at most ~5 session worktrees at a time; run `git worktree prune` afte
 
 **Worktree routine (mandatory, ~5 s):** `bash scripts/agent-workspace.sh status` lists every worktree of the tracked repositories, the processes working in each, and the checkouts Gortex still has on record. Run it before `git worktree add` and at session end. `... check` exits non-zero when a registered worktree is missing on disk; `... clean` runs `git worktree prune`. The script is read-only apart from `clean`, reports orphan catalog entries of other sessions without removing them, and degrades to the git part when the Gortex daemon is busy or down.
 
+**Store routine:** after your PR is merged and your worktree is removed, run `bash scripts/agent-workspace.sh reset` (preview) and then `... reset --confirm`. It deletes the Gortex store and restarts the daemon, so the store and the daemon memory return to a fresh state; it refuses while any other worktree or checkout is active, and the reindex then runs in the background.
+
 ## Agent Lifecycle: Check, Claim, Clean Up
 
 Every task follows the same three phases. The point is proactive conflict avoidance: with several agents working this repo in parallel, collisions are prevented *before* code is written, not discovered at merge time.
