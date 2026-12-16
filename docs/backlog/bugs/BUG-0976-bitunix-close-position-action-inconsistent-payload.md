@@ -43,6 +43,10 @@ close lanes use `place-order`, `flash-close-position`, or
 - `docs/bitunix-api/07_trade.md:585-609` specifies `tradeSide` (`CLOSE`),
   `positionId` (required when `tradeSide = CLOSE`), and `reduceOnly: false`
   for same-side `place_order` closes.
+- `src/utils/server/venues/bitunix.ts:913` dispatches the `close-position`
+  action on the server.
+- `src/routes/api/orders/orders_place_order_ordertype.test.ts:104-119` pins
+  `reduceOnly: true` for `close-position`.
 
 ## Cause
 

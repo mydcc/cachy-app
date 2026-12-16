@@ -240,6 +240,9 @@ function tradeSide(row: Record<string, unknown>, hint: TradeSideHint | undefined
     const leg = typeof row.clientId === "string" ? gridClientIdOf(row.clientId)?.leg : undefined;
     if (leg === "open") return opening;
     if (leg === "close") return closing;
+    const ts = String(row.tradeSide ?? "").toUpperCase();
+    if (ts === "OPEN") return opening;
+    if (ts === "CLOSE") return closing;
     if (row.reduceOnly === true) return closing;
   }
   throw new Error("trades-side-unknown");

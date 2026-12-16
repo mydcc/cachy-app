@@ -2465,4 +2465,35 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
         });
         expect(transport).not.toHaveBeenCalled();
     });
+
+    it("refuses live Bitunix tradeSide=CLOSE even with reduceOnly=true when positionId is missing", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = true;
+        delete intent.payload.positionId;
+        delete intent.displayed.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionId",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+        });
+    });
+
+    it("refuses live Bitunix tradeSide=CLOSE when displayed.positionAmount is missing", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+        delete intent.displayed.positionAmount;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionAmount",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+        });
+    });
 });

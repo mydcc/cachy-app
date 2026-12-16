@@ -344,4 +344,18 @@ describe("FEAT-0904 — the final funding of a closed position", () => {
     const bare = answer({ positionId: "2", funding: "-1" });
     expect(closedPositionFundingOf(bare, "2", { side: "long" })).toBeUndefined();
   });
+
+  it("classifies side-less non-grid app closes with reduceOnly=false via tradeSide=CLOSE", () => {
+    const longClose = venueTradesOf(
+      { data: [{ tradeId: "t1", qty: "1", price: "100", ctime: "1000", reduceOnly: false, tradeSide: "CLOSE" }] },
+      { positionSide: "long" },
+    );
+    expect(longClose[0]?.side).toBe("SELL");
+
+    const shortClose = venueTradesOf(
+      { data: [{ tradeId: "t2", qty: "1", price: "100", ctime: "1000", reduceOnly: false, tradeSide: "CLOSE" }] },
+      { positionSide: "short" },
+    );
+    expect(shortClose[0]?.side).toBe("BUY");
+  });
 });

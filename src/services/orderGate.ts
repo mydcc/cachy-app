@@ -1375,12 +1375,15 @@ class OrderGate {
             if (
                 displayed.provider === "bitunix" &&
                 displayed.paperMode !== true &&
-                !isReduceOnly &&
                 closesByTradeSide
             ) {
                 checked.push("positionId");
                 if (asId(payload.positionId) === undefined) {
                     return missing("positionId");
+                }
+                checked.push("positionAmount");
+                if (displayed.positionAmount === undefined || !displayed.positionAmount.isFinite() || displayed.positionAmount.lte(0)) {
+                    return missing("positionAmount");
                 }
             }
         }

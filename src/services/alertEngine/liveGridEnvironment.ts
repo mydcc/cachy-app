@@ -311,6 +311,8 @@ function placedMessage(params: PlaceGridOrderParams, orderId: string, at: number
     tradeSide: params.leg === "open" ? "OPEN" : "CLOSE",
     // BUG-0971: Bitunix same-side tradeSide=CLOSE orders are sent with
     // reduceOnly=false; liveGridBook.isClosing classifies via tradeSide === "CLOSE".
+    // (Bitget one-way closes still send reduceOnly=true on the wire, but
+    // liveGridBook classifies via tradeSide === "CLOSE" regardless.)
     reduceOnly: false,
     qty: params.qty.toString(),
     price: params.price.toString(),
