@@ -331,6 +331,24 @@ export interface GridStartOptions {
    * refused: the request waits behind the live lock and on the venue.
    */
   expectedAccountId?: string;
+  /**
+   * BUG-0976 (review) — the canonical grid the trader confirmed, as
+   * `gridConfirmationRevision` returns it. A start, arming or resume that
+   * waited behind the live lock or on the venue is refused when the stored
+   * grid no longer matches: an edit while queued must be confirmed again.
+   */
+  expectedGridRevision?: string;
+}
+
+/** The canonical form a confirmation names; any edit makes a new revision. */
+export function gridConfirmationRevision(grid: GridDocument): string {
+  // Before the core has loaded there is nothing to canonicalise with; the
+  // stored document is already the canonical form a save wrote, and the
+  // runtime refuses the run if it ever disagrees with its own validation.
+  if (typeof ruleSchema.isReady === "function" && !ruleSchema.isReady()) {
+    return JSON.stringify(grid);
+  }
+  return JSON.stringify(ruleSchema.validateGrid(grid));
 }
 
 /** FEAT-0876 — whether `options` confirm every one of `risks`. */
@@ -1628,6 +1646,14 @@ export class GridRuntime {
     let rollback: (() => void) | null = null;
     try {
       const canonical = ruleSchema.validateGrid(grid);
+      // BUG-0976: the trader confirmed this exact document; anything else
+      // stored while the request waited for the live lock is a new question.
+      if (
+        options.expectedGridRevision !== undefined &&
+        JSON.stringify(canonical) !== options.expectedGridRevision
+      ) {
+        return { ok: false, reason: "grid-changed" };
+      }
       // FEAT-0876: no new exposure at a leverage the grid does not state.
       if (canonical.leverage === undefined) return { ok: false, reason: GRID_LEVERAGE_REQUIRED };
       let prevState: GridRuntimeRecord | undefined;
@@ -1682,11 +1708,6 @@ export class GridRuntime {
         if (!this.stillExecutes(env, liveAccountId, options.expectedAccountId)) {
           return { ok: false, reason: "account_unavailable" };
         }
-        // BUG-0888: before the binding is written, after which a waiting fill
-        // would be journalled under the new account.
-        if (env.releaseReboundFills?.(canonical.id, prevState?.liveAccountId, liveAccountId) === false) {
-          return { ok: false, reason: "fills-unjournalled" };
-        }
       }
 
       const arming = canonical.start_trigger !== undefined && trigger === undefined;
@@ -1728,6 +1749,15 @@ export class GridRuntime {
       // first order nothing does.
       if (liveAccountId !== undefined && !this.stillExecutes(env, liveAccountId)) {
         return { ok: false, reason: "account_unavailable" };
+      }
+      // BUG-0888: before the binding is written, after which a waiting fill
+      // would be journalled under the new account. After the loads, so a
+      // refused start does not release anything for an edited grid.
+      if (
+        liveAccountId !== undefined &&
+        env.releaseReboundFills?.(canonical.id, prevState?.liveAccountId, liveAccountId) === false
+      ) {
+        return { ok: false, reason: "fills-unjournalled" };
       }
       const book = this.buildBook(env);
       const conflict = findGridSlotConflict(canonical.symbol, canonical.side, canonical.id, book);
@@ -2009,6 +2039,14 @@ export class GridRuntime {
         }
         logger.error("alerts", `[GridRuntime] Failed to validate grid ${gridId} on resume`, e);
         return { ok: false, reason: "resume-validation-failed" };
+      }
+      // BUG-0976: an edit while the resume waited for the live lock is a
+      // new question, not the one the trader answered.
+      if (
+        options.expectedGridRevision !== undefined &&
+        JSON.stringify(canonical) !== options.expectedGridRevision
+      ) {
+        return { ok: false, reason: "grid-changed" };
       }
       // FEAT-0876: a resume opens again, so it needs what a start needs.
       if (canonical.leverage === undefined) return { ok: false, reason: GRID_LEVERAGE_REQUIRED };

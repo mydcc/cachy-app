@@ -21,9 +21,11 @@
  * the executing account and runs every check; this adds none of its own.
  */
 
-import { ruleSchema } from "../../lib/rules/ruleSchema";
+import { isRuleRefusedError, ruleSchema } from "../../lib/rules/ruleSchema";
+import type { GridDocument } from "../../lib/rules/types";
+import { logger } from "../logger";
 import { isGridPaperOnly } from "./botAccount";
-import type { GridActionResult, GridStartOptions } from "./gridRuntime";
+import { gridConfirmationRevision, type GridActionResult, type GridStartOptions } from "./gridRuntime";
 import { deleteGrid, getGrid, patchGridState, readGridState, saveGrid } from "./gridStore";
 import { deriveLiveGrid } from "./liveGrid";
 import { gridJournalHold } from "./liveGridFillHold";
@@ -34,20 +36,45 @@ export interface RunGridLivePorts {
   now: () => number;
 }
 
+export interface RunGridLiveOptions extends GridStartOptions {
+  /**
+   * BUG-0976 (review) — the paper grid the trader confirmed, as
+   * `gridConfirmationRevision` returns it. An edit made before the copy is
+   * written refuses the run; the copy's own revision is checked at its start.
+   */
+  expectedPaperRevision?: string;
+}
+
 export async function runGridLive(
   paperGridId: string,
   ports: RunGridLivePorts,
-  options?: GridStartOptions,
+  options?: RunGridLiveOptions,
 ): Promise<GridActionResult> {
   const paper = getGrid(paperGridId);
   if (paper === undefined || !isGridPaperOnly(paper)) return { ok: false, reason: "grid-not-found" };
-  const copy = deriveLiveGrid(paper, {
-    id: ports.newId(),
-    nowMs: ports.now(),
-    paperHash: ruleSchema.gridContentHash(paper),
-  });
+  const { expectedPaperRevision, ...rest } = options ?? {};
+  let copy: GridDocument;
+  let copyRevision: string;
+  try {
+    if (
+      expectedPaperRevision !== undefined &&
+      gridConfirmationRevision(paper) !== expectedPaperRevision
+    ) {
+      return { ok: false, reason: "grid-changed" };
+    }
+    copy = deriveLiveGrid(paper, {
+      id: ports.newId(),
+      nowMs: ports.now(),
+      paperHash: ruleSchema.gridContentHash(paper),
+    });
+    copyRevision = gridConfirmationRevision(copy);
+  } catch (e) {
+    if (isRuleRefusedError(e)) return { ok: false, reason: e.translationKey };
+    logger.error("alerts", `[RunLive] Could not validate the copy of ${paperGridId}`, e);
+    return { ok: false, reason: "start-failed" };
+  }
   saveGrid(copy);
-  const result = await ports.start(copy.id, options);
+  const result = await ports.start(copy.id, { ...rest, expectedGridRevision: copyRevision });
   if (result.ok || readGridState(copy.id) !== undefined) return result;
   // BUG-0887: once a placement was tried (a thrown one may still have reached
   // the venue) only the copy can journal its fill. It stays, closed and bound

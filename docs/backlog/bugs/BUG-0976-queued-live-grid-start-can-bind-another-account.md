@@ -37,6 +37,9 @@ Real orders on an account the trader did not confirm.
 
 - [x] A live start or arming refuses, and places nothing, when the executing
       account differs from the one the confirmation named
+- [x] A live start, arming or resume whose grid is edited while it waits or
+      loads refuses with `grid-changed` and places nothing
+- [x] A Run live copy refuses when its paper grid changed after the confirmation
 
 ## Out of scope
 
