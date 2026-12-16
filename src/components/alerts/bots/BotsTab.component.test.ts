@@ -2222,6 +2222,23 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     }
   });
 
+  it("counts what the search hides", () => {
+    saveGrid(grid("grid-a", { name: "Alpha" }));
+    saveGrid(grid("grid-b", { name: "Beta" }));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+
+    botsTabHost.query = "beta";
+    flushSync();
+    try {
+      expect(host.querySelector('[data-testid="grids-shown"]')?.textContent?.trim()).toBe("1 of 2");
+      expect(host.querySelector('[data-testid="control-grid-row-grid-a"]')).toBeNull();
+    } finally {
+      botsTabHost.query = "";
+    }
+  });
+
   it("says on the row whether a grid is live or paper", () => {
     saveGrid(grid("grid-a"));
     listLiveGrid("armed");

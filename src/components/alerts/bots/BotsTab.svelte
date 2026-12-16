@@ -1811,6 +1811,13 @@
                 <h2 id="bot-section-{instanceId}-signals" class="section-title">
                     {$_("settings.automation.botView.signals")}
                     <span class="tab-count">{activeBotCount}/{bots.length}</span>
+                    {#if shownBots.length !== bots.length}
+                        <span class="tab-count" data-testid="bots-shown">
+                            {$_("dashboard.controlCenter.countShown", {
+                                values: { shown: shownBots.length, total: bots.length },
+                            })}
+                        </span>
+                    {/if}
                 </h2>
                 <div class="toolbar-actions">{@render signalActions()}</div>
             </div>
@@ -1980,6 +1987,13 @@
                 <h2 id="bot-section-{instanceId}-grids" class="section-title">
                     {$_("settings.automation.botView.grids")}
                     <span class="tab-count">{activeGridCount}/{gridViews.length}</span>
+                    {#if shownGrids.length !== gridViews.length}
+                        <span class="tab-count" data-testid="grids-shown">
+                            {$_("dashboard.controlCenter.countShown", {
+                                values: { shown: shownGrids.length, total: gridViews.length },
+                            })}
+                        </span>
+                    {/if}
                 </h2>
                 <div class="toolbar-actions">{@render gridActions()}</div>
             </div>
