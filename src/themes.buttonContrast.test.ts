@@ -398,8 +398,8 @@ const RAW_LABEL = (role: string) =>
 /**
  * Component sites that paint a failing semantic pair directly:
  * `bg-[var(--<role>-color)]` with `text-[var(--text-on-<role>)]` in a class
- * list (hover variants included), or a CSS rule with that fill and a
- * `--text-on-*` label. The paired utility classes are wired to `--btn-*`
+ * list (hover variants included), or a CSS rule with that fill and any
+ * explicit text color. The paired utility classes are wired to `--btn-*`
  * instead and are checked by the wiring gate above.
  */
 function rawSemanticPairSites(
@@ -442,10 +442,7 @@ function rawSemanticPairSites(
                 "";
             const colour = declarations.get("color")?.value ?? "";
             for (const role of roles) {
-                if (
-                    background === `var(--${role}-color)` &&
-                    /var\(--text-on-[\w-]+(?:,[^)]*)?\)/.test(colour)
-                ) {
+                if (background === `var(--${role}-color)` && colour !== "") {
                     found.add(`${path} ${selector} ${role} rule pair`);
                 }
             }
@@ -673,6 +670,18 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
         ].join("\n");
         expect(rawSemanticPairSites("x.svelte", css, failing)).toEqual([
             "x.svelte .danger:hover danger rule pair",
+        ]);
+
+        const surfaceInk = [
+            "<style>",
+            "  .arm-btn {",
+            "    background: var(--danger-color);",
+            "    color: var(--bg-primary);",
+            "  }",
+            "</style>",
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", surfaceInk, failing)).toEqual([
+            "x.svelte .arm-btn danger rule pair",
         ]);
     });
 

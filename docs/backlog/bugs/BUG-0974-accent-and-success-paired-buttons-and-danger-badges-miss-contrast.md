@@ -70,11 +70,12 @@ and `.badge-{accent,success,danger}` now read `--btn-<role>-*` tokens in
 wired by BUG-0759). The remaining raw semantic pairs in components
 (`BotsList` stop/kill buttons, `TimeframeDropdown` hover, `CalculationDashboard`
 status/condition styles, `WindowFrame` active header/menu items, `AssistantView`
-quick actions/confirm, and the `RiskLimitsSettings` kill-switch panel) were
-migrated too. The gate in `src/themes.buttonContrast.test.ts` parses each paired
-utility rule's declarations exactly and scans components for raw semantic
-fill/label pairs that miss AA; the removed `DOCUMENTED_PAIRED_BUTTONS`
-allowlist is gone.
+quick actions/confirm, `AlertPanelView` arm and `AuthoringTab` send buttons,
+and the `RiskLimitsSettings` kill-switch panel) were migrated too. The gate in
+`src/themes.buttonContrast.test.ts` parses each paired utility rule's
+declarations exactly and scans components for raw semantic fill/label pairs
+that miss AA (including any explicit CSS text colour on a failing semantic
+fill); the removed `DOCUMENTED_PAIRED_BUTTONS` allowlist is gone.
 
 ## Out of scope
 

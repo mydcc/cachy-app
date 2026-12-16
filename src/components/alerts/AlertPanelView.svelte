@@ -1147,8 +1147,8 @@
         padding: 0.4rem 0.9rem;
         border: none;
         border-radius: var(--radius-sm);
-        background: var(--accent-color);
-        color: var(--bg-primary);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
         font-weight: var(--font-bold);
         cursor: pointer;
     }
