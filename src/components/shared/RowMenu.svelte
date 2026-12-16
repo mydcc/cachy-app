@@ -146,6 +146,6 @@
         cursor: default;
     }
     .row-menu-item.danger {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
 </style>
