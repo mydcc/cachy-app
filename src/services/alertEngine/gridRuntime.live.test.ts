@@ -433,6 +433,107 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(order).toEqual(["read:BTCUSDT", "answer:BTCUSDT", "read:BTCUSDT", "answer:BTCUSDT"]);
   });
 
+  describe("BUG-0976 — the account the trader confirmed", () => {
+    let executing = "acc-1";
+    const ports = (overrides: Partial<LiveGridPorts> = {}) =>
+      livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }), ...overrides });
+    const confirmed = { expectedAccountId: "acc-1" };
+    const refused = { ok: false, reason: "account_unavailable" };
+
+    beforeEach(() => {
+      executing = "acc-1";
+    });
+
+    it.each([
+      ["a start", {}],
+      ["an arming", { start_trigger: closeAbove("46000") }],
+    ])("refuses %s on any other account and binds nothing", async (_label, overrides) => {
+      executing = "acc-2";
+      configure(ports());
+      saveGrid(liveGrid(overrides));
+
+      expect(await gridRuntime.startGrid("grid-1", confirmed)).toEqual(refused);
+      expect(readGridState("grid-1")).toBeUndefined();
+      expect(paperState.orders).toHaveLength(0);
+    });
+
+    it("starts on the confirmed account", async () => {
+      configure(ports());
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+      expect(await gridRuntime.startGrid("grid-1", confirmed)).toEqual({ ok: true });
+      expect(readGridState("grid-1")?.liveAccountId).toBe("acc-1");
+    });
+
+    it("refuses a start that waited behind the live lock while the account changed", async () => {
+      const releases: Array<() => void> = [];
+      configure(
+        ports({
+          venueSettings: async () => {
+            await new Promise<void>((resolve) => releases.push(resolve));
+            return { marginMode: "ISOLATION", leverage: new Decimal(10), positionMode: "HEDGE" };
+          },
+        }),
+      );
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+      saveGrid(liveGrid({ id: "grid-2", symbol: "ETHUSDT", start_trigger: closeAbove("46000") }));
+
+      const first = gridRuntime.startGrid("grid-1", confirmed);
+      const queued = gridRuntime.startGrid("grid-2", confirmed);
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      executing = "acc-2";
+      releases[0]();
+
+      // The first one's venue read spanned the switch; the second never asked.
+      expect(await first).toEqual(refused);
+      expect(await queued).toEqual(refused);
+      expect(readGridState("grid-1")).toBeUndefined();
+      expect(readGridState("grid-2")).toBeUndefined();
+    });
+
+    it("refuses when the account changes while the start still loads", async () => {
+      gridRuntime.configure(
+        buildTestEnv({
+          now: () => clockMs,
+          live: ports(),
+          ensureSymbolMeta: async () => {
+            executing = "acc-2";
+          },
+        }),
+      );
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+
+      expect(await gridRuntime.startGrid("grid-1", confirmed)).toEqual(refused);
+      expect(readGridState("grid-1")).toBeUndefined();
+    });
+
+    it("refuses a resume confirmed for another account and stays paused", async () => {
+      configure(ports());
+      saveGrid(liveGrid());
+      patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1" });
+
+      expect(await gridRuntime.resumeGrid("grid-1", { expectedAccountId: "acc-2" })).toEqual(refused);
+      expect(readGridState("grid-1")?.status).toBe("paused");
+    });
+
+    it("refuses a resume when the account changes while it still loads", async () => {
+      gridRuntime.configure(
+        buildTestEnv({
+          now: () => clockMs,
+          live: ports(),
+          ensureSymbolMeta: async () => {
+            executing = "acc-2";
+          },
+        }),
+      );
+      saveGrid(liveGrid());
+      patchGridState("grid-1", { status: "paused", liveAccountId: "acc-1" });
+
+      expect(await gridRuntime.resumeGrid("grid-1", confirmed)).toEqual(refused);
+      expect(readGridState("grid-1")?.status).toBe("paused");
+    });
+  });
+
   it("refuses a triggered start on any account but the bound one, never rebinding", async () => {
     let executing = "acc-1";
     configure(livePorts({ executingAccount: () => ({ id: executing, venue: "bitunix" }) }));

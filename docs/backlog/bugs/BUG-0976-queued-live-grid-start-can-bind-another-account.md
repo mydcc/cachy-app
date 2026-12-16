@@ -2,7 +2,7 @@
 id: BUG-0976
 title: A queued live grid start can bind an account the trader did not confirm
 type: bug
-status: idea
+status: in-progress
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,7 @@ area: execution
 data_class: none
 adr: ADR-0031
 depends_on: []
+assignee: claude
 ---
 
 # BUG-0976 — A queued live grid start can bind an account the trader did not confirm
@@ -23,7 +24,8 @@ switches to another Bitunix account while the start waits, an unbound grid (a
 first start, or a "Run live" copy) is bound to that other account. A resume is
 not affected, because the grid is already bound.
 
-Found by code review; not reproduced.
+Found by code review. Reproduced in `gridRuntime.live.test.ts`; fixed on branch
+`fix/live-grid-confirmations`, in the pull request of BUG-0975.
 
 ## Money consequence
 
@@ -31,7 +33,7 @@ Real orders on an account the trader did not confirm.
 
 ## Acceptance criteria
 
-- [ ] A live start or arming refuses, and places nothing, when the executing
+- [x] A live start or arming refuses, and places nothing, when the executing
       account differs from the one the confirmation named
 
 ## Out of scope

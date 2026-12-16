@@ -325,6 +325,12 @@ export interface GridStartOptions {
    * tiers gone) is asked for again. Absent, it covers whatever the gate finds.
    */
   acceptedRisks?: readonly GridLiquidationRisk[];
+  /**
+   * BUG-0976 — the account the trader's confirmation named. A live start,
+   * arming or resume that finds another one executing when its turn comes is
+   * refused: the request waits behind the live lock and on the venue.
+   */
+  expectedAccountId?: string;
 }
 
 /** FEAT-0876 — whether `options` confirm every one of `risks`. */
@@ -928,6 +934,18 @@ export class GridRuntime {
     }
     if (!live) return this.withGridLock(gridId, task);
     return this.withGridLock(LIVE_START_LOCK, () => this.withGridLock(gridId, task));
+  }
+
+  /**
+   * BUG-0976 — whether `accountId` executes right now and, where the trader
+   * confirmed one, is that account.
+   */
+  private stillExecutes(
+    env: GridRuntimeEnvironment,
+    accountId: string,
+    confirmed: string = accountId,
+  ): boolean {
+    return accountId === confirmed && env.live?.executingAccount()?.id === accountId;
   }
 
   private async runSelfMutation<T>(fn: () => Promise<T> | T): Promise<T> {
@@ -1645,6 +1663,12 @@ export class GridRuntime {
       // the executing account; a triggered start holds to the stored one.
       let liveAccountId: string | undefined;
       if (isLiveGrid(canonical)) {
+        // BUG-0976: a start that waited for the lock asks the venue nothing
+        // once the confirmed account no longer executes.
+        const confirmed = options.expectedAccountId;
+        if (env.live && confirmed !== undefined && !this.stillExecutes(env, confirmed)) {
+          return { ok: false, reason: "account_unavailable" };
+        }
         const live = await this.checkLiveStart(
           canonical,
           env,
@@ -1653,6 +1677,11 @@ export class GridRuntime {
         );
         if (!live.ok) return { ok: false, reason: live.reason };
         liveAccountId = live.accountId;
+        // BUG-0976: the venue read above yields, and the caller may have waited
+        // for the lock. Before anything is bound to this account.
+        if (!this.stillExecutes(env, liveAccountId, options.expectedAccountId)) {
+          return { ok: false, reason: "account_unavailable" };
+        }
         // BUG-0888: before the binding is written, after which a waiting fill
         // would be journalled under the new account.
         if (env.releaseReboundFills?.(canonical.id, prevState?.liveAccountId, liveAccountId) === false) {
@@ -1694,6 +1723,11 @@ export class GridRuntime {
         JSON.stringify(ruleSchema.validateGrid(current)) !== JSON.stringify(canonical)
       ) {
         return { ok: false, reason: "grid-changed" };
+      }
+      // BUG-0976: the loads above yield too. From here to the write and the
+      // first order nothing does.
+      if (liveAccountId !== undefined && !this.stillExecutes(env, liveAccountId)) {
+        return { ok: false, reason: "account_unavailable" };
       }
       const book = this.buildBook(env);
       const conflict = findGridSlotConflict(canonical.symbol, canonical.side, canonical.id, book);
@@ -1979,9 +2013,15 @@ export class GridRuntime {
       // FEAT-0876: a resume opens again, so it needs what a start needs.
       if (canonical.leverage === undefined) return { ok: false, reason: GRID_LEVERAGE_REQUIRED };
       // FEAT-0879: a live resume is checked like a start, on the bound account.
+      let liveAccountId: string | undefined;
       if (isLiveGrid(canonical)) {
         const live = await this.checkLiveStart(canonical, env, false, state.liveAccountId);
         if (!live.ok) return { ok: false, reason: live.reason };
+        liveAccountId = live.accountId;
+        // BUG-0976: the account the trader confirmed, still executing.
+        if (!this.stillExecutes(env, liveAccountId, options.expectedAccountId)) {
+          return { ok: false, reason: "account_unavailable" };
+        }
       }
 
       await env.ensureSymbolMeta?.(canonical.symbol);
@@ -1994,6 +2034,10 @@ export class GridRuntime {
       }
       if (this.bookEpoch !== resumeEpoch || readGridState(gridId)?.status !== "paused") {
         return { ok: false, reason: GRID_INTERRUPTED };
+      }
+      // BUG-0976: the loads above yield; nothing does from here to the orders.
+      if (liveAccountId !== undefined && !this.stillExecutes(env, liveAccountId)) {
+        return { ok: false, reason: "account_unavailable" };
       }
 
       const book = this.buildBook(env);
