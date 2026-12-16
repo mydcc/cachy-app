@@ -17,10 +17,15 @@
 
 <!-- Test host: lets a test change the desk search after the list is mounted. -->
 <script lang="ts">
+    import { _ } from "../../../locales/i18n";
     import ManagePanel from "./ManagePanel.svelte";
 
     let query = $state("");
 </script>
 
-<input data-testid="host-query" bind:value={query} aria-label="query" />
+<input
+    data-testid="host-query"
+    bind:value={query}
+    aria-label={$_("dashboard.alerts.manageList.searchLabel")}
+/>
 <ManagePanel view="alerts" {query} />
