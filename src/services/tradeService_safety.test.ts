@@ -177,7 +177,7 @@ describe("TradeService Safety - Flash Close", () => {
             symbol: "BTCUSDT",
             side: "BUY",
             tradeSide: "CLOSE",
-            reduceOnly: true
+            reduceOnly: false
         }), GATE_PASS, undefined, undefined);
     });
 });

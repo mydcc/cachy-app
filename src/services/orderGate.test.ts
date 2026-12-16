@@ -1699,6 +1699,16 @@ describe("orderGate — UTA side triple on reduce intents", () => {
         expect(refused.approved).toBe(false);
         expect(refused.refusal?.field).toBe("side");
     });
+
+    it("approves Bitunix reduce close with tradeSide=CLOSE and reduceOnly=false (BUG-0971)", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
+    });
 });
 
 // BUG-0575 (#3693). `orderGate.invalidTpSl` is the one template whose own

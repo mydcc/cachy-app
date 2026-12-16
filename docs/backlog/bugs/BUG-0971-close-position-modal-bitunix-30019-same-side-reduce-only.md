@@ -2,7 +2,7 @@
 id: BUG-0971
 title: Close-position dialog order is rejected on Bitunix with 30019 same-direction reduce-only
 type: bug
-status: ready
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -89,13 +89,13 @@ venue's real reason.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the same-side `reduceOnly: true` payload for a
+- [x] A test reproduces the same-side `reduceOnly: true` payload for a
       Bitunix close and fails without the fix
 - [ ] Closing through the close-position dialog succeeds on Bitunix
       (live check by the holder), including a partial close
-- [ ] Flash Close's native path and Bitget UTA close behavior are
+- [x] Flash Close's native path and Bitget UTA close behavior are
       unchanged
-- [ ] Gate classification still treats the close as `reduce` (no new
+- [x] Gate classification still treats the close as `reduce` (no new
       refusal path)
 
 ## Out of scope

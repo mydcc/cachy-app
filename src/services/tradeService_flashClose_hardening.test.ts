@@ -118,7 +118,7 @@ describe('TradeService Flash Close Vulnerability', () => {
         // buildCloseOrderFields (BUG-0062/BUG-0063).
         expect(requestSpy).toHaveBeenCalledWith(
             '/api/orders',
-            expect.objectContaining({ side: 'BUY', tradeSide: 'CLOSE', orderType: 'MARKET', reduceOnly: true }),
+            expect.objectContaining({ side: 'BUY', tradeSide: 'CLOSE', orderType: 'MARKET', reduceOnly: false }),
             GATE_PASS,
             undefined,
             undefined

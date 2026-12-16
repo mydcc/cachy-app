@@ -170,7 +170,8 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
 
         // CRITICAL: Must use exact position size, not Safe Max
         expect(body.qty).toBe('12.345');
-        expect(body.reduceOnly).toBe(true);
+        expect(body.tradeSide).toBe('CLOSE');
+        expect(body.reduceOnly).toBe(false);
         expect(body.orderType).toBe('MARKET');
     });
 
@@ -204,7 +205,8 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         const body = callArgs[1];
 
         expect(body.qty).toBe('12.345');
-        expect(body.reduceOnly).toBe(true);
+        expect(body.tradeSide).toBe('CLOSE');
+        expect(body.reduceOnly).toBe(false);
     });
 
     it('should allow partial close with explicit amount', async () => {
@@ -218,10 +220,11 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         const body = callArgs[1];
 
         expect(body.qty).toBe('5');
-        expect(body.reduceOnly).toBe(true);
+        expect(body.tradeSide).toBe('CLOSE');
+        expect(body.reduceOnly).toBe(false);
     });
 
-    it('should prevent opening opposite position with reduceOnly flag', async () => {
+    it('should close via tradeSide CLOSE without conflicting same-direction reduceOnly (BUG-0971)', async () => {
         await tradeService.flashClosePosition('BTCUSDT', 'long');
 
         // [HARDENING FIX] Find the CLOSE order call
@@ -233,8 +236,8 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         // inverted — see buildCloseOrderFields (BUG-0062/BUG-0063).
         expect(body.side).toBe('BUY');
         expect(body.tradeSide).toBe('CLOSE');
-        // CRITICAL: reduceOnly prevents opening a bigger opposite position
-        expect(body.reduceOnly).toBe(true);
+        // BUG-0971: Bitunix rejects same-direction reduceOnly=true with 30019.
+        expect(body.reduceOnly).toBe(false);
     });
 
     it('should close the position before cancelling resting orders (BUG-0586 close-then-cancel)', async () => {

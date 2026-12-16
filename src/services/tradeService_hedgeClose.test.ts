@@ -125,6 +125,7 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
       expect(body.side).toBe("BUY");
       expect(body.tradeSide).toBe("CLOSE");
       expect(body.positionId).toBe("662491704776252252");
+      expect(body.reduceOnly).toBe(false);
     });
 
     it("sends tradeSide=CLOSE and positionId, with side matching the position (not inverted), in ONE_WAY mode too", async () => {
@@ -149,6 +150,7 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
       expect(body.side).toBe("BUY");
       expect(body.tradeSide).toBe("CLOSE");
       expect(body.positionId).toBe("662491704776252252");
+      expect(body.reduceOnly).toBe(false);
     });
 
     it("still sends tradeSide=CLOSE when positionMode is unknown, omitting positionId only if truly absent", async () => {
@@ -171,6 +173,7 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
       expect(body.side).toBe("BUY");
       expect(body.tradeSide).toBe("CLOSE");
       expect(body.positionId).toBeUndefined();
+      expect(body.reduceOnly).toBe(false);
     });
 
     it("uses SELL (not BUY) to close a short position", async () => {
@@ -194,6 +197,7 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
       const body = lastBody();
       expect(body.side).toBe("SELL");
       expect(body.tradeSide).toBe("CLOSE");
+      expect(body.reduceOnly).toBe(false);
     });
   });
 
@@ -272,6 +276,10 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
         registerRiskLimitCheck(null);
       }
       expect(seen.current?.displayed.minTradeVolume?.toString()).toBe("0.1");
+      const body = lastBody();
+      expect(body.side).toBe("BUY");
+      expect(body.tradeSide).toBe("CLOSE");
+      expect(body.reduceOnly).toBe(false);
     });
 
     it("refuses a partial close whose minimum never loaded", async () => {

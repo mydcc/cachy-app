@@ -178,10 +178,13 @@ describe("closePosition lane", () => {
 
         expect(seen).toHaveLength(1);
         const intent = seen[0] as {
+            kind: string;
             payload: Record<string, unknown>;
             displayed: Record<string, unknown>;
         };
-        expect(intent.payload["reduceOnly"]).toBe(true);
+        expect(intent.kind).toBe("reduce");
+        expect(intent.payload["side"]).toBe("BUY");
+        expect(intent.payload["reduceOnly"]).toBe(false);
         expect(intent.payload["tradeSide"]).toBe("CLOSE");
         expect(intent.displayed["fullClose"]).toBe(true);
         expect(intent.displayed["positionId"]).toBe("pos-1");
@@ -221,7 +224,15 @@ describe("closePosition lane", () => {
             amount: new Decimal("0.1"),
         });
 
-        const intent = seen[0] as { displayed: Record<string, unknown> };
+        const intent = seen[0] as {
+            kind: string;
+            payload: Record<string, unknown>;
+            displayed: Record<string, unknown>;
+        };
+        expect(intent.kind).toBe("reduce");
+        expect(intent.payload["side"]).toBe("BUY");
+        expect(intent.payload["tradeSide"]).toBe("CLOSE");
+        expect(intent.payload["reduceOnly"]).toBe(false);
         expect(intent.displayed["fullClose"]).toBe(false);
         expect(intent.displayed["minTradeVolume"]).toBeInstanceOf(Decimal);
         expect(notified).toEqual(["trade_loss"]);

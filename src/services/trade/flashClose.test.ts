@@ -365,12 +365,18 @@ describe("flashClose lane", () => {
         await svc.flashClosePosition("BTCUSDT", "long");
 
         expect(seen).toHaveLength(1);
-        const intent = seen[0] as { payload: Record<string, unknown> };
+        const intent = seen[0] as {
+            kind: string;
+            payload: Record<string, unknown>;
+        };
         // Without a position id the venue-native close cannot address the
         // position, so the lane takes the generic close with the
         // position-side convention — and no UTA fields.
+        expect(intent.kind).toBe("reduce");
         expect(intent.payload["type"]).toBe("place-order");
         expect(intent.payload["side"]).toBe("BUY");
+        expect(intent.payload["tradeSide"]).toBe("CLOSE");
+        expect(intent.payload["reduceOnly"]).toBe(false);
         expect(intent.payload).not.toHaveProperty("posSide");
         // One decision, one read: the envelope branch and the UTA spread
         // must agree, so the venue is read exactly once per close.

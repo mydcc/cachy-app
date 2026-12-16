@@ -123,7 +123,8 @@ describe('TradeService Flash Close Reproduction', () => {
     // It is a POST /api/orders — FEAT-0405 A5b carries the action in `?action=`,
     // which is where the route resolves the signature shape from.
     expect(firstCallArgs[0]).toBe('/api/orders?action=place-order');
-    expect(firstBody.reduceOnly).toBe(true);
+    expect(firstBody.tradeSide).toBe('CLOSE');
+    expect(firstBody.reduceOnly).toBe(false);
 
     const secondCallArgs = vi.mocked(global.fetch).mock.calls[1];
     expect(JSON.parse(secondCallArgs[1].body).type).toBe('cancel-all');
