@@ -170,6 +170,7 @@
     "controlCenter": {
       "title": "Automation",
       "automationTitle": "Automation",
+      "liveBadge": "Live",
       "paperBadge": "Paper",
       "description": "Armed alerts, their firing log, and the bots that act on them.",
       "unreadAria": "{label}, {count} unread",
@@ -1334,6 +1335,27 @@
       "startRefused": "The trigger fired, but the start was refused: {reason} It was not retried.",
       "resumeAnyway": "Resume anyway",
       "leverageMissing": "This grid states no leverage of its own. It opens nothing new until you edit it and set one; its open levels keep closing.",
+      "mode": {
+        "live": "Live",
+        "paper": "Paper"
+      },
+      "liveAction": {
+        "start": {
+          "title": "Start live grid “{name}”?",
+          "confirm": "Start live",
+          "confirmAnyway": "Start live anyway"
+        },
+        "arm": {
+          "title": "Arm live grid “{name}”?",
+          "confirm": "Arm live",
+          "confirmAnyway": "Arm live anyway"
+        },
+        "resume": {
+          "title": "Resume live grid “{name}”?",
+          "confirm": "Resume live",
+          "confirmAnyway": "Resume live anyway"
+        }
+      },
       "runLive": {
         "action": "Run live",
         "title": "Run “{name}” on a live account?",

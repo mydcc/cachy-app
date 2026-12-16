@@ -37,6 +37,7 @@
     } from "../../../lib/alerts/lifecycleLabels";
     import { isSilentSet } from "../../../lib/alerts/effectiveChannels";
     import { ruleEffectiveChannels } from "../../../stores/alertDelivery";
+    import RowConfirm from "../../shared/RowConfirm.svelte";
     import type { ManageRow } from "./manageView";
     import { KIND_KEYS, STATUS_KEYS } from "./manageView";
 
@@ -137,18 +138,11 @@
       meant for the row cannot remove an armed alarm unread.
     */
     let confirmingDelete = $state(false);
-    let confirmElement: HTMLElement | null = $state(null);
     let deleteButton: HTMLButtonElement | null = null;
 
     function requestDelete() {
         confirmingDelete = true;
     }
-
-    // The question takes focus the moment it exists. No listener is
-    // registered, so there is nothing to clean up.
-    $effect(() => {
-        confirmElement?.focus();
-    });
 
     function cancelDelete() {
         confirmingDelete = false;
@@ -159,14 +153,6 @@
     function confirmDelete() {
         confirmingDelete = false;
         onDelete(row.id);
-    }
-
-    function onConfirmKeydown(event: KeyboardEvent) {
-        if (event.key !== "Escape") return;
-        // Escape answers the question; it must not also close the window.
-        event.preventDefault();
-        event.stopPropagation();
-        cancelDelete();
     }
 </script>
 
@@ -327,15 +313,7 @@
 {#if confirmingDelete}
 <tr class="confirm-row">
     <td colspan="8">
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-            class="inline-confirm"
-            role="alert"
-            tabindex="-1"
-            bind:this={confirmElement}
-            onkeydown={onConfirmKeydown}
-            data-testid={`alert-delete-confirm-${row.id}`}
-        >
+        <RowConfirm oncancel={cancelDelete} testid={`alert-delete-confirm-${row.id}`}>
             <span>
                 {$_("dashboard.alerts.deleteConfirm", {
                     values: { name: row.rule.name || row.symbol },
@@ -347,7 +325,7 @@
             <button type="button" class="confirm-btn" onclick={cancelDelete}>
                 {$_("common.cancel")}
             </button>
-        </div>
+        </RowConfirm>
     </td>
 </tr>
 {/if}
@@ -554,18 +532,6 @@
 
     .confirm-row td {
         white-space: normal;
-    }
-
-    .inline-confirm {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        flex-wrap: wrap;
-        padding: var(--space-2);
-        border: 1px solid var(--warning-ink);
-        border-radius: var(--radius-sm);
-        color: var(--warning-ink);
-        font-size: 0.75rem;
     }
 
     .confirm-btn {

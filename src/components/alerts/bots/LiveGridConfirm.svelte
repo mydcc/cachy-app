@@ -36,14 +36,20 @@
     import { logger } from "../../../services/logger";
     import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import Button from "../../shared/Button.svelte";
+    import RowConfirm from "../../shared/RowConfirm.svelte";
+
+    /** BUG-0975 — which press the question belongs to. */
+    type Mode = "runLive" | "start" | "arm" | "resume";
 
     let {
+        mode = "runLive",
         grid,
         accountName,
         limits,
         onrun,
         onclose,
     }: {
+        mode?: Mode;
         grid: GridDocument;
         accountName: string;
         limits: LiveGridLimits;
@@ -58,6 +64,31 @@
         maxLiveGridBudgetUsdt: "settings.risk.liveGrids.maxLiveGridBudget",
         maxLiveGridsTotalBudgetUsdt: "settings.risk.liveGrids.maxLiveGridsTotalBudget",
     };
+
+    const COPY: Record<Mode, { title: TranslationKey; confirm: TranslationKey; anyway: TranslationKey }> = {
+        runLive: {
+            title: "botsList.grid.runLive.title",
+            confirm: "botsList.grid.runLive.confirm",
+            anyway: "botsList.grid.runLive.confirmAnyway",
+        },
+        start: {
+            title: "botsList.grid.liveAction.start.title",
+            confirm: "botsList.grid.liveAction.start.confirm",
+            anyway: "botsList.grid.liveAction.start.confirmAnyway",
+        },
+        arm: {
+            title: "botsList.grid.liveAction.arm.title",
+            confirm: "botsList.grid.liveAction.arm.confirm",
+            anyway: "botsList.grid.liveAction.arm.confirmAnyway",
+        },
+        resume: {
+            title: "botsList.grid.liveAction.resume.title",
+            confirm: "botsList.grid.liveAction.resume.confirm",
+            anyway: "botsList.grid.liveAction.resume.confirmAnyway",
+        },
+    };
+    let copy = $derived(COPY[mode]);
+    let title = $derived($_(copy.title, { values: { name: grid.name } }));
 
     const instanceId = $props.id();
     let busy = $state(false);
@@ -95,8 +126,9 @@
                 onclose();
                 return;
             }
-            refusal = gridRefusalKey(result.reason);
-            offer = gridRiskOffer(result.reason, "start", "armed");
+            // A live grid's failure is never about the paper book (BUG-0910).
+            refusal = gridRefusalKey(result.reason, mode !== "runLive");
+            offer = gridRiskOffer(result.reason, mode === "resume" ? "resume" : "start", "armed");
         } catch (e) {
             logger.error("alerts", "[Automation] Running a grid live failed", e);
             refusal = "settings.automation.grid.startFailed";
@@ -106,8 +138,10 @@
     }
 </script>
 
-<div class="live-confirm" role="group" aria-label={$_("botsList.grid.runLive.title", { values: { name: grid.name } })} data-testid="live-grid-confirm">
-    <p class="text-sm font-semibold">{$_("botsList.grid.runLive.title", { values: { name: grid.name } })}</p>
+<!-- A run in flight is not left: its refusal would have nowhere to show. -->
+<RowConfirm role="presentation" tone="bare" oncancel={() => { if (!busy) onclose(); }}>
+<div class="live-confirm" role="group" aria-label={title} data-testid="live-grid-confirm">
+    <p class="text-sm font-semibold">{title}</p>
     <dl>
         <dt>{$_("botsList.grid.runLive.account")}</dt>
         <dd data-testid="live-fact-account">{accountName}</dd>
@@ -143,10 +177,11 @@
             {$_("botsList.grid.runLive.cancel")}
         </Button>
         <Button variant="danger" size="xs" onClick={() => void run()} disabled={busy} id={`live-grid-run-${instanceId}`}>
-            {$_(offer ? "botsList.grid.runLive.confirmAnyway" : "botsList.grid.runLive.confirm")}
+            {$_(offer ? copy.anyway : copy.confirm)}
         </Button>
     </div>
 </div>
+</RowConfirm>
 
 <style>
     .live-confirm {

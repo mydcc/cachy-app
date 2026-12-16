@@ -124,6 +124,7 @@ import BotsList from "./BotsList.svelte";
 import { alertState } from "../../stores/alerts.svelte";
 import { botsState } from "../../stores/botsState.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
+import { riskState } from "../../stores/riskLimits.svelte";
 import { settingsState } from "../../stores/settings.svelte";
 import { gridRuntime } from "../../services/alertEngine/gridRuntime";
 import { liveBotAccount } from "../../services/alertEngine/botAccount";
@@ -1269,6 +1270,37 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
 
             expect(row()).not.toBeNull();
             expect(has("grid-trend-blocked")).toBe(shown);
+        });
+
+        it.each([
+            ["the bound account", "acc-1", true],
+            ["another account", "acc-2", false],
+        ])("BUG-0975 — resumes a live grid only after the confirmation, on %s", async (_case, active, allowed) => {
+            const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
+            const account = (id: string) => ({ ...before.accounts[0], id, exchange: "bitunix" as const });
+            settingsState.accounts = [account("acc-1"), account("acc-2")];
+            settingsState.activeAccountId = active;
+        riskState.setLiveGridsEnabled(true);
+            try {
+                vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+                resumeGridBotMock.mockClear();
+                seedLive("paused");
+                render();
+                const dialog = () => row()!.querySelector('[data-testid="live-grid-confirm"]');
+
+                row()!.querySelector<HTMLButtonElement>('[data-testid="grid-pause-toggle"]')!.click();
+                flushSync();
+
+                expect(resumeGridBotMock).not.toHaveBeenCalled();
+                expect(dialog() !== null).toBe(allowed);
+                if (!allowed) return;
+                row()!.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+                await vi.waitFor(() => expect(resumeGridBotMock).toHaveBeenCalledWith("grid-live"));
+            } finally {
+                settingsState.accounts = before.accounts;
+                riskState.setLiveGridsEnabled(false);
+        settingsState.activeAccountId = before.id;
+            }
         });
 
         it("offers no start for a live grid, which needs its own confirmation", () => {

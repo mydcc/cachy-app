@@ -53,6 +53,7 @@
     import { tradeState } from "../../../stores/trade.svelte";
     import { uiState } from "../../../stores/ui.svelte";
     import { paperState } from "../../../stores/paperTrading.svelte";
+    import { alertState } from "../../../stores/alerts.svelte";
     import type { TranslationKey } from "../../../locales/schema";
 
     let { window: win }: { window?: WindowBase } = $props();
@@ -289,7 +290,9 @@
                 <h1>{$_("dashboard.controlCenter.automationTitle")}</h1>
                 <!-- BUG-0915: with paper trading off, a live grid may run here. -->
                 {#if paperState.enabled}
-                    <span class="cc-paper-badge">{$_("dashboard.controlCenter.paperBadge")}</span>
+                    <span class="cc-paper-badge" data-testid="cc-mode">{$_("dashboard.controlCenter.paperBadge")}</span>
+                {:else}
+                    <span class="cc-live-badge" data-testid="cc-mode">{$_("dashboard.controlCenter.liveBadge")}</span>
                 {/if}
             </div>
             <!--
@@ -346,6 +349,16 @@
             </button>
         </div>
     </div>
+
+    <!--
+      BUG-0975 — a failed engine evaluates nothing while the rows still read
+      "Armed". The open inspector says so itself.
+    -->
+    {#if alertState.engineStatus === "failed" && !inspectorOpen}
+        <div class="cc-engine-warning" role="alert" data-testid="cc-engine-warning">
+            {$_("dashboard.alerts.engineUnavailableHint")}
+        </div>
+    {/if}
 
     <div class="cc-main">
         <div
@@ -488,7 +501,16 @@
         font-weight: 650;
         letter-spacing: -0.02em;
     }
-    .cc-paper-badge {
+    .cc-engine-warning {
+        flex-shrink: 0;
+        padding: var(--space-2) var(--space-3);
+        border: 1px solid var(--warning-color);
+        border-radius: var(--radius-sm);
+        color: var(--text-primary);
+        font-size: 0.78rem;
+    }
+    .cc-paper-badge,
+    .cc-live-badge {
         display: inline-flex;
         align-items: center;
         min-block-size: 1.25rem;
@@ -499,6 +521,9 @@
         font-size: 0.62rem;
         font-weight: 700;
         letter-spacing: 0.08em;
+    }
+    .cc-live-badge {
+        color: var(--text-primary);
     }
     .cc-summary {
         display: flex;

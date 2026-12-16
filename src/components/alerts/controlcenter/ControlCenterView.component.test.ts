@@ -288,6 +288,31 @@ describe("FEAT-0749: ControlCenterView", () => {
     }
   });
 
+  it("BUG-0975 — warns about a failed engine without an open inspector", () => {
+    const before = alertState.engineStatus;
+    alertState.engineStatus = "failed";
+    try {
+      render();
+
+      expect(target.querySelector('[data-testid="cc-engine-warning"]')?.textContent?.trim()).toBe(
+        translate("dashboard.alerts.engineUnavailableHint"),
+      );
+    } finally {
+      alertState.engineStatus = before;
+    }
+  });
+
+  it("BUG-0975 — says Live in the header while paper trading is off", () => {
+    paperState.setEnabled(false);
+    try {
+      render();
+
+      expect(target.querySelector('[data-testid="cc-mode"]')?.textContent?.trim()).toBe("Live");
+    } finally {
+      paperState.setEnabled(true);
+    }
+  });
+
   it("keeps one persistent paper badge in the header across every tab", () => {
         paperState.setEnabled(true);
         try {

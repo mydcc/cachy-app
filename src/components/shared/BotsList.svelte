@@ -45,6 +45,9 @@
     type SentenceTranslator,
   } from "../../lib/rules/ruleSentence";
   import type { GridDocument, GridSide, RuleDocument } from "../../lib/rules/types";
+  import LiveGridConfirm from "../alerts/bots/LiveGridConfirm.svelte";
+  import type { GridActionResult, GridStartOptions } from "../../services/alertEngine/gridRuntime";
+  import { riskState } from "../../stores/riskLimits.svelte";
   import type { BotLifeState } from "../../services/alertEngine/botState";
   import type { GridLifeState, GridLifeStatus } from "../../services/alertEngine/gridState";
   import { readBots, setBotEnabled } from "../../services/alertEngine/botStore";
@@ -770,8 +773,91 @@
     if (asked?.life.status === "account_unavailable") stopConfirmGridId = null;
   });
 
+  /**
+   * BUG-0975 — a live resume waiting for its answer, for the one account it
+   * names. A start stays with the desk.
+   */
+  let liveResume = $state<{
+    grid: GridDocument;
+    accountId: string;
+    accountName: string;
+    answered: boolean;
+    trigger: HTMLButtonElement;
+  } | null>(null);
+  let runningResumeId = $state<string | null>(null);
+
+  function liveBoundAccount(gridId: string) {
+    if (paperState.enabled || !riskState.liveGridsEnabled) return null;
+    const account = activeAccount();
+    if (account?.exchange !== "bitunix") return null;
+    const bound = readGridStates()[gridId]?.liveAccountId;
+    return bound === undefined || bound === account.id ? account : null;
+  }
+
+  function askResume(row: GridRow, trigger: HTMLButtonElement): void {
+    if (runningResumeId !== null) return;
+    delete gridErrorById[row.id];
+    stopConfirmGridId = null;
+    liveResume = null;
+    const grid = readGrids().find((candidate) => candidate.id === row.id);
+    const account = liveBoundAccount(row.id);
+    if (!grid || !account) {
+      const reason = riskState.liveGridsEnabled ? "account_unavailable" : "live-not-ready:live-grids-off";
+      gridErrorById[row.id] = $_(gridRefusalKey(reason, true));
+      return;
+    }
+    liveResume = { grid, accountId: account.id, accountName: account.name, answered: false, trigger };
+  }
+
+  async function runResumeAsked(options?: GridStartOptions): Promise<GridActionResult> {
+    const asked = liveResume;
+    if (!asked || liveBoundAccount(asked.grid.id)?.id !== asked.accountId) {
+      return { ok: false, reason: "account_unavailable" };
+    }
+    const id = asked.grid.id;
+    const stored = readGrids().find((grid) => grid.id === id);
+    if (JSON.stringify(stored) !== JSON.stringify(asked.grid)) {
+      return { ok: false, reason: "grid-changed" };
+    }
+    asked.answered = true;
+    runningResumeId = id;
+    pendingGridIds.add(id);
+    try {
+      const res = options ? await resumeGridBot(id, options) : await resumeGridBot(id);
+      // The question was withdrawn while it ran: the row says what happened.
+      if (!res.ok && liveResume !== asked) gridErrorById[id] = $_(gridRefusalKey(res.reason, true));
+      return res;
+    } finally {
+      runningResumeId = null;
+      pendingGridIds.delete(id);
+      alertState.gridsVersion += 1;
+    }
+  }
+
+  function closeResume(): void {
+    const asked = liveResume;
+    liveResume = null;
+    if (asked?.trigger.isConnected) asked.trigger.focus();
+  }
+
+  let executingId = $derived(
+    paperState.enabled || !riskState.liveGridsEnabled ? null : (activeAccount()?.id ?? null),
+  );
+  $effect(() => {
+    void executingId;
+    liveResume = null;
+  });
+
+  $effect(() => {
+    const asked = liveResume;
+    if (!asked || asked.answered || runningResumeId === asked.grid.id) return;
+    const status = gridRowList.find((row) => row.id === asked.grid.id)?.life.status;
+    if (status !== "paused") liveResume = null;
+  });
+
   function requestStopGrid(row: GridRow): void {
     delete gridErrorById[row.id];
+    if (runningResumeId === null) liveResume = null;
     stopConfirmGridId = row.id;
   }
 
@@ -884,6 +970,14 @@
                 <span class="font-bold text-sm text-[var(--text-primary)] truncate">
                   {row.name}
                 </span>
+                <span
+                  class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border"
+                  class:border-[var(--warning-color)]={row.live}
+                  class:border-[var(--border-color)]={!row.live}
+                  data-testid="grid-mode-{row.id}"
+                >
+                  {$_(row.live ? "botsList.grid.mode.live" : "botsList.grid.mode.paper")}
+                </span>
                 <span class="text-xs text-[var(--text-secondary)]">
                   {row.symbol}
                   {row.side === "long" ? $_("botsList.grid.sideLong") : row.side === "short" ? $_("botsList.grid.sideShort") : $_("botsList.grid.sideNeutral")}
@@ -938,7 +1032,10 @@
                       aria-label={row.life.status === "paused"
                         ? $_("botsList.resumeNamed", { values: { name: row.name } })
                         : $_("botsList.pauseNamed", { values: { name: row.name } })}
-                      onclick={() => void handleTogglePauseGrid(row)}
+                      onclick={(event) =>
+                        row.live && row.life.status === "paused"
+                          ? askResume(row, event.currentTarget)
+                          : void handleTogglePauseGrid(row)}
                       disabled={pendingGridIds.has(row.id)}
                     >
                       {row.life.status === "paused" ? $_("botsList.resume") : $_("botsList.pause")}
@@ -959,6 +1056,17 @@
                 </div>
               {/if}
             </div>
+
+            {#if liveResume?.grid.id === row.id}
+              <LiveGridConfirm
+                mode="resume"
+                grid={liveResume.grid}
+                accountName={liveResume.accountName}
+                limits={riskState.liveGridLimits()}
+                onrun={runResumeAsked}
+                onclose={closeResume}
+              />
+            {/if}
 
             {#if stopConfirmGridId === row.id && !row.readOnly && row.life.status !== "account_unavailable"}
               <p
@@ -1083,8 +1191,12 @@
                   type="button"
                   class="self-start rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-0.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors"
                   data-testid="grid-start-anyway-{row.id}"
-                  onclick={() =>
-                    offer.action === "resume" ? handleTogglePauseGrid(row, offer) : handleStartGrid(row, offer)}
+                  onclick={(event) =>
+                    row.live && offer.action === "resume"
+                      ? askResume(row, event.currentTarget)
+                      : offer.action === "resume"
+                        ? handleTogglePauseGrid(row, offer)
+                        : handleStartGrid(row, offer)}
                 >
                   {offer.action === "resume"
                     ? $_("botsList.grid.resumeAnyway")
