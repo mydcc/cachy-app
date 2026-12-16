@@ -337,7 +337,7 @@
 
                 <SettingsGrid gap="gap-4">
                     <!-- Context Toggles -->
-                    <label class="toggle-card border-l-4 border-l-[var(--accent-color)] gap-3" data-setting-id="ai.behavior.shareTradeContext">
+                    <label class="toggle-card border-l-4 border-l-[var(--accent-ink)] gap-3" data-setting-id="ai.behavior.shareTradeContext">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.ai.shareTradeContext")}</span
@@ -357,7 +357,7 @@
                       two admit different payloads in different directions.
                       The accent border marks both as Class A egress consent.
                     -->
-                    <label class="toggle-card border-l-4 border-l-[var(--accent-color)] gap-3" data-setting-id="ai.behavior.ruleAuthoringEgress">
+                    <label class="toggle-card border-l-4 border-l-[var(--accent-ink)] gap-3" data-setting-id="ai.behavior.ruleAuthoringEgress">
                         <div class="flex flex-col min-w-0 flex-1">
                             <span class="text-sm font-medium"
                                 >{$_("settings.ai.ruleAuthoringEgress")}</span

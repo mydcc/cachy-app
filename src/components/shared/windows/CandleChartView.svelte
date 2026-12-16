@@ -1775,7 +1775,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                         </button>
                         <button
                             type="button"
-                            class="text-xs px-0.5 hover:scale-125 transition-transform outline-none cursor-pointer {isFav ? 'text-[var(--warning-ink)] font-bold' : 'text-[var(--text-secondary)] opacity-40 hover:opacity-100'}"
+                            class="text-xs px-0.5 hover:scale-125 transition-transform outline-none cursor-pointer {isFav ? 'text-[var(--warning-ink)] font-bold' : 'text-[var(--text-secondary)]'}"
                             onclick={(e) => toggleFavorite(tf, e)}
                             title={isFav ? $_("marketOverview.tooltips.removeFavorite") : $_("marketOverview.tooltips.addFavorite")}
                         >

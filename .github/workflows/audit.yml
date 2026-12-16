@@ -318,7 +318,7 @@ jobs:
   e2e-contrast:
     name: Theme Contrast E2E (Chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
     steps:
       - uses: actions/checkout@v6

@@ -77,13 +77,13 @@
     disabled={!isPro || isBusy || isLoading}
 >
     {#if !isPro}
-        <span class="opacity-70">🔒</span>
+        <span>🔒</span>
     {:else if isBusy || isLoading}
         <div
             class="animate-spin h-3.5 w-3.5 border-2 border-current border-t-transparent rounded-full"
         ></div>
     {:else}
-        <span class="opacity-70">{@html icons.refresh}</span>
+        <span>{@html icons.refresh}</span>
     {/if}
     <span>{label}</span>
 </Button>

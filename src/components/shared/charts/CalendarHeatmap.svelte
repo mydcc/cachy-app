@@ -299,7 +299,7 @@
     {#if hoveredEntry}
       <div class="text-left">
         <div class="text-[var(--text-secondary)] text-xs mb-1">{hoveredDateStr}</div>
-        <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-color, #10b981)' : hoveredEntry.pnl < 0 ? 'var(--danger-color, #ef4444)' : 'var(--text-secondary, #94a3b8)'}">
+        <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-ink, #10b981)' : hoveredEntry.pnl < 0 ? 'var(--danger-ink, #ef4444)' : 'var(--text-secondary, #94a3b8)'}">
           {$_("charts.pnlLabel")} ${(hoveredEntry.pnl ?? 0).toFixed(2)}
         </div>
         <div class="text-[var(--text-primary)] text-xs">

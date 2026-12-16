@@ -849,7 +849,7 @@
 <footer
   class="relative z-10 w-full text-center py-6 px-4 text-xs md:text-sm text-[var(--text-secondary)] flex flex-wrap items-center justify-center gap-x-4 gap-y-2"
 >
-  <span class="opacity-80">{$_("app.version")} {APP_VERSION}</span>
+  <span class="text-[var(--text-secondary)]">{$_("app.version")} {APP_VERSION}</span>
   <span class="opacity-30 select-none hidden sm:inline" aria-hidden="true">•</span>
   <div class="flex items-center gap-3">
     <a

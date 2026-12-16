@@ -2567,7 +2567,7 @@ textarea.input-field {
 .input-field:disabled {
   background-color: var(--bg-secondary);
   cursor: not-allowed;
-  opacity: 0.7;
+  opacity: 0.75;
 }
 
 .input-field.invalid {
@@ -2949,6 +2949,13 @@ input[type="number"] {
 
 .btn-base.btn-ghost-danger:hover:not(:disabled):not([aria-disabled="true"]) {
   text-decoration: underline;
+}
+
+/* A disabled ghost-danger keeps the shared inactive ink so the 0.75 opacity
+   floor stays above 3:1 even in themes where danger-ink sits at AA. */
+.btn-base.btn-ghost-danger:disabled,
+.btn-base.btn-ghost-danger[aria-disabled="true"] {
+  color: var(--text-secondary);
 }
 
 /*

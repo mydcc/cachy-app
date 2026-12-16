@@ -305,7 +305,7 @@
             handleAccountSizeInput,
             onboardingService.trackFirstInput,
           )}
-          class="input-field w-full px-3 rounded-md text-sm {unconfirmed ? 'opacity-50' : ''}"
+          class="input-field w-full px-3 rounded-md text-sm"
           aria-describedby={unconfirmed || isManual ? "account-size-state" : undefined}
           placeholder={$_("dashboard.portfolioInputs.accountSizePlaceholder")}
         />

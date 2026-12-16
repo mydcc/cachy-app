@@ -415,7 +415,7 @@
         color: var(--text-primary);
     }
     .test-btn:disabled {
-        opacity: 0.5;
+        opacity: 0.75;
         cursor: not-allowed;
     }
     .test-status {

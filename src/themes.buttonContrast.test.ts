@@ -47,6 +47,7 @@ import type { Rgb } from "./lib/themeColors";
 import {
     focusIndicatorSites,
     mixedSemanticPairs,
+    rawSemanticForegroundSites,
     rawSemanticPairSites,
     tintedSemanticPairSites,
 } from "./tests/helpers/contrastScan";
@@ -596,6 +597,10 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
         ).toBe(true);
         expect(opacity).toBeGreaterThan(0);
         expect(opacity, "a disabled state must stay visibly distinct").toBeLessThan(1);
+        expect(
+            opacity,
+            "a disabled button must stay at or above the 0.75 readability floor",
+        ).toBeGreaterThanOrEqual(0.75);
 
         const scopes = themeScopes(parseBlocks(readThemesCss()));
         const failures: string[] = [];
@@ -939,5 +944,221 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
         }
 
         expect(failures, "warning label wiring").toEqual([]);
+    });
+
+    it("keeps disabled control opacity at or above the 0.75 floor", () => {
+        const root = join(process.cwd(), "src");
+        const files = readdirSync(root, { recursive: true, encoding: "utf-8" })
+            .filter((path) => /\.(svelte|css)$/.test(path))
+            .map((path) => ({
+                path: `src/${path}`,
+                source: readFileSync(join(root, path), "utf-8"),
+            }));
+        const failures: string[] = [];
+
+        for (const { path, source } of files) {
+            for (const match of source.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+                const selector = match[1].replace(/\s+/g, " ").trim();
+                if (!/:disabled|\[aria-disabled=["']true["']\]|\.unavailable\b/.test(selector)) {
+                    continue;
+                }
+                const opacity = /opacity\s*:\s*([\d.]+)/.exec(match[2]);
+                if (opacity && Number(opacity[1]) < 0.75) {
+                    failures.push(
+                        `${path} ${selector}: disabled opacity ${opacity[1]} < 0.75`,
+                    );
+                }
+            }
+            for (const match of source.matchAll(
+                /(?:disabled|aria-disabled):opacity-(\d+)/g,
+            )) {
+                if (Number(match[1]) < 75) {
+                    failures.push(
+                        `${path}: disabled:opacity-${match[1]} < 75`,
+                    );
+                }
+            }
+        }
+
+        expect(
+            failures,
+            "disabled controls below the 0.75 readability floor",
+        ).toEqual([]);
+    });
+
+    it("keeps transparent and outlined button variants readable when disabled", () => {
+        const opacity = disabledButtonOpacity();
+        const scopes = themeScopes(parseBlocks(readThemesCss()));
+        const variants: ReadonlyArray<{
+            name: string;
+            fill: string | null;
+            text: string;
+        }> = [
+            { name: "ghost", fill: null, text: "--accent-ink" },
+            // `.btn-base.btn-ghost-danger:disabled` switches to the shared
+            // inactive ink; its danger colour misses 3:1 at 0.75 opacity in
+            // ever and matrix.
+            { name: "ghost-danger", fill: null, text: "--text-secondary" },
+            { name: "ghost-muted", fill: null, text: "--text-secondary" },
+            { name: "outline-accent", fill: null, text: "--accent-ink" },
+            { name: "outline", fill: "--bg-tertiary", text: "--text-primary" },
+        ];
+        const failures: string[] = [];
+
+        for (const marker of themeMarkers(scopes)) {
+            for (const variant of variants) {
+                const text = measurableColour(
+                    variant.text,
+                    marker.scope,
+                    marker.label,
+                    failures,
+                );
+                const fill = variant.fill
+                    ? measurableColour(
+                          variant.fill,
+                          marker.scope,
+                          marker.label,
+                          failures,
+                      )
+                    : null;
+                if (!text) continue;
+                for (const surfaceToken of SURFACE_TOKENS) {
+                    const backdrops = backdropColours(surfaceToken, marker.scope);
+                    if (backdrops.length === 0) {
+                        failures.push(
+                            `${marker.label}: ${surfaceToken} is not a measurable backdrop`,
+                        );
+                        continue;
+                    }
+                    for (const backdrop of backdrops) {
+                        const textPixel = compositeOver(text, backdrop, opacity);
+                        const fillPixel = fill
+                            ? compositeOver(fill, backdrop, opacity)
+                            : backdrop;
+                        const ratio = contrastRatio(fillPixel, textPixel);
+                        if (ratio < MIN_DISABLED_CONTRAST) {
+                            failures.push(
+                                `${marker.label}: disabled .btn-${variant.name} over ` +
+                                    `${surfaceToken} is ${ratio.toFixed(2)}:1`,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        expect(
+            failures,
+            `disabled button variants below ${MIN_DISABLED_CONTRAST}:1`,
+        ).toEqual([]);
+    });
+
+    it("keeps raw semantic colour off foreground text in every source form", () => {
+        const root = join(process.cwd(), "src");
+        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
+            .filter(
+                (path) =>
+                    /\.(svelte|css|ts)$/.test(path) &&
+                    !/\.(test|spec)\.ts$/.test(path) &&
+                    !path.includes("tests/helpers/"),
+            )
+            .flatMap((path) =>
+                rawSemanticForegroundSites(
+                    `src/${path}`,
+                    readFileSync(join(root, path), "utf-8"),
+                ),
+            );
+        expect(
+            found,
+            "foreground text must use --<role>-ink or --text-* tokens",
+        ).toEqual([]);
+    });
+
+    it("scans dynamic classes, scripts, inline styles, SVG text and TS maps", () => {
+        const failing = new Map([["danger", [".x 1.0:1"]]]);
+
+        const dynamic = [
+            '<div class="bg-[var(--danger-color)] {err ? \'text-[var(--text-on-danger)]\' : \'\'}"></div>',
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", dynamic, failing.keys())).toEqual([
+            "x.svelte:1 danger utility pair",
+        ]);
+
+        const script = [
+            "<script>",
+            '  const cls = "bg-[var(--danger-color)] text-[var(--text-on-danger)]";',
+            "</script>",
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", script, failing.keys())).toEqual([
+            "x.svelte:2 danger utility pair",
+        ]);
+
+        const tsMap = [
+            'export const cls = "bg-[var(--danger-color)] text-[var(--text-on-danger)]";',
+        ].join("\n");
+        expect(rawSemanticPairSites("x.ts", tsMap, failing.keys())).toEqual([
+            "x.ts:1 danger utility pair",
+        ]);
+
+        const inline = [
+            '<div style:background="var(--danger-color)" style:color="var(--text-on-danger)"></div>',
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", inline, failing.keys())).toEqual([
+            "x.svelte:1 danger style pair",
+        ]);
+
+        const gradient = [
+            "<style>",
+            "  .x { background: linear-gradient(var(--danger-color), transparent); color: var(--text-on-danger); }",
+            "</style>",
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", gradient, failing.keys())).toEqual([
+            "x.svelte .x danger rule pair",
+        ]);
+
+        const legacyTint = [
+            '<button class="bg-[var(--danger-color)] bg-opacity-10 text-[var(--danger-ink)]"></button>',
+        ].join("\n");
+        expect(tintedSemanticPairSites("x.svelte", legacyTint)).toEqual([
+            "x.svelte:1 danger tint pair",
+        ]);
+
+        const focusVariants = [
+            '<button class="focus-visible:ring-[color:var(--accent-color)] focus:border-[var(--accent-color)]"></button>',
+        ].join("\n");
+        expect(focusIndicatorSites("x.svelte", focusVariants)).toEqual([
+            "x.svelte:1 focus-visible:ring-[color:var(--accent-color)]",
+            "x.svelte:1 focus:border-[var(--accent-color)]",
+        ]);
+
+        const focusBorderCss = [
+            "<style>",
+            "  .x:focus { border: 1px solid var(--accent-color); }",
+            "</style>",
+        ].join("\n");
+        expect(focusIndicatorSites("x.svelte", focusBorderCss)).toEqual([
+            "x.svelte .x:focus border",
+        ]);
+
+        const svgText = [
+            '<svg><text fill="var(--danger-color)">x</text></svg>',
+        ].join("\n");
+        expect(rawSemanticForegroundSites("x.svelte", svgText)).toEqual([
+            "x.svelte:1 fill danger",
+        ]);
+
+        const inlineColor = [
+            '<div style:color="var(--danger-color)"></div>',
+        ].join("\n");
+        expect(rawSemanticForegroundSites("x.svelte", inlineColor)).toEqual([
+            "x.svelte:1 style color danger",
+        ]);
+
+        const rawText = [
+            '<span class="text-[var(--danger-color)]"></span>',
+        ].join("\n");
+        expect(rawSemanticForegroundSites("x.svelte", rawText)).toEqual([
+            "x.svelte:1 text-[var(--danger-color)]",
+        ]);
     });
 });

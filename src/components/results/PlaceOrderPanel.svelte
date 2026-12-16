@@ -951,7 +951,7 @@
     border-bottom-color: var(--accent-ink);
   }
   .type-btn:disabled {
-    opacity: 0.35;
+    opacity: 0.75;
     cursor: not-allowed;
   }
   .summary {

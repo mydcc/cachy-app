@@ -133,6 +133,25 @@ describe("FEAT-0023 — unsupported actions are absent, not broken", () => {
         expect(flashCloseButton()).not.toBeNull();
     });
 
+    it("paints the row close action with the gated danger button pair", async () => {
+        component = mount(PositionsList, {
+            target: host,
+            props: { positions: [SAMPLE] },
+        }) as never;
+        await settle();
+
+        const closeButton = host.querySelector<HTMLButtonElement>(
+            '[data-track-id="btn-close-position"]',
+        );
+        expect(closeButton).not.toBeNull();
+        const className = closeButton!.className;
+        expect(className).toContain("bg-[var(--btn-danger-bg)]");
+        expect(className).toContain("text-[var(--btn-danger-text)]");
+        expect(className).toContain("hover:bg-[var(--btn-danger-hover-bg)]");
+        expect(className).not.toContain("--danger-color");
+        expect(className).not.toContain("bg-opacity-");
+    });
+
     it("opens the TP/SL dialog when the handler is wired", async () => {
         const ontpSl = vi.fn();
         component = mount(PositionsList, {

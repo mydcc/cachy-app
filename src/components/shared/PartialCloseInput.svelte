@@ -194,7 +194,7 @@
       onkeydown={onFieldKey}
       aria-invalid={draftErrorKey !== null}
       class="flex-1 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded
-             p-1.5 text-xs font-mono text-[var(--text-primary)] disabled:opacity-50"
+             p-1.5 text-xs font-mono text-[var(--text-primary)] disabled:opacity-75"
     />
   </div>
   {#if draftErrorKey}

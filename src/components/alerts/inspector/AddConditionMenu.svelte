@@ -245,7 +245,7 @@
         outline-offset: 1px;
     }
     .trigger:disabled {
-        opacity: 0.5;
+        opacity: 0.75;
         cursor: not-allowed;
     }
     .panel {

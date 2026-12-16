@@ -1682,7 +1682,7 @@
                     <Button
                         variant="danger"
                         size="sm"
-                        extraClasses="gap-1.5 opacity-80 hover:opacity-100"
+                        extraClasses="gap-1.5"
                         onClick={app.clearJournal}
                     >
                         {@html icons.delete}

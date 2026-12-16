@@ -476,7 +476,7 @@
                       <!-- FEAT-0613 escape: inline text link beside the ATR value, not a control-height button -->
                       <button
                         type="button"
-                        class="text-[10px] underline text-[var(--accent-ink)] hover:opacity-80 cursor-pointer"
+                        class="text-[10px] underline text-[var(--accent-ink)] cursor-pointer"
                         onclick={() => triggerSingleTradeAtrRepair(trade.id)}
                       >
                         {$_("journal.drawer.repairDiagnostics.retryAtr")}

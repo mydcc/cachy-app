@@ -25,8 +25,8 @@
     class:border-2={$locale === "de"}
     class:border-[var(--accent-ink)]={$locale === "de"}
     class:border-transparent={$locale !== "de"}
-    class:opacity-50={$locale !== "de"}
-    class:hover:opacity-100={$locale !== "de"}
+    class:text-[var(--text-primary)]={$locale === "de"}
+    class:text-[var(--text-secondary)]={$locale !== "de"}
     onclick={() => setLocale("de")}
     title={$_("languages.german")}
   >
@@ -37,8 +37,8 @@
     class:border-2={$locale === "en"}
     class:border-[var(--accent-ink)]={$locale === "en"}
     class:border-transparent={$locale !== "en"}
-    class:opacity-50={$locale !== "en"}
-    class:hover:opacity-100={$locale !== "en"}
+    class:text-[var(--text-primary)]={$locale === "en"}
+    class:text-[var(--text-secondary)]={$locale !== "en"}
     onclick={() => setLocale("en")}
     title={$_("languages.english")}
   >

@@ -1375,7 +1375,7 @@
           </li>
         {:else}
           <li
-            class="bg-[var(--bg-primary)] rounded-lg border border-[var(--border-color)] p-2 flex flex-col gap-1 opacity-80"
+            class="bg-[var(--bg-primary)] rounded-lg border border-[var(--border-color)] p-2 flex flex-col gap-1"
             data-testid="bot-row-lingering-{row.position.positionId}"
             data-position-id={row.position.positionId}
           >

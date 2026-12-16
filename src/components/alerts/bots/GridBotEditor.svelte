@@ -1733,7 +1733,7 @@
                 type="button"
                 data-testid="grid-editor-save-start"
                 disabled={startingBusy}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors disabled:opacity-50"
+                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors disabled:opacity-75"
                 onclick={requestSaveAndStart}
             >
                 {t(triggerRow !== null ? "settings.automation.grid.saveAndArm" : "settings.automation.grid.saveAndStart")}

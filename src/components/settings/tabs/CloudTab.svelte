@@ -338,7 +338,7 @@
 
   .cloud-field input:disabled,
   .cloud-input:disabled {
-    opacity: 0.5;
+    opacity: 0.75;
   }
 
 

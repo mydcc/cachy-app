@@ -1021,7 +1021,7 @@
     }
     .rule-add:disabled,
     .rule-add[aria-disabled="true"] {
-        opacity: 0.5;
+        opacity: 0.75;
         cursor: not-allowed;
     }
 </style>

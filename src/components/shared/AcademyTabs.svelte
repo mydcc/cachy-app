@@ -125,7 +125,7 @@
          tabindex={selected ? 0 : -1}
          class="grow shrink-0 basis-0 whitespace-nowrap py-2.5 px-2 text-center text-xs font-black uppercase tracking-widest rounded-md transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)] {selected
             ? 'bg-[var(--bg-tertiary)] text-[var(--accent-ink)] shadow-sm'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--nav-hover-bg)] hover:text-[var(--text-primary)] opacity-70 hover:opacity-100'}"
+            : 'text-[var(--text-secondary)] hover:bg-[var(--nav-hover-bg)] hover:text-[var(--text-primary)]'}"
          onclick={() => onTabChange(tab)}
       >
          <span class="@4xl:hidden">{$_(TAB_SHORT_LABELS[tab])}</span>

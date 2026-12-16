@@ -147,7 +147,7 @@
     aria-describedby={describedBy}
     aria-valuetext={formatValue(value)}
     oninput={handleInput}
-    class="cachy-range w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+    class="cachy-range w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-75"
     style="--range-tone: {toneVar}; --range-fill: {fillPercent}%;"
   />
 

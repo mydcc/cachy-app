@@ -503,7 +503,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="market-overview-card glass-panel rounded-xl shadow-lg border border-[var(--border-color)] p-4 flex flex-col gap-2 min-w-[200px] transition-all relative {isFavoriteTile
-    ? 'cursor-pointer hover:border-[var(--accent-ink)] active:opacity-90'
+    ? 'cursor-pointer hover:border-[var(--accent-ink)]'
     : ''}"
   data-track-id="market-overview-card"
   onclick={loadToCalculator}

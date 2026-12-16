@@ -262,7 +262,7 @@
                 </button>
             </div>
 
-            <div class="text-xs opacity-50 font-mono">
+            <div class="text-xs text-[var(--text-secondary)] font-mono">
                 {$_("symbolPicker.pairsCount", { values: { count: sortedAndFilteredSymbols.length } })}
             </div>
         </div>
@@ -282,7 +282,7 @@
             class="flex items-center gap-4 text-xs text-[var(--text-secondary)]"
         >
             <div class="flex items-center gap-2">
-                <span class="uppercase tracking-wider opacity-60">{$_("symbolPicker.volumeLabel")}:</span>
+                <span class="uppercase tracking-wider">{$_("symbolPicker.volumeLabel")}:</span>
                 <select
                     bind:value={minVolumeStr}
                     class="bg-transparent border border-[var(--input-border-color)] rounded px-2 py-0.5 outline-none"
@@ -296,7 +296,7 @@
 
             <label class="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" bind:checked={hideAlts} />
-                <span class="uppercase tracking-wider opacity-60"
+                <span class="uppercase tracking-wider"
                     >{$_("symbolPicker.hideAlts")}</span
                 >
             </label>
@@ -323,7 +323,7 @@
 
     <div class="symbol-grid overflow-y-auto max-h-[500px] scrollbar-thin pr-1">
         {#if sortedAndFilteredSymbols.length === 0}
-            <div class="text-center py-12 opacity-30">
+            <div class="text-center py-12 text-[var(--text-secondary)]">
                 {$_("symbolPicker.noSymbolsFound")}
             </div>
         {:else}
@@ -338,7 +338,7 @@
                         onkeydown={(e) => e.key === "Enter" && selectSymbol(s)}
                     >
                         <button
-                            class="absolute top-1 right-1 p-1 opacity-40 hover:opacity-100 transition-opacity"
+                            class="absolute top-1 right-1 p-1 text-[var(--text-secondary)] transition-opacity"
                             onclick={(e) => toggleFavorite(e, s)}
                         >
                             {@html isFavorite(s)
@@ -359,7 +359,7 @@
                                 {change >= 0 ? "+" : ""}{change.toFixed(2)}%
                             </span>
                         {:else}
-                            <span class="text-[10px] mt-1 opacity-30">--%</span>
+                            <span class="text-[10px] mt-1 text-[var(--text-secondary)]">--%</span>
                         {/if}
                     </div>
                 {/each}

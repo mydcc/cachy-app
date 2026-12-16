@@ -294,12 +294,11 @@
         font-weight: var(--font-semibold);
         background: var(--bg-tertiary);
         color: var(--text-secondary);
-        opacity: 0.5;
     }
     .cap-on {
         opacity: 1;
         background: color-mix(in srgb, var(--success-color), transparent 85%);
-        color: var(--success-ink);
+        color: var(--text-primary);
     }
     .ctx {
         padding: 1px 6px;
@@ -310,7 +309,7 @@
     }
     .ctx-warn {
         background: color-mix(in srgb, var(--warning-color), transparent 85%);
-        color: var(--warning-ink);
+        color: var(--text-primary);
     }
     .stats-table {
         width: 100%;

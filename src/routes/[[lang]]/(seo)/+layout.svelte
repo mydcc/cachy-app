@@ -30,9 +30,9 @@
 </script>
 
 <div class="min-h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans">
-  <header class="border-b border-[var(--border-color)] bg-[var(--bg-secondary)] sticky top-0 z-50 backdrop-blur-md bg-opacity-80">
+  <header class="border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/80 sticky top-0 z-50 backdrop-blur-md">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <a href={lang === 'de' ? '/de/academy' : '/academy'} class="flex items-center gap-3 hover:opacity-80 transition-opacity">
+      <a href={lang === 'de' ? '/de/academy' : '/academy'} class="flex items-center gap-3 hover:text-[var(--accent-ink)] transition-colors">
         <CachyIcon class="h-8 w-8" />
         <span class="text-xl font-bold tracking-tight">{dict.app.title}</span>
       </a>

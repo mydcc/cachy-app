@@ -683,7 +683,7 @@
         resize: vertical;
     }
     .prose-input:disabled {
-        opacity: 0.5;
+        opacity: 0.75;
     }
     .payload,
     .draft {
@@ -779,7 +779,7 @@
     }
     .send-btn:disabled,
     .ghost-btn:disabled {
-        opacity: 0.5;
+        opacity: 0.75;
         cursor: not-allowed;
     }
     .sentence-text {

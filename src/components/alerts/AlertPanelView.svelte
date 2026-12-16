@@ -991,7 +991,7 @@
         color: var(--text-primary);
     }
     .tool:disabled {
-        opacity: 0.5;
+        opacity: 0.75;
         cursor: not-allowed;
     }
     .tool:focus-visible,
@@ -1157,7 +1157,7 @@
         outline-offset: 2px;
     }
     .arm-btn:disabled {
-        opacity: 0.5;
+        opacity: 0.75;
         cursor: not-allowed;
     }
 </style>

@@ -221,7 +221,7 @@
                 >
                     {#if !isBubble && !isActionMsg}
                         <div
-                            class="mb-1 text-[10px] uppercase font-bold tracking-wider opacity-60"
+                            class="mb-1 text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]"
                         >
                             {msg.role === "user" ? $_("assistant.roleYou") : $_("assistant.roleAi")}
                         </div>
@@ -340,11 +340,11 @@
                                     </div>
                                 {/if}
                             {:else if msg.content.includes("[✅") || msg.content.includes("[❌")}
-                                <div class="text-[0.7rem] opacity-50 italic">
+                                <div class="text-[0.7rem] text-[var(--text-secondary)] italic">
                                     {msg.content.replace(/\[|\]/g, "")}
                                 </div>
                             {:else}
-                                <div class="text-[0.75rem] opacity-60">
+                                <div class="text-[0.75rem] text-[var(--text-secondary)]">
                                     {msg.content}
                                 </div>
                             {/if}
@@ -359,7 +359,7 @@
                         })}</span
                     >
                     {#if msg.role === "assistant" && msg.usage}
-                        <span class="text-[0.65rem] opacity-50 mt-0.5">
+                        <span class="text-[0.65rem] text-[var(--text-secondary)] mt-0.5">
                             {formatUsage(msg.usage)}
                         </span>
                     {/if}
@@ -439,7 +439,7 @@
             >
                 <div class="text-3xl mb-3">🔑</div>
                 <h3 class="text-lg font-bold mb-2">{$_("assistant.setupRequired")}</h3>
-                <p class="text-sm opacity-70 mb-4">
+                <p class="text-sm text-[var(--text-secondary)] mb-4">
                     {$_("assistant.setupDescription", { values: { provider: setupProviderLabel } })}
                 </p>
             </div>
@@ -560,13 +560,13 @@
                 class:is-warning={isRateLimit}
             >
                 {#if isRateLimit}<div
-                        class="flex items-center gap-1.5 opacity-90"
+                        class="flex items-center gap-1.5"
                     >
                         <span>⚠️</span><span
                             >{$_("assistant.errorQuotaExceeded")}</span
                         >
                     </div>
-                    <div class="opacity-80">{shownError}</div>
+                    <div>{shownError}</div>
                 {:else}{errorMessage
                         ? $_(errorMessage as TranslationKey) || errorMessage
                         : shownError}{/if}
@@ -726,7 +726,7 @@
 
     .timestamp {
         font-size: 9px;
-        opacity: 0.4;
+        color: var(--text-secondary);
         margin-top: 4px;
         font-family: monospace;
     }
@@ -737,7 +737,7 @@
         align-items: center;
         justify-content: center;
         height: 100%;
-        opacity: 0.3;
+        color: var(--text-secondary);
     }
 
     .note-card {
@@ -750,7 +750,7 @@
 
     .note-date {
         font-size: 9px;
-        opacity: 0.5;
+        color: var(--text-secondary);
         text-align: right;
         margin-top: 8px;
     }
@@ -939,7 +939,7 @@
         color: var(--text-primary);
     }
     .context-toggle .divider {
-        opacity: 0.3;
+        color: var(--text-secondary);
     }
     .context-toggle .chevron {
         font-size: 8px;

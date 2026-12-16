@@ -88,7 +88,7 @@
         transition: opacity 0.3s;
     }
     .card-body.disabled {
-        opacity: 0.5; /* Visual cue that it is disabled */
+        opacity: 0.75; /* Disabled readability floor */
         pointer-events: none; /* Prevent interaction if desired, or remove to allow editing while disabled */
     }
 </style>

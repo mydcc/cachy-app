@@ -234,7 +234,7 @@
   .control-btn.unavailable:hover {
     background-color: transparent;
     color: var(--text-secondary);
-    opacity: 0.55;
+    opacity: 0.75;
     cursor: not-allowed;
     transform: none;
   }

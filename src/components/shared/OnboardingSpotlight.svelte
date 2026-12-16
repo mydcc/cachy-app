@@ -324,7 +324,7 @@
           onclick={() => onboardingState.skip()}
           aria-label={$_("onboarding.skipAria" as TranslationKey)}
         >
-          {$_("onboarding.skip" as TranslationKey)} <span class="hidden sm:inline opacity-60">(ESC)</span>
+          {$_("onboarding.skip" as TranslationKey)} <span class="hidden sm:inline">(ESC)</span>
         </button>
       </div>
 

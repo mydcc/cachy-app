@@ -391,7 +391,7 @@
 <style>
     .spent-item th,
     .spent-item td {
-        opacity: 0.72;
+        opacity: 0.75;
     }
 
     .kind-chip,
@@ -543,7 +543,7 @@
     }
 
     .row-icon-button:disabled {
-        opacity: 0.4;
+        opacity: 0.75;
         cursor: not-allowed;
     }
 

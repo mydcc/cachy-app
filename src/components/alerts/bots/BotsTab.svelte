@@ -2120,7 +2120,7 @@
     }
 
     .toolbar-button:disabled {
-        opacity: 0.45;
+        opacity: 0.75;
         cursor: not-allowed;
     }
 
@@ -2358,7 +2358,7 @@
 
     .disabled-row th,
     .disabled-row td {
-        opacity: 0.62;
+        opacity: 0.75;
     }
 
     /* FEAT-0848 — the row the desk's inspector is showing, and the one control

@@ -101,7 +101,7 @@
       >
         #{tag}
         <button
-          class="hover:text-[var(--danger-ink)] text-xs opacity-70 hover:opacity-100 transition-opacity ml-0.5"
+          class="hover:text-[var(--danger-ink)] text-xs text-[var(--text-secondary)] ml-0.5"
           onclick={() => removeTag(tag)}
           aria-label={`${$_("common.aria.removeTag")} ${tag}`}>×</button
         >
@@ -130,7 +130,7 @@
           class="tag-chip text-[11px] leading-tight px-2 py-0.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--accent-ink)] hover:border-[var(--accent-ink)] hover:bg-[var(--bg-secondary)] transition-all cursor-pointer flex items-center gap-0.5"
           onclick={() => selectChip(chip)}
         >
-          <span class="opacity-40 text-[9px]">+</span>#{chip}
+          <span class="text-[9px] text-[var(--text-secondary)]">+</span>#{chip}
         </button>
       {/each}
     </div>

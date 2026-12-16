@@ -190,7 +190,7 @@
 
       {#if canRemove}
         <button
-          class="remove-tp-btn p-1 text-[var(--danger-ink)] hover:opacity-80 transition-opacity rounded hover:bg-[var(--bg-secondary)]"
+          class="remove-tp-btn p-1 text-[var(--danger-ink)] hover:bg-[var(--bg-secondary)] rounded"
           title={$_("dashboard.takeProfitRow.removeButtonTitle")}
           aria-label={$_("dashboard.takeProfitRow.removeButtonTitle")}
           onclick={removeRow}

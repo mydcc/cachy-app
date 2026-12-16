@@ -402,7 +402,7 @@
                 >
                     <span class="truncate">{$_("app.marketDashboard.marketHeat")}</span>
                     <Tooltip text={$_("app.marketDashboard.marketHeatHint")}>
-                        <span class="cursor-help opacity-60">?</span>
+                        <span class="cursor-help text-[var(--text-secondary)]">?</span>
                     </Tooltip>
                 </div>
                 {#if avgRsi === null}
@@ -442,7 +442,7 @@
                 >
                     <span class="truncate">{$_("app.marketDashboard.marketBreadth")}</span>
                     <Tooltip text={$_("app.marketDashboard.marketBreadthHint")}>
-                        <span class="cursor-help opacity-60">?</span>
+                        <span class="cursor-help text-[var(--text-secondary)]">?</span>
                     </Tooltip>
                 </div>
                 {#if breadth === null}
@@ -490,7 +490,7 @@
                 >
                     <span class="truncate">{$_("app.marketDashboard.topOpportunity")}</span>
                     <Tooltip text={$_("app.marketDashboard.topOpportunityHint")}>
-                        <span class="cursor-help opacity-60">?</span>
+                        <span class="cursor-help text-[var(--text-secondary)]">?</span>
                     </Tooltip>
                 </div>
                 {#if topPick}
@@ -638,7 +638,7 @@
                     <div class="col-span-3 text-right flex items-center justify-end gap-1">
                         {$_("app.marketDashboard.signal")}
                         <Tooltip text={$_("app.marketDashboard.scoreExplainer")}>
-                            <span class="cursor-help opacity-60 normal-case">?</span>
+                            <span class="cursor-help text-[var(--text-secondary)] normal-case">?</span>
                         </Tooltip>
                     </div>
                 </div>
@@ -699,7 +699,7 @@
                         <div
                             class="hidden md:grid grid-cols-12 gap-2 p-3 hover:bg-[var(--bg-primary)] transition-colors items-center text-sm group cursor-pointer row-selectable {row.analysed
                                 ? ''
-                                : 'opacity-60'}"
+                                : ''}"
                             class:row-selected={activeSymbol ===
                                 row.symbol.toUpperCase()}
                             role="button"
@@ -865,7 +865,7 @@
                         <div
                             class="md:hidden px-3 py-2 hover:bg-[var(--bg-primary)] transition-colors flex flex-wrap items-center gap-x-2 gap-y-1 cursor-pointer row-selectable {row.analysed
                                 ? ''
-                                : 'opacity-60'}"
+                                : ''}"
                             class:row-selected={activeSymbol ===
                                 row.symbol.toUpperCase()}
                             role="button"
@@ -992,7 +992,7 @@
         outline-offset: -2px;
     }
     .row-selected {
-        background: color-mix(in srgb, var(--accent-color), transparent 92%);
-        box-shadow: inset 3px 0 0 var(--accent-color);
+        background: var(--bg-secondary);
+        box-shadow: inset 3px 0 0 var(--accent-ink);
     }
 </style>

@@ -23,6 +23,11 @@
  * three separate special cases. `svelte/compiler` already parses both the
  * markup and the component stylesheet, so the contrast gates read the same
  * syntax the compiler sees.
+ *
+ * Every scanner also reads string literals inside expressions, `<script>`
+ * blocks and `.ts` modules, plus `style` attributes, `style:` directives and
+ * SVG colour attributes. A class written as a ternary or an inline colour is
+ * still a rendered colour pair, so it must not slip past the markup scan.
  */
 
 import { parse, parseCss } from "svelte/compiler";
@@ -33,13 +38,19 @@ interface AstNode {
   end?: number;
   name?: string;
   attributes?: AstNode[];
-  value?: Array<AstNode> | string;
+  value?: unknown;
   expression?: AstNode;
   data?: string;
+  raw?: string;
   property?: string;
   prelude?: AstNode;
   block?: AstNode;
   children?: AstNode[];
+  content?: AstNode;
+  fragment?: AstNode;
+  css?: unknown;
+  instance?: AstNode;
+  module?: AstNode;
   [key: string]: unknown;
 }
 
@@ -61,12 +72,18 @@ const SEMANTIC_ROLES = new Set([
   "info",
   "primary",
 ]);
-const SEMANTIC_FILL_IN_VALUE = /\bvar\(--(?:accent|danger|success|warning|info|primary)-color\)/;
 const BACKGROUND_FILL =
-  /^(?:[\w-]+:)*!?bg-\[var\(--([\w-]+)-color\)\]$/;
+  /^(?:[\w-]+:)*!?bg-\[(?:color:)?var\(--([\w-]+)-color\)\]$/;
 const ROLE_LABEL =
-  /^(?:[\w-]+:)*!?text-\[var\(--text-on-([\w-]+)(?:,[^\]]*)?\)\]$/;
-const BTN_LABEL = /^(?:[\w-]+:)*!?text-\[var\(--btn-[\w-]+-text\)\]$/;
+  /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--text-on-([\w-]+)(?:,[^\]]*)?\)\]$/;
+const RAW_ROLE_LABEL =
+  /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--([\w-]+)-color\)\]$/;
+const ROLE_INK_LABEL =
+  /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--([\w-]+)-ink\)\]$/;
+const SURFACE_LABEL =
+  /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--(?:bg|surface)-[\w-]+(?:,[^\]]*)?\)\]$/;
+const BTN_LABEL =
+  /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--btn-[\w-]+-text\)\]$/;
 const FIXED_INK =
   /^(?:[\w-]+:)*!?(?:text-(?:white|black)|text-\[(?:#fff(?:fff)?|#000(?:000)?)\])$/i;
 const BTN_LABEL_IN_VALUE = /\bvar\(--btn-[\w-]+-text\)/;
@@ -96,12 +113,11 @@ const AST_SKIP_KEYS = new Set([
   "parent",
   "metadata",
   "loc",
-  "expression",
   "leadingComments",
   "trailingComments",
 ]);
 
-/** Visit template AST nodes below `node`, skipping JavaScript expressions. */
+/** Visit template AST nodes below `node`, skipping metadata and expressions. */
 function visit(node: unknown, enter: (node: AstNode) => void): void {
   if (Array.isArray(node)) {
     for (const child of node) visit(child, enter);
@@ -115,13 +131,71 @@ function visit(node: unknown, enter: (node: AstNode) => void): void {
   }
 }
 
-const POSSIBLE_FILL =
-  /bg-\[var\(--[\w-]+-color\)\]|background(?:-color)?\s*:[^;]*var\(--[\w-]+-color\)/;
-const POSSIBLE_FIXED_OR_ROLE_LABEL =
-  /text-\[var\(--(?:text-on-|btn-)[\w-]+|text-(?:white|black)|text-\[#|color\s*:/i;
+/**
+ * Strings inside a JavaScript expression or module source. Only string-like
+ * values matter to the class/colour scanners; numbers and identifiers cannot
+ * carry a token.
+ */
+function extractStringLiterals(
+    source: string,
+    start = 0,
+    end = source.length,
+): Array<{ value: string; offset: number }> {
+  const out: Array<{ value: string; offset: number }> = [];
+  let i = start;
+  while (i < end) {
+    const char = source[i];
+    const next = source[i + 1];
+    if (char === "/" && next === "/") {
+      while (i < end && source[i] !== "\n") i++;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      const close = source.indexOf("*/", i + 2);
+      i = close < 0 || close + 2 > end ? end : close + 2;
+      continue;
+    }
+    if (char !== '"' && char !== "'" && char !== "`") {
+      i++;
+      continue;
+    }
+    const quote = char;
+    const offset = i;
+    let value = "";
+    i++;
+    while (i < end) {
+      const current = source[i];
+      if (current === "\\") {
+        value += source.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      if (current === quote) {
+        i++;
+        break;
+      }
+      value += current;
+      i++;
+    }
+    out.push({ value, offset });
+  }
+  return out;
+}
+
+const POSSIBLE_SEMANTIC_FILL =
+  /(?:bg-\[|(?:style:)?background(?:-color)?\s*[=:])[^;{}]*var\(--[\w-]+-color\)/;
+const POSSIBLE_LABEL =
+  /(?:text-(?:white|black)(?![\w-])|(?:style:)?(?:text-\[|color\s*[=:]|fill\s*[=:]|stroke\s*[=:])[^;{}]*(?:--(?:text-on-|btn-|bg-|surface-)[\w-]+|--[\w-]+-color|var\(--btn-[\w-]+-text\)|#(?:fff(?:fff)?|000(?:000)?)\b))/i;
+
+const astCache = new Map<string, AstNode>();
 
 function parseSvelte(source: string): AstNode {
-  return parse(source, { modern: true }) as unknown as AstNode;
+  let ast = astCache.get(source);
+  if (!ast) {
+    ast = parse(source, { modern: true }) as unknown as AstNode;
+    astCache.set(source, ast);
+  }
+  return ast;
 }
 
 function cssRules(stylesheet: unknown, source: string): CssRule[] {
@@ -175,74 +249,181 @@ function rulesFromSvelte(ast: AstNode, source: string): CssRule[] {
 }
 
 function classTokens(value: string): string[] {
-  return value.split(/\s+/).filter(Boolean);
+  return value
+      .split(/\s+/)
+      .map((token) => token.replace(/^["'`]|["'`]$/g, ""))
+      .filter(Boolean);
 }
 
-/** The static text of one class attribute; expressions contribute a gap. */
-function staticClassText(attribute: AstNode): string | null {
+function literalTokens(
+    source: string,
+    node: { start?: number; end?: number } | undefined,
+): string {
+  return extractStringLiterals(source, node?.start ?? 0, node?.end ?? source.length)
+      .map((literal) => literal.value)
+      .join(" ");
+}
+
+/** Class text including string literals inside interpolated expressions. */
+function attributeClassText(attribute: AstNode, source: string): string | null {
   if (attribute.type !== "Attribute" || attribute.name !== "class") return null;
   if (typeof attribute.value === "string") return attribute.value;
   if (!Array.isArray(attribute.value)) return "";
   return attribute.value
-      .map((part) => (part.type === "Text" ? (part.data ?? "") : " "))
-      .join("");
+      .map((part) => {
+        if (part.type === "Text") return part.data ?? "";
+        return literalTokens(source, part);
+      })
+      .join(" ");
 }
 
-function expressionSource(source: string, expression: AstNode | undefined): string {
-  if (
-    expression &&
-    typeof expression.start === "number" &&
-    typeof expression.end === "number"
-  ) {
-    return source.slice(expression.start, expression.end).trim();
+/** Raw text of a style attribute or style directive value. */
+function attributeValueText(value: unknown, source: string): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value
+        .map((part) => {
+          if (!isNode(part)) return "";
+          if (part.type === "Text") return part.data ?? "";
+          return literalTokens(source, part);
+        })
+        .join(" ");
+  }
+  if (isNode(value)) {
+    if (value.type === "Text") return value.data ?? "";
+    return literalTokens(source, value);
   }
   return "";
 }
 
-interface DirectiveGroup {
-  background: Set<string>;
-  roleLabel: Set<string>;
-  btnOrFixedLabel: boolean;
+interface StyleSite {
+  property: string;
+  value: string;
   line: number;
 }
 
-/**
- * Groups class: directives on one element by their condition expression.
- * Returns `null` for a node without directives so callers can skip it.
- */
-function directiveGroups(
-    node: AstNode,
-    source: string,
-): Map<string, DirectiveGroup> | null {
-  const groups = new Map<string, DirectiveGroup>();
-  for (const attribute of node.attributes ?? []) {
-    if (attribute.type !== "ClassDirective") continue;
-    const condition = expressionSource(source, attribute.expression);
-    if (!condition) continue;
-    const className = attribute.name ?? "";
-    let group = groups.get(condition);
-    if (!group) {
-      group = {
-        background: new Set(),
-        roleLabel: new Set(),
-        btnOrFixedLabel: false,
-        line: lineOf(source, attribute.start ?? 0),
-      };
-      groups.set(condition, group);
+function parseStyleText(text: string, line: number): StyleSite[] {
+  const out: StyleSite[] = [];
+  for (const part of text.split(";")) {
+    const match = /^\s*([-\w]+)\s*:\s*([\s\S]*?)\s*$/.exec(part);
+    if (!match) continue;
+    const value = match[2]
+        .replace(/^["']|["']$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    if (!value) continue;
+    out.push({ property: match[1].toLowerCase(), value, line });
+  }
+  return out;
+}
+
+function nodeStyleSites(node: AstNode, source: string): StyleSite[] {
+  const out: StyleSite[] = [];
+  if (!Array.isArray(node.attributes)) return out;
+  for (const attribute of node.attributes) {
+    if (attribute.type === "Attribute" && attribute.name === "style") {
+      const line = lineOf(source, attribute.start ?? node.start ?? 0);
+      out.push(
+          ...parseStyleText(attributeValueText(attribute.value, source), line),
+      );
     }
-    const background = BACKGROUND_FILL.exec(className);
-    if (background) group.background.add(background[1]);
-    const label = ROLE_LABEL.exec(className);
-    if (label) group.roleLabel.add(label[1]);
-    if (BTN_LABEL.test(className) || FIXED_INK.test(className)) {
-      group.btnOrFixedLabel = true;
+    if (attribute.type === "StyleDirective" && attribute.name) {
+      const line = lineOf(source, attribute.start ?? node.start ?? 0);
+      const value = attributeValueText(attribute.value, source);
+      if (value) {
+        out.push({
+          property: attribute.name.toLowerCase(),
+          value: value.replace(/\s+/g, " ").trim(),
+          line,
+        });
+      }
     }
   }
-  return groups.size > 0 ? groups : null;
+  return out;
+}
+
+interface TokenSite {
+  tokens: string[];
+  line: number;
+}
+
+function tokenSites(path: string, source: string, ast: AstNode | null): TokenSite[] {
+  const sites: TokenSite[] = [];
+  if (path.endsWith(".css")) return sites;
+  if (!ast) {
+    // TypeScript / JavaScript modules: class maps live in string literals.
+    for (const literal of extractStringLiterals(source)) {
+      const tokens = classTokens(literal.value);
+      if (tokens.length > 0) {
+        sites.push({ tokens, line: lineOf(source, literal.offset) });
+      }
+    }
+    return sites;
+  }
+
+  visit(ast.fragment, (node) => {
+    if (!Array.isArray(node.attributes)) return;
+    for (const attribute of node.attributes) {
+      const text = attributeClassText(attribute, source);
+      if (text === null) continue;
+      sites.push({
+        tokens: classTokens(text),
+        line: lineOf(source, attribute.start ?? node.start ?? 0),
+      });
+    }
+  });
+
+  for (const script of [ast.instance, ast.module]) {
+    const content = script?.content;
+    if (!content) continue;
+    const start = typeof content.start === "number" ? content.start : 0;
+    const end = typeof content.end === "number" ? content.end : source.length;
+    for (const literal of extractStringLiterals(source, start, end)) {
+      const tokens = classTokens(literal.value);
+      if (tokens.length > 0) {
+        sites.push({ tokens, line: lineOf(source, literal.offset) });
+      }
+    }
+  }
+  return sites;
+}
+
+function semanticRolesInValue(value: string): string[] {
+  const roles = new Set<string>();
+  for (const match of value.matchAll(/var\(--([\w-]+)-color\)/g)) {
+    if (SEMANTIC_ROLES.has(match[1])) roles.add(match[1]);
+  }
+  return [...roles];
+}
+
+function tokenFillRoles(tokens: string[]): string[] {
+  return tokens
+      .map((token) => BACKGROUND_FILL.exec(token)?.[1])
+      .filter((role): role is string => !!role && SEMANTIC_ROLES.has(role));
+}
+
+function hasRoleLabel(tokens: string[]): boolean {
+  return tokens.some(
+      (token) =>
+          ROLE_LABEL.test(token) ||
+          RAW_ROLE_LABEL.test(token) ||
+          ROLE_INK_LABEL.test(token) ||
+          SURFACE_LABEL.test(token) ||
+          BTN_LABEL.test(token) ||
+          FIXED_INK.test(token),
+  );
+}
+
+function hasBtnOrFixedInValue(value: string): boolean {
+  return BTN_LABEL_IN_VALUE.test(value) || FIXED_INK_IN_VALUE.test(value);
+}
+
+function getAst(source: string): AstNode | null {
+  return parseSvelte(source);
 }
 
 /**
- * Component sites that paint a failing semantic fill directly with its
+ * Component sites that paint a failing semantic fill directly with a
  * semantic label, or a CSS rule with that fill and any explicit text colour.
  */
 export function rawSemanticPairSites(
@@ -251,48 +432,82 @@ export function rawSemanticPairSites(
     roles: Iterable<string>,
 ): string[] {
   const roleSet = new Set(roles);
-  if (roleSet.size === 0 || !POSSIBLE_FILL.test(source)) return [];
+  if (roleSet.size === 0 || !POSSIBLE_SEMANTIC_FILL.test(source)) return [];
   const found = new Set<string>();
+  const isSvelte = path.endsWith(".svelte");
+  const ast = isSvelte ? getAst(source) : null;
 
   if (!path.endsWith(".css")) {
-    const ast = parseSvelte(source);
-    visit(ast.fragment, (node) => {
-      if (!Array.isArray(node.attributes)) return;
-      for (const attribute of node.attributes) {
-        const text = staticClassText(attribute);
-        if (text === null) continue;
-        const line = lineOf(source, attribute.start ?? node.start ?? 0);
-        const tokens = classTokens(text);
-        const fills = tokens
-            .map((token) => BACKGROUND_FILL.exec(token)?.[1])
-            .filter((role): role is string => !!role && roleSet.has(role));
-        const labels = tokens
-            .map((token) => ROLE_LABEL.exec(token)?.[1])
-            .filter((role): role is string => !!role && roleSet.has(role));
-        for (const role of fills) {
-          if (labels.includes(role)) {
-            found.add(`${path}:${line} ${role} utility pair`);
-          }
+    for (const site of tokenSites(path, source, ast)) {
+      const fills = tokenFillRoles(site.tokens).filter((role) => roleSet.has(role));
+      if (fills.length === 0) continue;
+      const labels = site.tokens.filter((token) => ROLE_LABEL.test(token) || SURFACE_LABEL.test(token));
+      for (const role of fills) {
+        if (labels.length > 0) {
+          found.add(`${path}:${site.line} ${role} utility pair`);
         }
       }
-      for (const [condition, group] of directiveGroups(node, source) ?? []) {
-        for (const role of group.background) {
-          if (roleSet.has(role) && group.roleLabel.has(role)) {
-            found.add(`${path}:${group.line} ${role} class: {${condition}}`);
-          }
-        }
-      }
-    });
+    }
 
-    for (const rule of rulesFromSvelte(ast, source)) {
+    // Inline style declarations: a raw fill + a label on the same element,
+    // including one half supplied by the class attribute.
+    if (ast) {
+      visit(ast.fragment, (node) => {
+        if (!Array.isArray(node.attributes)) return;
+        const tokens: string[] = [];
+        for (const attribute of node.attributes) {
+          const text = attributeClassText(attribute, source);
+          if (text !== null) tokens.push(...classTokens(text));
+        }
+        const styles = nodeStyleSites(node, source);
+        const styleFills = new Set<string>();
+        for (const style of styles) {
+          if (style.property === "background" || style.property === "background-color") {
+            for (const role of semanticRolesInValue(style.value)) {
+              if (roleSet.has(role)) styleFills.add(role);
+            }
+          }
+        }
+        const labelFromStyle = styles.some(
+            (style) =>
+                style.property === "color" &&
+                style.value !== "" &&
+                style.value !== "inherit" &&
+                style.value !== "transparent",
+        );
+        const fills = [...new Set([...tokenFillRoles(tokens), ...styleFills])].filter(
+            (role) => roleSet.has(role),
+        );
+        const hasLabel = hasRoleLabel(tokens) || labelFromStyle;
+        if (fills.length > 0 && hasLabel) {
+          const line = lineOf(
+              source,
+              node.attributes?.[0]?.start ?? node.start ?? 0,
+          );
+          for (const role of fills) {
+            const alreadyUtility =
+                tokenFillRoles(tokens).includes(role) && hasRoleLabel(tokens);
+            if (!alreadyUtility) {
+              found.add(`${path}:${line} ${role} style pair`);
+            }
+          }
+        }
+      });
+    }
+
+    for (const rule of path.endsWith(".svelte") ? rulesFromSvelte(ast!, source) : []) {
       const background =
           rule.declarations.find((d) => d.property === "background-color")?.value ??
           rule.declarations.find((d) => d.property === "background")?.value ??
           "";
       const colour =
           rule.declarations.find((d) => d.property === "color")?.value ?? "";
+      if (!colour) continue;
+      // A translucent `color-mix` tint is governed by the tint scanner, where
+      // `text-primary` is allowed as status text on a soft backdrop.
+      if (/^color-mix\(/.test(background) && !/gradient\(/.test(background)) continue;
       for (const role of roleSet) {
-        if (background === `var(--${role}-color)` && colour !== "") {
+        if (semanticRolesInValue(background).includes(role)) {
           found.add(`${path} ${rule.selector} ${role} rule pair`);
         }
       }
@@ -305,8 +520,10 @@ export function rawSemanticPairSites(
           "";
       const colour =
           rule.declarations.find((d) => d.property === "color")?.value ?? "";
+      if (!colour) continue;
+      if (/^color-mix\(/.test(background) && !/gradient\(/.test(background)) continue;
       for (const role of roleSet) {
-        if (background === `var(--${role}-color)` && colour !== "") {
+        if (semanticRolesInValue(background).includes(role)) {
           found.add(`${path} ${rule.selector} ${role} rule pair`);
         }
       }
@@ -322,20 +539,19 @@ export function rawSemanticPairSites(
  */
 export function mixedSemanticPairs(path: string, source: string): string[] {
   if (
-    !POSSIBLE_FILL.test(source) ||
-    !POSSIBLE_FIXED_OR_ROLE_LABEL.test(source)
+    !POSSIBLE_SEMANTIC_FILL.test(source) ||
+    !POSSIBLE_LABEL.test(source)
   ) {
     return [];
   }
   const found = new Set<string>();
-  const isFill = (token: string) => {
+  const isFill = (token: string): boolean => {
     const role = BACKGROUND_FILL.exec(token)?.[1];
     return role !== undefined && SEMANTIC_ROLES.has(role);
   };
   const isLabel = (token: string) => BTN_LABEL.test(token) || FIXED_INK.test(token);
 
-  const scanClass = (text: string, line: number): void => {
-    const tokens = classTokens(text);
+  const scanTokens = (tokens: string[], line: number): void => {
     if (tokens.some(isFill) && tokens.some(isLabel)) {
       found.add(`${path}:${line} fill/ink utility pair`);
     }
@@ -349,9 +565,9 @@ export function mixedSemanticPairs(path: string, source: string): string[] {
       const colour = rule.declarations.find((d) => d.property === "color")?.value;
       if (
         background &&
-        SEMANTIC_FILL_IN_VALUE.test(background) &&
+        semanticRolesInValue(background).length > 0 &&
         colour &&
-        (BTN_LABEL_IN_VALUE.test(colour) || FIXED_INK_IN_VALUE.test(colour))
+        hasBtnOrFixedInValue(colour)
       ) {
         found.add(`${path} ${rule.selector}`);
       }
@@ -359,43 +575,132 @@ export function mixedSemanticPairs(path: string, source: string): string[] {
     return [...found].sort();
   }
 
-  const ast = parseSvelte(source);
-  visit(ast.fragment, (node) => {
-    if (!Array.isArray(node.attributes)) return;
-    for (const attribute of node.attributes) {
-      const text = staticClassText(attribute);
-      if (text !== null) {
-        scanClass(text, lineOf(source, attribute.start ?? node.start ?? 0));
+  const ast = path.endsWith(".svelte") ? getAst(source) : null;
+  for (const site of tokenSites(path, source, ast)) {
+    scanTokens(site.tokens, site.line);
+  }
+  if (ast) {
+    for (const rule of rulesFromSvelte(ast, source)) {
+      const background = rule.declarations.find(
+          (d) => d.property === "background" || d.property === "background-color",
+      )?.value;
+      const colour = rule.declarations.find((d) => d.property === "color")?.value;
+      if (
+        background &&
+        semanticRolesInValue(background).length > 0 &&
+        colour &&
+        hasBtnOrFixedInValue(colour)
+      ) {
+        found.add(`${path} ${rule.selector}`);
       }
     }
-    for (const [condition, group] of directiveGroups(node, source) ?? []) {
-      if (group.background.size > 0 && group.btnOrFixedLabel) {
-        found.add(`${path}: class: {${condition}}`);
+    visit(ast.fragment, (node) => {
+      if (!Array.isArray(node.attributes)) return;
+      const tokens: string[] = [];
+      for (const attribute of node.attributes) {
+        const text = attributeClassText(attribute, source);
+        if (text !== null) tokens.push(...classTokens(text));
       }
-    }
-  });
+      const styles = nodeStyleSites(node, source);
+      const fillStyle = styles.find(
+          (style) =>
+              (style.property === "background" || style.property === "background-color") &&
+              semanticRolesInValue(style.value).length > 0,
+      );
+      const labelStyle = styles.find(
+          (style) => style.property === "color" && hasBtnOrFixedInValue(style.value),
+      );
+      if ((fillStyle || tokens.some(isFill)) && (labelStyle || tokens.some(isLabel))) {
+        const line = lineOf(source, node.attributes?.[0]?.start ?? node.start ?? 0);
+        found.add(
+            `${path}:${line} ${fillStyle || labelStyle ? "fill/ink style pair" : "fill/ink utility pair"}`,
+        );
+      }
 
-  for (const rule of rulesFromSvelte(ast, source)) {
-    const background = rule.declarations.find(
-        (d) => d.property === "background" || d.property === "background-color",
-    )?.value;
-    const colour = rule.declarations.find((d) => d.property === "color")?.value;
-    if (
-      background &&
-      SEMANTIC_FILL_IN_VALUE.test(background) &&
-      colour &&
-      (BTN_LABEL_IN_VALUE.test(colour) || FIXED_INK_IN_VALUE.test(colour))
-    ) {
-      found.add(`${path} ${rule.selector}`);
-    }
+      const groups = new Map<string, string[]>();
+      for (const attribute of node.attributes) {
+        if (attribute.type !== "ClassDirective") continue;
+        const condition =
+            attribute.expression && typeof attribute.expression.start === "number"
+                ? source
+                      .slice(
+                          attribute.expression.start,
+                          attribute.expression.end ?? attribute.expression.start,
+                      )
+                      .trim()
+                : "";
+        if (!condition) continue;
+        const list = groups.get(condition) ?? [];
+        if (attribute.name) list.push(attribute.name);
+        groups.set(condition, list);
+      }
+      for (const [condition, directiveTokens] of groups) {
+        if (
+          directiveTokens.some(isFill) &&
+          directiveTokens.some(isLabel)
+        ) {
+          found.add(`${path}: class: {${condition}}`);
+        }
+      }
+    });
   }
   return [...found].sort();
 }
 
-const FOCUS_RING_TOKEN =
-  /(?:peer-|group-)?focus(?:-visible|-within)?:(?:ring|outline|border)-\[var\(--accent-color\)\]/;
-const TINT_FILL = /^(?:[\w-]+:)*!?bg-\[var\(--([\w-]+)-color\)\]\/\d+$/;
-const TINT_LABEL = /^(?:[\w-]+:)*!?text-\[var\(--([\w-]+)-color\)\]$/;
+const FOCUS_VALUE_TOKEN =
+  /(?:^|[\s:!])(?:[\w-]+:)*focus(?:-visible|-within)?:[^\s]*(?:ring|outline|border|shadow)[^\s]*var\(--accent-color\)/;
+const TINT_FILL =
+  /^(?:[\w-]+:)*!?bg-\[(?:color:)?var\(--([\w-]+)-color\)\]\/\S+$/;
+const RAW_BG_TOKEN =
+  /^(?:[\w-]+:)*!?bg-\[(?:color:)?var\(--([\w-]+)-color\)\]$/;
+const OPACITY_BG_TOKEN = /^(?:[\w-]+:)*!?bg-opacity-(?!0\b)[\d.]+$/;
+const TINT_LABEL =
+  /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--(?:text-on-)?([\w-]+)-(?:color|ink)(?:,[^\]]*)?\)\]$/;
+const RAW_FOREGROUND_TOKEN =
+  /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--([\w-]+)-color\)\]$/;
+
+function isFocusIndicatorToken(token: string): boolean {
+  if (!token.includes("focus") || !token.includes("var(--accent-color)")) {
+    return false;
+  }
+  return FOCUS_VALUE_TOKEN.test(token) || FOCUS_VALUE_TOKEN.test(` ${token}`);
+}
+
+function isFocusDeclaration(property: string, value: string): boolean {
+  if (!value.includes("var(--accent-color)")) return false;
+  return (
+    property === "border" ||
+    property === "border-color" ||
+    property === "box-shadow" ||
+    property.startsWith("outline")
+  );
+}
+
+function tintRolesFromTokens(tokens: string[]): string[] {
+  const roles = new Set<string>();
+  const hasOpacity = tokens.some((token) => OPACITY_BG_TOKEN.test(token));
+  for (const token of tokens) {
+    const tint = TINT_FILL.exec(token)?.[1];
+    if (tint && SEMANTIC_ROLES.has(tint)) {
+      roles.add(tint);
+      continue;
+    }
+    if (hasOpacity) {
+      const raw = RAW_BG_TOKEN.exec(token)?.[1];
+      if (raw && SEMANTIC_ROLES.has(raw)) roles.add(raw);
+    }
+  }
+  return [...roles];
+}
+
+function tintLabelsFromTokens(tokens: string[]): string[] {
+  const roles = new Set<string>();
+  for (const token of tokens) {
+    const tint = TINT_LABEL.exec(token)?.[1];
+    if (tint && SEMANTIC_ROLES.has(tint)) roles.add(tint);
+  }
+  return [...roles];
+}
 
 /**
  * Focus indicators that bypass the gated `--focus-ring-color` token and paint
@@ -405,22 +710,13 @@ const TINT_LABEL = /^(?:[\w-]+:)*!?text-\[var\(--([\w-]+)-color\)\]$/;
  */
 export function focusIndicatorSites(path: string, source: string): string[] {
   const found = new Set<string>();
-  const needsFocus = /:focus/.test(source) && source.includes("--accent-color");
-  const needsUtility =
-    source.includes("focus") &&
-    source.includes("--accent-color") &&
-    /focus[^"'\n]*--accent-color/.test(source);
-  if (!needsFocus && !needsUtility) return [];
+  if (!source.includes("--accent-color") || !/focus/i.test(source)) return [];
 
   if (path.endsWith(".css")) {
     for (const rule of rulesFromCss(source)) {
       if (!/:focus/.test(rule.selector)) continue;
       for (const declaration of rule.declarations) {
-        const ringProperty =
-            declaration.property === "border-color" ||
-            declaration.property === "box-shadow" ||
-            declaration.property.startsWith("outline");
-        if (ringProperty && declaration.value.includes("var(--accent-color)")) {
+        if (isFocusDeclaration(declaration.property, declaration.value)) {
           found.add(`${path} ${rule.selector} ${declaration.property}`);
         }
       }
@@ -428,33 +724,41 @@ export function focusIndicatorSites(path: string, source: string): string[] {
     return [...found].sort();
   }
 
-  const ast = parseSvelte(source);
+  const ast = path.endsWith(".svelte") ? getAst(source) : null;
+  if (!ast) {
+    for (const site of tokenSites(path, source, null)) {
+      for (const token of site.tokens) {
+        if (isFocusIndicatorToken(token)) {
+          found.add(`${path}:${site.line} ${token}`);
+        }
+      }
+    }
+    return [...found].sort();
+  }
+
   visit(ast.fragment, (node) => {
     if (!Array.isArray(node.attributes)) return;
     for (const attribute of node.attributes) {
       const text =
           attribute.type === "ClassDirective"
               ? (attribute.name ?? "")
-              : staticClassText(attribute);
+              : attributeClassText(attribute, source);
       if (text === null) continue;
+      const line = lineOf(source, attribute.start ?? node.start ?? 0);
       for (const token of classTokens(text)) {
-        if (FOCUS_RING_TOKEN.test(token)) {
-          found.add(
-              `${path}:${lineOf(source, attribute.start ?? node.start ?? 0)} ${token}`,
-          );
+        if (isFocusIndicatorToken(token)) {
+          found.add(`${path}:${line} ${token}`);
         }
       }
     }
   });
-  for (const rule of rulesFromSvelte(ast, source)) {
-    if (!/:focus/.test(rule.selector)) continue;
-    for (const declaration of rule.declarations) {
-      const ringProperty =
-          declaration.property === "border-color" ||
-          declaration.property === "box-shadow" ||
-          declaration.property.startsWith("outline");
-      if (ringProperty && declaration.value.includes("var(--accent-color)")) {
-        found.add(`${path} ${rule.selector} ${declaration.property}`);
+  if (path.endsWith(".svelte")) {
+    for (const rule of rulesFromSvelte(ast, source)) {
+      if (!/:focus/.test(rule.selector)) continue;
+      for (const declaration of rule.declarations) {
+        if (isFocusDeclaration(declaration.property, declaration.value)) {
+          found.add(`${path} ${rule.selector} ${declaration.property}`);
+        }
       }
     }
   }
@@ -471,55 +775,223 @@ export function tintedSemanticPairSites(
     path: string,
     source: string,
 ): string[] {
-  if (!/bg-\[var\(--[\w-]+-color\)\]\//.test(source)) return [];
+  if (
+    !/bg-\[(?:color:)?var\(--[\w-]+-color\)\]/.test(source) &&
+    !/bg-opacity-/.test(source) &&
+    !/background(?:-color)?\s*:[^;}]*var\(--[\w-]+-color\)/.test(source)
+  ) {
+    return [];
+  }
   const found = new Set<string>();
-  const ast = parseSvelte(source);
+  const ast = path.endsWith(".svelte") ? getAst(source) : null;
+
+  const scanTokens = (tokens: string[], line: number): void => {
+    const tints = tintRolesFromTokens(tokens);
+    const labels = tintLabelsFromTokens(tokens);
+    for (const role of tints) {
+      if (labels.includes(role)) {
+        found.add(`${path}:${line} ${role} tint pair`);
+      }
+    }
+  };
+
+  if (!path.endsWith(".css")) {
+    for (const site of tokenSites(path, source, ast)) {
+      scanTokens(site.tokens, site.line);
+    }
+    if (ast) {
+      // Class: directives grouped by conditional expression.
+      visit(ast.fragment, (node) => {
+        if (!Array.isArray(node.attributes)) return;
+        const groups = new Map<string, string[]>();
+        for (const attribute of node.attributes) {
+          if (attribute.type !== "ClassDirective") continue;
+          const condition =
+              attribute.expression && typeof attribute.expression.start === "number"
+                  ? source
+                        .slice(
+                            attribute.expression.start,
+                            attribute.expression.end ?? attribute.expression.start,
+                        )
+                        .trim()
+                  : "";
+          if (!condition) continue;
+          const list = groups.get(condition) ?? [];
+          if (attribute.name) list.push(attribute.name);
+          groups.set(condition, list);
+        }
+        for (const [condition, tokens] of groups) {
+          const tints = tintRolesFromTokens(tokens);
+          const labels = tintLabelsFromTokens(tokens);
+          for (const role of tints) {
+            if (labels.includes(role)) {
+              found.add(`${path} ${role} class: {${condition}} tint pair`);
+            }
+          }
+        }
+      });
+
+      // Inline style declarations and node-local style/class combinations.
+      visit(ast.fragment, (node) => {
+        if (!Array.isArray(node.attributes)) return;
+        const tokens: string[] = [];
+        for (const attribute of node.attributes) {
+          const text = attributeClassText(attribute, source);
+          if (text !== null) tokens.push(...classTokens(text));
+        }
+        const styles = nodeStyleSites(node, source);
+        const styleBackground = styles.find(
+            (style) =>
+                (style.property === "background" || style.property === "background-color") &&
+                /var\(--[\w-]+-color\)/.test(style.value),
+        );
+        const styleLabel = styles.find(
+            (style) =>
+                style.property === "color" &&
+                /var\(--(?:[\w-]+-color|[\w-]+-ink)\)/.test(style.value),
+        );
+        if (!styleBackground && !styleLabel) return;
+        const fills = new Set<string>(tintRolesFromTokens(tokens));
+        if (styleBackground) {
+          for (const role of semanticRolesInValue(styleBackground.value)) {
+            fills.add(role);
+          }
+        }
+        const labels = new Set<string>(tintLabelsFromTokens(tokens));
+        if (styleLabel) {
+          const match = /var\(--([\w-]+)-(?:color|ink)\)/.exec(styleLabel.value);
+          if (match && SEMANTIC_ROLES.has(match[1])) labels.add(match[1]);
+        }
+        const line = lineOf(source, node.attributes?.[0]?.start ?? node.start ?? 0);
+        for (const role of fills) {
+          if (labels.has(role)) {
+            found.add(`${path}:${line} ${role} tint pair`);
+          }
+        }
+      });
+
+      if (path.endsWith(".svelte")) {
+        for (const rule of rulesFromSvelte(ast, source)) {
+          const background = rule.declarations.find(
+              (d) => d.property === "background" || d.property === "background-color",
+          )?.value;
+          const colour = rule.declarations.find((d) => d.property === "color")?.value;
+          if (!background || !colour) continue;
+          const tinted =
+              /color-mix\(|opacity\b/.test(background) ||
+              rule.declarations.some((d) => d.property === "opacity");
+          if (!tinted) continue;
+          for (const role of semanticRolesInValue(background)) {
+            if (
+              colour.includes(`var(--${role}-color)`) ||
+              colour.includes(`var(--${role}-ink)`) ||
+              colour.includes(`var(--text-on-${role})`)
+            ) {
+              found.add(`${path} ${rule.selector} ${role} tint pair`);
+            }
+          }
+        }
+      }
+    }
+  } else {
+    for (const rule of rulesFromCss(source)) {
+      const background = rule.declarations.find(
+          (d) => d.property === "background" || d.property === "background-color",
+      )?.value;
+      const colour = rule.declarations.find((d) => d.property === "color")?.value;
+      if (!background || !colour) continue;
+      const tinted =
+          /color-mix\(|opacity\b/.test(background) ||
+          rule.declarations.some((d) => d.property === "opacity");
+      if (!tinted) continue;
+      for (const role of semanticRolesInValue(background)) {
+        if (
+          colour.includes(`var(--${role}-color)`) ||
+          colour.includes(`var(--${role}-ink)`) ||
+          colour.includes(`var(--text-on-${role})`)
+        ) {
+          found.add(`${path} ${rule.selector} ${role} tint pair`);
+        }
+      }
+    }
+  }
+  return [...found].sort();
+}
+
+/**
+ * Raw semantic colour used as a foreground instead of the readable `--*-ink`
+ * family: CSS `color`, Tailwind `text-[var(--<role>-color)]`, inline style
+ * colour, or SVG text fill/stroke. Decorative chart geometry is not a text
+ * foreground and stays outside this gate.
+ */
+export function rawSemanticForegroundSites(
+    path: string,
+    source: string,
+): string[] {
+  if (!/var\(--[\w-]+-color\)/.test(source)) return [];
+  const found = new Set<string>();
+
+  const scanTokens = (tokens: string[], line: number): void => {
+    for (const token of tokens) {
+      const role = RAW_FOREGROUND_TOKEN.exec(token)?.[1];
+      if (role && SEMANTIC_ROLES.has(role)) {
+        found.add(`${path}:${line} ${token}`);
+      }
+    }
+  };
+
+  if (path.endsWith(".css")) {
+    for (const rule of rulesFromCss(source)) {
+      for (const declaration of rule.declarations) {
+        if (declaration.property === "color") {
+          for (const role of semanticRolesInValue(declaration.value)) {
+            found.add(`${path} ${rule.selector} color ${role}`);
+          }
+        }
+      }
+    }
+    return [...found].sort();
+  }
+
+  const ast = path.endsWith(".svelte") ? getAst(source) : null;
+  for (const site of tokenSites(path, source, ast)) {
+    scanTokens(site.tokens, site.line);
+  }
+  if (!ast) return [...found].sort();
+
   visit(ast.fragment, (node) => {
+    for (const style of nodeStyleSites(node, source)) {
+      if (style.property !== "color") continue;
+      const roles = semanticRolesInValue(style.value);
+      if (roles.length > 0) {
+        found.add(`${path}:${style.line} style color ${roles.join(",")}`);
+      }
+    }
     if (!Array.isArray(node.attributes)) return;
+    const isTextNode =
+        node.name === "text" || node.name === "tspan" || node.type === "Text";
     for (const attribute of node.attributes) {
-      const text = staticClassText(attribute);
-      if (text === null) continue;
-      const tokens = classTokens(text);
-      const tints = tokens
-          .map((token) => TINT_FILL.exec(token)?.[1])
-          .filter((role): role is string => !!role);
-      const labels = new Set(
-          tokens
-              .map((token) => TINT_LABEL.exec(token)?.[1])
-              .filter((role): role is string => !!role),
-      );
-      for (const role of tints) {
-        if (labels.has(role)) {
-          found.add(
-              `${path}:${lineOf(source, attribute.start ?? node.start ?? 0)} ${role} tint pair`,
-          );
-        }
-      }
-    }
-    const groups = new Map<string, { tints: Set<string>; labels: Set<string> }>();
-    for (const attribute of node.attributes) {
-      if (attribute.type !== "ClassDirective") continue;
-      const condition = expressionSource(source, attribute.expression);
-      if (!condition) continue;
-      const className = attribute.name ?? "";
-      const tint = TINT_FILL.exec(className)?.[1];
-      const label = TINT_LABEL.exec(className)?.[1];
-      if (!tint && !label) continue;
-      let group = groups.get(condition);
-      if (!group) {
-        group = { tints: new Set(), labels: new Set() };
-        groups.set(condition, group);
-      }
-      if (tint) group.tints.add(tint);
-      if (label) group.labels.add(label);
-    }
-    for (const [condition, group] of groups) {
-      for (const role of group.tints) {
-        if (group.labels.has(role)) {
-          found.add(`${path} ${role} class: {${condition}} tint pair`);
-        }
+      if (attribute.type !== "Attribute") continue;
+      if (attribute.name !== "fill" && attribute.name !== "stroke") continue;
+      if (!isTextNode) continue;
+      const value = attributeValueText(attribute.value, source);
+      const roles = semanticRolesInValue(value);
+      for (const role of roles) {
+        found.add(
+            `${path}:${lineOf(source, attribute.start ?? node.start ?? 0)} ${attribute.name} ${role}`,
+        );
       }
     }
   });
+  if (path.endsWith(".svelte")) {
+    for (const rule of rulesFromSvelte(ast, source)) {
+      for (const declaration of rule.declarations) {
+        if (declaration.property !== "color") continue;
+        for (const role of semanticRolesInValue(declaration.value)) {
+          found.add(`${path} ${rule.selector} color ${role}`);
+        }
+      }
+    }
+  }
   return [...found].sort();
 }

@@ -252,7 +252,7 @@
       {#if onrefresh}
         <button
           type="button"
-          class="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors p-1 rounded hover:bg-[var(--bg-secondary)] disabled:opacity-50 shrink-0"
+          class="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors p-1 rounded hover:bg-[var(--bg-secondary)] disabled:opacity-75 shrink-0"
           title={$_("dashboard.orderHistory.refresh")}
           disabled={loading || loadingMore}
           onclick={() => onrefresh?.()}
@@ -406,7 +406,7 @@
 
               <!-- Fee -->
               <span
-                class="text-[9px] text-[var(--text-tertiary)] opacity-70 whitespace-nowrap mt-0.5"
+                class="text-[9px] text-[var(--text-tertiary)] whitespace-nowrap mt-0.5"
               >
                 {$_("dashboard.orderHistory.fee")}: {getFeeDisplay(order)}
               </span>
@@ -417,7 +417,7 @@
       {#if hasLocalMore || hasMore}
         <button
           type="button"
-          class="w-full py-2 text-xs font-bold text-[var(--accent-ink)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] rounded mt-2 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+          class="w-full py-2 text-xs font-bold text-[var(--accent-ink)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] rounded mt-2 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-75"
           onclick={handleLoadMore}
           disabled={loading || loadingMore}
         >

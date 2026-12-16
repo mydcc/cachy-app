@@ -229,7 +229,7 @@
         onclick={onclose}
         disabled={loading}
         class="px-3 py-1.5 text-xs rounded border border-[var(--border-color)]
-               text-[var(--text-secondary)] disabled:opacity-50"
+               text-[var(--text-secondary)] disabled:opacity-75"
       >
         {$_("common.cancel")}
       </button>
@@ -239,7 +239,7 @@
         disabled={loading || !ctx || !quantity || quantity.lte(0) || oversize || quantityInvalid}
         class="px-3 py-1.5 text-xs rounded font-bold bg-[var(--btn-danger-bg)]
                text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)]
-               disabled:opacity-50 disabled:cursor-not-allowed"
+               disabled:opacity-75 disabled:cursor-not-allowed"
       >
         {closesEverything
           ? $_("modals.closePosition.submitFull")

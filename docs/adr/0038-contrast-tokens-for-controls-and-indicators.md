@@ -51,10 +51,14 @@ Every theme keeps separate, contrast-gated token families for the two roles:
    override it (`meteorite` and `steel` use `--text-primary`; `monokai` and
    `obsidian` use their accent hover). Every focus outline, ring and focus
    border reads this token instead of `--accent-color`.
-3. **Disabled buttons** stay visibly muted (`opacity: 0.75`) but keep at least
-   3:1 for the label composited over `--bg-primary`, `--bg-secondary` and
-   `--bg-tertiary` in every theme. Disabled controls are exempt from WCAG AA,
-   so 3:1 is the explicit readability floor rather than a new AA promise.
+3. **Disabled buttons and unavailable controls** stay visibly muted
+   (`opacity: 0.75`) but keep at least 3:1 for the label composited over
+   `--bg-primary`, `--bg-secondary` and `--bg-tertiary` in every theme,
+   including transparent/outlined button variants. Disabled controls are
+   exempt from WCAG AA, so 3:1 is the explicit readability floor rather than a
+   new AA promise; component styles and Tailwind `disabled:`/`aria-disabled:`
+   opacity utilities may not drop below 0.75, and disabled ghost-danger falls
+   back to `--text-secondary` where `--danger-ink` sits at AA.
 4. **Control boundaries** use `--input-border-color`; it is gated at 3:1
    against every surface in every theme. Decorative separators stay
    `--border-color` and are not gated.
@@ -69,13 +73,23 @@ Every theme keeps separate, contrast-gated token families for the two roles:
    `--btn-<role>-text` pair instead; `text-[var(--text-primary)]` on a tint is
    allowed where the tint is only a status backdrop.
 7. **Gates.** `src/themes.buttonContrast.test.ts` owns the token and wiring
-   checks (AA 4.5:1 for filled pairs, semantic inks and text tokens, 3:1 for
-   focus/input/disabled, AST scans for raw fills, focus wiring and semantic
-   tints). `tests/e2e/theme-contrast.spec.ts` renders the calculator, settings,
-   journal and market screens in every theme and checks the computed colours of
-   all visible text, disabled buttons, input boundaries and focus indicators.
-   Both run in CI (`audit.yml`); the sweep disables CSS transitions so it reads
-   the settled palette.
+   checks (AA 4.5:1 for filled pairs, semantic inks and text tokens; 3:1 for
+   focus/input/disabled including disabled button variants; disabled opacity
+   floor for CSS rules and `disabled:opacity-*` utilities). Its AST scanners
+   read Svelte markup, `<script>` and `.ts` string literals, inline `style`
+   attributes/directives and SVG text `fill`/`stroke`, so dynamic classes,
+   class directives, gradient/`color-mix` values, arbitrary focus variants,
+   legacy `bg-opacity-*` tints and raw semantic foreground utilities are
+   covered. `tests/e2e/theme-contrast.spec.ts` renders the calculator,
+   settings, journal and market screens in every theme and checks the computed
+   colours of all visible text (compositing cumulative opacity and SVG text,
+   not skipping faded labels), disabled buttons in every theme, input
+   boundaries (including bordered wrapper fields, all sides and alpha), and
+   keyboard-focus indicators on representative controls with before/after
+   `:focus-visible` styles. Both run in CI (`audit.yml`); the sweep disables
+   transitions/animations, finishes running animations, blocks service workers
+   and WebSockets, allows only the exact local origin, and asserts per-theme
+   samples for every category present on the screen.
 
 A new theme must define gate-clean pairs; a new component that needs a filled
 control or a focus indicator uses the tokens above. Changing a token family is
@@ -115,6 +129,13 @@ a reviewed change to both gates, not a local component fix.
   semantic border for foreground content; use `--<role>-ink` or a text token.
 - Pairing semantic text/icons with its own `/10` translucent semantic tint
   instead of the solid token pair.
+- Dimming visible text with an `opacity-*` utility or an ancestor below
+  `opacity: 1` where a text token (`--text-secondary`, `--text-tertiary`, an
+  `--*-ink`) is required; faded labels composite below AA, and only disabled
+  controls carry the 0.75 floor.
+- Using a translucent semantic row tint behind `--text-secondary`/`--*-ink`
+  ink when that composite drops below AA; selected rows use a neutral surface
+  plus a gated indicator.
 - Removing either gate (`themes.buttonContrast.test.ts` or
   `tests/e2e/theme-contrast.spec.ts`) without replacing the coverage.
 

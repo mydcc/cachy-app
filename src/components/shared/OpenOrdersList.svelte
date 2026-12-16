@@ -522,14 +522,14 @@
 
               <div class="flex items-center gap-2">
                  <span
-                    class="text-[9px] text-[var(--text-tertiary)] uppercase opacity-70 whitespace-nowrap mt-0.5"
+                    class="text-[9px] text-[var(--text-tertiary)] uppercase whitespace-nowrap mt-0.5"
                   >
                     {order.status}
                   </span>
 
                   <!-- Cancel Button (X) -->
                   <button
-                    class="w-5 h-5 flex items-center justify-center bg-[var(--danger-color)] bg-opacity-10 text-[var(--danger-ink)] rounded hover:bg-opacity-20 transition-colors"
+                    class="w-5 h-5 flex items-center justify-center bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] rounded hover:bg-[var(--btn-danger-hover-bg)] transition-colors"
                     onclick={() => handleCancel(order)}
                     title={$_("dashboard.cancelOrder")}
                   >

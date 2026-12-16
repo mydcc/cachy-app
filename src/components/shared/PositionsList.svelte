@@ -434,7 +434,7 @@
           class:border-[var(--accent-ink)]={highlightPositionId !== null &&
             pos.positionId === highlightPositionId}
           class:border-l-[3px]={hasBotRows}
-          class:border-l-[var(--accent-color)]={hasBotRows && row.owner !== null}
+          class:border-l-[var(--accent-ink)]={hasBotRows && row.owner !== null}
           role="listitem"
           tabindex={row.key === rowTabStop ? 0 : -1}
           aria-label={rowLabel(row)}
@@ -782,7 +782,8 @@
                   {$_("positionsList.flashClose")}
                 </button>
                 <button
-                  class="flex-1 py-1 text-[10px] bg-[var(--danger-color)] bg-opacity-10 hover:bg-opacity-20 text-[var(--danger-ink)] rounded border border-[var(--danger-ink)] border-opacity-30 transition-colors font-bold"
+                  class="flex-1 py-1 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--btn-danger-bg)] transition-colors font-bold"
+                  data-track-id="btn-close-position"
                   onclick={() => handleClose(pos)}
                 >
                   {$_("positionsList.close")}
@@ -819,7 +820,7 @@
               <!-- Symbol -->
               <div class="flex flex-col items-center px-2">
                 <span class="font-bold text-xs">{pos.symbol}</span>
-                <span class="text-[9px] opacity-60"
+                <span class="text-[9px] text-[var(--text-secondary)]"
                   >{pos.side.toUpperCase()}</span
                 >
               </div>

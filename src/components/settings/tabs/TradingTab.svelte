@@ -637,7 +637,7 @@
                                                     >
                                                 </select>
                                                 <p
-                                                    class="text-[10px] text-[var(--text-secondary)] opacity-80"
+                                                    class="text-[10px] text-[var(--text-secondary)]"
                                                 >
                                                     {#if settingsState.heatmapMode && settingsState.heatmapMode.includes("coinank")}
                                                         {$_("settings.trading.coinankDesc")}

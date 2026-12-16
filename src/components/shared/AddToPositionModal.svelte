@@ -260,7 +260,7 @@
         onclick={onclose}
         disabled={loading}
         class="px-3 py-1.5 text-xs rounded border border-[var(--border-color)]
-               text-[var(--text-secondary)] disabled:opacity-50"
+               text-[var(--text-secondary)] disabled:opacity-75"
       >
         {$_("common.cancel")}
       </button>
@@ -269,7 +269,7 @@
         onclick={handleAdd}
         disabled={loading || !ctx || !quantity || quantity.lte(0) || quantityInvalid}
         class="px-3 py-1.5 text-xs rounded font-bold bg-accent-paired
-               disabled:opacity-50 disabled:cursor-not-allowed"
+               disabled:opacity-75 disabled:cursor-not-allowed"
       >
         {$_("modals.addToPosition.submit")}
       </button>

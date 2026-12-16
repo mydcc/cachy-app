@@ -162,7 +162,7 @@
     }
     .muted .title,
     .muted .step {
-        opacity: 0.6;
+        color: var(--text-secondary);
     }
     @media (prefers-reduced-motion: reduce) {
         .chevron {
