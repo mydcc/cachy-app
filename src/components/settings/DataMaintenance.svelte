@@ -314,7 +314,7 @@
         {#if isRepairing}
             <div class="w-full bg-[var(--bg-tertiary)] rounded-full h-2.5 mt-2">
                 <div
-                    class="bg-success-paired h-2.5 rounded-full transition-all duration-300"
+                    class="bg-[var(--success-color)] h-2.5 rounded-full transition-all duration-300"
                     style="width: {(progress / totalToRepair) * 100}%"
                 ></div>
             </div>

@@ -1760,9 +1760,9 @@
     }
     /* Higher specificity for active button to ensure VIP theme colors are applied */
     .window-frame .header-ctrl-btn.active {
-        background: var(--accent-color) !important;
-        color: var(--text-on-accent, #000000) !important;
-        border-color: var(--accent-color);
+        background: var(--btn-accent-bg) !important;
+        color: var(--btn-accent-text) !important;
+        border-color: var(--btn-accent-bg);
         box-shadow: 0 0 10px rgba(var(--accent-color-rgb), 0.3);
         font-weight: var(--font-bold);
         opacity: 1;
@@ -1901,13 +1901,13 @@
     }
 
     .menu-item:hover {
-        background: var(--accent-color);
-        color: var(--text-on-accent, #000000);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
 
     .menu-item.danger:hover {
-        background: var(--danger-color);
-        color: var(--text-on-accent, #000000);
+        background: var(--btn-danger-bg);
+        color: var(--btn-danger-text);
     }
 
     /* Resize handles */

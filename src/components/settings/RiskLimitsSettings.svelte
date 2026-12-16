@@ -388,7 +388,7 @@
 
     <div
       class="rounded-xl border p-4 {riskState.isKillSwitchEngaged
-        ? 'bg-danger-paired border-[var(--danger-color)]'
+        ? 'bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] border-[var(--btn-danger-bg)]'
         : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'}"
     >
       <p class="text-sm font-semibold">
@@ -402,10 +402,14 @@
         gate consults, so a toggle cannot leave the text describing the old
         rule. Permitted cases are stated, not merely omitted.
       -->
-      <p class="mt-3 text-[11px] font-semibold text-[var(--text-secondary)]">
+      <p class="mt-3 text-[11px] font-semibold {riskState.isKillSwitchEngaged
+        ? 'text-[var(--btn-danger-text)]'
+        : 'text-[var(--text-secondary)]'}">
         {$_("settings.risk.killSwitch.scopeCaption")}
       </p>
-      <ul class="mt-1 space-y-1 text-[11px] text-[var(--text-secondary)]">
+      <ul class="mt-1 space-y-1 text-[11px] {riskState.isKillSwitchEngaged
+        ? 'text-[var(--btn-danger-text)]'
+        : 'text-[var(--text-secondary)]'}">
         <li>{$_("settings.risk.killSwitch.scope.opensBlocked")}</li>
         <li>
           {scope.addsBlocked
@@ -429,7 +433,9 @@
       {/if}
 
       {#if riskState.persistFailed}
-        <p class="text-[11px] mt-2 font-semibold text-[var(--danger-color)]">
+        <p class="text-[11px] mt-2 font-semibold {riskState.isKillSwitchEngaged
+          ? 'text-[var(--btn-danger-text)]'
+          : 'text-[var(--danger-color)]'}">
           {$_("settings.risk.persistFailed")}
         </p>
       {/if}

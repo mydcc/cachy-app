@@ -120,7 +120,7 @@
         type="button"
         class="flex-1 rounded-lg border px-4 py-2 text-xs font-bold transition-colors {irreversible
           ? 'bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] border-[var(--btn-danger-bg)]'
-          : 'bg-accent-paired border-[var(--accent-color)]'}"
+          : 'bg-accent-paired border-[var(--btn-accent-bg)]'}"
         onclick={confirm}
       >
         {$_("settings.confirmations.dialog.confirm")}

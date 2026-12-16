@@ -782,9 +782,9 @@
         font-weight: 700;
         padding: 4px 12px;
         border-radius: 20px;
-        border: 1px solid var(--accent-color);
-        background: var(--accent-color);
-        color: var(--text-on-accent, white);
+        border: 1px solid var(--btn-accent-bg);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
         cursor: pointer;
     }
 
@@ -862,8 +862,8 @@
         font-size: 11px;
     }
     .confirm-btn {
-        background: var(--accent-color);
-        color: var(--text-on-accent, white);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
         border: none;
         padding: 4px 12px;
         border-radius: 4px;

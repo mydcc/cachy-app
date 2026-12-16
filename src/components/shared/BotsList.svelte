@@ -987,7 +987,7 @@
                 {/if}
                 <button
                   type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--danger-color)] text-[var(--text-on-danger)] rounded border border-[var(--border-color)]"
+                  class="py-0.5 px-2 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
                   data-testid="grid-stop-confirm-execute"
                   onclick={() => void confirmStopGrid(row)}
                   disabled={pendingGridIds.has(row.id)}
@@ -1261,7 +1261,7 @@
                 {$_("botsList.killAsk", { values: { symbol: row.symbol } })}
                 <button
                   type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--danger-color)] text-[var(--text-on-danger)] rounded border border-[var(--border-color)]"
+                  class="py-0.5 px-2 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
                   data-testid="bot-kill-confirm-close"
                   onclick={() => confirmKill(row)}
                 >

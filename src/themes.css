@@ -3544,13 +3544,13 @@ svg {
 }
 
 .badge-success {
-  background-color: var(--success-color) !important;
-  color: var(--text-on-success) !important;
+  background-color: var(--btn-success-bg) !important;
+  color: var(--btn-success-text) !important;
 }
 
 .badge-danger {
-  background-color: var(--danger-color) !important;
-  color: var(--text-on-danger) !important;
+  background-color: var(--btn-danger-bg) !important;
+  color: var(--btn-danger-text) !important;
 }
 
 .badge-warning {
@@ -3559,8 +3559,8 @@ svg {
 }
 
 .badge-accent {
-  background-color: var(--accent-color) !important;
-  color: var(--text-on-accent) !important;
+  background-color: var(--btn-accent-bg) !important;
+  color: var(--btn-accent-text) !important;
 }
 
 .divider {
