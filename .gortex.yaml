@@ -25,3 +25,8 @@ index:
   coverage:
     clones:
       enabled: false
+exclude:
+  - static/ammo/ammo.wasm.js
+  - package-lock.json
+  - static/wasm/
+  - docs/architecture/cachy-architecture.dataflow.html
