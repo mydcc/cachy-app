@@ -2,7 +2,7 @@
 id: FEAT-0977
 title: Make the automation desk scannable with one filter bar and row menus
 type: feature
-status: in-progress
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,7 +10,6 @@ area: ui
 data_class: none
 adr: none
 depends_on: [BUG-0975]
-assignee: claude
 ---
 
 # FEAT-0977 — Scannable automation desk
