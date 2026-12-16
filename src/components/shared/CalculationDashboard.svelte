@@ -373,8 +373,8 @@
     }
 
     .status-indicator.active {
-        background: var(--success-color);
-        color: var(--text-on-success);
+        background: var(--btn-success-bg);
+        color: var(--btn-success-text);
         animation: pulse 1s infinite;
     }
 
@@ -389,8 +389,8 @@
     }
 
     .status-indicator.good {
-        background: var(--success-color);
-        color: var(--text-on-success);
+        background: var(--btn-success-bg);
+        color: var(--btn-success-text);
     }
 
     .status-indicator.warning {
@@ -399,8 +399,8 @@
     }
 
     .status-indicator.critical {
-        background: var(--danger-color);
-        color: var(--text-on-danger);
+        background: var(--btn-danger-bg);
+        color: var(--btn-danger-text);
     }
 
     .card-value {
@@ -510,13 +510,13 @@
     }
 
     .info-tag.condition.trending {
-        background: var(--success-color);
-        color: var(--text-on-success);
+        background: var(--btn-success-bg);
+        color: var(--btn-success-text);
     }
 
     .info-tag.condition.overbought {
-        background: var(--danger-color);
-        color: var(--text-on-danger);
+        background: var(--btn-danger-bg);
+        color: var(--btn-danger-text);
     }
 
     .info-tag.condition.oversold {

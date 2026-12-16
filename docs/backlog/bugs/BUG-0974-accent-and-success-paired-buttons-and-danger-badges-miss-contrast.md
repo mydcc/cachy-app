@@ -2,7 +2,7 @@
 id: BUG-0974
 title: Accent paired buttons and paired semantic badges miss AA contrast in several themes
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -50,20 +50,32 @@ semantic-pair contrast rule.
 
 ## Fix
 
-- Migrate the remaining accent buttons in `DOCUMENTED_PAIRED_BUTTONS` to the
-  `--btn-accent-*` tokens (as BUG-0972 did for danger) and drop their entries.
-- Decide the badge treatment separately: either move badges to the `--btn-*`
-  tokens or gate `--<role>-color`/`--text-on-<role>` at AA in every theme
-  (the latter changes the palette in 16+ themes, see the Option C discussion
-  on BUG-0972).
+- Move the paired utility classes (`bg-*-paired`, hover variants, `.badge-*`)
+  onto the `--btn-<role>-*` tokens (as BUG-0972 did for the danger buttons).
+- Migrate raw semantic fill/label pairs in components to the same tokens and
+  gate both the utility wiring and the raw pairs.
 
 ## Acceptance criteria
 
-- [ ] `DOCUMENTED_PAIRED_BUTTONS` is empty and the gate passes
-- [ ] Every filled accent/success button meets 4.5:1 in every theme
-- [ ] Every paired semantic badge meets 4.5:1 in every theme (or its treatment
+- [x] The paired-utility gate passes with no allowlist exceptions
+- [x] Every filled accent/success button meets 4.5:1 in every theme
+- [x] Every paired semantic badge meets 4.5:1 in every theme (or its treatment
       is recorded in an ADR if it deliberately stays below for non-text use)
-- [ ] No hardcoded colours introduced
+- [x] No hardcoded colours introduced
+
+Implemented on `fix/paired-buttons-badges-contrast`: `.bg-accent-paired`,
+`.bg-success-paired`, `.bg-danger-paired`, their `hover-bg-*-paired` variants
+and `.badge-{accent,success,danger}` now read `--btn-<role>-*` tokens in
+`src/themes.css`; warning keeps the semantic pair (AA in every theme, already
+wired by BUG-0759). The remaining raw semantic pairs in components
+(`BotsList` stop/kill buttons, `TimeframeDropdown` hover, `CalculationDashboard`
+status/condition styles, `WindowFrame` active header/menu items, `AssistantView`
+quick actions/confirm, `AlertPanelView` arm and `AuthoringTab` send buttons,
+and the `RiskLimitsSettings` kill-switch panel) were migrated too. The gate in
+`src/themes.buttonContrast.test.ts` parses each paired utility rule's
+declarations exactly and scans components for raw semantic fill/label pairs
+that miss AA (including any explicit CSS text colour on a failing semantic
+fill); the removed `DOCUMENTED_PAIRED_BUTTONS` allowlist is gone.
 
 ## Out of scope
 

@@ -75,9 +75,10 @@ families, not this raw semantic pair in a button.
 
 Shipped on `fix/close-position-button-contrast`: the submit button and the
 other filled danger buttons (`ConfirmActionModal`, `PositionsList` close-all
-and flash-close) now take the `--btn-danger-*` pair; the gate in
-`src/themes.buttonContrast.test.ts` fails any `<button>` on a paired semantic
-fill that misses AA, with the remaining accent buttons pinned for BUG-0974.
+and flash-close) now take the `--btn-danger-*` pair. BUG-0974 finished the
+gate: `src/themes.buttonContrast.test.ts` verifies the paired utility classes
+and scans components for raw semantic fill/label pairs that miss AA; the
+interim allowlist was removed.
 
 ## Out of scope
 

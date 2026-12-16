@@ -3481,21 +3481,27 @@ svg {
    Paired Utility Classes (Industry Standard)
    Ensures robust contrast by setting background and matching text color together.
    Use these instead of separate bg-* and text-* classes.
+
+   BUG-0974: accent, success and danger read the gated `--btn-<role>-*` pairs,
+   not the semantic `--<role>-color` / `--text-on-<role>` pairs. The semantic
+   pairs miss AA in up to 16 themes (e.g. VIP `--danger-color` with
+   `--text-on-danger` is 2.75:1). Warning keeps the semantic pair, which meets
+   AA in every theme.
    ================================================================= */
 
 .bg-accent-paired {
-  background-color: var(--accent-color) !important;
-  color: var(--text-on-accent) !important;
+  background-color: var(--btn-accent-bg) !important;
+  color: var(--btn-accent-text) !important;
 }
 
 .bg-success-paired {
-  background-color: var(--success-color) !important;
-  color: var(--text-on-success) !important;
+  background-color: var(--btn-success-bg) !important;
+  color: var(--btn-success-text) !important;
 }
 
 .bg-danger-paired {
-  background-color: var(--danger-color) !important;
-  color: var(--text-on-danger) !important;
+  background-color: var(--btn-danger-bg) !important;
+  color: var(--btn-danger-text) !important;
 }
 
 .bg-warning-paired {
@@ -3505,18 +3511,18 @@ svg {
 
 /* Hover variants (using standard CSS classes for manual usage) */
 .hover-bg-accent-paired:hover {
-  background-color: var(--accent-color) !important;
-  color: var(--text-on-accent) !important;
+  background-color: var(--btn-accent-hover-bg) !important;
+  color: var(--btn-accent-text) !important;
 }
 
 .hover-bg-success-paired:hover {
-  background-color: var(--success-color) !important;
-  color: var(--text-on-success) !important;
+  background-color: var(--btn-success-hover-bg) !important;
+  color: var(--btn-success-text) !important;
 }
 
 .hover-bg-danger-paired:hover {
-  background-color: var(--danger-color) !important;
-  color: var(--text-on-danger) !important;
+  background-color: var(--btn-danger-hover-bg) !important;
+  color: var(--btn-danger-text) !important;
 }
 
 /* --- Shared Component Classes (FEAT-0339) --- */
@@ -3538,13 +3544,13 @@ svg {
 }
 
 .badge-success {
-  background-color: var(--success-color) !important;
-  color: var(--text-on-success) !important;
+  background-color: var(--btn-success-bg) !important;
+  color: var(--btn-success-text) !important;
 }
 
 .badge-danger {
-  background-color: var(--danger-color) !important;
-  color: var(--text-on-danger) !important;
+  background-color: var(--btn-danger-bg) !important;
+  color: var(--btn-danger-text) !important;
 }
 
 .badge-warning {
@@ -3553,8 +3559,8 @@ svg {
 }
 
 .badge-accent {
-  background-color: var(--accent-color) !important;
-  color: var(--text-on-accent) !important;
+  background-color: var(--btn-accent-bg) !important;
+  color: var(--btn-accent-text) !important;
 }
 
 .divider {

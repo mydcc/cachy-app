@@ -137,31 +137,25 @@ const MIN_CONTRAST = 4.5;
 /** The literal forms this gate can measure; anything else is a failure. */
 const MEASURABLE = /^(#[0-9a-f]{3,8}|rgba?\()/i;
 
-/** Roles with a paired utility class (`.bg-<role>-paired`). */
-const PAIRED_ROLES = ["accent", "danger", "success", "warning"] as const;
-type PairedRole = (typeof PAIRED_ROLES)[number];
+/** Paired fills (utilities and badges) and the tokens each must paint (BUG-0974). */
+const PAIRED_UTILITY_RULES: ReadonlyArray<
+    readonly [selector: string, background: string, foreground: string]
+> = [
+    [".bg-accent-paired", "--btn-accent-bg", "--btn-accent-text"],
+    [".bg-success-paired", "--btn-success-bg", "--btn-success-text"],
+    [".bg-danger-paired", "--btn-danger-bg", "--btn-danger-text"],
+    [".bg-warning-paired", "--warning-color", "--text-on-warning"],
+    [".hover-bg-accent-paired:hover", "--btn-accent-hover-bg", "--btn-accent-text"],
+    [".hover-bg-success-paired:hover", "--btn-success-hover-bg", "--btn-success-text"],
+    [".hover-bg-danger-paired:hover", "--btn-danger-hover-bg", "--btn-danger-text"],
+    [".badge-accent", "--btn-accent-bg", "--btn-accent-text"],
+    [".badge-success", "--btn-success-bg", "--btn-success-text"],
+    [".badge-danger", "--btn-danger-bg", "--btn-danger-text"],
+    [".badge-warning", "--warning-color", "--text-on-warning"],
+];
 
-/**
- * BUG-0972 — filled `<button>` elements that still paint a failing paired
- * semantic fill, keyed `<path> <role>` with the number of buttons allowed.
- * The danger buttons came off this list in BUG-0972; the accent buttons are
- * tracked by BUG-0974. A count that changes in either direction fails the gate,
- * so a new one cannot creep in and a fixed one forces its entry out.
- */
-const DOCUMENTED_PAIRED_BUTTONS: Readonly<Record<string, number>> = {
-    "src/components/alerts/bots/GridBotEditor.svelte accent": 1,
-    "src/components/alerts/manage/AlertFilters.svelte accent": 4,
-    "src/components/shared/AddToPositionModal.svelte accent": 1,
-    "src/components/shared/AdjustMarginModal.svelte accent": 1,
-    "src/components/shared/AutoBackupRestoreModal.svelte accent": 1,
-    "src/components/shared/BotsList.svelte accent": 1,
-    "src/components/shared/ConfirmActionModal.svelte accent": 1,
-    "src/components/shared/LeverageModal.svelte accent": 1,
-    "src/components/shared/MarginModeModal.svelte accent": 1,
-    "src/components/shared/PositionsList.svelte accent": 2,
-    "src/components/shared/TpSlPriceInput.svelte accent": 1,
-    "src/components/shared/windows/CandleChartView.svelte accent": 2,
-};
+/** Roles with a semantic pair (`--<role>-color` / `--text-on-<role>`). */
+const PAIRED_ROLES = ["accent", "success", "danger", "warning"] as const;
 
 interface Marker {
     label: string;
@@ -315,86 +309,146 @@ function compositeOver(foreground: Rgb, backdrop: Rgb, opacity: number): Rgb {
     ) as Rgb;
 }
 
+interface CssDeclaration {
+    value: string;
+    important: boolean;
+}
+
+/** Selector blocks with comments removed, so a comment cannot match a rule. */
+function cssRules(css: string): Array<{ selector: string; body: string }> {
+    const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    return Array.from(
+        clean.matchAll(/([^{}]+)\{([^{}]*)\}/g),
+        ([, selector, body]) => ({
+            selector: selector.trim().replace(/\s+/g, " "),
+            body,
+        }),
+    );
+}
+
+/** Normal `property: value` declarations, with `!important` kept separately. */
+function declarationsOf(body: string): Map<string, CssDeclaration> {
+    const declarations = new Map<string, CssDeclaration>();
+    for (const part of body.split(";")) {
+        const match = /^\s*([-\w]+)\s*:\s*([\s\S]*?)\s*$/.exec(part);
+        if (!match) continue;
+        const important = /!\s*important\s*$/i.test(match[2]);
+        const value = match[2]
+            .replace(/!\s*important\s*$/i, "")
+            .trim()
+            .replace(/\s+/g, " ");
+        declarations.set(match[1].toLowerCase(), { value, important });
+    }
+    return declarations;
+}
+
+/** All rules in themes.css whose selector is exactly `selector`. */
+function cssRuleBodies(selector: string): string[] {
+    return cssRules(readThemesCss())
+        .filter((rule) => rule.selector === selector)
+        .map((rule) => rule.body);
+}
+
 /**
- * Roles whose paired semantic fill (`--<role>-color` on `--text-on-<role>`)
- * misses AA in at least one theme, mapped to the theme labels and ratios.
+ * Roles whose semantic pair misses AA in at least one theme, mapped to the
+ * measured labels and ratios.
  */
-function failingPairedPairs(scopes: Scopes): Map<PairedRole, string[]> {
-    const failing = new Map<PairedRole, string[]>();
+function failingPairedRoles(scopes: Scopes): Map<string, string[]> {
+    const failing = new Map<string, string[]>();
     for (const marker of themeMarkers(scopes)) {
         for (const role of PAIRED_ROLES) {
-            const problems: string[] = [];
-            const bg = measurableColour(`--${role}-color`, marker.scope, marker.label, problems);
-            const text = measurableColour(`--text-on-${role}`, marker.scope, marker.label, problems);
-            if (!bg || !text) {
-                failing.set(role, [...(failing.get(role) ?? []), ...problems]);
+            const reasons: string[] = [];
+            const background = measurableColour(
+                `--${role}-color`,
+                marker.scope,
+                marker.label,
+                reasons,
+            );
+            const text = measurableColour(
+                `--text-on-${role}`,
+                marker.scope,
+                marker.label,
+                reasons,
+            );
+            if (!background || !text) {
+                failing.set(role, [...(failing.get(role) ?? []), ...reasons]);
                 continue;
             }
-            const ratio = contrastRatio(bg, text);
+            const ratio = contrastRatio(background, text);
             if (ratio < MIN_CONTRAST) {
-                failing.set(role, [...(failing.get(role) ?? []), `${marker.label} ${ratio.toFixed(2)}:1`]);
+                failing.set(role, [
+                    ...(failing.get(role) ?? []),
+                    `${marker.label} ${ratio.toFixed(2)}:1`,
+                ]);
             }
         }
     }
     return failing;
 }
 
-/**
- * `<button>` opening tags with comments blanked (preserving line numbers) so a
- * commented-out control is not graded. A regex over `>` would split on the
- * arrow in a handler inside `{...}`, so the tag ends at the first `>` outside
- * quotes and braces.
- */
-function openingButtonTags(source: string): Array<{ tag: string; line: number }> {
-    const visible = source.replace(/<!--[\s\S]*?-->/g, (comment) =>
-        comment.replace(/[^\n]/g, " "),
+const RAW_BACKGROUND = (role: string) =>
+    new RegExp(
+        String.raw`(?:^|[\s"'])(?:[\w-]+:)*!?bg-\[var\(--${role}-color\)\](?!/)`,
     );
-    const tags: Array<{ tag: string; line: number }> = [];
-    const start = /<button\b/g;
-    let match: RegExpExecArray | null;
-    while ((match = start.exec(visible))) {
-        let cursor = start.lastIndex;
-        let braces = 0;
-        let quote: string | null = null;
-        for (; cursor < visible.length; cursor++) {
-            const char = visible[cursor];
-            if (quote !== null) {
-                if (char === "\\") cursor++;
-                else if (char === quote) quote = null;
-            } else if (char === '"' || char === "'" || char === "`") {
-                quote = char;
-            } else if (char === "{") {
-                braces++;
-            } else if (char === "}") {
-                braces--;
-            } else if (char === ">" && braces === 0) {
-                break;
-            }
-        }
-        const tag = visible.slice(match.index, cursor + 1);
-        const line = visible.slice(0, match.index).split("\n").length;
-        tags.push({ tag, line });
-        start.lastIndex = cursor + 1;
-    }
-    return tags;
-}
+const RAW_LABEL = (role: string) =>
+    new RegExp(
+        String.raw`(?:^|[\s"'])(?:[\w-]+:)*!?text-\[var\(--text-on-${role}(?:,[^\]]*)?\)\]`,
+    );
 
-/** Every paired background class a `<button>` style carries, hover included. */
-function pairedButtonSites(
+/**
+ * Component sites that paint a failing semantic pair directly:
+ * `bg-[var(--<role>-color)]` with `text-[var(--text-on-<role>)]` in a class
+ * list (hover variants included), or a CSS rule with that fill and any
+ * explicit text color. The paired utility classes are wired to `--btn-*`
+ * instead and are checked by the wiring gate above.
+ */
+function rawSemanticPairSites(
     path: string,
     source: string,
-): Array<{ path: string; line: number; role: PairedRole }> {
-    const sites: Array<{ path: string; line: number; role: PairedRole }> = [];
-    for (const { tag, line } of openingButtonTags(source)) {
-        const roles = new Set(
-            Array.from(
-                tag.matchAll(/(?:hover-)?bg-(accent|danger|success|warning)-paired\b/g),
-                (match) => match[1] as PairedRole,
-            ),
-        );
-        for (const role of roles) sites.push({ path, line, role });
+    failing: Map<string, string[]>,
+): string[] {
+    if (failing.size === 0) return [];
+    const found = new Set<string>();
+    const roles = [...failing.keys()];
+    const clean = source.replace(/<!--[\s\S]*?-->/g, (comment) =>
+        comment.replace(/[^\n]/g, " "),
+    );
+
+    const checkUtility = (text: string, line: number) => {
+        for (const role of roles) {
+            if (RAW_BACKGROUND(role).test(text) && RAW_LABEL(role).test(text)) {
+                found.add(`${path}:${line} ${role} utility pair`);
+            }
+        }
+    };
+
+    // Static lines cover the common same-line case and class: directives; a
+    // class attribute may break across lines, so it is checked as one string.
+    clean.split("\n").forEach((line, index) => checkUtility(line, index + 1));
+    for (const match of clean.matchAll(/\bclass="((?:[^"{}]|\{[^{}]*\})*)"/g)) {
+        const line = clean.slice(0, match.index).split("\n").length;
+        checkUtility(match[1], line);
     }
-    return sites;
+
+    const styles = path.endsWith(".css")
+        ? [clean]
+        : Array.from(clean.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g), (match) => match[1]);
+    for (const style of styles) {
+        for (const { selector, body } of cssRules(style)) {
+            const declarations = declarationsOf(body);
+            const background =
+                declarations.get("background-color")?.value ??
+                declarations.get("background")?.value ??
+                "";
+            const colour = declarations.get("color")?.value ?? "";
+            for (const role of roles) {
+                if (background === `var(--${role}-color)` && colour !== "") {
+                    found.add(`${path} ${selector} ${role} rule pair`);
+                }
+            }
+        }
+    }
+    return [...found].sort();
 }
 
 describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
@@ -523,54 +577,112 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
     );
 
     /**
-     * BUG-0972 — `.bg-<role>-paired` paints a semantic pair no button gate
-     * measured: in `.theme-VIP` `--danger-color` on `--text-on-danger` is
-     * white on #9c9c9c, 2.75:1 — the close-position submit button. A filled
-     * button takes the `--btn-*` pair (`Button` `variant="danger"` or the
-     * tokens directly). The pair is measured per theme, not hardcoded, so a
-     * palette fix empties the allowlist instead of leaving dead exemptions.
+     * BUG-0974 — the accent, success and danger paired utility classes must
+     * paint the gated button pairs, not the semantic `--<role>-color` /
+     * `--text-on-<role>` pairs. Those miss AA in up to 16 themes
+     * (`.theme-VIP` danger 2.75:1, github-dark accent 2.53:1), so every badge
+     * and button carrying one read badly. The `--btn-*` pairs are covered by
+     * the ratio tests above in every theme. Warning keeps its semantic pair,
+     * which already meets AA and is checked here too.
      */
-    it("lets no filled button paint a paired semantic fill that misses AA", () => {
-        const failing = failingPairedPairs(themeScopes(parseBlocks(readThemesCss())));
-        const root = join(process.cwd(), "src");
-        const counts = new Map<string, number>();
-        const details = new Map<string, string[]>();
-        for (const path of readdirSync(root, { recursive: true, encoding: "utf-8" })
-            .filter((entry) => entry.endsWith(".svelte"))) {
-            const source = readFileSync(join(root, path), "utf-8");
-            for (const site of pairedButtonSites(`src/${path}`, source)) {
-                const reasons = failing.get(site.role);
-                if (!reasons) continue;
-                const key = `${site.path} ${site.role}`;
-                counts.set(key, (counts.get(key) ?? 0) + 1);
-                details.set(key, [
-                    ...(details.get(key) ?? []),
-                    `${site.path}:${site.line} (${reasons.join(", ")})`,
-                ]);
-            }
-        }
-
+    it("paints the paired utility classes with the intended token pairs", () => {
         const problems: string[] = [];
-        for (const [key, count] of counts) {
-            const allowed = DOCUMENTED_PAIRED_BUTTONS[key] ?? 0;
-            if (count > allowed) {
+        for (const [selector, background, foreground] of PAIRED_UTILITY_RULES) {
+            const bodies = cssRuleBodies(selector);
+            if (bodies.length !== 1) {
                 problems.push(
-                    `${key}: ${count} button(s) use a failing pair, ${allowed} allowed — ` +
-                        `${details.get(key)!.join("; ")}`,
+                    `${selector}: expected one rule in src/themes.css, found ${bodies.length}`,
+                );
+                continue;
+            }
+            const declarations = declarationsOf(bodies[0]);
+            const backgroundDeclaration = declarations.get("background-color");
+            const foregroundDeclaration = declarations.get("color");
+            if (
+                backgroundDeclaration?.value !== `var(${background})` ||
+                !backgroundDeclaration.important
+            ) {
+                problems.push(
+                    `${selector}: background-color must be var(${background}) !important`,
                 );
             }
-        }
-        for (const [key, allowed] of Object.entries(DOCUMENTED_PAIRED_BUTTONS)) {
-            const count = counts.get(key) ?? 0;
-            if (count < allowed) {
-                problems.push(
-                    `${key}: allowlist says ${allowed}, only ${count} left — ` +
-                        `lower or remove the entry in DOCUMENTED_PAIRED_BUTTONS`,
-                );
+            if (
+                foregroundDeclaration?.value !== `var(${foreground})` ||
+                !foregroundDeclaration.important
+            ) {
+                problems.push(`${selector}: color must be var(${foreground}) !important`);
             }
         }
+        expect(problems, "paired utility classes off the intended tokens").toEqual([]);
+    });
 
-        expect(problems, "buttons on a paired semantic fill below 4.5:1").toEqual([]);
+    /**
+     * BUG-0974 — direct semantic pairs bypass the utility classes entirely.
+     * They are measured per theme, not hardcoded, so a palette fix empties
+     * the check instead of leaving dead exemptions.
+     */
+    it("lets no component pair a failing semantic fill with a semantic label", () => {
+        const failing = failingPairedRoles(themeScopes(parseBlocks(readThemesCss())));
+        const root = join(process.cwd(), "src");
+        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
+            .filter((path) => /\.(svelte|css)$/.test(path))
+            .flatMap((path) =>
+                rawSemanticPairSites(
+                    `src/${path}`,
+                    readFileSync(join(root, path), "utf-8"),
+                    failing,
+                ),
+            );
+
+        expect(
+            found,
+            `raw semantic fill/label pairs below ${MIN_CONTRAST}:1 ` +
+                `(roles: ${[...failing.keys()].join(", ") || "none"})`,
+        ).toEqual([]);
+    });
+
+    it("sees a raw semantic fill under a semantic label", () => {
+        const failing = new Map([["danger", [".theme-VIP 2.75:1"]]]);
+        const utility = [
+            '<button class="bg-[var(--danger-color)] text-[var(--text-on-danger)]">',
+            "</button>",
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", utility, failing)).toEqual([
+            "x.svelte:1 danger utility pair",
+        ]);
+
+        const hover = [
+            "<button",
+            '  class="hover:bg-[var(--danger-color)] hover:text-[var(--text-on-danger)]"',
+            "></button>",
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", hover, failing)).toEqual([
+            "x.svelte:2 danger utility pair",
+        ]);
+
+        const css = [
+            "<style>",
+            "  .danger:hover {",
+            "    background: var(--danger-color);",
+            "    color: var(--text-on-danger);",
+            "  }",
+            "</style>",
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", css, failing)).toEqual([
+            "x.svelte .danger:hover danger rule pair",
+        ]);
+
+        const surfaceInk = [
+            "<style>",
+            "  .arm-btn {",
+            "    background: var(--danger-color);",
+            "    color: var(--bg-primary);",
+            "  }",
+            "</style>",
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", surfaceInk, failing)).toEqual([
+            "x.svelte .arm-btn danger rule pair",
+        ]);
     });
 
     /**

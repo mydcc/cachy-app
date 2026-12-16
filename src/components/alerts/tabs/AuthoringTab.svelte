@@ -759,8 +759,8 @@
         gap: var(--space-2);
     }
     .send-btn {
-        background: var(--accent-color);
-        color: var(--bg-primary);
+        background: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
         border: none;
         padding: var(--space-2) var(--space-4);
         border-radius: var(--radius-sm);
