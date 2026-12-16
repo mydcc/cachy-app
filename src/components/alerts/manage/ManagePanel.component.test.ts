@@ -32,6 +32,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import ManagePanel from "./ManagePanel.svelte";
+import ManagePanelTestHost from "./ManagePanelTestHost.svelte";
 import { NO_FILTERS, type ManageFilters, type ManageSort } from "./manageView";
 import { alertState, notifyingRuleSink } from "../../../stores/alerts.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
@@ -305,6 +306,27 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(el.querySelector(".empty-state")?.textContent?.trim()).toBe(
       en.dashboard.alerts.manageList.emptyAlerts,
     );
+  });
+
+  it("keeps an open delete question when the search would hide its row", () => {
+    seedRules([rule({ id: "rule-1" })]);
+
+    target = document.createElement("div");
+    document.body.appendChild(target);
+    component = mount(ManagePanelTestHost, { target });
+    flushSync();
+
+    (target.querySelector(".delete-btn") as HTMLButtonElement).click();
+    flushSync();
+    expect(target.querySelector('[data-testid="alert-delete-confirm-rule-1"]')).not.toBeNull();
+
+    const input = target.querySelector<HTMLInputElement>('[data-testid="host-query"]')!;
+    input.value = "no-such-alert";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    expect(target.querySelector('[data-testid="alert-delete-confirm-rule-1"]')).not.toBeNull();
+    expect(target.querySelector('[data-testid="alert-row-rule-1"]')).not.toBeNull();
   });
 
   /** Presses a row's delete button and answers the question it asks. */

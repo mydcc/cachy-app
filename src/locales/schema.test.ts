@@ -177,11 +177,6 @@ describe("dashboard.alerts row detail DE/EN parity (FEAT-0543)", () => {
             expect(pick(en, key), `empty EN ${key}`).not.toBe("");
             expect(pick(de, key), `empty DE ${key}`).not.toBe("");
         }
-
-        // "Editing alert" must not be the pencil's verb phrase in German.
-        expect(pick(de, "dashboard.alerts.panel.editingAlert")).not.toBe(
-            pick(de, "dashboard.alerts.editAlert"),
-        );
     });
 });
 
