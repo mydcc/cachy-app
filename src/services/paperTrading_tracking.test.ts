@@ -496,13 +496,13 @@ describe("IDEA-0564 — paper tick-size feed wiring", () => {
     });
 
     it.each([
-        { label: "missing symbolMeta", precision: undefined },
-        { label: "negative quotePrecision", precision: -1 },
-        { label: "non-integer quotePrecision", precision: 1.5 },
-        { label: "NaN quotePrecision", precision: Number.NaN },
-        { label: "precision above bound (19)", precision: 19 },
-        { label: "overflow quotePrecision (1e9)", precision: 1e9 },
-    ])("falls back to unvalidated ticks on $label without throwing", async ({ precision }) => {
+        { label: "missing symbolMeta", precision: undefined, slPrice: "49500.005" },
+        { label: "negative quotePrecision", precision: -1, slPrice: "49500.005" },
+        { label: "non-integer quotePrecision", precision: 1.5, slPrice: "49500.005" },
+        { label: "NaN quotePrecision", precision: Number.NaN, slPrice: "49500.005" },
+        { label: "precision above bound (19)", precision: 19, slPrice: "0.00000000000000000055" },
+        { label: "overflow quotePrecision (1e9)", precision: 1e9, slPrice: "5.5e-1000000000" },
+    ])("falls back to unvalidated ticks on $label without throwing", async ({ precision, slPrice }) => {
         if (precision === undefined) {
             delete marketState.symbolMeta["BTCUSDT"];
         } else {
@@ -516,9 +516,38 @@ describe("IDEA-0564 — paper tick-size feed wiring", () => {
 
         await paperExchange.handle("/api/tpsl", {
             action: "modify",
-            params: { orderId: row.id, slPrice: "49500.005" },
+            params: { orderId: row.id, slPrice },
         });
-        expect(await readSlPrice()).toBe("49500.005");
+        const storedSl = await readSlPrice();
+        expect(storedSl).toBeDefined();
+        expect(new Decimal(storedSl!).eq(slPrice)).toBe(true);
+    });
+
+    it("enforces ticks at the MAX_TICK_PRECISION = 18 ceiling", async () => {
+        marketState.setSymbolMeta("BTCUSDT", {
+            ...marketState.symbolMeta["BTCUSDT"],
+            quotePrecision: 18,
+        });
+
+        const row = await placeAndFirstPlan();
+
+        await expect(
+            paperExchange.handle("/api/tpsl", {
+                action: "modify",
+                params: { orderId: row.id, slPrice: "0.0000000000000000055" },
+            }),
+        ).rejects.toMatchObject({
+            code: "PAPER_TPSL_INVALID",
+            message: "orderGate.invalidTpSlLevel",
+        });
+
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: row.id, slPrice: "0.000000000000000005" },
+        });
+        const storedSl = await readSlPrice();
+        expect(storedSl).toBeDefined();
+        expect(new Decimal(storedSl!).eq("0.000000000000000005")).toBe(true);
     });
 
     it("enforces integer ticks at the quotePrecision = 0 boundary", async () => {

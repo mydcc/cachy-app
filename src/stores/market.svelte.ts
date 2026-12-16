@@ -19,6 +19,7 @@ import { browser } from "$app/env";
 import { untrack } from "svelte";
 import { settingsState } from "./settings.svelte";
 import { isUnsafeObjectKey } from "../utils/utils";
+import { normalizeSymbol } from "../utils/symbolUtils";
 import { SymbolCache } from "./market/symbolCache";
 import { KlineBufferManager } from "./market/klineBuffers";
 import { ruleEvaluationLoop } from "../services/alertEngine/ruleEvaluationLoop";
@@ -89,6 +90,19 @@ export class MarketManager {
 
   setSymbolMeta(symbol: string, info: TradingPairInfo) {
     this.symbolMeta[symbol] = info;
+  }
+
+  /**
+   * Instrument metadata for the active venue only (BUG-0961).
+   *
+   * `symbolMeta` is keyed by canonical symbol, so a provider switch leaves the
+   * previous venue's entry in place until the new read lands. Returns
+   * `undefined` when absent or stamped with a different venue.
+   */
+  activeSymbolMeta(symbol: string): TradingPairInfo | undefined {
+    const venue = settingsState.apiProvider || "bitunix";
+    const meta = this.symbolMeta?.[normalizeSymbol(symbol, venue)];
+    return meta?.venue === venue ? meta : undefined;
   }
 
   noteMetaFetch(key: string, ok: boolean, venue: MetaVenue, now = Date.now()) {

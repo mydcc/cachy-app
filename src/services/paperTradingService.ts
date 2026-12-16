@@ -42,8 +42,6 @@ import { paperState, type PaperPosition } from "../stores/paperTrading.svelte";
 import { marketState } from "../stores/market.svelte";
 import { accountState } from "../stores/account.svelte";
 import { tradeState } from "../stores/trade.svelte";
-import { settingsState } from "../stores/settings.svelte";
-import { normalizeSymbol } from "../utils/symbolUtils";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { logger } from "./logger";
 import type { OMSPosition } from "./omsTypes";
@@ -130,12 +128,7 @@ class PaperTradingService {
         });
 
         setPaperTickSizeFeed((symbol) => {
-            const venue = settingsState.apiProvider || "bitunix";
-            const meta = marketState.symbolMeta?.[normalizeSymbol(symbol, venue)];
-            // BUG-0961: a cached entry from another venue is not the active
-            // venue's tick size; skip it until the active venue's metadata lands.
-            if (meta?.venue !== venue) return null;
-            const precision = meta.quotePrecision;
+            const precision = marketState.activeSymbolMeta?.(symbol)?.quotePrecision;
             if (
                 typeof precision !== "number" ||
                 !Number.isInteger(precision) ||
