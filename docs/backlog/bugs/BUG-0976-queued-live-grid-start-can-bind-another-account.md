@@ -15,6 +15,8 @@ assignee: claude
 
 # BUG-0976 — A queued live grid start can bind an account the trader did not confirm
 
+Branch: `fix/live-grid-confirmations`
+
 ## Problem
 
 The confirmation of BUG-0975 names one account and checks it when the button is
