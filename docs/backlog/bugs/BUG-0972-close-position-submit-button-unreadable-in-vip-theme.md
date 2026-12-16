@@ -2,7 +2,7 @@
 id: BUG-0972
 title: Close-position submit button text is unreadable in the VIP theme (white on gray)
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -68,10 +68,16 @@ families, not this raw semantic pair in a button.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the low-contrast submit button pair in
+- [x] A test reproduces the low-contrast submit button pair in
       `.theme-VIP` and fails without the fix
-- [ ] The close-position submit button meets 4.5:1 in every theme
-- [ ] No hardcoded colors introduced; other modal behavior unchanged
+- [x] The close-position submit button meets 4.5:1 in every theme
+- [x] No hardcoded colors introduced; other modal behavior unchanged
+
+Shipped on `fix/close-position-button-contrast`: the submit button and the
+other filled danger buttons (`ConfirmActionModal`, `PositionsList` close-all
+and flash-close) now take the `--btn-danger-*` pair; the gate in
+`src/themes.buttonContrast.test.ts` fails any `<button>` on a paired semantic
+fill that misses AA, with the remaining accent buttons pinned for BUG-0974.
 
 ## Out of scope
 
@@ -82,3 +88,4 @@ families, not this raw semantic pair in a button.
 
 - BUG-0728, BUG-0760 — button contrast gates and mixed-pair cleanup
 - BUG-0971 — close-position Bitunix 30019 rejection from the same dialog
+- BUG-0974 — remaining accent buttons and paired semantic badges

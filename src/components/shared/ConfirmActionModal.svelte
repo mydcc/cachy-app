@@ -119,7 +119,7 @@
       <button
         type="button"
         class="flex-1 rounded-lg border px-4 py-2 text-xs font-bold transition-colors {irreversible
-          ? 'bg-danger-paired border-[var(--danger-color)]'
+          ? 'bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] border-[var(--btn-danger-bg)]'
           : 'bg-accent-paired border-[var(--accent-color)]'}"
         onclick={confirm}
       >
