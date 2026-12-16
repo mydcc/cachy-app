@@ -172,7 +172,7 @@
     transition: border-color 0.15s ease, color 0.15s ease;
   }
   .has-underline:hover {
-    border-bottom-color: var(--accent-color);
+    border-bottom-color: var(--accent-ink);
   }
   .tooltip-content {
     width: max-content;

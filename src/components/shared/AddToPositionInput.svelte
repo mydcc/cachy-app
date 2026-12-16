@@ -143,8 +143,8 @@
     preview === null || preview.entryShift.isZero()
       ? "text-[var(--text-secondary)]"
       : preview.worsensEntry
-        ? "text-[var(--warning-color)]"
-        : "text-[var(--success-color)]",
+        ? "text-[var(--warning-ink)]"
+        : "text-[var(--success-ink)]",
   );
 
   /*
@@ -238,11 +238,11 @@
       onkeydown={onFieldKey}
       aria-invalid={draftErrorKey !== null}
       class="flex-1 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded
-             p-1.5 text-xs font-mono text-[var(--text-primary)] disabled:opacity-50"
+             p-1.5 text-xs font-mono text-[var(--text-primary)] disabled:opacity-75"
     />
   </div>
   {#if draftErrorKey}
-    <p role="alert" class="text-[10px] text-[var(--danger-color)]">{$_(draftErrorKey)}</p>
+    <p role="alert" class="text-[10px] text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
   {/if}
 
   <RangeSlider
@@ -266,18 +266,18 @@
     </p>
     <p class={shiftTone}>
       {$_("positionsList.newAverageEntry")}: {newEntryText}
-      {#if shiftText}<span class="opacity-80">({shiftText})</span>{/if}
+      {#if shiftText}<span>({shiftText})</span>{/if}
     </p>
     {#if preview?.riskUnderStop}
       <p class="text-[var(--text-secondary)]">
-        {$_("positionsList.riskUnderStop")}: {riskText} {#if riskPctText}<span class="opacity-80">({riskPctText}%)</span>{/if}
+        {$_("positionsList.riskUnderStop")}: {riskText} {#if riskPctText}<span>({riskPctText}%)</span>{/if}
       </p>
     {:else if stopPrice === null || stopPrice === undefined}
-      <p class="text-[var(--warning-color)]}">
+      <p class="text-[var(--warning-ink)]}">
         {$_("positionsList.noStopAttached")}
       </p>
     {/if}
-    <p class="text-[var(--text-secondary)] opacity-70">
+    <p class="text-[var(--text-secondary)]">
       {$_("positionsList.previewOnlyHint")}
     </p>
   </div>

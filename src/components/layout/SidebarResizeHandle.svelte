@@ -255,7 +255,7 @@
     }
 
     .sidebar-resize-handle:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 2px;
     }
 
@@ -284,14 +284,14 @@
     }
 
     .sidebar-reset:hover {
-        color: var(--accent-color);
-        border-color: var(--accent-color);
+        color: var(--accent-ink);
+        border-color: var(--accent-ink);
     }
 
     .sidebar-reset:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 2px;
-        color: var(--accent-color);
+        color: var(--accent-ink);
     }
 
     @media (prefers-reduced-motion: reduce) {

@@ -146,12 +146,12 @@
   </div>
 
   {#if problemText}
-    <p class="mt-2 text-[11px] font-semibold text-[var(--warning-color)]">{problemText}</p>
+    <p class="mt-2 text-[11px] font-semibold text-[var(--warning-ink)]">{problemText}</p>
   {/if}
 
   <p
     class="mt-1 text-[11px] {last && !last.ok
-      ? 'font-semibold text-[var(--danger-color)]'
+      ? 'font-semibold text-[var(--danger-ink)]'
       : 'text-[var(--text-secondary)]'}"
     data-testid="outcome-{channel}"
   >

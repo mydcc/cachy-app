@@ -1745,7 +1745,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             <div class="flex justify-between items-center border-b border-[var(--border-color)] pb-2">
                 <span class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">{$_("settings.trading.selectPeriod")}</span>
                 <div class="flex items-center gap-2">
-                    <span class="text-[10px] text-[var(--warning-color)] font-mono">
+                    <span class="text-[10px] text-[var(--warning-ink)] font-mono">
                         {settingsState.favoriteTimeframes?.length || 0}/10 ★
                     </span>
                     <button
@@ -1775,7 +1775,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                         </button>
                         <button
                             type="button"
-                            class="text-xs px-0.5 hover:scale-125 transition-transform outline-none cursor-pointer {isFav ? 'text-[var(--warning-color)] font-bold' : 'text-[var(--text-secondary)] opacity-40 hover:opacity-100'}"
+                            class="text-xs px-0.5 hover:scale-125 transition-transform outline-none cursor-pointer {isFav ? 'text-[var(--warning-ink)] font-bold hover:text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--warning-ink)]'}"
                             onclick={(e) => toggleFavorite(tf, e)}
                             title={isFav ? $_("marketOverview.tooltips.removeFavorite") : $_("marketOverview.tooltips.addFavorite")}
                         >
@@ -1834,7 +1834,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             <div
                 data-testid="tp-sl-stale"
                 role="status"
-                class="absolute top-2 left-2 z-20 max-w-[70%] rounded-lg border border-[var(--danger-color)] bg-[var(--bg-secondary)]/90 px-2 py-1 text-xs text-[var(--danger-color)] shadow-lg"
+                class="absolute top-2 left-2 z-20 max-w-[70%] rounded-lg border border-[var(--danger-ink)] bg-[var(--bg-secondary)]/90 px-2 py-1 text-xs text-[var(--danger-ink)] shadow-lg"
             >
                 {$_("chartView.tpSlStale", { values: { symbol } })}
             </div>
@@ -1890,7 +1890,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             {#if drawingStore.selectedId}
                 <button
                     type="button"
-                    class="px-2 py-1 rounded text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-color)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                    class="px-2 py-1 rounded text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-ink)] hover:bg-[var(--bg-tertiary)] transition-colors"
                     title={$_("chartView.drawings.alert")}
                     aria-label={$_("chartView.drawings.alert")}
                     onclick={alertOnSelectedDrawing}
@@ -1899,7 +1899,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 </button>
                 <button
                     type="button"
-                    class="px-2 py-1 rounded text-xs font-medium text-[var(--danger-color)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                    class="px-2 py-1 rounded text-xs font-medium text-[var(--danger-ink)] hover:bg-[var(--bg-tertiary)] transition-colors"
                     title={$_("chartView.drawings.delete")}
                     onclick={deleteSelectedDrawing}
                 >
@@ -1974,7 +1974,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                     class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-full px-3 py-1 flex items-center gap-2 shadow-lg"
                 >
                     <div
-                        class="w-3 h-3 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin"
+                        class="w-3 h-3 border-2 border-[var(--accent-ink)] border-t-transparent rounded-full animate-spin"
                     ></div>
                     <span
                         class="text-[10px] text-[var(--text-secondary)] font-mono"
@@ -1986,11 +1986,11 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
         {#if !marketState.data[normalizeSymbol(symbol, "bitunix")]?.klines[timeframe]}
             <div
-                class="absolute inset-0 flex items-center justify-center bg-[var(--bg-primary)] opacity-80 backdrop-blur-sm z-10"
+                class="absolute inset-0 flex items-center justify-center bg-[var(--bg-primary)] backdrop-blur-sm z-10"
             >
                 <div class="flex flex-col items-center gap-3">
                     <div
-                        class="loading-spinner w-8 h-8 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin"
+                        class="loading-spinner w-8 h-8 border-2 border-[var(--accent-ink)] border-t-transparent rounded-full animate-spin"
                     ></div>
                     <span
                         class="text-xs font-mono tracking-widest text-[var(--text-secondary)]"

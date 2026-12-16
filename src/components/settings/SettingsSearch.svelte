@@ -128,7 +128,7 @@
     <input
         type="search"
         role="combobox"
-        class="w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent-color)] focus:outline-none"
+        class="w-full rounded-lg border border-[var(--input-border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--focus-ring-color)] focus:outline-none"
         placeholder={$_("settings.search.placeholder")}
         aria-label={$_("settings.search.label")}
         aria-autocomplete="list"
@@ -168,7 +168,7 @@
                             data-result-id={hit.entry.id}
                             class="flex cursor-pointer flex-col px-3 py-2 text-sm {index ===
                             Math.min(active, hits.length - 1)
-                                ? 'bg-[var(--bg-tertiary)] text-[var(--accent-color)]'
+                                ? 'bg-[var(--bg-tertiary)] text-[var(--accent-ink)]'
                                 : 'text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]'}"
                             onmousemove={() => (active = index)}
                             onclick={() => choose(hit.entry.id)}

@@ -869,10 +869,10 @@ import { Decimal } from "decimal.js";
     transition: border-color 0.15s ease;
   }
   .chip:hover:not(:disabled) {
-    border-color: var(--accent-color);
+    border-color: var(--accent-ink);
   }
   .chip:disabled {
-    opacity: 0.4;
+    opacity: 0.75;
     cursor: not-allowed;
   }
 </style>

@@ -204,7 +204,7 @@
     </div>
     <div class="body">
         {#if keysLocked}
-            <p class="text-xs text-[var(--warning-color)] mb-2" role="status" data-testid="account-keys-locked">
+            <p class="text-xs text-[var(--warning-ink)] mb-2" role="status" data-testid="account-keys-locked">
                 {$_("settings.connections.accounts.keysLockedByGrid")}
             </p>
         {/if}
@@ -277,7 +277,7 @@
     /* The active account is the one that signs orders; say so structurally,
        not only with a badge. */
     .api-card.active {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
     }
     .header {
         display: flex;
@@ -292,7 +292,7 @@
         font-weight: var(--font-semibold);
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        color: var(--accent-color);
+        color: var(--accent-ink);
     }
     .body {
         padding: 1rem;
@@ -358,7 +358,7 @@
         color: var(--text-primary);
     }
     .api-input:focus {
-        border-color: var(--accent-color);
+        border-color: var(--focus-ring-color);
         outline: none;
     }
     label {

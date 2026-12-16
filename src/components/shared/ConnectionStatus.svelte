@@ -24,10 +24,10 @@
   // Map status to theme variables
   let statusColor = $derived(
     wsStatus === "connected"
-      ? "var(--success-color)"
+      ? "var(--success-ink)"
       : wsStatus === "connecting" || wsStatus === "reconnecting"
-        ? "var(--warning-color)"
-        : "var(--danger-color)",
+        ? "var(--warning-ink)"
+        : "var(--danger-ink)",
   );
 
   // Detailed status text for tooltip

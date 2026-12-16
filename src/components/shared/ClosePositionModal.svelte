@@ -201,7 +201,7 @@
           from the venue snapshot. Never presented as live.
         -->
         <span
-          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-color)] border border-[var(--border-color)] ml-1"
+          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
           title={$_("positionsList.stalePriceHint")}
         >
           {$_("positionsList.stalePriceBadge")}
@@ -220,7 +220,7 @@
     {/if}
 
     {#if error}
-      <p class="text-xs text-[var(--danger-color)]">{error}</p>
+      <p class="text-xs text-[var(--danger-ink)]">{error}</p>
     {/if}
 
     <div class="flex gap-2 justify-end">
@@ -229,7 +229,7 @@
         onclick={onclose}
         disabled={loading}
         class="px-3 py-1.5 text-xs rounded border border-[var(--border-color)]
-               text-[var(--text-secondary)] disabled:opacity-50"
+               text-[var(--text-secondary)] disabled:opacity-75"
       >
         {$_("common.cancel")}
       </button>
@@ -239,7 +239,7 @@
         disabled={loading || !ctx || !quantity || quantity.lte(0) || oversize || quantityInvalid}
         class="px-3 py-1.5 text-xs rounded font-bold bg-[var(--btn-danger-bg)]
                text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)]
-               disabled:opacity-50 disabled:cursor-not-allowed"
+               disabled:opacity-75 disabled:cursor-not-allowed"
       >
         {closesEverything
           ? $_("modals.closePosition.submitFull")

@@ -104,7 +104,7 @@
 </script>
 
 <div
-    class="bulk-timeframe-bar flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--accent-color)] bg-[var(--bg-secondary)] text-xs"
+    class="bulk-timeframe-bar flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--accent-ink)] bg-[var(--bg-secondary)] text-xs"
     data-testid="journal-bulk-timeframe-bar"
 >
     <div class="flex flex-wrap items-center gap-2 min-w-0">

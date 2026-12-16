@@ -95,10 +95,10 @@
         display: none;
     }
     .head:hover .title {
-        color: var(--accent-color);
+        color: var(--accent-ink);
     }
     .head:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: -2px;
         border-radius: var(--radius-sm);
     }
@@ -130,8 +130,8 @@
         white-space: nowrap;
     }
     .scope--bot {
-        border-color: var(--warning-color);
-        color: var(--warning-color);
+        border-color: var(--warning-ink);
+        color: var(--warning-ink);
     }
     .summary {
         min-width: 0;
@@ -162,7 +162,7 @@
     }
     .muted .title,
     .muted .step {
-        opacity: 0.6;
+        color: var(--text-secondary);
     }
     @media (prefers-reduced-motion: reduce) {
         .chevron {

@@ -131,8 +131,8 @@
 
     <div class="min-w-0">
         {#if settingsState.decryptionFailures > 0 || settingsState.deviceKeyLost}
-            <div class="mb-6 flex items-start gap-3 text-sm text-[var(--text-primary)] bg-[var(--bg-secondary)] border border-[var(--warning-color)] p-4 rounded-lg">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--warning-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            <div class="mb-6 flex items-start gap-3 text-sm text-[var(--text-primary)] bg-[var(--bg-secondary)] border border-[var(--warning-ink)] p-4 rounded-lg">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--warning-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                 <div class="flex flex-col">
                     <strong class="text-[var(--text-primary)] mb-1">
                         {#if settingsState.deviceKeyLost}
@@ -152,8 +152,8 @@
             </div>
         {/if}
         {#if settingsState.encryptionFailures > 0}
-            <div class="mb-6 flex items-start gap-3 text-sm text-[var(--text-primary)] bg-[var(--bg-secondary)] border border-[var(--warning-color)] p-4 rounded-lg">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--warning-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            <div class="mb-6 flex items-start gap-3 text-sm text-[var(--text-primary)] bg-[var(--bg-secondary)] border border-[var(--warning-ink)] p-4 rounded-lg">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--warning-ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 mt-0.5"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                 <div class="flex flex-col min-w-0 flex-1">
                     <strong class="text-[var(--text-primary)] mb-1">
                         {$_("settings.encryptionWarningTitle")} ({settingsState.encryptionFailures})
@@ -207,7 +207,7 @@
                                 {$_("settings.connections.createToken")}
                             </Button>
                             {#if tokenStatus === "error"}
-                                <p class="text-xs text-[var(--danger-color)] mt-1">{$_("settings.connections.createTokenError")}</p>
+                                <p class="text-xs text-[var(--danger-ink)] mt-1">{$_("settings.connections.createTokenError")}</p>
                             {/if}
                         </div>
                     </div>
@@ -260,7 +260,7 @@
                                 {$_("settings.connections.createToken")}
                             </Button>
                             {#if tokenStatus === "error"}
-                                <p class="text-xs text-[var(--danger-color)] mt-1">{$_("settings.connections.createTokenError")}</p>
+                                <p class="text-xs text-[var(--danger-ink)] mt-1">{$_("settings.connections.createTokenError")}</p>
                             {/if}
                         </div>
                     </div>
@@ -381,13 +381,13 @@
                                         href="https://api.imgbb.com/"
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        class="text-[var(--accent-color)] hover:underline"
+                                        class="text-[var(--accent-ink)] hover:underline"
                                     >
                                         {$_("settings.connections.imgbbGetKey")}
                                     </a>
                                 </p>
                                 <div class="field-group">
-                                    <label for="imgbb-key">{$_("settings.connections.apiKey")} <span class="text-[var(--danger-color)]">*</span></label>
+                                    <label for="imgbb-key">{$_("settings.connections.apiKey")} <span class="text-[var(--danger-ink)]">*</span></label>
                                     <div class="input-wrapper relative">
                                         <input
                                             id="imgbb-key"
@@ -453,7 +453,7 @@
                             tabindex="0"
                             class="api-card compact flex-row items-center justify-between cursor-pointer transition-colors"
                             onclick={() => togglePreset(preset.id)}
-                            class:border-[var(--accent-color)]={settingsState.rssPresets?.includes(
+                            class:border-[var(--accent-ink)]={settingsState.rssPresets?.includes(
                                 preset.id,
                             )}
                             class:bg-[var(--bg-secondary)]={settingsState.rssPresets?.includes(
@@ -463,7 +463,7 @@
                             <div class="flex flex-col">
                                 <span
                                     class="font-bold text-sm"
-                                    class:text-[var(--accent-color)]={settingsState.rssPresets?.includes(
+                                    class:text-[var(--accent-ink)]={settingsState.rssPresets?.includes(
                                         preset.id,
                                     )}>{preset.name}</span
                                 >
@@ -608,7 +608,7 @@
         color: var(--text-primary);
     }
     .api-input:focus {
-        border-color: var(--accent-color);
+        border-color: var(--focus-ring-color);
         outline: none;
     }
     label {

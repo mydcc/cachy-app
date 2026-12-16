@@ -38,7 +38,7 @@
     <button
       class="flex items-center gap-2 px-4 py-2 rounded-t-lg transition-colors whitespace-nowrap
             {activePreset === preset.id
-        ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)] border-b-2 border-[var(--accent-color)] font-bold'
+        ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)] border-b-2 border-[var(--accent-ink)] font-bold'
         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]'}"
       onclick={() => onselect?.(preset.id)}
     >

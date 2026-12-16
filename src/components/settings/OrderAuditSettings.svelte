@@ -175,7 +175,7 @@
             </button>
 
             {#if entry.refusal}
-              <p class="refusal-line text-[11px] px-2 pb-1 text-[var(--danger-color)]">
+              <p class="refusal-line text-[11px] px-2 pb-1 text-[var(--danger-ink)]">
                 {$_("settings.audit.refusedField", {
                   values: { field: refusedFieldLabel(entry.refusal.field) },
                 })}
@@ -231,13 +231,13 @@
     border: 1px solid currentColor;
   }
   .outcome-sent {
-    color: var(--success-color);
+    color: var(--success-ink);
   }
   .outcome-refused {
-    color: var(--danger-color);
+    color: var(--danger-ink);
   }
   .outcome-failed {
-    color: var(--warning-color);
+    color: var(--warning-ink);
   }
   .audit-detail {
     margin: 0;

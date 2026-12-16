@@ -287,7 +287,7 @@
   }
 
   .switcher-panel:focus-visible {
-    outline: 2px solid var(--accent-color);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
   }
 
@@ -309,7 +309,7 @@
   }
 
   .switcher-list:focus-visible {
-    outline: 2px solid var(--accent-color);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
     border-radius: var(--radius-md);
   }
@@ -327,7 +327,7 @@
 
   .switcher-option.active {
     background: var(--bg-tertiary);
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
 
   .switcher-option-title {
@@ -350,7 +350,7 @@
   }
 
   .switcher-current {
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
 
   .switcher-hint,

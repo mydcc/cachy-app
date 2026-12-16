@@ -277,7 +277,7 @@
                 type="button"
                 class="px-2 py-1 rounded-md transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 class:bg-[var(--bg-tertiary)]={tradeMode === 'live'}
-                class:text-[var(--success-color)]={tradeMode === 'live'}
+                class:text-[var(--success-ink)]={tradeMode === 'live'}
                 class:shadow-xs={tradeMode === 'live'}
                 onclick={() => (tradeMode = 'live')}
             >
@@ -290,7 +290,7 @@
                 type="button"
                 class="px-2 py-1 rounded-md transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 class:bg-[var(--bg-tertiary)]={tradeMode === 'paper'}
-                class:text-[var(--accent-color)]={tradeMode === 'paper'}
+                class:text-[var(--accent-ink)]={tradeMode === 'paper'}
                 class:shadow-xs={tradeMode === 'paper'}
                 onclick={() => (tradeMode = 'paper')}
             >
@@ -626,7 +626,7 @@
 
     .search-input:focus {
         outline: none;
-        border-color: var(--accent-color);
+        border-color: var(--focus-ring-color);
     }
 
     .popover-triggers {
@@ -732,7 +732,7 @@
 
     .filter-input:focus {
         outline: none;
-        border-color: var(--accent-color);
+        border-color: var(--focus-ring-color);
     }
 
     .filter-count-badge {

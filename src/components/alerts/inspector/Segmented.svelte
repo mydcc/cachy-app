@@ -127,7 +127,7 @@
         background: var(--bg-primary);
     }
     .segmented[aria-invalid="true"] {
-        border-color: var(--danger-color);
+        border-color: var(--danger-ink);
     }
     .segment {
         flex: 1 0 auto;
@@ -151,14 +151,14 @@
     .segment[aria-checked="true"] {
         color: var(--text-primary);
         background: var(--bg-tertiary);
-        box-shadow: inset 0 -2px 0 var(--accent-color);
+        box-shadow: inset 0 -2px 0 var(--accent-ink);
     }
     .segment:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 1px;
     }
     .segment:disabled {
         cursor: not-allowed;
-        opacity: 0.55;
+        opacity: 0.75;
     }
 </style>

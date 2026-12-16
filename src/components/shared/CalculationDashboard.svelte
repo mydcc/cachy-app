@@ -406,7 +406,7 @@
     .card-value {
         font-size: 1.75rem;
         font-weight: var(--font-bold);
-        color: var(--accent-color);
+        color: var(--accent-ink);
     }
 
     .card-value-small {
@@ -554,24 +554,20 @@
 
     .hint.info {
         border-color: var(--info-color);
-        background: color-mix(in srgb, var(--info-color), transparent 95%);
     }
 
     .hint.warning {
-        border-color: var(--warning-color);
-        background: color-mix(in srgb, var(--warning-color), transparent 95%);
+        border-color: var(--warning-ink);
         color: var(--text-primary);
     }
 
     .hint.critical {
-        border-color: var(--danger-color);
-        background: color-mix(in srgb, var(--danger-color), transparent 95%);
+        border-color: var(--danger-ink);
         color: var(--text-primary);
     }
 
     .hint.good {
-        border-color: var(--success-color);
-        background: color-mix(in srgb, var(--success-color), transparent 95%);
+        border-color: var(--success-ink);
         color: var(--text-primary);
     }
 </style>

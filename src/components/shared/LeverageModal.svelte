@@ -284,7 +284,7 @@
               <span class="text-[var(--text-tertiary)]">→</span>
               <span
                 class={row.projection.tighter
-                  ? "text-[var(--warning-color)]"
+                  ? "text-[var(--warning-ink)]"
                   : "text-[var(--text-primary)]"}
                 >{formatDynamicDecimal(row.projection.to)}</span
               >
@@ -310,7 +310,7 @@
     {/if}
 
     {#if localOnly}
-      <p class="text-xs text-[var(--warning-color)]">
+      <p class="text-xs text-[var(--warning-ink)]">
         {$_("exchange.accountSettings.leverageLocalOnly")}
       </p>
     {/if}
@@ -322,7 +322,7 @@
         disabled={busy}
         data-track-id="btn-leverage-cancel"
         class="px-3 py-1.5 text-xs rounded border border-[var(--border-color)]
-               text-[var(--text-secondary)] disabled:opacity-50"
+               text-[var(--text-secondary)] disabled:opacity-75"
       >
         {$_("common.cancel")}
       </button>
@@ -333,7 +333,7 @@
         title={reason || undefined}
         data-track-id="btn-leverage-apply"
         class="px-3 py-1.5 text-xs rounded font-bold bg-accent-paired
-               disabled:opacity-50 disabled:cursor-not-allowed"
+               disabled:opacity-75 disabled:cursor-not-allowed"
       >
         {busy ? $_("exchange.accountSettings.pending") : $_("common.confirm")}
       </button>
@@ -367,7 +367,7 @@
     transition: color 0.15s ease;
   }
   .stepper-btn:hover {
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
   .stepper-value {
     flex: 1;

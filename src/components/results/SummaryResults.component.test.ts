@@ -127,8 +127,8 @@ describe("FEAT-0346 — SummaryResults renders the values it was given", () => {
         render({ isMarginExceeded: true });
 
         expect(host.textContent).toContain("dashboard.summaryResults.insufficientBalance");
-        expect(byId("positionSize")?.getAttribute("style")).toContain("--danger-color");
-        expect(byId("requiredMargin")?.getAttribute("style")).toContain("--danger-color");
+        expect(byId("positionSize")?.getAttribute("style")).toContain("--danger-ink");
+        expect(byId("requiredMargin")?.getAttribute("style")).toContain("--danger-ink");
     });
 
     it("shows the copied feedback only while the flag is set", () => {

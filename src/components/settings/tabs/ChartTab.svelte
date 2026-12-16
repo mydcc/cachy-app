@@ -68,7 +68,7 @@
                     <select
                         id="chart-scale-mode"
                         bind:value={settingsState.chartPriceScaleMode}
-                        class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-color)]"
+                        class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-ink)]"
                     >
                         {#each priceScaleModes as mode (mode.value)}
                             <option value={mode.value}>
@@ -85,7 +85,7 @@
                     <select
                         id="chart-decimals-mode"
                         bind:value={settingsState.chartDecimalsMode}
-                        class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-color)]"
+                        class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-ink)]"
                     >
                         <option value="auto">
                             {$_("settings.chart.decimalsAuto")}
@@ -107,7 +107,7 @@
                 <div class="field-group">
                     <label for="chart-fixed-decimals">
                         {$_("settings.chart.fixedDecimals")}
-                        <span class="text-[var(--accent-color)] font-mono ml-auto"
+                        <span class="text-[var(--accent-ink)] font-mono ml-auto"
                             >{settingsState.chartFixedDecimals}</span
                         >
                     </label>
@@ -229,7 +229,7 @@
                 <select
                     id="chart-crosshair-mode"
                     bind:value={settingsState.chartCrosshairMode}
-                    class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-color)]"
+                    class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-ink)]"
                 >
                     {#each crosshairModes as mode (mode.value)}
                         <option value={mode.value}>
@@ -246,7 +246,7 @@
                 <select
                     id="chart-crosshair-style"
                     bind:value={settingsState.chartCrosshairStyle}
-                    class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-color)]"
+                    class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-ink)]"
                 >
                     {#each crosshairStyles as style (style.value)}
                         <option value={style.value}>

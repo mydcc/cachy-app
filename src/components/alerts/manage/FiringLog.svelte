@@ -189,9 +189,9 @@
         align-items: center;
         min-block-size: 1.25rem;
         padding: 0 var(--space-2);
-        border: 1px solid var(--warning-color);
+        border: 1px solid var(--warning-ink);
         border-radius: var(--radius-sm);
-        color: var(--warning-color);
+        color: var(--warning-ink);
         font-size: 0.62rem;
         font-weight: 650;
         text-transform: uppercase;
@@ -214,7 +214,7 @@
         padding: 0;
         border: none;
         background: none;
-        color: var(--accent-color);
+        color: var(--accent-ink);
         cursor: pointer;
         font-size: 0.75rem;
         text-decoration: underline;

@@ -30,10 +30,10 @@
         if (stats.last429At) {
             const hoursSince =
                 (Date.now() - stats.last429At) / (1000 * 60 * 60);
-            if (hoursSince < 6) return "var(--danger-color)";
+            if (hoursSince < 6) return "var(--danger-ink)";
         }
-        if (stats.failedCalls > 5) return "var(--warning-color)";
-        return "var(--success-color)";
+        if (stats.failedCalls > 5) return "var(--warning-ink)";
+        return "var(--success-ink)";
     }
 
     function handleReset(provider: "cryptopanic" | "newsapi") {
@@ -77,7 +77,7 @@
                     <span
                         class="font-semibold"
                         style="color: {cryptoPanicStats.failedCalls > 0
-                            ? 'var(--warning-color)'
+                            ? 'var(--warning-ink)'
                             : 'var(--text-primary)'}"
                         >{cryptoPanicStats.failedCalls}</span
                     >
@@ -85,7 +85,7 @@
                 {#if cryptoPanicStats.last429At}
                     <div class="flex justify-between">
                         <span>{$_("settings.apiQuota.last429")}:</span>
-                        <span class="text-[var(--danger-color)] font-semibold"
+                        <span class="text-[var(--danger-ink)] font-semibold"
                             >{formatDate(cryptoPanicStats.last429At)}</span
                         >
                     </div>
@@ -135,7 +135,7 @@
                     <span
                         class="font-semibold"
                         style="color: {newsApiStats.failedCalls > 0
-                            ? 'var(--warning-color)'
+                            ? 'var(--warning-ink)'
                             : 'var(--text-primary)'}"
                         >{newsApiStats.failedCalls}</span
                     >

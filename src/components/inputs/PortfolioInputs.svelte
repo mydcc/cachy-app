@@ -305,7 +305,7 @@
             handleAccountSizeInput,
             onboardingService.trackFirstInput,
           )}
-          class="input-field w-full px-3 rounded-md text-sm {unconfirmed ? 'opacity-50' : ''}"
+          class="input-field w-full px-3 rounded-md text-sm"
           aria-describedby={unconfirmed || isManual ? "account-size-state" : undefined}
           placeholder={$_("dashboard.portfolioInputs.accountSizePlaceholder")}
         />
@@ -435,7 +435,7 @@
 <style>
   .input-field:focus {
     box-shadow: var(--shadow-card);
-    border-color: var(--accent-color);
+    border-color: var(--focus-ring-color);
     z-index: 10;
   }
 </style>

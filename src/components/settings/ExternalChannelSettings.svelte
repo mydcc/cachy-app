@@ -90,7 +90,7 @@
   </div>
 
   <p
-    class="text-[11px] mb-3 rounded-lg border border-[var(--warning-color)] bg-[var(--bg-secondary)] p-3 font-semibold text-[var(--warning-color)]"
+    class="text-[11px] mb-3 rounded-lg border border-[var(--warning-ink)] bg-[var(--bg-secondary)] p-3 font-semibold text-[var(--warning-ink)]"
     data-testid="external-storage-warning"
   >
     {$_("settings.externalChannels.storageWarningShort")}
@@ -98,7 +98,7 @@
   </p>
 
   {#if externalChannelsStore.persistFailed}
-    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-color)]">
+    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-ink)]">
       {$_("settings.notifications.persistFailed")}
     </p>
   {/if}
@@ -281,7 +281,7 @@
         </div>
 
         {#if chatLookupNote}
-          <p class="mt-1 text-[11px] font-semibold text-[var(--warning-color)]">{chatLookupNote}</p>
+          <p class="mt-1 text-[11px] font-semibold text-[var(--warning-ink)]">{chatLookupNote}</p>
         {/if}
       </div>
     {/snippet}
@@ -316,7 +316,7 @@
             · {new Date(entry.atMs).toLocaleTimeString()}
             {#if entry.test}· {$_("settings.externalChannels.logTest")}{/if}
             ·
-            <span class={entry.ok ? "text-[var(--success-color)]" : "text-[var(--danger-color)]"}>
+            <span class={entry.ok ? "text-[var(--success-ink)]" : "text-[var(--danger-ink)]"}>
               {entry.ok
                 ? $_("settings.externalChannels.testSent")
                 : entry.reason

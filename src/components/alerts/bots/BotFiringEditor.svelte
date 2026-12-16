@@ -200,7 +200,7 @@
                         ? refusalDescribedBy
                         : undefined}
                     class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                    class:border-[var(--danger-color)]={refusalField === `${anchor}-${field.key}`}
+                    class:border-[var(--danger-ink)]={refusalField === `${anchor}-${field.key}`}
                 />
             </label>
         {/each}
@@ -231,7 +231,7 @@
     {#if entryTrigger === "confirmation"}
         <!-- FEAT-0823 AC 7's sentence, delivered by the only surface that
              could: the control that sets the mode states the trade-off. -->
-        <p class="text-xs text-[var(--warning-color)]" data-testid="trigger-tradeoff">
+        <p class="text-xs text-[var(--warning-ink)]" data-testid="trigger-tradeoff">
             {$_("settings.automation.editor.triggerTradeoff")}
         </p>
     {/if}

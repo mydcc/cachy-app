@@ -158,19 +158,20 @@
         transition: color 0.2s, background-color 0.2s, border-color 0.2s;
     }
     .alert-action:hover {
-        color: var(--accent-color);
+        color: var(--accent-ink);
         background-color: var(--bg-secondary);
         border-color: var(--border-color);
     }
     .alert-action.refused {
-        opacity: 0.45;
+        /* Unavailable controls stay at or above the 0.75 readability floor. */
+        opacity: 0.75;
         cursor: not-allowed;
     }
     .alert-action.refused:hover {
         color: var(--text-secondary);
     }
     .alert-action:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 1px;
     }
     .alert-action svg {

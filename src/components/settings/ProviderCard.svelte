@@ -165,7 +165,7 @@
         gap: 0.25rem;
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
-        color: var(--accent-color);
+        color: var(--accent-ink);
         text-decoration: none;
         white-space: nowrap;
     }

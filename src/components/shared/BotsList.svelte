@@ -803,7 +803,7 @@
     <!-- The rule store refused to parse (FEAT-0542): a refusal, not a crash —
          the same duty the control center's Manage tab holds. -->
     <p
-      class="text-xs text-[var(--danger-color)] p-2 text-center"
+      class="text-xs text-[var(--danger-ink)] p-2 text-center"
       role="alert"
       data-testid="bots-rules-refusal"
     >
@@ -815,7 +815,7 @@
            (`paperState.load`), so this branch is where that case lands. The
            book is the cause; it is named first. -->
       <p
-        class="text-xs text-[var(--warning-color)] p-2 text-center"
+        class="text-xs text-[var(--warning-ink)] p-2 text-center"
         role="status"
         data-testid="bots-book-degraded"
       >
@@ -826,7 +826,7 @@
          discover: the bots exist, they are not trading, and this says where
          they are. -->
     <p
-      class="text-xs text-[var(--warning-color)] p-2 text-center"
+      class="text-xs text-[var(--warning-ink)] p-2 text-center"
       role="status"
       data-testid="bots-account-inactive"
     >
@@ -849,7 +849,7 @@
            waiting on positions that may exist; the notice names the input
            that failed (FEAT-0807's degradation), in this surface's words. -->
       <p
-        class="text-xs text-[var(--warning-color)] p-2 text-center"
+        class="text-xs text-[var(--warning-ink)] p-2 text-center"
         role="status"
         data-testid="bots-book-degraded"
       >
@@ -858,7 +858,7 @@
     {/if}
     {#if hiddenBotCount > 0 || hiddenLingeringCount > 0}
       <p
-        class="text-xs text-[var(--warning-color)] p-2 text-center"
+        class="text-xs text-[var(--warning-ink)] p-2 text-center"
         role="status"
         data-testid="bots-account-inactive"
       >
@@ -962,7 +962,7 @@
 
             {#if stopConfirmGridId === row.id && !row.readOnly && row.life.status !== "account_unavailable"}
               <p
-                class="text-xs text-[var(--warning-color)] flex items-center gap-2 flex-wrap"
+                class="text-xs text-[var(--warning-ink)] flex items-center gap-2 flex-wrap"
                 data-testid="grid-stop-confirm"
                 role="alert"
               >
@@ -1047,7 +1047,7 @@
 
             {#if row.life.status === "account_unavailable"}
               <p
-                class="text-xs text-[var(--warning-color)]"
+                class="text-xs text-[var(--warning-ink)]"
                 role="status"
                 data-testid="grid-account-unavailable"
               >
@@ -1056,25 +1056,25 @@
             {/if}
 
             {#if row.trendHint}
-              <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-trend-blocked">
+              <p class="text-xs text-[var(--warning-ink)]" role="status" data-testid="grid-trend-blocked">
                 {$_(row.trendHint)}
               </p>
             {/if}
 
             {#if row.leverageMissing}
-              <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-leverage-missing">
+              <p class="text-xs text-[var(--warning-ink)]" role="status" data-testid="grid-leverage-missing">
                 {$_("botsList.grid.leverageMissing")}
               </p>
             {/if}
 
             {#if gridErrorById[row.id]}
-              <p class="text-xs text-[var(--danger-color)]" role="alert">
+              <p class="text-xs text-[var(--danger-ink)]" role="alert">
                 {gridErrorById[row.id]}
               </p>
               {@const offer = gridRiskOfferById[row.id]}
               <!-- FEAT-0876: an offer stands only in the state it was refused in. -->
               {#if offer && offer.status === row.life.status && !row.readOnly}
-                <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
+                <ul class="list-disc pl-4 text-xs text-[var(--warning-ink)]">
                   {#each offer.keys as key (key)}
                     <li>{$_(key)}</li>
                   {/each}
@@ -1092,7 +1092,7 @@
                 </button>
               {/if}
             {:else if row.startRefusedReason !== null}
-              <p class="text-xs text-[var(--warning-color)]" role="status" data-testid="grid-start-refused">
+              <p class="text-xs text-[var(--warning-ink)]" role="status" data-testid="grid-start-refused">
                 {$_("botsList.grid.startRefused", {
                   values: { reason: $_(gridRefusalKey(row.startRefusedReason)) },
                 })}
@@ -1105,8 +1105,8 @@
                 {$_("botsList.grid.gridProfit", { values: { cycles: row.runPnl.cycles } })}
                 <span
                   class="font-mono"
-                  class:text-[var(--success-color)]={row.runPnl.gridProfit.gt(0)}
-                  class:text-[var(--danger-color)]={row.runPnl.gridProfit.isNegative()}
+                  class:text-[var(--success-ink)]={row.runPnl.gridProfit.gt(0)}
+                  class:text-[var(--danger-ink)]={row.runPnl.gridProfit.isNegative()}
                   data-testid="grid-run-profit"
                 >
                   {row.runPnl.gridProfit.gt(0) ? "+" : ""}{formatDynamicDecimal(row.runPnl.gridProfit)}
@@ -1114,8 +1114,8 @@
                 · {$_("botsList.grid.realized")}
                 <span
                   class="font-mono"
-                  class:text-[var(--success-color)]={row.runPnl.realized.gt(0)}
-                  class:text-[var(--danger-color)]={row.runPnl.realized.isNegative()}
+                  class:text-[var(--success-ink)]={row.runPnl.realized.gt(0)}
+                  class:text-[var(--danger-ink)]={row.runPnl.realized.isNegative()}
                   data-testid="grid-run-realized"
                 >
                   {row.runPnl.realized.gt(0) ? "+" : ""}{formatDynamicDecimal(row.runPnl.realized)}
@@ -1124,8 +1124,8 @@
                   · {$_("botsList.grid.total")}
                   <span
                     class="font-mono"
-                    class:text-[var(--success-color)]={total.gt(0)}
-                    class:text-[var(--danger-color)]={total.isNegative()}
+                    class:text-[var(--success-ink)]={total.gt(0)}
+                    class:text-[var(--danger-ink)]={total.isNegative()}
                     data-testid="grid-run-total"
                   >
                     {total.gt(0) ? "+" : ""}{formatDynamicDecimal(total)}
@@ -1166,8 +1166,8 @@
                     · {$_("botsList.grid.pnl")}
                     <span
                       class="font-mono"
-                      class:text-[var(--success-color)]={entry.pnl.gt(0)}
-                      class:text-[var(--danger-color)]={entry.pnl.isNegative()}
+                      class:text-[var(--success-ink)]={entry.pnl.gt(0)}
+                      class:text-[var(--danger-ink)]={entry.pnl.isNegative()}
                       class:text-[var(--text-primary)]={entry.pnl.isZero()}
                       data-testid="grid-position-pnl"
                     >
@@ -1254,7 +1254,7 @@
                    the entries are already stopped — cancelling keeps the
                    positions open without re-arming the bot. -->
               <p
-                class="text-xs text-[var(--warning-color)] flex items-center gap-2 flex-wrap"
+                class="text-xs text-[var(--warning-ink)] flex items-center gap-2 flex-wrap"
                 data-testid="bot-kill-confirm"
                 role="alert"
               >
@@ -1316,7 +1316,7 @@
                    the position it cannot manage, and the row says both rather
                    than pretending to be flat. -->
               <p
-                class="text-xs text-[var(--warning-color)]"
+                class="text-xs text-[var(--warning-ink)]"
                 data-testid="bot-paused-with-position"
               >
                 {$_("botsList.pausedWithPosition")}
@@ -1329,7 +1329,7 @@
                    (`${indicator.id} has no output '${output}'`), and they
                    belong to the loop's log. The state chip names the fact;
                    this line says what it means for the trader. -->
-              <p class="text-xs text-[var(--danger-color)]" data-testid="bot-blocked-reason">
+              <p class="text-xs text-[var(--danger-ink)]" data-testid="bot-blocked-reason">
                 {$_("botsList.blockedReason")}
               </p>
             {/if}
@@ -1340,7 +1340,7 @@
                    ledger holds it durable and reload-safe; this row names
                    the bound in the trader's words, never the lane's
                    vocabulary. -->
-              <p class="text-[10px] text-[var(--warning-color)]" data-testid="bot-guard-line">
+              <p class="text-[10px] text-[var(--warning-ink)]" data-testid="bot-guard-line">
                 {$_("botsList.guardLatest", {
                   values: { reason: guardLabel(row.guard.reason), count: row.guard.count },
                 })}
@@ -1375,7 +1375,7 @@
           </li>
         {:else}
           <li
-            class="bg-[var(--bg-primary)] rounded-lg border border-[var(--border-color)] p-2 flex flex-col gap-1 opacity-80"
+            class="bg-[var(--bg-primary)] rounded-lg border border-[var(--border-color)] p-2 flex flex-col gap-1"
             data-testid="bot-row-lingering-{row.position.positionId}"
             data-position-id={row.position.positionId}
           >

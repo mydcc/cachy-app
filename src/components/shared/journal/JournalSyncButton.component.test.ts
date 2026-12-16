@@ -88,7 +88,7 @@ describe("BUG-0719 — the sync button names every reason it is unavailable", ()
         );
         // The refresh icon, not the spinner and not the lock.
         expect(button.querySelector(".animate-spin")).toBeNull();
-        expect(button.querySelector(".opacity-70 svg")).not.toBeNull();
+        expect(button.querySelector("svg")).not.toBeNull();
         expect(button.textContent).not.toContain("🔒");
 
         button.click();

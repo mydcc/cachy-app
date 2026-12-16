@@ -1222,7 +1222,7 @@
 
 <div class="bots-tab">
     {#if read.failure}
-        <p class="text-sm text-[var(--danger-color)]" role="alert">
+        <p class="text-sm text-[var(--danger-ink)]" role="alert">
             {$_(read.failure as TranslationKey)}
         </p>
     {/if}
@@ -1327,7 +1327,7 @@
                     {#if refusal}
                         <p
                             id={refusal.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
-                            class="text-sm text-[var(--danger-color)]"
+                            class="text-sm text-[var(--danger-ink)]"
                             role="alert"
                         >
                             {$_(refusal.key as TranslationKey, {
@@ -1689,7 +1689,7 @@
                 <div class="toolbar-actions">{@render gridActions()}</div>
             </div>
             {#if gridRead.failure}
-                <p class="text-sm text-[var(--danger-color)]" role="alert">
+                <p class="text-sm text-[var(--danger-ink)]" role="alert">
                     {$_(gridRead.failure as TranslationKey)}
                 </p>
             {/if}
@@ -2006,7 +2006,7 @@
                             {#if g.leverage === undefined}
                                 <tr class="error-row" data-testid={`control-grid-leverage-missing-${g.id}`}>
                                     <td colspan="10">
-                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                        <p class="text-xs text-[var(--warning-ink)]" role="status">
                                             {$_("botsList.grid.leverageMissing")}
                                         </p>
                                     </td>
@@ -2015,7 +2015,7 @@
                             {#if view.status === "account_unavailable" && isLiveGrid(g)}
                                 <tr class="error-row" data-testid={`control-grid-live-unavailable-${g.id}`}>
                                     <td colspan="10">
-                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                        <p class="text-xs text-[var(--warning-ink)]" role="status">
                                             {$_("botsList.grid.liveUnavailable")}
                                         </p>
                                     </td>
@@ -2024,7 +2024,7 @@
                             {#if view.trendHint}
                                 <tr class="error-row" data-testid={`control-grid-trend-blocked-${g.id}`}>
                                     <td colspan="10">
-                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                        <p class="text-xs text-[var(--warning-ink)]" role="status">
                                             {$_(view.trendHint)}
                                         </p>
                                     </td>
@@ -2033,7 +2033,7 @@
                             {#if view.startRefusedReason !== null && !gridActionError[g.id]}
                                 <tr class="error-row" data-testid={`control-grid-start-refused-${g.id}`}>
                                     <td colspan="10">
-                                        <p class="text-xs text-[var(--warning-color)]" role="status">
+                                        <p class="text-xs text-[var(--warning-ink)]" role="status">
                                             {$_("botsList.grid.startRefused", {
                                                 values: { reason: $_(gridRefusalKey(view.startRefusedReason)) },
                                             })}
@@ -2044,12 +2044,12 @@
                             {#if gridActionError[g.id]}
                                 <tr class="error-row">
                                     <td colspan="10">
-                                        <p class="text-xs text-[var(--danger-color)]" role="alert">
+                                        <p class="text-xs text-[var(--danger-ink)]" role="alert">
                                             {gridActionError[g.id]}
                                         </p>
                                         <!-- FEAT-0876: an offer stands only in the state it was refused in. -->
                                         {#if offer && offer.status === view.status}
-                                            <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]">
+                                            <ul class="list-disc pl-4 text-xs text-[var(--warning-ink)]">
                                                 {#each offer.keys as key (key)}
                                                     <li>{$_(key)}</li>
                                                 {/each}
@@ -2116,11 +2116,11 @@
     }
 
     .toolbar-button:hover {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
     }
 
     .toolbar-button:disabled {
-        opacity: 0.45;
+        opacity: 0.75;
         cursor: not-allowed;
     }
 
@@ -2263,8 +2263,8 @@
     }
 
     .status-banner.warning {
-        border-inline-start: 3px solid var(--warning-color);
-        color: var(--warning-color);
+        border-inline-start: 3px solid var(--warning-ink);
+        color: var(--warning-ink);
     }
 
     .bot-view-panel {
@@ -2332,24 +2332,24 @@
     }
 
     .status-badge.active {
-        border-color: var(--success-color);
-        color: var(--success-color);
+        border-color: var(--success-ink);
+        color: var(--success-ink);
     }
 
     .status-badge.armed {
-        border-color: var(--accent-color);
-        color: var(--accent-color);
+        border-color: var(--accent-ink);
+        color: var(--accent-ink);
     }
 
     .status-badge.warning {
-        border-color: var(--warning-color);
-        color: var(--warning-color);
+        border-color: var(--warning-ink);
+        color: var(--warning-ink);
     }
 
     .status-badge.danger,
     .risk-badge {
-        border-color: var(--danger-color);
-        color: var(--danger-color);
+        border-color: var(--danger-ink);
+        color: var(--danger-ink);
     }
 
     .status-badge.off {
@@ -2358,7 +2358,7 @@
 
     .disabled-row th,
     .disabled-row td {
-        opacity: 0.62;
+        opacity: 0.75;
     }
 
     /* FEAT-0848 — the row the desk's inspector is showing, and the one control
@@ -2385,16 +2385,16 @@
     }
 
     .row-select:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 1px;
     }
 
     .positive {
-        color: var(--success-color);
+        color: var(--success-ink);
     }
 
     .negative {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
 
     .column-with-help {
@@ -2423,9 +2423,9 @@
         gap: var(--space-2);
         flex-wrap: wrap;
         padding: var(--space-2);
-        border: 1px solid var(--warning-color);
+        border: 1px solid var(--warning-ink);
         border-radius: var(--radius-sm);
-        color: var(--warning-color);
+        color: var(--warning-ink);
         font-size: 0.75rem;
     }
 

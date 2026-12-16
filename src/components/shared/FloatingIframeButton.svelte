@@ -116,7 +116,7 @@
                     onclick={() => openChannel(ch)}
                 >
                     <span
-                        class="text-[var(--text-primary)] group-hover:text-[var(--accent-color)]"
+                        class="text-[var(--text-primary)] group-hover:text-[var(--accent-ink)]"
                         >{ch.label}</span
                     >
                     {#if windowManager.windows.some((w) => w.id === ch.id)}

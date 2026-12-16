@@ -226,7 +226,7 @@
 
   .control-btn.active {
     background-color: var(--bg-tertiary);
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
 
   /* Unavailable, not gone: the button keeps its place and its reason. */
@@ -234,7 +234,7 @@
   .control-btn.unavailable:hover {
     background-color: transparent;
     color: var(--text-secondary);
-    opacity: 0.55;
+    opacity: 0.75;
     cursor: not-allowed;
     transform: none;
   }

@@ -385,7 +385,7 @@
         <!-- Title Button (Opens Settings) -->
         <button
           type="button"
-          class="text-sm font-bold text-[var(--text-primary)] hover:text-[var(--accent-color)] transition-colors border-none outline-none bg-transparent cursor-pointer p-0"
+          class="text-sm font-bold text-[var(--text-primary)] hover:text-[var(--accent-ink)] transition-colors border-none outline-none bg-transparent cursor-pointer p-0"
           onclick={() => {
             uiState.toggleSettingsModal(true);
             uiState.settingsTab = "trading";
@@ -430,11 +430,11 @@
     {#if loading && !data}
       <div class="flex justify-center py-8">
         <div
-          class="animate-spin rounded-full h-8 w-8 border-b-2 border-[var(--accent-color)]"
+          class="animate-spin rounded-full h-8 w-8 border-b-2 border-[var(--accent-ink)]"
         ></div>
       </div>
     {:else if error}
-      <div class="text-[var(--danger-color)] text-center text-sm">{error}</div>
+      <div class="text-[var(--danger-ink)] text-center text-sm">{error}</div>
     {:else if data}
       <div
         class="flex-1 overflow-y-auto pr-1 custom-scrollbar max-h-128 {settingsState.technicalsFullHeight ? 'xl:max-h-none' : ''}"
@@ -814,7 +814,7 @@
                       )}</span
                     >
                     <span
-                      class="font-bold {data.advanced.choppiness.state === 'Trend' ? 'text-[var(--accent-color)]' : 'text-[var(--text-secondary)]'}"
+                      class="font-bold {data.advanced.choppiness.state === 'Trend' ? 'text-[var(--accent-ink)]' : 'text-[var(--text-secondary)]'}"
                       >{data.advanced.choppiness.state}</span
                     >
                   </div>
@@ -843,7 +843,7 @@
                 >
                   <div class="flex justify-between">
                     <span>{$_("settings.technicals.atrStopSell")}</span>
-                    <span class="font-mono text-[var(--danger-color)]"
+                    <span class="font-mono text-[var(--danger-ink)]"
                       >{TechnicalsPresenter.formatVal(
                         data.advanced.atrTrailingStop.sell,
                         indicatorSettings?.precision,
@@ -852,7 +852,7 @@
                   </div>
                   <div class="flex justify-between">
                     <span>{$_("settings.technicals.atrStopBuy")}</span>
-                    <span class="font-mono text-[var(--success-color)]"
+                    <span class="font-mono text-[var(--success-ink)]"
                       >{TechnicalsPresenter.formatVal(
                         data.advanced.atrTrailingStop.buy,
                         indicatorSettings?.precision,

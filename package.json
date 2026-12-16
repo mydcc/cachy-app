@@ -39,6 +39,7 @@
     "test:changed": "bash ./scripts/run-lowpri.sh vitest run --changed",
     "test:seq": "bash ./scripts/run-lowpri.sh vitest run --no-file-parallelism",
     "test:e2e": "playwright test tests/e2e",
+    "test:e2e:contrast": "playwright test tests/e2e/theme-contrast.spec.ts --reporter=list",
     "test:deploy": "node scripts/test-artifact-download.mjs",
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "benchmark:technicals": "vitest bench",

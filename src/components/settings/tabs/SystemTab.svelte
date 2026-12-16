@@ -434,7 +434,7 @@
                 <!-- Auto-Backup OPFS Status -->
                 <div data-setting-id="system.data.autoBackup" class="mb-4 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div class="flex items-start gap-3">
-                        <div class="p-2 rounded-md bg-[var(--accent-color)]/10 text-[var(--accent-color)]">
+                        <div class="p-2 rounded-md bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)]">
                             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                                 <path d="m9 12 2 2 4-4"/>
@@ -449,7 +449,7 @@
                                         {$_("settings.system.active")}
                                     </span>
                                 {:else}
-                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--warning-color)]/10 text-[var(--warning-color)]">
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--btn-warning-bg)] text-[var(--btn-warning-text)]">
                                         {$_("settings.system.unsupported")}
                                     </span>
                                 {/if}
@@ -490,7 +490,7 @@
                     </div>
 
                     {#if !fsaSupported}
-                        <div class="text-[10px] text-[var(--warning-color)]">
+                        <div class="text-[10px] text-[var(--warning-ink)]">
                             {$_("settings.system.fileTargetUnsupported")}
                         </div>
                     {:else}
@@ -503,8 +503,8 @@
                                             {$_("settings.system.fileTargetSlot", { values: { slot } })}
                                         </span>
                                         {#if info.isConfigured}
-                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold {info.needsPermission ? 'bg-[var(--warning-color)]/10 text-[var(--warning-color)]' : 'bg-emerald-500/10 text-emerald-500'}">
-                                                <span class="w-1.5 h-1.5 rounded-full {info.needsPermission ? 'bg-[var(--warning-color)]' : 'bg-emerald-500'}"></span>
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold {info.needsPermission ? 'bg-[var(--btn-warning-bg)] text-[var(--btn-warning-text)]' : 'bg-emerald-500/10 text-emerald-500'}">
+                                                <span class="w-1.5 h-1.5 rounded-full {info.needsPermission ? 'bg-[var(--btn-warning-text)]' : 'bg-emerald-500'}"></span>
                                                 {info.needsPermission ? ($_("settings.system.unsupported")) : ($_("settings.system.active"))}
                                             </span>
                                         {/if}
@@ -520,14 +520,14 @@
                                         </div>
 
                                         {#if info.needsPermission}
-                                            <div class="text-[10px] text-[var(--warning-color)] mt-1">
+                                            <div class="text-[10px] text-[var(--warning-ink)] mt-1">
                                                 {$_("settings.system.fileTargetPermissionNeeded")}
                                             </div>
                                             <Button variant="outline" size="sm" extraClasses="mt-2 w-full" onClick={() => handleReconnect(slot as FileTargetSlot)}>
                                                 {$_("settings.system.fileTargetReconnect")}
                                             </Button>
                                         {:else if info.lastError}
-                                            <div class="text-[10px] text-[var(--danger-color)] mt-1">
+                                            <div class="text-[10px] text-[var(--danger-ink)] mt-1">
                                                 {$_("settings.system.fileTargetWriteFailed")}
                                             </div>
                                         {/if}
@@ -772,7 +772,7 @@
                         <div class="flex flex-col gap-6">
                             {#each categories as category}
                                 <div class="flex flex-col gap-2">
-                                    <h4 class="text-sm font-bold text-[var(--accent-color)] border-b border-[var(--border-color)] pb-1 mb-1">
+                                    <h4 class="text-sm font-bold text-[var(--accent-ink)] border-b border-[var(--border-color)] pb-1 mb-1">
                                         {$_(HOTKEY_CATEGORY_KEYS[category as HotkeyCategory])}
                                     </h4>
                                     <SettingsGrid gap="gap-3">

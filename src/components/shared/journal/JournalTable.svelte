@@ -659,7 +659,7 @@
                                 </td>
                             {/if}
                             {#if visibility.sl && !groupBySymbol}
-                                <td class="font-mono text-xs text-right text-[var(--danger-color)] whitespace-nowrap">
+                                <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
                                     {entryItem?.stopLossPrice ? formatDynamicDecimal(entryItem.stopLossPrice, 4) : "—"}
                                 </td>
                             {/if}
@@ -684,7 +684,7 @@
                                 </td>
                             {/if}
                             {#if visibility.entryFee && !groupBySymbol}
-                                <td class="font-mono text-xs text-right text-[var(--warning-color)] whitespace-nowrap">
+                                <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
                                     {#if getEntryFee(item)}
                                         <span class="flex items-center justify-end gap-1">
                                             <span>-{formatDynamicDecimal(getEntryFee(item)!, 2)}</span>
@@ -698,7 +698,7 @@
                                 </td>
                             {/if}
                             {#if visibility.exitFee && !groupBySymbol}
-                                <td class="font-mono text-xs text-right text-[var(--warning-color)] whitespace-nowrap">
+                                <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
                                     {#if getExitFee(item)}
                                         <span class="flex items-center justify-end gap-1">
                                             <span>-{formatDynamicDecimal(getExitFee(item)!, 2)}</span>
@@ -713,12 +713,12 @@
                             {/if}
                             {#if visibility.totalFees}
                                 {@const feesVal = getTotalFees(item)}
-                                <td class="font-mono text-xs text-right text-[var(--warning-color)] whitespace-nowrap">
+                                <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
                                     {feesVal.isZero() ? "—" : `-${formatDynamicDecimal(feesVal, 2)}`}
                                 </td>
                             {/if}
                             {#if visibility.funding && !groupBySymbol}
-                                <td class="font-mono text-xs text-right whitespace-nowrap" class:text-[var(--danger-color)]={entryItem?.fundingFee?.gt(0)} class:text-[var(--success-color)]={entryItem?.fundingFee?.lt(0)}>
+                                <td class="font-mono text-xs text-right whitespace-nowrap" class:text-[var(--danger-ink)]={entryItem?.fundingFee?.gt(0)} class:text-[var(--success-ink)]={entryItem?.fundingFee?.lt(0)}>
                                     {entryItem?.fundingFee !== undefined && entryItem?.fundingFee !== null ? formatDynamicDecimal(entryItem.fundingFee, 2) : "—"}
                                 </td>
                             {/if}
@@ -726,20 +726,20 @@
                                 {@const rrVal = getTradeRR(item)}
                                 <td
                                     class="font-mono text-xs text-right whitespace-nowrap font-bold"
-                                    class:text-[var(--success-color)]={rrVal?.gt(2)}
-                                    class:text-[var(--warning-color)]={rrVal && rrVal.gt(1) && rrVal.lte(2)}
-                                    class:text-[var(--danger-color)]={rrVal?.lt(0)}
+                                    class:text-[var(--success-ink)]={rrVal?.gt(2)}
+                                    class:text-[var(--warning-ink)]={rrVal && rrVal.gt(1) && rrVal.lte(2)}
+                                    class:text-[var(--danger-ink)]={rrVal?.lt(0)}
                                 >
                                     {rrVal ? `${formatDynamicDecimal(rrVal, 2)}R` : "—"}
                                 </td>
                             {/if}
                             {#if visibility.mae && !groupBySymbol}
-                                <td class="font-mono text-xs text-right text-[var(--danger-color)] whitespace-nowrap">
+                                <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
                                     {entryItem?.mae ? formatDynamicDecimal(entryItem.mae, 2) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.mfe && !groupBySymbol}
-                                <td class="font-mono text-xs text-right text-[var(--success-color)] whitespace-nowrap">
+                                <td class="font-mono text-xs text-right text-[var(--success-ink)] whitespace-nowrap">
                                     {entryItem?.mfe ? formatDynamicDecimal(entryItem.mfe, 2) : "—"}
                                 </td>
                             {/if}
@@ -780,7 +780,7 @@
                                         <!-- FEAT-0613 escape: the screenshot thumbnail is the image itself; the primitive would impose height and padding -->
                                         <button
                                             type="button"
-                                            class="group relative inline-block rounded overflow-hidden border border-[var(--border-color)] hover:border-[var(--accent-color)] transition-all shadow-xs cursor-pointer align-middle"
+                                            class="group relative inline-block rounded overflow-hidden border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-all shadow-xs cursor-pointer align-middle"
                                             onmouseenter={(e) => updateHoverPosition(e, entryItem.screenshot!, entryItem.symbol)}
                                             onmousemove={(e) => updateHoverPosition(e, entryItem.screenshot!, entryItem.symbol)}
                                             onmouseleave={handleThumbnailMouseLeave}
@@ -825,8 +825,8 @@
                             {#if visibility.pnl}
                                 <td
                                     class="col-pnl font-mono text-xs font-bold text-right whitespace-nowrap"
-                                    class:text-[var(--success-color)]={netPnl.gte(0)}
-                                    class:text-[var(--danger-color)]={netPnl.lt(0)}
+                                    class:text-[var(--success-ink)]={netPnl.gte(0)}
+                                    class:text-[var(--danger-ink)]={netPnl.lt(0)}
                                 >
                                     {netPnl.gte(0) ? "+" : ""}{formatDynamicDecimal(netPnl, 2)} {currency}
                                 </td>
@@ -927,7 +927,7 @@
                                         <td class="font-mono text-xs text-right">{subTrade.exitPrice ? formatDynamicDecimal(subTrade.exitPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.sl && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right text-[var(--danger-color)]">{subTrade.stopLossPrice ? formatDynamicDecimal(subTrade.stopLossPrice, 4) : "—"}</td>
+                                        <td class="font-mono text-xs text-right text-[var(--danger-ink)]">{subTrade.stopLossPrice ? formatDynamicDecimal(subTrade.stopLossPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.slAtr && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--text-secondary)] whitespace-nowrap">
@@ -948,7 +948,7 @@
                                         <td class="font-mono text-xs text-right">{subTrade.positionSize ? formatDynamicDecimal(subTrade.positionSize, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.entryFee && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right text-[var(--warning-color)]">
+                                        <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
                                             {#if getEntryFee(subTrade)}
                                                 <span class="flex items-center justify-end gap-1">
                                                     <span>-{formatDynamicDecimal(getEntryFee(subTrade)!, 2)}</span>
@@ -962,7 +962,7 @@
                                         </td>
                                     {/if}
                                     {#if visibility.exitFee && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right text-[var(--warning-color)]">
+                                        <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
                                             {#if getExitFee(subTrade)}
                                                 <span class="flex items-center justify-end gap-1">
                                                     <span>-{formatDynamicDecimal(getExitFee(subTrade)!, 2)}</span>
@@ -976,7 +976,7 @@
                                         </td>
                                     {/if}
                                     {#if visibility.totalFees}
-                                        <td class="font-mono text-xs text-right text-[var(--warning-color)]">
+                                        <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
                                             -{formatDynamicDecimal(getTotalFees(subTrade), 2)}
                                         </td>
                                     {/if}
@@ -987,20 +987,20 @@
                                         {@const subRrVal = getTradeRR(subTrade)}
                                         <td
                                             class="font-mono text-xs text-right whitespace-nowrap font-bold"
-                                            class:text-[var(--success-color)]={subRrVal?.gt(2)}
-                                            class:text-[var(--warning-color)]={subRrVal && subRrVal.gt(1) && subRrVal.lte(2)}
-                                            class:text-[var(--danger-color)]={subRrVal?.lt(0)}
+                                            class:text-[var(--success-ink)]={subRrVal?.gt(2)}
+                                            class:text-[var(--warning-ink)]={subRrVal && subRrVal.gt(1) && subRrVal.lte(2)}
+                                            class:text-[var(--danger-ink)]={subRrVal?.lt(0)}
                                         >
                                             {subRrVal ? `${formatDynamicDecimal(subRrVal, 2)}R` : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.mae && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right text-[var(--danger-color)] whitespace-nowrap">
+                                        <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
                                             {subTrade?.mae ? formatDynamicDecimal(subTrade.mae, 2) : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.mfe && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right text-[var(--success-color)] whitespace-nowrap">
+                                        <td class="font-mono text-xs text-right text-[var(--success-ink)] whitespace-nowrap">
                                             {subTrade?.mfe ? formatDynamicDecimal(subTrade.mfe, 2) : "—"}
                                         </td>
                                     {/if}
@@ -1033,7 +1033,7 @@
                                                 <!-- FEAT-0613 escape: the screenshot thumbnail is the image itself; the primitive would impose height and padding -->
                                                 <button
                                                     type="button"
-                                                    class="group relative inline-block rounded overflow-hidden border border-[var(--border-color)] hover:border-[var(--accent-color)] transition-all shadow-xs cursor-pointer align-middle"
+                                                    class="group relative inline-block rounded overflow-hidden border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-all shadow-xs cursor-pointer align-middle"
                                                     onmouseenter={(e) => updateHoverPosition(e, subTrade.screenshot!, subTrade.symbol)}
                                                     onmousemove={(e) => updateHoverPosition(e, subTrade.screenshot!, subTrade.symbol)}
                                                     onmouseleave={handleThumbnailMouseLeave}
@@ -1076,7 +1076,7 @@
                                         </td>
                                     {/if}
                                     {#if visibility.pnl}
-                                        <td class="col-pnl font-mono text-xs font-bold text-right" class:text-[var(--success-color)]={subPnl.gte(0)} class:text-[var(--danger-color)]={subPnl.lt(0)}>
+                                        <td class="col-pnl font-mono text-xs font-bold text-right" class:text-[var(--success-ink)]={subPnl.gte(0)} class:text-[var(--danger-ink)]={subPnl.lt(0)}>
                                             {subPnl.gte(0) ? "+" : ""}{formatDynamicDecimal(subPnl, 2)}
                                         </td>
                                     {/if}

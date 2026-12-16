@@ -95,8 +95,9 @@ describe("FEAT-0346 — LanguageSwitcher highlights the active locale", () => {
         const enButton = button("languages.english");
 
         expect(de.classList.contains("border-2")).toBe(true);
-        expect(de.classList.contains("border-[var(--accent-color)]")).toBe(true);
-        expect(enButton.classList.contains("opacity-50")).toBe(true);
+        expect(de.classList.contains("border-[var(--accent-ink)]")).toBe(true);
+        expect(enButton.classList.contains("text-[var(--text-secondary)]")).toBe(true);
+        expect(enButton.classList.contains("opacity-50")).toBe(false);
         expect(enButton.classList.contains("border-2")).toBe(false);
     });
 
@@ -107,6 +108,7 @@ describe("FEAT-0346 — LanguageSwitcher highlights the active locale", () => {
         flushSync();
 
         expect(button("languages.german").classList.contains("border-2")).toBe(true);
-        expect(button("languages.english").classList.contains("opacity-50")).toBe(true);
+        expect(button("languages.english").classList.contains("text-[var(--text-secondary)]")).toBe(true);
+        expect(button("languages.english").classList.contains("opacity-50")).toBe(false);
     });
 });

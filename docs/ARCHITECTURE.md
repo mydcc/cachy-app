@@ -246,6 +246,7 @@ Each of these is enforced by something, not just written down.
 | Svelte 5 runes only — no `export let`, `$:`, `createEventDispatcher`, `<slot>` | Review, `npm run check` |
 | `decimal.js` for every price, amount and balance | Review. Native `number` here is a rounding error waiting to become a loss |
 | No hardcoded colours — CSS variables only, paired classes from `themes.css` | 20+ themes break visibly otherwise |
+| Filled controls use `--btn-<role>-*`, foreground text/icons `--<role>-ink` or a text token, focus uses `--focus-ring-color`, input boundaries `--input-border-color`, disabled floor 0.75, no text/icons on semantic tints or dimmed with opacity; no raw semantic foreground or hardcoded foreground hex | `src/themes.buttonContrast.test.ts`, `tests/e2e/theme-contrast.spec.ts`, [ADR-0038](adr/0038-contrast-tokens-for-controls-and-indicators.md) |
 | Every `$effect` registering a listener returns a cleanup | Review only. `scripts/detect_leaks.cjs` exists but is wired into neither `package.json` nor CI, only warns (never fails) and inspects `setInterval`/`clearInterval` — not listener registration |
 | No `any`, no unused vars | ESLint, both at `error`, backlog at zero |
 | New UI text exists in German **and** English | `scripts/lint-i18n.js` in CI |

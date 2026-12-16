@@ -74,9 +74,9 @@
   );
 
   function getHealthColor(level: number) {
-    if (level < 50) return "var(--success-color)";
-    if (level < 80) return "var(--warning-color)";
-    return "var(--danger-color)";
+    if (level < 50) return "var(--success-ink)";
+    if (level < 80) return "var(--warning-ink)";
+    return "var(--danger-ink)";
   }
 
   let healthColor = $derived(getHealthColor(marginLevel ?? 0));
@@ -163,8 +163,8 @@
         >{$_("dashboard.account.crossPnl")}:</span
       >
       <span
-        class:text-[var(--success-color)]={new Decimal(account.crossUnrealizedPNL || 0).gt(0)}
-        class:text-[var(--danger-color)]={new Decimal(account.crossUnrealizedPNL || 0).lt(0)}
+        class:text-[var(--success-ink)]={new Decimal(account.crossUnrealizedPNL || 0).gt(0)}
+        class:text-[var(--danger-ink)]={new Decimal(account.crossUnrealizedPNL || 0).lt(0)}
         aria-live="off"
       >
         <!-- Ticking PnL should have aria-live="off" to prevent overwhelming screen reader users -->
@@ -177,8 +177,8 @@
           >{$_("dashboard.account.isoPnl")}:</span
         >
         <span
-          class:text-[var(--success-color)]={new Decimal(account.isolationUnrealizedPNL || 0).gt(0)}
-          class:text-[var(--danger-color)]={new Decimal(account.isolationUnrealizedPNL || 0).lt(0)}
+          class:text-[var(--success-ink)]={new Decimal(account.isolationUnrealizedPNL || 0).gt(0)}
+          class:text-[var(--danger-ink)]={new Decimal(account.isolationUnrealizedPNL || 0).lt(0)}
           aria-live="off"
         >
           <!-- Ticking PnL should have aria-live="off" to prevent overwhelming screen reader users -->

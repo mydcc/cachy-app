@@ -94,14 +94,14 @@ describe("FEAT-0346 — AccountSummary reports the account honestly", () => {
         render({ pnl: 12.5 });
 
         expect(host.textContent).toContain("+12.50");
-        expect(host.querySelector('span[class*="--success-color"]')).toBeTruthy();
+        expect(host.querySelector('span[class*="--success-ink"]')).toBeTruthy();
     });
 
     it("marks a negative PnL as a loss", () => {
         render({ pnl: -7.25 });
 
         expect(host.textContent).toContain("-7.25");
-        expect(host.querySelector('span[class*="--danger-color"]')).toBeTruthy();
+        expect(host.querySelector('span[class*="--danger-ink"]')).toBeTruthy();
     });
 
     it("shows the fetch error instead of a silent all-zero account", () => {

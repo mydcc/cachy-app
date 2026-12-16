@@ -221,8 +221,8 @@ describe("FEAT-0610 — variants, sizes and events", () => {
 
     it("keeps the text variants transparent and the outline variant bordered", () => {
         const cases: Array<[string, string]> = [
-            ["ghost", "--accent-color"],
-            ["ghost-danger", "--danger-color"],
+            ["ghost", "--accent-ink"],
+            ["ghost-danger", "--danger-ink"],
             // FEAT-0612: the calculator's icon actions are quiet at rest and
             // answer a hover with the accent colour (asserted from the sheet
             // below — happy-dom cannot evaluate `:hover`).
@@ -271,7 +271,7 @@ describe("FEAT-0610 — variants, sizes and events", () => {
         render({ variant: "outline-accent" });
 
         const accentProbe = document.createElement("div");
-        accentProbe.style.color = "var(--accent-color)";
+        accentProbe.style.color = "var(--accent-ink)";
         document.body.appendChild(accentProbe);
         const accent = getComputedStyle(accentProbe).color;
         accentProbe.remove();
@@ -286,12 +286,12 @@ describe("FEAT-0610 — variants, sizes and events", () => {
         // The muted variant's hover is what makes it an action at all: an
         // icon-only button has no text to underline, so `ghost`'s hover would
         // be invisible (FEAT-0612). happy-dom cannot evaluate `:hover`, so this
-        // asserts the rule exists and names the accent colour; precedence over
+        // asserts the rule exists and names the accent ink; precedence over
         // a site class (`.copy-btn:hover`) is a browser-level question and is
         // not covered here. BUG-0712 extended the guard: an `aria-disabled`
         // button must not light up either.
         expect(readFileSync("src/themes.css", "utf8")).toMatch(
-            /\.btn-base\.btn-ghost-muted:hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)\s*\{\s*color:\s*var\(--accent-color\)/,
+            /\.btn-base\.btn-ghost-muted:hover:not\(:disabled\):not\(\[aria-disabled="true"\]\)\s*\{\s*color:\s*var\(--accent-ink\)/,
         );
     });
 

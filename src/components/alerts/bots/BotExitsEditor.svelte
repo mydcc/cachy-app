@@ -272,7 +272,7 @@
                         oninput={publish}
                         aria-invalid={refusalField === `${targetId(i)}-value` ? "true" : "false"}
                         class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-[var(--text-primary)]"
-                        class:border-[var(--danger-color)]={refusalField === `${targetId(i)}-value`}
+                        class:border-[var(--danger-ink)]={refusalField === `${targetId(i)}-value`}
                     />
                 </label>
 
@@ -316,7 +316,7 @@
                                 ? refusalDescribedBy
                                 : undefined}
                             class="w-20 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-[var(--text-primary)]"
-                            class:border-[var(--danger-color)]={refusalField
+                            class:border-[var(--danger-ink)]={refusalField
                                 === `${targetId(i)}-fraction`}
                         />
                     </label>
@@ -358,7 +358,7 @@
                     ? refusalDescribedBy
                     : undefined}
                 class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-[var(--text-primary)]"
-                class:border-[var(--danger-color)]={refusalField === `${anchor}-take-profit`}
+                class:border-[var(--danger-ink)]={refusalField === `${anchor}-take-profit`}
             />
         </label>
         <span class="text-xs text-[var(--text-secondary)]">

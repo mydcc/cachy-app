@@ -78,7 +78,7 @@
   </p>
 
   {#if confirmationPolicyStore.persistFailed}
-    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-color)]">
+    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-ink)]">
       {$_("settings.confirmations.persistFailed")}
     </p>
   {/if}
@@ -93,7 +93,7 @@
           <span class="block text-sm font-semibold text-[var(--text-primary)]">{row.label}</span>
           <span class="block text-[11px] mt-0.5 text-[var(--text-secondary)]">{row.hint}</span>
           {#if row.blocked}
-            <span class="block text-[11px] mt-1 text-[var(--warning-color)]">
+            <span class="block text-[11px] mt-1 text-[var(--warning-ink)]">
               {$_("settings.confirmations.notWired")}
             </span>
           {/if}

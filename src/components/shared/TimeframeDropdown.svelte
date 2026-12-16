@@ -166,7 +166,7 @@
                     bind:value={customInput}
                     aria-label={$_("timeframes.addPlaceholder")}
                     placeholder={$_("settings.technicals.customTimeframePlaceholder")}
-                    class="w-full text-xs p-1 rounded border border-[var(--input-border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)] outline-none focus:border-[var(--accent-color)]"
+                    class="w-full text-xs p-1 rounded border border-[var(--input-border-color)] bg-[var(--bg-primary)] text-[var(--text-primary)] outline-none focus:border-[var(--focus-ring-color)]"
                     onkeydown={(event) => event.key === "Enter" && submitCustom()}
                 />
                 <button

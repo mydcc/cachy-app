@@ -91,9 +91,9 @@
           <dd
             class="font-mono text-sm font-bold tabular-nums"
             style:color={fact.tone === "danger"
-              ? "var(--danger-color)"
+              ? "var(--danger-ink)"
               : fact.tone === "success"
-                ? "var(--success-color)"
+                ? "var(--success-ink)"
                 : "var(--text-primary)"}
           >
             {fact.value}
@@ -103,7 +103,7 @@
     </dl>
 
     {#if irreversible}
-      <p class="text-[11px] font-semibold text-[var(--danger-color)]">
+      <p class="text-[11px] font-semibold text-[var(--danger-ink)]">
         {$_("settings.confirmations.dialog.irreversible")}
       </p>
     {/if}
@@ -111,7 +111,7 @@
     <div class="mt-auto flex gap-2">
       <button
         type="button"
-        class="flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-2 text-xs font-bold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-color)]"
+        class="flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 py-2 text-xs font-bold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-ink)]"
         onclick={oncancel}
       >
         {$_("settings.confirmations.dialog.cancel")}

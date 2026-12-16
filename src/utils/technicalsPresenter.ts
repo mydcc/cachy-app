@@ -74,10 +74,10 @@ export class TechnicalsPresenter {
      */
     static getActionColor(action: string): string {
         const a = action.toLowerCase();
-        if (a.includes("strong buy")) return "text-[#00ff88] font-bold";
-        if (a.includes("strong sell")) return "text-[#ff0044] font-bold";
-        if (a.includes("buy")) return "text-[var(--success-color)]";
-        if (a.includes("sell")) return "text-[var(--danger-color)]";
+        if (a.includes("strong buy")) return "text-[var(--success-ink)] font-bold";
+        if (a.includes("strong sell")) return "text-[var(--danger-ink)] font-bold";
+        if (a.includes("buy")) return "text-[var(--success-ink)]";
+        if (a.includes("sell")) return "text-[var(--danger-ink)]";
         return "text-[var(--text-secondary)]";
     }
 
@@ -97,21 +97,21 @@ export class TechnicalsPresenter {
 
         const p = pivots.classic;
         return [
-            { label: "R3", val: p.r3, color: "text-[var(--danger-color)]" },
-            { label: "R2", val: p.r2, color: "text-[var(--danger-color)]" },
-            { label: "R1", val: p.r1, color: "text-[var(--danger-color)]" },
+            { label: "R3", val: p.r3, color: "text-[var(--danger-ink)]" },
+            { label: "R2", val: p.r2, color: "text-[var(--danger-ink)]" },
+            { label: "R1", val: p.r1, color: "text-[var(--danger-ink)]" },
             { label: "P", val: p.p, color: "text-[var(--text-primary)]" },
-            { label: "S1", val: p.s1, color: "text-[var(--success-color)]" },
-            { label: "S2", val: p.s2, color: "text-[var(--success-color)]" },
-            { label: "S3", val: p.s3, color: "text-[var(--success-color)]" }
+            { label: "S1", val: p.s1, color: "text-[var(--success-ink)]" },
+            { label: "S2", val: p.s2, color: "text-[var(--success-ink)]" },
+            { label: "S3", val: p.s3, color: "text-[var(--success-ink)]" }
         ];
     }
 
     static getSuperTrendColor(trend: string): string {
-        return trend === 'bull' ? 'text-[var(--success-color)]' : 'text-[var(--danger-color)]';
+        return trend === 'bull' ? 'text-[var(--success-ink)]' : 'text-[var(--danger-ink)]';
     }
 
     static getDivergenceColor(side: string): string {
-        return side === 'Bullish' ? 'text-[var(--success-color)]' : 'text-[var(--danger-color)]';
+        return side === 'Bullish' ? 'text-[var(--success-ink)]' : 'text-[var(--danger-ink)]';
     }
 }

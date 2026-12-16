@@ -265,7 +265,7 @@
         disabled={busy}
         data-track-id="btn-mode-cancel"
         class="px-3 py-1.5 text-xs rounded border border-[var(--border-color)]
-               text-[var(--text-secondary)] disabled:opacity-50"
+               text-[var(--text-secondary)] disabled:opacity-75"
       >
         {$_("common.cancel")}
       </button>
@@ -275,7 +275,7 @@
         disabled={busy || !hasChanges}
         data-track-id="btn-mode-confirm"
         class="px-3 py-1.5 text-xs rounded font-bold bg-accent-paired
-               disabled:opacity-50 disabled:cursor-not-allowed"
+               disabled:opacity-75 disabled:cursor-not-allowed"
       >
         {busy ? $_("exchange.accountSettings.pending") : $_("common.confirm")}
       </button>
@@ -306,14 +306,14 @@
       color 0.15s ease;
   }
   .option:hover:not(:disabled) {
-    border-color: var(--accent-color);
+    border-color: var(--accent-ink);
   }
   .option:disabled {
-    opacity: 0.4;
+    opacity: 0.75;
     cursor: not-allowed;
   }
   .option-active {
-    border-color: var(--accent-color);
+    border-color: var(--accent-ink);
   }
   .option-title {
     font-size: var(--text-xs);
@@ -321,7 +321,7 @@
     color: var(--text-primary);
   }
   .option-active .option-title {
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
 
   /* The explanation, drawn. Boxes and connectors only — themed throughout. */
@@ -349,7 +349,7 @@
     display: block;
   }
   .option-active .node {
-    border-color: var(--accent-color);
+    border-color: var(--accent-ink);
     color: var(--text-primary);
   }
   .arrows {
@@ -370,6 +370,6 @@
 
   .reason {
     font-size: 0.6875rem;
-    color: var(--warning-color);
+    color: var(--warning-ink);
   }
 </style>

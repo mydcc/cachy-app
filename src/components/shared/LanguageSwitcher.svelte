@@ -23,10 +23,10 @@
   <button
     class="w-10 h-10 rounded-full flex items-center justify-center text-xl transition-all duration-200"
     class:border-2={$locale === "de"}
-    class:border-[var(--accent-color)]={$locale === "de"}
+    class:border-[var(--accent-ink)]={$locale === "de"}
     class:border-transparent={$locale !== "de"}
-    class:opacity-50={$locale !== "de"}
-    class:hover:opacity-100={$locale !== "de"}
+    class:text-[var(--text-primary)]={$locale === "de"}
+    class:text-[var(--text-secondary)]={$locale !== "de"}
     onclick={() => setLocale("de")}
     title={$_("languages.german")}
   >
@@ -35,10 +35,10 @@
   <button
     class="w-10 h-10 rounded-full flex items-center justify-center text-xl transition-all duration-200"
     class:border-2={$locale === "en"}
-    class:border-[var(--accent-color)]={$locale === "en"}
+    class:border-[var(--accent-ink)]={$locale === "en"}
     class:border-transparent={$locale !== "en"}
-    class:opacity-50={$locale !== "en"}
-    class:hover:opacity-100={$locale !== "en"}
+    class:text-[var(--text-primary)]={$locale === "en"}
+    class:text-[var(--text-secondary)]={$locale !== "en"}
     onclick={() => setLocale("en")}
     title={$_("languages.english")}
   >
@@ -49,5 +49,14 @@
 <style>
   button {
     border-style: solid;
+    transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+  }
+  button:hover {
+    border-color: var(--accent-ink);
+    background-color: var(--bg-secondary);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 2px;
   }
 </style>

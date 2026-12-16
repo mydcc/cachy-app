@@ -96,6 +96,7 @@
 
 <div
     class="flex flex-col md:flex-row flex-1 w-full h-full overflow-hidden bg-[var(--bg-primary)]"
+    data-testid="settings-content"
 >
     <!-- Sidebar: search above the tab rail. The result list is an overlay, so
          typing never moves the rail. -->
@@ -133,7 +134,7 @@
        marker sits on the setting's own block; focus is there too, so the ring
        is not suppressed. */
     :global([data-setting-highlight]) {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--accent-ink);
         outline-offset: 4px;
         border-radius: 0.5rem;
         animation: setting-highlight-pulse 0.9s ease-out 2;

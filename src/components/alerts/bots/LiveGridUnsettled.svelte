@@ -58,7 +58,7 @@
 </script>
 
 {#each orders as order (order.orderId)}
-    <div class="text-xs text-[var(--warning-color)] flex flex-col gap-1" role="alert" data-testid={`grid-unsettled-${order.orderId}`}>
+    <div class="text-xs text-[var(--warning-ink)] flex flex-col gap-1" role="alert" data-testid={`grid-unsettled-${order.orderId}`}>
         <span>
             {$_(order.leg === "open" ? "botsList.grid.unsettled.opening" : "botsList.grid.unsettled.closing", {
                 values: { grid: gridName(order.gridId), symbol: order.symbol, qty: order.qty, id: order.orderId },

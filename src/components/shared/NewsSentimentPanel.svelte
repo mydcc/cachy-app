@@ -174,7 +174,7 @@
       <div class="flex items-center gap-2">
         {#if isLoading}
           <div
-            class="animate-spin w-3.5 h-3.5 border-2 border-[var(--accent-color)] border-t-transparent rounded-full"
+            class="animate-spin w-3.5 h-3.5 border-2 border-[var(--accent-ink)] border-t-transparent rounded-full"
           ></div>
         {/if}
 
@@ -221,7 +221,7 @@
             <button
               type="button"
               onclick={() => uiState.toggleSettingsModal(true)}
-              class="mt-2 text-[var(--accent-color)] underline cursor-pointer text-xs bg-transparent border-0"
+              class="mt-2 text-[var(--accent-ink)] underline cursor-pointer text-xs bg-transparent border-0"
             >
               {$_("dashboard.configure")}
             </button>
@@ -231,7 +231,7 @@
             class="flex items-center justify-center gap-2 py-4 text-[var(--text-secondary)] text-xs"
           >
             <div
-              class="animate-spin w-4 h-4 border-2 border-[var(--accent-color)] border-t-transparent rounded-full"
+              class="animate-spin w-4 h-4 border-2 border-[var(--accent-ink)] border-t-transparent rounded-full"
             ></div>
             <span>{$_("dashboard.analyzing")}</span>
           </div>
@@ -276,7 +276,7 @@
               >
                 <div class="flex-1 pr-1">
                   <div
-                    class="text-[11px] font-medium group-hover:text-[var(--accent-color)] leading-snug"
+                    class="text-[11px] font-medium group-hover:text-[var(--accent-ink)] leading-snug"
                   >
                     {item.title}
                   </div>
@@ -394,7 +394,7 @@
             class="flex items-center justify-center gap-2 py-8 text-[var(--text-secondary)]"
           >
             <div
-              class="animate-spin w-5 h-5 border-2 border-[var(--accent-color)] border-t-transparent rounded-full"
+              class="animate-spin w-5 h-5 border-2 border-[var(--accent-ink)] border-t-transparent rounded-full"
             ></div>
             <span class="text-sm">{$_("dashboard.analyzing")}</span>
           </div>
@@ -423,7 +423,7 @@
                 onkeydown={(e) => e.key === "Enter" && handleArticleClick(e as unknown as MouseEvent, item)}
               >
                 <div class="flex-1 pr-2">
-                  <span class="text-sm font-medium leading-tight block group-hover:text-[var(--accent-color)]"
+                  <span class="text-sm font-medium leading-tight block group-hover:text-[var(--accent-ink)]"
                     >{item.title}</span
                   >
                   <span

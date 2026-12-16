@@ -64,7 +64,7 @@
     aria-atomic="false"
     class="text-center text-sm font-medium"
     class:mt-4={uiState.showErrorMessage}
-    style:color="var(--danger-color)"
+    style:color="var(--danger-ink)"
 >
     {#if uiState.showErrorMessage}
         <!--

@@ -125,8 +125,8 @@
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.pnl")}:</span>
       <span
-        class:text-[var(--success-color)]={Number(order.realizedPNL) /* audit: safe — sign test to pick a colour class; the PnL itself is rendered as Decimal */ > 0}
-        class:text-[var(--danger-color)]={Number(order.realizedPNL) /* audit: safe — sign test to pick a colour class; the PnL itself is rendered as Decimal */ < 0}
+        class:text-[var(--success-ink)]={Number(order.realizedPNL) /* audit: safe — sign test to pick a colour class; the PnL itself is rendered as Decimal */ > 0}
+        class:text-[var(--danger-ink)]={Number(order.realizedPNL) /* audit: safe — sign test to pick a colour class; the PnL itself is rendered as Decimal */ < 0}
       >
         {formatDynamicDecimal(order.realizedPNL)}
       </span>
@@ -141,7 +141,7 @@
       </div>
       {#if order.tpPrice && Number(order.tpPrice) /* audit: safe — presence test on a TP price; the price is rendered as Decimal */ > 0}
         <div class="col-span-2 flex justify-between">
-          <span class="text-[var(--success-color)]">{$_("common.tp")}:</span>
+          <span class="text-[var(--success-ink)]">{$_("common.tp")}:</span>
           <span
             >{formatDynamicDecimal(order.tpPrice)} ({order.tpStopType}) -> {order.tpOrderType}</span
           >
@@ -149,7 +149,7 @@
       {/if}
       {#if order.slPrice && Number(order.slPrice) /* audit: safe — presence test on an SL price; the price is rendered as Decimal */ > 0}
         <div class="col-span-2 flex justify-between">
-          <span class="text-[var(--danger-color)]">{$_("common.sl")}:</span>
+          <span class="text-[var(--danger-ink)]">{$_("common.sl")}:</span>
           <span
             >{formatDynamicDecimal(order.slPrice)} ({order.slStopType}) -> {order.slOrderType}</span
           >
@@ -161,7 +161,7 @@
     <button
       type="button"
       id={ORDER_MORE_BUTTON_ID}
-      class="col-span-2 mt-1 border-t border-[var(--border-color)] pt-1 cursor-pointer select-none flex items-center justify-between text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)]"
+      class="col-span-2 mt-1 border-t border-[var(--border-color)] pt-1 cursor-pointer select-none flex items-center justify-between text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)]"
       aria-expanded={isDetailsOpen}
       aria-controls={ORDER_MORE_DETAILS_ID}
       onclick={toggleDetails}
@@ -215,7 +215,7 @@
         >{order.status}</span
       >
       {#if order.reduceOnly}
-        <span class="text-[10px] text-[var(--warning-color)] font-bold"
+        <span class="text-[10px] text-[var(--warning-ink)] font-bold"
           >{$_("dashboard.orderHistory.details.reduceOnly")}</span
         >
       {/if}

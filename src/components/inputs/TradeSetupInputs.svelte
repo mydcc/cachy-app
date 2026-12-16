@@ -676,16 +676,16 @@
         >
       {/if}
       {#if symbolMeta.symbolStatus === "CANCEL_ONLY"}
-        <span class="font-semibold text-[var(--warning-color)]"
+        <span class="font-semibold text-[var(--warning-ink)]"
           >{$_("dashboard.symbolInfo.statusCancelOnly")}</span
         >
       {:else if symbolMeta.symbolStatus === "STOP"}
-        <span class="font-semibold text-[var(--danger-color)]"
+        <span class="font-semibold text-[var(--danger-ink)]"
           >{$_("dashboard.symbolInfo.statusStop")}</span
         >
       {/if}
       {#if symbolMeta.isApiSupported === false}
-        <span class="font-semibold text-[var(--danger-color)]"
+        <span class="font-semibold text-[var(--danger-ink)]"
           >{$_("dashboard.symbolInfo.apiNotSupported")}</span
         >
       {/if}
@@ -697,8 +697,8 @@
           <span
             data-testid="funding-estimate-24h"
             class="font-medium"
-            class:text-[var(--danger-color)]={isHoldingCost24h}
-            class:text-[var(--success-color)]={!isHoldingCost24h}
+            class:text-[var(--danger-ink)]={isHoldingCost24h}
+            class:text-[var(--success-ink)]={!isHoldingCost24h}
           >
             {isHoldingCost24h ? `+${formatDynamicDecimal(estimatedHoldingCost24h, 2)}` : formatDynamicDecimal(estimatedHoldingCost24h, 2)} USDT
           </span>
@@ -716,8 +716,8 @@
         <span
           data-testid="funding-estimate-24h"
           class="font-medium"
-          class:text-[var(--danger-color)]={isHoldingCost24h}
-          class:text-[var(--success-color)]={!isHoldingCost24h}
+          class:text-[var(--danger-ink)]={isHoldingCost24h}
+          class:text-[var(--success-ink)]={!isHoldingCost24h}
         >
           {isHoldingCost24h ? `+${formatDynamicDecimal(estimatedHoldingCost24h, 2)}` : formatDynamicDecimal(estimatedHoldingCost24h, 2)} USDT
         </span>
@@ -766,7 +766,7 @@
           aria-checked={useAtrSl}
         />
         <div
-          class="atr-toggle-track relative w-[36px] h-[12px] peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent-color)] rounded-full peer after:content-[''] after:absolute after:top-0 after:left-0 after:border after:rounded-full after:h-[12px] after:w-[24px]"
+          class="atr-toggle-track relative w-[36px] h-[12px] peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--focus-ring-color)] rounded-full peer after:content-[''] after:absolute after:top-0 after:left-0 after:border after:rounded-full after:h-[12px] after:w-[24px]"
         ></div>
       </label>
     </div>
@@ -971,7 +971,7 @@
           <span
             role="button"
             tabindex="0"
-            style="color: var(--danger-color); cursor: pointer;"
+            style="color: var(--danger-ink); cursor: pointer;"
             onclick={(e) => copyStopLossToClipboard(result.trim(), e)}
             onkeydown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
@@ -1004,7 +1004,7 @@
 <style>
   .input-field:focus {
     box-shadow: var(--shadow-card);
-    border-color: var(--accent-color);
+    border-color: var(--focus-ring-color);
     z-index: 10;
   }
 

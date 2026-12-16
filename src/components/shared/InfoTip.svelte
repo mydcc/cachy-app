@@ -71,6 +71,6 @@
   }
 
   .info-tip:hover {
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
 </style>

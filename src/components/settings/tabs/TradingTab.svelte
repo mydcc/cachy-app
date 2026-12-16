@@ -121,7 +121,7 @@
                                 class="flex-1 px-3 py-2 text-xs font-bold rounded-lg border transition-all {settingsState.feePreference ===
                                 'maker'
                                     ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)] shadow-md'
-                                    : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-color)]'}"
+                                    : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-ink)]'}"
                                 onclick={() =>
                                     (settingsState.feePreference = "maker")}
                             >
@@ -132,7 +132,7 @@
                                 class="flex-1 px-3 py-2 text-xs font-bold rounded-lg border transition-all {settingsState.feePreference ===
                                 'taker'
                                     ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)] shadow-md'
-                                    : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-color)]'}"
+                                    : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-ink)]'}"
                                 onclick={() =>
                                     (settingsState.feePreference = "taker")}
                             >
@@ -216,7 +216,7 @@
                         <select
                             id="spin-btn"
                             bind:value={settingsState.showSpinButtons}
-                            class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-color)]"
+                            class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-ink)]"
                         >
                             <option
                                 value={true}
@@ -253,7 +253,7 @@
                         <select
                             id="broken-alert-report"
                             bind:value={settingsState.brokenAlertReport}
-                            class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-color)]"
+                            class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-ink)]"
                         >
                             <option
                                 value="notify"
@@ -468,7 +468,7 @@
                         <label for="history-limit">
                             {$_("settings.trading.historyLength")}
                             <span
-                                class="text-[var(--accent-color)] font-mono ml-auto"
+                                class="text-[var(--accent-ink)] font-mono ml-auto"
                                 >{settingsState.chartHistoryLimit}</span
                             >
                         </label>
@@ -496,7 +496,7 @@
                         <select
                             id="render-interval"
                             bind:value={settingsState.chartRenderIntervalMs}
-                            class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-color)]"
+                            class="input-field w-full cursor-pointer transition-all hover:border-[var(--accent-ink)]"
                         >
                             <option value={0}>{$_("settings.trading.renderRealtime")}</option>
                             <option value={20}>{$_("settings.trading.renderUltra")}</option>
@@ -637,7 +637,7 @@
                                                     >
                                                 </select>
                                                 <p
-                                                    class="text-[10px] text-[var(--text-secondary)] opacity-80"
+                                                    class="text-[10px] text-[var(--text-secondary)]"
                                                 >
                                                     {#if settingsState.heatmapMode && settingsState.heatmapMode.includes("coinank")}
                                                         {$_("settings.trading.coinankDesc")}

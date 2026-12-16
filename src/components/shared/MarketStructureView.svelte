@@ -72,7 +72,7 @@
          {#each section.lessons as id (id)}
             <button
                type="button"
-               class="text-xs px-2 py-1 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--accent-color)]"
+               class="text-xs px-2 py-1 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--accent-ink)]"
                aria-label={`${text("academy.structure.openLesson")}: ${lessonName(id)}`}
                data-testid="structure-open-{id}"
                onclick={() => onOpenIndicators(id)}
@@ -382,7 +382,7 @@
                   </span>
                   <span class="inline-flex items-center gap-1.5">
                      <span
-                        class="inline-block w-2.5 h-2.5 rounded-full border-2 border-[var(--warning-color)]"
+                        class="inline-block w-2.5 h-2.5 rounded-full border-2 border-[var(--warning-ink)]"
                      ></span>
                      {text("academy.structure.s2.legendChoch")}
                   </span>

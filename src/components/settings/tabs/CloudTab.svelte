@@ -171,7 +171,7 @@
         <p
           id="cloud-host-warning"
           class="text-xs"
-          style="color: var(--warning-color);"
+          style="color: var(--warning-ink);"
           aria-live="polite"
         >
           {$_(hostIssue === "invalid_url" ? "cloud.invalidHostWarning" : "cloud.insecureHostWarning")}
@@ -207,13 +207,13 @@
           {$_("cloud.connectButton")}
         </Button>
       {:else}
-        <p class="text-sm" style="color: var(--success-color);">
+        <p class="text-sm" style="color: var(--success-ink);">
           {$_("connection.connected")}
         </p>
       {/if}
 
       {#if errorMsg || status.lastError}
-        <p class="text-sm" style="color: var(--danger-color);">
+        <p class="text-sm" style="color: var(--danger-ink);">
           {errorMsg || status.lastError}
         </p>
         <p class="text-xs" style="color: var(--text-secondary);">
@@ -237,7 +237,7 @@
           {$_("cloud.eraseNeedsConnection")}
         </p>
       {:else if !cloudService.canDeleteMyMessages()}
-        <p class="text-xs" style="color: var(--warning-color);">
+        <p class="text-xs" style="color: var(--warning-ink);">
           {$_("cloud.eraseUnavailable")}
         </p>
       {/if}
@@ -333,12 +333,12 @@
   .cloud-field input:focus,
   .cloud-input:focus {
     outline: none;
-    border-color: var(--accent-color);
+    border-color: var(--focus-ring-color);
   }
 
   .cloud-field input:disabled,
   .cloud-input:disabled {
-    opacity: 0.5;
+    opacity: 0.75;
   }
 
 
@@ -366,7 +366,7 @@
   .cloud-log-sender {
     font-size: var(--text-xs);
     font-weight: var(--font-bold);
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
 
   .cloud-log-empty {

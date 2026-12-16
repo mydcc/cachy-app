@@ -378,7 +378,7 @@
     </div>
 
     {#if error}
-      <div class="text-xs text-[var(--danger-color)]">{error}</div>
+      <div class="text-xs text-[var(--danger-ink)]">{error}</div>
     {/if}
 
     <div class="flex justify-end gap-2 mt-2">
@@ -390,7 +390,7 @@
         {$_("common.cancel")}
       </button>
       <button
-        class="px-3 py-1.5 rounded text-xs font-bold text-[var(--btn-accent-text)] bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] disabled:opacity-50"
+        class="px-3 py-1.5 rounded text-xs font-bold text-[var(--btn-accent-text)] bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] disabled:opacity-75"
         onclick={handleSave}
         disabled={loading || confirming}
       >

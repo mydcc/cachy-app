@@ -87,7 +87,7 @@ describe("FEAT-0346 — ConnectionStatus reflects the socket state", () => {
     it("is green and still while connected", () => {
         render("connected");
 
-        expect(indicator().getAttribute("style")).toContain("--success-color");
+        expect(indicator().getAttribute("style")).toContain("--success-ink");
         expect(indicator().classList.contains("animate-pulse")).toBe(false);
         expect(indicator().getAttribute("title")).toBe(
             lookup("connection.webSocket", { statusText: lookup("connection.connected") }),
@@ -97,7 +97,7 @@ describe("FEAT-0346 — ConnectionStatus reflects the socket state", () => {
     it("is amber and pulsing while reconnecting", () => {
         render("reconnecting");
 
-        expect(indicator().getAttribute("style")).toContain("--warning-color");
+        expect(indicator().getAttribute("style")).toContain("--warning-ink");
         expect(indicator().classList.contains("animate-pulse")).toBe(true);
         expect(indicator().getAttribute("title")).toContain(
             lookup("connection.reconnecting"),
@@ -107,7 +107,7 @@ describe("FEAT-0346 — ConnectionStatus reflects the socket state", () => {
     it("is red and pulsing when the socket is down", () => {
         render("disconnected");
 
-        expect(indicator().getAttribute("style")).toContain("--danger-color");
+        expect(indicator().getAttribute("style")).toContain("--danger-ink");
         expect(indicator().classList.contains("animate-pulse")).toBe(true);
         expect(indicator().getAttribute("title")).toContain(
             lookup("connection.disconnected"),

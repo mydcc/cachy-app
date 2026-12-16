@@ -32,7 +32,7 @@
   // Derived market color based on active symbol
   let marketColor = $derived.by(() => {
     const symbol = tradeState.symbol;
-    if (!symbol) return "var(--accent-color)";
+    if (!symbol) return "var(--accent-ink)";
 
     // marketState.data is always keyed by the canonical (Bitunix-style)
     // symbol regardless of active provider - see MarketOverview.svelte for
@@ -40,11 +40,11 @@
     const key = normalizeSymbol(symbol, "bitunix");
     const data = marketState.data[key];
 
-    if (!data || !data.priceChangePercent) return "var(--accent-color)";
+    if (!data || !data.priceChangePercent) return "var(--accent-ink)";
 
     return data.priceChangePercent.gte(0)
-      ? "var(--success-color)"
-      : "var(--danger-color)";
+      ? "var(--success-ink)"
+      : "var(--danger-ink)";
   });
 
   // Reset flip when active question changes (new card)

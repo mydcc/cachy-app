@@ -315,6 +315,29 @@ jobs:
       - name: Run Journal E2E suite
         run: npx playwright test tests/e2e/journal-storage-and-ux.spec.ts --workers=2 --reporter=list
 
+  e2e-contrast:
+    name: Theme Contrast E2E (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run theme contrast sweep
+        run: npx playwright test tests/e2e/theme-contrast.spec.ts --workers=1 --reporter=list
+
   lint:
     name: ESLint
     runs-on: ubuntu-latest

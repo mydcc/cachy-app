@@ -96,7 +96,7 @@
     .hint {
         flex-basis: 100%;
         margin: 0;
-        color: var(--warning-color);
+        color: var(--warning-ink);
         font-size: 0.8rem;
     }
     .hint.unit {

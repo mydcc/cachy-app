@@ -344,8 +344,8 @@
           </span>
           <span
             class="text-base font-bold font-mono"
-            class:text-[var(--success-color)]={netPnlVal.gte(0)}
-            class:text-[var(--danger-color)]={netPnlVal.lt(0)}
+            class:text-[var(--success-ink)]={netPnlVal.gte(0)}
+            class:text-[var(--danger-ink)]={netPnlVal.lt(0)}
           >
             {netPnlVal.gte(0) ? "+" : ""}{formatDynamicDecimal(netPnlVal, 2)} {currency}
           </span>
@@ -356,9 +356,9 @@
           </span>
           <span
             class="text-base font-bold font-mono"
-            class:text-[var(--success-color)]={rrVal?.gt(2)}
-            class:text-[var(--warning-color)]={rrVal && rrVal.gt(1) && rrVal.lte(2)}
-            class:text-[var(--danger-color)]={rrVal?.lt(0)}
+            class:text-[var(--success-ink)]={rrVal?.gt(2)}
+            class:text-[var(--warning-ink)]={rrVal && rrVal.gt(1) && rrVal.lte(2)}
+            class:text-[var(--danger-ink)]={rrVal?.lt(0)}
           >
             {rrVal ? `${formatDynamicDecimal(rrVal, 2)}R` : "—"}
           </span>
@@ -367,7 +367,7 @@
           <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.totalFees")}
           </span>
-          <span class="text-base font-bold font-mono text-[var(--warning-color)]">
+          <span class="text-base font-bold font-mono text-[var(--warning-ink)]">
             -{formatDynamicDecimal(totalFeesVal, 2)} {currency}
           </span>
         </div>
@@ -397,7 +397,7 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.sl")}</span>
-            <span class="font-mono font-bold text-[var(--danger-color)]">{formatDynamicDecimal(trade.stopLossPrice, 4)} {currency}</span>
+            <span class="font-mono font-bold text-[var(--danger-ink)]">{formatDynamicDecimal(trade.stopLossPrice, 4)} {currency}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.size")}</span>
@@ -452,7 +452,7 @@
             <span class="font-mono font-bold">{trade.atrValue ? formatDynamicDecimal(trade.atrValue, 4) : "—"}</span>
             {#if !trade.atrValue}
               {#if atrRepairStatus === "loading"}
-                <span class="block text-[10px] text-[var(--accent-color)] mt-0.5" aria-live="polite">
+                <span class="block text-[10px] text-[var(--accent-ink)] mt-0.5" aria-live="polite">
                   {$_("journal.drawer.repairDiagnostics.loadingAtr")}
                 </span>
               {:else if repairDiagnostic}
@@ -467,7 +467,7 @@
                   <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                     <span
                       class="text-[10px] {effectiveAtrDiag.status === 'failed' || atrRepairStatus === 'error'
-                        ? 'text-[var(--danger-color)]'
+                        ? 'text-[var(--danger-ink)]'
                         : 'text-[var(--text-secondary)]'}"
                     >
                       {atrDiagText}
@@ -476,7 +476,7 @@
                       <!-- FEAT-0613 escape: inline text link beside the ATR value, not a control-height button -->
                       <button
                         type="button"
-                        class="text-[10px] underline text-[var(--accent-color)] hover:opacity-80 cursor-pointer"
+                        class="text-[10px] underline text-[var(--accent-ink)] cursor-pointer"
                         onclick={() => triggerSingleTradeAtrRepair(trade.id)}
                       >
                         {$_("journal.drawer.repairDiagnostics.retryAtr")}
@@ -489,7 +489,7 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.mae")}</span>
-            <span class="font-mono font-bold text-[var(--danger-color)]">{trade.mae ? formatDynamicDecimal(trade.mae, 2) : "—"}</span>
+            <span class="font-mono font-bold text-[var(--danger-ink)]">{trade.mae ? formatDynamicDecimal(trade.mae, 2) : "—"}</span>
             {#if !trade.mae && repairDiagnostic}
               {@const maeDiagText = diagnosticLabel(repairDiagnostic.mfeMae)}
               {#if maeDiagText}
@@ -501,7 +501,7 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.mfe")}</span>
-            <span class="font-mono font-bold text-[var(--success-color)]">{trade.mfe ? formatDynamicDecimal(trade.mfe, 2) : "—"}</span>
+            <span class="font-mono font-bold text-[var(--success-ink)]">{trade.mfe ? formatDynamicDecimal(trade.mfe, 2) : "—"}</span>
             {#if !trade.mfe && repairDiagnostic}
               {@const mfeDiagText = diagnosticLabel(repairDiagnostic.mfeMae)}
               {#if mfeDiagText}
@@ -544,7 +544,7 @@
                 {trade.entryFeeType === "maker" || (!trade.entryFeeType && trade.feeMode?.startsWith("maker")) ? $_("journal.table.maker") : $_("journal.table.taker")}
               </span>
             </span>
-            <span class="font-mono font-bold text-[var(--warning-color)]">
+            <span class="font-mono font-bold text-[var(--warning-ink)]">
               {#if entryFeeVal.gt(0)}
                 -{formatDynamicDecimal(entryFeeVal, 4)} {currency}
               {:else}
@@ -560,7 +560,7 @@
                 {trade.exitFeeType === "maker" || (!trade.exitFeeType && trade.feeMode?.endsWith("maker")) ? $_("journal.table.maker") : $_("journal.table.taker")}
               </span>
             </span>
-            <span class="font-mono font-bold text-[var(--warning-color)]">
+            <span class="font-mono font-bold text-[var(--warning-ink)]">
               {#if exitFeeVal.gt(0)}
                 -{formatDynamicDecimal(exitFeeVal, 4)} {currency}
               {:else}
@@ -572,7 +572,7 @@
           {#if fundingFeeVal.abs().gt(0)}
             <div class="flex items-center justify-between">
               <span>{$_("journal.drawer.fundingFee")}</span>
-              <span class="font-mono font-bold" class:text-[var(--danger-color)]={fundingFeeVal.gt(0)} class:text-[var(--success-color)]={fundingFeeVal.lt(0)}>
+              <span class="font-mono font-bold" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
                 {fundingFeeVal.gt(0) ? "-" : "+"}{formatDynamicDecimal(fundingFeeVal.abs(), 4)} {currency}
               </span>
             </div>
@@ -580,7 +580,7 @@
 
           <div class="pt-2 border-t border-[var(--border-color)] flex items-center justify-between font-bold">
             <span>{$_("journal.drawer.totalFees")}</span>
-            <span class="font-mono text-[var(--warning-color)]">
+            <span class="font-mono text-[var(--warning-ink)]">
               -{formatDynamicDecimal(totalFeesVal, 4)} {currency}
             </span>
           </div>
@@ -597,7 +597,7 @@
             {#each trade.targets as target, idx}
               <div class="flex items-center justify-between p-2 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs">
                 <span class="text-[var(--text-secondary)]">TP {idx + 1} ({target.percent}%)</span>
-                <span class="font-mono font-bold text-[var(--success-color)]">{formatDynamicDecimal(target.price, 4)} {currency}</span>
+                <span class="font-mono font-bold text-[var(--success-ink)]">{formatDynamicDecimal(target.price, 4)} {currency}</span>
               </div>
             {/each}
           </div>
@@ -637,7 +637,7 @@
           {/if}
         </div>
         <textarea
-          class="w-full p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--input-border-color)] text-xs focus:outline-none focus:border-[var(--accent-color)] min-h-[90px] resize-y"
+          class="w-full p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--input-border-color)] text-xs focus:outline-none focus:border-[var(--focus-ring-color)] min-h-[90px] resize-y"
           placeholder={$_("journal.placeholder.notes")}
           bind:value={localNotes}
           onfocus={() => (isEditingNotes = true)}
@@ -649,7 +649,7 @@
       <section class="space-y-2">
         <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider flex items-center justify-between">
           <span>{$_("journal.drawer.screenshot")}</span>
-          <label class="cursor-pointer text-xs text-[var(--accent-color)] hover:underline flex items-center gap-1">
+          <label class="cursor-pointer text-xs text-[var(--accent-ink)] hover:underline flex items-center gap-1">
             <span>+ {$_("journal.labels.uploadScreenshot")}</span>
             <input
               type="file"

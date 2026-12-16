@@ -92,9 +92,9 @@
   const pnlText = $derived(`${pnl.gt(0) ? "+" : ""}${pnl.toFixed(2)}`);
   const pnlTone = $derived(
     pnl.gt(0)
-      ? "text-[var(--success-color)]"
+      ? "text-[var(--success-ink)]"
       : pnl.lt(0)
-        ? "text-[var(--danger-color)]"
+        ? "text-[var(--danger-ink)]"
         : "text-[var(--text-secondary)]",
   );
 
@@ -194,11 +194,11 @@
       onkeydown={onFieldKey}
       aria-invalid={draftErrorKey !== null}
       class="flex-1 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded
-             p-1.5 text-xs font-mono text-[var(--text-primary)] disabled:opacity-50"
+             p-1.5 text-xs font-mono text-[var(--text-primary)] disabled:opacity-75"
     />
   </div>
   {#if draftErrorKey}
-    <p role="alert" class="text-[10px] text-[var(--danger-color)]">{$_(draftErrorKey)}</p>
+    <p role="alert" class="text-[10px] text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
   {/if}
 
   <RangeSlider
@@ -251,7 +251,7 @@
       </p>
     {/if}
     {#if closesEverything}
-      <p class="text-[var(--warning-color)]">
+      <p class="text-[var(--warning-ink)]">
         {$_("positionsList.fullCloseBadge")}
       </p>
     {/if}

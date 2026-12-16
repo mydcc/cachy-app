@@ -291,7 +291,7 @@
           mode = tab.id;
           targetDraft = null;
         }}
-        class="px-2 py-1 rounded transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        class="px-2 py-1 rounded transition-colors disabled:cursor-not-allowed disabled:opacity-75"
         class:bg-accent-paired={mode === tab.id}
         class:text-[var(--text-secondary)]={mode !== tab.id}
         class:hover-bg-accent-paired={mode !== tab.id}
@@ -326,7 +326,7 @@
         onblur={commitTarget}
         onkeydown={(e) => onFieldKey(e, commitTarget)}
         class="w-full bg-[var(--bg-primary)] border border-[var(--border-color)] rounded
-               p-1.5 pr-12 text-xs text-[var(--text-primary)] disabled:opacity-50"
+               p-1.5 pr-12 text-xs text-[var(--text-primary)] disabled:opacity-75"
       />
       <span
         class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-[var(--text-secondary)]"
@@ -374,11 +374,11 @@
       onblur={commitPrice}
       onkeydown={(e) => onFieldKey(e, commitPrice)}
       class="flex-1 bg-[var(--bg-primary)] border border-[var(--border-color)] rounded
-             p-1.5 text-xs font-mono text-[var(--text-primary)] disabled:opacity-50"
+             p-1.5 text-xs font-mono text-[var(--text-primary)] disabled:opacity-75"
     />
   </div>
   {#if draftError}
-    <p class="text-[10px] text-[var(--danger-color)]">{$_("dashboard.tpslManager.invalidPrice")}</p>
+    <p class="text-[10px] text-[var(--danger-ink)]">{$_("dashboard.tpslManager.invalidPrice")}</p>
   {/if}
 
   <!--

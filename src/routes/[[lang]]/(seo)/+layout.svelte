@@ -30,18 +30,18 @@
 </script>
 
 <div class="min-h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)] font-sans">
-  <header class="border-b border-[var(--border-color)] bg-[var(--bg-secondary)] sticky top-0 z-50 backdrop-blur-md bg-opacity-80">
+  <header class="border-b border-[var(--border-color)] bg-[var(--bg-secondary)]/80 sticky top-0 z-50 backdrop-blur-md">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-      <a href={lang === 'de' ? '/de/academy' : '/academy'} class="flex items-center gap-3 hover:opacity-80 transition-opacity">
+      <a href={lang === 'de' ? '/de/academy' : '/academy'} class="flex items-center gap-3 hover:text-[var(--accent-ink)] transition-colors">
         <CachyIcon class="h-8 w-8" />
         <span class="text-xl font-bold tracking-tight">{dict.app.title}</span>
       </a>
 
       <div class="flex items-center gap-4">
          <nav class="hidden md:flex gap-6 text-sm font-medium">
-            <a href={lang === 'de' ? '/de/academy' : '/academy'} class="hover:text-[var(--accent-color)] transition-colors">{dict.app.academy}</a>
-            <a href={lang === 'de' ? '/de/guide' : '/guide'} class="hover:text-[var(--accent-color)] transition-colors">{dict.app.guideButton}</a>
-            <a href={lang === 'de' ? '/de/whitepaper' : '/whitepaper'} class="hover:text-[var(--accent-color)] transition-colors">{dict.app.whitepaper}</a>
+            <a href={lang === 'de' ? '/de/academy' : '/academy'} class="hover:text-[var(--accent-ink)] transition-colors">{dict.app.academy}</a>
+            <a href={lang === 'de' ? '/de/guide' : '/guide'} class="hover:text-[var(--accent-ink)] transition-colors">{dict.app.guideButton}</a>
+            <a href={lang === 'de' ? '/de/whitepaper' : '/whitepaper'} class="hover:text-[var(--accent-ink)] transition-colors">{dict.app.whitepaper}</a>
          </nav>
 
          <a href="/" class="bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[var(--btn-accent-hover-bg)] transition-all flex items-center gap-2 shadow-lg">
@@ -63,7 +63,7 @@
         <div class="flex justify-center gap-6 mb-4">
            <a href={lang === 'de' ? '/de/changelog' : '/changelog'} class="hover:text-[var(--text-primary)] transition-colors">{dict.app.changelogTitle}</a>
            <a href={lang === 'de' ? '/de/privacy' : '/privacy'} class="hover:text-[var(--text-primary)] transition-colors">{dict.app.privacyLegal}</a>
-           <a href="https://deepwiki.com/mydcc/cachy-app" target="_blank" rel="noopener noreferrer" class="text-[var(--text-secondary)] hover:text-[var(--accent-color)] transition-colors flex items-center gap-1">
+           <a href="https://deepwiki.com/mydcc/cachy-app" target="_blank" rel="noopener noreferrer" class="text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors flex items-center gap-1">
               {@html icons.deepwiki}
               {dict.app.deepwiki}
            </a>

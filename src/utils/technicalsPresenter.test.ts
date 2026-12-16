@@ -42,13 +42,13 @@ describe("TechnicalsPresenter", () => {
 
     describe("getActionColor", () => {
         it("should return success color for Buy actions", () => {
-            expect(TechnicalsPresenter.getActionColor("Buy")).toContain("var(--success-color)");
-            expect(TechnicalsPresenter.getActionColor("Strong Buy")).toContain("#00ff88");
+            expect(TechnicalsPresenter.getActionColor("Buy")).toContain("var(--success-ink)");
+            expect(TechnicalsPresenter.getActionColor("Strong Buy")).toContain("var(--success-ink)");
         });
 
         it("should return danger color for Sell actions", () => {
-            expect(TechnicalsPresenter.getActionColor("Sell")).toContain("var(--danger-color)");
-            expect(TechnicalsPresenter.getActionColor("Strong Sell")).toContain("#ff0044");
+            expect(TechnicalsPresenter.getActionColor("Sell")).toContain("var(--danger-ink)");
+            expect(TechnicalsPresenter.getActionColor("Strong Sell")).toContain("var(--danger-ink)");
         });
     });
 

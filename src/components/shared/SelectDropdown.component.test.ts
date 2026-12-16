@@ -132,6 +132,7 @@ describe("SelectDropdown", () => {
         flushSync();
         expect(popupOptions()[1].className).toContain("text-[var(--text-primary)]");
         expect(popupOptions()[1].className).not.toContain("text-[var(--accent-color)]");
+        expect(popupOptions()[1].className).not.toContain("text-[var(--accent-ink)]");
     });
 
     it("selects with the keyboard and links the open option", () => {

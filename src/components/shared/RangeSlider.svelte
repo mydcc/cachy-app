@@ -117,10 +117,10 @@
 
   const toneVar = $derived(
     tone === "success"
-      ? "var(--success-color)"
+      ? "var(--success-ink)"
       : tone === "danger"
-        ? "var(--danger-color)"
-        : "var(--accent-color)",
+        ? "var(--danger-ink)"
+        : "var(--accent-ink)",
   );
 
   function handleInput(event: Event) {
@@ -147,7 +147,7 @@
     aria-describedby={describedBy}
     aria-valuetext={formatValue(value)}
     oninput={handleInput}
-    class="cachy-range w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+    class="cachy-range w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-75"
     style="--range-tone: {toneVar}; --range-fill: {fillPercent}%;"
   />
 

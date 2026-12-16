@@ -161,7 +161,7 @@
                 <div class="flex items-center justify-between gap-2 border-b border-[var(--border-color)] pb-3">
                     <div class="flex items-center gap-2 flex-wrap">
                         {#if win.source}
-                            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--accent-color)]">
+                            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--accent-ink)]">
                                 {win.source}
                             </span>
                         {/if}
@@ -202,7 +202,7 @@
                     </div>
                 {:else if isFetchingFullArticle}
                     <div class="flex items-center gap-2 py-3 text-xs text-[var(--text-tertiary)]">
-                        <div class="animate-spin w-3.5 h-3.5 border-2 border-[var(--accent-color)] border-t-transparent rounded-full"></div>
+                        <div class="animate-spin w-3.5 h-3.5 border-2 border-[var(--accent-ink)] border-t-transparent rounded-full"></div>
                         <span>{$_("iframe.loadingArticle")}</span>
                     </div>
                 {:else}
@@ -244,7 +244,7 @@
                     type="button"
                     onclick={openInNewTab}
                     title={$_("dashboard.openInNewTab")}
-                    class="p-2 rounded-lg bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--text-primary)] hover:text-[var(--accent-color)] transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium"
+                    class="p-2 rounded-lg bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--text-primary)] hover:text-[var(--accent-ink)] transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />

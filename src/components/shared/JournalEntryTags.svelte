@@ -86,7 +86,7 @@
       <!-- FEAT-0613 escape: a 10px inline glyph inside a tag pill; a 24px
            control would grow the pill from ~16px to 28px -->
       <button
-        class="hover:text-[var(--danger-color)] cursor-pointer leading-none"
+        class="hover:text-[var(--danger-ink)] cursor-pointer leading-none"
         aria-label={$_("common.aria.removeTag")}
         onclick={(e) => {
           e.stopPropagation();
@@ -134,7 +134,7 @@
 
 <style>
   .journal-tag-input:focus {
-    border-color: var(--accent-color);
+    border-color: var(--focus-ring-color);
   }
 
   /* Inherit input styles but override for compact table view */

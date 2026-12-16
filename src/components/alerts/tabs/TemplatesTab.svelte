@@ -188,7 +188,7 @@
         cursor: pointer;
     }
     .chip.selected {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         background: var(--bg-secondary);
         color: var(--text-primary);
     }
@@ -258,6 +258,6 @@
         cursor: pointer;
     }
     .actions button.primary {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
     }
 </style>

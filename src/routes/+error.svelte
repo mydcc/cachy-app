@@ -21,11 +21,11 @@
 
 <div class="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
   <h1 class="text-2xl font-semibold">{$_("errorBoundary.title")}</h1>
-  <p class="max-w-md text-sm opacity-80">
+  <p class="max-w-md text-sm text-[var(--text-secondary)]">
     {$_("errorBoundary.message")}
   </p>
   {#if page.error?.message}
-    <p class="max-w-md break-words font-mono text-xs opacity-60">{page.error.message}</p>
+    <p class="max-w-md break-words font-mono text-xs text-[var(--text-secondary)]">{page.error.message}</p>
   {/if}
   <button
     type="button"

@@ -493,9 +493,9 @@
         align-items: center;
         min-block-size: 1.25rem;
         padding: 0 var(--space-2);
-        border: 1px solid var(--warning-color);
+        border: 1px solid var(--warning-ink);
         border-radius: var(--radius-sm);
-        color: var(--warning-color);
+        color: var(--warning-ink);
         font-size: 0.62rem;
         font-weight: 700;
         letter-spacing: 0.08em;
@@ -531,14 +531,14 @@
         content: "";
         position: absolute;
         inset: auto 0 -1px;
-        border-block-end: 2px solid var(--accent-color);
+        border-block-end: 2px solid var(--accent-ink);
     }
     .cc-new {
         background: none;
-        border: 1px solid var(--accent-color);
+        border: 1px solid var(--accent-ink);
         border-radius: var(--radius-sm);
         padding: var(--space-1) var(--space-3);
-        color: var(--accent-color);
+        color: var(--accent-ink);
         cursor: pointer;
         white-space: nowrap;
     }
@@ -563,7 +563,7 @@
         white-space: nowrap;
     }
     .cc-log-toggle.active {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         color: var(--text-primary);
     }
     .cc-main {

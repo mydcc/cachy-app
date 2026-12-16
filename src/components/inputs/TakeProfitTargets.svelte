@@ -60,7 +60,7 @@
 
       {#if targets.length < 4}
         <button
-          class="text-[var(--accent-color)] hover:text-[var(--accent-hover)] transition-colors p-1"
+          class="text-[var(--accent-ink)] hover:text-[var(--accent-hover)] transition-colors p-1"
           onclick={addRow}
           title={$_("dashboard.takeProfitTargets.addTargetTitle")}
           aria-label={$_("dashboard.takeProfitTargets.addTargetTitle")}

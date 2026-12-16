@@ -53,7 +53,7 @@
       aria-checked={checked}
       aria-label={ariaLabel}
     />
-    <div class="atr-toggle-track relative w-[36px] h-[12px] peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent-color)] rounded-full peer after:content-[''] after:absolute after:top-0 after:left-0 after:border after:rounded-full after:h-[12px] after:w-[24px]"></div>
+    <div class="atr-toggle-track relative w-[36px] h-[12px] peer-focus:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--focus-ring-color)] rounded-full peer after:content-[''] after:absolute after:top-0 after:left-0 after:border after:rounded-full after:h-[12px] after:w-[24px]"></div>
   </label>
 </div>
 
@@ -64,7 +64,7 @@
   }
 
   .disabled {
-    opacity: 0.5;
+    opacity: 0.75;
     pointer-events: none;
   }
 </style>

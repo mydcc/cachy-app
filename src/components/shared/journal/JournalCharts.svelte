@@ -472,8 +472,8 @@
                         class="font-mono font-bold {qualData?.stats?.winRate?.greaterThanOrEqualTo(
                             50,
                         )
-                            ? 'text-[var(--success-color)]'
-                            : 'text-[var(--danger-color)]'}"
+                            ? 'text-[var(--success-ink)]'
+                            : 'text-[var(--danger-ink)]'}"
                     >
                         {qualData?.stats?.winRate
                             ? formatDynamicDecimal(qualData.stats.winRate, 2)
@@ -490,10 +490,10 @@
                     <span
                         class="font-mono font-bold {toChartNum(qualData?.detailedStats
                             ?.profitFactor) >= 1.5
-                            ? 'text-[var(--success-color)]'
+                            ? 'text-[var(--success-ink)]'
                             : toChartNum(qualData?.detailedStats?.profitFactor) >= 1
-                              ? 'text-[var(--warning-color)]'
-                              : 'text-[var(--danger-color)]'}"
+                              ? 'text-[var(--warning-ink)]'
+                              : 'text-[var(--danger-ink)]'}"
                     >
                         {qualData?.detailedStats?.profitFactor
                             ? formatDynamicDecimal(
@@ -511,8 +511,8 @@
                     <span
                         class="font-mono font-bold {(toChartNum(qualData?.detailedStats
                             ?.expectancy) > 0)
-                            ? 'text-[var(--success-color)]'
-                            : 'text-[var(--danger-color)]'}"
+                            ? 'text-[var(--success-ink)]'
+                            : 'text-[var(--danger-ink)]'}"
                     >
                         ${qualData?.detailedStats?.expectancy
                             ? formatDynamicDecimal(
@@ -527,7 +527,7 @@
                         >{$_("journal.deepDive.charts.labels.avgWinLoss")}</span
                     >
                     <div class="flex gap-1">
-                        <span class="text-[var(--success-color)]"
+                        <span class="text-[var(--success-ink)]"
                             >${qualData?.detailedStats?.avgWin
                                 ? formatDynamicDecimal(
                                       qualData.detailedStats.avgWin,
@@ -536,7 +536,7 @@
                                 : "0"}</span
                         >
                         <span class="text-[var(--text-secondary)]">/</span>
-                        <span class="text-[var(--danger-color)]"
+                        <span class="text-[var(--danger-ink)]"
                             >${qualData?.detailedStats?.avgLoss
                                 ? formatDynamicDecimal(
                                       qualData.detailedStats.avgLoss,
@@ -609,7 +609,7 @@
                 <div class="text-xs uppercase text-[var(--text-secondary)]">
                     {$_("journal.deepDive.charts.labels.longestWinStreak")}
                 </div>
-                <div class="text-3xl font-bold text-[var(--success-color)]">
+                <div class="text-3xl font-bold text-[var(--success-ink)]">
                     {discData?.streak?.win || 0}
                 </div>
             </div>
@@ -617,7 +617,7 @@
                 <div class="text-xs uppercase text-[var(--text-secondary)]">
                     {$_("journal.deepDive.charts.labels.longestLossStreak")}
                 </div>
-                <div class="text-3xl font-bold text-[var(--danger-color)]">
+                <div class="text-3xl font-bold text-[var(--danger-ink)]">
                     {discData?.streak?.loss || 0}
                 </div>
             </div>

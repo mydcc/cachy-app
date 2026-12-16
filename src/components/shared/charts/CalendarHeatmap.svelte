@@ -82,8 +82,8 @@
     const entry = dataMap[dateStr];
     if (!entry) return "var(--bg-tertiary)";
 
-    if (entry.pnl > 0) return "var(--success-color)";
-    if (entry.pnl < 0) return "var(--danger-color)";
+    if (entry.pnl > 0) return "var(--success-ink)";
+    if (entry.pnl < 0) return "var(--danger-ink)";
     return "var(--text-secondary)";
   }
 
@@ -241,9 +241,9 @@
         <div class="text-[0.6rem] text-right leading-tight">
           <div
             class={stats.totalPnl > 0
-              ? "text-[var(--success-color)]"
+              ? "text-[var(--success-ink)]"
               : stats.totalPnl < 0
-              ? "text-[var(--danger-color)]"
+              ? "text-[var(--danger-ink)]"
               : "text-[var(--text-secondary)]"}
           >
             ${(stats.totalPnl ?? 0).toFixed(0)}
@@ -276,7 +276,7 @@
           <div
             role="button"
             tabindex="0"
-            class="day-cell w-full aspect-square rounded-sm relative group cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)]"
+            class="day-cell w-full aspect-square rounded-sm relative group cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)]"
             style="background-color: {getColor(dateStr)}; opacity: {getOpacity(
               dateStr
             )}"
@@ -299,7 +299,7 @@
     {#if hoveredEntry}
       <div class="text-left">
         <div class="text-[var(--text-secondary)] text-xs mb-1">{hoveredDateStr}</div>
-        <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-color, #10b981)' : hoveredEntry.pnl < 0 ? 'var(--danger-color, #ef4444)' : 'var(--text-secondary, #94a3b8)'}">
+        <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-ink, #10b981)' : hoveredEntry.pnl < 0 ? 'var(--danger-ink, #ef4444)' : 'var(--text-secondary, #94a3b8)'}">
           {$_("charts.pnlLabel")} ${(hoveredEntry.pnl ?? 0).toFixed(2)}
         </div>
         <div class="text-[var(--text-primary)] text-xs">
@@ -313,7 +313,7 @@
         <div class="text-[var(--text-primary)] text-xs mt-1 border-t border-[var(--border-color)] pt-1">
           {$_("charts.topLabel")} <span class="font-semibold">{hoveredEntry.bestSymbol}</span>
           {#if hoveredEntry.bestSymbolPnl !== undefined && hoveredEntry.bestSymbolPnl !== null}
-            <span style="color: {hoveredEntry.bestSymbolPnl > 0 ? 'var(--success-color)' : hoveredEntry.bestSymbolPnl < 0 ? 'var(--danger-color)' : 'inherit'}">
+            <span style="color: {hoveredEntry.bestSymbolPnl > 0 ? 'var(--success-ink)' : hoveredEntry.bestSymbolPnl < 0 ? 'var(--danger-ink)' : 'inherit'}">
               (${hoveredEntry.bestSymbolPnl.toFixed(2)})
             </span>
           {/if}

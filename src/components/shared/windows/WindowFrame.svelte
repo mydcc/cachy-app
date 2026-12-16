@@ -1521,7 +1521,7 @@
     }
     .window-frame.minimized:hover {
         background: color-mix(in srgb, var(--bg-secondary), white 5%);
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
     }
     .window-frame.minimized .window-header {
         border-bottom: none;
@@ -1540,11 +1540,11 @@
         pointer-events: none;
         box-sizing: border-box;
         background: color-mix(in srgb, var(--accent-color) 18%, transparent);
-        border: 2px dashed var(--accent-color);
+        border: 2px dashed var(--accent-ink);
         border-radius: var(--radius-lg);
     }
     .window-frame:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: -2px;
     }
     .window-frame.pinned-left:not(.maximized):not(.minimized) {
@@ -1615,7 +1615,7 @@
         align-items: center;
         user-select: none;
         border-bottom: 1px solid var(--border-color);
-        opacity: 0.9;
+        /* No opacity on the header: it holds text and icon buttons. */
         /* Without this, touch devices interpret the first drag movement as a
            page scroll/pan gesture, which competes with the pointer-based drag
            below and makes the window jump instead of following the finger. */
@@ -1653,14 +1653,12 @@
         font-weight: var(--font-semibold);
         color: var(--text-primary);
         font-size: 0.85rem;
-        opacity: 0.95;
         white-space: nowrap;
         display: flex;
         align-items: center;
     }
 
     .title-separator {
-        opacity: 0.4;
         margin: 0 var(--space-1);
         font-weight: 900;
         color: var(--text-secondary);
@@ -1835,7 +1833,7 @@
     .control-group {
         display: flex;
         align-items: center;
-        background: color-mix(in srgb, var(--text-primary), transparent 95%);
+        background: var(--bg-secondary);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-md);
         padding: 2px;

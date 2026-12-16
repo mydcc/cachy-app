@@ -120,7 +120,7 @@
         background: var(--bg-primary);
     }
     .row.refused {
-        border-color: var(--danger-color);
+        border-color: var(--danger-ink);
     }
     .row-head {
         display: flex;
@@ -159,11 +159,11 @@
         cursor: pointer;
     }
     .remove:hover {
-        border-color: var(--danger-color);
-        color: var(--danger-color);
+        border-color: var(--danger-ink);
+        color: var(--danger-ink);
     }
     .remove:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
     }
     /*
       The leaf editors are a flowing grid of label-over-control cells. Two
@@ -206,7 +206,7 @@
     }
     .refusal {
         margin: var(--space-2) 0 0;
-        color: var(--danger-color);
+        color: var(--danger-ink);
         font-size: var(--text-xs);
     }
     .visually-hidden {
