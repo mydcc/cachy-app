@@ -98,15 +98,26 @@ venue's real reason.
 - [x] Gate classification still treats the close as `reduce` (no new
       refusal path)
 
+## State / What shipped
+
+- Fixed in PR #5010:
+  - `src/services/trade/closePosition.ts`: send `reduceOnly: false` on Bitunix `tradeSide: "CLOSE"` `place-order` closes (Bitget UTA spread still overrides last).
+  - `src/services/trade/flashClose.ts`: send `reduceOnly: false` on the `place-order` fallback (native `flash-close-position` and Bitget UTA unchanged).
+  - `src/services/trade/gridOrder.ts` and `src/services/alertEngine/liveGridEnvironment.ts`: send `reduceOnly: false` on Bitunix grid `leg === "close"` orders and mirror messages (Bitget UTA overrides unchanged).
+  - `src/services/orderGate.ts`: fail closed (`missing("positionId")`) on live Bitunix `place-order` reduce intents carrying `tradeSide: "CLOSE"` and `reduceOnly: false` without `positionId` (paper mode and Bitget UTA unaffected).
+- Live acceptance criterion remains unticked pending account-holder verification on live Bitunix (agents never place live orders).
+
 ## Out of scope
 
 - Changing Bitunix's same-side `side` + `tradeSide: CLOSE` convention
   from BUG-0062/0063.
 - BUG-0972 (unreadable submit button contrast).
 - BUG-0970 (account-wide close-all without symbol).
+- BUG-0976 (latent unused `/api/orders` `close-position` route shape in `bitunixBodies.ts` / `venueBodies.ts`).
 
 ## Links
 
 - BUG-0062, BUG-0063 — Bitunix close side/tradeSide/positionId contract
 - BUG-0970 — account-wide close-all failure from the 2026-12-15 session
+- BUG-0976 — Bitunix `close-position` API action emits `reduceOnly=true` without `tradeSide` or `positionId`
 - `docs/bitunix-api/07_trade.md`, `docs/bitunix-api/09_error_codes.md`

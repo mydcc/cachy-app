@@ -82,6 +82,7 @@ describe("TradeService Safety - Flash Close", () => {
             unrealizedPnl: new Decimal("100"),
             leverage: new Decimal("10"),
             marginMode: "cross" as const,
+            positionId: "pos-1",
             lastUpdated: Date.now()
         };
         omsService.updatePosition(position);
@@ -121,6 +122,7 @@ describe("TradeService Safety - Flash Close", () => {
             unrealizedPnl: new Decimal("0"),
             leverage: new Decimal("10"),
             marginMode: "cross",
+            positionId: "pos-1",
             lastUpdated: Date.now()
         });
 
@@ -154,6 +156,7 @@ describe("TradeService Safety - Flash Close", () => {
             unrealizedPnl: new Decimal("100"),
             leverage: new Decimal("10"),
             marginMode: "cross" as const,
+            positionId: "pos-1",
             lastUpdated: Date.now()
         };
         omsService.updatePosition(position);
@@ -174,10 +177,9 @@ describe("TradeService Safety - Flash Close", () => {
         // Closing a long: side matches the position (BUY), not inverted —
         // see buildCloseOrderFields (BUG-0062/BUG-0063).
         expect(requestSpy).toHaveBeenCalledWith("/api/orders", expect.objectContaining({
+            type: "flash-close-position",
             symbol: "BTCUSDT",
-            side: "BUY",
-            tradeSide: "CLOSE",
-            reduceOnly: false
+            positionId: "pos-1"
         }), GATE_PASS, undefined, undefined);
     });
 });

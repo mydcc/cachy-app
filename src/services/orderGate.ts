@@ -1365,6 +1365,24 @@ class OrderGate {
             if (!isReduceOnly && !closesByTradeSide) {
                 return mismatch("reduceOnly", "true", String(payload.reduceOnly ?? "—"));
             }
+            // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` closes send
+            // `reduceOnly: false` (Bitunix rejects same-direction reduceOnly
+            // with 30019). Bitunix's place_order contract requires `positionId`
+            // whenever `tradeSide = CLOSE`; without it a live order cannot be
+            // guaranteed to close rather than open/increase, so fail closed.
+            // Paper mode (paperExchange closes by tradeSide locally) and Bitget
+            // (UTA closes via posSide or inverted reduceOnly) are unaffected.
+            if (
+                displayed.provider === "bitunix" &&
+                displayed.paperMode !== true &&
+                !isReduceOnly &&
+                closesByTradeSide
+            ) {
+                checked.push("positionId");
+                if (asId(payload.positionId) === undefined) {
+                    return missing("positionId");
+                }
+            }
         }
 
         // --- position identity ---------------------------------------------

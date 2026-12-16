@@ -1709,6 +1709,46 @@ describe("orderGate — UTA side triple on reduce intents", () => {
         expect(verdict.approved).toBe(true);
         expect(verdict.refusal).toBeNull();
     });
+
+    it("refuses live Bitunix tradeSide=CLOSE with reduceOnly=false when positionId is missing (BUG-0971)", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+        delete intent.payload.positionId;
+        delete intent.displayed.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionId",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+        });
+    });
+
+    it("allows paper Bitunix tradeSide=CLOSE with reduceOnly=false when positionId is missing", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+        delete intent.payload.positionId;
+        delete intent.displayed.positionId;
+        intent.displayed.paperMode = true;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
+    });
+
+    it("allows Bitget UTA hedge close with reduceOnly=false and tradeSide=CLOSE without positionId", () => {
+        const intent = utaCloseIntent({ posSide: "LONG", reduceOnly: false });
+        delete intent.payload.positionId;
+        delete intent.displayed.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
+    });
 });
 
 // BUG-0575 (#3693). `orderGate.invalidTpSl` is the one template whose own

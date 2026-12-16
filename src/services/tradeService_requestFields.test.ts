@@ -106,6 +106,7 @@ describe("TradeService request bodies include exchange (and type for place-order
         symbol: "BTCUSDT",
         side: "long",
         amount: new Decimal(1),
+        positionId: "pos-1",
         lastUpdated: Date.now(),
       },
     ]);

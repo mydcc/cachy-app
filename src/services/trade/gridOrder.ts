@@ -125,7 +125,9 @@ export function createGridOrderService(ports: GridOrderPorts) {
         orderType: "LIMIT",
         qty: formatApiNum(roundedQty),
         price: formatApiNum(params.price),
-        reduceOnly: true,
+        // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` rejects `reduceOnly: true`
+        // with 30019. Bitget UTA overrides `side`/`posSide`/`reduceOnly` below.
+        reduceOnly: false,
         clientId: params.clientId,
         effect,
         tradeSide: "CLOSE",

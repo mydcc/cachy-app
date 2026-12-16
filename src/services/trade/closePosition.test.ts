@@ -238,36 +238,62 @@ describe("closePosition lane", () => {
         expect(notified).toEqual(["trade_loss"]);
     });
 
-    it("adds UTA close fields on bitget", async () => {
+    it("adds UTA close fields on bitget for hedge and one-way accounts", async () => {
         const seen: unknown[] = [];
         const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
             seen.push(intent);
             return { code: "0" };
         });
-        const svc = createClosePositionService(
+        const hedgeSvc = createClosePositionService(
             ports({
                 gatedRequest,
                 activeVenue: () => "bitget",
                 bitgetUtaCloseFields: (positionSide) => ({
                     side: positionSide === "long" ? ("SELL" as const) : ("BUY" as const),
                     posSide: positionSide === "long" ? ("LONG" as const) : ("SHORT" as const),
-                    reduceOnly: true,
+                    reduceOnly: false,
+                    marginMode: "isolated",
                 }),
             }),
         );
 
-        await svc.closePosition({
+        await hedgeSvc.closePosition({
             symbol: "BTCUSDT",
             positionSide: "long",
             forceFullClose: true,
         });
 
-        expect(seen).toHaveLength(1);
-        const intent = seen[0] as { payload: Record<string, unknown> };
+        const oneWaySvc = createClosePositionService(
+            ports({
+                gatedRequest,
+                activeVenue: () => "bitget",
+                bitgetUtaCloseFields: (positionSide) => ({
+                    side: positionSide === "long" ? ("SELL" as const) : ("BUY" as const),
+                    reduceOnly: true,
+                    marginMode: "isolated",
+                }),
+            }),
+        );
+
+        await oneWaySvc.closePosition({
+            symbol: "BTCUSDT",
+            positionSide: "long",
+            forceFullClose: true,
+        });
+
+        expect(seen).toHaveLength(2);
+        const hedgePayload = (seen[0] as { payload: Record<string, unknown> }).payload;
         // UTA names the side it closes; bitunix keeps its convention.
-        expect(intent.payload["side"]).toBe("SELL");
-        expect(intent.payload["posSide"]).toBe("LONG");
-        expect(intent.payload["reduceOnly"]).toBe(true);
+        expect(hedgePayload["side"]).toBe("SELL");
+        expect(hedgePayload["posSide"]).toBe("LONG");
+        expect(hedgePayload["reduceOnly"]).toBe(false);
+        expect(hedgePayload["marginMode"]).toBe("isolated");
+
+        const oneWayPayload = (seen[1] as { payload: Record<string, unknown> }).payload;
+        expect(oneWayPayload["side"]).toBe("SELL");
+        expect(oneWayPayload["reduceOnly"]).toBe(true);
+        expect(oneWayPayload["marginMode"]).toBe("isolated");
+        expect(oneWayPayload).not.toHaveProperty("posSide");
     });
 
     it("treats a partial amount with full-close intent as a partial", async () => {

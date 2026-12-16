@@ -343,7 +343,30 @@ describe("flashClose lane", () => {
         expect(omsState.orders.size).toBe(0);
     });
 
-    it("falls back to the place-order envelope when bitunix has no position id", async () => {
+    it("refuses live bitunix flash close before side effects when positionId is missing (BUG-0971)", async () => {
+        const cancelAllOrders = vi.fn();
+        const gatedRequest = vi.fn();
+        const svc = createFlashCloseService(
+            ports({
+                cancelAllOrders,
+                gatedRequest,
+                activeVenue: () => "bitunix",
+                ensurePositionFreshness: async () => ({
+                    ...position(),
+                    positionId: undefined,
+                }),
+            }),
+        );
+
+        const result = await svc.flashClosePosition("BTCUSDT", "long");
+
+        expect(result.success).toBe(false);
+        expect(gatedRequest).not.toHaveBeenCalled();
+        expect(cancelAllOrders).not.toHaveBeenCalled();
+        expect(omsState.orders.size).toBe(0);
+    });
+
+    it("falls back to the place-order envelope in paper mode when bitunix has no position id", async () => {
         const seen: unknown[] = [];
         const activeVenue = vi.fn(() => "bitunix" as const);
         const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
@@ -355,6 +378,12 @@ describe("flashClose lane", () => {
                 gatedRequest,
                 cancelAllOrders: async () => ({}),
                 activeVenue,
+                displayedAccount: () => ({
+                    provider: "bitunix",
+                    accountFingerprint: "fp",
+                    accountId: "a1",
+                    paperMode: true,
+                }),
                 ensurePositionFreshness: async () => ({
                     ...position(),
                     positionId: undefined,
@@ -370,8 +399,8 @@ describe("flashClose lane", () => {
             payload: Record<string, unknown>;
         };
         // Without a position id the venue-native close cannot address the
-        // position, so the lane takes the generic close with the
-        // position-side convention — and no UTA fields.
+        // position, so in paper mode the lane takes the generic close with
+        // the position-side convention — and no UTA fields.
         expect(intent.kind).toBe("reduce");
         expect(intent.payload["type"]).toBe("place-order");
         expect(intent.payload["side"]).toBe("BUY");

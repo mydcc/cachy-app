@@ -1,0 +1,185 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { describe, it, expect, vi } from "vitest";
+import { Decimal } from "decimal.js";
+import { createGridOrderService, type GridOrderPorts } from "./gridOrder";
+
+function ports(overrides: Partial<GridOrderPorts> = {}): GridOrderPorts {
+    return {
+        gatedRequest: () => {
+            throw new Error("unexpected gatedRequest");
+        },
+        effectFor: (effect) => effect ?? "GTC",
+        bitgetUtaOpenFields: () => {
+            throw new Error("unexpected bitgetUtaOpenFields");
+        },
+        bitgetUtaCloseFields: () => {
+            throw new Error("unexpected bitgetUtaCloseFields");
+        },
+        activeVenue: () => "bitunix",
+        lookupSymbolMeta: () => undefined,
+        usdtBalance: () => undefined,
+        remoteAccountStateAt: () => undefined,
+        accountSize: () => undefined,
+        leverage: () => undefined,
+        ...overrides,
+    };
+}
+
+const ATTRIBUTION = { botId: "grid-1", ruleId: "grid-1", strategyHash: "hash-1" };
+
+describe("gridOrder lane", () => {
+    it("sends reduceOnly=false alongside tradeSide=CLOSE on a Bitunix long close leg (BUG-0971)", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const svc = createGridOrderService(ports({ gatedRequest }));
+
+        await svc.placeGridOrder({
+            symbol: "BTCUSDT",
+            gridSide: "long",
+            leg: "close",
+            price: new Decimal("50000"),
+            qty: new Decimal("0.5"),
+            clientId: "grid:grid-1:s0:close",
+            attribution: ATTRIBUTION,
+            positionId: "pos-1",
+            positionAmount: new Decimal("1"),
+        });
+
+        expect(seen).toHaveLength(1);
+        const intent = seen[0] as { kind: string; payload: Record<string, unknown> };
+        expect(intent.kind).toBe("reduce");
+        expect(intent.payload).toMatchObject({
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "LIMIT",
+            tradeSide: "CLOSE",
+            positionId: "pos-1",
+            reduceOnly: false,
+        });
+    });
+
+    it("sends SELL with reduceOnly=false on a Bitunix short close leg (BUG-0971)", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const svc = createGridOrderService(ports({ gatedRequest }));
+
+        await svc.placeGridOrder({
+            symbol: "BTCUSDT",
+            gridSide: "short",
+            leg: "close",
+            price: new Decimal("50000"),
+            qty: new Decimal("0.5"),
+            clientId: "grid:grid-1:s0:close",
+            attribution: ATTRIBUTION,
+            positionId: "pos-2",
+            positionAmount: new Decimal("1"),
+        });
+
+        expect(seen).toHaveLength(1);
+        const intent = seen[0] as { kind: string; payload: Record<string, unknown> };
+        expect(intent.kind).toBe("reduce");
+        expect(intent.payload).toMatchObject({
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "SELL",
+            orderType: "LIMIT",
+            tradeSide: "CLOSE",
+            positionId: "pos-2",
+            reduceOnly: false,
+        });
+    });
+
+    it("lets Bitget UTA close fields win for both hedge and one-way close legs", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+
+        const hedgeSvc = createGridOrderService(
+            ports({
+                gatedRequest,
+                activeVenue: () => "bitget",
+                bitgetUtaCloseFields: () => ({
+                    side: "SELL",
+                    posSide: "LONG",
+                    reduceOnly: false,
+                    marginMode: "isolated",
+                }),
+            }),
+        );
+        await hedgeSvc.placeGridOrder({
+            symbol: "BTCUSDT",
+            gridSide: "long",
+            leg: "close",
+            price: new Decimal("50000"),
+            qty: new Decimal("0.5"),
+            clientId: "grid:grid-1:s0:close",
+            attribution: ATTRIBUTION,
+            positionId: "pos-1",
+            positionAmount: new Decimal("1"),
+        });
+
+        const oneWaySvc = createGridOrderService(
+            ports({
+                gatedRequest,
+                activeVenue: () => "bitget",
+                bitgetUtaCloseFields: () => ({
+                    side: "SELL",
+                    reduceOnly: true,
+                    marginMode: "isolated",
+                }),
+            }),
+        );
+        await oneWaySvc.placeGridOrder({
+            symbol: "BTCUSDT",
+            gridSide: "long",
+            leg: "close",
+            price: new Decimal("50000"),
+            qty: new Decimal("0.5"),
+            clientId: "grid:grid-1:s1:close",
+            attribution: ATTRIBUTION,
+            positionId: "pos-1",
+            positionAmount: new Decimal("1"),
+        });
+
+        expect(seen).toHaveLength(2);
+        const hedgePayload = (seen[0] as { payload: Record<string, unknown> }).payload;
+        expect(hedgePayload).toMatchObject({
+            side: "SELL",
+            posSide: "LONG",
+            reduceOnly: false,
+            marginMode: "isolated",
+        });
+        const oneWayPayload = (seen[1] as { payload: Record<string, unknown> }).payload;
+        expect(oneWayPayload).toMatchObject({
+            side: "SELL",
+            reduceOnly: true,
+            marginMode: "isolated",
+        });
+        expect(oneWayPayload).not.toHaveProperty("posSide");
+    });
+});

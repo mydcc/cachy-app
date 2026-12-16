@@ -69,6 +69,7 @@ describe("TradeService - FlashClose Reproduction", () => {
       side: "long",
       amount: new Decimal("0.1"),
       entryPrice: new Decimal("50000"),
+      positionId: "pos-1",
       lastUpdated: Date.now(),
     };
 

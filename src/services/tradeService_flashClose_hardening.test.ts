@@ -89,6 +89,7 @@ describe('TradeService Flash Close Vulnerability', () => {
             symbol: 'BTCUSDT',
             side: 'long',
             amount: new Decimal(1.5),
+            positionId: 'pos-1',
             lastUpdated: Date.now()
         };
         vi.mocked(omsService.getPositions).mockReturnValue([mockPosition]);
@@ -118,7 +119,7 @@ describe('TradeService Flash Close Vulnerability', () => {
         // buildCloseOrderFields (BUG-0062/BUG-0063).
         expect(requestSpy).toHaveBeenCalledWith(
             '/api/orders',
-            expect.objectContaining({ side: 'BUY', tradeSide: 'CLOSE', orderType: 'MARKET', reduceOnly: false }),
+            expect.objectContaining({ type: 'flash-close-position', symbol: 'BTCUSDT', positionId: 'pos-1' }),
             GATE_PASS,
             undefined,
             undefined
@@ -156,6 +157,7 @@ describe('BUG-0586 — a flash close refused by the session guard', () => {
                 symbol: 'BTCUSDT',
                 side: 'long',
                 amount: new Decimal(1.5),
+                positionId: 'pos-1',
                 lastUpdated: Date.now(),
             },
         ]);

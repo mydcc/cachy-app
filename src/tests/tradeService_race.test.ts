@@ -83,6 +83,7 @@ describe('TradeService Race Conditions', () => {
             unrealizedPnl: new Decimal(100),
             leverage: new Decimal(10),
             marginMode: 'cross',
+            positionId: 'pos-1',
             // Fresh timestamp: ensurePositionFreshness refreshes anything older
             // than 200ms and aborts the whole operation if that refresh fails
             // ("do NOT trust stale data for critical ops"). Without this the
@@ -123,6 +124,7 @@ describe('TradeService Race Conditions', () => {
             unrealizedPnl: new Decimal(100),
             leverage: new Decimal(10),
             marginMode: 'cross',
+            positionId: 'pos-1',
             // Fresh timestamp: ensurePositionFreshness refreshes anything older
             // than 200ms and aborts the whole operation if that refresh fails
             // ("do NOT trust stale data for critical ops"). Without this the
@@ -165,6 +167,7 @@ describe('TradeService Race Conditions', () => {
             unrealizedPnl: new Decimal(100),
             leverage: new Decimal(10),
             marginMode: 'cross',
+            positionId: 'pos-1',
             // Fresh timestamp: ensurePositionFreshness refreshes anything older
             // than 200ms and aborts the whole operation if that refresh fails
             // ("do NOT trust stale data for critical ops"). Without this the
