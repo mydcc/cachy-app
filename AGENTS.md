@@ -140,7 +140,6 @@ Per task inside the worktree: clean tree first; create a dedicated branch (`git 
 Worktree routine (~5 s, mandatory):
 - `bash scripts/agent-workspace.sh status` before `git worktree add` and at session end — lists worktrees, processes and Gortex checkouts; read-only apart from `clean`; reports other sessions' orphan catalog entries without removing them; degrades to git when Gortex is busy/down.
 - `... check` exits non-zero for a registered worktree missing on disk; `... clean` runs `git worktree prune`.
-- After merge + worktree removal: `bash scripts/agent-workspace.sh reset` (preview), then `... reset --confirm` — deletes the Gortex store and restarts the daemon; refuses while any other worktree/checkout is active; reindex runs in background.
 
 Lifecycle:
 - **Ownership:** touch only your own work — your session worktree, task branch, claimed items. Never edit/delete/retire another agent's worktree, branch or claim, even if stale, unless explicitly instructed naming that exact work. When in doubt, `git worktree list` and item `assignee` decide; otherwise hands off and report.
