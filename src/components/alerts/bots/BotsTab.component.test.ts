@@ -676,7 +676,7 @@ describe("BotsTab order intent", () => {
 
     expect(
       [...host.querySelectorAll("button")].some(
-        (element) => element.textContent?.trim() === translation(en as Record<string, unknown>, "settings.automation.edit"),
+        (element) => element.textContent?.trim() === "Edit",
       ),
     ).toBe(false);
   });
@@ -686,7 +686,7 @@ describe("BotsTab order intent", () => {
     mocks.showAlertInDesk.mockReturnValue("loaded");
     render();
 
-    host.querySelector<HTMLButtonElement>("#bot-edit-bot-1")!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="bot-select-bot-1"]')!.click();
     flushSync();
 
     expect(mocks.showAlertInDesk).toHaveBeenCalledWith("bot-1");
@@ -698,7 +698,7 @@ describe("BotsTab order intent", () => {
     const toast = vi.spyOn(uiState, "showToast");
     render();
 
-    host.querySelector<HTMLButtonElement>("#bot-edit-bot-1")!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="bot-select-bot-1"]')!.click();
     flushSync();
 
     await vi.waitFor(() =>
@@ -740,10 +740,7 @@ describe("BotsTab order intent", () => {
     render();
     showBotView("grids");
 
-    rowButton(
-      "control-grid-row-grid-a",
-      translation(en as Record<string, unknown>, "settings.automation.grid.editInInspector"),
-    ).click();
+    host.querySelector<HTMLButtonElement>('[data-testid="grid-select-grid-a"]')!.click();
     flushSync();
 
     expect(mocks.showGridInDesk).toHaveBeenCalledWith("grid-a");
@@ -797,8 +794,8 @@ describe("BotsTab order intent", () => {
       const text = (key: string) => translation(en as Record<string, unknown>, key);
       // The way out is offered; the ways the save would refuse are not.
       expect(labels).toContain(text("botsList.stop"));
-      expect(labels).not.toContain(text("settings.automation.edit"));
-      expect(labels).not.toContain(text("settings.automation.grid.editInInspector"));
+      expect(labels).not.toContain("Edit");
+      expect(labels).not.toContain("Edit in inspector");
     } finally {
       paperState.setPositions(previousPositions);
     }
@@ -820,7 +817,7 @@ describe("BotsTab order intent", () => {
     const labels = [...row!.querySelectorAll("button")].map((element) => element.textContent?.trim());
     expect(labels).toContain(text("botsList.grid.disarm"));
     expect(labels).not.toContain(text("botsList.grid.start"));
-    expect(labels).not.toContain(text("settings.automation.edit"));
+    expect(labels).not.toContain("Edit");
   });
 
   it("shows how many steps a trailing grid has moved — FEAT-0872", () => {
@@ -897,10 +894,7 @@ describe("BotsTab order intent", () => {
     render();
     showBotView("grids");
 
-    rowButton(
-      "control-grid-row-grid-a",
-      translation(en as Record<string, unknown>, "settings.automation.grid.editInInspector"),
-    ).click();
+    host.querySelector<HTMLButtonElement>('[data-testid="grid-select-grid-a"]')!.click();
     flushSync();
 
     await vi.waitFor(() =>
@@ -965,8 +959,8 @@ describe("FEAT-0841 — compact automation desk", () => {
 
     const row = host.querySelector<HTMLElement>('[data-testid="control-grid-row-grid-a"]')!;
     const labels = [...row.querySelectorAll("button")].map((b) => b.textContent?.trim());
-    expect(labels).not.toContain(text("settings.automation.edit"));
-    rowButton("control-grid-row-grid-a", text("settings.automation.grid.editInInspector")).click();
+    expect(labels).not.toContain("Edit");
+    host.querySelector<HTMLButtonElement>('[data-testid="grid-select-grid-a"]')!.click();
     flushSync();
 
     expect(mocks.showGridInDesk).toHaveBeenCalledExactlyOnceWith("grid-a");
@@ -1291,8 +1285,8 @@ describe("FEAT-0841 — compact automation desk", () => {
     alertState.gridsVersion += 1;
     render();
     showBotView("grids");
-    const trigger = rowButton("control-grid-row-grid-a", text("settings.automation.delete"));
-    trigger.click();
+    const trigger = host.querySelector<HTMLButtonElement>('[data-testid="control-grid-row-grid-a"] .row-menu-trigger');
+    rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
     flushSync();
     const confirm = host.querySelector<HTMLElement>('[data-testid="grid-delete-confirm-grid-a"]');
     expect(confirm).not.toBeNull();
@@ -1370,7 +1364,7 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(escape.defaultPrevented).toBe(true);
     expect(propagated, "Escape also reached the window host").not.toHaveBeenCalled();
     expect(host.querySelector('[data-testid="bot-delete-confirm-bot-a"]')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    expect(document.activeElement).toBe(host.querySelector('[data-testid="bot-row-bot-a"] .row-menu-trigger'));
     expect(deleteBot).not.toHaveBeenCalled();
     window.removeEventListener("keydown", propagated);
   });
@@ -1973,7 +1967,7 @@ describe("FEAT-0847 — a bot row names where it came from", () => {
     storedRules = [alert, derived("bot-1", "hash-alert-1")];
     render();
 
-    expect(lineageOf("bot-1")).toBe(`from alarm “${alert.name}”`);
+    expect(lineageOf("bot-1")).toBe(`from alert “${alert.name}”`);
     // On the row, not only inside the collapsed configuration.
     expect(host.querySelector('[data-testid="bot-lineage-bot-1"]')?.closest("details")).toBeNull();
   });
@@ -2201,6 +2195,31 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
 
     expect(dialog()).toBeNull();
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("never lets the search hide an open question", () => {
+    paperState.setEnabled(false);
+    riskState.setLiveGridsEnabled(true);
+    vi.spyOn(gridRuntime, "liveBook").mockImplementation(() => ({
+      executingAccount: `live:${activeAccount()!.id}`,
+      positions: [],
+      orders: [],
+      bookUnreadable: false,
+    }));
+    saveGrid(grid("grid-live", { consequence_level: "send" }));
+    writeGridState("grid-live", { status: "armed", openSlots: [], liveAccountId: activeAccount()!.id });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    press(t("botsList.grid.start"));
+
+    botsTabHost.query = "nothing matches this";
+    flushSync();
+    try {
+      expect(dialog()).not.toBeNull();
+    } finally {
+      botsTabHost.query = "";
+    }
   });
 
   it("says on the row whether a grid is live or paper", () => {

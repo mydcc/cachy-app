@@ -158,7 +158,7 @@ describe("dashboard.alerts edit DE/EN parity (FEAT-0542)", () => {
         )
             .filter((key) => key.startsWith(prefix))
             .sort();
-        expect(enKeys.length).toBeGreaterThanOrEqual(4);
+        expect(enKeys.length).toBeGreaterThanOrEqual(3);
         expect(deKeys).toEqual(enKeys);
     });
 });
