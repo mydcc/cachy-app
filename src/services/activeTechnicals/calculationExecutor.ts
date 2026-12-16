@@ -140,7 +140,7 @@ export class CalculationExecutor {
                 // UPDATE (Single Tick)
                 const lastK = history[history.length - 1];
                 result = await technicalsService.updateTechnicals(
-                    symbol, timeframe, lastK
+                    symbol, timeframe, lastK, settings
                 );
             }
 
