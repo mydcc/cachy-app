@@ -69,10 +69,10 @@
 
   <!-- Text Labels -->
   <div class="flex justify-between text-[10px] text-[var(--text-secondary)]">
-    <span class="text-[var(--success-color)]"
+    <span class="text-[var(--success-ink)]"
       >{formatDynamicDecimal(bidVol, 0)} {$_("depthBar.bids")}</span
     >
-    <span class="text-[var(--danger-color)]"
+    <span class="text-[var(--danger-ink)]"
       >{formatDynamicDecimal(askVol, 0)} {$_("depthBar.asks")}</span
     >
   </div>

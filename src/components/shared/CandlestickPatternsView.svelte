@@ -132,7 +132,7 @@
                 aria-label={$_("chartPatterns.searchLabel")}
                 placeholder={$_("chartPatterns.searchPlaceholder")}
                 bind:value={searchQuery}
-                class="input-field w-full px-3 py-2 rounded-md text-xs bg-[var(--bg-tertiary)] border border-[var(--input-border-color)] focus:border-[var(--accent-color)] outline-none text-[var(--text-primary)] transition-all input-field-xs"
+                class="input-field w-full px-3 py-2 rounded-md text-xs bg-[var(--bg-tertiary)] border border-[var(--input-border-color)] focus:border-[var(--focus-ring-color)] outline-none text-[var(--text-primary)] transition-all input-field-xs"
             />
             <label class="sr-only" for="candlestick-category"
                 >{$_("chartPatterns.categoryLabel")}</label
@@ -153,7 +153,7 @@
             {#each filteredPatterns as pattern}
                 <button
                     aria-current={selectedPatternId === pattern.id ? "true" : undefined}
-                    class="text-left px-3 py-2 rounded-lg text-xs font-medium transition-all flex justify-between items-center group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-color)]
+                    class="text-left px-3 py-2 rounded-lg text-xs font-medium transition-all flex justify-between items-center group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]
                            {selectedPatternId === pattern.id
                         ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] shadow-lg'
                         : 'text-[var(--text-secondary)] hover:bg-[var(--nav-hover-bg)] hover:text-[var(--text-primary)]'}"
@@ -165,7 +165,7 @@
                                 xmlns="http://www.w3.org/2000/svg"
                                 viewBox="0 0 24 24"
                                 fill="currentColor"
-                                class="w-3.5 h-3.5 text-[var(--warning-color)] flex-shrink-0"
+                                class="w-3.5 h-3.5 text-[var(--warning-ink)] flex-shrink-0"
                             >
                                 <path
                                     fill-rule="evenodd"
@@ -217,12 +217,12 @@
                 <div class="flex flex-wrap gap-2 justify-between items-start">
                     <div class="flex flex-wrap items-center gap-3 min-w-0">
                         <h2
-                            class="text-xl @md:text-2xl font-bold text-[var(--accent-color)] break-words min-w-0"
+                            class="text-xl @md:text-2xl font-bold text-[var(--accent-ink)] break-words min-w-0"
                         >
                             {getPatternName(currentPattern.id)}
                         </h2>
                         <button
-                            class="p-1 hover:bg-[var(--bg-secondary)] rounded transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-color)]"
+                            class="p-1 hover:bg-[var(--bg-secondary)] rounded transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]"
                             onclick={() => toggleFavorite(currentPattern.id)}
                             aria-pressed={favorites.has(currentPattern.id)}
                             aria-label={favorites.has(currentPattern.id)
@@ -237,7 +237,7 @@
                                     xmlns="http://www.w3.org/2000/svg"
                                     viewBox="0 0 24 24"
                                     fill="currentColor"
-                                    class="w-6 h-6 text-[var(--warning-color)]"
+                                    class="w-6 h-6 text-[var(--warning-ink)]"
                                 >
                                     <path
                                         fill-rule="evenodd"

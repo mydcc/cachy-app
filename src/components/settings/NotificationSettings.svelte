@@ -162,11 +162,11 @@
   </p>
 
   {#if permissionNote}
-    <p class="text-[11px] mb-3 font-semibold text-[var(--warning-color)]">{permissionNote}</p>
+    <p class="text-[11px] mb-3 font-semibold text-[var(--warning-ink)]">{permissionNote}</p>
   {/if}
 
   {#if notificationPolicyStore.persistFailed}
-    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-color)]">
+    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-ink)]">
       {$_("settings.notifications.persistFailed")}
     </p>
   {/if}
@@ -229,7 +229,7 @@
     <p
       class="mt-2 text-[11px] font-semibold {soundAvailability === 'ready'
         ? 'text-[var(--text-secondary)]'
-        : 'text-[var(--warning-color)]'}"
+        : 'text-[var(--warning-ink)]'}"
       data-testid="sound-availability"
       data-availability={soundAvailability}
     >
@@ -237,7 +237,7 @@
     </p>
 
     {#if notificationSoundStore.persistFailed}
-      <p class="mt-2 text-[11px] font-semibold text-[var(--danger-color)]">
+      <p class="mt-2 text-[11px] font-semibold text-[var(--danger-ink)]">
         {$_("settings.notifications.persistFailed")}
       </p>
     {/if}

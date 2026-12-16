@@ -325,18 +325,18 @@
       aria-label={$_("dashboard.refreshing")}
     >
       <div
-        class="animate-spin rounded-full h-3 w-3 border-b-2 border-[var(--accent-color)]"
+        class="animate-spin rounded-full h-3 w-3 border-b-2 border-[var(--accent-ink)]"
       ></div>
     </div>
   {/if}
   {#if loading && orders.length === 0}
     <div class="flex justify-center p-4">
       <div
-        class="animate-spin rounded-full h-5 w-5 border-b-2 border-[var(--accent-color)]"
+        class="animate-spin rounded-full h-5 w-5 border-b-2 border-[var(--accent-ink)]"
       ></div>
     </div>
   {:else if error}
-    <div class="text-xs text-[var(--danger-color)] p-2 text-center">
+    <div class="text-xs text-[var(--danger-ink)] p-2 text-center">
       {error}
     </div>
   {:else if orders.length === 0}
@@ -354,7 +354,7 @@
           >
             <button
               type="button"
-              class="w-full p-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-tertiary)] transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)]"
+              class="w-full p-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-tertiary)] transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)]"
               data-testid={`grid-order-group-toggle-${entry.gridId}`}
               aria-expanded={isExpanded}
               aria-label={isExpanded
@@ -433,7 +433,7 @@
         {:else}
           {@const order = entry.order}
         <div
-          class="bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-color)] transition-colors relative group"
+          class="bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-colors relative group"
         >
           <div class="grid grid-cols-3 gap-1">
             <!-- Col 1: Identity & Time (Details Disclosure) -->
@@ -441,7 +441,7 @@
               <button
                 type="button"
                 id={getTriggerId(order)}
-                class="flex flex-col justify-center cursor-pointer rounded focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)] text-left"
+                class="flex flex-col justify-center cursor-pointer rounded focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)] text-left"
                 onpointerenter={(e) => handlePointerEnter(e, order)}
                 onpointerleave={schedulePointerClose}
                 onclick={(e) => handleClick(e, order)}
@@ -529,7 +529,7 @@
 
                   <!-- Cancel Button (X) -->
                   <button
-                    class="w-5 h-5 flex items-center justify-center bg-[var(--danger-color)] bg-opacity-10 text-[var(--danger-color)] rounded hover:bg-opacity-20 transition-colors"
+                    class="w-5 h-5 flex items-center justify-center bg-[var(--danger-color)] bg-opacity-10 text-[var(--danger-ink)] rounded hover:bg-opacity-20 transition-colors"
                     onclick={() => handleCancel(order)}
                     title={$_("dashboard.cancelOrder")}
                   >

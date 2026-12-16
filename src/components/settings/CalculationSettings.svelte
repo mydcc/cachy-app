@@ -433,7 +433,7 @@
     }
 
     .preset-btn:hover {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         background: var(--bg-tertiary);
     }
 
@@ -443,7 +443,7 @@
     }
 
     .preset-btn.active {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         background: color-mix(in srgb, var(--accent-color), transparent 90%);
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color), transparent 80%);
     }
@@ -554,7 +554,7 @@
 
     .warning {
         display: block;
-        color: var(--warning-color);
+        color: var(--warning-ink);
         font-weight: var(--font-medium);
         margin-top: var(--space-1);
     }
@@ -621,7 +621,7 @@
     }
 
     .timeframe-btn:hover:not([aria-disabled="true"], .selected) {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         background: var(--bg-tertiary);
     }
 

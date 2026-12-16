@@ -494,11 +494,11 @@
         border-radius: var(--radius-sm);
     }
     .done {
-        color: var(--success-color);
+        color: var(--success-ink);
     }
     .refusal {
         margin: 0;
-        color: var(--danger-color);
+        color: var(--danger-ink);
         font-size: var(--text-xs);
     }
     /* Label | control, one property per row; stacked in a narrow panel. */
@@ -538,10 +538,10 @@
     }
     .promote-btn {
         padding: 0.3rem 0.8rem;
-        border: 1px solid var(--accent-color);
+        border: 1px solid var(--accent-ink);
         border-radius: var(--radius-sm);
         background: transparent;
-        color: var(--accent-color);
+        color: var(--accent-ink);
         font-size: var(--text-xs);
         font-weight: var(--font-semibold, 600);
         cursor: pointer;
@@ -551,7 +551,7 @@
     }
     .promote-btn:focus-visible,
     .tool:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 1px;
     }
     .tool {
@@ -559,7 +559,7 @@
         padding: 0;
         border: none;
         background: none;
-        color: var(--accent-color);
+        color: var(--accent-ink);
         font-size: var(--text-xs);
         cursor: pointer;
         text-decoration: underline;

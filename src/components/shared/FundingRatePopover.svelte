@@ -222,7 +222,7 @@
           {$_("marketOverview.fundingRateLoading")}
         </div>
       {:else if historyData?.error && (!historyData.items || historyData.items.length === 0)}
-        <div class="py-2 text-center text-[var(--danger-color)]">
+        <div class="py-2 text-center text-[var(--danger-ink)]">
           {$_("marketOverview.fundingRateError")}
         </div>
       {:else}
@@ -232,8 +232,8 @@
             <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRate")}</span>
             <span
               class="font-medium text-xs"
-              class:text-[var(--success-color)]={currentFundingRate && currentFundingRate.gt(0)}
-              class:text-[var(--danger-color)]={currentFundingRate && currentFundingRate.lt(0)}
+              class:text-[var(--success-ink)]={currentFundingRate && currentFundingRate.gt(0)}
+              class:text-[var(--danger-ink)]={currentFundingRate && currentFundingRate.lt(0)}
             >
               {currentFundingRate ? `${formatDynamicDecimal(currentFundingRate.times(100), 4)}%` : "-"}
             </span>
@@ -243,8 +243,8 @@
             <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRate7dAvg")}</span>
             <span
               class="font-medium text-xs"
-              class:text-[var(--success-color)]={historyData?.avg7d && historyData.avg7d.gt(0)}
-              class:text-[var(--danger-color)]={historyData?.avg7d && historyData.avg7d.lt(0)}
+              class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
+              class:text-[var(--danger-ink)]={historyData?.avg7d && historyData.avg7d.lt(0)}
             >
               {historyData?.avg7d ? `${formatDynamicDecimal(historyData.avg7d.times(100), 4)}%` : "-"}
             </span>
@@ -273,7 +273,7 @@
               <path
                 d={sparkline.pathD}
                 fill="none"
-                stroke={historyData?.avg7d.gte(0) ? "var(--success-color)" : "var(--danger-color)"}
+                stroke={historyData?.avg7d.gte(0) ? "var(--success-ink)" : "var(--danger-ink)"}
                 stroke-width="1.5"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -286,7 +286,7 @@
                   cx={lastPt.x}
                   cy={lastPt.y}
                   r="3"
-                  fill={lastPt.rate.gte(0) ? "var(--success-color)" : "var(--danger-color)"}
+                  fill={lastPt.rate.gte(0) ? "var(--success-ink)" : "var(--danger-ink)"}
                 />
               {/if}
             </svg>

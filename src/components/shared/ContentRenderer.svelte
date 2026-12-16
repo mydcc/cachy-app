@@ -63,7 +63,7 @@
        <span>{$_("common.loading")}</span>
     </div>
   {:else if error}
-    <div class="text-[var(--danger-color)] p-4 border border-[var(--danger-color)] rounded">
+    <div class="text-[var(--danger-ink)] p-4 border border-[var(--danger-ink)] rounded">
       {error}
     </div>
   {:else if displayContent}
@@ -79,7 +79,7 @@
     max-width: 100%;
   }
   :global(.content-renderer a) {
-    color: var(--accent-color);
+    color: var(--accent-ink);
     text-decoration: none;
   }
   :global(.content-renderer a:hover) {

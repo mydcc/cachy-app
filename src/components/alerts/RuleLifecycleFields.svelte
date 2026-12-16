@@ -357,7 +357,7 @@
         font-variant-numeric: tabular-nums;
     }
     .field-hint.over {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
     /* Channels as toggle chips: the checkbox stays the control. */
     .methods {
@@ -377,7 +377,7 @@
         cursor: pointer;
     }
     .method:has(input:checked) {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         color: var(--text-primary);
     }
     .method input {
@@ -388,7 +388,7 @@
         border-style: dashed;
     }
     .method-hint {
-        color: var(--warning-color);
+        color: var(--warning-ink);
     }
     .effective {
         display: flex;
@@ -411,7 +411,7 @@
         cursor: pointer;
     }
     .test-btn:hover:not(:disabled) {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         color: var(--text-primary);
     }
     .test-btn:disabled {

@@ -130,7 +130,7 @@
         <button
             type="button"
             class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border-color)] transition-all
-                   focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-color)]
+                   focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]
                    {canAsk
                 ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] hover:bg-[var(--btn-accent-hover-bg)]'
                 : 'bg-[var(--bg-secondary)] text-[var(--text-tertiary)] cursor-not-allowed'}"
@@ -168,7 +168,7 @@
     {/if}
 
     {#if live.status === "error" && live.error}
-        <p class="text-sm text-[var(--danger-color)]" role="alert">
+        <p class="text-sm text-[var(--danger-ink)]" role="alert">
             {$_("academy.liveExplain.failed")}
             {live.error}
         </p>

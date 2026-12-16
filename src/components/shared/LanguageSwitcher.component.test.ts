@@ -95,7 +95,7 @@ describe("FEAT-0346 — LanguageSwitcher highlights the active locale", () => {
         const enButton = button("languages.english");
 
         expect(de.classList.contains("border-2")).toBe(true);
-        expect(de.classList.contains("border-[var(--accent-color)]")).toBe(true);
+        expect(de.classList.contains("border-[var(--accent-ink)]")).toBe(true);
         expect(enButton.classList.contains("opacity-50")).toBe(true);
         expect(enButton.classList.contains("border-2")).toBe(false);
     });

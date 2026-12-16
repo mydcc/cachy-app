@@ -326,7 +326,7 @@ import { Decimal } from "decimal.js";
 
   <div class="flex flex-col gap-4 p-4 min-w-[320px] max-w-[380px]">
     {#if plansStale}
-      <p class="text-xs text-[var(--danger-color)]" role="status" data-testid="tpsl-create-stale">
+      <p class="text-xs text-[var(--danger-ink)]" role="status" data-testid="tpsl-create-stale">
         {$_("modals.createTpSl.staleReplaces", { values: { symbol: position.symbol } })}
       </p>
     {/if}
@@ -413,7 +413,7 @@ import { Decimal } from "decimal.js";
       {/if}
 
       {#if positionWideError}
-        <div class="text-xs text-[var(--danger-color)]">{positionWideError}</div>
+        <div class="text-xs text-[var(--danger-ink)]">{positionWideError}</div>
       {/if}
 
       <button
@@ -486,7 +486,7 @@ import { Decimal } from "decimal.js";
         </div>
 
         {#if partialError}
-          <div class="text-xs text-[var(--danger-color)]">{partialError}</div>
+          <div class="text-xs text-[var(--danger-ink)]">{partialError}</div>
         {/if}
 
         <button

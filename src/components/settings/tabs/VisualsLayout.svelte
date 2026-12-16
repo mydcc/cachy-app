@@ -396,7 +396,7 @@
                     <button
                         type="button"
                         class="p-2.5 rounded-lg border text-xs text-left transition-colors cursor-pointer flex items-center justify-between"
-                        class:border-[var(--accent-color)]={settingsState.newsOpenBehavior === "smart"}
+                        class:border-[var(--accent-ink)]={settingsState.newsOpenBehavior === "smart"}
                         class:bg-[var(--bg-tertiary)]={settingsState.newsOpenBehavior === "smart"}
                         class:border-[var(--border-color)]={settingsState.newsOpenBehavior !== "smart"}
                         class:bg-[var(--bg-secondary)]={settingsState.newsOpenBehavior !== "smart"}
@@ -404,14 +404,14 @@
                     >
                         <span class="font-medium text-[var(--text-primary)]">{$_("settings.newsOpenBehaviorSmart")}</span>
                         {#if settingsState.newsOpenBehavior === "smart"}
-                            <span class="text-[var(--accent-color)] font-bold text-xs">✓</span>
+                            <span class="text-[var(--accent-ink)] font-bold text-xs">✓</span>
                         {/if}
                     </button>
                     <!-- FEAT-0611 escape: selection-card group — a single-choice option, not an action button. -->
                     <button
                         type="button"
                         class="p-2.5 rounded-lg border text-xs text-left transition-colors cursor-pointer flex items-center justify-between"
-                        class:border-[var(--accent-color)]={settingsState.newsOpenBehavior === "reader"}
+                        class:border-[var(--accent-ink)]={settingsState.newsOpenBehavior === "reader"}
                         class:bg-[var(--bg-tertiary)]={settingsState.newsOpenBehavior === "reader"}
                         class:border-[var(--border-color)]={settingsState.newsOpenBehavior !== "reader"}
                         class:bg-[var(--bg-secondary)]={settingsState.newsOpenBehavior !== "reader"}
@@ -419,14 +419,14 @@
                     >
                         <span class="font-medium text-[var(--text-primary)]">{$_("settings.newsOpenBehaviorReader")}</span>
                         {#if settingsState.newsOpenBehavior === "reader"}
-                            <span class="text-[var(--accent-color)] font-bold text-xs">✓</span>
+                            <span class="text-[var(--accent-ink)] font-bold text-xs">✓</span>
                         {/if}
                     </button>
                     <!-- FEAT-0611 escape: selection-card group — a single-choice option, not an action button. -->
                     <button
                         type="button"
                         class="p-2.5 rounded-lg border text-xs text-left transition-colors cursor-pointer flex items-center justify-between"
-                        class:border-[var(--accent-color)]={settingsState.newsOpenBehavior === "new_tab"}
+                        class:border-[var(--accent-ink)]={settingsState.newsOpenBehavior === "new_tab"}
                         class:bg-[var(--bg-tertiary)]={settingsState.newsOpenBehavior === "new_tab"}
                         class:border-[var(--border-color)]={settingsState.newsOpenBehavior !== "new_tab"}
                         class:bg-[var(--bg-secondary)]={settingsState.newsOpenBehavior !== "new_tab"}
@@ -434,14 +434,14 @@
                     >
                         <span class="font-medium text-[var(--text-primary)]">{$_("settings.newsOpenBehaviorNewTab")}</span>
                         {#if settingsState.newsOpenBehavior === "new_tab"}
-                            <span class="text-[var(--accent-color)] font-bold text-xs">✓</span>
+                            <span class="text-[var(--accent-ink)] font-bold text-xs">✓</span>
                         {/if}
                     </button>
                     <!-- FEAT-0611 escape: selection-card group — a single-choice option, not an action button. -->
                     <button
                         type="button"
                         class="p-2.5 rounded-lg border text-xs text-left transition-colors cursor-pointer flex items-center justify-between"
-                        class:border-[var(--accent-color)]={settingsState.newsOpenBehavior === "window"}
+                        class:border-[var(--accent-ink)]={settingsState.newsOpenBehavior === "window"}
                         class:bg-[var(--bg-tertiary)]={settingsState.newsOpenBehavior === "window"}
                         class:border-[var(--border-color)]={settingsState.newsOpenBehavior !== "window"}
                         class:bg-[var(--bg-secondary)]={settingsState.newsOpenBehavior !== "window"}
@@ -449,7 +449,7 @@
                     >
                         <span class="font-medium text-[var(--text-primary)]">{$_("settings.newsOpenBehaviorWindow")}</span>
                         {#if settingsState.newsOpenBehavior === "window"}
-                            <span class="text-[var(--accent-color)] font-bold text-xs">✓</span>
+                            <span class="text-[var(--accent-ink)] font-bold text-xs">✓</span>
                         {/if}
                     </button>
                 </SettingsGrid>
@@ -649,7 +649,7 @@
                                             id={`${ruleDomId(rule)}-symbol-error`}
                                             role="status"
                                             aria-live="polite"
-                                            class="text-[10px] text-[var(--danger-color)]"
+                                            class="text-[10px] text-[var(--danger-ink)]"
                                         >
                                             {$_(symbolRefusal.message)}
                                         </p>
@@ -905,7 +905,7 @@
                     <p
                         id="window-rule-add-symbol-error"
                         role="alert"
-                        class="text-[10px] text-[var(--danger-color)] mt-1"
+                        class="text-[10px] text-[var(--danger-ink)] mt-1"
                     >
                         {$_("settings.windowRulesDuplicateSymbol")}
                     </p>
@@ -913,7 +913,7 @@
                     <p
                         id="window-rule-add-symbol-error"
                         role="alert"
-                        class="text-[10px] text-[var(--danger-color)] mt-1"
+                        class="text-[10px] text-[var(--danger-ink)] mt-1"
                     >
                         {$_("settings.windowRulesSymbolInvalid")}
                     </p>
@@ -921,7 +921,7 @@
                     <p
                         id="window-rule-add-symbol-error"
                         role="alert"
-                        class="text-[10px] text-[var(--danger-color)] mt-1"
+                        class="text-[10px] text-[var(--danger-ink)] mt-1"
                     >
                         {$_("settings.windowRulesTypeWideExists")}
                     </p>
@@ -998,18 +998,18 @@
         cursor: pointer;
     }
     .rule-remove:hover {
-        color: var(--danger-color);
-        border-color: var(--danger-color);
+        color: var(--danger-ink);
+        border-color: var(--danger-ink);
     }
     .rule-remove:focus-visible,
     .rule-add:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 1px;
     }
     .rule-add {
         padding: 0.5rem 0.9rem;
         border-radius: var(--radius-lg);
-        border: 1px solid var(--accent-color);
+        border: 1px solid var(--accent-ink);
         background: var(--btn-accent-bg);
         color: var(--btn-accent-text);
         font-size: var(--text-xs);

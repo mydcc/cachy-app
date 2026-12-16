@@ -215,7 +215,7 @@
     }
 
     .checkbox-wrapper-25 input[type="checkbox"]:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 2px;
     }
 </style>

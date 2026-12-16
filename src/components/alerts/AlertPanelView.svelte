@@ -941,8 +941,8 @@
         text-transform: uppercase;
     }
     .level--alert {
-        border: 1px solid var(--accent-color);
-        color: var(--accent-color);
+        border: 1px solid var(--accent-ink);
+        color: var(--accent-ink);
     }
     .name-spacer {
         flex: 1 1 auto;
@@ -951,8 +951,8 @@
         padding: var(--space-2) 0;
     }
     .level--bot {
-        border: 1px solid var(--warning-color);
-        color: var(--warning-color);
+        border: 1px solid var(--warning-ink);
+        color: var(--warning-ink);
     }
     .name-input {
         flex: 1 1 auto;
@@ -987,7 +987,7 @@
     }
     .tool:hover:not(:disabled),
     .tool[aria-pressed="true"] {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         color: var(--text-primary);
     }
     .tool:disabled {
@@ -997,7 +997,7 @@
     .tool:focus-visible,
     .name-input:focus-visible,
     .symbol-input:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 1px;
     }
 
@@ -1041,14 +1041,14 @@
         text-transform: uppercase;
     }
     .symbol-input[aria-invalid="true"] {
-        border-color: var(--danger-color);
+        border-color: var(--danger-ink);
     }
     .field-refusals:empty {
         display: none;
     }
     .refusal {
         display: block;
-        color: var(--danger-color);
+        color: var(--danger-ink);
         font-size: var(--text-xs);
         line-height: 1.4;
     }
@@ -1058,7 +1058,7 @@
         line-height: 1.4;
     }
     .field-hint--warn {
-        color: var(--warning-color);
+        color: var(--warning-ink);
     }
 
     /* ---- body: the sections, or a starter ---- */

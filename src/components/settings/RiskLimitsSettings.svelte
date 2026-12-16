@@ -370,7 +370,7 @@
       <p
         id={`risk-${field.key}-error`}
         role="alert"
-        class="text-[10px] font-semibold text-[var(--danger-color)]"
+        class="text-[10px] font-semibold text-[var(--danger-ink)]"
       >
         {$_("settings.risk.invalidValue")}
       </p>
@@ -435,7 +435,7 @@
       {#if riskState.persistFailed}
         <p class="text-[11px] mt-2 font-semibold {riskState.isKillSwitchEngaged
           ? 'text-[var(--btn-danger-text)]'
-          : 'text-[var(--danger-color)]'}">
+          : 'text-[var(--danger-ink)]'}">
           {$_("settings.risk.persistFailed")}
         </p>
       {/if}
@@ -522,7 +522,7 @@
           {#if autoEngageRejected}
             <p
               role="alert"
-              class="text-[10px] font-semibold text-[var(--danger-color)]"
+              class="text-[10px] font-semibold text-[var(--danger-ink)]"
             >
               {$_("settings.risk.killSwitch.autoEngage.invalid")}
             </p>
@@ -564,7 +564,7 @@
       <InfoTip text={$_("settings.risk.closeAll.description")} />
     </div>
     <div
-      class="rounded-xl border border-[var(--danger-color)] bg-[var(--bg-secondary)] p-4"
+      class="rounded-xl border border-[var(--danger-ink)] bg-[var(--bg-secondary)] p-4"
     >
       <p class="text-[11px] mt-1 text-[var(--text-secondary)]">
         {$_("settings.risk.closeAll.descriptionShort")}
@@ -649,7 +649,7 @@
           <p
             id="risk-maxOpenPositions-stored-error"
             role="alert"
-            class="text-[10px] font-semibold text-[var(--danger-color)]"
+            class="text-[10px] font-semibold text-[var(--danger-ink)]"
           >
             {$_("settings.risk.invalidStoredMaxOpenPositions")}
           </p>
@@ -658,7 +658,7 @@
           <p
             id="risk-maxOpenPositions-error"
             role="alert"
-            class="text-[10px] font-semibold text-[var(--danger-color)]"
+            class="text-[10px] font-semibold text-[var(--danger-ink)]"
           >
             {$_("settings.risk.invalidMaxOpenPositions")}
           </p>
@@ -720,7 +720,7 @@
         </ul>
       </div>
     {:else}
-      <p class="mt-4 text-[11px] font-semibold text-[var(--success-color)]">
+      <p class="mt-4 text-[11px] font-semibold text-[var(--success-ink)]">
         {$_("settings.risk.liveGrids.ready")}
       </p>
     {/if}
@@ -765,6 +765,6 @@
     outline: none;
   }
   .border-danger {
-    border-color: var(--danger-color);
+    border-color: var(--danger-ink);
   }
 </style>

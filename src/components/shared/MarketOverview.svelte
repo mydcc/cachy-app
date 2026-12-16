@@ -503,7 +503,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="market-overview-card glass-panel rounded-xl shadow-lg border border-[var(--border-color)] p-4 flex flex-col gap-2 min-w-[200px] transition-all relative {isFavoriteTile
-    ? 'cursor-pointer hover:border-[var(--accent-color)] active:opacity-90'
+    ? 'cursor-pointer hover:border-[var(--accent-ink)] active:opacity-90'
     : ''}"
   data-track-id="market-overview-card"
   onclick={loadToCalculator}
@@ -534,7 +534,7 @@
       <button
         type="button"
         class="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors p-1 rounded-md hover:bg-[var(--bg-tertiary)]"
-        class:text-[var(--accent-color)]={isTechnicalsVisible}
+        class:text-[var(--accent-ink)]={isTechnicalsVisible}
         data-track-id="btn-toggle-technicals"
         title={$_("marketOverview.tooltips.toggleTechnicals")}
         onclick={(e) => {
@@ -621,7 +621,7 @@
       <div class="h-2 bg-[var(--bg-tertiary)] rounded w-full shimmer"></div>
     </div>
   {:else if !currentPrice && !tickerData}
-    <div class="text-center text-[var(--danger-color)] text-sm py-2">
+    <div class="text-center text-[var(--danger-ink)] text-sm py-2">
       {$_("apiErrors.noMarketData") || "No market data available"}
     </div>
   {:else if currentPrice === null}
@@ -655,8 +655,8 @@
           <span
             class="text-sm font-medium"
             style:color={priceChangePercent.gte(0)
-              ? "var(--success-color)"
-              : "var(--danger-color)"}
+              ? "var(--success-ink)"
+              : "var(--danger-ink)"}
           >
             {priceChangePercent.gte(0) ? "+" : ""}{formatValue(
               priceChangePercent,
@@ -667,7 +667,7 @@
       </div>
       {#if quote.stale}
         <div
-          class="text-[10px] font-semibold text-[var(--warning-color)]"
+          class="text-[10px] font-semibold text-[var(--warning-ink)]"
           role="status"
         >
           {$_("marketOverview.staleQuote", {
@@ -715,8 +715,8 @@
             >
             <span
               class="font-medium transition-colors duration-300 cursor-help"
-              class:text-[var(--danger-color)]={rsiValue && rsiValue.gte(70)}
-              class:text-[var(--success-color)]={rsiValue && rsiValue.lte(30)}
+              class:text-[var(--danger-ink)]={rsiValue && rsiValue.gte(70)}
+              class:text-[var(--success-ink)]={rsiValue && rsiValue.lte(30)}
               class:text-[var(--text-primary)]={!rsiValue ||
                 (rsiValue.gt(30) && rsiValue.lt(70))}
             >
@@ -746,7 +746,7 @@
                   </div>
                   {#if indicatorState.rsi.showSignal && signalValue}
                     <div
-                      class="flex justify-between gap-4 text-[var(--accent-color)]"
+                      class="flex justify-between gap-4 text-[var(--accent-ink)]"
                     >
                       <span
                         >{$_("marketOverview.signal")} ({indicatorState.rsi.signalType.toUpperCase()}):</span
@@ -780,8 +780,8 @@
                   >
                   <span
                     class="font-medium"
-                    class:text-[var(--success-color)]={fundingRate.gt(0)}
-                    class:text-[var(--danger-color)]={fundingRate.lt(0)}
+                    class:text-[var(--success-ink)]={fundingRate.gt(0)}
+                    class:text-[var(--danger-ink)]={fundingRate.lt(0)}
                   >
                     {formatValue(fundingRate.times(100), 4)}%
                   </span>
@@ -808,7 +808,7 @@
             {#if settingsState.showTvLink}
               <a
                 href={tvLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--accent-color)] transition-colors"
+                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.tradingViewChart")}
                 onclick={(e) => {
                   e.preventDefault();
@@ -820,7 +820,7 @@
             {#if settingsState.showCgHeatLink}
               <a
                 href={cgHeatmapLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--danger-color)] transition-colors"
+                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--danger-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.liquidationHeatmap")}
                 onclick={handleHeatmapClick}
                 >{$_("marketOverview.heatmapShort")}</a
@@ -829,7 +829,7 @@
             {#if settingsState.showBrokerLink}
               <a
                 href={brokerLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--success-color)] transition-colors"
+                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--success-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.openOnProvider", {
                   values: { provider: provider.toUpperCase() },
                 })}
@@ -851,9 +851,9 @@
               <button
                 type="button"
                 class="transition-colors p-1.5 rounded flex items-center hover:bg-[var(--bg-tertiary)]"
-                class:text-[var(--accent-color)]={isOpen}
+                class:text-[var(--accent-ink)]={isOpen}
                 class:text-[var(--text-secondary)]={!isOpen}
-                class:hover:text-[var(--accent-color)]={!isOpen}
+                class:hover:text-[var(--accent-ink)]={!isOpen}
                 title={isOpen
                   ? $_("marketOverview.tooltips.closeChannel")
                   : $_("marketOverview.tooltips.openChannel")}
@@ -870,8 +870,8 @@
 
             <button
               type="button"
-              class="text-[var(--text-secondary)] hover:text-[var(--accent-color)] transition-colors p-1.5 flex items-center hover:bg-[var(--bg-tertiary)] rounded"
-              class:text-[var(--accent-color)]={isFavorite}
+              class="text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors p-1.5 flex items-center hover:bg-[var(--bg-tertiary)] rounded"
+              class:text-[var(--accent-ink)]={isFavorite}
               data-track-id="btn-toggle-favorite"
               onclick={(e) => {
                 e.stopPropagation();

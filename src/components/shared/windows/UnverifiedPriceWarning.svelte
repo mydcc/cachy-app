@@ -66,8 +66,8 @@
         border-radius: 4px;
         font-size: 11px;
         line-height: 1.35;
-        color: var(--warning-color);
-        border: 1px solid var(--warning-color);
+        color: var(--warning-ink);
+        border: 1px solid var(--warning-ink);
         background: color-mix(in srgb, var(--warning-color) 12%, transparent);
     }
     .action-warning.is-unchecked {

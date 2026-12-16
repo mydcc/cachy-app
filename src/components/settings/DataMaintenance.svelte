@@ -167,7 +167,7 @@
                     {$_("settings.data.atrDesc")}
                 </p>
                 {#if blockedAtrCount > 0}
-                    <p class="text-xs text-[var(--warning-color)] mt-1">
+                    <p class="text-xs text-[var(--warning-ink)] mt-1">
                         {$_("settings.data.atrBlockedHint", {
                             values: { count: blockedAtrCount },
                         })}
@@ -298,11 +298,11 @@
                 {#if !quotaStatus}
                     <span class="text-[var(--text-secondary)]">...</span>
                 {:else if quotaStatus.level === "critical"}
-                    <span class="text-[var(--danger-color)] font-semibold">
+                    <span class="text-[var(--danger-ink)] font-semibold">
                         {$_("settings.data.storageCritical", { values: { percent: quotaPercent } })}
                     </span>
                 {:else if quotaStatus.level === "warning"}
-                    <span class="text-[var(--warning-color)] font-semibold">
+                    <span class="text-[var(--warning-ink)] font-semibold">
                         {$_("settings.data.storageWarning", { values: { percent: quotaPercent } })}
                     </span>
                 {:else}

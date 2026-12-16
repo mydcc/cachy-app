@@ -372,7 +372,7 @@
                             >{$_("assistant.processing")}</span
                         >
                     {:else}<span
-                            class="text-[10px] uppercase font-bold text-[var(--accent-color)]"
+                            class="text-[10px] uppercase font-bold text-[var(--accent-ink)]"
                             >{$_("assistant.thinking")}</span
                         >{/if}
                 </div>
@@ -487,7 +487,7 @@
                                         <td>{$_("settings.ai.contextConsentTitle")}</td>
                                         <td>
                                             {#if settingsState.aiShareTradeContext}
-                                                <span class="text-[var(--success-color)]">
+                                                <span class="text-[var(--success-ink)]">
                                                     {$_("settings.ai.contextConsentEnabled", { values: { provider: setupProviderLabel.toUpperCase() } })}
                                                 </span>
                                             {:else}
@@ -684,7 +684,7 @@
     }
 
     .message-content.is-minimal.role-user {
-        color: var(--accent-color);
+        color: var(--accent-ink);
     }
 
     .message-content.is-terminal {
@@ -758,7 +758,7 @@
     .chat-msg {
         padding: 4px 8px;
         background: rgba(255, 255, 255, 0.02);
-        border-left: 3px solid var(--accent-color);
+        border-left: 3px solid var(--accent-ink);
         border-radius: 0 4px 4px 0;
     }
 
@@ -814,7 +814,7 @@
         font-family: monospace;
     }
     .main-input:focus {
-        border-color: var(--accent-color);
+        border-color: var(--focus-ring-color);
     }
 
     .send-btn {
@@ -829,7 +829,7 @@
     }
 
     .send-btn:hover {
-        color: var(--accent-color);
+        color: var(--accent-ink);
     }
 
     .input-wrapper {
@@ -912,8 +912,8 @@
     }
     .mode-chip.active {
         background: rgba(var(--accent-color-rgb, 79, 70, 229), 0.1);
-        border-color: var(--accent-color);
-        color: var(--accent-color);
+        border-color: var(--accent-ink);
+        color: var(--accent-ink);
     }
     
     .context-panel-wrapper {
@@ -967,7 +967,7 @@
         width: 40%;
     }
     .warning-text {
-        color: var(--warning-color) !important;
+        color: var(--warning-ink) !important;
         text-align: center;
     }
 </style>

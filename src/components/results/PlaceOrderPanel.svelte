@@ -947,8 +947,8 @@
     color: var(--text-primary);
   }
   .type-btn.active {
-    color: var(--accent-color);
-    border-bottom-color: var(--accent-color);
+    color: var(--accent-ink);
+    border-bottom-color: var(--accent-ink);
   }
   .type-btn:disabled {
     opacity: 0.35;
@@ -984,7 +984,7 @@
     margin-bottom: var(--space-3);
   }
   .note.warn {
-    color: var(--warning-color);
+    color: var(--warning-ink);
   }
   .outcome {
     margin-top: var(--space-3);
@@ -994,12 +994,12 @@
     border: 1px solid;
   }
   .outcome.ok {
-    border-color: var(--success-color);
-    color: var(--success-color);
+    border-color: var(--success-ink);
+    color: var(--success-ink);
   }
   .outcome.danger {
-    border-color: var(--danger-color);
-    color: var(--danger-color);
+    border-color: var(--danger-ink);
+    color: var(--danger-ink);
     font-weight: var(--font-bold);
   }
   .outcome .detail {

@@ -108,8 +108,8 @@
       id="positionSize"
       class="result-value text-lg"
       style:color={isMarginExceeded
-        ? "var(--danger-color)"
-        : "var(--success-color)"}>{positionSize}</span
+        ? "var(--danger-ink)"
+        : "var(--success-ink)"}>{positionSize}</span
     >
   </div>
   {#if isMarginExceeded}
@@ -117,7 +117,7 @@
       class="result-item"
       style="justify-content: center; margin-bottom: var(--space-2);"
     >
-      <span class="text-sm font-bold" style="color: var(--danger-color);"
+      <span class="text-sm font-bold" style="color: var(--danger-ink);"
         >{$_("dashboard.summaryResults.insufficientBalance")}</span
       >
     </div>
@@ -128,7 +128,7 @@
         <span>{$_("dashboard.summaryResults.maxNetLossLabel")}</span>
       </Tooltip>
     </div>
-    <span id="netLoss" class="result-value" style:color="var(--danger-color)"
+    <span id="netLoss" class="result-value" style:color="var(--danger-ink)"
       >{netLoss}</span
     >
   </div>
@@ -141,7 +141,7 @@
     <span
       id="requiredMargin"
       class="result-value"
-      style:color={isMarginExceeded ? "var(--danger-color)" : ""}
+      style:color={isMarginExceeded ? "var(--danger-ink)" : ""}
       >{requiredMargin}</span
     >
   </div>
@@ -170,7 +170,7 @@
     <span
       id="breakEvenPrice"
       class="result-value"
-      style:color="var(--warning-color)">{breakEvenPrice}</span
+      style:color="var(--warning-ink)">{breakEvenPrice}</span
     >
   </div>
 </div>

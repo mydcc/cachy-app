@@ -52,10 +52,10 @@
 
     // Icons
     const ICONS = {
-        bullish: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-[var(--success-color)]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>`,
-        bearish: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-[var(--danger-color)]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 17h8m0 0V9m0 8l-8-8-4 4-6-6" /></svg>`,
+        bullish: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-[var(--success-ink)]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>`,
+        bearish: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-[var(--danger-ink)]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 17h8m0 0V9m0 8l-8-8-4 4-6-6" /></svg>`,
         neutral: `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-[var(--text-secondary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14" /></svg>`,
-        loading: `<svg class="animate-spin h-5 w-5 text-[var(--accent-color)]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>`,
+        loading: `<svg class="animate-spin h-5 w-5 text-[var(--accent-ink)]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>`,
     };
 
     type Row = DashboardRow;
@@ -133,8 +133,8 @@
             : 820;
 
     const TONE_COLOR: Record<string, string> = {
-        bullish: "var(--success-color)",
-        bearish: "var(--danger-color)",
+        bullish: "var(--success-ink)",
+        bearish: "var(--danger-ink)",
         flat: "var(--text-secondary)",
     };
 
@@ -350,7 +350,7 @@
                 <div class="flex items-center gap-2 min-w-0">
                     {#if analysisState.isAnalyzing}
                         {@html ICONS.loading}
-                        <span class="animate-pulse text-[var(--accent-color)]"
+                        <span class="animate-pulse text-[var(--accent-ink)]"
                             >{$_("dashboard.analyzing")}</span
                         >
                     {:else}
@@ -367,7 +367,7 @@
                                 style="background-color: var(--success-color);"
                             ></span>
                         </span>
-                        <span class="text-[var(--success-color)] font-semibold"
+                        <span class="text-[var(--success-ink)] font-semibold"
                             >{$_("app.marketDashboard.live")}</span
                         >
                     {/if}
@@ -382,7 +382,7 @@
                 </span>
                 {#if staleRows.length > 0}
                     <span
-                        class="text-[var(--warning-color)] font-semibold truncate text-[10px] sm:text-[11px]"
+                        class="text-[var(--warning-ink)] font-semibold truncate text-[10px] sm:text-[11px]"
                     >
                         · {$_("app.marketDashboard.staleRows", {
                             values: { count: staleRows.length },
@@ -419,8 +419,8 @@
                         </span>
                         <span
                             class="text-[10px] sm:text-xs font-semibold truncate"
-                            class:text-[var(--danger-color)]={avgRsi >= 70}
-                            class:text-[var(--success-color)]={avgRsi <= 30}
+                            class:text-[var(--danger-ink)]={avgRsi >= 70}
+                            class:text-[var(--success-ink)]={avgRsi <= 30}
                             class:text-[var(--text-secondary)]={avgRsi > 30 && avgRsi < 70}
                         >
                             {heatZone}
@@ -456,8 +456,8 @@
                     <div class="flex items-baseline sm:items-end gap-1 sm:gap-2">
                         <span
                             class="text-lg sm:text-2xl font-bold {breadth.percent > 50
-                                ? 'text-[var(--success-color)]'
-                                : 'text-[var(--danger-color)]'}"
+                                ? 'text-[var(--success-ink)]'
+                                : 'text-[var(--danger-ink)]'}"
                         >
                             {breadth.percent.toFixed(0)}%
                         </span>
@@ -496,7 +496,7 @@
                 {#if topPick}
                     {@const signal = signalOf(topPick.analysis)}
                     <div
-                        class="text-sm sm:text-lg font-bold truncate text-[var(--accent-color)]"
+                        class="text-sm sm:text-lg font-bold truncate text-[var(--accent-ink)]"
                     >
                         {topPick.symbol}
                     </div>
@@ -554,9 +554,9 @@
                     {:else}
                         <span
                             class="text-[13px] font-semibold truncate max-w-full {avgRsi >= 70
-                                ? 'text-[var(--danger-color)]'
+                                ? 'text-[var(--danger-ink)]'
                                 : avgRsi <= 30
-                                  ? 'text-[var(--success-color)]'
+                                  ? 'text-[var(--success-ink)]'
                                   : 'text-[var(--text-primary)]'}"
                         >
                             {avgRsi.toFixed(0)} · {heatZone}
@@ -579,8 +579,8 @@
                     {:else}
                         <span
                             class="text-[13px] font-semibold truncate max-w-full {breadth.percent > 50
-                                ? 'text-[var(--success-color)]'
-                                : 'text-[var(--danger-color)]'}"
+                                ? 'text-[var(--success-ink)]'
+                                : 'text-[var(--danger-ink)]'}"
                         >
                             {breadth.bullish}/{breadth.measured}
                         </span>
@@ -658,7 +658,7 @@
                                     : ''}text-[10px] font-semibold {quote.source ===
                                 'snapshot'
                                     ? 'text-[var(--text-secondary)]'
-                                    : 'text-[var(--warning-color)]'}"
+                                    : 'text-[var(--warning-ink)]'}"
                             >
                                 {quote.source === "snapshot"
                                     ? $_("app.marketDashboard.snapshotQuote")
@@ -713,12 +713,12 @@
                             <!-- Asset -->
                             <div class="col-span-2 font-bold flex flex-col min-w-0">
                                 <span
-                                    class="truncate group-hover:text-[var(--accent-color)] transition-colors"
+                                    class="truncate group-hover:text-[var(--accent-ink)] transition-colors"
                                     >{row.symbol}</span
                                 >
                                 {#if activeSymbol === row.symbol.toUpperCase()}
                                     <span
-                                        class="text-[10px] font-semibold text-[var(--accent-color)] flex items-center gap-1"
+                                        class="text-[10px] font-semibold text-[var(--accent-ink)] flex items-center gap-1"
                                         aria-hidden="true"
                                     >
                                         <svg
@@ -745,7 +745,7 @@
                                 {:else if isPartial}
                                     <Tooltip text={$_("app.marketDashboard.partialHint")}>
                                         <span
-                                            class="text-[10px] font-normal text-[var(--warning-color)] cursor-help"
+                                            class="text-[10px] font-normal text-[var(--warning-ink)] cursor-help"
                                             >{$_("app.marketDashboard.partial")}</span
                                         >
                                     </Tooltip>
@@ -763,8 +763,8 @@
                                 {#if liveChange !== null}
                                     <span
                                         class="text-xs {liveChange >= 0
-                                            ? 'text-[var(--success-color)]'
-                                            : 'text-[var(--danger-color)]'}"
+                                            ? 'text-[var(--success-ink)]'
+                                            : 'text-[var(--danger-ink)]'}"
                                     >
                                         {liveChange > 0 ? "+" : ""}{liveChange.toFixed(2)}%
                                     </span>
@@ -834,9 +834,9 @@
                                                 {#if rsiNum !== null}
                                                     <span
                                                         class="hidden xl:block text-[10px] font-mono {rsiNum > 70
-                                                            ? 'text-[var(--danger-color)]'
+                                                            ? 'text-[var(--danger-ink)]'
                                                             : rsiNum < 30
-                                                              ? 'text-[var(--success-color)]'
+                                                              ? 'text-[var(--success-ink)]'
                                                               : 'text-[var(--text-secondary)]'}"
                                                     >
                                                         {$_("settings.technicals.rsi.title")} {rsiNum.toFixed(1)}
@@ -909,8 +909,8 @@
                                     {#if liveChange !== null}
                                         <span
                                             class="block text-[10px] font-semibold {liveChange >= 0
-                                                ? 'text-[var(--success-color)]'
-                                                : 'text-[var(--danger-color)]'}"
+                                                ? 'text-[var(--success-ink)]'
+                                                : 'text-[var(--danger-ink)]'}"
                                         >
                                             {liveChange > 0 ? "+" : ""}{liveChange.toFixed(2)}%
                                         </span>
@@ -988,7 +988,7 @@
 
 <style>
     .row-selectable:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: -2px;
     }
     .row-selected {

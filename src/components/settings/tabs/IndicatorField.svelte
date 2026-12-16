@@ -53,7 +53,7 @@
         {min}
         {max}
         {step}
-        class="input-field rounded-md settings-number-input text-xs outline-none focus:ring-2 focus:ring-[var(--accent-color)] focus:border-transparent transition-all bg-[var(--bg-secondary)] border border-[var(--input-border-color)] px-2.5 py-1.5 input-field-xs"
+        class="input-field rounded-md settings-number-input text-xs outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)] focus:border-transparent transition-all bg-[var(--bg-secondary)] border border-[var(--input-border-color)] px-2.5 py-1.5 input-field-xs"
         use:enhancedInput={{ min, max }}
     />
 </div>

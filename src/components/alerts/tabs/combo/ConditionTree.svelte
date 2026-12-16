@@ -251,8 +251,8 @@
         align-self: flex-start;
         margin-left: var(--space-3);
         padding: 0 0.4rem;
-        border-left: 2px solid var(--accent-color);
-        color: var(--accent-color);
+        border-left: 2px solid var(--accent-ink);
+        color: var(--accent-ink);
         font-size: 0.65rem;
         font-weight: var(--font-bold);
         letter-spacing: 0.08em;
@@ -264,7 +264,7 @@
         gap: var(--space-2);
         padding: var(--space-2);
         border: 1px solid var(--border-color);
-        border-left: 3px solid var(--accent-color);
+        border-left: 3px solid var(--accent-ink);
         border-radius: var(--radius-sm);
         background: var(--bg-secondary);
     }
@@ -291,11 +291,11 @@
         cursor: pointer;
     }
     .icon-btn:hover {
-        border-color: var(--danger-color);
-        color: var(--danger-color);
+        border-color: var(--danger-ink);
+        color: var(--danger-ink);
     }
     .icon-btn:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
     }
     .empty {
         margin: 0;

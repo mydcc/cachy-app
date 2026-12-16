@@ -1521,7 +1521,7 @@
     }
     .window-frame.minimized:hover {
         background: color-mix(in srgb, var(--bg-secondary), white 5%);
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
     }
     .window-frame.minimized .window-header {
         border-bottom: none;
@@ -1540,11 +1540,11 @@
         pointer-events: none;
         box-sizing: border-box;
         background: color-mix(in srgb, var(--accent-color) 18%, transparent);
-        border: 2px dashed var(--accent-color);
+        border: 2px dashed var(--accent-ink);
         border-radius: var(--radius-lg);
     }
     .window-frame:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: -2px;
     }
     .window-frame.pinned-left:not(.maximized):not(.minimized) {

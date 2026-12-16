@@ -284,7 +284,7 @@
               <span class="text-[var(--text-tertiary)]">→</span>
               <span
                 class={row.projection.tighter
-                  ? "text-[var(--warning-color)]"
+                  ? "text-[var(--warning-ink)]"
                   : "text-[var(--text-primary)]"}
                 >{formatDynamicDecimal(row.projection.to)}</span
               >
@@ -310,7 +310,7 @@
     {/if}
 
     {#if localOnly}
-      <p class="text-xs text-[var(--warning-color)]">
+      <p class="text-xs text-[var(--warning-ink)]">
         {$_("exchange.accountSettings.leverageLocalOnly")}
       </p>
     {/if}
@@ -367,7 +367,7 @@
     transition: color 0.15s ease;
   }
   .stepper-btn:hover {
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
   .stepper-value {
     flex: 1;

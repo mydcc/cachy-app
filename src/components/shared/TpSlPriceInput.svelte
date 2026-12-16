@@ -378,7 +378,7 @@
     />
   </div>
   {#if draftError}
-    <p class="text-[10px] text-[var(--danger-color)]">{$_("dashboard.tpslManager.invalidPrice")}</p>
+    <p class="text-[10px] text-[var(--danger-ink)]">{$_("dashboard.tpslManager.invalidPrice")}</p>
   {/if}
 
   <!--

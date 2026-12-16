@@ -124,7 +124,7 @@
 
     <div
       class="rounded-xl border p-4 {paperState.enabled
-        ? 'bg-warning-paired border-[var(--warning-color)]'
+        ? 'bg-warning-paired border-[var(--warning-ink)]'
         : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'}"
     >
       <p class="text-sm font-semibold {paperState.enabled
@@ -196,7 +196,7 @@
     </SettingsGrid>
 
     {#if rejected}
-      <p class="text-[11px] mt-3 font-semibold text-[var(--danger-color)]">
+      <p class="text-[11px] mt-3 font-semibold text-[var(--danger-ink)]">
         {$_("settings.paper.invalidValue")}
       </p>
     {/if}
@@ -215,7 +215,7 @@
           class="px-3 py-2 text-xs font-bold rounded-lg border transition-all {paperState
             .config.failureMode === mode.id
             ? 'bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] border-[var(--btn-accent-bg)]'
-            : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-color)]'}"
+            : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-ink)]'}"
           onclick={() => paperState.setConfig("failureMode", mode.id)}
         >
           {mode.label}
@@ -253,6 +253,6 @@
     outline: none;
   }
   .border-danger {
-    border-color: var(--danger-color);
+    border-color: var(--danger-ink);
   }
 </style>

@@ -226,7 +226,7 @@
 
   .control-btn.active {
     background-color: var(--bg-tertiary);
-    color: var(--accent-color);
+    color: var(--accent-ink);
   }
 
   /* Unavailable, not gone: the button keeps its place and its reason. */

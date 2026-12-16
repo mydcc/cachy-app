@@ -139,7 +139,7 @@
 
     {#if refusal !== null}
         <p
-            class={refusalIsNeutral ? "text-[var(--text-secondary)]" : "text-[var(--danger-color)]"}
+            class={refusalIsNeutral ? "text-[var(--text-secondary)]" : "text-[var(--danger-ink)]"}
             role={refusalIsNeutral ? "status" : "alert"}
             data-testid="grid-backtest-refusal"
         >
@@ -225,16 +225,16 @@
 
         <div data-testid="grid-backtest-liquidation">
             {#if report.liquidation.gate.verdict === "refused"}
-                <p class="text-[var(--danger-color)]" role="alert">
+                <p class="text-[var(--danger-ink)]" role="alert">
                     {t("settings.automation.grid.backtestLiquidationRefused")}
                 </p>
             {:else if report.liquidation.gate.verdict === "confirm"}
-                <p class="text-[var(--warning-color)]">{t("settings.automation.grid.backtestLiquidationConfirm")}</p>
+                <p class="text-[var(--warning-ink)]">{t("settings.automation.grid.backtestLiquidationConfirm")}</p>
             {:else}
                 <p class="text-[var(--text-secondary)]">{t("settings.automation.grid.backtestLiquidationClear")}</p>
             {/if}
             {#each report.liquidation.reached as reach (reach.direction)}
-                <p class="text-[var(--danger-color)]" role="alert" data-testid="grid-backtest-reached">
+                <p class="text-[var(--danger-ink)]" role="alert" data-testid="grid-backtest-reached">
                     {t("settings.automation.grid.backtestReached", {
                         direction: t(
                             reach.direction === "long"

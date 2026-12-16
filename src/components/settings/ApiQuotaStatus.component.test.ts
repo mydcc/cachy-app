@@ -135,7 +135,7 @@ describe("FEAT-0346 — ApiQuotaStatus surfaces provider quota health", () => {
         render();
 
         expect(dotFor(lookup("settings.apiQuota.cryptopanic"))?.getAttribute("style")).toContain(
-            "--danger-color",
+            "--danger-ink",
         );
     });
 });

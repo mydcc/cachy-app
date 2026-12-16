@@ -160,7 +160,7 @@
     {#each categories as category}
       <div class="flex flex-col gap-2">
         <h4
-          class="text-sm font-bold text-[var(--accent-color)] border-b border-[var(--border-color)] pb-1 mb-1"
+          class="text-sm font-bold text-[var(--accent-ink)] border-b border-[var(--border-color)] pb-1 mb-1"
         >
           {$_(HOTKEY_CATEGORY_KEYS[category as HotkeyCategory])}
         </h4>

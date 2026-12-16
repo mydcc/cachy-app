@@ -1516,8 +1516,8 @@
     >
       <button
         class="flex-1 py-2 text-xs font-bold transition-colors border-b-2"
-        class:text-[var(--accent-color)]={activeTab === "positions"}
-        class:border-[var(--accent-color)]={activeTab === "positions"}
+        class:text-[var(--accent-ink)]={activeTab === "positions"}
+        class:border-[var(--accent-ink)]={activeTab === "positions"}
         class:text-[var(--text-secondary)]={activeTab !== "positions"}
         class:border-transparent={activeTab !== "positions"}
         data-testid="tab-positions"
@@ -1529,8 +1529,8 @@
       </button>
       <button
         class="flex-1 py-2 text-xs font-bold transition-colors border-b-2"
-        class:text-[var(--accent-color)]={activeTab === "orders"}
-        class:border-[var(--accent-color)]={activeTab === "orders"}
+        class:text-[var(--accent-ink)]={activeTab === "orders"}
+        class:border-[var(--accent-ink)]={activeTab === "orders"}
         class:text-[var(--text-secondary)]={activeTab !== "orders"}
         class:border-transparent={activeTab !== "orders"}
         data-testid="tab-orders"
@@ -1545,8 +1545,8 @@
            more than a number would. -->
       <button
         class="flex-1 py-2 text-xs font-bold transition-colors border-b-2"
-        class:text-[var(--accent-color)]={activeTab === "bots"}
-        class:border-[var(--accent-color)]={activeTab === "bots"}
+        class:text-[var(--accent-ink)]={activeTab === "bots"}
+        class:border-[var(--accent-ink)]={activeTab === "bots"}
         class:text-[var(--text-secondary)]={activeTab !== "bots"}
         class:border-transparent={activeTab !== "bots"}
         data-testid="tab-bots"
@@ -1558,8 +1558,8 @@
       {#if canPlaceStandaloneTpSl}
         <button
           class="flex-1 py-2 text-xs font-bold transition-colors border-b-2"
-          class:text-[var(--accent-color)]={activeTab === "tpsl"}
-          class:border-[var(--accent-color)]={activeTab === "tpsl"}
+          class:text-[var(--accent-ink)]={activeTab === "tpsl"}
+          class:border-[var(--accent-ink)]={activeTab === "tpsl"}
           class:text-[var(--text-secondary)]={activeTab !== "tpsl"}
           class:border-transparent={activeTab !== "tpsl"}
           data-testid="tab-tpsl"
@@ -1571,8 +1571,8 @@
       {/if}
       <button
         class="flex-1 py-2 text-xs font-bold transition-colors border-b-2"
-        class:text-[var(--accent-color)]={activeTab === "history"}
-        class:border-[var(--accent-color)]={activeTab === "history"}
+        class:text-[var(--accent-ink)]={activeTab === "history"}
+        class:border-[var(--accent-ink)]={activeTab === "history"}
         class:text-[var(--text-secondary)]={activeTab !== "history"}
         class:border-transparent={activeTab !== "history"}
         data-testid="tab-history"

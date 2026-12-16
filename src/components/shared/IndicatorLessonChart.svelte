@@ -890,7 +890,7 @@
 >
     <div class="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div class="flex items-center gap-2 text-xs font-mono text-[var(--text-secondary)] min-w-0">
-            <span class="font-bold text-[var(--accent-color)] truncate">{symbol || "—"}</span>
+            <span class="font-bold text-[var(--accent-ink)] truncate">{symbol || "—"}</span>
             <span aria-hidden="true">·</span>
             {#if showTimeframePicker}
                 <!-- The same chip and quick-pick dropdown the Technicals panel shows. -->
@@ -939,7 +939,7 @@
 
     {#if computed.refused.length > 0}
         <div class="border-t border-[var(--border-color)] pt-2">
-            <p class="text-xs font-bold uppercase text-[var(--warning-color)]">
+            <p class="text-xs font-bold uppercase text-[var(--warning-ink)]">
                 {$_("indicatorLessons.chart.refusedHeading")}
             </p>
             <ul class="flex flex-col gap-1 mt-1">

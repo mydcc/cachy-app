@@ -276,7 +276,7 @@
     gap: 0.25rem;
     font-size: var(--text-xs);
     font-weight: var(--font-semibold);
-    color: var(--accent-color);
+    color: var(--accent-ink);
     text-decoration: none;
     white-space: nowrap;
   }
@@ -297,7 +297,7 @@
     overflow: hidden;
   }
   .provider-card.active {
-    border-color: var(--accent-color);
+    border-color: var(--accent-ink);
   }
   .card-header {
     display: flex;

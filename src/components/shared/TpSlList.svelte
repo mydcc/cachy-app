@@ -171,7 +171,7 @@
   >
     <button
       class="flex-1 py-1.5 font-bold transition-colors"
-      class:text-[var(--accent-color)]={view === "pending"}
+      class:text-[var(--accent-ink)]={view === "pending"}
       class:bg-[var(--bg-secondary)]={view === "pending"}
       onclick={() => (view = "pending")}
     >
@@ -179,7 +179,7 @@
     </button>
     <button
       class="flex-1 py-1.5 font-bold transition-colors"
-      class:text-[var(--accent-color)]={view === "history"}
+      class:text-[var(--accent-ink)]={view === "history"}
       class:bg-[var(--bg-secondary)]={view === "history"}
       onclick={() => (view = "history")}
     >
@@ -190,18 +190,18 @@
   <!-- List -->
   <div class="flex-1 overflow-y-auto p-2 scrollbar-thin max-h-[500px]">
     {#if incomplete}
-      <div class="text-xs text-[var(--danger-color)] p-2 text-center" role="status">
+      <div class="text-xs text-[var(--danger-ink)] p-2 text-center" role="status">
         {$_("dashboard.tpslManager.incomplete")}
       </div>
     {/if}
     {#if loading}
       <div class="flex justify-center p-4">
         <div
-          class="animate-spin rounded-full h-5 w-5 border-b-2 border-[var(--accent-color)]"
+          class="animate-spin rounded-full h-5 w-5 border-b-2 border-[var(--accent-ink)]"
         ></div>
       </div>
     {:else if error}
-      <div class="text-xs text-[var(--danger-color)] p-2 text-center">
+      <div class="text-xs text-[var(--danger-ink)] p-2 text-center">
         {error}
       </div>
     {:else if orders.length === 0 && !incomplete}
@@ -252,7 +252,7 @@
               {#if view === "pending"}
                 <div class="flex gap-2">
                   <button
-                    class="text-[var(--text-secondary)] hover:text-[var(--accent-color)]"
+                    class="text-[var(--text-secondary)] hover:text-[var(--accent-ink)]"
                     title={$_("dashboard.tpslManager.editTooltip")}
                     onclick={() => openEdit(order)}
                   >
@@ -272,7 +272,7 @@
                     </svg>
                   </button>
                   <button
-                    class="text-[var(--text-secondary)] hover:text-[var(--danger-color)]"
+                    class="text-[var(--text-secondary)] hover:text-[var(--danger-ink)]"
                     title={$_("dashboard.tpslManager.cancelTooltip")}
                     onclick={() => handleCancel(order)}
                   >

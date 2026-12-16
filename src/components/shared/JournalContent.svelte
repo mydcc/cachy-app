@@ -1370,8 +1370,8 @@
     {#if isQuotaBannerVisible && quotaStatus}
         <div
             class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs {quotaStatus.level === 'critical'
-                ? 'border-[var(--danger-color)] bg-[var(--danger-color)]/10 text-[var(--text-primary)]'
-                : 'border-[var(--warning-color)] bg-[var(--warning-color)]/10 text-[var(--text-primary)]'}"
+                ? 'border-[var(--danger-ink)] bg-[var(--danger-color)]/10 text-[var(--text-primary)]'
+                : 'border-[var(--warning-ink)] bg-[var(--warning-color)]/10 text-[var(--text-primary)]'}"
             role={quotaStatus.level === "critical" ? "alert" : "status"}
             data-testid="journal-quota-banner"
             data-level={quotaStatus.level}
@@ -1379,8 +1379,8 @@
             <div class="space-y-0.5">
                 <div
                     class="font-semibold {quotaStatus.level === 'critical'
-                        ? 'text-[var(--danger-color)]'
-                        : 'text-[var(--warning-color)]'}"
+                        ? 'text-[var(--danger-ink)]'
+                        : 'text-[var(--warning-ink)]'}"
                 >
                     {$_(
                         quotaStatus.level === "critical"
@@ -1773,9 +1773,9 @@
                             <dd
                                 class="font-mono text-sm font-bold tabular-nums"
                                 style:color={fact.tone === "danger"
-                                    ? "var(--danger-color)"
+                                    ? "var(--danger-ink)"
                                     : fact.tone === "success"
-                                      ? "var(--success-color)"
+                                      ? "var(--success-ink)"
                                       : "var(--text-primary)"}
                             >
                                 {fact.value}
@@ -1784,7 +1784,7 @@
                     {/each}
                 </dl>
 
-                <p class="text-[11px] font-semibold text-[var(--danger-color)]">
+                <p class="text-[11px] font-semibold text-[var(--danger-ink)]">
                     {$_("settings.confirmations.dialog.irreversible")}
                 </p>
 

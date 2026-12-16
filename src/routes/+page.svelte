@@ -573,7 +573,7 @@
               <span
                 id="riskAmountCurrency"
                 class="result-value"
-                style:color="var(--danger-color)"
+                style:color="var(--danger-ink)"
                 >{resultsState.riskAmountCurrency}</span
               >
             </div>
@@ -596,7 +596,7 @@
               <span
                 id="maxPotentialProfit"
                 class="result-value"
-                style:color="var(--success-color)"
+                style:color="var(--success-ink)"
                 >{resultsState.maxPotentialProfit}</span
               >
             </div>
@@ -619,7 +619,7 @@
               <span
                 id="totalNetProfit"
                 class="result-value"
-                style:color="var(--success-color)"
+                style:color="var(--success-ink)"
                 >{resultsState.totalNetProfit}</span
               >
             </div>
@@ -652,10 +652,10 @@
               <span
                 class="result-value"
                 style:color={tpDetail.riskRewardRatio.gte(2)
-                  ? "var(--success-color)"
+                  ? "var(--success-ink)"
                   : tpDetail.riskRewardRatio.gte(1.5)
-                    ? "var(--warning-color)"
-                    : "var(--danger-color)"}
+                    ? "var(--warning-ink)"
+                    : "var(--danger-ink)"}
                 >{formatDynamicDecimal(tpDetail.riskRewardRatio, 2)}</span
               >
             </div>
@@ -665,7 +665,7 @@
                   <span>{$_("dashboard.netProfit")}</span>
                 </Tooltip>
               </span>
-              <span class="result-value" style:color="var(--success-color)"
+              <span class="result-value" style:color="var(--success-ink)"
                 >+{formatDynamicDecimal(tpDetail.netProfit, 2)}</span
               >
             </div>
@@ -678,8 +678,8 @@
               <span
                 class="result-value"
                 style:color={tpDetail.priceChangePercent.gt(0)
-                  ? "var(--success-color)"
-                  : "var(--danger-color)"}
+                  ? "var(--success-ink)"
+                  : "var(--danger-ink)"}
                 >{formatDynamicDecimal(tpDetail.priceChangePercent, 2)}%</span
               >
             </div>
@@ -692,8 +692,8 @@
               <span
                 class="result-value"
                 style:color={tpDetail.returnOnCapital.gt(0)
-                  ? "var(--success-color)"
-                  : "var(--danger-color)"}
+                  ? "var(--success-ink)"
+                  : "var(--danger-ink)"}
                 >{formatDynamicDecimal(tpDetail.returnOnCapital, 2)}%</span
               >
             </div>
@@ -856,7 +856,7 @@
       href="https://github.com/mydcc/cachy-app"
       target="_blank"
       rel="noopener noreferrer"
-      class="text-link flex items-center justify-center hover:text-[var(--accent-color)] transition-all duration-300 hover:scale-110"
+      class="text-link flex items-center justify-center hover:text-[var(--accent-ink)] transition-all duration-300 hover:scale-110"
       title={$_("app.github")}
       aria-label={$_("app.github")}
       use:trackClick={{
@@ -871,7 +871,7 @@
       href="https://deepwiki.com/mydcc/cachy-app"
       target="_blank"
       rel="noopener noreferrer"
-      class="text-link flex items-center justify-center hover:text-[var(--accent-color)] transition-all duration-300 hover:scale-110"
+      class="text-link flex items-center justify-center hover:text-[var(--accent-ink)] transition-all duration-300 hover:scale-110"
       title={$_("app.deepwiki")}
       aria-label={$_("app.deepwiki")}
       use:trackClick={{
@@ -886,7 +886,7 @@
   <span class="opacity-30 select-none hidden sm:inline" aria-hidden="true">•</span>
   <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
     <button
-      class="text-link hover:text-[var(--accent-color)] transition-colors cursor-pointer"
+      class="text-link hover:text-[var(--accent-ink)] transition-colors cursor-pointer"
       onclick={() => uiState.toggleGuideModal(true)}
       use:trackClick={{
         category: "Navigation",
@@ -895,7 +895,7 @@
       }}>{$_("app.guideButton")}</button
     >
     <button
-      class="text-link hover:text-[var(--accent-color)] transition-colors cursor-pointer"
+      class="text-link hover:text-[var(--accent-ink)] transition-colors cursor-pointer"
       onclick={() => uiState.toggleChangelogModal(true)}
       use:trackClick={{
         category: "Navigation",
@@ -904,7 +904,7 @@
       }}>{$_("app.changelogTitle")}</button
     >
     <button
-      class="text-link hover:text-[var(--accent-color)] transition-colors cursor-pointer"
+      class="text-link hover:text-[var(--accent-ink)] transition-colors cursor-pointer"
       onclick={() => uiState.togglePrivacyModal(true)}
       use:trackClick={{
         category: "Navigation",
@@ -913,7 +913,7 @@
       }}>{$_("app.privacyLegal")}</button
     >
     <button
-      class="text-link hover:text-[var(--accent-color)] transition-colors cursor-pointer"
+      class="text-link hover:text-[var(--accent-ink)] transition-colors cursor-pointer"
       onclick={() => uiState.toggleWhitepaperModal(true)}
       use:trackClick={{
         category: "Navigation",

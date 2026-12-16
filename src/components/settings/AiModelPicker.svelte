@@ -133,13 +133,13 @@
   {/if}
 
   {#if error}
-    <p class="text-[10px] text-[var(--danger-color)]">⚠️ {error}</p>
+    <p class="text-[10px] text-[var(--danger-ink)]">⚠️ {error}</p>
   {:else if testedOk && !loading}
-    <p class="text-[10px] text-[var(--success-color)]">✅ {$_("settings.ai.model.connectionOk")}</p>
+    <p class="text-[10px] text-[var(--success-ink)]">✅ {$_("settings.ai.model.connectionOk")}</p>
   {/if}
 
   {#if !selectedKnown && model && models.length > 0 && !error}
-    <p class="text-[10px] text-[var(--warning-color)]">
+    <p class="text-[10px] text-[var(--warning-ink)]">
       ⚠️ {$_("settings.ai.model.notInList")}
     </p>
   {/if}

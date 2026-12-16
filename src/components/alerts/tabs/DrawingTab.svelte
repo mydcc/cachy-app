@@ -99,7 +99,7 @@
 
     .missing {
         margin: 0;
-        color: var(--danger-color);
+        color: var(--danger-ink);
         font-size: 0.8125rem;
     }
 

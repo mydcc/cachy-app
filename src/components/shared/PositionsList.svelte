@@ -293,11 +293,11 @@
   {#if loading && safePositions.length === 0}
     <div class="flex justify-center p-4">
       <div
-        class="animate-spin rounded-full h-5 w-5 border-b-2 border-[var(--accent-color)]"
+        class="animate-spin rounded-full h-5 w-5 border-b-2 border-[var(--accent-ink)]"
       ></div>
     </div>
   {:else if error}
-    <div class="text-xs text-[var(--danger-color)] p-2 text-center">
+    <div class="text-xs text-[var(--danger-ink)] p-2 text-center">
       {error}
     </div>
   {:else if safePositions.length === 0}
@@ -321,8 +321,8 @@
             <dt class="text-[var(--text-secondary)]">{$_("positionsList.fleetPnl")}</dt>
             <dd
               class="font-mono font-bold"
-              class:text-[var(--success-color)]={aggregate.totalPnl.gt(0)}
-              class:text-[var(--danger-color)]={aggregate.totalPnl.lt(0)}
+              class:text-[var(--success-ink)]={aggregate.totalPnl.gt(0)}
+              class:text-[var(--danger-ink)]={aggregate.totalPnl.lt(0)}
               data-testid="fleet-pnl"
             >
               {signed(aggregate.totalPnl)}
@@ -342,7 +342,7 @@
           </div>
           {#if aggregate.unprotectedCount > 0}
             <dd
-              class="col-span-2 text-[var(--warning-color)]"
+              class="col-span-2 text-[var(--warning-ink)]"
               data-testid="fleet-unprotected"
               title={$_("positionsList.fleetUnprotectedHint")}
             >
@@ -351,7 +351,7 @@
           {/if}
           {#if aggregate.unpricedCount > 0}
             <dd
-              class="col-span-2 text-[var(--warning-color)]"
+              class="col-span-2 text-[var(--warning-ink)]"
               data-testid="fleet-unpriced"
               title={$_("positionsList.stalePriceHint")}
             >
@@ -430,8 +430,8 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
-          class="bg-[var(--bg-primary)] rounded-lg border border-[var(--border-color)] hover:border-[var(--accent-color)] transition-colors relative overflow-hidden group"
-          class:border-[var(--accent-color)]={highlightPositionId !== null &&
+          class="bg-[var(--bg-primary)] rounded-lg border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-colors relative overflow-hidden group"
+          class:border-[var(--accent-ink)]={highlightPositionId !== null &&
             pos.positionId === highlightPositionId}
           class:border-l-[3px]={hasBotRows}
           class:border-l-[var(--accent-color)]={hasBotRows && row.owner !== null}
@@ -547,8 +547,8 @@
                       <span
                         class="text-[10px] font-bold z-10 relative"
                         aria-live="off"
-                        class:text-[var(--success-color)]={pos.unrealizedPnl.gt(0)}
-                        class:text-[var(--danger-color)]={pos.unrealizedPnl.lt(0)}
+                        class:text-[var(--success-ink)]={pos.unrealizedPnl.gt(0)}
+                        class:text-[var(--danger-ink)]={pos.unrealizedPnl.lt(0)}
                       >
                         {getPnlDisplay(pos, "percent")}
                       </span>
@@ -557,8 +557,8 @@
                     <span
                       class="font-bold text-sm"
                       aria-live="off"
-                      class:text-[var(--success-color)]={pos.unrealizedPnl.gt(0)}
-                      class:text-[var(--danger-color)]={pos.unrealizedPnl.lt(0)}
+                      class:text-[var(--success-ink)]={pos.unrealizedPnl.gt(0)}
+                      class:text-[var(--danger-ink)]={pos.unrealizedPnl.lt(0)}
                     >
                       {getPnlDisplay(pos, pnlMode)}
                     </span>
@@ -570,7 +570,7 @@
                       design — a stale number that looks live is the defect.
                     -->
                     <span
-                      class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-color)] border border-[var(--border-color)]"
+                      class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)]"
                       title={$_("positionsList.stalePriceHint")}
                       data-track-id="stale-price-badge"
                     >
@@ -623,7 +623,7 @@
                 <div class="flex justify-between items-center pl-1">
                   <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.liq")}:</span>
                   {#if pos.liquidationPrice && pos.liquidationPrice.gt(0)}
-                    <span class="font-mono text-[var(--warning-color)] font-medium">
+                    <span class="font-mono text-[var(--warning-ink)] font-medium">
                       {formatDynamicDecimal(pos.liquidationPrice)}
                     </span>
                   {:else}
@@ -648,8 +648,8 @@
                       <span class="text-[var(--text-secondary)]">{$_("positionsList.realizedPnl")}:</span>
                       <span
                         class="font-mono"
-                        class:text-[var(--success-color)]={pos.realizedPnl.gt(0)}
-                        class:text-[var(--danger-color)]={pos.realizedPnl.lt(0)}
+                        class:text-[var(--success-ink)]={pos.realizedPnl.gt(0)}
+                        class:text-[var(--danger-ink)]={pos.realizedPnl.lt(0)}
                         class:text-[var(--text-secondary)]={pos.realizedPnl.isZero()}
                       >
                         {pos.realizedPnl.gt(0) ? "+" : ""}{formatDynamicDecimal(pos.realizedPnl)}
@@ -685,7 +685,7 @@
                    fetch resolves: there is nothing to show in either case,
                    so neither gets a row. -->
               {#if tpSlState.isStale(pos.symbol)}
-                <div class="text-[10px] text-[var(--danger-color)] py-1" role="status">
+                <div class="text-[10px] text-[var(--danger-ink)] py-1" role="status">
                   {$_("chartView.tpSlStale", { values: { symbol: pos.symbol } })}
                 </div>
               {/if}
@@ -699,14 +699,14 @@
                   >
                   <span class="flex gap-2 font-mono">
                     {#if plans.profit}
-                      <span class="text-[var(--success-color)]"
+                      <span class="text-[var(--success-ink)]"
                         >TP {formatDynamicDecimal(
                           new Decimal(plans.profit.triggerPrice || 0),
                         )}</span
                       >
                     {/if}
                     {#if plans.loss}
-                      <span class="text-[var(--danger-color)]"
+                      <span class="text-[var(--danger-ink)]"
                         >SL {formatDynamicDecimal(
                           new Decimal(plans.loss.triggerPrice || 0),
                         )}</span
@@ -782,7 +782,7 @@
                   {$_("positionsList.flashClose")}
                 </button>
                 <button
-                  class="flex-1 py-1 text-[10px] bg-[var(--danger-color)] bg-opacity-10 hover:bg-opacity-20 text-[var(--danger-color)] rounded border border-[var(--danger-color)] border-opacity-30 transition-colors font-bold"
+                  class="flex-1 py-1 text-[10px] bg-[var(--danger-color)] bg-opacity-10 hover:bg-opacity-20 text-[var(--danger-ink)] rounded border border-[var(--danger-ink)] border-opacity-30 transition-colors font-bold"
                   onclick={() => handleClose(pos)}
                 >
                   {$_("positionsList.close")}
@@ -809,8 +809,8 @@
                 <span
                   class="font-bold text-lg leading-none"
                   aria-live="off"
-                  class:text-[var(--success-color)]={pos.unrealizedPnl.gt(0)}
-                  class:text-[var(--danger-color)]={pos.unrealizedPnl.lt(0)}
+                  class:text-[var(--success-ink)]={pos.unrealizedPnl.gt(0)}
+                  class:text-[var(--danger-ink)]={pos.unrealizedPnl.lt(0)}
                 >
                   {getPnlDisplay(pos, pnlMode)}
                 </span>

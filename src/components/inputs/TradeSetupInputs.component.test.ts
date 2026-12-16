@@ -323,8 +323,8 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         expect(host.textContent).not.toContain(getNestedTranslation(INCOME_LABEL));
         expect(host.textContent).toContain("+15 USDT");
         const estimate = host.querySelector('[data-testid="funding-estimate-24h"]');
-        expect(estimate?.classList.contains("text-[var(--danger-color)]")).toBe(true);
-        expect(estimate?.classList.contains("text-[var(--success-color)]")).toBe(false);
+        expect(estimate?.classList.contains("text-[var(--danger-ink)]")).toBe(true);
+        expect(estimate?.classList.contains("text-[var(--success-ink)]")).toBe(false);
     });
 
     it("calls a short's funding estimate income with the success class", () => {
@@ -336,8 +336,8 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         expect(host.textContent).toContain("-15 USDT");
         expect(host.textContent).not.toContain("+15 USDT");
         const estimate = host.querySelector('[data-testid="funding-estimate-24h"]');
-        expect(estimate?.classList.contains("text-[var(--success-color)]")).toBe(true);
-        expect(estimate?.classList.contains("text-[var(--danger-color)]")).toBe(false);
+        expect(estimate?.classList.contains("text-[var(--success-ink)]")).toBe(true);
+        expect(estimate?.classList.contains("text-[var(--danger-ink)]")).toBe(false);
     });
 
     it("normalizes mixed-case short directions", () => {

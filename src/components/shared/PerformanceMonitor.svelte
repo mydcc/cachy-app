@@ -434,7 +434,7 @@
     }
 
     .metric-card:hover {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
     }
 
@@ -515,7 +515,7 @@
 
     .tip.warning {
         background: color-mix(in srgb, var(--warning-color), transparent 90%);
-        border-left: 3px solid var(--warning-color);
+        border-left: 3px solid var(--warning-ink);
     }
 
     .tip.info {
@@ -525,7 +525,7 @@
 
     .tip.success {
         background: color-mix(in srgb, var(--success-color), transparent 90%);
-        border-left: 3px solid var(--success-color);
+        border-left: 3px solid var(--success-ink);
     }
 
     .tip-icon {

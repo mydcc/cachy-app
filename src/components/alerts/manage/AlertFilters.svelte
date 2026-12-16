@@ -244,7 +244,7 @@
         cursor: pointer;
     }
     .chip[aria-pressed="true"] {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
     }
     .sort {
         display: flex;

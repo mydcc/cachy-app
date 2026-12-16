@@ -333,7 +333,7 @@
                     <div
                         role="button"
                         tabindex="0"
-                        class="symbol-item flex flex-col items-center justify-center p-3 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--border-color)] hover:border-[var(--accent-color)] transition-all cursor-pointer relative"
+                        class="symbol-item flex flex-col items-center justify-center p-3 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-all cursor-pointer relative"
                         onclick={() => selectSymbol(s)}
                         onkeydown={(e) => e.key === "Enter" && selectSymbol(s)}
                     >

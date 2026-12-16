@@ -734,7 +734,7 @@
         overflow-wrap: anywhere;
     }
     .recipient--missing {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
     .banner {
         display: flex;
@@ -748,7 +748,7 @@
         line-height: 1.5;
     }
     .banner--refused {
-        border-left-color: var(--danger-color);
+        border-left-color: var(--danger-ink);
     }
     .banner span {
         color: var(--text-secondary);
@@ -797,7 +797,7 @@
     .refusals {
         font-size: 0.8rem;
         line-height: 1.5;
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
     .refusals ul {
         margin: var(--space-1) 0 0 0;

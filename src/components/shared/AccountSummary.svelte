@@ -174,7 +174,7 @@
   class="p-3 bg-[var(--bg-tertiary)] border-b border-[var(--border-primary)] flex flex-col gap-2 relative"
 >
   {#if error}
-    <div class="text-xs text-[var(--danger-color)] flex justify-between items-center gap-2">
+    <div class="text-xs text-[var(--danger-ink)] flex justify-between items-center gap-2">
       <span>{error}</span>
     </div>
   {/if}
@@ -191,7 +191,7 @@
     <button
       type="button"
       bind:this={triggerEl}
-      class="flex w-full justify-between items-center text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)] rounded"
+      class="flex w-full justify-between items-center text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)] rounded"
       aria-expanded={detailsOpen}
       aria-controls={detailsOpen ? ACCOUNT_DETAILS_PANEL_ID : undefined}
       onclick={handleTriggerClick}
@@ -259,8 +259,8 @@
     >
     <span
       class="text-sm font-bold"
-      class:text-[var(--success-color)]={new Decimal(pnl || 0).gt(0)}
-      class:text-[var(--danger-color)]={new Decimal(pnl || 0).lt(0)}
+      class:text-[var(--success-ink)]={new Decimal(pnl || 0).gt(0)}
+      class:text-[var(--danger-ink)]={new Decimal(pnl || 0).lt(0)}
       aria-live="off"
     >
       <!-- Ticking PnL should have aria-live="off" to prevent overwhelming screen reader users -->
@@ -268,7 +268,7 @@
       {currency}
       {#if pnlStale}
         <span
-          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-color)] border border-[var(--border-color)] ml-1"
+          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
           title={$_("positionsList.staleTotalHint")}
           data-track-id="stale-price-badge"
         >

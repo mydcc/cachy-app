@@ -272,7 +272,7 @@
           <span>{$_("dashboard.orderHistory.startDate")}:</span>
           <input
             type="date"
-            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-[10px] focus:border-[var(--accent-color)] outline-none"
+            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-[10px] focus:border-[var(--focus-ring-color)] outline-none"
             bind:value={customStartDate}
           />
         </label>
@@ -280,7 +280,7 @@
           <span>{$_("dashboard.orderHistory.endDate")}:</span>
           <input
             type="date"
-            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-[10px] focus:border-[var(--accent-color)] outline-none"
+            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-[10px] focus:border-[var(--focus-ring-color)] outline-none"
             bind:value={customEndDate}
           />
         </label>
@@ -309,11 +309,11 @@
   {#if loading && orders.length === 0}
     <div class="flex justify-center p-4">
       <div
-        class="animate-spin rounded-full h-5 w-5 border-b-2 border-[var(--accent-color)]"
+        class="animate-spin rounded-full h-5 w-5 border-b-2 border-[var(--accent-ink)]"
       ></div>
     </div>
   {:else if error}
-    <div class="text-xs text-[var(--danger-color)] p-2 text-center">
+    <div class="text-xs text-[var(--danger-ink)] p-2 text-center">
       {(error.startsWith("apiErrors.") || error.startsWith("bitunixErrors.")) && typeof $_ === "function" ? $_(error as TranslationKey) : error}
     </div>
   {:else if orders.length === 0}
@@ -324,12 +324,12 @@
     <div class="flex flex-col gap-2">
       {#each visibleOrders as order}
         <div
-          class="bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-color)] transition-colors"
+          class="bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-colors"
         >
           <div class="grid grid-cols-3 gap-1">
             <!-- Col 1: Identity & Time -->
             <div
-              class="flex flex-col justify-center border-r border-[var(--border-color)] border-opacity-30 pr-1 cursor-help relative focus:outline-none focus:ring-2 focus:ring-[var(--accent-color)] rounded"
+              class="flex flex-col justify-center border-r border-[var(--border-color)] border-opacity-30 pr-1 cursor-help relative focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)] rounded"
               onmouseenter={(e) => handleMouseEnter(e, order)}
               onmouseleave={handleMouseLeave}
               onkeydown={(e) => handleKeyDown(e, order)}
@@ -395,8 +395,8 @@
               {#if order.realizedPNL && !(new Decimal(order.realizedPNL || 0).isZero())}
                 <span
                   class="text-[10px] font-bold"
-                  class:text-[var(--success-color)]={new Decimal(order.realizedPNL || 0).gt(0)}
-                  class:text-[var(--danger-color)]={new Decimal(order.realizedPNL || 0).lt(0)}
+                  class:text-[var(--success-ink)]={new Decimal(order.realizedPNL || 0).gt(0)}
+                  class:text-[var(--danger-ink)]={new Decimal(order.realizedPNL || 0).lt(0)}
                 >
                   {new Decimal(order.realizedPNL || 0).gt(0)
                     ? "+"
@@ -417,7 +417,7 @@
       {#if hasLocalMore || hasMore}
         <button
           type="button"
-          class="w-full py-2 text-xs font-bold text-[var(--accent-color)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] rounded mt-2 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+          class="w-full py-2 text-xs font-bold text-[var(--accent-ink)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] rounded mt-2 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
           onclick={handleLoadMore}
           disabled={loading || loadingMore}
         >

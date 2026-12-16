@@ -66,7 +66,7 @@
     >
       <!-- Header -->
       <div class="flex items-start gap-4">
-        <div class="p-3 bg-[var(--accent-color)]/10 text-[var(--accent-color)] rounded-xl shrink-0">
+        <div class="p-3 bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] rounded-xl shrink-0">
           <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             <path d="M12 8v4"/>
@@ -114,7 +114,7 @@
       </div>
 
       {#if errorMessage}
-        <div class="p-3 rounded-lg bg-[var(--danger-color)]/10 text-[var(--danger-color)] text-xs font-medium">
+        <div class="p-3 rounded-lg bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] text-xs font-medium">
           {errorMessage}
         </div>
       {/if}

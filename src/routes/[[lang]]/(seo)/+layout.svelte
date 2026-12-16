@@ -39,9 +39,9 @@
 
       <div class="flex items-center gap-4">
          <nav class="hidden md:flex gap-6 text-sm font-medium">
-            <a href={lang === 'de' ? '/de/academy' : '/academy'} class="hover:text-[var(--accent-color)] transition-colors">{dict.app.academy}</a>
-            <a href={lang === 'de' ? '/de/guide' : '/guide'} class="hover:text-[var(--accent-color)] transition-colors">{dict.app.guideButton}</a>
-            <a href={lang === 'de' ? '/de/whitepaper' : '/whitepaper'} class="hover:text-[var(--accent-color)] transition-colors">{dict.app.whitepaper}</a>
+            <a href={lang === 'de' ? '/de/academy' : '/academy'} class="hover:text-[var(--accent-ink)] transition-colors">{dict.app.academy}</a>
+            <a href={lang === 'de' ? '/de/guide' : '/guide'} class="hover:text-[var(--accent-ink)] transition-colors">{dict.app.guideButton}</a>
+            <a href={lang === 'de' ? '/de/whitepaper' : '/whitepaper'} class="hover:text-[var(--accent-ink)] transition-colors">{dict.app.whitepaper}</a>
          </nav>
 
          <a href="/" class="bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)] px-4 py-2 rounded-lg text-sm font-bold hover:bg-[var(--btn-accent-hover-bg)] transition-all flex items-center gap-2 shadow-lg">
@@ -63,7 +63,7 @@
         <div class="flex justify-center gap-6 mb-4">
            <a href={lang === 'de' ? '/de/changelog' : '/changelog'} class="hover:text-[var(--text-primary)] transition-colors">{dict.app.changelogTitle}</a>
            <a href={lang === 'de' ? '/de/privacy' : '/privacy'} class="hover:text-[var(--text-primary)] transition-colors">{dict.app.privacyLegal}</a>
-           <a href="https://deepwiki.com/mydcc/cachy-app" target="_blank" rel="noopener noreferrer" class="text-[var(--text-secondary)] hover:text-[var(--accent-color)] transition-colors flex items-center gap-1">
+           <a href="https://deepwiki.com/mydcc/cachy-app" target="_blank" rel="noopener noreferrer" class="text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors flex items-center gap-1">
               {@html icons.deepwiki}
               {dict.app.deepwiki}
            </a>

@@ -143,8 +143,8 @@
     preview === null || preview.entryShift.isZero()
       ? "text-[var(--text-secondary)]"
       : preview.worsensEntry
-        ? "text-[var(--warning-color)]"
-        : "text-[var(--success-color)]",
+        ? "text-[var(--warning-ink)]"
+        : "text-[var(--success-ink)]",
   );
 
   /*
@@ -242,7 +242,7 @@
     />
   </div>
   {#if draftErrorKey}
-    <p role="alert" class="text-[10px] text-[var(--danger-color)]">{$_(draftErrorKey)}</p>
+    <p role="alert" class="text-[10px] text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
   {/if}
 
   <RangeSlider
@@ -273,7 +273,7 @@
         {$_("positionsList.riskUnderStop")}: {riskText} {#if riskPctText}<span class="opacity-80">({riskPctText}%)</span>{/if}
       </p>
     {:else if stopPrice === null || stopPrice === undefined}
-      <p class="text-[var(--warning-color)]}">
+      <p class="text-[var(--warning-ink)]}">
         {$_("positionsList.noStopAttached")}
       </p>
     {/if}

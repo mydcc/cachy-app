@@ -421,8 +421,8 @@
     }
 
     .veto-chip {
-        border-color: var(--warning-color);
-        color: var(--warning-color);
+        border-color: var(--warning-ink);
+        color: var(--warning-ink);
     }
 
     .rule-name {
@@ -449,7 +449,7 @@
     }
 
     .row-select:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 1px;
     }
 
@@ -471,7 +471,7 @@
     }
 
     .status-armed {
-        color: var(--accent-color);
+        color: var(--accent-ink);
     }
 
     .status-expired {
@@ -483,7 +483,7 @@
     }
 
     .status-fired {
-        color: var(--success-color);
+        color: var(--success-ink);
     }
 
     .fired-count,
@@ -495,7 +495,7 @@
     }
 
     .broken-badge {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
 
     .suspended-badge {
@@ -523,12 +523,12 @@
     }
 
     .row-icon-button:hover {
-        color: var(--accent-color);
+        color: var(--accent-ink);
     }
 
     /* Borderless and unpadded, these had no visible focus of their own. */
     .row-icon-button:focus-visible {
-        outline: 2px solid var(--accent-color);
+        outline: 2px solid var(--focus-ring-color);
         outline-offset: 1px;
         border-radius: var(--radius-sm);
     }
@@ -539,7 +539,7 @@
     }
 
     .row-icon-button.danger:hover {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
 
     .row-icon-button:disabled {
@@ -562,9 +562,9 @@
         gap: var(--space-2);
         flex-wrap: wrap;
         padding: var(--space-2);
-        border: 1px solid var(--warning-color);
+        border: 1px solid var(--warning-ink);
         border-radius: var(--radius-sm);
-        color: var(--warning-color);
+        color: var(--warning-ink);
         font-size: 0.75rem;
     }
 
@@ -579,8 +579,8 @@
     }
 
     .confirm-btn.danger {
-        border-color: var(--danger-color);
-        color: var(--danger-color);
+        border-color: var(--danger-ink);
+        color: var(--danger-ink);
     }
 
     .details-row summary {

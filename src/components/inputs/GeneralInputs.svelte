@@ -387,8 +387,8 @@
     white-space: nowrap;
   }
   .fee-badge[data-provenance="broker"] {
-    color: var(--accent-color);
-    border-color: var(--accent-color);
+    color: var(--accent-ink);
+    border-color: var(--accent-ink);
   }
   .fee-badge[data-provenance="manual"] {
     color: var(--text-secondary);

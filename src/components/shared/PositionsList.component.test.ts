@@ -417,9 +417,9 @@ describe("FEAT-0808 — a bot-opened position carries a badge back to the Bots t
         const row = host.querySelector<HTMLElement>('[data-position-id="paper-pos-1"]');
         expect(row).not.toBeNull();
         // Token-exact on purpose: the row always carries
-        // `hover:border-[var(--accent-color)]`, so a substring match would
+        // `hover:border-[var(--accent-ink)]`, so a substring match would
         // pass even with the highlight broken.
-        expect(row!.className.split(/\s+/)).toContain("border-[var(--accent-color)]");
+        expect(row!.className.split(/\s+/)).toContain("border-[var(--accent-ink)]");
     });
 
     it("scrolls a late-arriving highlighted row into view", async () => {

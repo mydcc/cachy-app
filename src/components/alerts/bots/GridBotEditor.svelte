@@ -948,7 +948,7 @@
                 bind:value={symbol}
                 aria-invalid={refusalField === `${idPrefix}-symbol` ? "true" : "false"}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 uppercase text-[var(--text-primary)]"
-                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-symbol`}
+                class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-symbol`}
             />
         </label>
 
@@ -1040,7 +1040,7 @@
                 bind:value={lowerPrice}
                 aria-invalid={refusalField === `${idPrefix}-lower` ? "true" : "false"}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-lower`}
+                class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-lower`}
             />
         </label>
 
@@ -1070,7 +1070,7 @@
                         bind:value={belowPct}
                         aria-invalid={refusalField === `${idPrefix}-below` ? "true" : "false"}
                         class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-below`}
+                        class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-below`}
                     />
                 {:else if field.suffix === "above"}
                     <input
@@ -1080,7 +1080,7 @@
                         bind:value={abovePct}
                         aria-invalid={refusalField === `${idPrefix}-above` ? "true" : "false"}
                         class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-above`}
+                        class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-above`}
                     />
                 {:else}
                     <input
@@ -1090,7 +1090,7 @@
                         bind:value={stopPct}
                         aria-invalid={refusalField === `${idPrefix}-stop` ? "true" : "false"}
                         class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-stop`}
+                        class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-stop`}
                     />
                 {/if}
             </label>
@@ -1106,7 +1106,7 @@
                 bind:value={levelCountRaw}
                 aria-invalid={refusalField === `${idPrefix}-levels` ? "true" : "false"}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-levels`}
+                class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-levels`}
             />
             {#if levelSplit !== null}
                 <span class="text-xs text-[var(--text-secondary)]" data-testid="grid-level-split">
@@ -1145,7 +1145,7 @@
                 bind:value={quoteBudget}
                 aria-invalid={refusalField === `${idPrefix}-budget` ? "true" : "false"}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-budget`}
+                class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-budget`}
             />
         </label>
 
@@ -1159,7 +1159,7 @@
                 oninput={(event) => (leverageTyped = event.currentTarget.value)}
                 aria-invalid={refusalField === `${idPrefix}-leverage` || !leverageValid ? "true" : "false"}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-leverage` || !leverageValid}
+                class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-leverage` || !leverageValid}
             />
             <InfoTip text={t("settings.automation.grid.leverageHint")} />
         </label>
@@ -1207,7 +1207,7 @@
 
     {#if preview.ok && (preview.lowerMovedInward || preview.upperMovedInward)}
         <p
-            class="text-xs text-[var(--warning-color)]"
+            class="text-xs text-[var(--warning-ink)]"
             role="status"
             data-testid="grid-step-rounding-notice"
         >
@@ -1220,7 +1220,7 @@
 
     {#if preview.ok && preview.spacingBelowFee && preview.narrowestSpacingPct && preview.minViableSpacingPct}
         <p
-            class="text-xs text-[var(--warning-color)] rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-2"
+            class="text-xs text-[var(--warning-ink)] rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-2"
             role="status"
             data-testid="grid-fee-warning"
         >
@@ -1248,7 +1248,7 @@
                 <button
                     type="button"
                     data-testid="grid-trigger-remove"
-                    class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-xs text-[var(--danger-color)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                    class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-xs text-[var(--danger-ink)] hover:bg-[var(--bg-tertiary)] transition-colors"
                     onclick={removeStartTrigger}
                 >
                     {t("settings.automation.grid.startTriggerRemove")}
@@ -1298,7 +1298,7 @@
                                 bind:value={triggerRow.value}
                                 aria-invalid={refusalField === `${idPrefix}-trigger-value` ? "true" : "false"}
                                 class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
-                                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-trigger-value`}
+                                class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-trigger-value`}
                             />
                         </label>
                     </div>
@@ -1361,7 +1361,7 @@
                         data-testid="grid-trail-max"
                         aria-invalid={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid ? "true" : "false"}
                         class="w-24 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid}
+                        class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid}
                     />
                 </label>
                 <label class="flex flex-col gap-1 text-sm" for={`${idPrefix}-trail-limit`}>
@@ -1376,7 +1376,7 @@
                         data-testid="grid-trail-limit"
                         aria-invalid={refusalField === `${idPrefix}-trail-limit` ? "true" : "false"}
                         class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
-                        class:border-[var(--danger-color)]={refusalField === `${idPrefix}-trail-limit`}
+                        class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-trail-limit`}
                     />
                 </label>
             </div>
@@ -1414,7 +1414,7 @@
                 <button
                     type="button"
                     data-testid="grid-trend-remove"
-                    class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-xs text-[var(--danger-color)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                    class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-xs text-[var(--danger-ink)] hover:bg-[var(--bg-tertiary)] transition-colors"
                     onclick={removeTrendFilter}
                 >
                     {t("settings.automation.grid.trendFilterRemove")}
@@ -1464,7 +1464,7 @@
                                 bind:value={trendRow.value}
                                 aria-invalid={refusalField === `${idPrefix}-trend-value` ? "true" : "false"}
                                 class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
-                                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-trend-value`}
+                                class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-trend-value`}
                             />
                         </label>
                     </div>
@@ -1534,13 +1534,13 @@
                                 bind:value={row.value}
                                 aria-invalid={refusalField === `${idPrefix}-stopout-${idx}-value` ? "true" : "false"}
                                 class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
-                                class:border-[var(--danger-color)]={refusalField === `${idPrefix}-stopout-${idx}-value`}
+                                class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-stopout-${idx}-value`}
                             />
                         </label>
                     {/if}
                     <button
                         type="button"
-                        class="rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-xs text-[var(--danger-color)] hover:bg-[var(--bg-tertiary)] transition-colors"
+                        class="rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-xs text-[var(--danger-ink)] hover:bg-[var(--bg-tertiary)] transition-colors"
                         onclick={() => removeStopOutRow(idx)}
                     >
                         {t("settings.automation.grid.stopOutRemove")}
@@ -1571,7 +1571,7 @@
             {#if liquidationGate?.verdict === "refused"}
                 <!-- FEAT-0874 — the runtime refuses this start; say so before it is tried. -->
                 <div
-                    class="flex flex-col gap-1 text-[var(--danger-color)]"
+                    class="flex flex-col gap-1 text-[var(--danger-ink)]"
                     role="alert"
                     data-testid="grid-liquidation-gate"
                 >
@@ -1616,7 +1616,7 @@
     {#snippet liquidationWarning(liq: GridLiquidationPreview, stopPrice: Decimal | null)}
         {#if liq.insideRange || liq.beforeStopOut || liq.aboveMaxLeverage}
             <ul
-                class="list-disc pl-4 text-[var(--danger-color)]"
+                class="list-disc pl-4 text-[var(--danger-ink)]"
                 role="alert"
                 data-testid="grid-liquidation-warning"
             >
@@ -1660,7 +1660,7 @@
         <p>{t("settings.automation.grid.stopOutHint")}</p>
         {#if liquidationRisks.length > 0}
             <!-- FEAT-0874 — a liquidation nothing can check is accepted by name. -->
-            <div class="text-sm text-[var(--warning-color)]" data-testid="grid-liquidation-risk">
+            <div class="text-sm text-[var(--warning-ink)]" data-testid="grid-liquidation-risk">
                 <p>{t("settings.automation.grid.liquidationRiskTitle")}</p>
                 <ul class="list-disc pl-4">
                     {#each liquidationRisks as risk (risk)}
@@ -1684,7 +1684,7 @@
                  and behind the backdrop, so a refusal rendered down there reads
                  as a dialog that does nothing. -->
             <p
-                class="text-sm text-[var(--danger-color)]"
+                class="text-sm text-[var(--danger-ink)]"
                 role="alert"
                 data-testid="grid-start-refusal"
             >
@@ -1711,7 +1711,7 @@
 
     {#if refusalMessage && !pendingStartDoc}
         <p
-            class="text-sm text-[var(--danger-color)]"
+            class="text-sm text-[var(--danger-ink)]"
             role="alert"
             data-testid="grid-editor-refusal"
         >

@@ -255,7 +255,7 @@ describe("FEAT-0808 — the sidebar's bot glue, end to end", () => {
         const positionId = paperState.positions[0].positionId;
         const row = host.querySelector<HTMLElement>(`[data-position-id="${positionId}"]`);
         expect(row).not.toBeNull();
-        expect(row!.className.split(/\s+/)).toContain("border-[var(--accent-color)]");
+        expect(row!.className.split(/\s+/)).toContain("border-[var(--accent-ink)]");
 
         // The badge on that row names the bot and links back to the Bots tab.
         const badge = row!.querySelector<HTMLButtonElement>('[data-testid="bot-owner-badge"]');

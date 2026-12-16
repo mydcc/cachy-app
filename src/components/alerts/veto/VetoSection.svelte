@@ -222,7 +222,7 @@
     }
     .refusal {
         margin: 0;
-        color: var(--danger-color);
+        color: var(--danger-ink);
         font-size: var(--text-xs);
     }
     .remove {
@@ -235,7 +235,7 @@
         cursor: pointer;
     }
     .remove:hover {
-        border-color: var(--danger-color);
-        color: var(--danger-color);
+        border-color: var(--danger-ink);
+        color: var(--danger-ink);
     }
 </style>

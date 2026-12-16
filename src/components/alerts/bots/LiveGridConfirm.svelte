@@ -127,12 +127,12 @@
             <dd data-testid={`live-fact-${key}`}>{limitText(key)}</dd>
         {/each}
     </dl>
-    <p class="text-xs text-[var(--warning-color)]">{$_("botsList.grid.runLive.warning")}</p>
+    <p class="text-xs text-[var(--warning-ink)]">{$_("botsList.grid.runLive.warning")}</p>
     {#if refusal}
-        <p class="text-xs text-[var(--danger-color)]" role="alert">{$_(refusal)}</p>
+        <p class="text-xs text-[var(--danger-ink)]" role="alert">{$_(refusal)}</p>
     {/if}
     {#if offer}
-        <ul class="list-disc pl-4 text-xs text-[var(--warning-color)]" data-testid="live-grid-risks">
+        <ul class="list-disc pl-4 text-xs text-[var(--warning-ink)]" data-testid="live-grid-risks">
             {#each offer.keys as key (key)}
                 <li>{$_(key)}</li>
             {/each}
@@ -154,7 +154,7 @@
         flex-direction: column;
         gap: var(--space-2);
         padding: var(--space-3);
-        border: 1px solid var(--danger-color);
+        border: 1px solid var(--danger-ink);
         border-radius: var(--radius-sm);
         background: var(--bg-secondary);
     }

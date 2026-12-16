@@ -72,16 +72,27 @@
   --scrollbar-track: var(--blue-900);
   --text-primary: var(--blue-100);
   --text-secondary: #a0adc0; /* WCAG 1.4.3: lighter than --blue-300, which was 4.04:1 on --bg-tertiary */
-  --text-tertiary: var(--blue-600);
+  --text-tertiary: var(--text-secondary);
   --border-color: var(--blue-800);
   /* Input boundary: defaults to --text-secondary (readable on both the field
      fill and the page); a theme can override it if its text-secondary is dim. */
   --input-border-color: var(--text-secondary);
   --accent-color: var(--sky-500);
   --accent-color-hover: var(--sky-400);
+  /*
+   * Focus indicators need 3:1 against every surface (WCAG 1.4.11). The accent
+   * works in most themes; the four where it dissolves into a surface override
+   * it below. Gated by themes.buttonContrast.test.ts.
+   */
+  --focus-ring-color: var(--accent-color);
   --success-color: var(--green-500);
   --danger-color: var(--red-500);
   --warning-color: var(--yellow-400);
+  /* Semantic ink (ADR-0038): text and icons on surfaces, AA 4.5:1 across every surface. */
+  --accent-ink: #3eb7ed;
+  --danger-ink: #f58f8f;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --nav-hover-bg: var(--blue-800);
   --shadow-tooltip: 0 30px 90px -20px rgba(0, 0, 0, 0.5);
   --text-on-accent: var(--blue-950);
@@ -386,6 +397,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: #166534;
   --danger-color: #b91c1c;
   --warning-color: #953800;
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 10px 40px -10px rgba(0, 0, 0, 0.1);
   --text-on-accent: var(--pure-white);
   --text-on-success: var(--pure-white);
@@ -485,14 +500,19 @@ html[data-density="wide"] .input-field.input-field-sm {
   --scrollbar-track: var(--bg-secondary);
   --text-primary: var(--purple-light);
   --text-secondary: var(--highlight-meteorite);
-  --text-tertiary: var(--core-meteorite);
+  --text-tertiary: var(--text-secondary);
   --border-color: #2b1f99;
   /* Sharper borders for better separation */
   --accent-color: var(--core-blue-pro);
   --accent-color-hover: var(--accent-hover-derived);
+  --focus-ring-color: var(--text-primary);
   --success-color: var(--core-green-free);
   --danger-color: var(--core-red-insights);
   --warning-color: var(--highlight-red-alt);
+  --accent-ink: #8998ff;
+  --danger-ink: #f37b8c;
+  --success-ink: #2fb1a8;
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px rgba(12, 8, 47, 0.5);
   --text-on-accent: var(--purple-light);
   --text-on-success: var(--purple-light);
@@ -592,15 +612,20 @@ html[data-density="wide"] .input-field.input-field-sm {
   --scrollbar-thumb: var(--bg-tertiary);
   --scrollbar-track: var(--bg-secondary);
   --text-primary: var(--blue-pro-light);
-  --text-secondary: var(--highlight-blue-pro-alt);
-  --text-tertiary: var(--core-meteorite);
+  --text-secondary: #e6ecff;
+  --text-tertiary: var(--text-primary);
   --border-color: #1a2a6c;
   /* Sharper borders for better separation */
   --accent-color: var(--core-blue-pro);
   --accent-color-hover: var(--accent-hover-derived);
+  --focus-ring-color: var(--text-primary);
   --success-color: var(--core-green-free);
   --danger-color: var(--core-red-insights);
   --warning-color: var(--highlight-red-alt);
+  --accent-ink: #e7eaff;
+  --danger-ink: #fde5e9;
+  --success-ink: #d6f0ee;
+  --warning-ink: #ffe3f0;
   --shadow-tooltip: 0 30px 90px -20px rgba(8, 16, 63, 0.5);
   --text-on-accent: var(--blue-pro-light);
   --text-on-success: var(--blue-pro-light);
@@ -698,7 +723,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   --text-primary: var(--red-insights-light);
   --text-secondary: var(--highlight-red-alt);
-  --text-tertiary: var(--core-meteorite);
+  --text-tertiary: var(--text-secondary);
 
   --border-color: #3e1436;
 
@@ -708,6 +733,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--core-green-free);
   --danger-color: var(--core-red-insights);
   --warning-color: var(--highlight-red-alt);
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
 
   --shadow-tooltip: 0 30px 90px -20px rgba(15, 5, 35, 0.5);
 
@@ -813,7 +842,7 @@ html[data-density="wide"] .input-field.input-field-sm {
 
   --text-primary: var(--green-free-light);
   --text-secondary: var(--highlight-green-alt);
-  --text-tertiary: var(--core-meteorite);
+  --text-tertiary: var(--text-secondary);
 
   --border-color: #0d3840;
 
@@ -823,6 +852,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--core-green-free);
   --danger-color: var(--core-red-insights);
   --warning-color: var(--highlight-red-alt);
+  --accent-ink: var(--accent-color);
+  --danger-ink: #ee4c62;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
 
   --shadow-tooltip: 0 30px 90px -20px rgba(0, 32, 57, 0.5);
 
@@ -897,13 +930,17 @@ html[data-density="wide"] .input-field.input-field-sm {
   --scrollbar-track: var(--gray-900);
   --text-primary: var(--gray-200);
   --text-secondary: var(--gray-400);
-  --text-tertiary: var(--gray-600);
+  --text-tertiary: var(--text-secondary);
   --border-color: var(--gray-600);
   --accent-color: var(--lime-300);
   --accent-color-hover: var(--lime-400);
   --success-color: var(--lime-300);
   --danger-color: var(--gray-500);
   --warning-color: var(--orange-500);
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --nav-hover-bg: var(--gray-700);
   --shadow-tooltip: 0 30px 90px -20px rgba(0, 0, 0, 0.7);
   --text-on-accent: var(--gray-900);
@@ -970,6 +1007,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--green-400);
   --danger-color: var(--red-500);
   --warning-color: var(--yellow-400);
+  --accent-ink: var(--accent-color);
+  --danger-ink: #ff1c1c;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px rgba(0, 0, 0, 0.7);
   --text-on-accent: var(--matrix-base);
   --text-on-success: var(--matrix-base);
@@ -1036,6 +1077,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--green);
   --danger-color: var(--red);
   --warning-color: var(--yellow);
+  --accent-ink: #ff94d1;
+  --danger-ink: #ff9b9b;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px rgba(0, 0, 0, 0.7);
   --text-on-accent: var(--dark-purple-800);
   --text-on-success: var(--dark-purple-800);
@@ -1106,6 +1151,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--green);
   --danger-color: var(--red);
   --warning-color: var(--yellow);
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px rgba(0, 0, 0, 0.1);
   --text-on-accent: var(--base3);
   --text-on-success: var(--base3);
@@ -1170,6 +1219,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--aurora-green);
   --danger-color: var(--aurora-red);
   --warning-color: var(--aurora-yellow);
+  --accent-ink: #8fc4d3;
+  --danger-ink: #dfb0b5;
+  --success-ink: #abc496;
+  --warning-ink: var(--warning-color);
   --text-on-accent: var(--polar-night-1);
   --text-on-success: var(--polar-night-1);
   --text-on-danger: var(--polar-night-1);
@@ -1242,6 +1295,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--gruv-green-bright);
   --danger-color: var(--gruv-red-bright);
   --warning-color: var(--gruv-yellow-bright);
+  --accent-ink: var(--accent-color);
+  --danger-ink: #fc7c6d;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--gruv-dark0-hard);
   --text-on-success: var(--gruv-dark0-hard);
@@ -1307,9 +1364,14 @@ html[data-density="wide"] .input-field.input-field-sm {
   --border-color: var(--mono-bg-light);
   --accent-color: var(--mono-pink);
   --accent-color-hover: var(--mono-pink-light);
+  --focus-ring-color: var(--accent-color-hover);
   --success-color: var(--mono-green);
   --danger-color: var(--mono-red);
   --warning-color: var(--mono-yellow);
+  --accent-ink: #fc8ab3;
+  --danger-ink: #f89191;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--mono-bg-dark);
   --text-on-success: var(--mono-bg-dark);
@@ -1377,6 +1439,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--tokyo-green);
   --danger-color: var(--tokyo-red);
   --warning-color: var(--tokyo-yellow);
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--tokyo-bg);
   --text-on-success: var(--tokyo-bg);
@@ -1445,6 +1511,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--ever-green);
   --danger-color: var(--ever-red);
   --warning-color: var(--ever-yellow);
+  --accent-ink: var(--accent-color);
+  --danger-ink: #e98f91;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--ever-bg);
   --text-on-success: var(--ever-bg);
@@ -1513,6 +1583,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--green);
   --danger-color: var(--red);
   --warning-color: var(--yellow);
+  --accent-ink: #5ca8dd;
+  --danger-ink: #ea8482;
+  --success-ink: #99a929;
+  --warning-ink: #c19c29;
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--base03);
   --text-on-success: var(--base03);
@@ -1583,6 +1657,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--cat-green);
   --danger-color: var(--cat-red);
   --warning-color: var(--cat-yellow);
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--cat-base);
   --text-on-success: var(--cat-base);
@@ -1649,6 +1727,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--one-green);
   --danger-color: var(--one-red);
   --warning-color: var(--one-yellow);
+  --accent-ink: #64b1ef;
+  --danger-ink: #e8949a;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--one-bg);
   --text-on-success: var(--one-bg);
@@ -1716,9 +1798,14 @@ html[data-density="wide"] .input-field.input-field-sm {
   --border-color: var(--obsidian-border);
   --accent-color: var(--obsidian-blue);
   --accent-color-hover: var(--obsidian-blue-light);
+  --focus-ring-color: var(--accent-color-hover);
   --success-color: var(--obsidian-green);
   --danger-color: var(--obsidian-red);
   --warning-color: var(--obsidian-yellow);
+  --accent-ink: #65aeff;
+  --danger-ink: #fc878b;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--obsidian-white);
   --text-on-success: var(--obsidian-bg);
@@ -1783,6 +1870,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--drac-soft-green);
   --danger-color: var(--drac-soft-red);
   --warning-color: var(--drac-soft-yellow);
+  --accent-ink: #e7a2c3;
+  --danger-ink: #eaa5a5;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--drac-soft-bg);
   --text-on-success: var(--drac-soft-bg);
@@ -1852,6 +1943,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--ayu-added);
   --danger-color: var(--ayu-error);
   --warning-color: var(--ayu-func);
+  --accent-ink: #74ccff;
+  --danger-ink: #eeb3b3;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--ayu-bg);
   --text-on-success: var(--ayu-bg);
@@ -1923,6 +2018,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--cobalt-green);
   --danger-color: var(--cobalt-red);
   --warning-color: var(--cobalt-orange);
+  --accent-ink: var(--accent-color);
+  --danger-ink: #ff9182;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--cobalt-bg);
   --text-on-success: var(--cobalt-bg);
@@ -1993,6 +2092,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--owl-green);
   --danger-color: var(--owl-red);
   --warning-color: var(--owl-yellow);
+  --accent-ink: var(--accent-color);
+  --danger-ink: #ff7777;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--owl-bg);
   --text-on-success: var(--owl-bg);
@@ -2055,6 +2158,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--midnight-success);
   --danger-color: var(--midnight-error);
   --warning-color: var(--midnight-warning);
+  --accent-ink: var(--accent-color);
+  --danger-ink: #e36462;
+  --success-ink: #4d9d5c;
+  --warning-ink: var(--warning-color);
   --shadow-tooltip: 0 30px 90px -20px var(--black-transparent);
   --text-on-accent: var(--midnight-bg-main);
   --text-on-success: var(--midnight-text-primary);
@@ -2122,6 +2229,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--ayu-light-green);
   --danger-color: var(--ayu-light-red);
   --warning-color: var(--ayu-light-orange);
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --text-on-accent: var(--ayu-light-bg);
   --text-on-success: #ffffff;
   --text-on-danger: #ffffff;
@@ -2188,6 +2299,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--ayu-mirage-green);
   --danger-color: var(--ayu-mirage-red);
   --warning-color: var(--ayu-mirage-orange);
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --text-on-accent: var(--ayu-mirage-bg);
   --text-on-success: var(--ayu-mirage-bg);
   --text-on-danger: var(--ayu-mirage-bg);
@@ -2260,6 +2375,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--gh-dark-green);
   --danger-color: var(--gh-dark-red);
   --warning-color: var(--gh-dark-orange);
+  --accent-ink: var(--accent-color);
+  --danger-ink: #f9746d;
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --text-on-accent: var(--gh-dark-white);
   --text-on-success: var(--gh-dark-bg);
   --text-on-danger: var(--gh-dark-white);
@@ -2338,6 +2457,10 @@ html[data-density="wide"] .input-field.input-field-sm {
   --success-color: var(--gh-light-green);
   --danger-color: var(--gh-light-red);
   --warning-color: var(--gh-light-orange);
+  --accent-ink: var(--accent-color);
+  --danger-ink: var(--danger-color);
+  --success-ink: var(--success-color);
+  --warning-ink: var(--warning-color);
   --text-on-accent: var(--gh-light-white);
   --text-on-success: var(--gh-light-white);
   --text-on-danger: var(--gh-light-white);
@@ -2448,7 +2571,7 @@ textarea.input-field {
 }
 
 .input-field.invalid {
-  border-color: var(--danger-color);
+  border-color: var(--danger-ink);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger-color) 40%, transparent);
 }
 
@@ -2594,7 +2717,7 @@ input[type="number"] {
 }
 
 .spin-btn:hover {
-  color: var(--accent-color);
+  color: var(--accent-ink);
   opacity: 1;
   transform: scale(1.15);
 }
@@ -2713,7 +2836,9 @@ input[type="number"] {
  */
 .btn-base:disabled,
 .btn-base[aria-disabled="true"] {
-  opacity: 0.6;
+  /* 0.6 left the label under 3:1 on light and muted surfaces; 0.75 still
+     reads as disabled and clears the inactive-control floor in every theme. */
+  opacity: 0.75;
   cursor: not-allowed;
 }
 
@@ -2795,12 +2920,12 @@ input[type="number"] {
 .btn-base.btn-outline {
   background-color: var(--bg-tertiary);
   color: var(--text-primary);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--input-border-color);
 }
 
 .btn-base.btn-outline:hover:not(:disabled):not([aria-disabled="true"]) {
   background-color: var(--bg-secondary);
-  border-color: var(--accent-color);
+  border-color: var(--accent-ink);
 }
 
 /*
@@ -2810,7 +2935,7 @@ input[type="number"] {
  */
 .btn-base.btn-ghost {
   background-color: transparent;
-  color: var(--accent-color);
+  color: var(--accent-ink);
 }
 
 .btn-base.btn-ghost:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -2819,7 +2944,7 @@ input[type="number"] {
 
 .btn-base.btn-ghost-danger {
   background-color: transparent;
-  color: var(--danger-color);
+  color: var(--danger-ink);
 }
 
 .btn-base.btn-ghost-danger:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -2838,7 +2963,7 @@ input[type="number"] {
 }
 
 .btn-base.btn-ghost-muted:hover:not(:disabled):not([aria-disabled="true"]) {
-  color: var(--accent-color);
+  color: var(--accent-ink);
 }
 
 /*
@@ -2863,8 +2988,8 @@ input[type="number"] {
  */
 .btn-base.btn-outline-accent {
   background-color: transparent;
-  border: 1px solid var(--accent-color);
-  color: var(--accent-color);
+  border: 1px solid var(--accent-ink);
+  color: var(--accent-ink);
 }
 
 .btn-base.btn-outline-accent:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -2947,12 +3072,12 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 
 .copy-btn:hover,
 .price-fetch-btn:hover {
-  color: var(--success-color);
+  color: var(--success-ink);
 }
 
 /* New class for accent-colored icon buttons */
 .btn-icon-accent {
-  color: var(--accent-color);
+  color: var(--accent-ink);
   transition: color 0.2s;
 }
 
@@ -3043,7 +3168,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 
 .copy-feedback,
 .save-feedback {
-  color: var(--success-color);
+  color: var(--success-ink);
   font-size: 0.8rem;
   visibility: hidden;
   opacity: 0;
@@ -3329,7 +3454,7 @@ textarea:focus {
   /* The full accent, not a 30 % tint: a focus ring has to stand out from the
      field around it (WCAG 1.4.11), and a tint of the accent over a dark panel
      barely does. Still a token, so every theme keeps its own colour. */
-  box-shadow: 0 0 0 2px var(--accent-color);
+  box-shadow: 0 0 0 2px var(--focus-ring-color);
   transition: box-shadow var(--transition-fast);
 }
 
@@ -3393,7 +3518,7 @@ svg {
 /* Price Flash Animations */
 @keyframes flash-green-text {
   0% {
-    color: var(--success-color);
+    color: var(--success-ink);
     transform: scale(1.1);
   }
 
@@ -3405,7 +3530,7 @@ svg {
 
 @keyframes flash-red-text {
   0% {
-    color: var(--danger-color);
+    color: var(--danger-ink);
     transform: scale(1.1);
   }
 
@@ -3434,7 +3559,7 @@ svg {
 }
 
 .text-link {
-  color: var(--accent-color);
+  color: var(--accent-ink);
   font-size: var(--text-sm);
   text-decoration: none;
 }

@@ -300,12 +300,12 @@
 
     .stat-value.positive,
     .mini-value.positive {
-        color: var(--success-color);
+        color: var(--success-ink);
     }
 
     .stat-value.negative,
     .mini-value.negative {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
 
     .stat-value.neutral {

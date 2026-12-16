@@ -229,7 +229,7 @@
           from the venue snapshot — never presented as live.
         -->
         <span
-          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-color)] border border-[var(--border-color)] ml-1"
+          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
           title={$_("positionsList.stalePriceHint")}
         >
           {$_("positionsList.stalePriceBadge")}
@@ -251,7 +251,7 @@
     {/if}
 
     {#if error}
-      <p class="text-xs text-[var(--danger-color)]">{error}</p>
+      <p class="text-xs text-[var(--danger-ink)]">{error}</p>
     {/if}
 
     <div class="flex gap-2 justify-end">

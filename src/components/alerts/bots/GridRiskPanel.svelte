@@ -427,11 +427,11 @@
     }
 
     .tile-danger {
-        border-color: var(--danger-color);
+        border-color: var(--danger-ink);
     }
 
     .tile-danger .tile-row {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
 
     .tile-label {

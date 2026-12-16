@@ -138,15 +138,15 @@
 
     <div class="flex items-center gap-2">
       {#if tpDetail}
-        <span class="font-mono text-xs text-[var(--success-color)] font-medium">
+        <span class="font-mono text-xs text-[var(--success-ink)] font-medium">
           +${formatProfit(tpDetail.netProfit)}
         </span>
         <span
           class="font-mono text-xs font-medium {tpDetail.riskRewardRatio.gte(2)
-            ? 'text-[var(--success-color)]'
+            ? 'text-[var(--success-ink)]'
             : tpDetail.riskRewardRatio.gte(1.5)
-              ? 'text-[var(--warning-color)]'
-              : 'text-[var(--danger-color)]'}"
+              ? 'text-[var(--warning-ink)]'
+              : 'text-[var(--danger-ink)]'}"
         >
           R/R: {tpDetail.riskRewardRatio.toFixed(2)}
         </span>
@@ -190,7 +190,7 @@
 
       {#if canRemove}
         <button
-          class="remove-tp-btn p-1 text-[var(--danger-color)] hover:opacity-80 transition-opacity rounded hover:bg-[var(--bg-secondary)]"
+          class="remove-tp-btn p-1 text-[var(--danger-ink)] hover:opacity-80 transition-opacity rounded hover:bg-[var(--bg-secondary)]"
           title={$_("dashboard.takeProfitRow.removeButtonTitle")}
           aria-label={$_("dashboard.takeProfitRow.removeButtonTitle")}
           onclick={removeRow}
@@ -269,12 +269,12 @@
 <style>
   .input-field:focus {
     box-shadow: var(--shadow-card);
-    border-color: var(--accent-color);
+    border-color: var(--focus-ring-color);
   }
 
   .lock-tp-btn:focus-visible,
   .remove-tp-btn:focus-visible {
-    outline: 2px solid var(--accent-color);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 1px;
   }
 </style>

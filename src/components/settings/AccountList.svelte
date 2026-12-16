@@ -250,7 +250,7 @@
         color: var(--text-primary);
     }
     .api-input:focus {
-        border-color: var(--accent-color);
+        border-color: var(--focus-ring-color);
         outline: none;
     }
     label {

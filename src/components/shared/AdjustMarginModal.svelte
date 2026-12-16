@@ -253,7 +253,7 @@
     </div>
 
     {#if !isIsolated}
-      <p class="text-xs text-[var(--warning-color)]">
+      <p class="text-xs text-[var(--warning-ink)]">
         {$_("modals.adjustMargin.crossOnly")}
       </p>
     {:else}
@@ -271,7 +271,7 @@
           <span class="text-[var(--text-secondary)]"
             >{$_("modals.adjustMargin.liquidation")}</span
           >
-          <span class="font-mono text-[var(--warning-color)]"
+          <span class="font-mono text-[var(--warning-ink)]"
             >{formatDynamicDecimal(position.liquidationPrice)}</span
           >
         </div>
@@ -281,8 +281,8 @@
         <button
           type="button"
           class="flex-1 py-1 text-xs rounded border transition-colors"
-          class:border-[var(--accent-color)]={direction === "add"}
-          class:text-[var(--accent-color)]={direction === "add"}
+          class:border-[var(--accent-ink)]={direction === "add"}
+          class:text-[var(--accent-ink)]={direction === "add"}
           class:border-[var(--border-color)]={direction !== "add"}
           onclick={() => selectDirection("add")}
         >
@@ -291,8 +291,8 @@
         <button
           type="button"
           class="flex-1 py-1 text-xs rounded border transition-colors"
-          class:border-[var(--accent-color)]={direction === "reduce"}
-          class:text-[var(--accent-color)]={direction === "reduce"}
+          class:border-[var(--accent-ink)]={direction === "reduce"}
+          class:text-[var(--accent-ink)]={direction === "reduce"}
           class:border-[var(--border-color)]={direction !== "reduce"}
           onclick={() => selectDirection("reduce")}
         >
@@ -324,8 +324,8 @@
         </div>
         <p
           class="text-[11px]"
-          class:text-[var(--danger-color)]={projection.tighter}
-          class:text-[var(--success-color)]={!projection.tighter}
+          class:text-[var(--danger-ink)]={projection.tighter}
+          class:text-[var(--success-ink)]={!projection.tighter}
         >
           {projection.tighter
             ? $_("modals.adjustMargin.movesCloser")
@@ -354,7 +354,7 @@
           </label>
         {/if}
       {:else if projection.state === "closing"}
-        <p class="text-[11px] text-[var(--danger-color)]">
+        <p class="text-[11px] text-[var(--danger-ink)]">
           {$_("modals.adjustMargin.closingText")}
         </p>
         <label
@@ -376,7 +376,7 @@
           >
         </label>
       {:else if projection.state === "unmeasurable"}
-        <p class="text-[11px] text-[var(--warning-color)]">
+        <p class="text-[11px] text-[var(--warning-ink)]">
           {$_("modals.adjustMargin.unmeasurable")}
         </p>
       {/if}
@@ -387,7 +387,7 @@
     {/if}
 
     {#if error}
-      <p class="text-xs text-[var(--danger-color)]">{error}</p>
+      <p class="text-xs text-[var(--danger-ink)]">{error}</p>
     {/if}
 
     <div class="flex gap-2 justify-end">

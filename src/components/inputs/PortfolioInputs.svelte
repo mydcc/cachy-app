@@ -435,7 +435,7 @@
 <style>
   .input-field:focus {
     box-shadow: var(--shadow-card);
-    border-color: var(--accent-color);
+    border-color: var(--focus-ring-color);
     z-index: 10;
   }
 </style>

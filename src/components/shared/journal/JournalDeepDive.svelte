@@ -887,8 +887,8 @@
                                         </div>
                                         <div
                                             class={cell.pnl >= 0
-                                                ? "text-[var(--success-color)]"
-                                                : "text-[var(--danger-color)]"}
+                                                ? "text-[var(--success-ink)]"
+                                                : "text-[var(--danger-ink)]"}
                                         >
                                             {$_(
                                                 "journal.deepDive.charts.labels.pnl",
@@ -949,7 +949,7 @@
                             {@const bestIdx = pnlNums.indexOf(maxVal)}
                             {#if bestIdx !== -1 && tagData.labels[bestIdx]}
                                 <div
-                                    class="text-2xl font-bold text-[var(--success-color)]"
+                                    class="text-2xl font-bold text-[var(--success-ink)]"
                                 >
                                     #{tagData.labels[bestIdx]}
                                 </div>
@@ -1056,7 +1056,7 @@
                             {$_("journal.currentSqn")}
                         </div>
                         <div
-                            class="text-5xl font-bold text-[var(--accent-color)] my-4"
+                            class="text-5xl font-bold text-[var(--accent-ink)] my-4"
                         >
                             {sqnMetrics.sqn.toFixed(2)}
                         </div>

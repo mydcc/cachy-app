@@ -343,7 +343,7 @@
     }
 
     .bot-card.selected {
-        border-color: var(--accent-color);
+        border-color: var(--accent-ink);
     }
 
     .card-head {
@@ -406,11 +406,11 @@
     }
 
     .tone-up {
-        color: var(--success-color);
+        color: var(--success-ink);
     }
 
     .tone-down {
-        color: var(--danger-color);
+        color: var(--danger-ink);
     }
 
     .tone-flat {

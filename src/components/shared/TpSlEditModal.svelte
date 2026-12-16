@@ -378,7 +378,7 @@
     </div>
 
     {#if error}
-      <div class="text-xs text-[var(--danger-color)]">{error}</div>
+      <div class="text-xs text-[var(--danger-ink)]">{error}</div>
     {/if}
 
     <div class="flex justify-end gap-2 mt-2">
