@@ -4,7 +4,7 @@
 # `clean` (git worktree prune).
 #
 #   status  full report (default)
-#   check   same report; exit 1 when a registered worktree is missing on disk
+#   check   same report; exit 1 when a worktree is missing on disk or left behind idle
 #   clean   git worktree prune for this repository
 #
 # Works from any checkout of a tracked repository. Gortex data is optional:
@@ -21,7 +21,7 @@ usage() {
 usage: agent-workspace.sh [status|check|clean]
 
   status   report worktrees, processes and Gortex checkouts (default)
-  check    same report; exit 1 when a registered worktree is missing on disk
+  check    same report; exit 1 when a worktree is missing or left behind idle
   clean    git worktree prune for this repository
 EOF
 }
@@ -110,10 +110,21 @@ case "${1:-status}" in
     status
     ;;
   check)
-    if status; then
+    idle=""
+    first=1
+    while IFS=$'\t' read -r p b; do
+      if [ "$first" -eq 1 ]; then first=0; continue; fi
+      [ -d "$p" ] || continue
+      [ "$(sessions_in "$p")" -eq 0 ] && idle="$idle  $p  ($b)"$'\n'
+    done < <(git_worktrees)
+    if status && [ -z "$idle" ]; then
       echo "check: ok"
     else
-      echo "check: a registered worktree is missing on disk - run: $0 clean" >&2
+      if [ -n "$idle" ]; then
+        echo "check: worktrees without a session in them - remove them:" >&2
+        printf '%s' "$idle" >&2
+      fi
+      echo "check: not clean (see above); $0 clean removes missing worktree records" >&2
       exit 1
     fi
     ;;
