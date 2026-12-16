@@ -8,7 +8,7 @@
 #   clean   git worktree prune for this repository
 #   reset   preview deleting the Gortex store and restarting the daemon;
 #           runs only with --confirm and only when no other worktree or
-#           checkout is active (GORTEX_STORE and GORTEX_SERVICE override
+#           checkout is in use (GORTEX_STORE and GORTEX_SERVICE override
 #           the default store path and systemd unit)
 #
 # Works from any checkout of a tracked repository. Gortex data is optional:
@@ -28,7 +28,7 @@ usage: agent-workspace.sh [status|check|clean|reset [--confirm]]
   check    same report; exit 1 when a registered worktree is missing on disk
   clean    git worktree prune for this repository
   reset    delete the Gortex store and restart the daemon; needs --confirm
-           and no other active worktree or checkout
+           and no other worktree or checkout in use
 EOF
 }
 
@@ -76,30 +76,42 @@ store_path() { printf '%s' "${GORTEX_STORE:-$HOME/.gortex/store/store.sqlite}"; 
 
 service_name() { printf '%s' "${GORTEX_SERVICE:-com.zzet.gortex.service}"; }
 
+busy_worktrees() {
+  local path branch n
+  while IFS=$'\t' read -r path branch; do
+    [ "$path" = "$root" ] && continue
+    [ -d "$path" ] || continue
+    n=$(sessions_in "$path")
+    [ "$n" -gt 0 ] && printf '  %s  (%s, %s processes)\n' "$path" "$branch" "$n"
+  done < <(git_worktrees)
+}
+
 active_foreign_checkouts() {
-  local name mode gpath repo
+  local name mode gpath repo n
   while IFS=$'\t' read -r name mode gpath repo; do
     [ "$name" = "@main" ] && continue
     [ -e "$gpath" ] || continue
-    printf '  %s  (%s, %s)\n' "$gpath" "$name" "$mode"
+    n=$(sessions_in "$gpath")
+    [ "$n" -gt 0 ] && printf '  %s  (%s, %s, %s processes)\n' "$gpath" "$name" "$mode" "$n"
   done < <(gortex_checkouts)
 }
 
 reset_store() {
-  local confirm=0 store svc n_wt foreign i=0
+  local confirm=0 store svc busy foreign i=0
   [ "${1:-}" = "--confirm" ] && confirm=1
   store=$(store_path)
   svc=$(service_name)
-  n_wt=$(git_worktrees | wc -l)
+  busy=$(busy_worktrees)
   foreign=$(active_foreign_checkouts)
 
   echo "store:   $store"
   [ -e "$store" ] && echo "size:    $(du -h "$store" 2>/dev/null | cut -f1)"
   echo "service: $svc"
-  echo "worktrees of $root: $n_wt"
+  echo "worktrees of $root: $(git_worktrees | wc -l)"
 
-  if [ "$n_wt" -gt 1 ]; then
-    echo "refused: other worktrees still exist (git worktree list)" >&2
+  if [ -n "$busy" ]; then
+    echo "refused: other worktrees are in use:" >&2
+    printf '%s\n' "$busy" >&2
     return 1
   fi
   if [ -n "$foreign" ]; then
