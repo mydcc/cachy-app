@@ -42,6 +42,8 @@ import { paperState, type PaperPosition } from "../stores/paperTrading.svelte";
 import { marketState } from "../stores/market.svelte";
 import { accountState } from "../stores/account.svelte";
 import { tradeState } from "../stores/trade.svelte";
+import { settingsState } from "../stores/settings.svelte";
+import { normalizeSymbol } from "../utils/symbolUtils";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { logger } from "./logger";
 import type { OMSPosition } from "./omsTypes";
@@ -61,6 +63,9 @@ import {
  * all.
  */
 const TICK_INTERVAL_MS = 1000;
+
+/** Upper bound on venue `quotePrecision` accepted for `10^-p` tick derivation. */
+const MAX_TICK_PRECISION = 18;
 
 function toOMSPosition(position: PaperPosition, markPrice: Decimal | null): OMSPosition {
     const amount = new Decimal(position.amount);
@@ -125,10 +130,21 @@ class PaperTradingService {
         });
 
         setPaperTickSizeFeed((symbol) => {
-            const precision = marketState.symbolMeta[symbol]?.quotePrecision;
-            return typeof precision === "number" && Number.isInteger(precision) && precision >= 0
-                ? new Decimal(10).pow(-precision)
-                : null;
+            const venue = settingsState.apiProvider || "bitunix";
+            const meta = marketState.symbolMeta?.[normalizeSymbol(symbol, venue)];
+            // BUG-0961: a cached entry from another venue is not the active
+            // venue's tick size; skip it until the active venue's metadata lands.
+            if (meta?.venue !== venue) return null;
+            const precision = meta.quotePrecision;
+            if (
+                typeof precision !== "number" ||
+                !Number.isInteger(precision) ||
+                precision < 0 ||
+                precision > MAX_TICK_PRECISION
+            ) {
+                return null;
+            }
+            return new Decimal(10).pow(-precision);
         });
 
         // A fill reaches the stores on the fill, not on the next price tick.

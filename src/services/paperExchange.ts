@@ -122,8 +122,9 @@ export function setPaperLeverageFeed(feed: LeverageFeed): void {
 }
 
 /**
- * Points the simulator at the symbol's tick size so TP/SL checks enforce the
- * same precision boundary the live gate does.
+ * Points the simulator at the symbol's tick size so position TP/SL checks
+ * (`assertPositionTpSlLevels`) enforce the same precision boundary as the
+ * live `tpSlService` / `orderGate.checkPositionTpSl` path.
  */
 export function setPaperTickSizeFeed(feed: TickSizeFeed): void {
     tickSizeFeed = feed;
@@ -474,7 +475,6 @@ class PaperExchange {
         payload: Record<string, unknown>,
         positionSide: "long" | "short",
         entryPrice: Decimal,
-        symbol: string,
     ): void {
         // Fail closed on an unreadable side — see TpSlCreateModal. Paper
         // state is local, so a spelling outside long/short means corruption,
@@ -488,7 +488,6 @@ class PaperExchange {
                 side: "—",
             });
         }
-        const tickSize = paperFedTickSize(symbol);
         for (const [prefix, kind, field] of [
             ["tp", "TP", "takeProfit"],
             ["sl", "SL", "stopLoss"],
@@ -498,7 +497,7 @@ class PaperExchange {
             const price = toDecimal(raw);
             if (
                 price === null ||
-                !validateTpSlPrice(kind, price, { entryPrice, side }, tickSize).valid
+                !validateTpSlPrice(kind, price, { entryPrice, side }).valid
             ) {
                 throw new PaperExchangeError("PAPER_TPSL_INVALID", "orderGate.invalidTpSl", {
                     field,
@@ -833,7 +832,6 @@ class PaperExchange {
                 payload,
                 side === "BUY" ? "long" : "short",
                 entry,
-                symbol,
             );
         }
 
@@ -958,7 +956,7 @@ class PaperExchange {
         // when the market would have filled nothing. Only a fully valid order
         // reports a zero fill ("valid order, empty market").
         if (!closes && (payload.tpPrice !== undefined || payload.slPrice !== undefined)) {
-            this.assertTpSlLevels(payload, side === "BUY" ? "long" : "short", price, symbol);
+            this.assertTpSlLevels(payload, side === "BUY" ? "long" : "short", price);
         }
         // BUG-0552: a zero fill (partialFillRatio 0) opens no position,
         // charges no fee and records no fill — recordFill already skips

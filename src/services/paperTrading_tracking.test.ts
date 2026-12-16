@@ -95,11 +95,13 @@ function priceAt(value: Decimal) {
 
 beforeEach(async () => {
     localStorage.clear();
+    settings.apiProvider = "bitunix";
     settings.journalPaperTrades = true;
     await journalState.ready;
     journalState.set([]);
     accountState.reset();
     omsService.reset();
+    marketState.symbolMeta = {};
     registerKillSwitch(null);
     registerRiskLimitCheck(null);
     appFetchMock.mockReset();
@@ -367,14 +369,28 @@ describe("FEAT-0327 — nothing carries across the mode switch", () => {
         expect(accountState.positions).toHaveLength(1);
         expect(accountState.positions[0].size.toString()).toBe("1");
     });
+});
 
-    it("enforces symbolMeta quotePrecision tickSize on paper TP/SL modifies (IDEA-0564)", async () => {
-        await place({ side: "BUY", qty: "1", slPrice: "49000", tpPrice: "52000" });
+describe("IDEA-0564 — paper tick-size feed wiring", () => {
+    async function placeAndFirstPlan(symbol = "BTCUSDT") {
+        await place({ symbol, side: "BUY", qty: "1", slPrice: "49000", tpPrice: "52000" });
         const pendingRes = (await paperExchange.handle("/api/tpsl", {
             action: "pending",
             params: {},
         })) as { rows: Array<{ id: string; slPrice?: string }> };
-        const [row] = pendingRes.rows;
+        return pendingRes.rows[0];
+    }
+
+    async function readSlPrice(): Promise<string | undefined> {
+        const pendingRes = (await paperExchange.handle("/api/tpsl", {
+            action: "pending",
+            params: {},
+        })) as { rows: Array<{ slPrice?: string }> };
+        return pendingRes.rows[0]?.slPrice;
+    }
+
+    it("enforces symbolMeta quotePrecision tickSize on paper TP/SL modifies (IDEA-0564)", async () => {
+        const row = await placeAndFirstPlan();
 
         await expect(
             paperExchange.handle("/api/tpsl", {
@@ -386,20 +402,147 @@ describe("FEAT-0327 — nothing carries across the mode switch", () => {
             message: "orderGate.invalidTpSlLevel",
         });
 
-        const stillOriginal = (await paperExchange.handle("/api/tpsl", {
-            action: "pending",
-            params: {},
-        })) as { rows: Array<{ slPrice?: string }> };
-        expect(stillOriginal.rows[0].slPrice).toBe("49000");
+        expect(await readSlPrice()).toBe("49000");
 
         await paperExchange.handle("/api/tpsl", {
             action: "modify",
             params: { orderId: row.id, slPrice: "49500.01" },
         });
-        const updated = (await paperExchange.handle("/api/tpsl", {
-            action: "pending",
-            params: {},
-        })) as { rows: Array<{ slPrice?: string }> };
-        expect(updated.rows[0].slPrice).toBe("49500.01");
+        expect(await readSlPrice()).toBe("49500.01");
+    });
+
+    it("normalizes non-canonical symbol keys when looking up symbolMeta", async () => {
+        marketState.data = {
+            ...marketState.data,
+            BTCUSDT_UMCBL: { lastPrice: PRICE, markPrice: PRICE },
+        } as unknown as typeof marketState.data;
+        expect(marketState.symbolMeta["BTCUSDT_UMCBL"]).toBeUndefined();
+
+        const row = await placeAndFirstPlan("BTCUSDT_UMCBL");
+
+        await expect(
+            paperExchange.handle("/api/tpsl", {
+                action: "modify",
+                params: { orderId: row.id, slPrice: "49500.005" },
+            }),
+        ).rejects.toMatchObject({
+            code: "PAPER_TPSL_INVALID",
+            message: "orderGate.invalidTpSlLevel",
+        });
+
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: row.id, slPrice: "49500.01" },
+        });
+        expect(await readSlPrice()).toBe("49500.01");
+    });
+
+    it("ignores stale symbolMeta from another venue after a provider switch (BUG-0961)", async () => {
+        // symbolMeta["BTCUSDT"] is seeded for "bitunix" with quotePrecision: 2.
+        settings.apiProvider = "bitget";
+        const row = await placeAndFirstPlan();
+
+        // Stale Bitunix precision must be ignored while active venue is Bitget.
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: row.id, slPrice: "49500.005" },
+        });
+        expect(await readSlPrice()).toBe("49500.005");
+
+        // Once Bitget metadata lands (quotePrecision: 1), Bitget's tick size applies.
+        marketState.setSymbolMeta("BTCUSDT", {
+            ...marketState.symbolMeta["BTCUSDT"],
+            venue: "bitget",
+            quotePrecision: 1,
+        });
+
+        await expect(
+            paperExchange.handle("/api/tpsl", {
+                action: "modify",
+                params: { orderId: row.id, slPrice: "49500.05" },
+            }),
+        ).rejects.toMatchObject({
+            code: "PAPER_TPSL_INVALID",
+            message: "orderGate.invalidTpSlLevel",
+        });
+
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: row.id, slPrice: "49500.1" },
+        });
+        expect(await readSlPrice()).toBe("49500.1");
+    });
+
+    it("resets the tick-size feed when destroy() is called", async () => {
+        const row = await placeAndFirstPlan();
+
+        await expect(
+            paperExchange.handle("/api/tpsl", {
+                action: "modify",
+                params: { orderId: row.id, slPrice: "49500.005" },
+            }),
+        ).rejects.toMatchObject({
+            code: "PAPER_TPSL_INVALID",
+            message: "orderGate.invalidTpSlLevel",
+        });
+
+        paperTradingService.destroy();
+
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: row.id, slPrice: "49500.005" },
+        });
+        expect(await readSlPrice()).toBe("49500.005");
+    });
+
+    it.each([
+        { label: "missing symbolMeta", precision: undefined },
+        { label: "negative quotePrecision", precision: -1 },
+        { label: "non-integer quotePrecision", precision: 1.5 },
+        { label: "NaN quotePrecision", precision: Number.NaN },
+        { label: "precision above bound (19)", precision: 19 },
+        { label: "overflow quotePrecision (1e9)", precision: 1e9 },
+    ])("falls back to unvalidated ticks on $label without throwing", async ({ precision }) => {
+        if (precision === undefined) {
+            delete marketState.symbolMeta["BTCUSDT"];
+        } else {
+            marketState.setSymbolMeta("BTCUSDT", {
+                ...marketState.symbolMeta["BTCUSDT"],
+                quotePrecision: precision,
+            });
+        }
+
+        const row = await placeAndFirstPlan();
+
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: row.id, slPrice: "49500.005" },
+        });
+        expect(await readSlPrice()).toBe("49500.005");
+    });
+
+    it("enforces integer ticks at the quotePrecision = 0 boundary", async () => {
+        marketState.setSymbolMeta("BTCUSDT", {
+            ...marketState.symbolMeta["BTCUSDT"],
+            quotePrecision: 0,
+        });
+
+        const row = await placeAndFirstPlan();
+
+        await expect(
+            paperExchange.handle("/api/tpsl", {
+                action: "modify",
+                params: { orderId: row.id, slPrice: "49500.5" },
+            }),
+        ).rejects.toMatchObject({
+            code: "PAPER_TPSL_INVALID",
+            message: "orderGate.invalidTpSlLevel",
+        });
+
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: row.id, slPrice: "49501" },
+        });
+        expect(await readSlPrice()).toBe("49501");
     });
 });

@@ -23,9 +23,11 @@ is two seams the review named that only have validator-level proof.
 1. **Tick misalignment at the seam.** `validateTpSlPrice` / `checkPositionTpSlPrice`
    refuse off-tick levels. `tradeService.modifyTpSlOrder` already forwards
    `tickSize` into `orderGate`, and `paperExchange` now reads `setPaperTickSizeFeed`
-   (wired from `marketState.symbolMeta` in `paperTradingService`). Add both seam
-   tests with a real `tickSize`: a misaligned modify refuses with
-   `PAPER_TPSL_INVALID` / `OrderRefusedError` before transport.
+   (wired from active-venue, normalized `marketState.symbolMeta` in
+   `paperTradingService`) for position TP/SL plan checks
+   (`assertPositionTpSlLevels`). Add both seam tests with a real `tickSize`: a
+   misaligned modify refuses with `PAPER_TPSL_INVALID` / `OrderRefusedError`
+   before transport.
 2. **Position-less chart drop.** `dropPassesPrecheck` in
    `CandleChartView.svelte` toasts `orderGate.invalidTpSlLevel` (updated from
    `orderGate.invalidTpSl` in BUG-0881) when no position backs the dragged line.
@@ -35,7 +37,7 @@ is two seams the review named that only have validator-level proof.
 
 ## Out of scope
 
-- New validation logic — both paths already refuse; this is proof only.
+- New validation rules or entry-order tick enforcement — both seams reuse the existing `validateTpSlPrice` / `checkPositionTpSlPrice` rules; this PR wires the active-venue `setPaperTickSizeFeed` from `marketState.symbolMeta` into `paperExchange`'s position TP/SL check without changing entry-order validation.
 - The modal-guard internals (`hasInvalidTpSl`): unreachable via UI now that
   the slider gates `onChange`, covered behaviorally (feedback, no-send) and
   at every layer below.
