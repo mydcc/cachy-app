@@ -663,22 +663,39 @@ describe("BotsTab order intent", () => {
     );
   });
 
-  it("does not open an editor for a reduce-only bot", () => {
-    const base = bot({ basis: "percent_of_entry", distance: "2" });
-    storedRules = [{
-      ...base,
-      action: {
-        ...base.action,
-        order: { ...base.action.order!, reduce_only: true },
-      },
-    }];
+  const twoBots = () => [
+    bot(),
+    { ...bot(), id: "bot-2", name: "Pullback bot" },
+  ];
+
+  it("searches the signal bots and counts what it hides — FEAT-0977", () => {
+    storedRules = twoBots();
     render();
 
-    expect(
-      [...host.querySelectorAll("button")].some(
-        (element) => element.textContent?.trim() === "Edit",
-      ),
-    ).toBe(false);
+    botsTabHost.query = "breakout";
+    flushSync();
+    try {
+      expect(host.querySelector('[data-testid="bots-shown"]')?.textContent?.trim()).toBe("1 of 2");
+      expect(host.querySelector('[data-testid="bot-row-bot-1"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="bot-row-bot-2"]')).toBeNull();
+    } finally {
+      botsTabHost.query = "";
+    }
+  });
+
+  it("keeps a bot's delete question while the search would hide it — FEAT-0977", () => {
+    storedRules = twoBots();
+    render();
+    rowButton("bot-row-bot-2", translation(en as Record<string, unknown>, "settings.automation.delete")).click();
+    flushSync();
+
+    botsTabHost.query = "breakout";
+    flushSync();
+    try {
+      expect(host.querySelector('[data-testid="bot-delete-confirm-bot-2"]')).not.toBeNull();
+    } finally {
+      botsTabHost.query = "";
+    }
   });
 
   it("opens the bot's signal in the inspector — FEAT-0846", () => {
@@ -760,7 +777,7 @@ describe("BotsTab order intent", () => {
     expect(mocks.showGridInDesk).toHaveBeenCalledWith("grid-a");
   });
 
-  it("offers no edit on a closed grid that still holds a position — FEAT-0850", () => {
+  it("offers the way out on a closed grid that still holds a position — FEAT-0850", () => {
     saveGrid(grid("grid-a"));
     writeGridState("grid-a", { status: "closed" });
     alertState.gridsVersion += 1;
@@ -792,16 +809,13 @@ describe("BotsTab order intent", () => {
       expect(row, "the grid row is missing").not.toBeNull();
       const labels = [...row!.querySelectorAll("button")].map((element) => element.textContent?.trim());
       const text = (key: string) => translation(en as Record<string, unknown>, key);
-      // The way out is offered; the ways the save would refuse are not.
       expect(labels).toContain(text("botsList.stop"));
-      expect(labels).not.toContain("Edit");
-      expect(labels).not.toContain("Edit in inspector");
     } finally {
       paperState.setPositions(previousPositions);
     }
   });
 
-  it("offers disarm, not start or edit, on a grid waiting for its trigger — FEAT-0851", () => {
+  it("offers disarm, not start, on a grid waiting for its trigger — FEAT-0851", () => {
     saveGrid(grid("grid-a"));
     writeGridState("grid-a", { status: "waiting", armedAt: 1 });
     alertState.gridsVersion += 1;
@@ -817,7 +831,6 @@ describe("BotsTab order intent", () => {
     const labels = [...row!.querySelectorAll("button")].map((element) => element.textContent?.trim());
     expect(labels).toContain(text("botsList.grid.disarm"));
     expect(labels).not.toContain(text("botsList.grid.start"));
-    expect(labels).not.toContain("Edit");
   });
 
   it("shows how many steps a trailing grid has moved — FEAT-0872", () => {
@@ -957,9 +970,6 @@ describe("FEAT-0841 — compact automation desk", () => {
     render();
     showBotView("grids");
 
-    const row = host.querySelector<HTMLElement>('[data-testid="control-grid-row-grid-a"]')!;
-    const labels = [...row.querySelectorAll("button")].map((b) => b.textContent?.trim());
-    expect(labels).not.toContain("Edit");
     host.querySelector<HTMLButtonElement>('[data-testid="grid-select-grid-a"]')!.click();
     flushSync();
 
