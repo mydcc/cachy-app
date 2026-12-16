@@ -2,7 +2,7 @@
 id: BUG-0974
 title: Accent paired buttons and paired semantic badges miss AA contrast in several themes
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -59,11 +59,19 @@ semantic-pair contrast rule.
 
 ## Acceptance criteria
 
-- [ ] `DOCUMENTED_PAIRED_BUTTONS` is empty and the gate passes
-- [ ] Every filled accent/success button meets 4.5:1 in every theme
-- [ ] Every paired semantic badge meets 4.5:1 in every theme (or its treatment
+- [x] `DOCUMENTED_PAIRED_BUTTONS` is empty and the gate passes
+- [x] Every filled accent/success button meets 4.5:1 in every theme
+- [x] Every paired semantic badge meets 4.5:1 in every theme (or its treatment
       is recorded in an ADR if it deliberately stays below for non-text use)
-- [ ] No hardcoded colours introduced
+- [x] No hardcoded colours introduced
+
+Implemented on `fix/paired-buttons-badges-contrast`: `.bg-accent-paired`,
+`.bg-success-paired`, `.bg-danger-paired` and their `hover-bg-*-paired`
+variants now read `--btn-<role>-*` tokens in `src/themes.css`; warning keeps the
+semantic pair (AA in every theme, already wired by BUG-0759). The 17 accent
+buttons and the danger/success badges are fixed by the class change, and the
+gate in `src/themes.buttonContrast.test.ts` checks the wiring of each utility
+rule instead of the removed `DOCUMENTED_PAIRED_BUTTONS` allowlist.
 
 ## Out of scope
 

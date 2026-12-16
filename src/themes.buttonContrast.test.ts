@@ -137,31 +137,17 @@ const MIN_CONTRAST = 4.5;
 /** The literal forms this gate can measure; anything else is a failure. */
 const MEASURABLE = /^(#[0-9a-f]{3,8}|rgba?\()/i;
 
-/** Roles with a paired utility class (`.bg-<role>-paired`). */
-const PAIRED_ROLES = ["accent", "danger", "success", "warning"] as const;
-type PairedRole = (typeof PAIRED_ROLES)[number];
-
-/**
- * BUG-0972 — filled `<button>` elements that still paint a failing paired
- * semantic fill, keyed `<path> <role>` with the number of buttons allowed.
- * The danger buttons came off this list in BUG-0972; the accent buttons are
- * tracked by BUG-0974. A count that changes in either direction fails the gate,
- * so a new one cannot creep in and a fixed one forces its entry out.
- */
-const DOCUMENTED_PAIRED_BUTTONS: Readonly<Record<string, number>> = {
-    "src/components/alerts/bots/GridBotEditor.svelte accent": 1,
-    "src/components/alerts/manage/AlertFilters.svelte accent": 4,
-    "src/components/shared/AddToPositionModal.svelte accent": 1,
-    "src/components/shared/AdjustMarginModal.svelte accent": 1,
-    "src/components/shared/AutoBackupRestoreModal.svelte accent": 1,
-    "src/components/shared/BotsList.svelte accent": 1,
-    "src/components/shared/ConfirmActionModal.svelte accent": 1,
-    "src/components/shared/LeverageModal.svelte accent": 1,
-    "src/components/shared/MarginModeModal.svelte accent": 1,
-    "src/components/shared/PositionsList.svelte accent": 2,
-    "src/components/shared/TpSlPriceInput.svelte accent": 1,
-    "src/components/shared/windows/CandleChartView.svelte accent": 2,
-};
+/** The paired utility selectors and the tokens each must paint (BUG-0974). */
+const PAIRED_UTILITY_RULES: ReadonlyArray<
+    readonly [selector: string, background: string, foreground: string]
+> = [
+    [".bg-accent-paired", "--btn-accent-bg", "--btn-accent-text"],
+    [".bg-success-paired", "--btn-success-bg", "--btn-success-text"],
+    [".bg-danger-paired", "--btn-danger-bg", "--btn-danger-text"],
+    [".hover-bg-accent-paired:hover", "--btn-accent-hover-bg", "--btn-accent-text"],
+    [".hover-bg-success-paired:hover", "--btn-success-hover-bg", "--btn-success-text"],
+    [".hover-bg-danger-paired:hover", "--btn-danger-hover-bg", "--btn-danger-text"],
+];
 
 interface Marker {
     label: string;
@@ -315,86 +301,11 @@ function compositeOver(foreground: Rgb, backdrop: Rgb, opacity: number): Rgb {
     ) as Rgb;
 }
 
-/**
- * Roles whose paired semantic fill (`--<role>-color` on `--text-on-<role>`)
- * misses AA in at least one theme, mapped to the theme labels and ratios.
- */
-function failingPairedPairs(scopes: Scopes): Map<PairedRole, string[]> {
-    const failing = new Map<PairedRole, string[]>();
-    for (const marker of themeMarkers(scopes)) {
-        for (const role of PAIRED_ROLES) {
-            const problems: string[] = [];
-            const bg = measurableColour(`--${role}-color`, marker.scope, marker.label, problems);
-            const text = measurableColour(`--text-on-${role}`, marker.scope, marker.label, problems);
-            if (!bg || !text) {
-                failing.set(role, [...(failing.get(role) ?? []), ...problems]);
-                continue;
-            }
-            const ratio = contrastRatio(bg, text);
-            if (ratio < MIN_CONTRAST) {
-                failing.set(role, [...(failing.get(role) ?? []), `${marker.label} ${ratio.toFixed(2)}:1`]);
-            }
-        }
-    }
-    return failing;
-}
-
-/**
- * `<button>` opening tags with comments blanked (preserving line numbers) so a
- * commented-out control is not graded. A regex over `>` would split on the
- * arrow in a handler inside `{...}`, so the tag ends at the first `>` outside
- * quotes and braces.
- */
-function openingButtonTags(source: string): Array<{ tag: string; line: number }> {
-    const visible = source.replace(/<!--[\s\S]*?-->/g, (comment) =>
-        comment.replace(/[^\n]/g, " "),
-    );
-    const tags: Array<{ tag: string; line: number }> = [];
-    const start = /<button\b/g;
-    let match: RegExpExecArray | null;
-    while ((match = start.exec(visible))) {
-        let cursor = start.lastIndex;
-        let braces = 0;
-        let quote: string | null = null;
-        for (; cursor < visible.length; cursor++) {
-            const char = visible[cursor];
-            if (quote !== null) {
-                if (char === "\\") cursor++;
-                else if (char === quote) quote = null;
-            } else if (char === '"' || char === "'" || char === "`") {
-                quote = char;
-            } else if (char === "{") {
-                braces++;
-            } else if (char === "}") {
-                braces--;
-            } else if (char === ">" && braces === 0) {
-                break;
-            }
-        }
-        const tag = visible.slice(match.index, cursor + 1);
-        const line = visible.slice(0, match.index).split("\n").length;
-        tags.push({ tag, line });
-        start.lastIndex = cursor + 1;
-    }
-    return tags;
-}
-
-/** Every paired background class a `<button>` style carries, hover included. */
-function pairedButtonSites(
-    path: string,
-    source: string,
-): Array<{ path: string; line: number; role: PairedRole }> {
-    const sites: Array<{ path: string; line: number; role: PairedRole }> = [];
-    for (const { tag, line } of openingButtonTags(source)) {
-        const roles = new Set(
-            Array.from(
-                tag.matchAll(/(?:hover-)?bg-(accent|danger|success|warning)-paired\b/g),
-                (match) => match[1] as PairedRole,
-            ),
-        );
-        for (const role of roles) sites.push({ path, line, role });
-    }
-    return sites;
+/** The body of one CSS rule from themes.css, or null when it is missing. */
+function cssRuleBody(selector: string): string | null {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(readThemesCss());
+    return match?.[1] ?? null;
 }
 
 describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
@@ -523,54 +434,36 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
     );
 
     /**
-     * BUG-0972 — `.bg-<role>-paired` paints a semantic pair no button gate
-     * measured: in `.theme-VIP` `--danger-color` on `--text-on-danger` is
-     * white on #9c9c9c, 2.75:1 — the close-position submit button. A filled
-     * button takes the `--btn-*` pair (`Button` `variant="danger"` or the
-     * tokens directly). The pair is measured per theme, not hardcoded, so a
-     * palette fix empties the allowlist instead of leaving dead exemptions.
+     * BUG-0974 — the accent, success and danger paired utility classes must
+     * paint the gated button pairs, not the semantic `--<role>-color` /
+     * `--text-on-<role>` pairs. Those miss AA in up to 16 themes
+     * (`.theme-VIP` danger 2.75:1, github-dark accent 2.53:1), so every badge
+     * and button carrying one read badly. The `--btn-*` pairs are covered by
+     * the ratio tests above in every theme. Warning keeps its semantic pair,
+     * gated by WARNING_LABEL_SITES.
      */
-    it("lets no filled button paint a paired semantic fill that misses AA", () => {
-        const failing = failingPairedPairs(themeScopes(parseBlocks(readThemesCss())));
-        const root = join(process.cwd(), "src");
-        const counts = new Map<string, number>();
-        const details = new Map<string, string[]>();
-        for (const path of readdirSync(root, { recursive: true, encoding: "utf-8" })
-            .filter((entry) => entry.endsWith(".svelte"))) {
-            const source = readFileSync(join(root, path), "utf-8");
-            for (const site of pairedButtonSites(`src/${path}`, source)) {
-                const reasons = failing.get(site.role);
-                if (!reasons) continue;
-                const key = `${site.path} ${site.role}`;
-                counts.set(key, (counts.get(key) ?? 0) + 1);
-                details.set(key, [
-                    ...(details.get(key) ?? []),
-                    `${site.path}:${site.line} (${reasons.join(", ")})`,
-                ]);
-            }
-        }
-
+    it("paints the paired utility classes with the gated button tokens", () => {
         const problems: string[] = [];
-        for (const [key, count] of counts) {
-            const allowed = DOCUMENTED_PAIRED_BUTTONS[key] ?? 0;
-            if (count > allowed) {
-                problems.push(
-                    `${key}: ${count} button(s) use a failing pair, ${allowed} allowed — ` +
-                        `${details.get(key)!.join("; ")}`,
-                );
+        for (const [selector, background, foreground] of PAIRED_UTILITY_RULES) {
+            const body = cssRuleBody(selector);
+            if (body === null) {
+                problems.push(`${selector}: rule missing from src/themes.css`);
+                continue;
+            }
+            const backgroundPattern = new RegExp(
+                String.raw`background-color\s*:\s*var\(${background}\)\s*!important`,
+            );
+            const foregroundPattern = new RegExp(
+                String.raw`color\s*:\s*var\(${foreground}\)\s*!important`,
+            );
+            if (!backgroundPattern.test(body)) {
+                problems.push(`${selector}: background must be var(${background}) !important`);
+            }
+            if (!foregroundPattern.test(body)) {
+                problems.push(`${selector}: color must be var(${foreground}) !important`);
             }
         }
-        for (const [key, allowed] of Object.entries(DOCUMENTED_PAIRED_BUTTONS)) {
-            const count = counts.get(key) ?? 0;
-            if (count < allowed) {
-                problems.push(
-                    `${key}: allowlist says ${allowed}, only ${count} left — ` +
-                        `lower or remove the entry in DOCUMENTED_PAIRED_BUTTONS`,
-                );
-            }
-        }
-
-        expect(problems, "buttons on a paired semantic fill below 4.5:1").toEqual([]);
+        expect(problems, "paired utility classes off the gated --btn-* tokens").toEqual([]);
     });
 
     /**
