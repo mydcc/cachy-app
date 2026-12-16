@@ -511,20 +511,18 @@
         padding: var(--space-3);
         border-radius: var(--radius-lg);
         font-size: 0.85rem;
+        background: var(--bg-secondary);
     }
 
     .tip.warning {
-        background: color-mix(in srgb, var(--warning-color), transparent 90%);
         border-left: 3px solid var(--warning-ink);
     }
 
     .tip.info {
-        background: color-mix(in srgb, var(--info-color), transparent 90%);
         border-left: 3px solid var(--info-color);
     }
 
     .tip.success {
-        background: color-mix(in srgb, var(--success-color), transparent 90%);
         border-left: 3px solid var(--success-ink);
     }
 

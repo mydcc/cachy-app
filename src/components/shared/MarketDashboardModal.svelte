@@ -342,7 +342,10 @@
         height={modalHeight}
         onclose={() => uiState.toggleMarketDashboardModal(false)}
     >
-        <div class="space-y-3 sm:space-y-6">
+        <div
+            class="space-y-3 sm:space-y-6"
+            data-testid="market-dashboard"
+        >
             <!-- Status strip: one slim line -- the space goes to data -->
             <div
                 class="flex items-center justify-between gap-2 text-[11px] px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--bg-tertiary)] border border-[var(--border-color)]"

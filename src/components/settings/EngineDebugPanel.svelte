@@ -297,8 +297,8 @@
     }
     .cap-on {
         opacity: 1;
-        background: color-mix(in srgb, var(--success-color), transparent 85%);
-        color: var(--text-primary);
+        background: var(--bg-secondary);
+        color: var(--success-ink);
     }
     .ctx {
         padding: 1px 6px;
@@ -308,8 +308,8 @@
         color: var(--text-secondary);
     }
     .ctx-warn {
-        background: color-mix(in srgb, var(--warning-color), transparent 85%);
-        color: var(--text-primary);
+        background: var(--bg-secondary);
+        color: var(--warning-ink);
     }
     .stats-table {
         width: 100%;
@@ -322,7 +322,6 @@
         padding: 0 var(--space-1);
         border-radius: var(--radius-sm);
         margin-left: var(--space-1);
-        opacity: 0.8;
     }
     .status-ok {
         color: var(--success-ink);

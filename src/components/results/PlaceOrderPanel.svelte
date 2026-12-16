@@ -1006,7 +1006,6 @@
     display: block;
     margin-top: var(--space-1);
     font-weight: 400;
-    opacity: 0.85;
     word-break: break-word;
   }
 </style>

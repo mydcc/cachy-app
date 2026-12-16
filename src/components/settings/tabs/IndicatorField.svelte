@@ -83,6 +83,5 @@
 
     .input-field::placeholder {
         color: var(--text-secondary);
-        opacity: 0.5;
     }
 </style>

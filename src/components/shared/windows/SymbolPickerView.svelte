@@ -338,7 +338,7 @@
                         onkeydown={(e) => e.key === "Enter" && selectSymbol(s)}
                     >
                         <button
-                            class="absolute top-1 right-1 p-1 text-[var(--text-secondary)] transition-opacity"
+                            class="absolute top-1 right-1 p-1 text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors"
                             onclick={(e) => toggleFavorite(e, s)}
                         >
                             {@html isFavorite(s)

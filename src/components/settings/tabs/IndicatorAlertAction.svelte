@@ -163,7 +163,8 @@
         border-color: var(--border-color);
     }
     .alert-action.refused {
-        opacity: 0.45;
+        /* Unavailable controls stay at or above the 0.75 readability floor. */
+        opacity: 0.75;
         cursor: not-allowed;
     }
     .alert-action.refused:hover {

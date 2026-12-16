@@ -68,28 +68,37 @@ Every theme keeps separate, contrast-gated token families for the two roles:
    in every theme. `--text-primary`, `--text-secondary` and `--text-tertiary`
    carry the same 4.5:1 floor; `--text-tertiary` may alias a readable token
    where a dimmer historical shade would fall below AA.
-6. **Semantic tints** do not pair a role's colour with its own translucent
-   background for text or icons. Use the solid `--btn-<role>-bg` /
-   `--btn-<role>-text` pair instead; `text-[var(--text-primary)]` on a tint is
-   allowed where the tint is only a status backdrop.
+6. **Semantic tints** never sit behind text or icons (including
+   `text-[var(--text-primary)]`). Use a neutral surface (`--bg-secondary` /
+   `--bg-tertiary`) with a semantic border/icon, or the solid
+   `--btn-<role>-bg` / `--btn-<role>-text` pair, instead of a translucent
+   semantic tint behind content.
 7. **Gates.** `src/themes.buttonContrast.test.ts` owns the token and wiring
    checks (AA 4.5:1 for filled pairs, semantic inks and text tokens; 3:1 for
    focus/input/disabled including disabled button variants; disabled opacity
-   floor for CSS rules and `disabled:opacity-*` utilities). Its AST scanners
-   read Svelte markup, `<script>` and `.ts` string literals, inline `style`
-   attributes/directives and SVG text `fill`/`stroke`, so dynamic classes,
-   class directives, gradient/`color-mix` values, arbitrary focus variants,
-   legacy `bg-opacity-*` tints and raw semantic foreground utilities are
-   covered. `tests/e2e/theme-contrast.spec.ts` renders the calculator,
-   settings, journal and market screens in every theme and checks the computed
-   colours of all visible text (compositing cumulative opacity and SVG text,
-   not skipping faded labels), disabled buttons in every theme, input
-   boundaries (including bordered wrapper fields, all sides and alpha), and
-   keyboard-focus indicators on representative controls with before/after
-   `:focus-visible` styles. Both run in CI (`audit.yml`); the sweep disables
-   transitions/animations, finishes running animations, blocks service workers
-   and WebSockets, allows only the exact local origin, and asserts per-theme
-   samples for every category present on the screen.
+   floor for CSS rules, state classes derived from `aria-disabled` markup,
+   percentages and arbitrary `disabled:opacity-*` utilities). Its AST scanners
+   read production Svelte markup (`class` attributes and `class:` directives
+   grouped by condition), Svelte `<script>` and `.ts` string literals, inline
+   `style` attributes/directives and CSS rules, plus SVG text `fill`/`stroke`
+   attributes, declarations and utilities. They catch dynamic classes,
+   arbitrary fills including gradient stops, gradient/`color-mix` rules,
+   legacy `bg-opacity-*` tints (same element and ancestor/descendant),
+   arbitrary/peer/group focus variants and directional focus borders, raw
+   semantic foreground tokens and hardcoded hex text utilities.
+   `tests/e2e/theme-contrast.spec.ts` waits for and asserts a screen-specific
+   root on the calculator, settings, journal and market screens in every theme
+   and checks the computed colours of all visible text (compositing cumulative
+   opacity, SVG text and the real theme gradients/layers), disabled and
+   unavailable controls (buttons, inputs, wrappers and descendants), visible
+   placeholders, input boundaries (all sides, field wrappers and box-shadow
+   fields), and deterministic per-category keyboard-focus indicators
+   (including sibling peer rings) with before/after focus styles. It fails on
+   unparseable computed colours and asserts per-theme/per-screen sample minima
+   and exact focus-target coverage. Both run in CI (`audit.yml`); the sweep
+   disables transitions/animations, finishes running animations, blocks
+   service workers and WebSockets, allows only the exact local origin, and
+   keeps a 30-minute job timeout for the four sequential theme sweeps.
 
 A new theme must define gate-clean pairs; a new component that needs a filled
 control or a focus indicator uses the tokens above. Changing a token family is
@@ -129,6 +138,9 @@ a reviewed change to both gates, not a local component fix.
   semantic border for foreground content; use `--<role>-ink` or a text token.
 - Pairing semantic text/icons with its own `/10` translucent semantic tint
   instead of the solid token pair.
+- Placing text or icons on any translucent semantic tint (`/10` utilities or a
+  `color-mix()` semantic background); use a neutral surface with a semantic
+  border/icon or the solid token pair.
 - Dimming visible text with an `opacity-*` utility or an ancestor below
   `opacity: 1` where a text token (`--text-secondary`, `--text-tertiary`, an
   `--*-ink`) is required; faded labels composite below AA, and only disabled

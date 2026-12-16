@@ -68,7 +68,7 @@
         line-height: 1.35;
         color: var(--text-primary);
         border: 1px solid var(--warning-ink);
-        background: color-mix(in srgb, var(--warning-color) 12%, transparent);
+        background: var(--bg-secondary);
     }
     .action-warning.is-unchecked {
         color: var(--text-secondary);

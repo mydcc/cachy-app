@@ -309,6 +309,128 @@ function declarationsOf(body: string): Map<string, CssDeclaration> {
     return declarations;
 }
 
+/** All production sources under `src/`, read once per test file. */
+let repoSourcesCache: Array<{ path: string; source: string }> | null = null;
+
+function repoSources(): Array<{ path: string; source: string }> {
+    if (repoSourcesCache === null) {
+        const root = join(process.cwd(), "src");
+        repoSourcesCache = readdirSync(root, { recursive: true, encoding: "utf-8" })
+            .filter(
+                (path) =>
+                    /\.(svelte|css|ts)$/.test(path) &&
+                    !/\.(test|spec)\.ts$/.test(path) &&
+                    !path.includes("tests/helpers/"),
+            )
+            .map((path) => ({
+                path: `src/${path}`,
+                source: readFileSync(join(root, path), "utf-8"),
+            }));
+    }
+    return repoSourcesCache;
+}
+
+function escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parseOpacity(value: string): number | null {
+    const match = /^(-?(?:\d+\.?\d*|\.\d+))(%)?$/.exec(value.trim());
+    if (!match) return null;
+    const numeric = Number(match[1]);
+    return match[2] ? numeric / 100 : numeric;
+}
+
+/**
+ * Disabled-state selectors and utilities may not dim below the 0.75 floor.
+ * Class-based disabled states are derived from markup (`class:refused` on an
+ * `aria-disabled` control) so a component-scoped name cannot fall through.
+ */
+function stylesheetTexts(path: string, source: string): string[] {
+    if (path.endsWith(".css")) return [source];
+    if (!path.endsWith(".svelte")) return [];
+    return Array.from(
+        source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi),
+        (match) => match[1],
+    );
+}
+
+function disabledOpacityViolations(
+    files: ReadonlyArray<{ path: string; source: string }>,
+): string[] {
+    const failures: string[] = [];
+    const disabledClasses = new Set(["refused", "disabled", "unavailable"]);
+    for (const { source } of files) {
+        for (const tag of source.matchAll(
+            /<[a-zA-Z][^>]*\baria-disabled\b[^>]*>/gs,
+        )) {
+            for (const match of tag[0].matchAll(/\bclass:([A-Za-z0-9_-]+)/g)) {
+                disabledClasses.add(match[1]);
+            }
+        }
+    }
+    const selectorPattern = new RegExp(
+        `:disabled|\\[disabled\\]|\\[aria-disabled(?:\\s*=\\s*["']true["'])?\\]|\\.(?:${[
+            ...disabledClasses,
+        ]
+            .map(escapeRegExp)
+            .join("|")})\\b`,
+    );
+
+    for (const { path, source } of files) {
+        for (const css of stylesheetTexts(path, source)) {
+            for (const match of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+                const selector = match[1]
+                    .replace(/\/\*[\s\S]*?\*\//g, "")
+                    .replace(/\s+/g, " ")
+                    .trim();
+                const withoutNot = selector.replace(/:not\([^)]*\)/g, "");
+                if (!selectorPattern.test(withoutNot)) continue;
+                for (const declaration of match[2].matchAll(
+                    /(?:^|;)\s*opacity\s*:\s*([^;]+)/gi,
+                )) {
+                    const raw = declaration[1]
+                        .replace(/!\s*important\s*$/i, "")
+                        .trim();
+                    const value = parseOpacity(raw);
+                    if (value === null) {
+                        failures.push(
+                            `${path} ${selector}: unreadable disabled opacity ${raw}`,
+                        );
+                    } else if (value < 0.75) {
+                        failures.push(
+                            `${path} ${selector}: disabled opacity ${raw} < 0.75`,
+                        );
+                    }
+                }
+            }
+        }
+        for (const match of source.matchAll(
+            /(?:^|[\s"'`])((?:[\w-]+:)*(?:disabled|aria-disabled):!?opacity-(?:\[[^\]]+\]|[\w.%-]+))/g,
+        )) {
+            const token = match[1];
+            const raw = token
+                .replace(/^.*opacity-/, "")
+                .replace(/^\[|\]$/g, "");
+            let value: number | null;
+            if (raw.endsWith("%")) {
+                value = parseOpacity(raw);
+            } else if (/^\d*\.?\d+$/.test(raw)) {
+                const numeric = Number(raw);
+                value = numeric > 1 ? numeric / 100 : numeric;
+            } else {
+                value = parseOpacity(raw);
+            }
+            if (value === null) {
+                failures.push(`${path}: ${token} unreadable opacity`);
+            } else if (value < 0.75) {
+                failures.push(`${path}: ${token} < 0.75`);
+            }
+        }
+    }
+    return failures;
+}
+
 /** All rules in themes.css whose selector is exactly `selector`. */
 function cssRuleBodies(selector: string): string[] {
     return cssRules(readThemesCss())
@@ -456,10 +578,9 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
 
     // BUG-0760: no theme promises a semantic fill under a role label.
     it("lets no component put a role label or fixed ink on a semantic fill", () => {
-        const root = join(process.cwd(), "src");
-        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
-            .filter((path) => /\.(svelte|css)$/.test(path))
-            .flatMap((path) => mixedSemanticPairs(`src/${path}`, readFileSync(join(root, path), "utf-8")));
+        const found = repoSources().flatMap(({ path, source }) =>
+            mixedSemanticPairs(path, source),
+        );
 
         expect(found, "use the --btn-<role>-bg / --btn-<role>-text pair").toEqual([]);
     });
@@ -527,16 +648,9 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
      */
     it("lets no component pair a failing semantic fill with a semantic label", () => {
         const failing = failingPairedRoles(themeScopes(parseBlocks(readThemesCss())));
-        const root = join(process.cwd(), "src");
-        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
-            .filter((path) => /\.(svelte|css)$/.test(path))
-            .flatMap((path) =>
-                rawSemanticPairSites(
-                    `src/${path}`,
-                    readFileSync(join(root, path), "utf-8"),
-                    failing.keys(),
-                ),
-            );
+        const found = repoSources().flatMap(({ path, source }) =>
+            rawSemanticPairSites(path, source, failing.keys()),
+        );
 
         expect(
             found,
@@ -732,12 +846,9 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
     });
 
     it("wires focus indicators to the gated focus ring token", () => {
-        const root = join(process.cwd(), "src");
-        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
-            .filter((path) => /\.(svelte|css)$/.test(path))
-            .flatMap((path) =>
-                focusIndicatorSites(`src/${path}`, readFileSync(join(root, path), "utf-8")),
-            );
+        const found = repoSources().flatMap(({ path, source }) =>
+            focusIndicatorSites(path, source),
+        );
         expect(
             found,
             "focus indicators must use var(--focus-ring-color), not the raw accent",
@@ -745,15 +856,9 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
     });
 
     it("keeps semantic text off its own translucent tint", () => {
-        const root = join(process.cwd(), "src");
-        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
-            .filter((path) => path.endsWith(".svelte"))
-            .flatMap((path) =>
-                tintedSemanticPairSites(
-                    `src/${path}`,
-                    readFileSync(join(root, path), "utf-8"),
-                ),
-            );
+        const found = repoSources().flatMap(({ path, source }) =>
+            tintedSemanticPairSites(path, source),
+        );
         expect(
             found,
             "use the solid --btn-<role>-bg / --btn-<role>-text pair instead",
@@ -947,43 +1052,33 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
     });
 
     it("keeps disabled control opacity at or above the 0.75 floor", () => {
-        const root = join(process.cwd(), "src");
-        const files = readdirSync(root, { recursive: true, encoding: "utf-8" })
-            .filter((path) => /\.(svelte|css)$/.test(path))
-            .map((path) => ({
-                path: `src/${path}`,
-                source: readFileSync(join(root, path), "utf-8"),
-            }));
-        const failures: string[] = [];
-
-        for (const { path, source } of files) {
-            for (const match of source.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
-                const selector = match[1].replace(/\s+/g, " ").trim();
-                if (!/:disabled|\[aria-disabled=["']true["']\]|\.unavailable\b/.test(selector)) {
-                    continue;
-                }
-                const opacity = /opacity\s*:\s*([\d.]+)/.exec(match[2]);
-                if (opacity && Number(opacity[1]) < 0.75) {
-                    failures.push(
-                        `${path} ${selector}: disabled opacity ${opacity[1]} < 0.75`,
-                    );
-                }
-            }
-            for (const match of source.matchAll(
-                /(?:disabled|aria-disabled):opacity-(\d+)/g,
-            )) {
-                if (Number(match[1]) < 75) {
-                    failures.push(
-                        `${path}: disabled:opacity-${match[1]} < 75`,
-                    );
-                }
-            }
-        }
-
+        const failures = disabledOpacityViolations(repoSources());
         expect(
             failures,
             "disabled controls below the 0.75 readability floor",
         ).toEqual([]);
+    });
+
+    it("catches class-derived disabled opacity below the floor", () => {
+        const source = [
+            "<button class:refused aria-disabled={refused ? 'true' : undefined}>",
+            "</button>",
+            "<style>",
+            "  .alert-action.refused { opacity: 0.45; }",
+            "  .x:disabled { opacity: 50%; }",
+            "</style>",
+            '<div class="disabled:opacity-[0.5] aria-disabled:opacity-50"></div>',
+        ].join("\n");
+        const failures = disabledOpacityViolations([
+            { path: "x.svelte", source },
+        ]);
+        expect(failures.some((line) => line.includes(".refused"))).toBe(true);
+        expect(failures.some((line) => line.includes("disabled opacity 50%"))).toBe(
+            true,
+        );
+        expect(
+            failures.some((line) => line.includes("disabled:opacity-[0.5]")),
+        ).toBe(true);
     });
 
     it("keeps transparent and outlined button variants readable when disabled", () => {
@@ -1054,20 +1149,9 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
     });
 
     it("keeps raw semantic colour off foreground text in every source form", () => {
-        const root = join(process.cwd(), "src");
-        const found = readdirSync(root, { recursive: true, encoding: "utf-8" })
-            .filter(
-                (path) =>
-                    /\.(svelte|css|ts)$/.test(path) &&
-                    !/\.(test|spec)\.ts$/.test(path) &&
-                    !path.includes("tests/helpers/"),
-            )
-            .flatMap((path) =>
-                rawSemanticForegroundSites(
-                    `src/${path}`,
-                    readFileSync(join(root, path), "utf-8"),
-                ),
-            );
+        const found = repoSources().flatMap(({ path, source }) =>
+            rawSemanticForegroundSites(path, source),
+        );
         expect(
             found,
             "foreground text must use --<role>-ink or --text-* tokens",
@@ -1159,6 +1243,105 @@ describe("BUG-0728 — filled button pairs meet AA in every theme", () => {
         ].join("\n");
         expect(rawSemanticForegroundSites("x.svelte", rawText)).toEqual([
             "x.svelte:1 text-[var(--danger-color)]",
+        ]);
+
+        const directivePair = [
+            "<div",
+            "    class:bg-[var(--danger-color)]={active}",
+            "    class:text-[var(--text-on-danger)]={active}",
+            "></div>",
+        ].join("\n");
+        expect(
+            rawSemanticPairSites("x.svelte", directivePair, failing.keys()),
+        ).toEqual(["x.svelte:2 danger class pair"]);
+
+        const rawInk = [
+            '<button class="bg-[var(--danger-color)] text-[var(--danger-ink)]"></button>',
+        ].join("\n");
+        expect(rawSemanticPairSites("x.svelte", rawInk, failing.keys())).toEqual([
+            "x.svelte:1 danger utility pair",
+        ]);
+
+        const foregroundDirective = [
+            "<div",
+            "    class:text-[var(--danger-color)]={active}",
+            "></div>",
+        ].join("\n");
+        expect(
+            rawSemanticForegroundSites("x.svelte", foregroundDirective),
+        ).toEqual(["x.svelte:2 text-[var(--danger-color)]"]);
+
+        const svgFillUtility = [
+            '<svg><text class="fill-[var(--danger-color)]">x</text></svg>',
+        ].join("\n");
+        expect(rawSemanticForegroundSites("x.svelte", svgFillUtility)).toEqual([
+            "x.svelte:1 fill-[var(--danger-color)]",
+        ]);
+
+        const svgStyleFill = [
+            '<svg><text style="fill: var(--danger-color)">x</text></svg>',
+        ].join("\n");
+        expect(rawSemanticForegroundSites("x.svelte", svgStyleFill)).toEqual([
+            "x.svelte:1 style fill danger",
+        ]);
+
+        const svgCssFill = [
+            "<style>",
+            "    text { fill: var(--danger-color); }",
+            "</style>",
+        ].join("\n");
+        expect(rawSemanticForegroundSites("x.svelte", svgCssFill)).toEqual([
+            "x.svelte text fill danger",
+        ]);
+
+        const hardcoded = [
+            '<span class="text-[#00ff88]"></span>',
+        ].join("\n");
+        expect(rawSemanticForegroundSites("x.svelte", hardcoded)).toEqual([
+            "x.svelte:1 text-[#00ff88]",
+        ]);
+
+        const peerFocus = [
+            '<button class="peer-focus-visible:ring-[var(--accent-color)]"></button>',
+        ].join("\n");
+        expect(focusIndicatorSites("x.svelte", peerFocus)).toEqual([
+            "x.svelte:1 peer-focus-visible:ring-[var(--accent-color)]",
+        ]);
+
+        const directionalBorder = [
+            "<style>",
+            "    .x:focus { border-top: 1px solid var(--accent-color); }",
+            "</style>",
+        ].join("\n");
+        expect(focusIndicatorSites("x.svelte", directionalBorder)).toEqual([
+            "x.svelte .x:focus border-top",
+        ]);
+
+        const scriptFocus = [
+            "<script>",
+            '    const c = "focus-visible:outline-[var(--accent-color)]";',
+            "</script>",
+        ].join("\n");
+        expect(focusIndicatorSites("x.svelte", scriptFocus)).toEqual([
+            "x.svelte:2 focus-visible:outline-[var(--accent-color)]",
+        ]);
+
+        const tintedAncestor = [
+            '<div class="bg-[var(--danger-color)]/10">',
+            '    <span class="text-[var(--danger-ink)]">x</span>',
+            "</div>",
+        ].join("\n");
+        expect(tintedSemanticPairSites("x.svelte", tintedAncestor)).toEqual([
+            "x.svelte:2 danger tint pair",
+        ]);
+
+        const tintedNeutralText = [
+            '<div class="bg-[var(--warning-color)]/10">',
+            '    <span class="text-[var(--text-primary)]">x</span>',
+            "</div>",
+        ].join("\n");
+        expect(tintedSemanticPairSites("x.svelte", tintedNeutralText)).toEqual([
+            "x.svelte:2 warning tint pair",
         ]);
     });
 });

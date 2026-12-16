@@ -96,6 +96,7 @@
 
 <div
     class="flex flex-col md:flex-row flex-1 w-full h-full overflow-hidden bg-[var(--bg-primary)]"
+    data-testid="settings-content"
 >
     <!-- Sidebar: search above the tab rail. The result list is an overlay, so
          typing never moves the rail. -->

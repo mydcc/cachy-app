@@ -74,6 +74,8 @@ const SEMANTIC_ROLES = new Set([
 ]);
 const BACKGROUND_FILL =
   /^(?:[\w-]+:)*!?bg-\[(?:color:)?var\(--([\w-]+)-color\)\]$/;
+const GRADIENT_FILL_TOKEN =
+  /^(?:[\w-]+:)*!?(?:from|via|to)-\[(?:color:)?var\(--([\w-]+)-color\)\]$/;
 const ROLE_LABEL =
   /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--text-on-([\w-]+)(?:,[^\]]*)?\)\]$/;
 const RAW_ROLE_LABEL =
@@ -97,8 +99,27 @@ function declarationValue(value: string): string {
       .replace(/\s+/g, " ");
 }
 
+const lineStartsCache = new Map<string, number[]>();
+
 function lineOf(source: string, offset: number): number {
-  return source.slice(0, offset).split("\n").length;
+  let starts = lineStartsCache.get(source);
+  if (!starts) {
+    starts = [1];
+    for (let index = 0; index < source.length; index++) {
+      if (source.charCodeAt(index) === 10) starts.push(index + 1);
+    }
+    if (lineStartsCache.size > 4096) lineStartsCache.clear();
+    lineStartsCache.set(source, starts);
+  }
+  let low = 0;
+  let high = starts.length - 1;
+  const position = offset + 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid] <= position) low = mid + 1;
+    else high = mid - 1;
+  }
+  return Math.max(1, low);
 }
 
 function isNode(value: unknown): value is AstNode {
@@ -183,7 +204,7 @@ function extractStringLiterals(
 }
 
 const POSSIBLE_SEMANTIC_FILL =
-  /(?:bg-\[|(?:style:)?background(?:-color)?\s*[=:])[^;{}]*var\(--[\w-]+-color\)/;
+  /(?:bg-\[|(?:from|via|to)-\[|(?:style:)?background(?:-image|-color)?\s*[=:])[^;{}]*var\(--[\w-]+-color\)/;
 const POSSIBLE_LABEL =
   /(?:text-(?:white|black)(?![\w-])|(?:style:)?(?:text-\[|color\s*[=:]|fill\s*[=:]|stroke\s*[=:])[^;{}]*(?:--(?:text-on-|btn-|bg-|surface-)[\w-]+|--[\w-]+-color|var\(--btn-[\w-]+-text\)|#(?:fff(?:fff)?|000(?:000)?)\b))/i;
 
@@ -246,6 +267,53 @@ export function rulesFromCss(css: string): CssRule[] {
 
 function rulesFromSvelte(ast: AstNode, source: string): CssRule[] {
   return cssRules(ast.css, source);
+}
+
+/** Tokens that can paint text, semantic ink or a fixed hex foreground. */
+const ANY_TEXT_TOKEN =
+  /^(?:[\w-]+:)*!?(?:text-\[(?:color:)?var\(--[\w-]+(?:-[a-z]+)?(?:,[^\]]*)?\)\]|text-(?:primary|secondary|tertiary))$/;
+
+function staticClassTokens(node: AstNode, source: string): string[] {
+  if (!Array.isArray(node.attributes)) return [];
+  const tokens: string[] = [];
+  for (const attribute of node.attributes) {
+    const text = attributeClassText(attribute, source);
+    if (text !== null) tokens.push(...classTokens(text));
+  }
+  return tokens;
+}
+
+interface ClassDirectiveGroup {
+  condition: string;
+  tokens: string[];
+  line: number;
+}
+
+/** `class:` directive tokens grouped by conditional expression. */
+function classDirectiveGroups(node: AstNode, source: string): ClassDirectiveGroup[] {
+  if (!Array.isArray(node.attributes)) return [];
+  const groups = new Map<string, ClassDirectiveGroup>();
+  for (const attribute of node.attributes) {
+    if (attribute.type !== "ClassDirective" || !attribute.name) continue;
+    const condition =
+      attribute.expression && typeof attribute.expression.start === "number"
+        ? source
+            .slice(
+              attribute.expression.start,
+              attribute.expression.end ?? attribute.expression.start,
+            )
+            .trim()
+        : "";
+    if (!condition) continue;
+    const group = groups.get(condition) ?? {
+      condition,
+      tokens: [],
+      line: lineOf(source, attribute.start ?? node.start ?? 0),
+    };
+    group.tokens.push(attribute.name);
+    groups.set(condition, group);
+  }
+  return [...groups.values()];
 }
 
 function classTokens(value: string): string[] {
@@ -398,8 +466,13 @@ function semanticRolesInValue(value: string): string[] {
 
 function tokenFillRoles(tokens: string[]): string[] {
   return tokens
-      .map((token) => BACKGROUND_FILL.exec(token)?.[1])
-      .filter((role): role is string => !!role && SEMANTIC_ROLES.has(role));
+      .map((token) => {
+        const role =
+          BACKGROUND_FILL.exec(token)?.[1] ??
+          GRADIENT_FILL_TOKEN.exec(token)?.[1];
+        return role && SEMANTIC_ROLES.has(role) ? role : undefined;
+      })
+      .filter((role): role is string => role !== undefined);
 }
 
 function hasRoleLabel(tokens: string[]): boolean {
@@ -436,36 +509,37 @@ export function rawSemanticPairSites(
   const found = new Set<string>();
   const isSvelte = path.endsWith(".svelte");
   const ast = isSvelte ? getAst(source) : null;
+  const isTintOnly = (value: string): boolean =>
+      /^color-mix\(/.test(value) && !/gradient\(/.test(value);
+  const isBackgroundProperty = (property: string): boolean =>
+      property === "background" ||
+      property === "background-color" ||
+      property === "background-image";
 
   if (!path.endsWith(".css")) {
     for (const site of tokenSites(path, source, ast)) {
       const fills = tokenFillRoles(site.tokens).filter((role) => roleSet.has(role));
-      if (fills.length === 0) continue;
-      const labels = site.tokens.filter((token) => ROLE_LABEL.test(token) || SURFACE_LABEL.test(token));
-      for (const role of fills) {
-        if (labels.length > 0) {
+      if (fills.length > 0 && hasRoleLabel(site.tokens)) {
+        for (const role of fills) {
           found.add(`${path}:${site.line} ${role} utility pair`);
         }
       }
     }
 
     // Inline style declarations: a raw fill + a label on the same element,
-    // including one half supplied by the class attribute.
+    // including one half supplied by the class attribute or a class: directive.
     if (ast) {
       visit(ast.fragment, (node) => {
         if (!Array.isArray(node.attributes)) return;
-        const tokens: string[] = [];
-        for (const attribute of node.attributes) {
-          const text = attributeClassText(attribute, source);
-          if (text !== null) tokens.push(...classTokens(text));
-        }
+        const tokens = staticClassTokens(node, source);
         const styles = nodeStyleSites(node, source);
         const styleFills = new Set<string>();
         for (const style of styles) {
-          if (style.property === "background" || style.property === "background-color") {
-            for (const role of semanticRolesInValue(style.value)) {
-              if (roleSet.has(role)) styleFills.add(role);
-            }
+          if (!isBackgroundProperty(style.property) || isTintOnly(style.value)) {
+            continue;
+          }
+          for (const role of semanticRolesInValue(style.value)) {
+            if (roleSet.has(role)) styleFills.add(role);
           }
         }
         const labelFromStyle = styles.some(
@@ -492,20 +566,37 @@ export function rawSemanticPairSites(
             }
           }
         }
+
+        for (const group of classDirectiveGroups(node, source)) {
+          const groupTokens = [...tokens, ...group.tokens];
+          const groupHasLabel = hasRoleLabel(groupTokens);
+          if (!groupHasLabel) continue;
+          for (const role of new Set(tokenFillRoles(groupTokens))) {
+            if (!roleSet.has(role)) continue;
+            const alreadyUtility =
+                tokenFillRoles(tokens).includes(role) && hasRoleLabel(tokens);
+            if (!alreadyUtility) {
+              found.add(`${path}:${group.line} ${role} class pair`);
+            }
+          }
+        }
       });
     }
 
-    for (const rule of path.endsWith(".svelte") ? rulesFromSvelte(ast!, source) : []) {
+    const rules = path.endsWith(".svelte")
+        ? rulesFromSvelte(ast!, source)
+        : [];
+    for (const rule of rules) {
       const background =
-          rule.declarations.find((d) => d.property === "background-color")?.value ??
-          rule.declarations.find((d) => d.property === "background")?.value ??
-          "";
+          rule.declarations.find(
+              (d) =>
+                  isBackgroundProperty(d.property) &&
+                  !isTintOnly(d.value) &&
+                  semanticRolesInValue(d.value).length > 0,
+          )?.value ?? "";
       const colour =
           rule.declarations.find((d) => d.property === "color")?.value ?? "";
-      if (!colour) continue;
-      // A translucent `color-mix` tint is governed by the tint scanner, where
-      // `text-primary` is allowed as status text on a soft backdrop.
-      if (/^color-mix\(/.test(background) && !/gradient\(/.test(background)) continue;
+      if (!colour || !background) continue;
       for (const role of roleSet) {
         if (semanticRolesInValue(background).includes(role)) {
           found.add(`${path} ${rule.selector} ${role} rule pair`);
@@ -515,13 +606,15 @@ export function rawSemanticPairSites(
   } else {
     for (const rule of rulesFromCss(source)) {
       const background =
-          rule.declarations.find((d) => d.property === "background-color")?.value ??
-          rule.declarations.find((d) => d.property === "background")?.value ??
-          "";
+          rule.declarations.find(
+              (d) =>
+                  isBackgroundProperty(d.property) &&
+                  !isTintOnly(d.value) &&
+                  semanticRolesInValue(d.value).length > 0,
+          )?.value ?? "";
       const colour =
           rule.declarations.find((d) => d.property === "color")?.value ?? "";
-      if (!colour) continue;
-      if (/^color-mix\(/.test(background) && !/gradient\(/.test(background)) continue;
+      if (!colour || !background) continue;
       for (const role of roleSet) {
         if (semanticRolesInValue(background).includes(role)) {
           found.add(`${path} ${rule.selector} ${role} rule pair`);
@@ -546,9 +639,15 @@ export function mixedSemanticPairs(path: string, source: string): string[] {
   }
   const found = new Set<string>();
   const isFill = (token: string): boolean => {
-    const role = BACKGROUND_FILL.exec(token)?.[1];
+    const role =
+      BACKGROUND_FILL.exec(token)?.[1] ??
+      GRADIENT_FILL_TOKEN.exec(token)?.[1];
     return role !== undefined && SEMANTIC_ROLES.has(role);
   };
+  const isBackground = (declaration: CssDeclaration): boolean =>
+      declaration.property === "background" ||
+      declaration.property === "background-color" ||
+      declaration.property === "background-image";
   const isLabel = (token: string) => BTN_LABEL.test(token) || FIXED_INK.test(token);
 
   const scanTokens = (tokens: string[], line: number): void => {
@@ -559,9 +658,7 @@ export function mixedSemanticPairs(path: string, source: string): string[] {
 
   if (path.endsWith(".css")) {
     for (const rule of rulesFromCss(source)) {
-      const background = rule.declarations.find(
-          (d) => d.property === "background" || d.property === "background-color",
-      )?.value;
+      const background = rule.declarations.find(isBackground)?.value;
       const colour = rule.declarations.find((d) => d.property === "color")?.value;
       if (
         background &&
@@ -581,9 +678,7 @@ export function mixedSemanticPairs(path: string, source: string): string[] {
   }
   if (ast) {
     for (const rule of rulesFromSvelte(ast, source)) {
-      const background = rule.declarations.find(
-          (d) => d.property === "background" || d.property === "background-color",
-      )?.value;
+      const background = rule.declarations.find(isBackground)?.value;
       const colour = rule.declarations.find((d) => d.property === "color")?.value;
       if (
         background &&
@@ -603,9 +698,7 @@ export function mixedSemanticPairs(path: string, source: string): string[] {
       }
       const styles = nodeStyleSites(node, source);
       const fillStyle = styles.find(
-          (style) =>
-              (style.property === "background" || style.property === "background-color") &&
-              semanticRolesInValue(style.value).length > 0,
+          (style) => isBackground(style) && semanticRolesInValue(style.value).length > 0,
       );
       const labelStyle = styles.find(
           (style) => style.property === "color" && hasBtnOrFixedInValue(style.value),
@@ -648,7 +741,7 @@ export function mixedSemanticPairs(path: string, source: string): string[] {
 }
 
 const FOCUS_VALUE_TOKEN =
-  /(?:^|[\s:!])(?:[\w-]+:)*focus(?:-visible|-within)?:[^\s]*(?:ring|outline|border|shadow)[^\s]*var\(--accent-color\)/;
+  /(?:^|[\s:!])(?:[\w-]+:)*(?:peer-|group-)?focus(?:-visible|-within)?:[^\s]*(?:ring|outline|border|shadow)[^\s]*var\(--accent-color\)/;
 const TINT_FILL =
   /^(?:[\w-]+:)*!?bg-\[(?:color:)?var\(--([\w-]+)-color\)\]\/\S+$/;
 const RAW_BG_TOKEN =
@@ -657,7 +750,9 @@ const OPACITY_BG_TOKEN = /^(?:[\w-]+:)*!?bg-opacity-(?!0\b)[\d.]+$/;
 const TINT_LABEL =
   /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--(?:text-on-)?([\w-]+)-(?:color|ink)(?:,[^\]]*)?\)\]$/;
 const RAW_FOREGROUND_TOKEN =
-  /^(?:[\w-]+:)*!?text-\[(?:color:)?var\(--([\w-]+)-color\)\]$/;
+  /^(?:[\w-]+:)*!?(?:text|fill|stroke)-\[(?:color:)?var\(--([\w-]+)-color\)\]$/;
+const HARDCODED_FOREGROUND_TOKEN =
+  /^(?:[\w-]+:)*!?text-\[#[0-9a-f]{3,8}\]$/i;
 
 function isFocusIndicatorToken(token: string): boolean {
   if (!token.includes("focus") || !token.includes("var(--accent-color)")) {
@@ -671,6 +766,9 @@ function isFocusDeclaration(property: string, value: string): boolean {
   return (
     property === "border" ||
     property === "border-color" ||
+    /^border-(?:top|right|bottom|left|inline|block)(?:-(?:color|width|style))?$/.test(
+      property,
+    ) ||
     property === "box-shadow" ||
     property.startsWith("outline")
   );
@@ -752,6 +850,14 @@ export function focusIndicatorSites(path: string, source: string): string[] {
       }
     }
   });
+  // Class strings inside `<script>` (component maps or utility constants).
+  for (const site of tokenSites(path, source, ast)) {
+    for (const token of site.tokens) {
+      if (isFocusIndicatorToken(token)) {
+        found.add(`${path}:${site.line} ${token}`);
+      }
+    }
+  }
   if (path.endsWith(".svelte")) {
     for (const rule of rulesFromSvelte(ast, source)) {
       if (!/:focus/.test(rule.selector)) continue;
@@ -776,9 +882,9 @@ export function tintedSemanticPairSites(
     source: string,
 ): string[] {
   if (
-    !/bg-\[(?:color:)?var\(--[\w-]+-color\)\]/.test(source) &&
-    !/bg-opacity-/.test(source) &&
-    !/background(?:-color)?\s*:[^;}]*var\(--[\w-]+-color\)/.test(source)
+    !/bg-\[(?:color:)?var\(--[\w-]+-color\)\]|bg-opacity-|background(?:-color|-image)?\s*:[^;}]*var\(--[\w-]+-color\)|color-mix\([^)]*var\(--[\w-]+-color\)/.test(
+      source,
+    )
   ) {
     return [];
   }
@@ -842,7 +948,9 @@ export function tintedSemanticPairSites(
         const styles = nodeStyleSites(node, source);
         const styleBackground = styles.find(
             (style) =>
-                (style.property === "background" || style.property === "background-color") &&
+                (style.property === "background" ||
+                    style.property === "background-color" ||
+                    style.property === "background-image") &&
                 /var\(--[\w-]+-color\)/.test(style.value),
         );
         const styleLabel = styles.find(
@@ -870,10 +978,63 @@ export function tintedSemanticPairSites(
         }
       });
 
+      // A tinted ancestor behind text/icon tokens in any descendant.
+      const walk = (value: unknown, inherited: Set<string>): void => {
+        if (Array.isArray(value)) {
+          for (const child of value) walk(child, inherited);
+          return;
+        }
+        if (!isNode(value)) return;
+        const node = value;
+        const tokens = staticClassTokens(node, source);
+        if (Array.isArray(node.attributes)) {
+          for (const attribute of node.attributes) {
+            if (attribute.type === "ClassDirective" && attribute.name) {
+              tokens.push(attribute.name);
+            }
+          }
+        }
+        const ownTints = new Set<string>(tintRolesFromTokens(tokens));
+        for (const style of nodeStyleSites(node, source)) {
+          if (
+            (style.property === "background" ||
+              style.property === "background-color" ||
+              style.property === "background-image") &&
+            /var\(--[\w-]+-color\)/.test(style.value)
+          ) {
+            for (const role of semanticRolesInValue(style.value)) {
+              if (SEMANTIC_ROLES.has(role)) ownTints.add(role);
+            }
+          }
+        }
+        const active = new Set(inherited);
+        for (const role of ownTints) active.add(role);
+        if (
+          active.size > 0 &&
+          tokens.some((token) => ANY_TEXT_TOKEN.test(token))
+        ) {
+          const line = lineOf(
+              source,
+              node.attributes?.[0]?.start ?? node.start ?? 0,
+          );
+          for (const role of active) {
+            found.add(`${path}:${line} ${role} tint pair`);
+          }
+        }
+        for (const [key, child] of Object.entries(node)) {
+          if (AST_SKIP_KEYS.has(key) || key === "attributes") continue;
+          if (child && typeof child === "object") walk(child, active);
+        }
+      };
+      walk(ast.fragment, new Set());
+
       if (path.endsWith(".svelte")) {
         for (const rule of rulesFromSvelte(ast, source)) {
           const background = rule.declarations.find(
-              (d) => d.property === "background" || d.property === "background-color",
+              (d) =>
+                  d.property === "background" ||
+                  d.property === "background-color" ||
+                  d.property === "background-image",
           )?.value;
           const colour = rule.declarations.find((d) => d.property === "color")?.value;
           if (!background || !colour) continue;
@@ -896,7 +1057,10 @@ export function tintedSemanticPairSites(
   } else {
     for (const rule of rulesFromCss(source)) {
       const background = rule.declarations.find(
-          (d) => d.property === "background" || d.property === "background-color",
+          (d) =>
+              d.property === "background" ||
+              d.property === "background-color" ||
+              d.property === "background-image",
       )?.value;
       const colour = rule.declarations.find((d) => d.property === "color")?.value;
       if (!background || !colour) continue;
@@ -928,11 +1092,15 @@ export function rawSemanticForegroundSites(
     path: string,
     source: string,
 ): string[] {
-  if (!/var\(--[\w-]+-color\)/.test(source)) return [];
+  if (!/var\(--[\w-]+-color\)|text-\[#/.test(source)) return [];
   const found = new Set<string>();
 
   const scanTokens = (tokens: string[], line: number): void => {
     for (const token of tokens) {
+      if (HARDCODED_FOREGROUND_TOKEN.test(token)) {
+        found.add(`${path}:${line} ${token}`);
+        continue;
+      }
       const role = RAW_FOREGROUND_TOKEN.exec(token)?.[1];
       if (role && SEMANTIC_ROLES.has(role)) {
         found.add(`${path}:${line} ${token}`);
@@ -940,16 +1108,24 @@ export function rawSemanticForegroundSites(
     }
   };
 
-  if (path.endsWith(".css")) {
-    for (const rule of rulesFromCss(source)) {
-      for (const declaration of rule.declarations) {
-        if (declaration.property === "color") {
-          for (const role of semanticRolesInValue(declaration.value)) {
-            found.add(`${path} ${rule.selector} color ${role}`);
-          }
-        }
+  const scanRule = (rule: CssRule): void => {
+    const textSelector = /(?:^|[\s,>+~])(?:svg|text|tspan)\b/.test(rule.selector);
+    for (const declaration of rule.declarations) {
+      const isFillStroke =
+          declaration.property === "fill" || declaration.property === "stroke";
+      if (declaration.property !== "color" && !(isFillStroke && textSelector)) {
+        continue;
+      }
+      for (const role of semanticRolesInValue(declaration.value)) {
+        found.add(
+            `${path} ${rule.selector} ${declaration.property} ${role}`,
+        );
       }
     }
+  };
+
+  if (path.endsWith(".css")) {
+    for (const rule of rulesFromCss(source)) scanRule(rule);
     return [...found].sort();
   }
 
@@ -960,38 +1136,52 @@ export function rawSemanticForegroundSites(
   if (!ast) return [...found].sort();
 
   visit(ast.fragment, (node) => {
+    const isSvgText =
+        node.name === "text" || node.name === "tspan" || node.type === "Text";
     for (const style of nodeStyleSites(node, source)) {
-      if (style.property !== "color") continue;
+      const isFillStroke = style.property === "fill" || style.property === "stroke";
+      if (style.property !== "color" && !(isFillStroke && isSvgText)) continue;
       const roles = semanticRolesInValue(style.value);
       if (roles.length > 0) {
-        found.add(`${path}:${style.line} style color ${roles.join(",")}`);
+        found.add(
+            `${path}:${style.line} style ${style.property} ${roles.join(",")}`,
+        );
       }
     }
     if (!Array.isArray(node.attributes)) return;
-    const isTextNode =
-        node.name === "text" || node.name === "tspan" || node.type === "Text";
+    const lineOfNode = (attribute: AstNode): number =>
+        lineOf(source, attribute.start ?? node.start ?? 0);
     for (const attribute of node.attributes) {
+      if (attribute.type === "ClassDirective") {
+        if (attribute.name) {
+          scanTokens(classTokens(attribute.name), lineOfNode(attribute));
+        }
+        continue;
+      }
       if (attribute.type !== "Attribute") continue;
-      if (attribute.name !== "fill" && attribute.name !== "stroke") continue;
-      if (!isTextNode) continue;
-      const value = attributeValueText(attribute.value, source);
-      const roles = semanticRolesInValue(value);
-      for (const role of roles) {
-        found.add(
-            `${path}:${lineOf(source, attribute.start ?? node.start ?? 0)} ${attribute.name} ${role}`,
-        );
+      if (attribute.name === "class" || attribute.name === "style") continue;
+      if (attribute.name === "fill" || attribute.name === "stroke") {
+        if (!isSvgText) continue;
+        const value = attributeValueText(attribute.value, source);
+        for (const role of semanticRolesInValue(value)) {
+          found.add(`${path}:${lineOfNode(attribute)} ${attribute.name} ${role}`);
+        }
+        continue;
+      }
+      // Component props (e.g. extraClasses) can carry utility tokens too.
+      const raw = attributeValueText(attribute.value, source);
+      if (
+        raw.includes("var(--") ||
+        raw.includes("text-[#") ||
+        raw.includes("fill-[") ||
+        raw.includes("stroke-[")
+      ) {
+        scanTokens(classTokens(raw), lineOfNode(attribute));
       }
     }
   });
   if (path.endsWith(".svelte")) {
-    for (const rule of rulesFromSvelte(ast, source)) {
-      for (const declaration of rule.declarations) {
-        if (declaration.property !== "color") continue;
-        for (const role of semanticRolesInValue(declaration.value)) {
-          found.add(`${path} ${rule.selector} color ${role}`);
-        }
-      }
-    }
+    for (const rule of rulesFromSvelte(ast, source)) scanRule(rule);
   }
   return [...found].sort();
 }

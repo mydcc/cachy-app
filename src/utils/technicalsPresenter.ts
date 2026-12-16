@@ -74,8 +74,8 @@ export class TechnicalsPresenter {
      */
     static getActionColor(action: string): string {
         const a = action.toLowerCase();
-        if (a.includes("strong buy")) return "text-[#00ff88] font-bold";
-        if (a.includes("strong sell")) return "text-[#ff0044] font-bold";
+        if (a.includes("strong buy")) return "text-[var(--success-ink)] font-bold";
+        if (a.includes("strong sell")) return "text-[var(--danger-ink)] font-bold";
         if (a.includes("buy")) return "text-[var(--success-ink)]";
         if (a.includes("sell")) return "text-[var(--danger-ink)]";
         return "text-[var(--text-secondary)]";

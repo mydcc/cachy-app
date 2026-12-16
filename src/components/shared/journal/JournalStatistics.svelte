@@ -243,7 +243,6 @@
         font-weight: 800;
         white-space: nowrap;
         letter-spacing: 0.05em;
-        opacity: 0.8;
     }
 
     .mini-value {

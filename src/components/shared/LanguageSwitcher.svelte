@@ -49,5 +49,14 @@
 <style>
   button {
     border-style: solid;
+    transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+  }
+  button:hover {
+    border-color: var(--accent-ink);
+    background-color: var(--bg-secondary);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 2px;
   }
 </style>

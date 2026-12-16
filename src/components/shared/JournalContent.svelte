@@ -1318,6 +1318,7 @@
 
 <div
     class="journal-content-wrapper p-4 sm:p-6"
+    data-testid="journal-content"
 >
     <!-- Top-Level Tab Switcher -->
     <div class="main-tab-nav mb-6 border-b border-[var(--border-color)] pb-3">
@@ -1370,8 +1371,8 @@
     {#if isQuotaBannerVisible && quotaStatus}
         <div
             class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs {quotaStatus.level === 'critical'
-                ? 'border-[var(--danger-ink)] bg-[var(--danger-color)]/10 text-[var(--text-primary)]'
-                : 'border-[var(--warning-ink)] bg-[var(--warning-color)]/10 text-[var(--text-primary)]'}"
+                ? 'border-[var(--danger-ink)] bg-[var(--bg-secondary)] text-[var(--text-primary)]'
+                : 'border-[var(--warning-ink)] bg-[var(--bg-secondary)] text-[var(--text-primary)]'}"
             role={quotaStatus.level === "critical" ? "alert" : "status"}
             data-testid="journal-quota-banner"
             data-level={quotaStatus.level}

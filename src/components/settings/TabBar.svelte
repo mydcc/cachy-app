@@ -84,7 +84,7 @@
     <!-- FEAT-0611 escape: navigation tab carrying role="tab" and aria-selected; this is the tab-bar component itself (FEAT-0607), not an action button -->
     <button
       class="{variant === 'rail'
-        ? 'flex items-center gap-2 md:gap-3 px-4 md:px-4 py-3 text-sm font-semibold transition-all text-left focus:outline-none whitespace-nowrap group ' +
+        ? 'flex items-center gap-2 md:gap-3 px-4 md:px-4 py-3 text-sm font-semibold transition-all text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring-color)] whitespace-nowrap group ' +
           (isActive
             ? 'bg-[var(--bg-tertiary)] text-[var(--accent-ink)] border-b-2 md:border-b-0 md:border-l-2 border-[var(--accent-ink)] shadow-inner'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]/50 border-b-2 md:border-b-0 md:border-l-2 border-transparent')

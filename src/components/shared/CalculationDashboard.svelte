@@ -554,24 +554,20 @@
 
     .hint.info {
         border-color: var(--info-color);
-        background: color-mix(in srgb, var(--info-color), transparent 95%);
     }
 
     .hint.warning {
         border-color: var(--warning-ink);
-        background: color-mix(in srgb, var(--warning-color), transparent 95%);
         color: var(--text-primary);
     }
 
     .hint.critical {
         border-color: var(--danger-ink);
-        background: color-mix(in srgb, var(--danger-color), transparent 95%);
         color: var(--text-primary);
     }
 
     .hint.good {
         border-color: var(--success-ink);
-        background: color-mix(in srgb, var(--success-color), transparent 95%);
         color: var(--text-primary);
     }
 </style>

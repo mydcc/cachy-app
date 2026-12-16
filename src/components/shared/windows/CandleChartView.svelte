@@ -1775,7 +1775,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                         </button>
                         <button
                             type="button"
-                            class="text-xs px-0.5 hover:scale-125 transition-transform outline-none cursor-pointer {isFav ? 'text-[var(--warning-ink)] font-bold' : 'text-[var(--text-secondary)]'}"
+                            class="text-xs px-0.5 hover:scale-125 transition-transform outline-none cursor-pointer {isFav ? 'text-[var(--warning-ink)] font-bold hover:text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--warning-ink)]'}"
                             onclick={(e) => toggleFavorite(tf, e)}
                             title={isFav ? $_("marketOverview.tooltips.removeFavorite") : $_("marketOverview.tooltips.addFavorite")}
                         >
@@ -1986,7 +1986,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
         {#if !marketState.data[normalizeSymbol(symbol, "bitunix")]?.klines[timeframe]}
             <div
-                class="absolute inset-0 flex items-center justify-center bg-[var(--bg-primary)] opacity-80 backdrop-blur-sm z-10"
+                class="absolute inset-0 flex items-center justify-center bg-[var(--bg-primary)] backdrop-blur-sm z-10"
             >
                 <div class="flex flex-col items-center gap-3">
                     <div

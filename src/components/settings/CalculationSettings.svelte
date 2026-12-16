@@ -444,7 +444,7 @@
 
     .preset-btn.active {
         border-color: var(--accent-ink);
-        background: color-mix(in srgb, var(--accent-color), transparent 90%);
+        background: var(--bg-tertiary);
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color), transparent 80%);
     }
 
