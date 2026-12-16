@@ -121,6 +121,7 @@
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import LiveGridConfirm from "./LiveGridConfirm.svelte";
     import RowConfirm from "../../shared/RowConfirm.svelte";
+    import RowMenu from "../../shared/RowMenu.svelte";
     import LiveGridUnsettled from "./LiveGridUnsettled.svelte";
     import { runGridLive } from "../../../services/alertEngine/runGridLive";
     import { isGridPaperOnly, isLiveGrid } from "../../../services/alertEngine/botAccount";
@@ -159,7 +160,10 @@
     let {
         onactive,
         view,
+        query = "",
     }: {
+        /** The desk's search, over name and symbol. */
+        query?: string;
         onactive?: (counts: {
             active: number;
             available: boolean;
@@ -527,6 +531,21 @@
         }
     }
 
+    function matchesSearch(name: unknown, symbol: unknown): boolean {
+        const needle = query.trim().toLowerCase();
+        if (needle === "") return true;
+        return [name, symbol].some((v) => typeof v === "string" && v.toLowerCase().includes(needle));
+    }
+
+    function bySymbol(a: { symbol: string; name: string }, b: { symbol: string; name: string }): number {
+        return String(a.symbol).localeCompare(String(b.symbol)) || String(a.name).localeCompare(String(b.name));
+    }
+
+    let shownBots = $derived(
+        bots
+            .filter((bot) => pendingDelete?.id === bot.id || matchesSearch(bot.name, bot.symbol))
+            .sort(bySymbol),
+    );
     /** BUG-0975 — one open question at a time, so an answer cannot go to the wrong one. */
     function closeQuestions(): void {
         gridStopConfirmId = null;
@@ -562,7 +581,7 @@
         pendingDelete = null;
         deleteTrigger = null;
         // Back to the row action that opened the question, not to <body>.
-        trigger?.focus();
+        refocusAfterClose(trigger);
     }
 
     /** BUG-0889 — what the open question shows as unreadable, or "". */
@@ -1061,6 +1080,24 @@
             };
         }),
     );
+    /* A search never hides an open question or a failure waiting to be read. */
+    let shownGrids = $derived(
+        gridViews
+            .filter(
+                (view) =>
+                    matchesSearch(view.grid.name, view.grid.symbol) ||
+                    liveAsk?.id === view.grid.id ||
+                    liveConfirmId === view.grid.id ||
+                    gridStopConfirmId === view.grid.id ||
+                    orphanEndId === view.grid.id ||
+                    pendingDelete?.id === view.grid.id ||
+                    gridActionError[view.grid.id] !== undefined ||
+                    view.startRefusedReason !== null ||
+                    (view.status === "account_unavailable" && isLiveGrid(view.grid)),
+            )
+            .sort((a, b) => bySymbol(a.grid, b.grid)),
+    );
+
     let activeGridCount = $derived(
         gridViews.filter(
             (view) =>
@@ -1279,16 +1316,28 @@
         }
     }
 
-    async function closeLiveAsk(): Promise<void> {
+    function closeLiveAsk(): void {
         const asked = liveAsk;
         liveAsk = null;
         if (!asked) return;
-        await tick();
         // Another question owns the dialog now: leave its focus alone.
         if (liveConfirmId !== null) return;
         // A started grid no longer has its Start button; the row still does.
-        if (asked.trigger.isConnected) asked.trigger.focus();
-        else document.querySelector<HTMLElement>(`[data-testid="grid-select-${asked.id}"]`)?.focus();
+        refocusAfterClose(asked.trigger, `[data-testid="grid-select-${asked.id}"]`);
+    }
+
+    /*
+      A question can belong to a row that a search hides again once it closes.
+      Focus its trigger while that exists; after the update, move to the
+      search field (or the row fallback) if the row is gone.
+    */
+    function refocusAfterClose(trigger: HTMLElement | null | undefined, fallback?: string): void {
+        if (trigger?.isConnected) trigger.focus();
+        void tick().then(() => {
+            if (trigger?.isConnected) return;
+            const row = fallback ? document.querySelector<HTMLElement>(fallback) : null;
+            (row ?? document.querySelector<HTMLElement>('[data-testid="desk-search-input"]'))?.focus();
+        });
     }
 
     /* Leaving the account withdraws the question, as for "Run live". */
@@ -1391,7 +1440,7 @@
 
     function cancelGridStop(): void {
         gridStopConfirmId = null;
-        stopTrigger?.focus();
+        refocusAfterClose(stopTrigger);
     }
 
     function requestEndOrphan(gridId: string, trigger: HTMLButtonElement): void {
@@ -1402,7 +1451,7 @@
 
     function cancelEndOrphan(): void {
         orphanEndId = null;
-        orphanTrigger?.focus();
+        refocusAfterClose(orphanTrigger);
     }
 
     function requestRunLive(gridId: string): void {
@@ -1425,17 +1474,16 @@
         runLiveAttempt += 1;
     }
 
-    async function closeRunLive(gridId: string): Promise<void> {
+    function closeRunLive(gridId: string): void {
         if (liveConfirmId === gridId) {
             liveConfirmId = null;
             liveConfirmRevision = null;
             liveConfirmAccount = null;
         }
-        await tick();
         // Another question owns the dialog now: leave its focus alone.
         if (liveConfirmId !== null || liveAsk !== null) return;
         const row = document.querySelector<HTMLElement>(`[data-testid="control-grid-row-${gridId}"]`);
-        row?.querySelector<HTMLElement>('[data-run-live-wrap] button')?.focus();
+        refocusAfterClose(row?.querySelector<HTMLElement>(".row-menu-trigger"));
     }
 
     /* An edit while the Run live question is open withdraws it. */
@@ -1776,6 +1824,13 @@
                 <h2 id="bot-section-{instanceId}-signals" class="section-title">
                     {$_("settings.automation.botView.signals")}
                     <span class="tab-count">{activeBotCount}/{bots.length}</span>
+                    {#if shownBots.length !== bots.length}
+                        <span class="tab-count" data-testid="bots-shown">
+                            {$_("dashboard.controlCenter.countShown", {
+                                values: { shown: shownBots.length, total: bots.length },
+                            })}
+                        </span>
+                    {/if}
                 </h2>
                 <div class="toolbar-actions">{@render signalActions()}</div>
             </div>
@@ -1797,15 +1852,18 @@
                         <tr>
                             <th scope="col">{$_("settings.automation.editor.createName")}</th>
                             <th scope="col">{$_("settings.automation.editor.createSymbol")}</th>
-                            <th scope="col">{$_("settings.automation.side")}</th>
+                            <th scope="col" class="col-wide">{$_("settings.automation.side")}</th>
                             <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
-                            <th scope="col">{$_("settings.automation.stopDistance")}</th>
-                            <th scope="col">{$_("settings.automation.editor.createEntry")}</th>
+                            <th scope="col" class="col-wide">{$_("settings.automation.stopDistance")}</th>
+                            <th scope="col" class="col-wide">{$_("settings.automation.editor.createEntry")}</th>
                             <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {#each bots as bot (bot.id)}
+                        {#if shownBots.length === 0 && bots.length > 0}
+                            <tr><td colspan="7" class="control-table-muted">{$_("dashboard.alerts.manageList.noMatchesBots")}</td></tr>
+                        {/if}
+                        {#each shownBots as bot (bot.id)}
                             {@const life = botLifeOf(bot)}
                             {@const origin = lineage.originOf(bot)}
                             <tr
@@ -1838,7 +1896,7 @@
                                     {/if}
                                 </th>
                                 <td>{bot.symbol}</td>
-                                <td>{$_(`rules.sentence.orderSide.${bot.action.order?.side ?? "buy"}`)}</td>
+                                <td class="col-wide">{$_(`rules.sentence.orderSide.${bot.action.order?.side ?? "buy"}`)}</td>
                                 <td>
                                     <span
                                         class="status-badge"
@@ -1848,7 +1906,7 @@
                                         {$_(BOT_STATE_KEY[life.state])}
                                     </span>
                                 </td>
-                                <td>
+                                <td class="col-wide">
                                     {#if bot.action.order?.stop}
                                         <span class="control-table-mono">
                                             {bot.action.order.stop.distance}{bot.action.order.stop.basis === "percent_of_entry" ? "%" : ""}
@@ -1860,7 +1918,7 @@
                                     {/if}
                                 </td>
                                 <td
-                                    class="control-table-condition control-table-muted"
+                                    class="control-table-condition control-table-muted col-wide"
                                     title={sentenceOf(bot)}
                                     data-testid={`bot-condition-${bot.id}`}
                                 >
@@ -1877,21 +1935,17 @@
                                                 ? $_("botsList.resume")
                                                 : $_("botsList.pause")}
                                         </Button>
-                                        {#if !bot.action.order?.reduce_only}
-                                            <Button
-                                                variant="ghost"
-                                                size="xs"
-                                                id={`bot-edit-${bot.id}`}
-                                                title={$_("settings.automation.editSignalHint")}
-                                                ariaLabel={$_("settings.automation.edit")}
-                                                onClick={() => editInInspector(bot.id)}
-                                            >
-                                                {$_("settings.automation.edit")}
-                                            </Button>
-                                        {/if}
-                                        <Button variant="ghost-danger" size="xs" onClick={(event) => requestDelete("bot", bot.id, bot.name, event.currentTarget as HTMLButtonElement)}>
-                                            {$_("settings.automation.delete")}
-                                        </Button>
+                                        <RowMenu
+                                            label={$_("dashboard.alerts.manageList.moreActions")}
+                                            items={[
+                                                {
+                                                    label: $_("settings.automation.delete"),
+                                                    testid: `bot-delete-${bot.id}`,
+                                                    danger: true,
+                                                    onselect: (trigger) => requestDelete("bot", bot.id, bot.name, trigger),
+                                                },
+                                            ]}
+                                        />
                                     </div>
                                 </td>
                             </tr>
@@ -1946,6 +2000,13 @@
                 <h2 id="bot-section-{instanceId}-grids" class="section-title">
                     {$_("settings.automation.botView.grids")}
                     <span class="tab-count">{activeGridCount}/{gridViews.length}</span>
+                    {#if shownGrids.length !== gridViews.length}
+                        <span class="tab-count" data-testid="grids-shown">
+                            {$_("dashboard.controlCenter.countShown", {
+                                values: { shown: shownGrids.length, total: gridViews.length },
+                            })}
+                        </span>
+                    {/if}
                 </h2>
                 <div class="toolbar-actions">{@render gridActions()}</div>
             </div>
@@ -1999,25 +2060,33 @@
                         <tr>
                             <th scope="col">{$_("settings.automation.editor.createName")}</th>
                             <th scope="col">{$_("settings.automation.editor.createSymbol")}</th>
-                            <th scope="col">{$_("settings.automation.side")}</th>
+                            <th scope="col" class="col-wide">{$_("settings.automation.side")}</th>
                             <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
-                            <th scope="col">{$_("botsList.grid.rangeLabel")}</th>
-                            <th scope="col">{$_("botsList.grid.progressLabel")}</th>
-                            <th scope="col">
+                            <th scope="col" class="col-wide">{$_("botsList.grid.rangeLabel")}</th>
+                            <th scope="col" class="col-wide">{$_("botsList.grid.progressLabel")}</th>
+                            <th scope="col" class="col-wide">
                                 <span class="column-with-help">
                                     {$_("settings.automation.grid.realizedLabel")}
                                     <InfoTip text={$_("settings.automation.grid.pnlHelp")} />
                                 </span>
                             </th>
-                            <th scope="col">{$_("settings.automation.grid.unrealizedLabel")}</th>
+                            <th scope="col" class="col-wide">{$_("settings.automation.grid.unrealizedLabel")}</th>
                             <th scope="col">{$_("settings.automation.grid.mtmLabel")}</th>
                             <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {#each gridViews as view (view.grid.id)}
+                        {#if shownGrids.length === 0}
+                            <tr><td colspan="10" class="control-table-muted">{$_("dashboard.alerts.manageList.noMatchesGrids")}</td></tr>
+                        {/if}
+                        {#each shownGrids as view (view.grid.id)}
                             {@const g = view.grid}
                             {@const offer = gridRiskOffers[g.id]}
+                            {@const deletable =
+                                (view.status === "armed" || view.status === "closed") &&
+                                view.restingOrderCount === 0 &&
+                                view.positions.length === 0}
+                            {@const canRunLive = liveAccount !== null && isGridPaperOnly(g)}
                             <tr
                                 data-testid={`control-grid-row-${g.id}`}
                                 class:selected={alertPanelState.openId === g.id}
@@ -2039,9 +2108,17 @@
                                     <span class="mode-badge" class:live={isLiveGrid(g)} data-testid={`control-grid-mode-${g.id}`}>
                                         {$_(isLiveGrid(g) ? "botsList.grid.mode.live" : "botsList.grid.mode.paper")}
                                     </span>
+                                    <span class="col-narrow grid-spacing-label">
+                                        {view.range.kind === "prices"
+                                            ? `${view.range.lower} – ${view.range.upper}`
+                                            : $_("botsList.grid.relativeRangeShort", {
+                                                  values: { below: view.range.below, above: view.range.above },
+                                              })}
+                                        · {view.filledCount} / {g.level_count}
+                                    </span>
                                 </th>
                                 <td>{g.symbol}</td>
-                                <td>{g.side === "long" ? $_("settings.automation.grid.sideLong") : g.side === "short" ? $_("settings.automation.grid.sideShort") : $_("settings.automation.grid.sideNeutral")}</td>
+                                <td class="col-wide">{g.side === "long" ? $_("settings.automation.grid.sideLong") : g.side === "short" ? $_("settings.automation.grid.sideShort") : $_("settings.automation.grid.sideNeutral")}</td>
                                 <td>
                                     <span
                                         class="status-badge"
@@ -2055,7 +2132,7 @@
                                         {$_(GRID_STATE_KEY[view.status])}
                                     </span>
                                 </td>
-                                <td class="grid-range-cell">
+                                <td class="grid-range-cell col-wide">
                                     <span class="control-table-mono" data-testid={`control-grid-range-${g.id}`}>
                                         {#if view.range.kind === "prices"}
                                             {view.range.lower} – {view.range.upper}
@@ -2078,29 +2155,29 @@
                                         </span>
                                     {/if}
                                 </td>
-                                <td class="control-table-mono" data-testid={`control-grid-progress-${g.id}`}>
+                                <td class="control-table-mono col-wide" data-testid={`control-grid-progress-${g.id}`}>
                                     {view.filledCount} / {g.level_count}
                                 </td>
                                 <td
-                                    class="control-table-mono"
-                                    class:positive={!view.realizedPnl.isNegative()}
-                                    class:negative={view.realizedPnl.isNegative()}
+                                    class="control-table-mono col-wide"
+                                    class:positive={view.realizedPnl.toDecimalPlaces(2).gt(0)}
+                                    class:negative={view.realizedPnl.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-realized-${g.id}`}
                                 >
                                     {view.realizedPnl.toFixed(2)}
                                 </td>
                                 <td
-                                    class="control-table-mono"
-                                    class:positive={view.unrealizedPnl !== null && !view.unrealizedPnl.isNegative()}
-                                    class:negative={view.unrealizedPnl !== null && view.unrealizedPnl.isNegative()}
+                                    class="control-table-mono col-wide"
+                                    class:positive={view.unrealizedPnl?.toDecimalPlaces(2).gt(0)}
+                                    class:negative={view.unrealizedPnl?.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-unrealized-${g.id}`}
                                 >
                                     {view.unrealizedPnl?.toFixed(2) ?? "—"}
                                 </td>
                                 <td
                                     class="control-table-mono"
-                                    class:positive={view.mtmPnl !== null && !view.mtmPnl.isNegative()}
-                                    class:negative={view.mtmPnl !== null && view.mtmPnl.isNegative()}
+                                    class:positive={view.mtmPnl?.toDecimalPlaces(2).gt(0)}
+                                    class:negative={view.mtmPnl?.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-mtm-${g.id}`}
                                 >
                                     {view.mtmPnl?.toFixed(2) ?? "—"}
@@ -2132,40 +2209,6 @@
                                                     {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
                                                 </Button>
                                             {/if}
-                                            <!-- The save refuses a grid that still holds something
-                                                 (`isGridEditable`), so the edit is not offered then. -->
-                                            {#if view.restingOrderCount === 0 && view.positions.length === 0}
-                                                <Button
-                                                    variant="ghost"
-                                                    size="xs"
-                                                    title={$_("settings.automation.grid.editInInspectorHint")}
-                                                    onClick={() => editGridInInspector(g.id)}
-                                                    disabled={pendingGridIds.has(g.id)}
-                                                >
-                                                    {$_("settings.automation.grid.editInInspector")}
-                                                </Button>
-                                                <Button
-                                                    variant="ghost-danger"
-                                                    size="xs"
-                                                    onClick={(event) => requestDelete("grid", g.id, g.name, event.currentTarget as HTMLButtonElement)}
-                                                    disabled={pendingGridIds.has(g.id)}
-                                                >
-                                                    {$_("settings.automation.delete")}
-                                                </Button>
-                                            {/if}
-                                        {/if}
-                                        {#if liveAccount && isGridPaperOnly(g)}
-                                            <span data-run-live-wrap>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="xs"
-                                                    id={`grid-run-live-${g.id}`}
-                                                    onClick={() => requestRunLive(g.id)}
-                                                    disabled={pendingGridIds.has(g.id)}
-                                                >
-                                                    {$_("botsList.grid.runLive.action")}
-                                                </Button>
-                                            </span>
                                         {/if}
                                         {#if view.status === "waiting"}
                                             <Button
@@ -2203,6 +2246,35 @@
                                                     {$_("botsList.stop")}
                                                 </Button>
                                             {/if}
+                                        {/if}
+                                        {#if deletable || canRunLive}
+                                            <RowMenu
+                                                label={$_("dashboard.alerts.manageList.moreActions")}
+                                                items={[
+                                                    ...(canRunLive
+                                                        ? [
+                                                              {
+                                                                  label: $_("botsList.grid.runLive.action"),
+                                                                  id: `grid-run-live-${g.id}`,
+                                                                  disabled: pendingGridIds.has(g.id),
+                                                                  onselect: () => requestRunLive(g.id),
+                                                              },
+                                                          ]
+                                                        : []),
+                                                    ...(deletable
+                                                        ? [
+                                                              {
+                                                                  label: $_("settings.automation.delete"),
+                                                                  testid: `grid-delete-${g.id}`,
+                                                                  danger: true,
+                                                                  disabled: pendingGridIds.has(g.id),
+                                                                  onselect: (trigger: HTMLButtonElement) =>
+                                                                      requestDelete("grid", g.id, g.name, trigger),
+                                                              },
+                                                          ]
+                                                        : []),
+                                                ]}
+                                            />
                                         {/if}
                                     </div>
                                 </td>

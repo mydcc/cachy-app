@@ -2,7 +2,7 @@
 id: BUG-0976
 title: A queued live grid start can bind an account the trader did not confirm
 type: bug
-status: in-progress
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -10,7 +10,6 @@ area: execution
 data_class: none
 adr: ADR-0031
 depends_on: []
-assignee: claude
 ---
 
 # BUG-0976 — A queued live grid start can bind an account the trader did not confirm

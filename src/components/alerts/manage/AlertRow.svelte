@@ -38,6 +38,7 @@
     import { isSilentSet } from "../../../lib/alerts/effectiveChannels";
     import { ruleEffectiveChannels } from "../../../stores/alertDelivery";
     import RowConfirm from "../../shared/RowConfirm.svelte";
+    import RowMenu from "../../shared/RowMenu.svelte";
     import type { ManageRow } from "./manageView";
     import { KIND_KEYS, STATUS_KEYS } from "./manageView";
 
@@ -50,10 +51,10 @@
         selected = false,
         onToggle,
         onSelect,
-        onEdit,
         onDuplicate,
         onDelete,
         onTest,
+        onConfirming,
     }: {
         row: ManageRow;
         broken?: { reason: string } | undefined;
@@ -66,10 +67,11 @@
         onToggle: (row: ManageRow) => void;
         /** FEAT-0848 — show this row in the inspector beside the list. */
         onSelect: (id: string) => void;
-        onEdit: (id: string) => void;
         onDuplicate: (row: ManageRow) => void;
         onDelete: (id: string) => void;
         onTest: (row: ManageRow) => void;
+        /** The row id while its delete question is open: a search must not unmount it. */
+        onConfirming?: (id: string | null) => void;
     } = $props();
 
     /**
@@ -140,18 +142,22 @@
     let confirmingDelete = $state(false);
     let deleteButton: HTMLButtonElement | null = null;
 
-    function requestDelete() {
+    function requestDelete(trigger: HTMLButtonElement) {
+        deleteButton = trigger;
         confirmingDelete = true;
+        onConfirming?.(row.id);
     }
 
     function cancelDelete() {
         confirmingDelete = false;
+        onConfirming?.(null);
         // Back to where the question came from, not to the top of the page.
         deleteButton?.focus();
     }
 
     function confirmDelete() {
         confirmingDelete = false;
+        onConfirming?.(null);
         onDelete(row.id);
     }
 </script>
@@ -221,20 +227,20 @@
         </div>
     </td>
     <td
-        class="control-table-condition sentence"
+        class="control-table-condition sentence col-wide"
         title={row.sentence ?? ""}
         data-testid={`alert-condition-${row.id}`}
     >
         {row.sentence ?? "—"}
     </td>
-    <td class="control-table-muted">
+    <td class="control-table-muted col-wide">
         <span>{row.timeframe || "—"}</span>
         <span class="meta-divider">·</span>
         <span>{evaluationLabel}</span>
         <span class="meta-divider">·</span>
         <span>{frequencyLabel}</span>
     </td>
-    <td class="control-table-muted">
+    <td class="control-table-muted col-wide">
         {#if lastFired}
             <span>{lastFired}</span>
         {:else}
@@ -246,7 +252,7 @@
             </span>
         {/if}
     </td>
-    <td class="control-table-muted row-channels">
+    <td class="control-table-muted row-channels col-wide">
         {silent
             ? $_("dashboard.alerts.panel.lifecycle.effectiveNone")
             : channels}
@@ -268,45 +274,28 @@
                     {row.enabled ? "⏸" : "▶"}
                 </button>
             {/if}
-            <button
-                type="button"
-                class="row-icon-button row-text-button test-btn"
-                title={$_("dashboard.alerts.panel.lifecycle.sendTest")}
-                disabled={silent}
-                onclick={() => onTest(row)}
-            >
-                <!-- Words, not a tick: a tick reads as "confirm" or "active". -->
-                {$_("dashboard.alerts.panel.lifecycle.sendTest")}
-            </button>
-            <button
-                type="button"
-                class="row-icon-button duplicate-btn"
-                aria-label={$_("dashboard.alerts.duplicateAlert")}
-                title={$_("dashboard.alerts.duplicateAlert")}
-                onclick={() => onDuplicate(row)}
-            >
-                ⧉
-            </button>
-            <button
-                type="button"
-                class="row-icon-button edit-btn"
-                aria-label={$_("dashboard.alerts.editAlert")}
-                title={$_("dashboard.alerts.editAlert")}
-                onclick={() => onEdit(row.id)}
-            >
-                ✎
-            </button>
-            <button
-                type="button"
-                class="row-icon-button danger delete-btn"
-                aria-label={$_("dashboard.alerts.deleteAlert")}
-                title={$_("dashboard.alerts.deleteAlert")}
-                aria-expanded={confirmingDelete}
-                bind:this={deleteButton}
-                onclick={requestDelete}
-            >
-                ×
-            </button>
+            <RowMenu
+                label={$_("dashboard.alerts.manageList.moreActions")}
+                items={[
+                    {
+                        label: $_("dashboard.alerts.panel.lifecycle.sendTest"),
+                        class: "test-btn",
+                        disabled: silent,
+                        onselect: () => onTest(row),
+                    },
+                    {
+                        label: $_("dashboard.alerts.duplicateAlert"),
+                        class: "duplicate-btn",
+                        onselect: () => onDuplicate(row),
+                    },
+                    {
+                        label: $_("dashboard.alerts.deleteAlert"),
+                        class: "delete-btn",
+                        danger: true,
+                        onselect: requestDelete,
+                    },
+                ]}
+            />
         </div>
     </td>
 </tr>
@@ -353,6 +342,10 @@
                 {#if validUntil}
                     <dt>{$_("dashboard.alerts.panel.lifecycle.validUntil")}</dt>
                     <dd>{validUntil}</dd>
+                {/if}
+                {#if lastFired}
+                    <dt class="col-narrow">{$_("dashboard.alerts.manageList.colLastFired")}</dt>
+                    <dd class="col-narrow">{lastFired}</dd>
                 {/if}
                 <dt>{$_("common.channels")}</dt>
                 <dd>{silent ? $_("dashboard.alerts.panel.lifecycle.effectiveNone") : channels}</dd>

@@ -32,6 +32,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import ManagePanel from "./ManagePanel.svelte";
+import ManagePanelTestHost from "./ManagePanelTestHost.svelte";
+import { NO_FILTERS, type ManageFilters, type ManageSort } from "./manageView";
 import { alertState, notifyingRuleSink } from "../../../stores/alerts.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { uiState } from "../../../stores/ui.svelte";
@@ -173,12 +175,17 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
    * now; the composer no longer carries a Manage tab). Switching to the log is
    * a remount on the other view, which is what the host's tab does.
    */
-  function render(view: "alerts" | "log" = "alerts") {
+  /** The filter bar sits on the desk; here its values arrive as props. */
+  function render(
+    view: "alerts" | "log" = "alerts",
+    bar: { query?: string; filters?: ManageFilters; sort?: ManageSort } = {},
+  ) {
     if (component) unmount(component);
     component = mount(ManagePanel, {
       target,
       props: {
         view,
+        ...bar,
         oncounts: (next: { alerts: number; log: number }) => {
           counts = { alerts: next.alerts, log: next.log };
         },
@@ -264,20 +271,13 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
       rule({ id: "eth", symbol: "ETHUSDT", name: "Retest", note: "watch the level" }),
     ]);
 
-    const el = render();
-    const search = el.querySelector<HTMLInputElement>("input[type='search']");
-
-    search!.value = "retest";
-    search!.dispatchEvent(new Event("input", { bubbles: true }));
-    flushSync();
+    const el = render("alerts", { query: "retest" });
 
     expect(el.querySelectorAll(".alert-item")).toHaveLength(1);
     expect(el.textContent).toContain("ETHUSDT");
     expect(counts.alerts).toBe(1);
 
-    search!.value = "solana";
-    search!.dispatchEvent(new Event("input", { bubbles: true }));
-    flushSync();
+    render("alerts", { query: "solana" });
 
     expect(el.querySelectorAll(".alert-item")).toHaveLength(0);
     expect(el.querySelector(".empty-state")?.textContent?.trim()).toBe(
@@ -285,76 +285,18 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     );
   });
 
-  it("filters by a status chip and exposes its pressed state", () => {
-    seedRules(
-      [rule({ id: "armed" }), rule({ id: "paused", symbol: "ETHUSDT", enabled: false })],
-      {},
-    );
-
-    const el = render();
-    const suspended = Array.from(el.querySelectorAll<HTMLButtonElement>(".chip")).find(
-      (chip) => chip.textContent?.trim() === en.dashboard.alerts.suspended,
-    );
-
-    expect(suspended?.getAttribute("aria-pressed")).toBe("false");
-    suspended!.click();
-    flushSync();
-
-    expect(suspended?.getAttribute("aria-pressed")).toBe("true");
-    expect(el.querySelectorAll(".alert-item")).toHaveLength(1);
-    expect(el.textContent).toContain("ETHUSDT");
-  });
-
-  it("ORs chips inside one group and clears them", () => {
-    seedRules(
-      [rule({ id: "armed" }), rule({ id: "paused", symbol: "ETHUSDT", enabled: false })],
-      {},
-    );
-
-    const el = render();
-    const chip = (label: string) =>
-      Array.from(el.querySelectorAll<HTMLButtonElement>(".chip")).find(
-        (candidate) => candidate.textContent?.trim() === label,
-      )!;
-
-    chip(en.dashboard.alerts.manageList.status.armed).click();
-    flushSync();
-    expect(el.querySelectorAll(".alert-item")).toHaveLength(1);
-
-    chip(en.dashboard.alerts.suspended).click();
-    flushSync();
-    expect(el.querySelectorAll(".alert-item")).toHaveLength(2);
-    expect(el.textContent).toContain("BTCUSDT");
-    expect(el.textContent).toContain("ETHUSDT");
-
-    (el.querySelector(".clear") as HTMLButtonElement).click();
-    flushSync();
-
-    expect(el.querySelectorAll(".alert-item")).toHaveLength(2);
-    expect(chip(en.dashboard.alerts.manageList.status.armed).getAttribute("aria-pressed")).toBe(
-      "false",
-    );
-  });
-
-  it("sorts through the select, not only in the model", () => {
+  it("filters and sorts by what the desk's bar hands down", () => {
     seedRules([
       rule({ id: "btc", symbol: "BTCUSDT", valid_until_ms: 2_000_000_000_000 }),
       rule({ id: "eth", symbol: "ETHUSDT", valid_until_ms: 1_900_000_000_000 }),
+      rule({ id: "sol", symbol: "SOLUSDT", enabled: false }),
     ]);
 
-    const el = render();
-    const select = el.querySelector<HTMLSelectElement>(".sort select");
-    if (!select) throw new Error("no sort select");
+    const el = render("alerts", { filters: { ...NO_FILTERS, status: ["suspended"] } });
+    expect(el.querySelectorAll(".alert-item")).toHaveLength(1);
+    expect(el.textContent).toContain("SOLUSDT");
 
-    expect(el.querySelector(".alert-item strong")?.textContent).toBe("BTCUSDT");
-
-    // Production uses an explicit onchange, not `bind:value`: happy-dom's
-    // selected-option lookup makes a bound select look unchanged here, which
-    // would pin the environment rather than the behaviour.
-    select.value = "expiry";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    flushSync();
-
+    render("alerts", { sort: "expiry" });
     expect(el.querySelector(".alert-item strong")?.textContent).toBe("ETHUSDT");
   });
 
@@ -364,6 +306,27 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(el.querySelector(".empty-state")?.textContent?.trim()).toBe(
       en.dashboard.alerts.manageList.emptyAlerts,
     );
+  });
+
+  it("keeps an open delete question when the search would hide its row", () => {
+    seedRules([rule({ id: "rule-1" })]);
+
+    target = document.createElement("div");
+    document.body.appendChild(target);
+    component = mount(ManagePanelTestHost, { target });
+    flushSync();
+
+    (target.querySelector(".delete-btn") as HTMLButtonElement).click();
+    flushSync();
+    expect(target.querySelector('[data-testid="alert-delete-confirm-rule-1"]')).not.toBeNull();
+
+    const input = target.querySelector<HTMLInputElement>('[data-testid="host-query"]')!;
+    input.value = "no-such-alert";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    expect(target.querySelector('[data-testid="alert-delete-confirm-rule-1"]')).not.toBeNull();
+    expect(target.querySelector('[data-testid="alert-row-rule-1"]')).not.toBeNull();
   });
 
   /** Presses a row's delete button and answers the question it asks. */
@@ -421,7 +384,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
 
     expect(escape.defaultPrevented).toBe(true);
     expect(el.querySelector('[data-testid="alert-delete-confirm-rule-1"]')).toBeNull();
-    expect(document.activeElement).toBe(el.querySelector(".delete-btn"));
+    expect(document.activeElement).toBe(el.querySelector(".row-menu-trigger"));
     expect(JSON.parse(localStorage.getItem(RULES_KEY)!)).toHaveLength(1);
   });
 
@@ -492,7 +455,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(el.querySelector(".engine-info")?.getAttribute("role")).toBe("status");
   });
 
-  it("FEAT-0542/FEAT-0848: the pencil opens that row's rule in the inspector and toasts nothing", () => {
+  it("FEAT-0542/FEAT-0848: the row's name opens that row's rule in the inspector and toasts nothing", () => {
     seedRules([
       rule({
         id: "keep",
@@ -523,14 +486,8 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
 
     const rows = [...el.querySelectorAll(".alert-item")];
     const ethRow = rows.find((r) => r.textContent?.includes("ETHUSDT"));
-    const edit = ethRow?.querySelector<HTMLButtonElement>(".edit-btn");
-
+    const edit = ethRow?.querySelector<HTMLButtonElement>('[data-testid^="alert-select-"]');
     expect(edit).not.toBeNull();
-    expect(edit?.getAttribute("aria-label")).toBe(en.dashboard.alerts.editAlert);
-    expect(edit?.tagName).toBe("BUTTON");
-
-    edit!.focus();
-    expect(document.activeElement).toBe(edit);
 
     const toast = vi.spyOn(uiState, "showToast");
     edit!.click();
@@ -569,7 +526,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     const toast = vi.spyOn(uiState, "showToast");
 
     localStorage.removeItem(RULES_KEY);
-    (el.querySelector(".edit-btn") as HTMLButtonElement).click();
+    (el.querySelector('[data-testid="alert-select-rule-1"]') as HTMLButtonElement).click();
     flushSync();
 
     await vi.waitFor(() =>
@@ -583,7 +540,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     const toast = vi.spyOn(uiState, "showToast");
 
     localStorage.setItem(RULES_KEY, "{not json");
-    (el.querySelector(".edit-btn") as HTMLButtonElement).click();
+    (el.querySelector('[data-testid="alert-select-rule-1"]') as HTMLButtonElement).click();
     flushSync();
 
     await vi.waitFor(() =>
@@ -597,7 +554,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     vi.spyOn(alertPanelState, "loadForEdit").mockReturnValue("bot");
     const toast = vi.spyOn(uiState, "showToast");
 
-    (el.querySelector(".edit-btn") as HTMLButtonElement).click();
+    (el.querySelector('[data-testid="alert-select-rule-1"]') as HTMLButtonElement).click();
     flushSync();
 
     await vi.waitFor(() =>
@@ -805,7 +762,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(el.querySelectorAll(".alert-item")).toHaveLength(1);
     expect(el.querySelector(".row-details")).toBeNull();
     expect(el.querySelector(".delete-btn")).not.toBeNull();
-    expect(el.querySelector(".edit-btn")).not.toBeNull();
+    expect(el.querySelector('[data-testid^="alert-select-"]')).not.toBeNull();
   });
 
   it("FEAT-0543: keeps an unknown condition kind listable without phrasing it", () => {
@@ -1005,7 +962,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     const el = render();
     const button = el.querySelector<HTMLButtonElement>(".duplicate-btn");
     expect(button?.tagName).toBe("BUTTON");
-    expect(button?.getAttribute("aria-label")).toBe(
+    expect(button?.textContent?.trim()).toBe(
       en.dashboard.alerts.duplicateAlert,
     );
     button!.focus();

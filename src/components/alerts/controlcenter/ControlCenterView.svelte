@@ -44,6 +44,8 @@
     import { _ } from "../../../locales/i18n";
     import ManagePanel from "../manage/ManagePanel.svelte";
     import BotsTab from "../bots/BotsTab.svelte";
+    import AlertFilters from "../manage/AlertFilters.svelte";
+    import { NO_FILTERS, type ManageFilters, type ManageSort } from "../manage/manageView";
     import AlertPanelView from "../AlertPanelView.svelte";
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { windowManager } from "../../../lib/windows/WindowManager.svelte";
@@ -72,7 +74,10 @@
     let logToggle = $state<HTMLButtonElement | null>(null);
     let root = $state<HTMLElement | null>(null);
     let inspectorPane = $state<HTMLElement | null>(null);
-    let counts = $state({ alerts: 0, log: 0, total: 0, available: false });
+    let counts = $state({ alerts: 0, log: 0, total: 0, available: false, timeframes: [] as string[] });
+    let query = $state("");
+    let filters = $state<ManageFilters>(NO_FILTERS);
+    let sort = $state<ManageSort>("symbol");
     let botCounts = $state({ active: 0, available: false, signals: 0, grids: 0 });
     const instanceId = $props.id();
 
@@ -158,6 +163,21 @@
         const step = event.key === "ArrowRight" ? 1 : FILTERS.length - 1;
         filter = FILTERS[(index + step) % FILTERS.length];
         document.getElementById(`cc-filter-${instanceId}-${filter}`)?.focus();
+    }
+
+    /* One side region at a time: the log and the inspector never share it. */
+    $effect(() => {
+        if (inspectorOpen) logOpen = false;
+    });
+
+    async function toggleLog() {
+        if (logOpen) {
+            await closeLog();
+            return;
+        }
+        // An unsaved draft is asked about first; a kept one keeps the inspector.
+        if (inspectorOpen) await closeInspector();
+        if (alertPanelState.host !== "desk") logOpen = true;
     }
 
     async function closeLog() {
@@ -340,7 +360,7 @@
                 aria-expanded={logOpen}
                 aria-controls="cc-log-{instanceId}"
                 data-testid="cc-log-toggle"
-                onclick={() => (logOpen ? closeLog() : (logOpen = true))}
+                onclick={toggleLog}
             >
                 {$_("dashboard.alerts.manageList.tabLog", { values: { count: counts.log } })}
             </button>
@@ -359,6 +379,14 @@
             {$_("dashboard.alerts.engineUnavailableHint")}
         </div>
     {/if}
+
+    <AlertFilters
+        bind:query
+        bind:filters
+        bind:sort
+        timeframes={counts.timeframes}
+        filterable={filter === "all" || filter === "alarms"}
+    />
 
     <div class="cc-main">
         <div
@@ -381,12 +409,22 @@
             >
                 <h2 id="cc-alarms-{instanceId}" class="cc-section-title">
                     {$_("dashboard.controlCenter.filterAlarms")}
-                    <span class="cc-count">{counts.available ? counts.total : "–"}</span>
+                    <span class="cc-count" data-testid="cc-alarms-count">
+                        {#if !counts.available}
+                            –
+                        {:else if counts.alerts !== counts.total}
+                            {$_("dashboard.controlCenter.countShown", {
+                                values: { shown: counts.alerts, total: counts.total },
+                            })}
+                        {:else}
+                            {counts.total}
+                        {/if}
+                    </span>
                 </h2>
-                <ManagePanel view="alerts" oncounts={(next) => (counts = next)} />
+                <ManagePanel view="alerts" {query} {filters} {sort} oncounts={(next) => (counts = next)} />
             </section>
             <div class="cc-bots" data-testid="cc-bots" hidden={filter === "alarms"}>
-                <BotsTab view={botView} onactive={(next) => (botCounts = next)} />
+                <BotsTab view={botView} {query} onactive={(next) => (botCounts = next)} />
             </div>
         </div>
 
@@ -437,7 +475,7 @@
             </aside>
         {/if}
 
-        {#if logOpen}
+        {#if logOpen && !inspectorOpen}
             <aside
                 class="cc-log"
                 id="cc-log-{instanceId}"
@@ -468,6 +506,7 @@
 
 <style>
     .control-center {
+        container-type: inline-size;
         display: flex;
         flex-direction: column;
         height: 100%;
@@ -596,6 +635,7 @@
         min-height: 0;
         display: flex;
         gap: var(--space-3);
+        position: relative;
     }
     .cc-body {
         flex: 1;
@@ -670,26 +710,19 @@
         overflow-y: auto;
     }
 
-    /* A drawer beside the list needs width; below this it goes underneath. */
-    @media (max-width: 900px) {
-        .cc-main {
-            flex-direction: column;
-        }
-        .cc-log {
-            flex: 0 0 auto;
-            max-block-size: 45%;
-            border-inline-start: none;
-            border-block-start: 1px solid var(--border-color);
-            padding-inline-start: 0;
-            padding-block-start: var(--space-2);
-        }
+    /*
+     * A drawer beside the list needs width; in a narrow window it lies over
+     * the list instead. The width of the window decides, not the viewport.
+     */
+    @container (max-width: 900px) {
+        .cc-log,
         .cc-inspector {
-            flex: 0 0 auto;
-            max-block-size: 60%;
+            position: absolute;
+            inset: 0;
+            z-index: 30;
+            background: var(--bg-primary);
             border-inline-start: none;
-            border-block-start: 1px solid var(--border-color);
             padding-inline-start: 0;
-            padding-block-start: var(--space-2);
         }
     }
 </style>

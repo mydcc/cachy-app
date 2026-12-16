@@ -1033,25 +1033,63 @@ describe("FEAT-0749: ControlCenterView", () => {
             }
         });
 
-        it("closes before the log drawer and the desk on Escape", () => {
+        it("searches every section from one bar and counts what it hides", () => {
+            const type = (value: string) => {
+                const search = target.querySelector<HTMLInputElement>(".manage-filters input[type='search']")!;
+                search.value = value;
+                search.dispatchEvent(new Event("input", { bubbles: true }));
+                flushSync();
+            };
+            localStorage.setItem(
+                "cachy_rules_v1",
+                JSON.stringify([alarm("a", "Breakout"), alarm("b", "Retest")]),
+            );
+            alertState.rulesVersion += 1;
+            try {
+                render();
+                type("retest");
+
+                expect(target.querySelectorAll(".alert-item")).toHaveLength(1);
+                expect(target.querySelector('[data-testid="cc-alarms-count"]')?.textContent?.trim()).toBe("1 of 2");
+            } finally {
+                localStorage.removeItem("cachy_rules_v1");
+            }
+        });
+
+        it("closes the filter panel on Escape and keeps the desk", () => {
+            const closeWindow = vi.spyOn(windowManager, "close");
+            render();
+            const toggle = target.querySelector<HTMLButtonElement>('[data-testid="desk-filter-toggle"]')!;
+            toggle.click();
+            flushSync();
+            const panel = target.querySelector<HTMLElement>('[data-testid="desk-filter-panel"]');
+            expect(panel).not.toBeNull();
+
+            panel!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            flushSync();
+
+            expect(target.querySelector('[data-testid="desk-filter-panel"]')).toBeNull();
+            expect(document.activeElement).toBe(toggle);
+            expect(closeWindow).not.toHaveBeenCalled();
+        });
+
+        it("shows the log or the inspector, never both", async () => {
             const closeWindow = vi.spyOn(windowManager, "close");
             localStorage.setItem("cachy_rules_v1", JSON.stringify([alarm("a", "Breakout")]));
+            const log = () => target.querySelector('[data-testid="cc-log"]');
             try {
                 render();
                 selectAlarm("a");
                 target.querySelector<HTMLButtonElement>('[data-testid="cc-log-toggle"]')!.click();
-                flushSync();
-                expect(pane()).not.toBeNull();
-
-                window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-                flushSync();
+                await vi.waitFor(() => expect(log()).not.toBeNull());
                 expect(pane()).toBeNull();
-                expect(target.querySelector('[data-testid="cc-log"]')).not.toBeNull();
-                expect(closeWindow).not.toHaveBeenCalled();
+
+                selectAlarm("a");
+                await vi.waitFor(() => expect(pane()).not.toBeNull());
+                expect(log()).toBeNull();
 
                 window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-                flushSync();
-                expect(target.querySelector('[data-testid="cc-log"]')).toBeNull();
+                await vi.waitFor(() => expect(pane()).toBeNull());
                 expect(closeWindow).not.toHaveBeenCalled();
             } finally {
                 localStorage.removeItem("cachy_rules_v1");

@@ -62,7 +62,6 @@
     import { renderVetoSentence, type SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { RuleDocument } from "../../../lib/rules/types";
     import type { TranslationKey } from "../../../locales/schema";
-    import AlertFilters from "../manage/AlertFilters.svelte";
     import AlertRow from "../manage/AlertRow.svelte";
     import FiringLog from "../manage/FiringLog.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
@@ -91,6 +90,9 @@
         view,
         oncounts,
         showBanners = true,
+        query = "",
+        filters = NO_FILTERS,
+        sort = "symbol",
     }: {
         view: "alerts" | "log";
         /**
@@ -98,16 +100,18 @@
          * drawer beside it; the store banners belong to one of them only.
          */
         showBanners?: boolean;
+        /** The desk's filter bar, which sits above every section. */
+        query?: string;
+        filters?: ManageFilters;
+        sort?: ManageSort;
         oncounts?: (counts: {
+            timeframes: string[];
             alerts: number;
             log: number;
             total: number;
             available: boolean;
         }) => void;
     } = $props();
-    let query = $state("");
-    let filters = $state<ManageFilters>(NO_FILTERS);
-    let sort = $state<ManageSort>("symbol");
 
     // Read once when the tab mounts, not derived from the alert list: the
     // notice must not vanish mid-read because the trader deleted the last
@@ -175,9 +179,20 @@
         return buildManageRows(alarmRows(), drawingIds, translator, lastFiring);
     });
 
-    let visibleRows = $derived(
-        sortManageRows(filterManageRows(baseRows, filters, query), sort),
-    );
+    let confirmingDeleteId = $state<string | null>(null);
+
+    let visibleRows = $derived.by(() => {
+        const filtered = filterManageRows(baseRows, filters, query);
+        /*
+          An open delete question keeps its row in the list: changing the
+          search or a filter must not unmount the question unanswered.
+        */
+        if (confirmingDeleteId && !filtered.some((row) => row.id === confirmingDeleteId)) {
+            const pending = baseRows.find((row) => row.id === confirmingDeleteId);
+            if (pending) filtered.push(pending);
+        }
+        return sortManageRows(filtered, sort);
+    });
 
     /*
      * FEAT-0847 — the bots derived from each alarm as it stands now, by the
@@ -277,6 +292,7 @@
             log: logEntries.length,
             total: baseRows.length,
             available: rulesAvailable,
+            timeframes: timeframeChoices,
         });
     });
 
@@ -535,13 +551,6 @@
 
 {#if view === "alerts"}
     <div class="panel-body">
-    <AlertFilters
-        bind:query
-        bind:filters
-        bind:sort
-        timeframes={timeframeChoices}
-    />
-
     {#if baseRows.length === 0}
         <div class="empty-state">
             {$_("dashboard.alerts.manageList.emptyAlerts")}
@@ -557,10 +566,10 @@
                     <th scope="col">{$_("dashboard.alerts.manageList.colName")}</th>
                     <th scope="col">{$_("dashboard.alerts.manageList.colSymbol")}</th>
                     <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
-                    <th scope="col">{$_("dashboard.alerts.manageList.colCondition")}</th>
-                    <th scope="col">{$_("dashboard.alerts.manageList.colTiming")}</th>
-                    <th scope="col">{$_("dashboard.alerts.manageList.colLastFired")}</th>
-                    <th scope="col">{$_("common.channels")}</th>
+                    <th scope="col" class="col-wide">{$_("dashboard.alerts.manageList.colCondition")}</th>
+                    <th scope="col" class="col-wide">{$_("dashboard.alerts.manageList.colTiming")}</th>
+                    <th scope="col" class="col-wide">{$_("dashboard.alerts.manageList.colLastFired")}</th>
+                    <th scope="col" class="col-wide">{$_("common.channels")}</th>
                     <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
                 </tr>
             </thead>
@@ -575,10 +584,10 @@
                         {dateFormatter}
                         onToggle={toggleRow}
                         onSelect={editRow}
-                        onEdit={editRow}
                         onDuplicate={duplicateRow}
                         onDelete={deleteRow}
                         onTest={testRow}
+                        onConfirming={(id) => (confirmingDeleteId = id)}
                     />
                 {/each}
             </tbody>

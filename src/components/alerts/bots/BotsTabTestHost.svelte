@@ -23,7 +23,10 @@
 -->
 
 <script module lang="ts">
-    export const botsTabHost = $state<{ view: "signals" | "grids" | "all" }>({ view: "all" });
+    export const botsTabHost = $state<{ view: "signals" | "grids" | "all"; query: string }>({
+        view: "all",
+        query: "",
+    });
 </script>
 
 <script lang="ts">
@@ -41,4 +44,4 @@
     } = $props();
 </script>
 
-<BotsTab view={botsTabHost.view} {onactive} />
+<BotsTab view={botsTabHost.view} query={botsTabHost.query} {onactive} />

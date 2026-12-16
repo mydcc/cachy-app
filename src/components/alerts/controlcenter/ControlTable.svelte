@@ -142,6 +142,36 @@
         font-size: 0.75rem;
     }
 
+    .control-table-wrap :global(.col-narrow) {
+        display: none;
+    }
+
+    /*
+     * A narrow list keeps name, symbol, mode, status, PnL and actions without
+     * side-scrolling. What leaves the row is repeated under the name or in the
+     * configuration block.
+     */
+    @container (max-width: 900px) {
+        .control-table-wrap table,
+        .control-table-wrap.wide table {
+            min-inline-size: 0;
+        }
+        .control-table-wrap :global(.col-wide) {
+            display: none;
+        }
+        .control-table-wrap :global(.col-narrow) {
+            display: block;
+        }
+        .control-table-wrap :global(th),
+        .control-table-wrap :global(td) {
+            padding-inline: var(--space-2);
+            white-space: normal;
+        }
+        .control-table-wrap :global(.control-table-actions) {
+            flex-wrap: wrap;
+        }
+    }
+
     @media (pointer: coarse) {
         .control-table-wrap :global(th),
         .control-table-wrap :global(td) {
