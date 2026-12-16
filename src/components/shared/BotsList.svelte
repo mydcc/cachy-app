@@ -77,7 +77,7 @@
     isBotAccountExecuting,
     isLiveGrid,
   } from "../../services/alertEngine/botAccount";
-  import { gridRuntime } from "../../services/alertEngine/gridRuntime";
+  import { gridConfirmationRevision, gridRuntime } from "../../services/alertEngine/gridRuntime";
   import { deriveGridState, type GridBook } from "../../services/alertEngine/gridState";
   import { paperState, type PaperPosition } from "../../stores/paperTrading.svelte";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
@@ -786,59 +786,138 @@
     /** The grid as asked about; an edit withdraws the question. */
     revision: string;
     answered: boolean;
+    /** FEAT-0876 — risks the row already offered, accepted before this question. */
+    offer: GridRiskOffer<GridLifeStatus> | null;
     trigger: HTMLButtonElement;
   } | null>(null);
   let runningResumeId = $state<string | null>(null);
 
-  function liveBoundAccount(gridId: string) {
+  type LiveAccount = NonNullable<ReturnType<typeof activeAccount>>;
+
+  function currentLiveAccount(): LiveAccount | null {
     if (paperState.enabled || !riskState.liveGridsEnabled) return null;
     const account = activeAccount();
-    if (account?.exchange !== "bitunix") return null;
-    const bound = readGridStates()[gridId]?.liveAccountId;
-    return bound === undefined || bound === account.id ? account : null;
+    return account?.exchange === "bitunix" ? account : null;
   }
 
-  function askResume(row: GridRow, trigger: HTMLButtonElement): void {
+  function readBoundAccount(
+    gridId: string,
+  ): { ok: true; account: LiveAccount | null } | { ok: false } {
+    const base = currentLiveAccount();
+    if (!base) return { ok: true, account: null };
+    let bound: string | undefined;
+    try {
+      bound = readGridStates()[gridId]?.liveAccountId;
+    } catch {
+      return { ok: false };
+    }
+    return { ok: true, account: bound === undefined || bound === base.id ? base : null };
+  }
+
+  function readStoredGrid(
+    gridId: string,
+  ): { ok: true; grid: GridDocument | undefined } | { ok: false } {
+    try {
+      return { ok: true, grid: readGrids().find((grid) => grid.id === gridId) };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  function revisionOf(grid: GridDocument): string {
+    return gridConfirmationRevision(grid);
+  }
+
+  function askResume(
+    row: GridRow,
+    trigger: HTMLButtonElement,
+    offer?: GridRiskOffer<GridLifeStatus>,
+  ): void {
     if (runningResumeId !== null) return;
     delete gridErrorById[row.id];
     delete gridRiskOfferById[row.id];
     stopConfirmGridId = null;
     liveResume = null;
-    const grid = readGrids().find((candidate) => candidate.id === row.id);
-    const account = liveBoundAccount(row.id);
+    const storedRead = readStoredGrid(row.id);
+    const boundRead = readBoundAccount(row.id);
+    if (!storedRead.ok || !boundRead.ok) {
+      gridErrorById[row.id] = $_(gridRefusalKey("state-unreadable", true));
+      return;
+    }
+    const grid = storedRead.grid;
+    const account = boundRead.account;
     if (!grid || !account) {
       const reason = riskState.liveGridsEnabled ? "account_unavailable" : "live-not-ready:live-grids-off";
       gridErrorById[row.id] = $_(gridRefusalKey(reason, true));
+      return;
+    }
+    let revision: string;
+    try {
+      revision = revisionOf(grid);
+    } catch {
+      gridErrorById[row.id] = $_(gridRefusalKey("state-unreadable", true));
       return;
     }
     liveResume = {
       grid,
       accountId: account.id,
       accountName: account.name,
-      revision: JSON.stringify(grid),
+      revision,
       answered: false,
+      offer: offer ?? null,
       trigger,
     };
   }
 
   async function runResumeAsked(options?: GridStartOptions): Promise<GridActionResult> {
     const asked = liveResume;
-    if (!asked || liveBoundAccount(asked.grid.id)?.id !== asked.accountId) {
+    if (!asked) return { ok: false, reason: "account_unavailable" };
+    const id = asked.grid.id;
+    const bound = readBoundAccount(id);
+    if (!bound.ok) return { ok: false, reason: "state-unreadable" };
+    if (bound.account?.id !== asked.accountId) {
       return { ok: false, reason: "account_unavailable" };
     }
-    const id = asked.grid.id;
-    const stored = readGrids().find((grid) => grid.id === id);
-    if (JSON.stringify(stored) !== asked.revision) {
+    const storedRead = readStoredGrid(id);
+    if (!storedRead.ok) return { ok: false, reason: "state-unreadable" };
+    let current: string | null = null;
+    if (storedRead.grid !== undefined) {
+      try {
+        current = revisionOf(storedRead.grid);
+      } catch {
+        current = null;
+      }
+    }
+    if (current === null || current !== asked.revision) {
       return { ok: false, reason: "grid-changed" };
     }
     asked.answered = true;
     runningResumeId = id;
     pendingGridIds.add(id);
     try {
-      // BUG-0976: the runtime holds the run to the account named here.
-      const res = await resumeGridBot(id, { ...options, expectedAccountId: asked.accountId });
-      // The question was withdrawn while it ran: the row says what happened.
-      if (!res.ok && liveResume !== asked) {
+      // FEAT-0876: an offer accepted on the row carries into the first confirm.
+      const accepted =
+        options ??
+        (asked.offer
+          ? { confirmLiquidationRisk: true, acceptedRisks: asked.offer.risks }
+          : undefined);
+      // BUG-0976: the runtime holds the run to the account and grid named here.
+      const res = await resumeGridBot(id, {
+        ...accepted,
+        expectedAccountId: asked.accountId,
+        expectedGridRevision: asked.revision,
+      });
+      // The question was withdrawn, or the grid changed while it ran: the row says what happened.
+      let changed = true;
+      const after = readStoredGrid(id);
+      if (after.ok && after.grid !== undefined) {
+        try {
+          changed = revisionOf(after.grid) !== asked.revision;
+        } catch {
+          changed = true;
+        }
+      }
+      if (!res.ok && (liveResume !== asked || changed)) {
         gridErrorById[id] = $_(gridRefusalKey(res.reason, true));
         const next = gridRiskOffer<GridLifeStatus>(res.reason, "resume", "paused");
         if (next !== null) gridRiskOfferById[id] = next;
@@ -854,6 +933,7 @@
   function closeResume(): void {
     const asked = liveResume;
     liveResume = null;
+    if (stopConfirmGridId !== null) return;
     if (asked?.trigger.isConnected) asked.trigger.focus();
   }
 
@@ -868,14 +948,33 @@
   $effect(() => {
     const asked = liveResume;
     if (!asked || runningResumeId === asked.grid.id) return;
-    const status = gridRowList.find((row) => row.id === asked.grid.id)?.life.status;
-    // An edit changes what the button would do, so it is asked again.
-    const stored = readGrids().find((grid) => grid.id === asked.grid.id);
-    if (stored !== undefined && JSON.stringify(stored) !== asked.revision) {
-      liveResume = null;
+    void alertState.gridsVersion;
+    const storedRead = readStoredGrid(asked.grid.id);
+    if (!storedRead.ok) {
+      if (!asked.answered) {
+        liveResume = null;
+        gridErrorById[asked.grid.id] = $_(gridRefusalKey("state-unreadable", true));
+      }
       return;
     }
-    if (!asked.answered && status !== "paused") liveResume = null;
+    let edited = storedRead.grid === undefined;
+    if (storedRead.grid !== undefined) {
+      try {
+        edited = revisionOf(storedRead.grid) !== asked.revision;
+      } catch {
+        edited = true;
+      }
+    }
+    // An edit changes what the button would do: an unanswered question closes,
+    // a pressed one stays to show its answer.
+    if (edited) {
+      if (!asked.answered) liveResume = null;
+      return;
+    }
+    if (!asked.answered) {
+      const status = gridRowList.find((row) => row.id === asked.grid.id)?.life.status;
+      if (status !== "paused") liveResume = null;
+    }
   });
 
   function requestStopGrid(row: GridRow, trigger: HTMLButtonElement): void {
@@ -1089,6 +1188,7 @@
                   grid={liveResume.grid}
                   accountName={liveResume.accountName}
                   limits={riskState.liveGridLimits()}
+                  initialOffer={liveResume.offer}
                   onrun={runResumeAsked}
                   onclose={closeResume}
                 />
@@ -1216,7 +1316,7 @@
                   data-testid="grid-start-anyway-{row.id}"
                   onclick={(event) =>
                     row.live && offer.action === "resume"
-                      ? askResume(row, event.currentTarget)
+                      ? askResume(row, event.currentTarget, offer)
                       : offer.action === "resume"
                         ? handleTogglePauseGrid(row, offer)
                         : handleStartGrid(row, offer)}

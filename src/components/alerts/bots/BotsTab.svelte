@@ -124,7 +124,7 @@
     import LiveGridUnsettled from "./LiveGridUnsettled.svelte";
     import { runGridLive } from "../../../services/alertEngine/runGridLive";
     import { isGridPaperOnly, isLiveGrid } from "../../../services/alertEngine/botAccount";
-    import { gridRuntime, type GridActionResult, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
+    import { gridConfirmationRevision, gridRuntime, type GridActionResult, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
     import { riskState } from "../../../stores/riskLimits.svelte";
     import { activeAccount } from "../../../stores/settings/activeAccount";
     import { gridFilledInWindow } from "../../../lib/calculators/gridLadder";
@@ -270,6 +270,8 @@
     let liveConfirmId = $state<string | null>(null);
     /* BUG-0976 — the account that question names; the start is held to it. */
     let liveConfirmAccount = $state<{ id: string; name: string } | null>(null);
+    /* The paper grid the Run live question described; an edit withdraws it. */
+    let liveConfirmRevision = $state<string | null>(null);
     /** The account a live grid would run on now; none while paper executes. */
     let liveAccount = $derived.by(() => {
         if (paperState.enabled || !riskState.liveGridsEnabled) return null;
@@ -282,6 +284,7 @@
     $effect(() => {
         void liveAccountId;
         liveConfirmId = null;
+        liveConfirmRevision = null;
     });
 
     /**
@@ -529,7 +532,10 @@
         gridStopConfirmId = null;
         orphanEndId = null;
         // A run in flight keeps its dialog: the answer has to show somewhere.
-        if (runningCopyId === null) liveConfirmId = null;
+        if (runningCopyId === null) {
+            liveConfirmId = null;
+            liveConfirmRevision = null;
+        }
         if (runningLiveId === null) liveAsk = null;
         pendingDelete = null;
     }
@@ -1117,18 +1123,42 @@
         }
     }
 
+    /** The stored grid's canonical revision, or null when it is gone or unreadable. */
+    function storedGridRevision(gridId: string): string | null {
+        try {
+            const stored = gridRead.grids.find((grid) => grid.id === gridId);
+            return stored === undefined ? null : gridConfirmationRevision(stored);
+        } catch {
+            return null;
+        }
+    }
+
     /** ADR-0031 decision 2: called by the confirmation only. */
-    async function runLiveCopy(paperGridId: string, accountId: string, options?: GridStartOptions) {
+    async function runLiveCopy(
+        paperGridId: string,
+        accountId: string,
+        options: GridStartOptions | undefined,
+        confirmedRevision: string,
+    ) {
+        if (confirmedRevision === "") {
+            gridActionError[paperGridId] = $_(gridRefusalKey("grid-changed", true));
+            return { ok: false as const, reason: "grid-changed" };
+        }
         runningCopyId = paperGridId;
         pendingGridIds.add(paperGridId);
         try {
             const res = await runGridLive(
                 paperGridId,
                 { start: startGridBot, newId: () => `grid-${crypto.randomUUID()}`, now: Date.now },
-                { ...options, expectedAccountId: accountId },
+                {
+                    ...options,
+                    expectedAccountId: accountId,
+                    expectedPaperRevision: confirmedRevision,
+                },
             );
-            // The account was left while it ran: the row says what happened.
-            if (!res.ok && liveConfirmId !== paperGridId) {
+            // The account or the grid changed while it ran: the row says what happened.
+            const changed = storedGridRevision(paperGridId) !== confirmedRevision;
+            if (!res.ok && (liveConfirmId !== paperGridId || changed)) {
                 gridActionError[paperGridId] = $_(gridRefusalKey(res.reason, true));
             }
             return res;
@@ -1154,6 +1184,8 @@
         revision: string;
         /** Pressed: the dialog now stays until it has shown the answer. */
         answered: boolean;
+        /** FEAT-0876 — risks the row already offered, accepted before this question. */
+        offer: GridRiskOffer<GridLifeStatus> | null;
         trigger: HTMLButtonElement;
     } | null>(null);
     let runningLiveId = $state<string | null>(null);
@@ -1169,9 +1201,21 @@
         return bound === undefined || bound === account.id ? account : null;
     }
 
-    function askLive(view: ControlGridView, mode: "start" | "arm" | "resume", trigger: HTMLButtonElement): void {
-        if (runningLiveId !== null) return;
+    function askLive(
+        view: ControlGridView,
+        mode: "start" | "arm" | "resume",
+        trigger: HTMLButtonElement,
+        offer?: GridRiskOffer<GridLifeStatus>,
+    ): void {
+        if (runningLiveId !== null || runningCopyId !== null) return;
         const gridId = view.grid.id;
+        let revision: string;
+        try {
+            revision = gridConfirmationRevision(view.grid);
+        } catch {
+            gridActionError[gridId] = $_(gridRefusalKey("start-failed", true));
+            return;
+        }
         closeQuestions();
         delete gridActionError[gridId];
         delete gridRiskOffers[gridId];
@@ -1187,8 +1231,9 @@
             accountId: account.id,
             accountName: account.name,
             status: view.status,
-            revision: JSON.stringify(view.grid),
+            revision,
             answered: false,
+            offer: offer ?? null,
             trigger,
         };
     }
@@ -1198,16 +1243,29 @@
         if (!asked || liveBoundAccount(asked.id)?.id !== asked.accountId) {
             return { ok: false, reason: "account_unavailable" };
         }
-        const stored = readGrids().find((grid) => grid.id === asked.id);
-        if (JSON.stringify(stored) !== asked.revision) return { ok: false, reason: "grid-changed" };
+        const storedRevision = storedGridRevision(asked.id);
+        if (storedRevision === null || storedRevision !== asked.revision) {
+            return { ok: false, reason: "grid-changed" };
+        }
         asked.answered = true;
         runningLiveId = asked.id;
         pendingGridIds.add(asked.id);
         try {
             const run = asked.mode === "resume" ? resumeGridBot : startGridBot;
-            // BUG-0976: the runtime holds the run to the account named here.
-            const res = await run(asked.id, { ...options, expectedAccountId: asked.accountId });
-            if (!res.ok && liveAsk !== asked) {
+            // FEAT-0876: an offer accepted on the row carries into the first confirm.
+            const accepted =
+                options ??
+                (asked.offer
+                    ? { confirmLiquidationRisk: true, acceptedRisks: asked.offer.risks }
+                    : undefined);
+            // BUG-0976: the runtime holds the run to the account and grid named here.
+            const res = await run(asked.id, {
+                ...accepted,
+                expectedAccountId: asked.accountId,
+                expectedGridRevision: asked.revision,
+            });
+            const changed = storedGridRevision(asked.id) !== asked.revision;
+            if (!res.ok && (liveAsk !== asked || changed)) {
                 gridActionError[asked.id] = $_(gridRefusalKey(res.reason, true));
                 const action = asked.mode === "resume" ? "resume" : "start";
                 const next = gridRiskOffer(res.reason, action, asked.status);
@@ -1226,6 +1284,8 @@
         liveAsk = null;
         if (!asked) return;
         await tick();
+        // Another question owns the dialog now: leave its focus alone.
+        if (liveConfirmId !== null) return;
         // A started grid no longer has its Start button; the row still does.
         if (asked.trigger.isConnected) asked.trigger.focus();
         else document.querySelector<HTMLElement>(`[data-testid="grid-select-${asked.id}"]`)?.focus();
@@ -1237,18 +1297,31 @@
         liveAsk = null;
     });
 
-    /* A grid that moved on is not asked about again when it comes back. */
+    /* An edit changes what the button would do, so an unanswered question closes. */
     $effect(() => {
         const asked = liveAsk;
         if (!asked || runningLiveId === asked.id) return;
-        const view = gridViews.find((candidate) => candidate.grid.id === asked.id);
-        // An edit changes what the button would do, so it is asked again.
-        if (view && JSON.stringify(view.grid) !== asked.revision) {
-            liveAsk = null;
-            return;
+        const stored = gridRead.grids.find((grid) => grid.id === asked.id);
+        let current: string | null = null;
+        if (stored !== undefined) {
+            try {
+                current = gridConfirmationRevision(stored);
+            } catch {
+                current = null;
+            }
         }
-        if (asked.answered) return;
-        const status = view?.status;
+        if (stored === undefined || current !== asked.revision) {
+            // A pressed question stays until its answer arrives; an edit while
+            // it runs must not unmount the refusal it is about to show.
+            if (!asked.answered) liveAsk = null;
+        }
+    });
+
+    /* A grid that moved on is not asked about again when it comes back. */
+    $effect(() => {
+        const asked = liveAsk;
+        if (!asked || asked.answered || runningLiveId === asked.id) return;
+        const status = gridViews.find((candidate) => candidate.grid.id === asked.id)?.status;
         const applies = asked.mode === "resume" ? status === "paused" : status === "armed" || status === "closed";
         if (!applies) liveAsk = null;
     });
@@ -1333,24 +1406,55 @@
     }
 
     function requestRunLive(gridId: string): void {
-        // One copy at a time: a second question would unmount the running one.
-        if (runningCopyId !== null) return;
+        // One live question at a time: a second would unmount the running one.
+        if (runningCopyId !== null || runningLiveId !== null) return;
         const account = liveAccount;
         if (!account) return;
+        const stored = gridRead.grids.find((grid) => grid.id === gridId);
+        if (!stored) return;
+        let revision: string;
+        try {
+            revision = gridConfirmationRevision(stored);
+        } catch {
+            return;
+        }
         closeQuestions();
         liveConfirmAccount = { id: account.id, name: account.name };
+        liveConfirmRevision = revision;
         liveConfirmId = gridId;
         runLiveAttempt += 1;
     }
 
     async function closeRunLive(gridId: string): Promise<void> {
-        if (liveConfirmId === gridId) liveConfirmId = null;
+        if (liveConfirmId === gridId) {
+            liveConfirmId = null;
+            liveConfirmRevision = null;
+            liveConfirmAccount = null;
+        }
         await tick();
         // Another question owns the dialog now: leave its focus alone.
-        if (liveConfirmId !== null) return;
+        if (liveConfirmId !== null || liveAsk !== null) return;
         const row = document.querySelector<HTMLElement>(`[data-testid="control-grid-row-${gridId}"]`);
         row?.querySelector<HTMLElement>('[data-run-live-wrap] button')?.focus();
     }
+
+    /* An edit while the Run live question is open withdraws it. */
+    $effect(() => {
+        const id = liveConfirmId;
+        if (id === null || runningCopyId === id) return;
+        const revision = liveConfirmRevision;
+        if (revision === null) return;
+        const stored = gridRead.grids.find((grid) => grid.id === id);
+        if (!stored) {
+            liveConfirmId = null;
+            return;
+        }
+        try {
+            if (gridConfirmationRevision(stored) !== revision) liveConfirmId = null;
+        } catch {
+            liveConfirmId = null;
+        }
+    });
 
     function removeGrid(gridId: string): boolean {
         try {
@@ -2172,6 +2276,7 @@
                                                 grid={g}
                                                 accountName={liveAsk.accountName}
                                                 limits={riskState.liveGridLimits()}
+                                                initialOffer={liveAsk.offer}
                                                 onrun={runLiveAsked}
                                                 onclose={() => void closeLiveAsk()}
                                             />
@@ -2182,13 +2287,14 @@
                             {#key runLiveAttempt}
                                 {#if goingLive?.id === g.id && liveAccount && liveConfirmAccount}
                                     {@const confirmedAccountId = liveConfirmAccount.id}
+                                    {@const confirmedRevision = liveConfirmRevision ?? ""}
                                     <tr class="confirm-row">
                                         <td colspan="10">
                                             <LiveGridConfirm
                                                 grid={g}
                                                 accountName={liveConfirmAccount.name}
                                                 limits={riskState.liveGridLimits()}
-                                                onrun={(options) => runLiveCopy(g.id, confirmedAccountId, options)}
+                                                onrun={(options) => runLiveCopy(g.id, confirmedAccountId, options, confirmedRevision)}
                                                 onclose={() => void closeRunLive(g.id)}
                                             />
                                         </td>
@@ -2252,7 +2358,12 @@
                                                 data-testid={`control-grid-start-anyway-${g.id}`}
                                                 onclick={(event) =>
                                                     isLiveGrid(g)
-                                                        ? askLive(view, offer.action === "resume" ? "resume" : g.start_trigger ? "arm" : "start", event.currentTarget)
+                                                        ? askLive(
+                                                              view,
+                                                              offer.action === "resume" ? "resume" : g.start_trigger ? "arm" : "start",
+                                                              event.currentTarget as HTMLButtonElement,
+                                                              offer,
+                                                          )
                                                         : offer.action === "resume"
                                                           ? runGridPauseToggle(view, offer)
                                                           : runGridStart(view, offer)}

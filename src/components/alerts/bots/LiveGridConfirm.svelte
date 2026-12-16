@@ -22,6 +22,7 @@
 -->
 
 <script lang="ts">
+    import { untrack } from "svelte";
     import type { Decimal } from "decimal.js";
     import { _ } from "../../../locales/i18n";
     import type { TranslationKey } from "../../../locales/schema";
@@ -46,6 +47,7 @@
         grid,
         accountName,
         limits,
+        initialOffer = null,
         onrun,
         onclose,
     }: {
@@ -53,6 +55,8 @@
         grid: GridDocument;
         accountName: string;
         limits: LiveGridLimits;
+        /** FEAT-0876 — risks the row already asked about; confirming accepts them. */
+        initialOffer?: GridRiskOffer | null;
         onrun: (options?: GridStartOptions) => Promise<GridActionResult>;
         onclose: () => void;
     } = $props();
@@ -93,7 +97,7 @@
     const instanceId = $props.id();
     let busy = $state(false);
     let refusal = $state<TranslationKey | null>(null);
-    let offer = $state<GridRiskOffer | null>(null);
+    let offer = $state<GridRiskOffer | null>(untrack(() => initialOffer ?? null));
 
     let venueStop = $derived.by(() => {
         if (grid.relative_range !== undefined) {
@@ -127,7 +131,7 @@
                 return;
             }
             // A live grid's failure is never about the paper book (BUG-0910).
-            refusal = gridRefusalKey(result.reason, mode !== "runLive");
+            refusal = gridRefusalKey(result.reason, true);
             offer = gridRiskOffer(result.reason, mode === "resume" ? "resume" : "start", "armed");
         } catch (e) {
             logger.error("alerts", "[Automation] Running a grid live failed", e);
