@@ -34,6 +34,7 @@ import {
     setPaperBookListener,
     setPaperLeverageFeed,
     setPaperPriceFeed,
+    setPaperTickSizeFeed,
 } from "./paperExchange";
 import { paperAccountFeed } from "./paperAccountFeed";
 import { paperJournalService } from "./paperJournalService";
@@ -123,6 +124,13 @@ class PaperTradingService {
             return remote instanceof Decimal && remote.gt(0) ? remote : null;
         });
 
+        setPaperTickSizeFeed((symbol) => {
+            const precision = marketState.symbolMeta[symbol]?.quotePrecision;
+            return typeof precision === "number" && Number.isInteger(precision) && precision >= 0
+                ? new Decimal(10).pow(-precision)
+                : null;
+        });
+
         // A fill reaches the stores on the fill, not on the next price tick.
         // Without this an order placed on a quiet symbol stayed invisible for
         // as long as the market stayed quiet — which is exactly when someone
@@ -163,6 +171,7 @@ class PaperTradingService {
     public destroy(): void {
         this.stopTicking();
         setPaperBookListener(null);
+        setPaperTickSizeFeed(() => null);
         this.installed = false;
     }
 

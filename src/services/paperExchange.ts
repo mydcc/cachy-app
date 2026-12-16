@@ -81,6 +81,9 @@ export type PriceFeed = (symbol: string) => Decimal | null;
 /** Resolves the leverage an entry on this symbol should be recorded at. */
 export type LeverageFeed = (symbol: string) => Decimal | null;
 
+/** Resolves the minimum price increment for a symbol, or null when unknown. */
+export type TickSizeFeed = (symbol: string) => Decimal | null;
+
 const BPS = new Decimal(10000);
 
 /**
@@ -94,6 +97,7 @@ const MIN_FILL_PRICE = new Decimal("0.00000001");
 
 let priceFeed: PriceFeed = () => null;
 let leverageFeed: LeverageFeed = () => null;
+let tickSizeFeed: TickSizeFeed = () => null;
 let bookListener: (() => void) | null = null;
 
 /**
@@ -115,6 +119,14 @@ export function setPaperPriceFeed(feed: PriceFeed): void {
  */
 export function setPaperLeverageFeed(feed: LeverageFeed): void {
     leverageFeed = feed;
+}
+
+/**
+ * Points the simulator at the symbol's tick size so TP/SL checks enforce the
+ * same precision boundary the live gate does.
+ */
+export function setPaperTickSizeFeed(feed: TickSizeFeed): void {
+    tickSizeFeed = feed;
 }
 
 /**
@@ -169,6 +181,11 @@ export function paperFillLeverage(symbol: string): Decimal {
 export function paperFedLeverage(symbol: string): Decimal | null {
     const fed = leverageFeed(symbol);
     return fed !== null && fed.isFinite() && fed.gt(0) ? fed : null;
+}
+
+function paperFedTickSize(symbol: string): Decimal | undefined {
+    const fed = tickSizeFeed(symbol);
+    return fed !== null && fed.isFinite() && fed.gt(0) ? fed : undefined;
 }
 
 /** FEAT-0869 — the positive leverage a payload states, or null. */
@@ -457,6 +474,7 @@ class PaperExchange {
         payload: Record<string, unknown>,
         positionSide: "long" | "short",
         entryPrice: Decimal,
+        symbol: string,
     ): void {
         // Fail closed on an unreadable side — see TpSlCreateModal. Paper
         // state is local, so a spelling outside long/short means corruption,
@@ -470,6 +488,7 @@ class PaperExchange {
                 side: "—",
             });
         }
+        const tickSize = paperFedTickSize(symbol);
         for (const [prefix, kind, field] of [
             ["tp", "TP", "takeProfit"],
             ["sl", "SL", "stopLoss"],
@@ -479,7 +498,7 @@ class PaperExchange {
             const price = toDecimal(raw);
             if (
                 price === null ||
-                !validateTpSlPrice(kind, price, { entryPrice, side }).valid
+                !validateTpSlPrice(kind, price, { entryPrice, side }, tickSize).valid
             ) {
                 throw new PaperExchangeError("PAPER_TPSL_INVALID", "orderGate.invalidTpSl", {
                     field,
@@ -517,6 +536,7 @@ class PaperExchange {
                 toDecimal(raw) ?? new Decimal(NaN),
                 side,
                 this.referencePrice(position.symbol),
+                paperFedTickSize(position.symbol),
             );
             if (refusal) {
                 throw new PaperExchangeError("PAPER_TPSL_INVALID", refusal.messageKey, { ...refusal.values, field });
@@ -813,6 +833,7 @@ class PaperExchange {
                 payload,
                 side === "BUY" ? "long" : "short",
                 entry,
+                symbol,
             );
         }
 
@@ -937,7 +958,7 @@ class PaperExchange {
         // when the market would have filled nothing. Only a fully valid order
         // reports a zero fill ("valid order, empty market").
         if (!closes && (payload.tpPrice !== undefined || payload.slPrice !== undefined)) {
-            this.assertTpSlLevels(payload, side === "BUY" ? "long" : "short", price);
+            this.assertTpSlLevels(payload, side === "BUY" ? "long" : "short", price, symbol);
         }
         // BUG-0552: a zero fill (partialFillRatio 0) opens no position,
         // charges no fee and records no fill — recordFill already skips

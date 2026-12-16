@@ -367,4 +367,39 @@ describe("FEAT-0327 — nothing carries across the mode switch", () => {
         expect(accountState.positions).toHaveLength(1);
         expect(accountState.positions[0].size.toString()).toBe("1");
     });
+
+    it("enforces symbolMeta quotePrecision tickSize on paper TP/SL modifies (IDEA-0564)", async () => {
+        await place({ side: "BUY", qty: "1", slPrice: "49000", tpPrice: "52000" });
+        const pendingRes = (await paperExchange.handle("/api/tpsl", {
+            action: "pending",
+            params: {},
+        })) as { rows: Array<{ id: string; slPrice?: string }> };
+        const [row] = pendingRes.rows;
+
+        await expect(
+            paperExchange.handle("/api/tpsl", {
+                action: "modify",
+                params: { orderId: row.id, slPrice: "49500.005" },
+            }),
+        ).rejects.toMatchObject({
+            code: "PAPER_TPSL_INVALID",
+            message: "orderGate.invalidTpSlLevel",
+        });
+
+        const stillOriginal = (await paperExchange.handle("/api/tpsl", {
+            action: "pending",
+            params: {},
+        })) as { rows: Array<{ slPrice?: string }> };
+        expect(stillOriginal.rows[0].slPrice).toBe("49000");
+
+        await paperExchange.handle("/api/tpsl", {
+            action: "modify",
+            params: { orderId: row.id, slPrice: "49500.01" },
+        });
+        const updated = (await paperExchange.handle("/api/tpsl", {
+            action: "pending",
+            params: {},
+        })) as { rows: Array<{ slPrice?: string }> };
+        expect(updated.rows[0].slPrice).toBe("49500.01");
+    });
 });
