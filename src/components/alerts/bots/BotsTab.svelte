@@ -124,7 +124,7 @@
     import LiveGridUnsettled from "./LiveGridUnsettled.svelte";
     import { runGridLive } from "../../../services/alertEngine/runGridLive";
     import { isGridPaperOnly, isLiveGrid } from "../../../services/alertEngine/botAccount";
-    import { gridRuntime, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
+    import { gridRuntime, type GridActionResult, type GridStartOptions } from "../../../services/alertEngine/gridRuntime";
     import { riskState } from "../../../stores/riskLimits.svelte";
     import { activeAccount } from "../../../stores/settings/activeAccount";
     import { gridFilledInWindow } from "../../../lib/calculators/gridLadder";
