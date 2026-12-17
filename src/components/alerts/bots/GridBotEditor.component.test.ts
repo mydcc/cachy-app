@@ -602,6 +602,73 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         expect(saved.stop_out).toHaveLength(1);
     });
 
+    it("moves focus to the refused input and ties it to the message (FEAT-0981)", () => {
+        const onsave = vi.fn(() => null);
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                leverageFor: () => new Decimal("10"),
+                grid: null,
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave,
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        // An upper edge below the lower one: the range is refused.
+        setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "100000");
+        setInput(host.querySelector<HTMLInputElement>("#grid-create-upper")!, "90000");
+        const save = host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!;
+        save.focus();
+        save.click();
+        flushSync();
+
+        expect(onsave).not.toHaveBeenCalled();
+        const refusal = host.querySelector<HTMLElement>('[data-testid="grid-editor-refusal"]')!;
+        const focused = document.activeElement as HTMLElement;
+        expect(focused, "focus stayed on the save button").not.toBe(save);
+        expect(focused.getAttribute("aria-invalid")).toBe("true");
+        expect(focused.getAttribute("aria-describedby")).toBe(refusal.id);
+        expect(refusal.id).not.toBe("");
+        // Inputs the refusal is not about do not point at it.
+        expect(host.querySelectorAll(`[aria-describedby="${refusal.id}"]`)).toHaveLength(1);
+    });
+
+    it("moves focus to the refused input after a refused save-and-start too (FEAT-0981)", () => {
+        const onsaveandstart = vi.fn(async () => null);
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                leverageFor: () => new Decimal("10"),
+                grid: null,
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                onsaveandstart,
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "100000");
+        setInput(host.querySelector<HTMLInputElement>("#grid-create-upper")!, "90000");
+        const start = host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!;
+        start.focus();
+        start.click();
+        flushSync();
+
+        expect(onsaveandstart).not.toHaveBeenCalled();
+        const refusal = host.querySelector<HTMLElement>('[data-testid="grid-editor-refusal"]')!;
+        const focused = document.activeElement as HTMLElement;
+        expect(focused, "focus stayed on the save-and-start button").not.toBe(start);
+        expect(focused.getAttribute("aria-invalid")).toBe("true");
+        expect(focused.getAttribute("aria-describedby")).toBe(refusal.id);
+    });
+
     it("refuses saving when mandatory stop-out rules are removed, in both EN and DE locales", () => {
         const onsave = vi.fn(() => null);
         component = mount(GridBotEditor, {
@@ -636,6 +703,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         expect(onsave).not.toHaveBeenCalled();
         const refusal = host.querySelector<HTMLElement>('[data-testid="grid-editor-refusal"]');
         expect(refusal).not.toBeNull();
+        // FEAT-0981 — no row is left to focus, so the stop-out section takes focus and names the refusal.
+        expect(document.activeElement?.id).toBe("grid-create-stopout");
+        expect(document.activeElement?.getAttribute("aria-describedby")).toBe(refusal!.id);
         expect(refusal!.textContent).toContain(
             lookup(de as Record<string, unknown>, "settings.automation.grid.stopOutRequired"),
         );

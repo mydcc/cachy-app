@@ -51,6 +51,7 @@
 <script lang="ts">
     import type { Component } from "svelte";
     import { _ } from "../../locales/i18n";
+    import { refusalFieldLabel, refusalText } from "../../lib/alerts/refusalFieldLabel";
     import { alertState, gridEditorContext } from "../../stores/alerts.svelte";
     import {
         alertPanelState,
@@ -538,7 +539,7 @@
     {#snippet fieldRefusals(field: ShellField)}
         <div class="field-refusals" id={SHELL_REFUSAL_IDS[field]}>
             {#each refusalsForField(alertPanelState.refusals, field) as refusal (refusal.code + refusal.field)}
-                <span class="refusal">{$_(refusal.i18n_key as TranslationKey, { values: { field: refusal.field } })}</span>
+                <span class="refusal">{refusalText(refusal, $_)}</span>
             {/each}
         </div>
     {/snippet}
@@ -846,7 +847,8 @@
                 <strong>{$_("dashboard.alerts.panel.otherRefusals")}</strong>
                 <ul>
                     {#each otherRefusals as refusal (refusal.code + refusal.field)}
-                        <li><code>{refusal.field}</code> — {$_(refusal.i18n_key as TranslationKey, { values: { field: refusal.field } })}</li>
+                        <!-- FEAT-0981: the form's words for the field; the raw path stays as a tooltip for support. -->
+                        <li><span class="refusal-field" title={refusal.field}>{refusalFieldLabel(refusal.field, $_)}</span> — {refusalText(refusal, $_)}</li>
                     {/each}
                 </ul>
             </div>

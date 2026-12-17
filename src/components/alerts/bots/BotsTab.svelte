@@ -35,6 +35,7 @@
     import { onDestroy, tick } from "svelte";
     import Button from "../../shared/Button.svelte";
     import { _, locale } from "../../../locales/i18n";
+    import { refusalFieldLabel } from "../../../lib/alerts/refusalFieldLabel";
     import { isRuleRefusedError, ruleSchema } from "../../../lib/rules/ruleSchema";
     import { buildRuleLineage, type LineageOrigin } from "../../../lib/alerts/ruleLineage";
     import {
@@ -141,6 +142,14 @@
      * first time it does not.
      */
     let refusal = $state<{ key: string; field: string } | null>(null);
+    /* FEAT-0981 — the promote input a refusal is about, so it can point at the message. */
+    let promoteRefusedInput = $derived.by((): "size" | "stop" | null => {
+        const field = refusal?.field ?? "";
+        if (field === "promoteStopDistance" || field.startsWith("action.order.stop")) return "stop";
+        // `action.order.size_basis` is the basis select, not the size input.
+        if (field === "action.order.size" || field.startsWith("action.order.size.")) return "size";
+        return null;
+    });
 
     let sourceId = $state("");
     let side = $state<"buy" | "sell">("buy");
@@ -1619,7 +1628,14 @@
                         </label>
                         <label class="field">
                             <span>{$_("settings.automation.size")}</span>
-                            <input type="text" inputmode="decimal" bind:value={size} />
+                            <input
+                                id="promote-size"
+                                type="text"
+                                inputmode="decimal"
+                                bind:value={size}
+                                aria-invalid={promoteRefusedInput === "size" ? "true" : "false"}
+                                aria-describedby={promoteRefusedInput === "size" ? "promote-refusal" : undefined}
+                            />
                         </label>
                         <label class="field" for="promote-stop-distance">
                             <span>{$_("settings.automation.stopDistance")}</span>
@@ -1628,19 +1644,19 @@
                                 type="text"
                                 inputmode="decimal"
                                 bind:value={stopDistance}
-                                aria-invalid={refusal?.field === "promoteStopDistance" ? "true" : "false"}
-                                aria-describedby={refusal?.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
+                                aria-invalid={promoteRefusedInput === "stop" ? "true" : "false"}
+                                aria-describedby={promoteRefusedInput === "stop" ? "promote-refusal" : undefined}
                             />
                         </label>
                     </div>
                     {#if refusal}
                         <p
-                            id={refusal.field === "promoteStopDistance" ? "promote-refusal-stop-distance" : undefined}
+                            id="promote-refusal"
                             class="text-sm text-[var(--danger-ink)]"
                             role="alert"
                         >
                             {$_(refusal.key as TranslationKey, {
-                                values: { field: refusal.field },
+                                values: { field: refusalFieldLabel(refusal.field, $_) },
                             })}
                         </p>
                     {/if}

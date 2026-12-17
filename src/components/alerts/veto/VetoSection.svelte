@@ -43,7 +43,7 @@
     } from "../../../lib/alerts/comboConditionForm";
     import { renderVetoSentence, type SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { RuleRefusal } from "../../../lib/rules/types";
-    import type { TranslationKey } from "../../../locales/schema";
+    import { refusalText } from "../../../lib/alerts/refusalFieldLabel";
     import { addPick, type ConditionPick } from "../../../lib/alerts/conditionMenu";
     import AddConditionMenu from "../inspector/AddConditionMenu.svelte";
     import ConditionTree from "../tabs/combo/ConditionTree.svelte";
@@ -145,8 +145,6 @@
         // The question and its button are gone; the next thing to do is add one.
         void tick().then(() => section?.querySelector<HTMLElement>('[data-testid="veto-add"]')?.focus());
     }
-
-    const key = (raw: string): TranslationKey => raw as TranslationKey;
 </script>
 
 <section class="veto" data-testid="veto-section" aria-labelledby="veto-heading" bind:this={section}>
@@ -220,7 +218,7 @@
     {/if}
 
     {#each sectionRefusals as refusal (refusal.field + refusal.code)}
-        <p class="refusal" role="alert">{$_(key(refusal.i18n_key), { values: { field: refusal.field } })}</p>
+        <p class="refusal" role="alert">{refusalText(refusal, $_)}</p>
     {/each}
 </section>
 

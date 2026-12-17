@@ -586,6 +586,41 @@ describe("BotsTab order intent", () => {
     );
   });
 
+  it("ties a size refusal from the core to the size input (FEAT-0981)", () => {
+    mocks.promoteAlertToBot.mockImplementation(() => {
+      const error = Object.assign(new Error("refused"), {
+        name: "RuleRefusedError",
+        translationKey: "rules.refused",
+        refusals: [
+          {
+            code: "invalid_decimal",
+            field: "action.order.size",
+            i18n_key: "rules.refusal.invalidDecimal",
+            detail: "size is not a decimal",
+          },
+        ],
+      });
+      throw error;
+    });
+    render();
+    openPopover("promote-popover");
+    setInput(host.querySelector("#promote-stop-distance") as HTMLInputElement, "2");
+    button(translation(en as Record<string, unknown>, "settings.automation.promote")).click();
+    flushSync();
+
+    const size = host.querySelector("#promote-size") as HTMLInputElement;
+    const stop = host.querySelector("#promote-stop-distance") as HTMLInputElement;
+    expect(size.getAttribute("aria-invalid")).toBe("true");
+    expect(stop.getAttribute("aria-invalid")).toBe("false");
+    const message = host.querySelector(`#${size.getAttribute("aria-describedby")}`);
+    expect(message?.textContent?.trim()).toBe(
+      translation(en as Record<string, unknown>, "rules.refusal.invalidDecimal").replace(
+        "{field}",
+        translation(en as Record<string, unknown>, "settings.automation.size"),
+      ),
+    );
+  });
+
   it("passes a stop distance with the promoted order", () => {
     render();
     openPopover("promote-popover");

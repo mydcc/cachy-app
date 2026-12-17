@@ -24,7 +24,7 @@
 -->
 
 <script lang="ts">
-    import { untrack } from "svelte";
+    import { flushSync, untrack } from "svelte";
     import { Decimal } from "decimal.js";
     import { logger } from "../../../services/logger";
     import Button from "../../shared/Button.svelte";
@@ -830,9 +830,37 @@
         }
     }
 
+    /*
+     * FEAT-0981 — a refusal names its input: the input points at the message,
+     * and a refused save moves focus to the input, so the trader does not
+     * hunt a long form for the field the message means.
+     */
+    const refusalId = `${idPrefix}-refusal`;
+
+    function describedBy(field: string): string | undefined {
+        return refusalField === field ? refusalId : undefined;
+    }
+
+    function focusRefusedField(): void {
+        if (refusalField === null) return;
+        // The input's invalid state and the message render with this update.
+        flushSync();
+        const anchor = document.getElementById(refusalField);
+        // A refusal about a whole section (stop-out) focuses the section,
+        // which carries the description; otherwise the input itself.
+        const input =
+            anchor?.matches("input, select, textarea") || anchor?.hasAttribute("tabindex")
+                ? anchor
+                : anchor?.querySelector<HTMLElement>("input, select, textarea");
+        input?.focus();
+    }
+
     function handleSave(): void {
         const doc = assembleAndValidate();
-        if (!doc) return;
+        if (!doc) {
+            focusRefusedField();
+            return;
+        }
         const err = onsave(doc);
         if (err !== null) {
             refusalMessage = err;
@@ -871,7 +899,10 @@
         const saveAndStart = onsaveandstart;
         if (!saveAndStart || startingBusy) return;
         const doc = assembleAndValidate();
-        if (!doc) return;
+        if (!doc) {
+            focusRefusedField();
+            return;
+        }
         if (!startDialog || typeof startDialog.showModal !== "function" || startDialog.open) {
             refusalMessage = t("settings.automation.grid.startFailed");
             return;
@@ -947,6 +978,7 @@
                 autocomplete="off"
                 bind:value={symbol}
                 aria-invalid={refusalField === `${idPrefix}-symbol` ? "true" : "false"}
+                aria-describedby={describedBy(`${idPrefix}-symbol`)}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 uppercase text-[var(--text-primary)]"
                 class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-symbol`}
             />
@@ -1039,6 +1071,7 @@
                 inputmode="decimal"
                 bind:value={lowerPrice}
                 aria-invalid={refusalField === `${idPrefix}-lower` ? "true" : "false"}
+                aria-describedby={describedBy(`${idPrefix}-lower`)}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-lower`}
             />
@@ -1069,6 +1102,7 @@
                         inputmode="decimal"
                         bind:value={belowPct}
                         aria-invalid={refusalField === `${idPrefix}-below` ? "true" : "false"}
+                        aria-describedby={describedBy(`${idPrefix}-below`)}
                         class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-below`}
                     />
@@ -1079,6 +1113,7 @@
                         inputmode="decimal"
                         bind:value={abovePct}
                         aria-invalid={refusalField === `${idPrefix}-above` ? "true" : "false"}
+                        aria-describedby={describedBy(`${idPrefix}-above`)}
                         class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-above`}
                     />
@@ -1089,6 +1124,7 @@
                         inputmode="decimal"
                         bind:value={stopPct}
                         aria-invalid={refusalField === `${idPrefix}-stop` ? "true" : "false"}
+                        aria-describedby={describedBy(`${idPrefix}-stop`)}
                         class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-stop`}
                     />
@@ -1105,6 +1141,7 @@
                 inputmode="numeric"
                 bind:value={levelCountRaw}
                 aria-invalid={refusalField === `${idPrefix}-levels` ? "true" : "false"}
+                aria-describedby={describedBy(`${idPrefix}-levels`)}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-levels`}
             />
@@ -1144,6 +1181,7 @@
                 inputmode="decimal"
                 bind:value={quoteBudget}
                 aria-invalid={refusalField === `${idPrefix}-budget` ? "true" : "false"}
+                aria-describedby={describedBy(`${idPrefix}-budget`)}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-budget`}
             />
@@ -1158,6 +1196,7 @@
                 value={leverageRaw}
                 oninput={(event) => (leverageTyped = event.currentTarget.value)}
                 aria-invalid={refusalField === `${idPrefix}-leverage` || !leverageValid ? "true" : "false"}
+                aria-describedby={describedBy(`${idPrefix}-leverage`)}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                 class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-leverage` || !leverageValid}
             />
@@ -1297,6 +1336,7 @@
                                 inputmode="decimal"
                                 bind:value={triggerRow.value}
                                 aria-invalid={refusalField === `${idPrefix}-trigger-value` ? "true" : "false"}
+                                aria-describedby={describedBy(`${idPrefix}-trigger-value`)}
                                 class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
                                 class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-trigger-value`}
                             />
@@ -1360,6 +1400,7 @@
                         bind:value={trailMaxShiftsRaw}
                         data-testid="grid-trail-max"
                         aria-invalid={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid ? "true" : "false"}
+                        aria-describedby={describedBy(`${idPrefix}-trail-max`)}
                         class="w-24 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid}
                     />
@@ -1375,6 +1416,7 @@
                         bind:value={trailLimitRaw}
                         data-testid="grid-trail-limit"
                         aria-invalid={refusalField === `${idPrefix}-trail-limit` ? "true" : "false"}
+                        aria-describedby={describedBy(`${idPrefix}-trail-limit`)}
                         class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
                         class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-trail-limit`}
                     />
@@ -1463,6 +1505,7 @@
                                 inputmode="decimal"
                                 bind:value={trendRow.value}
                                 aria-invalid={refusalField === `${idPrefix}-trend-value` ? "true" : "false"}
+                                aria-describedby={describedBy(`${idPrefix}-trend-value`)}
                                 class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
                                 class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-trend-value`}
                             />
@@ -1475,7 +1518,12 @@
     </fieldset>
 
     <!-- Mandatory Stop-Out Rules -->
-    <fieldset class="editor-fieldset" id={`${idPrefix}-stopout`}>
+    <fieldset
+        class="editor-fieldset"
+        id={`${idPrefix}-stopout`}
+        tabindex="-1"
+        aria-describedby={describedBy(`${idPrefix}-stopout`)}
+    >
         <legend>{t("settings.automation.grid.stopOutTitle")}</legend>
         {#if rangeMode === "relative"}
             <InfoTip text={t("settings.automation.grid.stopOutOptionalRelative")} />
@@ -1533,6 +1581,7 @@
                                 inputmode="decimal"
                                 bind:value={row.value}
                                 aria-invalid={refusalField === `${idPrefix}-stopout-${idx}-value` ? "true" : "false"}
+                                aria-describedby={describedBy(`${idPrefix}-stopout-${idx}-value`)}
                                 class="w-28 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1 text-[var(--text-primary)]"
                                 class:border-[var(--danger-ink)]={refusalField === `${idPrefix}-stopout-${idx}-value`}
                             />
@@ -1760,6 +1809,7 @@
     {#if refusalMessage && !pendingStartDoc}
         <p
             class="text-sm text-[var(--danger-ink)]"
+            id={refusalId}
             role="alert"
             data-testid="grid-editor-refusal"
         >

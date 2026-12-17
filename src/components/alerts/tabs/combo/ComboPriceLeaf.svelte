@@ -69,6 +69,11 @@
     );
 
     function setForm(next: Partial<PriceLeaf["reading"]["form"]>): void {
+        // Leaving the percent kinds takes the lookback input away, and its mark
+        // with it; between them the same input and value stay.
+        if (next.kind !== undefined && next.kind !== "rise_reaches" && next.kind !== "fall_reaches") {
+            lookbackInvalid = false;
+        }
         onpatch({ reading: { ...leaf.reading, form: { ...leaf.reading.form, ...next } } });
     }
 
@@ -76,7 +81,21 @@
         onpatch({ reading: { ...leaf.reading, ...next } });
     }
 
-    function setLookback(raw: string): void {
+    /* FEAT-0981 — a lookback is a whole number of candles; anything else
+       stays out of the draft instead of becoming 0 or NaN. The input then
+       shows the lookback the rule keeps, so what reads on screen is what arms,
+       and a hint says why. */
+    const uid = $props.id();
+    const lookbackHintId = `${uid}-lookback-hint`;
+    let lookbackInvalid = $state(false);
+
+    function setLookback(input: HTMLInputElement): void {
+        const raw = input.value;
+        lookbackInvalid = !/^[1-9]\d*$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw));  // audit: safe — bar count, not a price
+        if (lookbackInvalid) {
+            input.value = String(leaf.reading.form.lookback);
+            return;
+        }
         setForm({ lookback: Number(raw) });  // audit: safe — candle count, not a price
     }
 </script>
@@ -144,8 +163,15 @@
             min="1"
             step="1"
             value={leaf.reading.form.lookback}
-            onchange={(e) => setLookback(e.currentTarget.value)}
+            aria-invalid={lookbackInvalid ? "true" : undefined}
+            aria-describedby={lookbackInvalid ? lookbackHintId : undefined}
+            onchange={(e) => setLookback(e.currentTarget)}
         />
+        {#if lookbackInvalid}
+            <span id={lookbackHintId} class="invalid-hint">
+                {$_("dashboard.alerts.combo.wholeNumberKept", { values: { value: leaf.reading.form.lookback } })}
+            </span>
+        {/if}
     </label>
 {/if}
 
@@ -158,5 +184,12 @@
     .field span {
         color: var(--text-secondary);
         font-size: 0.8rem;
+    }
+    .field input[aria-invalid="true"] {
+        border-color: var(--danger-ink);
+    }
+    .field .invalid-hint {
+        color: var(--danger-ink);
+        font-size: 0.75rem;
     }
 </style>

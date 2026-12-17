@@ -316,6 +316,11 @@ describe("FEAT-0813/FEAT-0843: the Signal condition list", () => {
       "rules.refusal.test_refusal",
     );
     expect(el.querySelectorAll(".refusal")).toHaveLength(1);
+    // FEAT-0981 — the refused row names its refusal to assistive technology.
+    const describedBy = nestedLeaves[1].getAttribute("aria-describedby");
+    expect(describedBy, "the refused row is not tied to its message").toBeTruthy();
+    expect(el.querySelector(`[id="${describedBy}"]`)).toBe(nestedLeaves[1].querySelector(".refusal"));
+    expect(nestedLeaves[0].hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("says so when the draft needs more history than the ceiling, instead of hiding the line", () => {
@@ -389,6 +394,118 @@ describe("FEAT-0813/FEAT-0843: the Signal condition list", () => {
     const tree = alertPanelState.draft.conditions;
     if (tree?.kind !== "group") throw new Error("expected a group in the draft");
     expect(plain(tree.of[0])).toMatchObject({ left: { kind: "atr_percentile", period: 14 } });
+  });
+
+  it.each(["", "0", "-3", "1.5"])(
+    "FEAT-0981: keeps an indicator period of %j out of the draft and marks the input",
+    (typed) => {
+      alertPanelState.draft.conditions = { kind: "group", op: "all", of: [rsi("70")] };
+      const el = open();
+      const period = el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[type="number"]');
+      if (!period) throw new Error("no period input");
+
+      period.value = typed;
+      period.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+
+      const tree = alertPanelState.draft.conditions;
+      if (tree?.kind !== "group") throw new Error("expected a group in the draft");
+      expect(plain(tree.of[0])).toMatchObject({ left: { indicator: { params: { period: 14 } } } });
+      expect(period.getAttribute("aria-invalid")).toBe("true");
+      // The input shows the period that arms, and a hint says why.
+      expect(period.value).toBe("14");
+      const hint = el.querySelector(`#${CSS.escape(period.getAttribute("aria-describedby") ?? "")}`);
+      expect(hint?.textContent).toContain("14");
+
+      period.value = "21";
+      period.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+      const next = alertPanelState.draft.conditions;
+      if (next?.kind !== "group") throw new Error("expected a group in the draft");
+      expect(plain(next.of[0])).toMatchObject({ left: { indicator: { params: { period: 21 } } } });
+      expect(period.hasAttribute("aria-invalid")).toBe(false);
+      expect(period.hasAttribute("aria-describedby")).toBe(false);
+    },
+  );
+
+  it("FEAT-0981: a fresh indicator does not inherit the previous one's invalid period", () => {
+    alertPanelState.draft.conditions = { kind: "group", op: "all", of: [rsi("70")] };
+    const el = open();
+    const period = () => el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[type="number"]')!;
+    period().value = "0";
+    period().dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(period().getAttribute("aria-invalid")).toBe("true");
+
+    const indicator = [...el.querySelectorAll<HTMLSelectElement>('[data-testid="combo-leaf"] select')].find((select) =>
+      [...select.options].some((option) => option.value === "cci"),
+    )!;
+    indicator.value = "cci";
+    indicator.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+
+    expect(period().value).toBe("20");
+    expect(period().hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  it.each(["", "0", "-3", "1.5"])(
+    "FEAT-0981: keeps a lookback of %j out of the draft and shows the one that arms",
+    (typed) => {
+      const el = open();
+      pick(el, "signal-add", "price");
+      const kind = [...el.querySelectorAll<HTMLSelectElement>('[data-testid="combo-leaf"] select')].find((select) =>
+        [...select.options].some((option) => option.value === "rise_reaches"),
+      )!;
+      kind.value = "rise_reaches";
+      kind.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+      const lookback = el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[type="number"][min="1"]')!;
+      const kept = lookback.value;
+      const before = JSON.stringify(alertPanelState.draft.conditions);
+
+      lookback.value = typed;
+      lookback.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+
+      expect(JSON.stringify(alertPanelState.draft.conditions), "an invalid lookback reached the draft").toBe(before);
+      expect(lookback.getAttribute("aria-invalid")).toBe("true");
+      expect(lookback.value, "the input does not show the lookback that arms").toBe(kept);
+      const hint = el.querySelector(`#${CSS.escape(lookback.getAttribute("aria-describedby") ?? "")}`);
+      expect(hint?.textContent).toContain(kept);
+    },
+  );
+
+  it("FEAT-0981: keeps the lookback mark between percent kinds and drops it when the lookback goes", () => {
+    const el = open();
+    pick(el, "signal-add", "price");
+    const kindSelect = () =>
+      [...el.querySelectorAll<HTMLSelectElement>('[data-testid="combo-leaf"] select')].find((select) =>
+        [...select.options].some((option) => option.value === "rise_reaches"),
+      )!;
+    const setKind = (kind: string) => {
+      const select = kindSelect();
+      select.value = kind;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+    };
+    const lookback = () => el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[type="number"][min="1"]');
+    setKind("rise_reaches");
+    const before = JSON.stringify(alertPanelState.draft.conditions);
+
+    lookback()!.value = "0";
+    lookback()!.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(JSON.stringify(alertPanelState.draft.conditions), "a zero lookback reached the draft").toBe(before);
+    expect(lookback()!.getAttribute("aria-invalid")).toBe("true");
+
+    // Same input, same kept value: the mark stays.
+    setKind("fall_reaches");
+    expect(lookback()!.getAttribute("aria-invalid")).toBe("true");
+
+    setKind("rises_above");
+    expect(lookback()).toBeNull();
+    setKind("rise_reaches");
+    expect(lookback()!.hasAttribute("aria-invalid")).toBe(false);
   });
 
   it("opens a bare stored condition as a one-row list instead of locking it", () => {

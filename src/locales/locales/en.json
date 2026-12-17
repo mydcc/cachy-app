@@ -780,6 +780,7 @@
       "suspendedDrawing": "Its drawing was deleted.",
       "suspendedOrphan": "Its source alert could not be reconciled.",
       "combo": {
+        "wholeNumberKept": "Whole numbers from 1 only. The rule keeps {value}.",
         "logicLabel": "How the conditions are joined",
         "op": {
           "all": "All of them",
@@ -1029,6 +1030,29 @@
           "savedAsVersion": "Saved as a new, paused version of “{name}”. The previous version keeps managing what it holds."
         },
         "triggerWhen": "Fires when"
+      },
+      "refusalField": {
+        "sessionFrom": "session start",
+        "sessionTo": "session end",
+        "timezone": "time zone",
+        "feed": "feed",
+        "schemaVersion": "format version",
+        "ruleId": "rule ID",
+        "rule": "Rule",
+        "conditions": "Conditions",
+        "vetoCondition": "Veto condition {index}",
+        "action": "Action",
+        "consequence": "What happens on trigger",
+        "order": "Order",
+        "takeProfit": "Take profit",
+        "firingPolicy": "Firing",
+        "trailing": "Trailing stop",
+        "left": "watched value",
+        "right": "comparison value",
+        "params": "indicator setting",
+        "exit": "Exit {index}",
+        "exitWhen": "condition",
+        "exitFraction": "share closed"
       }
     },
     "generalInputs": {
