@@ -76,9 +76,11 @@ Two parts:
 - Chart catch: resolve the display message like the modal
   (`getDisplayMessage`/rawMessage) and log the raw venue message/code
   plus which orderId-resolution branch produced `venueOrderId`.
-- If the stored row is missing and the base id cannot be resolved,
-  refuse the drop locally with the existing invalidTpSl toast instead of
-  sending a synthetic leg id to the venue.
+- If the stored row is missing and the base id cannot be resolved (or a
+  non-numeric id reaches live Bitunix), refuse the drop locally with a
+  dedicated unresolvable-order-reference toast (`trade.tpSlDragUnresolvableId`),
+  synchronously snap the chart line back to its pre-drag level, and trigger a
+  refetch instead of sending a synthetic leg id to the venue.
 - Leave the modal path and the `tpSlService` wire format unchanged.
 
 ## Acceptance criteria
@@ -105,4 +107,6 @@ Two parts:
 - BUG-0386 — drag sent the synthetic leg id to the venue (same hazard,
   earlier form)
 - BUG-0660, BUG-0663, BUG-0777 — TP/SL drag resolution and serialization
+- BUG-0983 — follow-up for the same synthetic leg id and code-only error
+  hazards in `TpSlEditModal.svelte` (explicitly out of scope here)
 - FEAT-0247 — chart TP/SL drag

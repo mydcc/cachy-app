@@ -612,4 +612,45 @@ describe("PriceLineManager — pending (unfilled) orders", () => {
         );
         expect(lines.size).toBe(0);
     });
+
+    it("restoreLine snaps a dropped TP or SL line back synchronously to its pre-drag resting price", () => {
+        const { series, lines } = makeFakeSeries();
+        const onDrop = vi.fn();
+        const manager = new PriceLineManager(series, { onDrop });
+        const container = document.createElement("div");
+        vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
+            top: 0,
+            left: 0,
+            right: 400,
+            bottom: 400,
+            width: 400,
+            height: 400,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+        });
+        manager.attach(container);
+        manager.update(baseInput());
+
+        // Drag SL from 90 (baseInput resting price) to 97 and drop
+        container.dispatchEvent(mouseEvent("mousedown", 90));
+        container.dispatchEvent(mouseEvent("mousemove", 97));
+        window.dispatchEvent(mouseEvent("mouseup", 97));
+        expect(onDrop).toHaveBeenCalledWith("stopLoss", "sl-1", new Decimal(97));
+
+        const slBeforeRestore = [...lines.values()].find((l) => l.title.startsWith("SL"));
+        expect(slBeforeRestore?.price).toBe(97);
+
+        manager.restoreLine("stopLoss");
+        const slAfterRestore = [...lines.values()].find((l) => l.title.startsWith("SL"));
+        expect(slAfterRestore?.price).toBe(90);
+
+        // If the resting TP leg was removed from lastInput mid-drag, restoreLine removes the ghost line
+        container.dispatchEvent(mouseEvent("mousedown", 120));
+        container.dispatchEvent(mouseEvent("mousemove", 125));
+        manager.update(baseInput({ takeProfit: null }));
+        window.dispatchEvent(mouseEvent("mouseup", 125));
+        manager.restoreLine("takeProfit");
+        expect([...lines.values()].find((l) => l.title.startsWith("TP"))).toBeUndefined();
+    });
 });

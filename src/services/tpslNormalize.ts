@@ -84,31 +84,68 @@ export type TpSlOrderIdResolutionSource = "storedRow" | "stripLegSuffix" | "pass
 
 export type TpSlOrderIdResolution =
     | { ok: true; orderId: string; source: TpSlOrderIdResolutionSource }
-    | { ok: false; reason: "unresolvable-synthetic-leg-id" | "empty-order-id" };
+    | {
+          ok: false;
+          reason:
+              | "unresolvable-synthetic-leg-id"
+              | "empty-order-id"
+              | "non-numeric-live-order-id";
+      };
 
-const SYNTHETIC_LEG_SUFFIX_RE = /-(tp|sl)$/;
+export interface ResolveTpSlDragOrderIdOptions {
+    /**
+     * When true (live Bitunix), every resolved venue order id must be strictly
+     * numeric (`/^\d+$/`). Refuses stale paper ids (`paper-tpsl-3`) or
+     * non-numeric passthroughs across mode/account switches.
+     */
+    requireNumeric?: boolean;
+}
+
+const SYNTHETIC_LEG_SUFFIX_RE = /-(tp|sl)$/i;
+const NUMERIC_ORDER_ID_RE = /^\d+$/;
 
 /**
  * Resolves the venue row id for a chart TP/SL drag drop (BUG-0969).
  *
  * Resolution order:
- * 1. `storedSourceOrderId` from the exact matching store row (`source: "storedRow"`).
+ * 1. `storedSourceOrderId` from the exact matching store row (`source: "storedRow"`),
+ *    refused if it itself still carries a synthetic `-tp`/`-sl` suffix
+ *    (case-insensitive).
  * 2. Numeric-base stripping via `stripLegSuffix` when the store row is missing
  *    or lacks `sourceOrderId` (`source: "stripLegSuffix"`).
- * 3. Refuse locally if the remaining id still ends in `-tp` / `-sl` — a
- *    synthetic leg id whose base could not be recovered (non-numeric base,
- *    suffix-only id, or wrong-leg suffix) must never be forwarded to a venue
- *    that resolves orders by id alone.
- * 4. Otherwise pass through a plain non-leg venue id (`source: "passthrough"`).
+ * 3. Refuse locally if the remaining id still ends in `-tp` / `-sl`
+ *    (case-insensitive) — a synthetic leg id whose base could not be recovered
+ *    (non-numeric base, suffix-only id, or wrong-leg suffix) must never be
+ *    forwarded to a venue that resolves orders by id alone.
+ * 4. Otherwise pass through a plain non-leg venue id (`source: "passthrough"`),
+ *    e.g. generic non-Bitunix providers that never split rows into leg ids.
+ * 5. When `options.requireNumeric` is enabled (live Bitunix), verify the
+ *    resolved id matches `/^\d+$/` regardless of branch, refusing stale paper
+ *    or non-numeric ids fail-closed.
  */
 export function resolveTpSlDragOrderId(
     orderId: string,
     leg: "tp" | "sl",
     storedSourceOrderId?: string,
+    options?: ResolveTpSlDragOrderIdOptions,
 ): TpSlOrderIdResolution {
+    const requireNumeric = options?.requireNumeric === true;
+    const validateResolved = (
+        id: string,
+        source: TpSlOrderIdResolutionSource,
+    ): TpSlOrderIdResolution => {
+        if (SYNTHETIC_LEG_SUFFIX_RE.test(id)) {
+            return { ok: false, reason: "unresolvable-synthetic-leg-id" };
+        }
+        if (requireNumeric && !NUMERIC_ORDER_ID_RE.test(id)) {
+            return { ok: false, reason: "non-numeric-live-order-id" };
+        }
+        return { ok: true, orderId: id, source };
+    };
+
     const stored = typeof storedSourceOrderId === "string" ? storedSourceOrderId.trim() : "";
     if (stored.length > 0) {
-        return { ok: true, orderId: stored, source: "storedRow" };
+        return validateResolved(stored, "storedRow");
     }
 
     const trimmed = typeof orderId === "string" ? orderId.trim() : "";
@@ -118,14 +155,14 @@ export function resolveTpSlDragOrderId(
 
     const stripped = stripLegSuffix(trimmed, leg);
     if (stripped !== trimmed) {
-        return { ok: true, orderId: stripped, source: "stripLegSuffix" };
+        return validateResolved(stripped, "stripLegSuffix");
     }
 
     if (SYNTHETIC_LEG_SUFFIX_RE.test(trimmed)) {
         return { ok: false, reason: "unresolvable-synthetic-leg-id" };
     }
 
-    return { ok: true, orderId: trimmed, source: "passthrough" };
+    return validateResolved(trimmed, "passthrough");
 }
 
 /**

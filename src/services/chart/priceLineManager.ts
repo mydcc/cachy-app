@@ -313,28 +313,12 @@ export class PriceLineManager {
             colors.breakEven,
         );
 
-        const tpTitle =
-            input.position && input.takeProfit
-                ? `${input.labels.takeProfit}: ${input.takeProfit.triggerPrice.toFixed()} (${formatDistance(input.position.entryPrice, input.takeProfit.triggerPrice, input.position.side, input.position.size)})`
-                : input.labels.takeProfit;
         if (this.drag?.kind !== "takeProfit") {
-            this.syncLine(
-                "takeProfitLine",
-                input.takeProfit ? { price: input.takeProfit.triggerPrice, title: tpTitle } : null,
-                colors.takeProfit,
-            );
+            this.syncTpSlLine("takeProfit", input, colors);
         }
 
-        const slTitle =
-            input.position && input.stopLoss
-                ? `${input.labels.stopLoss}: ${input.stopLoss.triggerPrice.toFixed()} (${formatDistance(input.position.entryPrice, input.stopLoss.triggerPrice, input.position.side, input.position.size)})`
-                : input.labels.stopLoss;
         if (this.drag?.kind !== "stopLoss") {
-            this.syncLine(
-                "stopLossLine",
-                input.stopLoss ? { price: input.stopLoss.triggerPrice, title: slTitle } : null,
-                colors.stopLoss,
-            );
+            this.syncTpSlLine("stopLoss", input, colors);
         }
 
         this.syncPendingOrders(input.pendingOrders ?? [], colors, input.labels);
@@ -342,6 +326,44 @@ export class PriceLineManager {
             resting: colors.gridResting || colors.pendingOrder,
             filled: colors.gridFilled || colors.takeProfit,
         });
+    }
+
+    /**
+     * Synchronously snaps a TP/SL line back to its last known resting level
+     * from `lastInput`. Used on local drop refusals so the chart never keeps a
+     * ghost dragged price even if the background refetch fails or is slow.
+     */
+    public restoreLine(kind: TpSlKind): void {
+        if (!this.lastInput || this.drag?.kind === kind) return;
+        this.syncTpSlLine(kind, this.lastInput, this.lastInput.colors ?? COLORS);
+    }
+
+    private syncTpSlLine(
+        kind: TpSlKind,
+        input: PriceLineUpdateInput,
+        colors: { takeProfit: string; stopLoss: string },
+    ): void {
+        if (kind === "takeProfit") {
+            const tpTitle =
+                input.position && input.takeProfit
+                    ? `${input.labels.takeProfit}: ${input.takeProfit.triggerPrice.toFixed()} (${formatDistance(input.position.entryPrice, input.takeProfit.triggerPrice, input.position.side, input.position.size)})`
+                    : input.labels.takeProfit;
+            this.syncLine(
+                "takeProfitLine",
+                input.takeProfit ? { price: input.takeProfit.triggerPrice, title: tpTitle } : null,
+                colors.takeProfit,
+            );
+            return;
+        }
+        const slTitle =
+            input.position && input.stopLoss
+                ? `${input.labels.stopLoss}: ${input.stopLoss.triggerPrice.toFixed()} (${formatDistance(input.position.entryPrice, input.stopLoss.triggerPrice, input.position.side, input.position.size)})`
+                : input.labels.stopLoss;
+        this.syncLine(
+            "stopLossLine",
+            input.stopLoss ? { price: input.stopLoss.triggerPrice, title: slTitle } : null,
+            colors.stopLoss,
+        );
     }
 
     /** Diffs read-only grid level lines: distinguishes filled vs resting levels and removes stopped ones. */

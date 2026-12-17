@@ -277,7 +277,7 @@ describe("stripLegSuffix", () => {
 });
 
 describe("resolveTpSlDragOrderId (BUG-0969)", () => {
-    it("prefers storedSourceOrderId when present", () => {
+    it("prefers storedSourceOrderId when present and free of synthetic leg suffixes", () => {
         expect(resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3")).toEqual({
             ok: true,
             orderId: "paper-tpsl-3",
@@ -288,10 +288,16 @@ describe("resolveTpSlDragOrderId (BUG-0969)", () => {
             orderId: "9001",
             source: "storedRow",
         });
-        expect(resolveTpSlDragOrderId("venue-id-tp", "tp", "venue-id-tp")).toEqual({
-            ok: true,
-            orderId: "venue-id-tp",
-            source: "storedRow",
+    });
+
+    it("refuses storedSourceOrderId when it still ends in a synthetic leg suffix (case-insensitive)", () => {
+        expect(resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3-sl")).toEqual({
+            ok: false,
+            reason: "unresolvable-synthetic-leg-id",
+        });
+        expect(resolveTpSlDragOrderId("venue-id-TP", "tp", "venue-id-TP")).toEqual({
+            ok: false,
+            reason: "unresolvable-synthetic-leg-id",
         });
     });
 
@@ -308,12 +314,20 @@ describe("resolveTpSlDragOrderId (BUG-0969)", () => {
         });
     });
 
-    it("refuses unresolvable synthetic leg ids when the stored row is missing", () => {
+    it("refuses unresolvable synthetic leg ids (including uppercase) when the stored row is missing", () => {
         expect(resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
         expect(resolveTpSlDragOrderId("abc-tp", "tp")).toEqual({
+            ok: false,
+            reason: "unresolvable-synthetic-leg-id",
+        });
+        expect(resolveTpSlDragOrderId("abc-SL", "sl")).toEqual({
+            ok: false,
+            reason: "unresolvable-synthetic-leg-id",
+        });
+        expect(resolveTpSlDragOrderId("9001-TP", "tp")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
@@ -325,6 +339,44 @@ describe("resolveTpSlDragOrderId (BUG-0969)", () => {
         expect(resolveTpSlDragOrderId("9001-tp", "sl")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
+        });
+    });
+
+    it("enforces strictly numeric ids across all branches when requireNumeric is enabled (live Bitunix)", () => {
+        expect(
+            resolveTpSlDragOrderId("9001-sl", "sl", "9001", { requireNumeric: true }),
+        ).toEqual({
+            ok: true,
+            orderId: "9001",
+            source: "storedRow",
+        });
+        expect(
+            resolveTpSlDragOrderId("9001-tp", "tp", undefined, { requireNumeric: true }),
+        ).toEqual({
+            ok: true,
+            orderId: "9001",
+            source: "stripLegSuffix",
+        });
+        expect(
+            resolveTpSlDragOrderId("9001", "tp", undefined, { requireNumeric: true }),
+        ).toEqual({
+            ok: true,
+            orderId: "9001",
+            source: "passthrough",
+        });
+        expect(
+            resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3", {
+                requireNumeric: true,
+            }),
+        ).toEqual({
+            ok: false,
+            reason: "non-numeric-live-order-id",
+        });
+        expect(
+            resolveTpSlDragOrderId("sl-1", "sl", undefined, { requireNumeric: true }),
+        ).toEqual({
+            ok: false,
+            reason: "non-numeric-live-order-id",
         });
     });
 

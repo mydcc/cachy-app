@@ -4525,6 +4525,7 @@ export type TranslationKey =
   | "trade.flashCloseFailed"
   | "trade.tpSlUpdated"
   | "trade.tpSlUpdateFailed"
+  | "trade.tpSlDragUnresolvableId"
   | "workerErrors.eventError"
   | "workerErrors.notAvailable"
   | "workerErrors.timeout"
