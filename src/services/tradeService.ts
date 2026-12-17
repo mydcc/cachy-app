@@ -39,7 +39,6 @@ import {
     BitunixPositionTierResponseSchema,
 } from "../types/apiSchemas";
 import type { NormalizedOrder, NormalizedPosition } from "../types/exchange";
-import type { OMSPosition } from "./omsTypes";
 import { appFetch } from "../lib/appAuth";
 import { paperState } from "../stores/paperTrading.svelte";
 import { paperAccountFeed } from "./paperAccountFeed";
@@ -1116,10 +1115,10 @@ class TradeService {
         const account = this.displayedAccount();
         return {
             epochSeq: accountEpoch.current().seq,
-            provider: account.provider || "bitunix",
+            provider: account.provider === "bitget" ? "bitget" : "bitunix",
             accountId: account.accountId,
             accountFingerprint: account.accountFingerprint,
-            paperMode: account.paperMode,
+            paperMode: Boolean(account.paperMode),
         };
     }
 
