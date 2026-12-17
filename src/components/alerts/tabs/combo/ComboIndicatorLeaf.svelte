@@ -108,14 +108,22 @@
     }
 
     /* FEAT-0981 — a period is a whole number of bars; anything else stays
-       out of the draft and marks its input instead of becoming 0 or NaN. */
+       out of the draft instead of becoming 0 or NaN. The input then shows the
+       period the rule keeps, so what reads on screen is what arms, and a hint
+       says why. */
+    const uid = $props.id();
+    const hintId = (name: string): string => `${uid}-${name}-hint`;
     let invalidParams = $state<Record<string, boolean>>({});
 
-    function setParam(name: string, raw: string, kind: "period" | "factor"): void {
+    function setParam(name: string, input: HTMLInputElement, kind: "period" | "factor"): void {
+        const raw = input.value;
         if (kind === "period") {
             const invalid = !/^[1-9]\d*$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw));
             invalidParams = { ...invalidParams, [name]: invalid };
-            if (invalid) return;
+            if (invalid) {
+                input.value = String(leaf.form.subject.params[name] ?? "");
+                return;
+            }
         }
         // A factor stays a string all the way to the document: these values
         // are compared against prices, and parsing one into a float here is
@@ -218,8 +226,16 @@
                 type="number"
                 value={leaf.form.subject.params[param.name]}
                 aria-invalid={invalidParams[param.name] ? "true" : undefined}
-                onchange={(e) => setParam(param.name, e.currentTarget.value, param.kind)}
+                aria-describedby={invalidParams[param.name] ? hintId(param.name) : undefined}
+                onchange={(e) => setParam(param.name, e.currentTarget, param.kind)}
             />
+            {#if invalidParams[param.name]}
+                <span id={hintId(param.name)} class="invalid-hint">
+                    {$_("dashboard.alerts.combo.wholeNumberKept", {
+                        values: { value: String(leaf.form.subject.params[param.name] ?? "") },
+                    })}
+                </span>
+            {/if}
         </label>
     {/each}
 {/if}
@@ -364,5 +380,9 @@
     }
     .field input[aria-invalid="true"] {
         border-color: var(--danger-ink);
+    }
+    .field .invalid-hint {
+        color: var(--danger-ink);
+        font-size: 0.75rem;
     }
 </style>

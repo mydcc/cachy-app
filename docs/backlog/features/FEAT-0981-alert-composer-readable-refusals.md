@@ -55,8 +55,10 @@ is FEAT-0980 (money and state).
 4. Promote form: the size input gets the same `aria-invalid`/`aria-describedby`
    wiring as the stop distance.
 5. Lookback and indicator periods are accepted only as positive integers;
-   anything else marks the input invalid inline and does not write `NaN` or
-   `0` into the draft.
+   anything else does not write `NaN` or `0` into the draft. The input then
+   shows the value the draft keeps (what arms is what reads on screen), is
+   marked invalid, and a hint linked with `aria-describedby` names the kept
+   value.
 
 ## Acceptance criteria
 
@@ -70,7 +72,8 @@ is FEAT-0980 (money and state).
 - [ ] A refused combo row is linked to its message via `aria-describedby`
 - [ ] The promote form's size input is wired like the stop distance
 - [ ] Empty, negative, fractional or non-numeric lookback/period input does
-      not reach the draft; the input shows as invalid
+      not reach the draft; the input shows the kept value, is marked invalid
+      and links a hint naming that value
 - [ ] German and English strings for every new text
 
 ## Out of scope

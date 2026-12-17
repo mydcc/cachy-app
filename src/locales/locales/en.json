@@ -780,6 +780,7 @@
       "suspendedDrawing": "Its drawing was deleted.",
       "suspendedOrphan": "Its source alert could not be reconciled.",
       "combo": {
+        "wholeNumberKept": "Whole numbers from 1 only. The rule keeps {value}.",
         "logicLabel": "How the conditions are joined",
         "op": {
           "all": "All of them",
@@ -1031,6 +1032,12 @@
         "triggerWhen": "Fires when"
       },
       "refusalField": {
+        "sessionFrom": "session start",
+        "sessionTo": "session end",
+        "timezone": "time zone",
+        "feed": "feed",
+        "schemaVersion": "format version",
+        "ruleId": "rule ID",
         "rule": "Rule",
         "conditions": "Conditions",
         "vetoCondition": "Veto condition {index}",

@@ -637,6 +637,38 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         expect(host.querySelectorAll(`[aria-describedby="${refusal.id}"]`)).toHaveLength(1);
     });
 
+    it("moves focus to the refused input after a refused save-and-start too (FEAT-0981)", () => {
+        const onsaveandstart = vi.fn(async () => null);
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                leverageFor: () => new Decimal("10"),
+                grid: null,
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                onsaveandstart,
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        setInput(host.querySelector<HTMLInputElement>("#grid-create-lower")!, "100000");
+        setInput(host.querySelector<HTMLInputElement>("#grid-create-upper")!, "90000");
+        const start = host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!;
+        start.focus();
+        start.click();
+        flushSync();
+
+        expect(onsaveandstart).not.toHaveBeenCalled();
+        const refusal = host.querySelector<HTMLElement>('[data-testid="grid-editor-refusal"]')!;
+        const focused = document.activeElement as HTMLElement;
+        expect(focused, "focus stayed on the save-and-start button").not.toBe(start);
+        expect(focused.getAttribute("aria-invalid")).toBe("true");
+        expect(focused.getAttribute("aria-describedby")).toBe(refusal.id);
+    });
+
     it("refuses saving when mandatory stop-out rules are removed, in both EN and DE locales", () => {
         const onsave = vi.fn(() => null);
         component = mount(GridBotEditor, {

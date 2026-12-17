@@ -146,7 +146,8 @@
     let promoteRefusedInput = $derived.by((): "size" | "stop" | null => {
         const field = refusal?.field ?? "";
         if (field === "promoteStopDistance" || field.startsWith("action.order.stop")) return "stop";
-        if (field.startsWith("action.order.size")) return "size";
+        // `action.order.size_basis` is the basis select, not the size input.
+        if (field === "action.order.size" || field.startsWith("action.order.size.")) return "size";
         return null;
     });
 

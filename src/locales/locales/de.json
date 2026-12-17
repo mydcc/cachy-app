@@ -780,6 +780,7 @@
       "suspendedDrawing": "Die zugehörige Zeichnung wurde gelöscht.",
       "suspendedOrphan": "Der Ursprungs-Alarm konnte nicht abgeglichen werden.",
       "combo": {
+        "wholeNumberKept": "Nur ganze Zahlen ab 1. Die Regel behält {value}.",
         "logicLabel": "Wie die Bedingungen verknüpft sind",
         "op": {
           "all": "Alle davon",
@@ -1031,6 +1032,12 @@
         "triggerWhen": "Löst aus bei"
       },
       "refusalField": {
+        "sessionFrom": "Sitzungsbeginn",
+        "sessionTo": "Sitzungsende",
+        "timezone": "Zeitzone",
+        "feed": "Feed",
+        "schemaVersion": "Formatversion",
+        "ruleId": "Regel-ID",
         "rule": "Regel",
         "conditions": "Bedingungen",
         "vetoCondition": "Veto-Bedingung {index}",

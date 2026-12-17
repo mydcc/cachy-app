@@ -45,6 +45,9 @@ const FIELD_KEYS: Record<string, TranslationKey> = {
   trigger_methods: "dashboard.alerts.panel.lifecycle.triggerMethod",
   entry_trigger: "settings.automation.editor.entryTrigger",
   budget_cap: "settings.automation.editor.budgetCap",
+  feed: `${K}.feed` as TranslationKey,
+  id: `${K}.ruleId` as TranslationKey,
+  schema_version: `${K}.schemaVersion` as TranslationKey,
   action: `${K}.action` as TranslationKey,
   "action.consequence_level": `${K}.consequence` as TranslationKey,
   "action.order": `${K}.order` as TranslationKey,
@@ -70,6 +73,10 @@ const LEAF_KEYS: Record<string, TranslationKey> = {
   lookback: "dashboard.alerts.price.lookbackLabel",
   period: "dashboard.alerts.indicators.param.period",
   params: `${K}.params` as TranslationKey,
+  from: `${K}.sessionFrom` as TranslationKey,
+  to: `${K}.sessionTo` as TranslationKey,
+  timezone: `${K}.timezone` as TranslationKey,
+  feed: `${K}.feed` as TranslationKey,
 };
 
 const isIndex = (segment: string): boolean => /^\d+$/.test(segment);

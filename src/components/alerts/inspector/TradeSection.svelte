@@ -58,6 +58,7 @@
     import { paperState } from "../../../stores/paperTrading.svelte";
     import { isRuleRefusedError } from "../../../lib/rules/ruleSchema";
     import { draftFingerprint } from "../../../lib/alerts/draftFingerprint";
+    import { refusalFieldLabel } from "../../../lib/alerts/refusalFieldLabel";
     import type { ExitRule, RuleDocument, SizeBasis } from "../../../lib/rules/types";
     import type { TranslationKey } from "../../../locales/schema";
     import InspectorSection from "./InspectorSection.svelte";
@@ -452,7 +453,7 @@
 
         {#if refusal}
             <p id={REFUSAL_ID} class="refusal" role="alert" data-testid="trade-refusal">
-                {$_(refusal.key as TranslationKey, { values: { field: refusal.path } })}
+                {$_(refusal.key as TranslationKey, { values: { field: refusalFieldLabel(refusal.path, $_) } })}
             </p>
         {/if}
 

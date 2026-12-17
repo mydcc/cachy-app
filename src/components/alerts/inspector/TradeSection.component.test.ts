@@ -402,7 +402,9 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
 
       press(el);
 
-      expect(byTestId(el, "trade-refusal").textContent).toContain("action.order.size");
+      // FEAT-0981 — in the form's words, not the core's path.
+      expect(byTestId(el, "trade-refusal").textContent).toContain(`\`${en.settings.automation.size}\``);
+      expect(byTestId(el, "trade-refusal").textContent).not.toContain("action.order.size");
       expect(input(el, "trade-size").getAttribute("aria-invalid")).toBe("true");
       expect(el.querySelector('[data-testid="trade-done"]')).toBeNull();
     });
