@@ -2,7 +2,7 @@
 id: FEAT-0979
 title: Show money and state honestly in the alert composer and automation desk
 type: feature
-status: in-progress
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,8 +10,6 @@ area: alerts
 data_class: none
 adr: none
 depends_on: []
-assignee: opencode
-branch: feature/alert-desk-money-state
 ---
 
 # FEAT-0979 — Money and state in the alert composer and automation desk
