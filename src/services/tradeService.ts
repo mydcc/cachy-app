@@ -34,7 +34,13 @@ import { marketState } from "../stores/market.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { effectsState } from "../stores/effects.svelte";
 import { safeJsonParse } from "../utils/safeJson";
-import { getDisplayMessage, type Translate } from "../utils/errorUtils";
+import {
+    containsSensitiveErrorToken,
+    formatVenueActionError,
+    sanitizeErrorCode,
+    sanitizeErrorText,
+    type Translate,
+} from "../utils/errorUtils";
 import {
     BitunixPositionTierResponseSchema,
 } from "../types/apiSchemas";
@@ -1270,13 +1276,17 @@ class TradeService {
 
     /**
      * Non-secret diagnostic metadata for close-all error logs (never logs the
-     * raw cause object, preserving consistent sanitization across log & toast).
+     * raw cause object or sensitive/unbounded error codes, preserving consistent
+     * sanitization across log & toast).
      */
     private describeCloseAllCause(cause: unknown): { name: string; code?: string | number } {
-        const name = cause instanceof Error ? cause.name : typeof cause;
+        const rawName = cause instanceof Error ? cause.name : typeof cause;
+        const name = containsSensitiveErrorToken(rawName)
+            ? "Error"
+            : sanitizeErrorText(rawName, 64) || "Error";
         if (cause && typeof cause === "object" && "code" in cause) {
-            const code = (cause as { code?: unknown }).code;
-            if (typeof code === "string" || typeof code === "number") {
+            const code = sanitizeErrorCode((cause as { code?: unknown }).code);
+            if (code !== undefined) {
                 return { name, code };
             }
         }
@@ -1285,51 +1295,25 @@ class TradeService {
 
     /**
      * Resolves a human-readable cause for close-all failure toasts/logs
-     * (BUG-0970): prefers localized `OrderRefusedError` wording and
-     * `BitunixApiError.rawMessage`, masks `SIGNING_*` codes (bare or
-     * embedded), translates dotted i18n keys with generic fallback, suppresses
-     * uninterpolated `{placeholder}` templates, and returns `""` on error.
+     * (BUG-0970 / FEAT-0985): delegates to `formatVenueActionError` with the
+     * Close-All policy (140-char cap, Abort/Timeout mapping, sensitive-token
+     * masking, dotted-key translation, placeholder suppression, catch-to-empty).
      */
     private formatCloseAllReason(cause: unknown): string {
-        try {
-            const t = get(_) as Translate;
-            if (cause instanceof Error) {
-                if (cause.name === "AbortError") {
-                    return t("trade.closeAllAborted" as import("../locales/schema").TranslationKey);
-                }
-                if (cause.name === "TimeoutError") {
-                    return t("orderEntry.errors.statusUnknown" as import("../locales/schema").TranslationKey);
-                }
-            }
-            const raw = getDisplayMessage(cause, t).trim();
-            if (!raw || raw === "undefined" || raw === "null") return "";
-            if (
-                /\bSIGNING_[A-Z_]+\b/.test(raw) ||
-                /\bBearer\s+\S+/i.test(raw) ||
-                /\b[A-Fa-f0-9]{32,}\b/.test(raw)
-            ) {
-                return t("apiErrors.generic" as import("../locales/schema").TranslationKey);
-            }
-            if (/^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/.test(raw)) {
-                const translated = t(raw as import("../locales/schema").TranslationKey);
-                if (!translated || translated === raw) {
-                    return t("apiErrors.generic" as import("../locales/schema").TranslationKey);
-                }
-                if (/\{[a-zA-Z0-9_]+\}/.test(translated)) {
-                    return "";
-                }
-                return translated;
-            }
-            if (/\{[a-zA-Z0-9_]+\}/.test(raw)) {
-                return "";
-            }
-            const singleLine = raw.replace(/\s+/g, " ").trim();
-            return singleLine.length > MAX_CLOSE_ALL_REASON_LENGTH
-                ? `${singleLine.slice(0, MAX_CLOSE_ALL_REASON_LENGTH - 1)}…`
-                : singleLine;
-        } catch {
-            return "";
-        }
+        return formatVenueActionError(cause, {
+            t: (key, vars) => (get(_) as Translate)(key, vars),
+            maxLength: MAX_CLOSE_ALL_REASON_LENGTH,
+            fallbackKey: null,
+            emptySentinelStrings: ["undefined", "null"],
+            mapErrorName: {
+                AbortError: "trade.closeAllAborted",
+                TimeoutError: "orderEntry.errors.statusUnknown",
+            },
+            translateDottedKeys: true,
+            suppressPlaceholders: true,
+            placeholderFallback: "empty",
+            catchToEmpty: true,
+        });
     }
 
     /**

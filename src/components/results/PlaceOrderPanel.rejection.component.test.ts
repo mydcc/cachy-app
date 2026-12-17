@@ -162,6 +162,8 @@ function lookup(key: string): string | undefined {
     return typeof val === "string" ? val : undefined;
 }
 
+const i18nControl = vi.hoisted(() => ({ throwForKeys: new Set<string>() }));
+
 /**
  * Mirrors svelte-i18n's real ICU parser closely enough to catch raw `{...}`
  * passed directly into `$_()` without `values` (which throws in production).
@@ -170,6 +172,9 @@ vi.mock("../../locales/i18n", async () => {
     const { readable: r } = await import("svelte/store");
     return {
         _: r((key: string, options?: { values?: Record<string, unknown> }) => {
+            if (i18nControl.throwForKeys.has(key)) {
+                throw new Error(`Simulated i18n crash for ${key}`);
+            }
             const template = lookup(key);
             if (template === undefined) {
                 if (/\{[^}]+\}/.test(key)) {
@@ -410,5 +415,115 @@ describe("BUG-0953 — entry rejection detail surfacing in toast and banner", ()
 
         expect(toastErrorMock).toHaveBeenCalledWith(lookup("orderEntry.errors.statusUnknown"));
         expect(host.querySelector('[role="alert"] .detail')).toBeNull();
+    });
+
+    it("FEAT-0985: masks SIGNING_* with digits, Bearer tokens, and >=32-char hex strings to exact apiErrors.generic with zero residue", async () => {
+        const generic = lookup("apiErrors.generic")!;
+        const hex = "deadbeef0123456789abcdef01234567";
+
+        for (const [raw, leaked] of [
+            ["Prefix SIGNING_ERR_401 suffix", "SIGNING_ERR_401"],
+            ["Upstream Bearer secret.jwt.token failed", "secret.jwt.token"],
+            [`Digest ${hex} rejected`, hex],
+        ] as const) {
+            toastErrorMock.mockClear();
+            placeEntryGroupMock.mockResolvedValueOnce({
+                entryPlaced: false,
+                stopLoss: "none",
+                takeProfit: "none",
+                unprotected: false,
+                errorKey: "orderEntry.errors.entryRejected",
+                errorDetail: raw,
+            });
+
+            await submit();
+
+            expect(toastErrorMock).toHaveBeenCalledWith(`The order was not placed: ${generic}`);
+            const detailEl = host.querySelector<HTMLElement>('[role="alert"] .detail');
+            expect(detailEl?.textContent?.trim()).toBe(generic);
+            expect(detailEl?.textContent ?? "").not.toContain(leaked);
+        }
+    });
+
+    it("FEAT-0985: preserves raw venue detail longer than 200 chars without truncation (maxLength: null)", async () => {
+        const longDetail = `Venue rejection detail: ${"M".repeat(240)}`;
+        placeEntryGroupMock.mockResolvedValueOnce({
+            entryPlaced: false,
+            stopLoss: "none",
+            takeProfit: "none",
+            unprotected: false,
+            errorKey: "orderEntry.errors.entryRejected",
+            errorDetail: longDetail,
+        });
+
+        await submit();
+
+        expect(toastErrorMock).toHaveBeenCalledWith(`The order was not placed: ${longDetail}`);
+        const detailEl = host.querySelector<HTMLElement>('[role="alert"] .detail');
+        expect(detailEl?.textContent?.trim()).toBe(longDetail);
+        expect(detailEl?.textContent ?? "").not.toContain("…");
+    });
+
+    it("FEAT-0985: renders no detail suffix for whitespace errorDetail (reaching detailText) or empty/absent errorDetail", async () => {
+        const base = lookup("orderEntry.errors.entryRejected")!;
+
+        // Whitespace passes truthy call-site guards and reaches detailText; empty/absent are guarded upstream.
+        for (const emptyDetail of ["   \t\n ", "", undefined]) {
+            toastErrorMock.mockClear();
+            placeEntryGroupMock.mockResolvedValueOnce({
+                entryPlaced: false,
+                stopLoss: "none",
+                takeProfit: "none",
+                unprotected: false,
+                errorKey: "orderEntry.errors.entryRejected",
+                errorDetail: emptyDetail,
+            });
+
+            await submit();
+
+            expect(toastErrorMock).toHaveBeenCalledWith(base);
+            expect(host.querySelector('[role="alert"] .detail')).toBeNull();
+        }
+    });
+
+    it("FEAT-0985: falls back to localized apiErrors.generic when translating a dotted key throws, and degrades to empty without crashing if generic also throws", async () => {
+        const generic = lookup("apiErrors.generic")!;
+        const base = lookup("orderEntry.errors.entryRejected")!;
+        i18nControl.throwForKeys.add("bitunixErrors.10002");
+        try {
+            placeEntryGroupMock.mockResolvedValueOnce({
+                entryPlaced: false,
+                stopLoss: "none",
+                takeProfit: "none",
+                unprotected: false,
+                errorKey: "orderEntry.errors.entryRejected",
+                errorDetail: "bitunixErrors.10002",
+            });
+
+            await submit();
+
+            expect(toastErrorMock).toHaveBeenCalledWith(`The order was not placed: ${generic}`);
+            const detailEl = host.querySelector<HTMLElement>('[role="alert"] .detail');
+            expect(detailEl?.textContent?.trim()).toBe(generic);
+
+            // If apiErrors.generic itself also throws, panel renders base error without crashing
+            toastErrorMock.mockClear();
+            i18nControl.throwForKeys.add("apiErrors.generic");
+            placeEntryGroupMock.mockResolvedValueOnce({
+                entryPlaced: false,
+                stopLoss: "none",
+                takeProfit: "none",
+                unprotected: false,
+                errorKey: "orderEntry.errors.entryRejected",
+                errorDetail: "bitunixErrors.10002",
+            });
+
+            await submit();
+
+            expect(toastErrorMock).toHaveBeenCalledWith(base);
+            expect(host.querySelector('[role="alert"] .detail')).toBeNull();
+        } finally {
+            i18nControl.throwForKeys.clear();
+        }
     });
 });

@@ -101,8 +101,11 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         type TpSlOrderIdResolutionSource,
     } from "../../../services/tpslNormalize";
     import {
-        getDisplayMessage,
-        extractEntryErrorDetail,
+        containsSensitiveErrorToken,
+        formatVenueActionError,
+        isGenericVenueErrorText,
+        sanitizeErrorCode,
+        sanitizeErrorText,
         type Translate,
     } from "../../../utils/errorUtils";
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
@@ -1070,58 +1073,20 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
     const MAX_TPSL_DRAG_ERROR_LENGTH = 200;
 
-    function isGenericTpSlErrorText(value: string): boolean {
-        return (
-            value.length === 0 ||
-            value === "apiErrors.generic" ||
-            value === "apiErrors.invalidResponse" ||
-            value === "Unknown API Error"
-        );
-    }
-
-    function containsSensitiveTpSlErrorToken(value: string): boolean {
-        return (
-            /\bSIGNING_[A-Z_]+\b/.test(value) ||
-            /\bBearer\s+\S+/i.test(value) ||
-            /\b[A-Fa-f0-9]{32,}\b/.test(value)
-        );
-    }
-
-    function sanitizeTpSlErrorText(value: string): string {
-        const singleLine = value.replace(/\s+/g, " ").trim();
-        return singleLine.length > MAX_TPSL_DRAG_ERROR_LENGTH
-            ? `${singleLine.slice(0, MAX_TPSL_DRAG_ERROR_LENGTH - 1)}…`
-            : singleLine;
-    }
-
     /**
      * Resolves a trader-facing error string for a failed TP/SL chart drag
-     * (BUG-0969). Mirrors `TpSlEditModal` (`getDisplayMessage`) so
-     * `BitunixApiError` surfaces `rawMessage` (or a code-carrying detail when
-     * `rawMessage` is generic) and `DisplayableError` renders localized text,
-     * never leaking literal i18n keys like `apiErrors.generic` or raw signing/
-     * auth tokens.
+     * (BUG-0969 / FEAT-0985). Delegates to `formatVenueActionError` with the
+     * chart TP/SL drag policy (200-char cap, code fallback, localized generic
+     * keys, `errors.modifyFailed` fallback, and sensitive-token masking).
      */
     function resolveTpSlDragErrorMessage(e: unknown, t: Translate): string {
-        const display = getDisplayMessage(e, t).trim();
-        if (containsSensitiveTpSlErrorToken(display)) {
-            return t("apiErrors.generic");
-        }
-        if (!isGenericTpSlErrorText(display)) {
-            return sanitizeTpSlErrorText(display);
-        }
-
-        const detail = extractEntryErrorDetail(e);
-        if (containsSensitiveTpSlErrorToken(detail)) {
-            return t("apiErrors.generic");
-        }
-        if (!isGenericTpSlErrorText(detail)) {
-            return sanitizeTpSlErrorText(detail);
-        }
-        if (display === "apiErrors.generic" || display === "apiErrors.invalidResponse") {
-            return t(display);
-        }
-        return t("errors.modifyFailed");
+        return formatVenueActionError(e, {
+            t,
+            maxLength: MAX_TPSL_DRAG_ERROR_LENGTH,
+            useCodeFallback: true,
+            translateGenericKeys: ["apiErrors.generic", "apiErrors.invalidResponse"],
+            fallbackKey: "errors.modifyFailed",
+        });
     }
 
     async function dispatchTpSlModify(request: TpSlModifyRequest, confirmedAt?: number) {
@@ -1156,20 +1121,15 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                     ? (e as { rawMessage: string }).rawMessage.trim()
                     : "";
             const rawMessage =
-                !isGenericTpSlErrorText(candidateRawMessage) &&
-                !containsSensitiveTpSlErrorToken(candidateRawMessage)
-                    ? sanitizeTpSlErrorText(candidateRawMessage)
+                !isGenericVenueErrorText(candidateRawMessage) &&
+                !containsSensitiveErrorToken(candidateRawMessage)
+                    ? sanitizeErrorText(candidateRawMessage, MAX_TPSL_DRAG_ERROR_LENGTH)
                     : undefined;
             const rawCode =
                 e && typeof e === "object" && "code" in e
                     ? (e as { code?: unknown }).code
                     : undefined;
-            const code =
-                typeof rawCode === "string" && rawCode.trim().length > 0
-                    ? rawCode.trim()
-                    : typeof rawCode === "number" && Number.isFinite(rawCode)
-                      ? rawCode
-                      : undefined;
+            const code = sanitizeErrorCode(rawCode);
             // BUG-0386 / BUG-0969: the toast alone gave no reproducible trace —
             // log the failed mutation (resolved id + source branch + venue
             // rawMessage/code) before surfacing it.
