@@ -315,6 +315,15 @@
     // Open by default; folding is the trader's choice. A refused arm opens
     // the section the refusal points into, so the reason is on screen.
     let signalOpen = $state(true);
+    let refusedRowEl: HTMLElement | null = null;
+
+    // The temporary tab stop focusRefusedRow sets does not outlive the refusals.
+    $effect(() => {
+        if (alertPanelState.refusals.length === 0 && refusedRowEl) {
+            refusedRowEl.removeAttribute("tabindex");
+            refusedRowEl = null;
+        }
+    });
     $effect(() => {
         const refused = alertPanelState.refusals.some(
             (r) => r.field.startsWith("conditions") || r.field.startsWith("veto"),
@@ -477,11 +486,14 @@
 
     /* FEAT-0982 — a refused arm lands on the first combo row the core named. */
     function focusRefusedRow(): void {
+        // Through the bound state, not the DOM node: the section's own toggle
+        // and the panel's state stay one truth.
+        signalOpen = true;
         flushSync();
         const row = rootElement?.querySelector<HTMLElement>('[data-testid="combo-leaf"][aria-describedby]');
         if (!row) return;
-        const folded = row.closest("details");
-        if (folded) folded.open = true;
+        if (refusedRowEl && refusedRowEl !== row) refusedRowEl.removeAttribute("tabindex");
+        refusedRowEl = row;
         row.setAttribute("tabindex", "-1");
         row.focus();
     }
@@ -544,6 +556,7 @@
     data-focus-home
     onkeydown={handleKeydown}
 >
+    <h2 class="visually-hidden">{$_("dashboard.alerts.panel.title")}</h2>
     <!--
       BUG-0382: while the engine failed to load, rules are stored but nothing
       evaluates them. In the shell, so it stays on screen whatever is open.
@@ -1181,6 +1194,15 @@
     .arm-btn:focus-visible {
         outline: 2px solid var(--text-primary);
         outline-offset: 2px;
+    }
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
     .arm-btn:disabled {
         opacity: 0.75;

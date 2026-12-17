@@ -64,6 +64,11 @@
             failedId = orderId;
         } finally {
             busyId = null;
+            if (failedId === orderId) {
+                // Back to the button that asked, so the failure is where the trader is.
+                flushSync();
+                document.getElementById(`unsettled-action-${instanceId}-${orderId}`)?.focus();
+            }
         }
     }
 </script>
@@ -76,7 +81,7 @@
             })}
         </span>
         {#if confirmId === order.orderId}
-            <RowConfirm role="presentation" tone="bare" oncancel={() => cancel(order.orderId)}>
+            <RowConfirm tone="bare" oncancel={() => cancel(order.orderId)}>
                 <span>{$_("botsList.grid.unsettled.confirm")}</span>
                 <div class="flex gap-2">
                     <Button variant="danger" size="xs" onClick={() => void settle(order.orderId)}>
@@ -94,8 +99,6 @@
                 </Button>
             </div>
         {/if}
-        {#if failedId === order.orderId}
-            <span role="status">{$_("botsList.grid.unsettled.failed")}</span>
-        {/if}
+        <span role="status">{failedId === order.orderId ? $_("botsList.grid.unsettled.failed") : ""}</span>
     </div>
 {/each}

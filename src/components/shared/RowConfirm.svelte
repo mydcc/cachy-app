@@ -50,6 +50,13 @@
       still shown. A "no" is unaffected: the caller has already moved focus.
     */
     const HOMES = '.control-table-wrap, [data-focus-home], section, [role="region"], [role="dialog"]';
+
+    /** Also inside a folded <details> counts as not shown — except its summary. */
+    function shown(node: HTMLElement): boolean {
+        if (!node.isConnected || node.closest("[hidden]")) return false;
+        const folded = node.closest("details:not([open])");
+        return !folded || (node.tagName === "SUMMARY" && node.parentElement === folded);
+    }
     let hadFocus = false;
 
     function onfocusout(event: FocusEvent): void {
@@ -72,8 +79,8 @@
             if (!hadFocus) return;
             queueMicrotask(() => {
                 const active = document.activeElement;
-                if (active && active !== document.body && active.isConnected && !active.closest("[hidden]")) return;
-                const home = homes.find((node) => node.isConnected && !node.closest("[hidden]"));
+                if (active && active !== document.body && shown(active as HTMLElement)) return;
+                const home = homes.find(shown);
                 if (!home) return;
                 if (!home.hasAttribute("tabindex")) home.setAttribute("tabindex", "-1");
                 home.focus({ preventScroll: true });

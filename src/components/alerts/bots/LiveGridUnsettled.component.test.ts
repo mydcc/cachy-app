@@ -150,5 +150,7 @@ describe("BUG-0883 — the order that halts a live grid", () => {
     click(text.execute);
 
     await vi.waitFor(() => expect(host.textContent).toContain(text.failed));
+    // FEAT-0982 review — focus is back on the asking button, not the container.
+    expect(document.activeElement?.textContent?.trim()).toBe(text.action);
   });
 });

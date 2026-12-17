@@ -1151,6 +1151,11 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
             const gate = host.querySelector('[data-testid="grid-liquidation-gate"]');
             expect(gate?.textContent).toContain("liquidated before its stop fires");
+            // FEAT-0982 review — the refusal is also in the polite status, statically worded.
+            expect(host.querySelector('[data-testid="grid-liquidation-status"]')?.textContent).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationGateBeforeStopShort"),
+            );
+            expect(gate?.getAttribute("role")).toBeNull();
             const apply = host.querySelector<HTMLButtonElement>('[data-testid="grid-apply-safe-leverage"]')!;
             const safe = /Use (\d+)x/.exec(apply.textContent ?? "")?.[1];
             expect(safe).toBeDefined();
@@ -1290,15 +1295,19 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         it("FEAT-0982: gives every operator select an accessible name", () => {
             mountAt("10");
             const label = lookup(en as Record<string, unknown>, "dashboard.alerts.combo.relationLabel");
-            expect(host.querySelector("#grid-create-stopout-0-op")?.getAttribute("aria-label")).toBe(label);
+            expect(host.querySelector("#grid-create-stopout-0-op")?.getAttribute("aria-label")).toBe(`${label} 1`);
 
             host.querySelector<HTMLButtonElement>('[data-testid="grid-trigger-add"]')!.click();
             flushSync();
-            expect(host.querySelector("#grid-create-trigger-op")?.getAttribute("aria-label")).toBe(label);
+            expect(host.querySelector("#grid-create-trigger-op")?.getAttribute("aria-label")).toBe(
+                `${lookup(en as Record<string, unknown>, "settings.automation.grid.startTriggerTitle")} – ${label}`,
+            );
 
             host.querySelector<HTMLButtonElement>('[data-testid="grid-trend-add"]')!.click();
             flushSync();
-            expect(host.querySelector("#grid-create-trend-op")?.getAttribute("aria-label")).toBe(label);
+            expect(host.querySelector("#grid-create-trend-op")?.getAttribute("aria-label")).toBe(
+                `${lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterTitle")} – ${label}`,
+            );
         });
 
         it("shows the estimate without a warning when the liquidation lies beyond the stop-out", () => {

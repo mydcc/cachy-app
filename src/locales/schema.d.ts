@@ -3320,6 +3320,8 @@ export type TranslationKey =
   | "settings.automation.grid.liquidationBeforeStop"
   | "settings.automation.grid.liquidationBeforeStopShort"
   | "settings.automation.grid.liquidationAboveMaxShort"
+  | "settings.automation.grid.liquidationGateBeforeStopShort"
+  | "settings.automation.grid.liquidationGateAboveLimitShort"
   | "settings.automation.grid.liquidationAboveMaxLeverage"
   | "settings.automation.grid.startTriggerTitle"
   | "settings.automation.grid.startTriggerAdd"

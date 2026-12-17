@@ -66,13 +66,44 @@ describe("ControlTable", () => {
         ).toEqual(["col", "col"]);
     });
 
-    it("is a tab stop while the table is wider than the panel (FEAT-0982)", () => {
+    it("is a tab stop only while the table overflows, driven by the observer (FEAT-0982)", () => {
+        // happy-dom has no ResizeObserver; the stub records it and fires on demand.
+        let fire: (() => void) | null = null;
+        let disconnects = 0;
+        class StubObserver {
+            constructor(callback: () => void) {
+                fire = callback;
+            }
+            observe(): void {}
+            unobserve(): void {}
+            disconnect(): void {
+                disconnects += 1;
+            }
+        }
+        const original = globalThis.ResizeObserver;
+        globalThis.ResizeObserver = StubObserver as never;
         const width = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1080);
         try {
             render();
-            expect(host.querySelector<HTMLElement>('[role="region"]')?.tabIndex).toBe(0);
+            const region = host.querySelector<HTMLElement>('[role="region"]')!;
+            expect(region.tabIndex, "overflowing at mount").toBe(0);
+
+            width.mockReturnValue(0);
+            fire!();
+            flushSync();
+            expect(region.hasAttribute("tabindex"), "stopped overflowing").toBe(false);
+
+            width.mockReturnValue(1080);
+            fire!();
+            flushSync();
+            expect(region.tabIndex, "overflowing again").toBe(0);
+
+            unmount(component as never);
+            component = null;
+            expect(disconnects, "the observer is released on unmount").toBe(1);
         } finally {
             width.mockRestore();
+            globalThis.ResizeObserver = original;
         }
     });
 

@@ -2199,13 +2199,13 @@
                                     {view.mtmPnl?.toFixed(2) ?? "—"}
                                 </td>
                                 <td>
-                                    <div class="control-table-actions" aria-busy={pendingGridIds.has(g.id)}>
+                                    <div class="control-table-actions">
                                         {#if isOrphanedGrid(g) && view.status !== "closed"}
                                             <Button
                                                 variant="ghost-danger"
                                                 size="xs"
                                                 onClick={(event) => requestEndOrphan(g.id, event.currentTarget as HTMLButtonElement)}
-                                                disabled={pendingGridIds.has(g.id)}
+                                                disabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                             >
                                                 {$_("botsList.grid.endOrphan.action")}
                                             </Button>
@@ -2219,7 +2219,7 @@
                                                         isLiveGrid(g)
                                                             ? askLive(view, g.start_trigger ? "arm" : "start", event.currentTarget as HTMLButtonElement)
                                                             : void runGridStart(view)}
-                                                    disabled={pendingGridIds.has(g.id)}
+                                                    disabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                                 >
                                                     <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
                                                     {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
@@ -2231,7 +2231,7 @@
                                                 variant="ghost"
                                                 size="xs"
                                                 onClick={() => void runGridDisarm(g.id)}
-                                                disabled={pendingGridIds.has(g.id)}
+                                                disabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                             >
                                                 {$_("botsList.grid.disarm")}
                                             </Button>
@@ -2244,7 +2244,7 @@
                                                     view.status === "paused" && isLiveGrid(g)
                                                         ? askLive(view, "resume", event.currentTarget as HTMLButtonElement)
                                                         : void runGridPauseToggle(view)}
-                                                disabled={pendingGridIds.has(g.id)}
+                                                disabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                             >
                                                 {view.status === "paused"
                                                     ? $_("botsList.resume")
@@ -2257,7 +2257,7 @@
                                                     variant="ghost-danger"
                                                     size="xs"
                                                     onClick={(event) => requestGridStop(g.id, event.currentTarget as HTMLButtonElement)}
-                                                    disabled={pendingGridIds.has(g.id)}
+                                                    disabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                                 >
                                                     {$_("botsList.stop")}
                                                 </Button>
@@ -2324,7 +2324,7 @@
                                                 variant="danger"
                                                 size="xs"
                                                 onClick={() => void confirmControlGridStop(g.id)}
-                                                disabled={pendingGridIds.has(g.id)}
+                                                disabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                             >
                                                 {$_("botsList.grid.stopConfirmExecute")}
                                             </Button>

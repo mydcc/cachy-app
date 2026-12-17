@@ -417,7 +417,7 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
       flushSync();
 
       expect(el.querySelector("#trade-exit-0-op")?.getAttribute("aria-label")).toBe(
-        en.dashboard.alerts.combo.relationLabel,
+        `${en.dashboard.alerts.combo.relationLabel} 1`,
       );
     });
 

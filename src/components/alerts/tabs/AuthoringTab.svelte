@@ -548,7 +548,7 @@
       FEAT-0982 — present before the request, so what arrives in it is
       announced. Failures and refusals are role="alert" banners of their own.
     -->
-    <p class="visually-hidden" role="status" data-testid="authoring-status">
+    <p class="visually-hidden" role="status" aria-busy={isSending} data-testid="authoring-status">
         {#if isSending}
             {$_("dashboard.alerts.panel.authoring.sending")}
         {:else if outcome?.kind === "not_expressible"}
@@ -559,7 +559,7 @@
     </p>
 
     <div class="actions">
-        <button class="send-btn" aria-busy={isSending} type="button" onclick={ask} disabled={!canSend}>
+        <button class="send-btn" type="button" onclick={ask} disabled={!canSend}>
             {isSending
                 ? $_("dashboard.alerts.panel.authoring.sending")
                 : $_("dashboard.alerts.panel.authoring.send")}

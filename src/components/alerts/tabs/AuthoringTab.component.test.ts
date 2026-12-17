@@ -379,13 +379,15 @@ describe("AuthoringTab (FEAT-0817)", () => {
 
         expect(host.querySelector('[data-testid="authoring-status"]')).toBe(status);
         expect(status.textContent).toContain(lookup("dashboard.alerts.panel.authoring.sending"));
-        expect(sendButton(host).getAttribute("aria-busy")).toBe("true");
+        // Busy lives on the region: the button itself is disabled while sending.
+        expect(status.getAttribute("aria-busy")).toBe("true");
+        expect(sendButton(host).hasAttribute("aria-busy")).toBe(false);
 
         await settle();
 
         expect(host.querySelector('[data-testid="authoring-status"]')).toBe(status);
         expect(status.textContent).toContain(lookup("dashboard.alerts.panel.authoring.draftTitle"));
-        expect(sendButton(host).getAttribute("aria-busy")).toBe("false");
+        expect(status.getAttribute("aria-busy")).toBe("false");
 
         unmount(component as never);
     });

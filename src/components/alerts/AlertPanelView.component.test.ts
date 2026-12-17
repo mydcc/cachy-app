@@ -1207,9 +1207,12 @@ describe("FEAT-0389: AlertPanelView keyboard containment", () => {
 
   it("FEAT-0982: titles the composer's sections with headings and does not announce the sentence on every edit", async () => {
     const el = await render();
-    const titles = [...el.querySelectorAll('summary h3')];
+    // role=heading rather than an <h3> element: inside <summary> a real
+    // heading element is not exposed as one.
+    const titles = [...el.querySelectorAll('summary [role="heading"][aria-level="3"]')];
     expect(titles.length).toBeGreaterThan(0);
-    expect(el.querySelector("h4")?.closest("details") ?? el.querySelector("details")).not.toBeNull();
+    // The panel title is the h2 above them, so nothing is skipped from h1.
+    expect(el.querySelector("h2")?.textContent?.trim()).toBe(en.dashboard.alerts.panel.title);
     expect(el.querySelector(".sentence[aria-live]")).toBeNull();
   });
 
