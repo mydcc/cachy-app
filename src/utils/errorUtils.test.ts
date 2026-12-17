@@ -23,6 +23,11 @@ import {
   getDisplayMessage,
   mapApiErrorToLabel,
   extractEntryErrorDetail,
+  isGenericVenueErrorText,
+  containsSensitiveErrorToken,
+  sanitizeErrorText,
+  formatVenueActionError,
+  type Translate,
 } from "./errorUtils";
 import { BitunixApiError } from "../services/tradeService";
 import { PaperExchangeError } from "../services/paperExchange";
@@ -198,6 +203,305 @@ describe("errorUtils", () => {
       expect(
         extractEntryErrorDetail(new BitunixApiError("10002", "apiErrors.generic", "Parameter error: amount too small")),
       ).toBe("Parameter error: amount too small");
+    });
+
+    it("masks sensitive tokens in display text and code-fallback outputs to exact apiErrors.generic", () => {
+      const hex = "deadbeef0123456789abcdef01234567";
+      expect(extractEntryErrorDetail(new Error("Refused: SIGNING_ERR_401 while signing"))).toBe(
+        "apiErrors.generic",
+      );
+      expect(extractEntryErrorDetail(new Error("Upstream Bearer secret.jwt.token failed"))).toBe(
+        "apiErrors.generic",
+      );
+      expect(extractEntryErrorDetail(new Error(`Signature mismatch ${hex} rejected`))).toBe(
+        "apiErrors.generic",
+      );
+      expect(extractEntryErrorDetail(new BitunixApiError("SIGNING_ERR_401", "apiErrors.generic"))).toBe(
+        "apiErrors.generic",
+      );
+      expect(extractEntryErrorDetail(new BitunixApiError("Bearer secret_tok", "apiErrors.invalidResponse"))).toBe(
+        "apiErrors.generic",
+      );
+      expect(extractEntryErrorDetail(new BitunixApiError(hex, "apiErrors.generic", "Unknown API Error"))).toBe(
+        "apiErrors.generic",
+      );
+    });
+  });
+
+  describe("isGenericVenueErrorText", () => {
+    it("matches empty, whitespace, generic keys, and Unknown API Error", () => {
+      expect(isGenericVenueErrorText("")).toBe(true);
+      expect(isGenericVenueErrorText("   \t\n ")).toBe(true);
+      expect(isGenericVenueErrorText("apiErrors.generic")).toBe(true);
+      expect(isGenericVenueErrorText(" apiErrors.invalidResponse ")).toBe(true);
+      expect(isGenericVenueErrorText("Unknown API Error")).toBe(true);
+    });
+
+    it("rejects actionable venue prose and non-generic keys", () => {
+      expect(isGenericVenueErrorText("Insufficient margin")).toBe(false);
+      expect(isGenericVenueErrorText("bitunixErrors.10002")).toBe(false);
+      expect(isGenericVenueErrorText("API Error (10002)")).toBe(false);
+    });
+  });
+
+  describe("containsSensitiveErrorToken", () => {
+    it("detects SIGNING_* codes including digits, Bearer tokens, and >=32-char hex strings", () => {
+      expect(containsSensitiveErrorToken("SIGNING_LOCKED")).toBe(true);
+      expect(containsSensitiveErrorToken("Error: SIGNING_ERR_401 during submit")).toBe(true);
+      expect(containsSensitiveErrorToken("Authorization failed: Bearer abc.def.ghi")).toBe(true);
+      expect(containsSensitiveErrorToken("bearer token123")).toBe(true);
+      expect(containsSensitiveErrorToken("deadbeef0123456789abcdef01234567")).toBe(true);
+      expect(containsSensitiveErrorToken("prefix 0123456789ABCDEF0123456789abcdef99 suffix")).toBe(true);
+    });
+
+    it("does not flag ordinary venue prose, error codes, or 19-digit order ids", () => {
+      expect(containsSensitiveErrorToken("Order 2017253123456789012 rejected: Parameter error")).toBe(false);
+      expect(containsSensitiveErrorToken("deadbeef0123456789abcdef0123456")).toBe(false); // 31 hex chars
+      expect(containsSensitiveErrorToken("API Error (10002)")).toBe(false);
+    });
+  });
+
+  describe("sanitizeErrorText", () => {
+    it("collapses whitespace and truncates at maxLength with trailing ellipsis", () => {
+      expect(sanitizeErrorText("  Line 1\n\tLine   2  ")).toBe("Line 1 Line 2");
+      const long = "X".repeat(250);
+      const cappedDefault = sanitizeErrorText(long);
+      expect(cappedDefault).toBe(`${"X".repeat(199)}…`);
+      expect(cappedDefault.length).toBe(200);
+
+      const capped140 = sanitizeErrorText(long, 140);
+      expect(capped140).toBe(`${"X".repeat(139)}…`);
+      expect(capped140.length).toBe(140);
+
+      expect(sanitizeErrorText(long, null)).toBe(long);
+      expect(sanitizeErrorText("abc", 1)).toBe("…");
+      expect(sanitizeErrorText("abc", 0)).toBe("");
+    });
+  });
+
+  describe("formatVenueActionError", () => {
+    const dict: Record<string, string> = {
+      "apiErrors.generic": "An unknown API error occurred.",
+      "apiErrors.invalidResponse": "Invalid response from API.",
+      "errors.modifyFailed": "Failed to modify order.",
+      "trade.closeAllAborted": "Close-all cancelled before completion.",
+      "orderEntry.errors.statusUnknown":
+        "Order status unknown: the request timed out before a reply arrived. The order may or may not have reached the exchange — check your open orders and positions before retrying.",
+      "trade.fetchFailed": "Fetch failed",
+      "tradeErrors.positionNotFound": "Position {symbol} ({side}) not found",
+    };
+    const t: Translate = (key) => dict[key] ?? key;
+
+    it("handles empty inputs, null/undefined, and emptySentinelStrings with fallbackKey", () => {
+      expect(formatVenueActionError(undefined, { t, fallbackKey: null })).toBe("");
+      expect(formatVenueActionError(null, { t, fallbackKey: null })).toBe("");
+      expect(formatVenueActionError("   ", { t, fallbackKey: null })).toBe("");
+      expect(
+        formatVenueActionError("undefined", {
+          t,
+          fallbackKey: null,
+          emptySentinelStrings: ["undefined", "null"],
+        }),
+      ).toBe("");
+      expect(
+        formatVenueActionError("null", {
+          t,
+          fallbackKey: null,
+          emptySentinelStrings: ["undefined", "null"],
+        }),
+      ).toBe("");
+      expect(
+        formatVenueActionError(null, { t, fallbackKey: "errors.modifyFailed" }),
+      ).toBe("Failed to modify order.");
+    });
+
+    it("maps named errors via mapErrorName without truncating translated guidance or hitting Object.prototype", () => {
+      const abortErr = Object.assign(new Error("aborted"), { name: "AbortError" });
+      const timeoutErr = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+      const crossRealmAbort = { name: "AbortError", message: "aborted" };
+      const protoErr = Object.assign(new Error("Real prose"), { name: "toString" });
+      const opts = {
+        t,
+        maxLength: 140,
+        mapErrorName: {
+          AbortError: "trade.closeAllAborted" as const,
+          TimeoutError: "orderEntry.errors.statusUnknown" as const,
+        },
+      };
+
+      expect(formatVenueActionError(abortErr, opts)).toBe(dict["trade.closeAllAborted"]);
+      expect(formatVenueActionError(crossRealmAbort, opts)).toBe(dict["trade.closeAllAborted"]);
+      // Full statusUnknown guidance (>140 chars) is not truncated by raw maxLength
+      expect(formatVenueActionError(timeoutErr, opts)).toBe(
+        dict["orderEntry.errors.statusUnknown"],
+      );
+      expect(formatVenueActionError(protoErr, opts)).toBe("Real prose");
+    });
+
+    it("supports translateDottedKeys including missing, throwing, and placeholder-suppressed translations", () => {
+      const throwingT: Translate = (key) => {
+        if (key === ("broken.i18n.key" as never)) {
+          throw new Error("ICU parse failure");
+        }
+        return dict[key] ?? key;
+      };
+
+      expect(
+        formatVenueActionError(new Error("trade.fetchFailed"), {
+          t: throwingT,
+          translateDottedKeys: true,
+        }),
+      ).toBe("Fetch failed");
+      expect(
+        formatVenueActionError(new Error("unknown.missing.key"), {
+          t: throwingT,
+          translateDottedKeys: true,
+        }),
+      ).toBe(dict["apiErrors.generic"]);
+      expect(
+        formatVenueActionError(new Error("broken.i18n.key"), {
+          t: throwingT,
+          translateDottedKeys: true,
+        }),
+      ).toBe(dict["apiErrors.generic"]);
+    });
+
+    it("distinguishes suppressPlaceholders all vs translated and empty vs generic fallback", () => {
+      expect(
+        formatVenueActionError(new Error("tradeErrors.positionNotFound"), {
+          t,
+          translateDottedKeys: true,
+          suppressPlaceholders: true,
+          placeholderFallback: "empty",
+        }),
+      ).toBe("");
+      expect(
+        formatVenueActionError(new Error("Raw error for {symbol}"), {
+          t,
+          translateDottedKeys: true,
+          suppressPlaceholders: true,
+          placeholderFallback: "empty",
+        }),
+      ).toBe("");
+      expect(
+        formatVenueActionError("tradeErrors.positionNotFound", {
+          t,
+          translateDottedKeys: true,
+          suppressPlaceholders: "translated",
+          placeholderFallback: "generic",
+        }),
+      ).toBe(dict["apiErrors.generic"]);
+      expect(
+        formatVenueActionError("Bitunix Error: invalid {slPrice} precision", {
+          t,
+          maxLength: null,
+          translateDottedKeys: true,
+          suppressPlaceholders: "translated",
+          placeholderFallback: "generic",
+        }),
+      ).toBe("Bitunix Error: invalid {slPrice} precision");
+    });
+
+    it("handles useCodeFallback, translateGenericKeys, and fallbackKey for chart/modal policy", () => {
+      const chartOpts = {
+        t,
+        maxLength: 200,
+        useCodeFallback: true,
+        translateGenericKeys: ["apiErrors.generic", "apiErrors.invalidResponse"] as const,
+        fallbackKey: "errors.modifyFailed" as const,
+      };
+
+      expect(formatVenueActionError(new BitunixApiError("10002", "apiErrors.generic"), chartOpts)).toBe(
+        "API Error (10002)",
+      );
+      expect(formatVenueActionError(new BitunixApiError(502, "apiErrors.invalidResponse"), chartOpts)).toBe(
+        "API Error (502)",
+      );
+      expect(formatVenueActionError(new BitunixApiError(-1, "apiErrors.generic"), chartOpts)).toBe(
+        dict["apiErrors.generic"],
+      );
+      expect(formatVenueActionError(new BitunixApiError(-1, "apiErrors.invalidResponse"), chartOpts)).toBe(
+        dict["apiErrors.invalidResponse"],
+      );
+      expect(formatVenueActionError(new BitunixApiError(-1, "Unknown API Error"), chartOpts)).toBe(
+        dict["errors.modifyFailed"],
+      );
+      expect(
+        formatVenueActionError(new BitunixApiError("10002", "apiErrors.generic", "X".repeat(250)), chartOpts),
+      ).toBe(`${"X".repeat(199)}…`);
+    });
+
+    it("enforces whole-output sensitive masking on every branch with zero raw residual text", () => {
+      const hex = "deadbeef0123456789abcdef01234567";
+      const generic = dict["apiErrors.generic"];
+
+      // Raw display branch
+      for (const raw of [
+        "Prefix SIGNING_ERR_401 suffix",
+        "Upstream Bearer secret.jwt.token rejected",
+        `Hash ${hex} invalid`,
+      ]) {
+        expect(formatVenueActionError(new Error(raw), { t })).toBe(generic);
+      }
+
+      // Code-fallback branch (even when display is "Unknown API Error")
+      for (const badCode of ["SIGNING_ERR_401", "Bearer tok123", hex]) {
+        expect(
+          formatVenueActionError(new BitunixApiError(badCode, "apiErrors.generic", "Unknown API Error"), {
+            t,
+            useCodeFallback: true,
+            fallbackKey: "errors.modifyFailed",
+          }),
+        ).toBe(generic);
+      }
+
+      // Translator output branches (mapErrorName, translateDottedKeys, translateGenericKeys, fallbackKey)
+      const leakyT: Translate = (key) =>
+        key === "apiErrors.generic" ? generic : `Leaked Bearer secretToken123 for ${key}`;
+
+      expect(
+        formatVenueActionError(Object.assign(new Error("x"), { name: "AbortError" }), {
+          t: leakyT,
+          mapErrorName: { AbortError: "trade.closeAllAborted" },
+        }),
+      ).toBe(generic);
+      expect(
+        formatVenueActionError("trade.fetchFailed", {
+          t: leakyT,
+          translateDottedKeys: true,
+        }),
+      ).toBe(generic);
+      expect(
+        formatVenueActionError(new BitunixApiError(-1, "apiErrors.invalidResponse"), {
+          t: leakyT,
+          useCodeFallback: true,
+          translateGenericKeys: ["apiErrors.invalidResponse"],
+        }),
+      ).toBe(generic);
+      expect(
+        formatVenueActionError("", {
+          t: leakyT,
+          fallbackKey: "errors.modifyFailed",
+        }),
+      ).toBe(generic);
+    });
+
+    it("returns empty string on formatter/translator exceptions when catchToEmpty is enabled", () => {
+      const alwaysThrowT: Translate = () => {
+        throw new Error("translator crashed");
+      };
+      expect(
+        formatVenueActionError(new Error("SIGNING_ERR_401"), {
+          t: alwaysThrowT,
+          catchToEmpty: true,
+        }),
+      ).toBe("");
+      expect(() =>
+        formatVenueActionError(new Error("SIGNING_ERR_401"), {
+          t: alwaysThrowT,
+          catchToEmpty: false,
+        }),
+      ).toThrow("translator crashed");
     });
   });
 

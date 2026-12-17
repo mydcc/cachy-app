@@ -2910,7 +2910,10 @@ describe("BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id ref
         await settle();
 
         const toastMsg = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
-        expect(toastMsg).toContain(get(_)("apiErrors.generic"));
+        const expectedGenericToast = get(_)("trade.tpSlUpdateFailed", {
+            values: { msg: get(_)("apiErrors.generic") },
+        });
+        expect(toastMsg).toBe(expectedGenericToast);
         expect(toastMsg).not.toContain("SIGNING_CLOCK_SKEW");
         expect(toastMsg).not.toContain("super-secret-jwt");
         expect(toastMsg).not.toContain(secretToken);
@@ -2922,6 +2925,21 @@ describe("BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id ref
         expect(JSON.stringify(failWarnCall?.[2])).not.toContain("SIGNING_CLOCK_SKEW");
         expect(JSON.stringify(failWarnCall?.[2])).not.toContain(secretToken);
 
+        // FEAT-0985: pin individual SIGNING_* with digits, Bearer, and >=32-char hex whole-output masking
+        for (const sensitiveMsg of [
+            "Prefix SIGNING_ERR_401 suffix",
+            "Auth failed Bearer another-jwt-token extra",
+            `Digest ${secretToken} rejected`,
+        ]) {
+            vi.mocked(toastService.error).mockClear();
+            modifyTpSlOrder.mockRejectedValueOnce(
+                new BitunixApiError(500, "apiErrors.generic", sensitiveMsg),
+            );
+            dragSl(container, 90, 95);
+            await settle();
+            expect(vi.mocked(toastService.error).mock.calls[0]?.[0]).toBe(expectedGenericToast);
+        }
+
         vi.mocked(toastService.error).mockClear();
         const longReason = `Line one\n${"x".repeat(250)}`;
         modifyTpSlOrder.mockRejectedValueOnce(
@@ -2931,10 +2949,12 @@ describe("BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id ref
         dragSl(container, 90, 95);
         await settle();
 
+        const expectedTruncated = get(_)("trade.tpSlUpdateFailed", {
+            values: { msg: `Line one ${"x".repeat(190)}…` },
+        });
         const truncatedToast = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
-        expect(truncatedToast).toContain("…");
+        expect(truncatedToast).toBe(expectedTruncated);
         expect(truncatedToast).not.toContain("\n");
-        expect(truncatedToast.length).toBeLessThan(260);
     });
 
     it("renders DisplayableError (OrderRefusedError) via formatDisplayMessage in the chart drag toast", async () => {

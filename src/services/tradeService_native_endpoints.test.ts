@@ -388,23 +388,101 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
       signedRequestSpy.mockRestore();
     });
 
-    it("BUG-0970: caps overly long error messages and masks hex/bearer tokens in close-all toasts", async () => {
+    it("BUG-0970 / FEAT-0985: enforces 140-char cap and whole-output masking for SIGNING_*, Bearer, and hex tokens in close-all toasts", async () => {
       const longMsg = "X".repeat(250);
+      const hex = "deadbeef0123456789abcdef01234567";
       const signedRequestSpy = vi
         .spyOn(tradeService, "signedRequest")
         .mockRejectedValueOnce(new Error(longMsg))
-        .mockRejectedValueOnce(new Error("Auth failed Bearer secretToken123456"));
+        .mockRejectedValueOnce(new Error("Request refused: SIGNING_ERR_401 during sign"))
+        .mockRejectedValueOnce(new Error("Auth failed Bearer secretToken123456 extra"))
+        .mockRejectedValueOnce(new Error(`Signature ${hex} invalid`));
 
-      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
-      const firstToast = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
-      expect(firstToast.length).toBeLessThan(220);
-      expect(firstToast).toContain("…");
+      try {
+        await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+        const firstToast = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+        expect(firstToast).toContain(`${"X".repeat(139)}…`);
+        expect(firstToast).not.toContain("X".repeat(140));
 
-      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
-      const secondToast = vi.mocked(toastService.error).mock.calls[1]?.[0] ?? "";
-      expect(secondToast).not.toContain("secretToken123456");
-      expect(secondToast).toContain("An unknown API error occurred.");
-      signedRequestSpy.mockRestore();
+        for (const [idx, leaked] of [
+          [1, "SIGNING_ERR_401"],
+          [2, "secretToken123456"],
+          [3, hex],
+        ] as const) {
+          await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+          const toast = vi.mocked(toastService.error).mock.calls[idx]?.[0] ?? "";
+          expect(toast).not.toContain(leaked);
+          expect(toast).not.toContain("Request refused:");
+          expect(toast).not.toContain("Auth failed");
+          expect(toast).not.toContain("Signature ");
+          expect(toast).toMatch(/: An unknown API error occurred\.$/);
+        }
+      } finally {
+        signedRequestSpy.mockRestore();
+      }
+    });
+
+    it("FEAT-0985: treats undefined, null, 'undefined', and 'null' causes as empty and maps AbortError/TimeoutError", async () => {
+      const abortErr = Object.assign(new Error("aborted"), { name: "AbortError" });
+      const timeoutErr = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValueOnce(undefined)
+        .mockRejectedValueOnce(null)
+        .mockRejectedValueOnce("undefined")
+        .mockRejectedValueOnce("null")
+        .mockRejectedValueOnce(abortErr)
+        .mockRejectedValueOnce(timeoutErr);
+
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < 4; i++) {
+          const p = expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+          await vi.advanceTimersByTimeAsync(1300);
+          await p;
+          const toast = vi.mocked(toastService.error).mock.calls[i]?.[0] ?? "";
+          expect(toast).toBe("Close-all failed for: BTCUSDT");
+        }
+
+        const abortRun = expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+        await vi.advanceTimersByTimeAsync(1300);
+        await abortRun;
+        expect(vi.mocked(toastService.error).mock.calls[4]?.[0] ?? "").toContain(
+          "Close-all cancelled before completion.",
+        );
+
+        const timeoutRun = expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+        await vi.advanceTimersByTimeAsync(1300);
+        await timeoutRun;
+        expect(vi.mocked(toastService.error).mock.calls[5]?.[0] ?? "").toContain(
+          "check your open orders and positions before retrying.",
+        );
+      } finally {
+        vi.useRealTimers();
+        signedRequestSpy.mockRestore();
+      }
+    });
+
+    it("FEAT-0985: catchToEmpty swallows getter/formatter errors so close-all still reports failure cleanly", async () => {
+      const throwingCause = {
+        get rawMessage(): string {
+          throw new Error("boom in rawMessage getter");
+        },
+        get message(): string {
+          throw new Error("boom in message getter");
+        },
+      };
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValueOnce(throwingCause);
+
+      try {
+        await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+        const toast = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+        expect(toast).toBe("Close-all failed for: BTCUSDT");
+      } finally {
+        signedRequestSpy.mockRestore();
+      }
     });
 
     it("BUG-0970: coalesces accountState.requestSync to once after a multi-symbol flatten instead of N times mid-loop", async () => {

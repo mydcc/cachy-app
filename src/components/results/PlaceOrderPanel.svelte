@@ -68,7 +68,7 @@
   import { activeExchange } from "../../services/exchange";
   import { OrderStatusUnknownError, TradeError } from "../../services/trade/tradeErrors";
   import { logger } from "../../services/logger";
-  import { extractEntryErrorDetail } from "../../utils/errorUtils";
+  import { extractEntryErrorDetail, formatVenueActionError } from "../../utils/errorUtils";
   import ActiveAccountChip from "../shared/ActiveAccountChip.svelte";
   import { translateRefusal, MAX_ACCOUNT_STATE_AGE_MS } from "../../services/orderGate";
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
@@ -479,40 +479,25 @@
     return $_((r.errorKey ?? "orderEntry.errors.entryRejected") as TranslationKey);
   }
 
-  const SIGNING_ERROR_PATTERN = /\bSIGNING_[A-Z0-9_]+\b/;
-  const DOTTED_I18N_KEY_PATTERN = /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+$/;
-
   /**
-   * The exchange's own text, when there is any (BUG-0953).
+   * The exchange's own text, when there is any (BUG-0953 / FEAT-0985).
    *
-   * Only dotted i18n keys are passed to `$_()` — raw venue prose can contain
-   * `{...}` braces that crash svelte-i18n's ICU parser, and `SIGNING_*` codes
-   * are internal client-side refusals that must stay masked. Unknown dotted
-   * keys or templates with unresolved `{...}` placeholders fall back to the
-   * generic API error label instead of leaking raw keys or placeholders.
+   * Delegates to `formatVenueActionError` with the order-entry panel policy:
+   * no length cap, masks sensitive tokens (`SIGNING_*`, `Bearer`, >=32-char
+   * hex) to `apiErrors.generic`, translates dotted i18n keys (falling back to
+   * `apiErrors.generic` when unknown, throwing, or containing unresolved
+   * `{...}` placeholders), and preserves raw venue prose verbatim (including
+   * any ICU-like `{...}` braces without passing them through svelte-i18n).
    */
-  function detailText(detail: string): string {
-    const trimmed = detail.trim();
-    if (!trimmed) return "";
-    if (SIGNING_ERROR_PATTERN.test(trimmed)) {
-      return $_("apiErrors.generic");
-    }
-    if (DOTTED_I18N_KEY_PATTERN.test(trimmed)) {
-      try {
-        const translated = $_(trimmed as TranslationKey);
-        if (
-          !translated ||
-          translated === trimmed ||
-          /\{[^}]+\}/.test(translated)
-        ) {
-          return $_("apiErrors.generic");
-        }
-        return translated;
-      } catch {
-        return $_("apiErrors.generic");
-      }
-    }
-    return trimmed;
+  function detailText(detail: string | null | undefined): string {
+    return formatVenueActionError(detail, {
+      t: (key, vars) => $_(key, vars),
+      maxLength: null,
+      fallbackKey: null,
+      translateDottedKeys: true,
+      suppressPlaceholders: "translated",
+      placeholderFallback: "generic",
+    });
   }
 
   function rejectionToastText(r: PlacementResult): string {

@@ -2,7 +2,9 @@
 id: FEAT-0985
 title: Unify venue action error formatting and sanitization across order flows
 type: feature
-status: ready
+status: done
+assignee: antigravity
+branch: refactor/feat-0985-unified-venue-action-error-formatter
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -89,13 +91,13 @@ substring replacement — so zero raw residual text survives.
 
 ## Acceptance criteria
 
-- [ ] `src/utils/errorUtils.ts` exports `formatVenueActionError`,
+- [x] `src/utils/errorUtils.ts` exports `formatVenueActionError`,
       `containsSensitiveErrorToken`, `sanitizeErrorText`, and
       `isGenericVenueErrorText` with unit tests in `src/utils/errorUtils.test.ts`
       covering every policy option and branch (including `emptySentinelStrings`,
       `maxLength`, `mapErrorName`, `translateDottedKeys`, `suppressPlaceholders`,
       `translateGenericKeys`, `useCodeFallback`, and `catchToEmpty`)
-- [ ] `containsSensitiveErrorToken` is enforced on the final output of every
+- [x] `containsSensitiveErrorToken` is enforced on the final output of every
       branch (including code-fallback strings), returning exact equality to
       localized `apiErrors.generic` (or `"apiErrors.generic"` in
       `extractEntryErrorDetail`) with zero raw residual text — proven by
@@ -103,12 +105,12 @@ substring replacement — so zero raw residual text survives.
       `Bearer <token>`, and >=32-char hex strings across Close-All,
       `extractEntryErrorDetail`, `PlaceOrderPanel.detailText`, and Chart TP/SL
       drag
-- [ ] `tradeService.ts` (`formatCloseAllReason`), `CandleChartView.svelte`
+- [x] `tradeService.ts` (`formatCloseAllReason`), `CandleChartView.svelte`
       (`resolveTpSlDragErrorMessage`), and `PlaceOrderPanel.svelte`
       (`detailText`) delegate to `formatVenueActionError` / shared primitives
       instead of maintaining duplicated regex, truncation, dotted-key, or
       generic-placeholder logic
-- [ ] Explicit unit/component tests pin the surface policy contracts that
+- [x] Explicit unit/component tests pin the surface policy contracts that
       existing suites do not yet assert: Close-All 140-char truncation cap,
       `undefined` / `null` / `"undefined"` / `"null"` -> `""`, `AbortError` ->
       `trade.closeAllAborted`, `TimeoutError` -> `orderEntry.errors.statusUnknown`,
@@ -119,10 +121,10 @@ substring replacement — so zero raw residual text survives.
       `PlaceOrderPanel.detailText` returning `""` for `null`/`undefined`/empty
       input, masking sensitive tokens, and falling back to localized
       `apiErrors.generic` for unknown, throwing, or `{placeholder}` dotted keys
-- [ ] `extractEntryErrorDetail` reuses `isGenericVenueErrorText` and
+- [x] `extractEntryErrorDetail` reuses `isGenericVenueErrorText` and
       `containsSensitiveErrorToken` without breaking any existing order-entry
       behavior
-- [ ] Existing Close-All, PlaceOrderPanel, and CandleChartView error-surfacing
+- [x] Existing Close-All, PlaceOrderPanel, and CandleChartView error-surfacing
       tests continue to pass without weakening any assertion
 
 ## Out of scope

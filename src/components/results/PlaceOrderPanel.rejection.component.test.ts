@@ -162,6 +162,8 @@ function lookup(key: string): string | undefined {
     return typeof val === "string" ? val : undefined;
 }
 
+const i18nControl = vi.hoisted(() => ({ throwForKey: null as string | null }));
+
 /**
  * Mirrors svelte-i18n's real ICU parser closely enough to catch raw `{...}`
  * passed directly into `$_()` without `values` (which throws in production).
@@ -170,6 +172,9 @@ vi.mock("../../locales/i18n", async () => {
     const { readable: r } = await import("svelte/store");
     return {
         _: r((key: string, options?: { values?: Record<string, unknown> }) => {
+            if (i18nControl.throwForKey === key) {
+                throw new Error(`Simulated i18n crash for ${key}`);
+            }
             const template = lookup(key);
             if (template === undefined) {
                 if (/\{[^}]+\}/.test(key)) {
@@ -410,5 +415,77 @@ describe("BUG-0953 — entry rejection detail surfacing in toast and banner", ()
 
         expect(toastErrorMock).toHaveBeenCalledWith(lookup("orderEntry.errors.statusUnknown"));
         expect(host.querySelector('[role="alert"] .detail')).toBeNull();
+    });
+
+    it("FEAT-0985: masks SIGNING_* with digits, Bearer tokens, and >=32-char hex strings to exact apiErrors.generic with zero residue", async () => {
+        const generic = lookup("apiErrors.generic")!;
+        const hex = "deadbeef0123456789abcdef01234567";
+
+        for (const [raw, leaked] of [
+            ["Prefix SIGNING_ERR_401 suffix", "SIGNING_ERR_401"],
+            ["Upstream Bearer secret.jwt.token failed", "secret.jwt.token"],
+            [`Digest ${hex} rejected`, hex],
+        ] as const) {
+            toastErrorMock.mockClear();
+            placeEntryGroupMock.mockResolvedValueOnce({
+                entryPlaced: false,
+                stopLoss: "none",
+                takeProfit: "none",
+                unprotected: false,
+                errorKey: "orderEntry.errors.entryRejected",
+                errorDetail: raw,
+            });
+
+            await submit();
+
+            expect(toastErrorMock).toHaveBeenCalledWith(`The order was not placed: ${generic}`);
+            const detailEl = host.querySelector<HTMLElement>('[role="alert"] .detail');
+            expect(detailEl?.textContent?.trim()).toBe(generic);
+            expect(detailEl?.textContent ?? "").not.toContain(leaked);
+        }
+    });
+
+    it("FEAT-0985: treats null, undefined, empty, and whitespace errorDetail as empty without detail suffix", async () => {
+        const base = lookup("orderEntry.errors.entryRejected")!;
+
+        for (const emptyDetail of [null as unknown as string, undefined, "", "   \t\n "]) {
+            toastErrorMock.mockClear();
+            placeEntryGroupMock.mockResolvedValueOnce({
+                entryPlaced: false,
+                stopLoss: "none",
+                takeProfit: "none",
+                unprotected: false,
+                errorKey: "orderEntry.errors.entryRejected",
+                errorDetail: emptyDetail,
+            });
+
+            await submit();
+
+            expect(toastErrorMock).toHaveBeenCalledWith(base);
+            expect(host.querySelector('[role="alert"] .detail')).toBeNull();
+        }
+    });
+
+    it("FEAT-0985: falls back to localized apiErrors.generic when translating a dotted key throws", async () => {
+        const generic = lookup("apiErrors.generic")!;
+        i18nControl.throwForKey = "bitunixErrors.10002";
+        try {
+            placeEntryGroupMock.mockResolvedValueOnce({
+                entryPlaced: false,
+                stopLoss: "none",
+                takeProfit: "none",
+                unprotected: false,
+                errorKey: "orderEntry.errors.entryRejected",
+                errorDetail: "bitunixErrors.10002",
+            });
+
+            await submit();
+
+            expect(toastErrorMock).toHaveBeenCalledWith(`The order was not placed: ${generic}`);
+            const detailEl = host.querySelector<HTMLElement>('[role="alert"] .detail');
+            expect(detailEl?.textContent?.trim()).toBe(generic);
+        } finally {
+            i18nControl.throwForKey = null;
+        }
     });
 });
