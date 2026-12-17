@@ -2,7 +2,9 @@
 id: BUG-0969
 title: Chart TP/SL drag modify fails with the literal apiErrors.generic while the edit modal succeeds
 type: bug
-status: ready
+status: done
+assignee: antigravity
+branch: fix/bug-0969-chart-tpsl-drag-modify
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -74,21 +76,24 @@ Two parts:
 - Chart catch: resolve the display message like the modal
   (`getDisplayMessage`/rawMessage) and log the raw venue message/code
   plus which orderId-resolution branch produced `venueOrderId`.
-- If the stored row is missing and the base id cannot be resolved,
-  refuse the drop locally with the existing invalidTpSl toast instead of
-  sending a synthetic leg id to the venue.
+- If the stored row is missing and the base id cannot be resolved (or a
+  non-numeric id reaches live Bitunix), refuse the drop locally with a
+  dedicated unresolvable-order-reference toast (`trade.tpSlDragUnresolvableId`),
+  synchronously snap the chart line back to its pre-drag level, and trigger a
+  refetch instead of sending a synthetic leg id to the venue.
 - Leave the modal path and the `tpSlService` wire format unchanged.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the chart toast showing the literal
+- [x] A test reproduces the chart toast showing the literal
       `apiErrors.generic` for a `BitunixApiError` and fails without the fix
-- [ ] A test pins the orderId resolution when the stored row is missing
+- [x] A test pins the orderId resolution when the stored row is missing
       (numeric and non-numeric base ids)
-- [ ] The chart toast shows the venue's raw reason, and the log line
+- [x] The chart toast shows the venue's raw reason, and the log line
       carries it
 - [ ] Live verification by the account holder only (drag SL in chart,
-      modal path unchanged) — no order is placed by the agent
+      modal path unchanged) — no order is placed by the agent (tracked in
+      `docs/TODO.md` #41)
 
 ## Out of scope
 
@@ -102,4 +107,6 @@ Two parts:
 - BUG-0386 — drag sent the synthetic leg id to the venue (same hazard,
   earlier form)
 - BUG-0660, BUG-0663, BUG-0777 — TP/SL drag resolution and serialization
+- BUG-0983 — follow-up for the same synthetic leg id and code-only error
+  hazards in `TpSlEditModal.svelte` (explicitly out of scope here)
 - FEAT-0247 — chart TP/SL drag

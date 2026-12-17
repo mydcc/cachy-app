@@ -5618,7 +5618,8 @@
     "fetchFailed": "Abrufen fehlgeschlagen",
     "flashCloseFailed": "Flash Close fehlgeschlagen: {msg}",
     "tpSlUpdated": "TP/SL aktualisiert",
-    "tpSlUpdateFailed": "TP/SL-Aktualisierung fehlgeschlagen: {msg}"
+    "tpSlUpdateFailed": "TP/SL-Aktualisierung fehlgeschlagen: {msg}",
+    "tpSlDragUnresolvableId": "{field} kann im Chart nicht aktualisiert werden: Order-Referenz nicht verfügbar. Bitte neu laden oder den TP/SL-Dialog nutzen."
   },
   "marketAnalyst": {
     "analysisFailed": "Analyse für {symbol} fehlgeschlagen: {error}"

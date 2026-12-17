@@ -256,6 +256,10 @@ import { alertPanelState } from "../../../stores/alertPanel.svelte";
 import { uiState } from "../../../stores/ui.svelte";
 import { logger } from "../../../services/logger";
 import { confirmationPolicyStore } from "../../../stores/confirmationPolicy.svelte";
+import { get } from "svelte/store";
+import { _ } from "../../../locales/i18n";
+import { BitunixApiError } from "../../../services/trade/tradeErrors";
+import { OrderRefusedError } from "../../../services/orderGate";
 
 let host: HTMLElement;
 let component: Record<string, unknown> | null = null;
@@ -2662,5 +2666,517 @@ describe("BUG-0662 — the drag validates against the plan's own position", () =
                 triggerPrice: "95",
             }),
         );
+    });
+});
+
+/*
+ * BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id refusal.
+ *
+ * Mirrors TpSlEditModal's `getDisplayMessage` pattern so a `BitunixApiError`
+ * surfaces the venue's raw message (or code fallback) instead of the literal
+ * i18n key `apiErrors.generic`, and refuses a synthetic leg id locally when
+ * the stored row is missing and no numeric base id can be recovered.
+ */
+describe("BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id refusal", () => {
+    beforeEach(() => {
+        for (const method of [tpSlState.plansFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
+            (method as unknown as { mockRestore?: () => void }).mockRestore?.();
+        }
+        confirmationPolicyStore.reset();
+    });
+
+    afterEach(() => {
+        confirmationPolicyStore.reset();
+        vi.restoreAllMocks();
+    });
+
+    function openLongPosition(positionId = "p-1") {
+        return {
+            positionId,
+            symbol: "BTCUSDT",
+            side: "long",
+            size: new Decimal(1),
+            entryPrice: new Decimal(100),
+            leverage: new Decimal(10),
+            unrealizedPnl: new Decimal(0),
+            margin: new Decimal(10),
+            marginMode: "ISOLATED",
+            liquidationPrice: new Decimal(80),
+            markPrice: new Decimal(100),
+            breakEvenPrice: new Decimal(100),
+            marginRate: new Decimal(0),
+            realizedPnl: new Decimal(0),
+        };
+    }
+
+    async function mountWithSlRow(row: Record<string, unknown>) {
+        if (!marketState.data["BTCUSDT"]) seedMarket("BTCUSDT", {});
+        accountState.positions = [openLongPosition()] as never;
+        fetchTpSlOrders.mockResolvedValue([row]);
+        await tpSlState.ensureFresh();
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const container = host.querySelector<HTMLElement>(".chart-container");
+        if (!container) throw new Error("no chart container rendered");
+        vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
+            top: 0, left: 0, bottom: 300, right: 300, width: 300, height: 300, x: 0, y: 0,
+            toJSON: () => ({}),
+        } as DOMRect);
+        return container;
+    }
+
+    function dragSl(container: HTMLElement, fromY: number, toY: number) {
+        container.dispatchEvent(new MouseEvent("mousedown", { clientY: fromY, bubbles: true }));
+        container.dispatchEvent(new MouseEvent("mousemove", { clientY: toY, bubbles: true }));
+        window.dispatchEvent(new MouseEvent("mouseup"));
+    }
+
+    it("surfaces the venue rawMessage instead of literal apiErrors.generic and logs rawMessage, code and orderIdSource", async () => {
+        const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError(10002, "apiErrors.generic", "Parameter error: slPrice invalid"),
+        );
+
+        const container = await mountWithSlRow({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            sourceOrderId: "9001",
+            positionId: "p-1",
+        });
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        expect(toastService.error).toHaveBeenCalledTimes(1);
+        const toastMsg = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        expect(toastMsg).toContain("Parameter error: slPrice invalid");
+        expect(toastMsg).not.toContain("apiErrors.generic");
+        expect(warnSpy).toHaveBeenCalledWith(
+            "api",
+            "TP/SL drag update failed",
+            expect.objectContaining({
+                orderId: "9001",
+                orderIdSource: "storedRow",
+                symbol: "BTCUSDT",
+                planType: "LOSS",
+                error: "Parameter error: slPrice invalid",
+                rawMessage: "Parameter error: slPrice invalid",
+                code: 10002,
+            }),
+        );
+    });
+
+    it("surfaces API Error (code) when BitunixApiError lacks a distinct rawMessage and omits generic rawMessage from warn log", async () => {
+        const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        modifyTpSlOrder.mockRejectedValueOnce(new BitunixApiError(10002, "apiErrors.generic"));
+
+        const container = await mountWithSlRow({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            sourceOrderId: "9001",
+            positionId: "p-1",
+        });
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        expect(toastService.error).toHaveBeenCalledTimes(1);
+        const toastMsg = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        expect(toastMsg).toContain("API Error (10002)");
+        expect(toastMsg).not.toContain("apiErrors.generic");
+        const failWarnCall = warnSpy.mock.calls.find(
+            (call) => call[0] === "api" && call[1] === "TP/SL drag update failed",
+        );
+        expect(failWarnCall).toBeDefined();
+        expect(failWarnCall?.[2]).toEqual({
+            orderId: "9001",
+            orderIdSource: "storedRow",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            error: "API Error (10002)",
+            code: 10002,
+        });
+    });
+
+    it("translates apiErrors.generic when BitunixApiError has neither rawMessage nor a meaningful code", async () => {
+        modifyTpSlOrder.mockRejectedValueOnce(new BitunixApiError(-1, "apiErrors.generic"));
+
+        const container = await mountWithSlRow({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            sourceOrderId: "9001",
+            positionId: "p-1",
+        });
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        const toastMsg = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        expect(toastMsg).toContain(get(_)("apiErrors.generic"));
+        expect(toastMsg).not.toContain("apiErrors.generic");
+    });
+
+    it("falls back to errors.modifyFailed for Unknown API Error with sentinel code", async () => {
+        modifyTpSlOrder.mockRejectedValueOnce(new BitunixApiError(-1, "Unknown API Error"));
+
+        const container = await mountWithSlRow({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            sourceOrderId: "9001",
+            positionId: "p-1",
+        });
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        const toastMsg = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        expect(toastMsg).toContain(get(_)("errors.modifyFailed"));
+        expect(toastMsg).not.toContain("Unknown API Error");
+    });
+
+    it("surfaces API Error (502) and localized fallback for apiErrors.invalidResponse", async () => {
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError(502, "apiErrors.invalidResponse"),
+        );
+
+        const container = await mountWithSlRow({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            sourceOrderId: "9001",
+            positionId: "p-1",
+        });
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        const firstToast = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        expect(firstToast).toContain("API Error (502)");
+        expect(firstToast).not.toContain("apiErrors.invalidResponse");
+
+        vi.mocked(toastService.error).mockClear();
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError(-1, "apiErrors.invalidResponse"),
+        );
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        const secondToast = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        expect(secondToast).toContain(get(_)("apiErrors.invalidResponse"));
+        expect(secondToast).not.toContain("apiErrors.invalidResponse");
+    });
+
+    it("masks sensitive signing/auth/hex tokens and truncates overly long rawMessage in toast and warn log", async () => {
+        const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        const secretToken = "deadbeef0123456789abcdef0123456789abcdef";
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError(
+                500,
+                "apiErrors.generic",
+                `SIGNING_CLOCK_SKEW Bearer super-secret-jwt ${secretToken}`,
+            ),
+        );
+
+        const container = await mountWithSlRow({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            sourceOrderId: "9001",
+            positionId: "p-1",
+        });
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        const toastMsg = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        expect(toastMsg).toContain(get(_)("apiErrors.generic"));
+        expect(toastMsg).not.toContain("SIGNING_CLOCK_SKEW");
+        expect(toastMsg).not.toContain("super-secret-jwt");
+        expect(toastMsg).not.toContain(secretToken);
+
+        const failWarnCall = warnSpy.mock.calls.find(
+            (call) => call[0] === "api" && call[1] === "TP/SL drag update failed",
+        );
+        expect(failWarnCall?.[2]).not.toHaveProperty("rawMessage");
+        expect(JSON.stringify(failWarnCall?.[2])).not.toContain("SIGNING_CLOCK_SKEW");
+        expect(JSON.stringify(failWarnCall?.[2])).not.toContain(secretToken);
+
+        vi.mocked(toastService.error).mockClear();
+        const longReason = `Line one\n${"x".repeat(250)}`;
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError(10002, "apiErrors.generic", longReason),
+        );
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        const truncatedToast = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        expect(truncatedToast).toContain("…");
+        expect(truncatedToast).not.toContain("\n");
+        expect(truncatedToast.length).toBeLessThan(260);
+    });
+
+    it("renders DisplayableError (OrderRefusedError) via formatDisplayMessage in the chart drag toast", async () => {
+        const refusal = {
+            field: "stopLoss",
+            reason: "invalid" as const,
+            messageKey: "orderGate.invalidTpSlLevel",
+            values: { field: "SL", actual: "95" },
+        };
+        modifyTpSlOrder.mockRejectedValueOnce(new OrderRefusedError(refusal));
+
+        const container = await mountWithSlRow({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            sourceOrderId: "9001",
+            positionId: "p-1",
+        });
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        const toastMsg = String(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "");
+        const expectedLocalized = get(_)("orderGate.invalidTpSlLevel", {
+            values: { field: "SL", actual: "95" },
+        });
+        expect(toastMsg).toContain(expectedLocalized);
+        expect(toastMsg).not.toContain("Order refused: stopLoss");
+    });
+
+    it("resolves a numeric leg id via stripLegSuffix when the stored row is missing and records orderIdSource", async () => {
+        const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError(10002, "apiErrors.generic", "Order not found"),
+        );
+
+        const container = await mountWithSlRow({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            // No sourceOrderId on the row
+        });
+
+        // Also clear the store mid-drag so storedRow is completely missing.
+        tpSlState.reset();
+        dragSl(container, 90, 95);
+        await settle();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "9001",
+                symbol: "BTCUSDT",
+                planType: "LOSS",
+                triggerPrice: "95",
+            }),
+        );
+        expect(warnSpy).toHaveBeenCalledWith(
+            "api",
+            "TP/SL drag update failed",
+            expect.objectContaining({
+                orderId: "9001",
+                orderIdSource: "stripLegSuffix",
+                rawMessage: "Order not found",
+                code: 10002,
+            }),
+        );
+    });
+
+    it("wires TP (PROFIT) drags through numeric stripLegSuffix fallback when stored row is missing", async () => {
+        modifyTpSlOrder.mockResolvedValueOnce({ ok: true });
+
+        const numericContainer = await mountWithSlRow({
+            orderId: "9001-tp",
+            symbol: "BTCUSDT",
+            planType: "PROFIT",
+            triggerPrice: "120",
+            status: "NEW",
+        });
+
+        tpSlState.reset();
+        dragSl(numericContainer, 120, 130);
+        await settle();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "9001",
+                symbol: "BTCUSDT",
+                planType: "PROFIT",
+                triggerPrice: "130",
+            }),
+        );
+    });
+
+    it("refuses unresolvable synthetic TP (PROFIT) leg ids with field TP and planType PROFIT", async () => {
+        const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+
+        const syntheticContainer = await mountWithSlRow({
+            orderId: "abc-tp",
+            symbol: "BTCUSDT",
+            planType: "PROFIT",
+            triggerPrice: "120",
+            status: "NEW",
+        });
+
+        dragSl(syntheticContainer, 120, 130);
+        await settle();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(toastService.error).toHaveBeenCalledWith(
+            get(_)("trade.tpSlDragUnresolvableId", {
+                values: { field: "TP" },
+            }),
+        );
+        expect(warnSpy).toHaveBeenCalledWith(
+            "api",
+            "TP/SL drag update refused locally",
+            expect.objectContaining({
+                orderId: "abc-tp",
+                symbol: "BTCUSDT",
+                planType: "PROFIT",
+                reason: "unresolvable-synthetic-leg-id",
+            }),
+        );
+    });
+
+    it("refuses a non-numeric synthetic leg id locally when the stored row is missing (no venue call, no confirm modal)", async () => {
+        const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        confirmationPolicyStore.setRequired("modify-order", true);
+
+        const container = await mountWithSlRow({
+            orderId: "paper-tpsl-3-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            sourceOrderId: "paper-tpsl-3",
+            positionId: "p-1",
+        });
+
+        // Row vanishes from the store mid-drag, leaving only the synthetic leg id.
+        tpSlState.reset();
+        const invalidateSpy = vi.spyOn(tpSlState, "invalidate");
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        const confirmBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+            (b) => b.textContent?.trim() === "Bestätigen",
+        );
+        expect(confirmBtn).toBeUndefined();
+        expect(toastService.error).toHaveBeenCalledWith(
+            get(_)("trade.tpSlDragUnresolvableId", {
+                values: { field: "SL" },
+            }),
+        );
+        expect(invalidateSpy).toHaveBeenCalled();
+        expect(warnSpy).toHaveBeenCalledWith(
+            "api",
+            "TP/SL drag update refused locally",
+            expect.objectContaining({
+                orderId: "paper-tpsl-3-sl",
+                symbol: "BTCUSDT",
+                planType: "LOSS",
+                reason: "unresolvable-synthetic-leg-id",
+            }),
+        );
+    });
+
+    it("refuses a non-numeric synthetic leg id locally and snaps the line back synchronously even if refetch fails", async () => {
+        const container = await mountWithSlRow({
+            orderId: "abc-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+            // Missing sourceOrderId
+        });
+
+        // Simulate refetch failure after local refusal — line must still snap back to 90.
+        fetchTpSlOrders.mockRejectedValueOnce(new Error("network down"));
+
+        dragSl(container, 90, 95);
+        await settle();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(toastService.error).toHaveBeenCalledWith(
+            get(_)("trade.tpSlDragUnresolvableId", {
+                values: { field: "SL" },
+            }),
+        );
+        const slLine = [...chart.priceLines.values()].find((l) => l.title.startsWith("SL"));
+        expect(slLine?.price).toBe(90);
+    });
+
+    it("refuses stale non-numeric stored sourceOrderId on live Bitunix (mode-aware guard)", async () => {
+        const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+        activeExchangeMock.mockReturnValue({
+            id: "bitunix",
+            supports: { tpSl: true },
+            trading: { modifyTpSlOrder, fetchTpSlOrders },
+        } as never);
+
+        try {
+            const container = await mountWithSlRow({
+                orderId: "paper-tpsl-3-sl",
+                symbol: "BTCUSDT",
+                planType: "LOSS",
+                triggerPrice: "90",
+                status: "NEW",
+                sourceOrderId: "paper-tpsl-3",
+                positionId: "p-1",
+            });
+
+            dragSl(container, 90, 95);
+            await settle();
+
+            expect(modifyTpSlOrder).not.toHaveBeenCalled();
+            expect(toastService.error).toHaveBeenCalledWith(
+                get(_)("trade.tpSlDragUnresolvableId", {
+                    values: { field: "SL" },
+                }),
+            );
+            expect(warnSpy).toHaveBeenCalledWith(
+                "api",
+                "TP/SL drag update refused locally",
+                expect.objectContaining({
+                    orderId: "paper-tpsl-3-sl",
+                    symbol: "BTCUSDT",
+                    planType: "LOSS",
+                    reason: "non-numeric-live-order-id",
+                }),
+            );
+        } finally {
+            activeExchangeMock.mockImplementation(() => ({
+                supports: { tpSl: true },
+                trading: { modifyTpSlOrder, fetchTpSlOrders },
+            }));
+        }
     });
 });

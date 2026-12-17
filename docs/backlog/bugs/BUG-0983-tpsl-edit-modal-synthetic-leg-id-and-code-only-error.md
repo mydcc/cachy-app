@@ -1,0 +1,80 @@
+---
+id: BUG-0983
+title: TpSlEditModal forwards unstripped leg ids without sourceOrderId and shows literal apiErrors.generic for code-only errors
+type: bug
+status: specced
+priority: P2
+milestone: none
+editions: [community, pro, private]
+area: execution
+data_class: none
+adr: none
+depends_on: []
+---
+
+# BUG-0983 — TpSlEditModal forwards unstripped leg ids without sourceOrderId and shows literal apiErrors.generic for code-only errors
+
+## Symptom
+
+When editing a TP/SL order in `TpSlEditModal`, two edge-case hazards mirror what
+`BUG-0969` fixed in `CandleChartView`:
+
+1. If an order row lacks `sourceOrderId` (e.g. a WebSocket-pushed or partially
+   hydrated leg carrying a synthetic `<id>-tp` / `<id>-sl` `orderId`), the
+   modal forwards `order.orderId` verbatim to `modifyTpSlOrder`.
+2. If `modifyTpSlOrder` rejects with a code-only `BitunixApiError` whose
+   `rawMessage` is `"apiErrors.generic"` or `"apiErrors.invalidResponse"`
+   (because `BitunixApiError` defaults `rawMessage` to `message`), the modal
+   renders the literal i18n key string instead of `"API Error (<code>)"` or a
+   localized fallback.
+
+## Evidence
+
+**Derived** from code review of PR #5036 (`BUG-0969`, where changing
+`TpSlEditModal.svelte` was explicitly out of scope):
+
+- `src/components/shared/TpSlEditModal.svelte:213` resolves
+  `orderId: order.sourceOrderId || order.orderId || order.id || order.planId || ""`
+  without calling `resolveTpSlDragOrderId` (or an equivalent shared leg-id
+  resolver), so a row missing `sourceOrderId` can pass a synthetic leg id
+  verbatim.
+- `src/components/shared/TpSlEditModal.svelte:259` resolves
+  `error = getDisplayMessage(e, $_) || $_("errors.modifyFailed")` without
+  filtering generic i18n placeholder strings or consulting
+  `extractEntryErrorDetail(e)` / sanitizing sensitive tokens.
+
+## Cause
+
+`TpSlEditModal` predates the shared resolver (`resolveTpSlDragOrderId`) and
+code-only error fallback (`extractEntryErrorDetail`) introduced for chart drags
+and order entry (`BUG-0953`, `BUG-0969`).
+
+## Fix
+
+- Resolve the modal's `orderId` through `resolveTpSlDragOrderId` (or a shared
+  venue-neutral rename) with `requireNumeric` on live Bitunix; on refusal, show
+  `trade.tpSlDragUnresolvableId` (or modal-scoped copy) and do not call
+  `modifyTpSlOrder`.
+- Resolve `dispatchSave` catch errors through the same generic-key fallback,
+  `extractEntryErrorDetail`, and token sanitization used by `CandleChartView`.
+- Leave the `/api/tpsl` wire format unchanged.
+
+## Acceptance criteria
+
+- [ ] A component test reproduces forwarding a synthetic leg id when
+      `sourceOrderId` is absent and fails without the fix
+- [ ] A component test reproduces rendering literal `apiErrors.generic` for a
+      code-only `BitunixApiError` in `TpSlEditModal` and fails without the fix
+- [ ] Both tests pass with the fix: unresolvable synthetic leg ids are refused
+      locally, and code-only API errors render `"API Error (<code>)"` or a
+      localized message without leaking raw tokens
+
+## Out of scope
+
+- Changing `/api/tpsl` wire format or `tpSlService.ts`.
+- Changing chart TP/SL drag behavior (`BUG-0969`).
+
+## Links
+
+- BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id refusal
+- BUG-0953 — `extractEntryErrorDetail` for code-only `BitunixApiError`
