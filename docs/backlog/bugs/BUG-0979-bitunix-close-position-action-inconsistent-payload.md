@@ -89,12 +89,16 @@ that can drift again, while leaving Bitget UTA `close-position` untouched:
       on `venue === "bitunix"` is refused fail-closed in `venueBodies.ts` and
       `venues/bitunix.ts` (Bitget UTA `close-position` and UI confirmation
       policy `"close-position"` remain untouched)
-- [ ] Server-side / codec Bitunix `place-order` validation rejects
-      `tradeSide: "CLOSE"` with `reduceOnly: true` or missing `positionId`
+- [ ] Both the shared Bitunix `place-order` codec (`bitunixBodies.ts` /
+      `venueBodies.ts`) **and** the `/api/orders` server dispatch path
+      (`venues/bitunix.ts`) reject `tradeSide: "CLOSE"` when paired with
+      `reduceOnly: true` or missing `positionId` before upstream dispatch
 - [ ] Codec and route tests (`bitunixBodies.test.ts`, `venueBodies.test.ts`,
       `exchangeCodecs.prop.test.ts`, `orders_place_order_ordertype.test.ts`)
-      pin both the fail-closed Bitunix `close-position` refusal and the
-      `place-order` CLOSE guard
+      pin: (a) fail-closed Bitunix `close-position` refusal, (b) positive
+      Bitget UTA `close-position` body construction still succeeding, and (c)
+      Bitunix `place-order` CLOSE guard rejecting `reduceOnly: true` or missing
+      `positionId`
 
 ## Out of scope
 

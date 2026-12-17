@@ -44,7 +44,10 @@ widened back to plain `string` before reaching `tpSlService`:
    - `pendingSave.orderId` (`src/components/shared/TpSlEditModal.svelte`)
 4. Update `CandleChartView.svelte` and `TpSlEditModal.svelte` to call
    `resolveTpSlOrderId` directly (zero runtime behavior change; zero blind
-   casts in UI components).
+   casts in UI components), and remove the redundant widening ternary at
+   `CandleChartView.svelte:988-996` (`plan?.sourceOrderId === baseId ? plan.sourceOrderId : baseId`,
+   which widens branded `baseId` back to plain `string` via `plan.sourceOrderId`),
+   passing `baseId` (`VenueOrderId`) directly to `submitTpSlModify`.
 
 ## Acceptance criteria
 

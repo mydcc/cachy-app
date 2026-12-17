@@ -1439,9 +1439,14 @@ tracked place until verified on Bitunix live.
 - Place a small live Bitunix MARKET bracket order on a precision-2 symbol
   (e.g. `SOLUSDT` with attached SL and TP) from the order panel.
 - Confirm either that Bitunix accepts the rounded bracket order cleanly, or —
-  if a rejection still occurs — capture the exact `venueBody` + response
-  (no credentials/signatures) and confirm the toast and alert banner display
-  the concrete venue code/message rather than only `apiErrors.generic`.
+  if a rejection still occurs — capture the redacted `venueBody` + response
+  following [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md)'s
+  redaction rules (strip credentials, API keys, signatures, `userId`, `orderId`,
+  `positionId`, `clientId`, balances, quantities/sizes, margin/PnL, and personal
+  trade prices/timestamps; store any committed snippet only under
+  `src/services/exchange/__fixtures__/bitunix/rest/` per `FEAT-0989`) and
+  confirm the toast and alert banner display the concrete venue code/message
+  rather than only `apiErrors.generic`.
 - Once verified, mark this entry resolved (`✅`).
 
 ## 41. Live Bitunix verification for BUG-0969 (chart TP/SL drag modify + error surfacing)

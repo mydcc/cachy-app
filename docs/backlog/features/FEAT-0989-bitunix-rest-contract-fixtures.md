@@ -30,49 +30,75 @@ documented `tradeSide`, `get_pending_tpsl_orders` carrying paired `tpPrice` /
 Create `src/services/exchange/__fixtures__/bitunix/rest/` following the same
 provenance and redaction discipline as `bitget/rest/README.md`:
 
-- Explicitly separate fixture provenance categories in `README.md` (never
-  present a documented sample or synthetic proxy envelope as a live capture,
-  and never invent undocumented Bitunix fields per `BUG-0001`):
+- Explicitly separate fixture provenance categories in `README.md` with a
+  `Transcribed / Verified` date column (matching `bitget/rest/README.md`'s
+  `Captured` column) and a resync trigger ("re-verify against
+  `docs/bitunix-api/` whenever those vendor docs or Bitunix parsers change"),
+  never presenting a documented sample or synthetic proxy envelope as a live
+  capture and never inventing undocumented Bitunix fields per `BUG-0001`:
   1. **Vendor-documented samples** (transcribed from `docs/bitunix-api/` with
      exact file + section citations):
      - `pending-orders.json` (`docs/bitunix-api/07_trade.md` `get_pending_orders`)
      - `history-trades.json` (`docs/bitunix-api/07_trade.md` `get_history_trades`)
      - `pending-tpsl-orders.json` (`docs/bitunix-api/06_tp_sl.md` `get_pending_tpsl_orders`)
-     - `error-30019.json` and `error-10002.json` (`docs/bitunix-api/` error shapes)
+     - `error-30019.json` and `error-10002.json` — error codes & descriptions
+       from `docs/bitunix-api/09_error_codes.md` (`L13`, `L54`) wrapped in
+       Bitunix's documented `{ code, data, msg }` JSON envelope
+       (`docs/bitunix-api/09_error_codes.md:5-6` and `docs/bitunix-api/07_trade.md`
+       response examples; explicitly labeled as vendor-documented error-code
+       envelopes, not live captures)
   2. **Synthetic Cachy proxy edge-case fixture** (explicitly labeled as
      Cachy/proxy behavior, not a Bitunix vendor sample):
      - `proxy-502-code-zero.json` (HTTP 502 carrying `{ code: "0" }` envelope)
+- Extract a pure exported helper `normalizeBitunixPendingOrders(res)` from the
+  inline `.map(...)` inside `fetchBitunixPendingOrders` in
+  `src/utils/server/venues/bitunix.ts` (zero runtime behavior change) so the
+  contract suite exercises the real server normalizer directly without fetch
+  mocking or duplicated mapping logic.
 - Add a dedicated contract test suite (`src/services/exchange/bitunixRestContracts.test.ts`)
-  exercising:
-  - `venueEnvelopeFailure` against error and proxy edge-case fixtures,
+  exercising every fixture against its real consumer:
+  - `venueEnvelopeFailure` against `error-30019.json`, `error-10002.json`, and
+    `proxy-502-code-zero.json`,
   - `normalizeTpSlRows` and `resolveTpSlOrderId` (from `FEAT-0987`) against
     `pending-tpsl-orders.json`,
-  - Bitunix server order normalization (`src/utils/server/venues/bitunix.ts` ->
-    `NormalizedOrder`) piped into `liveBookOrderOf` (`liveGridVenueReads.ts`)
-    against `pending-orders.json`, verifying the real server-to-grid pipeline
-    rather than passing raw Bitunix JSON directly to `liveBookOrderOf`.
+  - `normalizeBitunixPendingOrders` (`src/utils/server/venues/bitunix.ts`) ->
+    `NormalizedOrder` -> `liveBookOrderOf` (`liveGridVenueReads.ts`) against
+    `pending-orders.json`,
+  - `venueTradesOf` (`liveGridVenueReads.ts`) and `deriveFeeRatesFromFills`
+    (`src/lib/fees/deriveFeeRates.ts`) against `history-trades.json` —
+    explicitly pinning that the documented `get_history_trades` row (which
+    omits `side` and `tradeSide` with `reduceOnly: false`) fails closed with
+    `trades-side-unknown` under a `positionSide` hint while succeeding under an
+    `orderSide` hint, and that `deriveFeeRatesFromFills` reads `roleType` /
+    `fee` / `price` / `qty` cleanly.
 - Document the redaction rule for any future live captures from `FEAT-0984` in
   `README.md`: follow `bitget/rest/README.md` (zero API keys, signatures,
-  `userId`, `orderId`, `positionId`, `clientId`, account balances, or personal
-  trade prices/timestamps; prefer empty-list envelopes for live captures and
-  record wire-field observations from `FEAT-0984` in a dedicated `README.md`
-  section).
+  `userId`, `orderId`, `positionId`, `clientId`, account balances,
+  quantities/sizes, margin/PnL values, or personal trade prices/timestamps;
+  prefer empty-list envelopes for live captures) and include an initial
+  placeholder `## Live wire observations (FEAT-0984)` section to be populated
+  when `FEAT-0984` is executed.
 
 ## Acceptance criteria
 
 - [ ] `src/services/exchange/__fixtures__/bitunix/rest/README.md` lists every
       fixture file with its exact provenance category (vendor-documented sample
-      with `docs/bitunix-api/` section/endpoint vs. synthetic Cachy proxy
-      edge-case fixture vs. live capture), redaction rules, and a placeholder
-      section for `FEAT-0984` wire observations
+      with `docs/bitunix-api/` file/section citation vs. synthetic Cachy proxy
+      edge-case fixture vs. live capture), `Transcribed / Verified` date,
+      resync trigger, redaction rules, and an initial placeholder section for
+      `FEAT-0984` wire observations
 - [ ] Every fixture file listed in `README.md` exists on disk under
       `src/services/exchange/__fixtures__/bitunix/rest/` and contains zero
       secrets, credentials, signatures, account data, or invented undocumented
       Bitunix fields
+- [ ] `src/utils/server/venues/bitunix.ts` exports pure
+      `normalizeBitunixPendingOrders` called by `fetchBitunixPendingOrders`
+      (behavior-preserving extraction)
 - [ ] `src/services/exchange/bitunixRestContracts.test.ts` loads every fixture
-      from disk and verifies `venueEnvelopeFailure`, `normalizeTpSlRows`,
-      `resolveTpSlOrderId`, and the Bitunix server normalizer ->
-      `NormalizedOrder` -> `liveBookOrderOf` pipeline against them
+      from disk and verifies: `venueEnvelopeFailure` (error & proxy fixtures),
+      `normalizeTpSlRows` + `resolveTpSlOrderId` (`pending-tpsl-orders.json`),
+      `normalizeBitunixPendingOrders` -> `liveBookOrderOf` (`pending-orders.json`),
+      and `venueTradesOf` + `deriveFeeRatesFromFills` (`history-trades.json`)
 
 ## Out of scope
 

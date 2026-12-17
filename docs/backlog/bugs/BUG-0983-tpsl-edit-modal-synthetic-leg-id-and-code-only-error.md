@@ -49,11 +49,17 @@ unified venue action error formatter (`formatVenueActionError`, `FEAT-0985`).
 
 ## Fix
 
+- Add a modal-scoped i18n key `trade.tpSlEditUnresolvableId` in both
+  `src/locales/locales/en.json` and `src/locales/locales/de.json` (plus
+  `npm run i18n:types` -> `src/locales/schema.d.ts`) interpolated with
+  `{ values: { field } }` where `field = order.planType === "PROFIT" ? "TP" : "SL"`
+  (avoiding `trade.tpSlDragUnresolvableId`'s chart-only wording `"from chart ... use the TP/SL edit dialog"`).
 - Resolve the modal's `orderId` through existing `resolveTpSlDragOrderId` with
+  `leg = order.planType === "PROFIT" ? "tp" : "sl"` and
   `requireNumeric: !paperState.enabled && activeExchange().id === "bitunix"`
   (preserving `order.sourceOrderId` precedence and `order.orderId || order.id || order.planId || ""`
-  candidate lookup); on refusal, show `trade.tpSlDragUnresolvableId` and do not
-  call `modifyTpSlOrder` (nor open the confirmation dialog).
+  candidate lookup); on refusal, display `$_( "trade.tpSlEditUnresolvableId", { values: { field } })`
+  and do not call `modifyTpSlOrder` (nor open the confirmation dialog).
 - Resolve `dispatchSave` catch errors through `formatVenueActionError` (from
   `FEAT-0985`) with the same TP/SL error policy as `CandleChartView` (`maxLength: 200`,
   `useCodeFallback: true`, `translateGenericKeys: ["apiErrors.generic", "apiErrors.invalidResponse"]`,
@@ -69,11 +75,20 @@ unified venue action error formatter (`formatVenueActionError`, `FEAT-0985`).
 - [ ] A component test reproduces rendering literal `apiErrors.generic` for a
       code-only `BitunixApiError` in `TpSlEditModal` and fails without the fix
 - [ ] Both tests pass with the fix: unresolvable synthetic leg ids are refused
-      locally before confirmation/transport, and code-only API errors render
+      locally before confirmation/transport with localized
+      `trade.tpSlEditUnresolvableId` interpolated with `TP`/`SL` (never literal
+      `{field}` and never chart-only wording), and code-only API errors render
       `"API Error (<code>)"` or a localized message
-- [ ] A component test verifies sensitive tokens (`SIGNING_*`, `Bearer`,
-      >=32-char hex) in `modifyTpSlOrder` errors are masked to localized
-      `apiErrors.generic`
+- [ ] Happy-path component tests pin `sourceOrderId` precedence (row with
+      `sourceOrderId: "9001"` + synthetic `orderId: "9001-sl"` forwards `"9001"`)
+      and stripped numeric leg fallback (`orderId: "9001-sl"` without
+      `sourceOrderId` forwards `"9001"`), preventing over-refusal regressions
+- [ ] Component tests cover `apiErrors.invalidResponse` translation, sentinel
+      `"Unknown API Error"` -> localized `errors.modifyFailed`, and sensitive
+      tokens (`SIGNING_*`, `Bearer`, >=32-char hex) masked to exact localized
+      `apiErrors.generic` with zero raw residue
+- [ ] `trade.tpSlEditUnresolvableId` exists in both `en.json` and `de.json` and
+      `src/locales/schema.d.ts` is updated via `npm run i18n:types`
 
 ## Out of scope
 

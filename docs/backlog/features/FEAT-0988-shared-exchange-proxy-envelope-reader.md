@@ -34,49 +34,87 @@ HTML bodies.
 
 ## Proposal
 
-1. Add `parseVenueResponseEnvelope<T>(response, venueLabel)` in
-   `src/services/trade/tradeErrors.ts` encapsulating `response.text()`,
-   `safeJsonParse`, non-JSON handling via `invalidVenueResponseError`, and
-   `venueEnvelopeFailure` validation; replace the duplicated blocks in
-   `signedRequest` (`tradeService.ts`) and `accountSettingRequest`
-   (`accountSettings.ts`) with it.
-   - **Money-path decision (non-JSON on HTTP 200):** Fail closed — throw
-     `invalidVenueResponseError(response.status, venueLabel)` on **any**
-     non-JSON response body, including `response.ok === true`. Money
-     consequence: swallowing a non-JSON HTTP 200 (e.g. proxy HTML error page)
-     would falsely report an order/close as accepted when nothing reached the
-     venue (unprotected exposure); failing closed alerts the trader to verify
-     state instead of assuming success.
-2. Add a safe JSON-envelope reader helper (`readApiEnvelopeResponse<T>`) for
-   internal Cachy API proxy endpoints returning `ApiEnvelope<T>`
-   (`/api/positions`, `/api/leverage-margin-mode`, `/api/account`) that reads
-   `response.text()` + `safeJsonParse` and throws a status-preserving error
-   (never a raw `SyntaxError`) on non-JSON or `!response.ok` bodies, while
-   preserving each caller's read-failure contract:
-   - `readFreshPositions` (and therefore `verifyFlat`): fail-closed throw
-     preserving the HTTP status context.
-   - `fetchLeverageMarginMode` and `fetchPositionMode`: silent catch that
-     preserves the previous confirmed value and logs debug diagnostics.
+Create a dedicated response-parsing module `src/services/trade/venueResponse.ts`
+(keeping `src/services/trade/tradeErrors.ts` a zero-import leaf module):
+
+1. Add `parseVenueResponseEnvelope<T>(response: Response, venueLabel: string, options?: { isMutating?: boolean }): Promise<T>`
+   encapsulating `response.text()`, `safeJsonParse`, strict plain-object JSON
+   validation, non-JSON handling, and `venueEnvelopeFailure` validation; replace
+   the duplicated blocks in `signedRequest` (`tradeService.ts`, passing
+   `{ isMutating }`) and `accountSettingRequest` (`accountSettings.ts`, passing
+   `{ isMutating: true }`) with it.
+   - **Empty & non-object JSON guard:** `safeJsonParse("")` returns `""` without
+     throwing (`src/utils/safeJson.ts:40`), and JSON primitives/arrays/`null`
+     parse without throwing. `parseVenueResponseEnvelope` MUST validate
+     `parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)`
+     so empty strings, whitespace, `null`, arrays, and primitives are all
+     treated as invalid venue responses rather than slipping through or throwing
+     raw `TypeError`.
+   - **Money-path decision (non-JSON / empty / non-object on HTTP 200):** Fail
+     closed — never fall through to success with `{}`.
+     - On `!response.ok` (e.g. proxy 502 HTML, 429 plain text): throw
+       `invalidVenueResponseError(response.status, venueLabel)` (`BitunixApiError`
+       preserving HTTP status).
+     - On `response.ok === true` with `options?.isMutating === true` (already
+       dispatched order/close/cancel/TP-SL/settings write): throw
+       `new OrderStatusUnknownError(invalidVenueResponseError(response.status, venueLabel))`.
+       Money consequence: an unreadable HTTP 200 after a dispatched write means
+       the venue outcome is **unknown** (neither confirmed accepted nor
+       confirmed rejected). Throwing `OrderStatusUnknownError` surfaces
+       `orderEntry.errors.statusUnknown` (explicitly warning the trader to
+       reconcile positions/orders and not blindly retry/duplicate the order),
+       triggers `verifyFlat` on close-all, and avoids misleadingly rendering
+       `"Bitunix Error: 200"` as if the exchange had rejected the order.
+     - On `response.ok === true` with `options?.isMutating !== true` (read
+       call): throw `invalidVenueResponseError(response.status, venueLabel)`.
+2. Add `readApiEnvelopeResponse<T>(response: Response, fallbackLabel: string): Promise<{ data: T | null; code?: string | number; message?: string }>`
+   in `src/services/trade/venueResponse.ts` for internal Cachy API proxy
+   endpoints returning `ApiEnvelope<T>` (`/api/positions`,
+   `/api/leverage-margin-mode`, `/api/account`):
+   - Reads `response.text()`, parses with `safeJsonParse`, and validates a
+     non-null plain object.
+   - On non-JSON / empty / non-object body: throws
+     `invalidVenueResponseError(response.status, fallbackLabel)` (`BitunixApiError`
+     preserving HTTP status — never raw `SyntaxError`).
+   - On `!response.ok` with valid JSON object: throws a `BitunixApiError`
+     carrying `response.status` (and envelope `error.message` if present, else
+     `${fallbackLabel} Error: ${response.status}`) instead of returning
+     `{ data: null }` without status context.
+   - On `response.ok` with valid JSON object: returns `unwrapApiEnvelope<T>(parsed)`.
+   - Preserves each caller's read-failure contract:
+     - `readFreshPositions` (and therefore `verifyFlat`): fail-closed throw
+       preserving HTTP status context.
+     - `fetchLeverageMarginMode` and `fetchPositionMode`: silent catch that
+       preserves the previous confirmed value and logs debug diagnostics.
 
 ## Acceptance criteria
 
-- [ ] `parseVenueResponseEnvelope` in `src/services/trade/tradeErrors.ts` is
-      used by both `signedRequest` and `accountSettingRequest`
-- [ ] `parseVenueResponseEnvelope` throws `invalidVenueResponseError` on
-      non-JSON bodies for **both** `!response.ok` (e.g. 502 HTML) **and**
-      `response.ok` (HTTP 200 non-JSON / HTML), never falling through to
-      success with `{}`
+- [ ] `src/services/trade/venueResponse.ts` exports `parseVenueResponseEnvelope`
+      and `readApiEnvelopeResponse` (keeping `tradeErrors.ts` a zero-import
+      leaf module), and both `signedRequest` and `accountSettingRequest` use
+      `parseVenueResponseEnvelope`
+- [ ] `parseVenueResponseEnvelope` rejects non-JSON, empty (`""`), `null`,
+      array, and primitive response bodies fail-closed: throws
+      `invalidVenueResponseError` on `!response.ok` (e.g. 502 HTML) and on
+      non-mutating `response.ok`, and throws `OrderStatusUnknownError` (with
+      `invalidVenueResponseError(200, venueLabel)` as `cause`) on mutating
+      `response.ok` so traders get status-unknown / reconcile guidance rather
+      than silent success or misleading `"Bitunix Error: 200"`
 - [ ] `readApiEnvelopeResponse` is used by `readFreshPositions`,
-      `fetchLeverageMarginMode`, and `fetchPositionMode`: non-JSON HTTP 502
-      responses never leak raw `SyntaxError`, thrown errors preserve the HTTP
-      status, `readFreshPositions` / `verifyFlat` stay fail-closed, and silent
-      account-metadata reads preserve previous values
-- [ ] Unit tests in `src/services/trade/tradeErrors.test.ts`,
+      `fetchLeverageMarginMode`, and `fetchPositionMode`: non-JSON / empty /
+      non-object HTTP 502 responses never leak raw `SyntaxError`, thrown errors
+      preserve HTTP status via `BitunixApiError`, `readFreshPositions` /
+      `verifyFlat` stay fail-closed, and silent account-metadata reads preserve
+      previous values
+- [ ] Unit tests in `src/services/trade/venueResponse.test.ts`,
       `src/services/trade/accountSettings.test.ts`,
       `src/services/tradeService_orderDeadline.test.ts`, and
-      `positionLifecycle` / close-all tests cover non-JSON 502, non-JSON HTTP
-      200 fail-closed, malformed `code` on HTTP 200, `!ok` with `code: "0"`,
-      and HTTP status preservation on `readFreshPositions`
+      `positionLifecycle` / close-all tests cover: non-JSON 502, empty-body
+      `""`, `null`/`[]`/primitive JSON bodies, mutating HTTP 200 non-JSON ->
+      `OrderStatusUnknownError` (and close-all `verifyFlat` invocation),
+      non-mutating HTTP 200 non-JSON -> `invalidVenueResponseError`, malformed
+      `code` on HTTP 200, `!ok` with `code: "0"`, and HTTP status preservation
+      on `readFreshPositions`
 
 ## Out of scope
 
