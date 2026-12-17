@@ -2,7 +2,7 @@
 id: FEAT-0982
 title: Make the alert composer and automation desk usable by keyboard and screen reader
 type: feature
-status: in-progress
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,8 +10,6 @@ area: alerts
 data_class: none
 adr: none
 depends_on: [FEAT-0981]
-assignee: claude
-branch: feature/alert-desk-accessibility
 ---
 
 # FEAT-0982 — Accessibility of the alert composer and automation desk
@@ -53,7 +51,8 @@ FEAT-0980 (money and state) and FEAT-0981 (readable refusals).
 5. The focus trap skips elements that are not rendered.
 6. The rule sentence loses `aria-live`; liquidation warnings are announced
    through one region whose text changes only when the set of warnings does.
-7. Buttons of a running action carry `aria-busy`.
+7. Running actions are marked `aria-busy` — on the region that stays
+   reachable, not only on buttons that are disabled while busy.
 8. "▾" is `aria-hidden`; the table is focusable only when it overflows; a
    refused arm focuses the first refused combo row.
 
