@@ -116,14 +116,50 @@ describe("closeAllFlow", () => {
         expect(invalidateMock).not.toHaveBeenCalled();
     });
 
-    it("toasts instead of sending when nothing is open", async () => {
-        expect(await confirmAndCloseAllPositions()).toBeNull();
+    it("toasts instead of sending when scoped to a symbol that is not open", async () => {
+        expect(await confirmAndCloseAllPositions("BTCUSDT")).toBeNull();
         expect(showMock).not.toHaveBeenCalled();
         expect(closeAllMock).not.toHaveBeenCalled();
         expect(toastMock.showToast).toHaveBeenCalledWith(
             expect.stringContaining("trade.closeAllEmpty"),
             "info",
         );
+    });
+
+    it("BUG-0970: still confirms and calls fresh-read flatten on account-wide when local cache is empty", async () => {
+        showMock.mockResolvedValue(true);
+        closeAllMock.mockResolvedValueOnce({ closedCount: 0, responses: [] });
+
+        expect(await confirmAndCloseAllPositions()).toBeNull();
+        expect(showMock).toHaveBeenCalledTimes(1);
+        expect(showMock.mock.calls[0][1]).toContain("trade.closeAllConfirmVerifyMessage");
+        expect(closeAllMock).toHaveBeenCalledWith(
+            undefined,
+            expect.objectContaining({ onProgress: expect.any(Function) }),
+        );
+        expect(toastMock.showToast).toHaveBeenCalledWith(
+            expect.stringContaining("trade.closeAllEmpty"),
+            "info",
+        );
+
+        vi.clearAllMocks();
+        showMock.mockResolvedValue(true);
+        closeAllMock.mockResolvedValueOnce({ closedCount: 2, responses: [{}, {}] });
+
+        const outcome = await confirmAndCloseAllPositions();
+        expect(outcome).toEqual({ confirmed: 2 });
+        expect(toastMock.showToast).toHaveBeenCalledWith(
+            'trade.closeAllSuccess {"count":"2"}',
+            "success",
+        );
+    });
+
+    it("BUG-0970: refuses whitespace-only symbol without widening to account-wide or opening a modal", async () => {
+        closeAllMock.mockRejectedValueOnce(new Error("trade.closeAllFailed"));
+
+        expect(await confirmAndCloseAllPositions("   ")).toBeNull();
+        expect(showMock).not.toHaveBeenCalled();
+        expect(closeAllMock).toHaveBeenCalledWith("   ", expect.any(Object));
     });
 
     it("refuses a second run while one is in flight", async () => {
@@ -184,9 +220,19 @@ describe("closeAllFlow", () => {
         expect(message).toContain("100000");
     });
 
-    it("surfaces multi-symbol close progress via info toasts", async () => {
+    it("surfaces exact multi-symbol close progress counts and symbols via info toasts and manages beforeunload", async () => {
         positionsMock.list = [position("BTCUSDT"), position("ETHUSDT")] as never[];
         showMock.mockResolvedValue(true);
+        const addSpy = vi.fn();
+        const removeSpy = vi.fn();
+        const origWindow = globalThis.window;
+        Object.defineProperty(globalThis, "window", {
+            configurable: true,
+            value: {
+                addEventListener: addSpy,
+                removeEventListener: removeSpy,
+            },
+        });
         closeAllMock.mockImplementation(
             async (
                 _sym?: string,
@@ -194,15 +240,33 @@ describe("closeAllFlow", () => {
             ) => {
                 opts?.onProgress?.({ completed: 0, total: 2, currentSymbol: "BTCUSDT" });
                 opts?.onProgress?.({ completed: 1, total: 2, currentSymbol: "ETHUSDT" });
-                return {};
+                return { closedCount: 2, responses: [{}, {}] };
             },
         );
 
-        await confirmAndCloseAllPositions();
+        try {
+            await confirmAndCloseAllPositions();
 
-        expect(toastMock.showToast).toHaveBeenCalledWith(
-            expect.stringContaining("trade.closeAllProgress"),
-            "info",
-        );
+            expect(toastMock.showToast).toHaveBeenCalledWith(
+                'trade.closeAllProgress {"completed":"1","total":"2","symbol":"BTCUSDT"}',
+                "info",
+            );
+            expect(toastMock.showToast).toHaveBeenCalledWith(
+                'trade.closeAllProgress {"completed":"2","total":"2","symbol":"ETHUSDT"}',
+                "info",
+            );
+            expect(addSpy).toHaveBeenCalledWith("beforeunload", expect.any(Function));
+            const handler = addSpy.mock.calls[0][1];
+            expect(removeSpy).toHaveBeenCalledWith("beforeunload", handler);
+        } finally {
+            if (origWindow === undefined) {
+                delete (globalThis as { window?: unknown }).window;
+            } else {
+                Object.defineProperty(globalThis, "window", {
+                    configurable: true,
+                    value: origWindow,
+                });
+            }
+        }
     });
 });

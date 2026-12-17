@@ -19,6 +19,7 @@ import { migrateAccounts } from "../stores/settings/accounts";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { tradeService, BitunixApiError, OrderStatusUnknownError, TRADE_ERRORS } from "./tradeService";
 import { omsService } from "./omsService";
+import { accountState } from "../stores/account.svelte";
 import { logger } from "./logger";
 import { paperState } from "../stores/paperTrading.svelte";
 import * as paperFeed from "./paperAccountFeed";
@@ -349,12 +350,107 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
       signedRequestSpy.mockRestore();
     });
 
+    it("BUG-0970: surfaces the reason in the unverified toast when unverified with zero failed/leftover", async () => {
+      vi.mocked(omsService.getPositions).mockReturnValue([
+        {
+          symbol: "BTCUSDT",
+          side: "long",
+          amount: new Decimal(1),
+          lastUpdated: Date.now(),
+        },
+      ]);
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockResolvedValue({ success: true });
+      vi.mocked(exchangeSignedFetch)
+        .mockResolvedValueOnce({
+          json: async () => ({ success: true, data: { positions: [] } }),
+        } as unknown as Response)
+        .mockResolvedValueOnce({
+          json: async () => ({ success: true, data: { positions: [] } }),
+        } as unknown as Response);
+
+      let thrown: unknown;
+      try {
+        await tradeService.closeAllPositions();
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toBe("trade.closeAllFailed");
+      expect((thrown as Error).cause).toEqual(
+        expect.objectContaining({ message: "trade.closeAllCacheMismatch" }),
+      );
+      const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+      expect(toastMsg).toContain("could not be confirmed flat");
+      expect(toastMsg).toContain("local cache still showed open exposure");
+      vi.mocked(omsService.getPositions).mockReturnValue([]);
+      signedRequestSpy.mockRestore();
+    });
+
+    it("BUG-0970: caps overly long error messages and masks hex/bearer tokens in close-all toasts", async () => {
+      const longMsg = "X".repeat(250);
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValueOnce(new Error(longMsg))
+        .mockRejectedValueOnce(new Error("Auth failed Bearer secretToken123456"));
+
+      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+      const firstToast = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+      expect(firstToast.length).toBeLessThan(220);
+      expect(firstToast).toContain("…");
+
+      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+      const secondToast = vi.mocked(toastService.error).mock.calls[1]?.[0] ?? "";
+      expect(secondToast).not.toContain("secretToken123456");
+      expect(secondToast).toContain("An unknown API error occurred.");
+      signedRequestSpy.mockRestore();
+    });
+
+    it("BUG-0970: coalesces accountState.requestSync to once after a multi-symbol flatten instead of N times mid-loop", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-17T12:10:00.000Z"));
+      const syncSpy = vi.spyOn(accountState, "requestSync").mockImplementation(() => {});
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockResolvedValue({ success: true });
+      vi.mocked(exchangeSignedFetch)
+        .mockResolvedValueOnce({
+          json: async () => ({
+            success: true,
+            data: {
+              positions: [
+                { symbol: "BTCUSDT", side: "LONG", size: "1", entryPrice: "60000", markPrice: "60000", leverage: "10", marginMode: "cross" },
+                { symbol: "ETHUSDT", side: "SHORT", size: "2", entryPrice: "3000", markPrice: "3000", leverage: "10", marginMode: "cross" },
+                { symbol: "SOLUSDT", side: "LONG", size: "10", entryPrice: "150", markPrice: "150", leverage: "10", marginMode: "cross" },
+              ],
+            },
+          }),
+        } as unknown as Response)
+        .mockResolvedValue({
+          json: async () => ({ success: true, data: { positions: [] } }),
+        } as unknown as Response);
+
+      try {
+        const run = tradeService.closeAllPositions();
+        await vi.advanceTimersByTimeAsync(5_000);
+        await run;
+
+        expect(signedRequestSpy).toHaveBeenCalledTimes(3);
+        expect(syncSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        syncSpy.mockRestore();
+        signedRequestSpy.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
     describe("BUG-0970: Bitunix bulk-close dispatch pacing & paper mode", () => {
       afterEach(() => {
         vi.useRealTimers();
       });
 
-      it("spaces multi-symbol and concurrent live Bitunix bulk closes by 1050ms from dispatch time", async () => {
+      it("spaces multi-symbol and concurrent live Bitunix bulk closes by 1200ms from dispatch time", async () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date("2026-12-17T12:00:00.000Z"));
         const dispatchTimes: Array<{ symbol: unknown; at: number }> = [];
@@ -384,12 +480,12 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
         const run1 = tradeService.closeAllPositions();
         const run2 = tradeService.closeAllPositions("SOLUSDT");
 
-        await vi.advanceTimersByTimeAsync(4_000);
+        await vi.advanceTimersByTimeAsync(5_000);
         await Promise.all([run1, run2]);
 
         expect(dispatchTimes).toHaveLength(3);
-        expect(dispatchTimes[1].at - dispatchTimes[0].at).toBeGreaterThanOrEqual(1_050);
-        expect(dispatchTimes[2].at - dispatchTimes[1].at).toBeGreaterThanOrEqual(1_050);
+        expect(dispatchTimes[1].at - dispatchTimes[0].at).toBeGreaterThanOrEqual(1_200);
+        expect(dispatchTimes[2].at - dispatchTimes[1].at).toBeGreaterThanOrEqual(1_200);
         signedRequestSpy.mockRestore();
       });
 

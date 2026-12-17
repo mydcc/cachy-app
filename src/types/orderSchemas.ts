@@ -141,7 +141,7 @@ export const ClosePositionSchema = BaseRequestSchema.extend({
 // --- Close All Positions ---
 export const CloseAllPositionsSchema = BaseRequestSchema.extend({
   type: z.literal("close-all-positions"),
-  symbol: z.string().optional(), // Optional symbol filter
+  symbol: z.string().trim().min(1).optional(), // Optional symbol filter; rejects empty/whitespace
 });
 
 // --- Flash Close Single Position ---

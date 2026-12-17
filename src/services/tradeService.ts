@@ -85,8 +85,12 @@ import { BitunixApiError, TRADE_ERRORS, OrderStatusUnknownError } from "./trade/
 
 /** Client-side deadline (ms) for mutating order requests (PA-01). */
 const ORDER_DEADLINE_MS = 15_000;
-/** Spacing (ms) between live Bitunix `close_all_position` calls (1 req/sec/uid, BUG-0970). */
-const BITUNIX_CLOSE_ALL_PACE_MS = 1_050;
+/** Spacing (ms) between live Bitunix `close_all_position` calls (1 req/sec/uid + 200 ms jitter margin, BUG-0970). */
+const BITUNIX_CLOSE_ALL_PACE_MS = 1_200;
+/** Max entries kept in `bulkCloseLimiters` before pruning expired idle keys. */
+const BULK_CLOSE_LIMITER_MAX_ENTRIES = 16;
+/** Max length (chars) of a failure reason surfaced in a close-all toast. */
+const MAX_CLOSE_ALL_REASON_LENGTH = 140;
 import type { TpSlOrder, PlaceOrderParams, ModifyOrderParams } from "./trade/tradeParams";
 import type { TradingPairInfo } from "../stores/market/types";
 // Payload validation/serialization and the intent builder (FEAT-0342). The
@@ -376,6 +380,15 @@ class TradeService {
     });
 
     /**
+     * Ref-counted suppression depth for eager per-write `requestSync()` during
+     * a multi-symbol flatten so a 10-symbol close does not fire 10 overlapping
+     * account/position fetches mid-loop (BUG-0970). When the outermost flatten
+     * exits, one deferred `requestSync()` runs if any non-refused write ran.
+     */
+    private bulkSyncSuppressionDepth = 0;
+    private deferredSyncNeeded = false;
+
+    /**
      * Per-account serialized dispatch-spacing state for Bitunix
      * `close_all_position` (1 req/sec/uid, BUG-0970). Keyed by provider,
      * account id, and key fingerprint so concurrent or back-to-back runs on
@@ -383,7 +396,7 @@ class TradeService {
      */
     private readonly bulkCloseLimiters = new Map<
         string,
-        { tail: Promise<void>; nextAllowedAt: number }
+        { tail: Promise<void>; nextAllowedAt: number; active: number }
     >();
 
     /**
@@ -393,8 +406,9 @@ class TradeService {
     private readonly orderCloseAll = createCloseAllPositionsService({
         activeVenue: () => settingsState.apiProvider || "bitunix",
         captureSession: () => this.captureCloseAllSession(),
-        gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
-        readFreshPositions: (provider) => this.readFreshPositions(provider),
+        gatedRequest: <T,>(intent: PartialIntent, signal?: AbortSignal) =>
+            this.gatedRequest<T>(intent, signal),
+        readFreshPositions: (provider, signal) => this.readFreshPositions(provider, signal),
         verifyFlat: (provider, symbol) => this.verifyFlat(provider, symbol),
         reportFlattenShortfall: (args) => this.reportFlattenShortfall(args),
         closePosition: (params) => this.closePosition(params),
@@ -483,6 +497,8 @@ class TradeService {
          * venue receives.
          */
         attribution?: BotAttribution,
+        /** Optional caller cancellation signal, combined with the client deadline. */
+        signal?: AbortSignal,
     ): Promise<T> {
         // Implementation for real app (simplified)
         // In test this is mocked
@@ -649,6 +665,11 @@ class TradeService {
         // read keeps its (longer) behaviour — only mutating actions get
         // the deadline, and an abort is surfaced as "status unknown".
         const isMutating = mutatingActionOf(payload, endpoint) !== null;
+        const deadlineSignal = isMutating ? AbortSignal.timeout(ORDER_DEADLINE_MS) : undefined;
+        const effectiveSignal =
+            deadlineSignal && signal && typeof AbortSignal.any === "function"
+                ? AbortSignal.any([deadlineSignal, signal])
+                : (signal ?? deadlineSignal);
         let response: Response | undefined;
         try {
             response = await exchangeSignedFetch({
@@ -693,9 +714,15 @@ class TradeService {
                   // refused there rather than forwarded.
                   payload: signingPayload,
                   queryParams,
-                  signal: isMutating ? AbortSignal.timeout(ORDER_DEADLINE_MS) : undefined,
+                  signal: effectiveSignal,
               });
         } catch (e) {
+            // Caller-initiated cancellation propagates directly so multi-step
+            // flows (e.g. panic flatten) can distinguish explicit abort from a
+            // client-deadline timeout.
+            if (signal?.aborted) {
+                throw e;
+            }
             const isAbort =
                 e instanceof Error &&
                 (e.name === "AbortError" || e.name === "TimeoutError" ||
@@ -858,20 +885,42 @@ class TradeService {
         };
     }
 
+    /** Fires `accountState.requestSync()`, or defers it until an active flatten finishes. */
+    private triggerPostActionSync(): void {
+        if (this.bulkSyncSuppressionDepth > 0) {
+            this.deferredSyncNeeded = true;
+            return;
+        }
+        try {
+            accountState.requestSync();
+        } catch (syncErr) {
+            logger.warn("market", "[gatedRequest] post-action requestSync failed", syncErr);
+        }
+    }
+
     /**
      * FEAT-0011: verify, then transmit. Every mutating order in this service
      * goes through here — `signedRequest` refuses one that does not.
      */
-    private async gatedRequest<T>(intent: PartialIntent): Promise<T> {
+    private async gatedRequest<T>(intent: PartialIntent, signal?: AbortSignal): Promise<T> {
         const full = completeIntent(intent, this.displayedAccount());
         try {
-            const result = await orderGate.submit<T>(full, (pass) =>
-                // FEAT-0806 — attribution rides as the optional tail
-                // argument. Every lane that does not carry it (closes,
-                // cancels, modifies, TP/SL) keeps its exact five-argument
-                // call shape, which those lanes' tests pin — BUG-0494's
-                // "keeps its exact behaviour" promise, extended here.
-                full.attribution === undefined
+            const result = await orderGate.submit<T>(full, (pass) => {
+                // FEAT-0806 — attribution and cancellation signal ride as
+                // optional tail arguments. Callers without either keep their
+                // exact five-argument call shape, which lane tests pin.
+                if (signal !== undefined) {
+                    return this.signedRequest<T>(
+                        full.endpoint,
+                        full.payload,
+                        pass,
+                        undefined,
+                        full.origin,
+                        full.attribution,
+                        signal,
+                    );
+                }
+                return full.attribution === undefined
                     ? this.signedRequest<T>(
                           full.endpoint,
                           full.payload,
@@ -886,14 +935,10 @@ class TradeService {
                           undefined,
                           full.origin,
                           full.attribution,
-                      ),
-            );
-            // Eager post-action reconciliation on success.
-            try {
-                accountState.requestSync();
-            } catch (syncErr) {
-                logger.warn("market", "[gatedRequest] post-action requestSync failed", syncErr);
-            }
+                      );
+            });
+            // Eager post-action reconciliation on success (coalesced during bulk flatten).
+            this.triggerPostActionSync();
             return result;
         } catch (e) {
             // A transport failure (timeout, half-open link, abort) may have
@@ -903,11 +948,7 @@ class TradeService {
             // not reconcile — that is the property the reconciliation tests
             // assert.
             if (!(e instanceof OrderRefusedError)) {
-                try {
-                    accountState.requestSync();
-                } catch (syncErr) {
-                    logger.warn("market", "[gatedRequest] post-action requestSync failed", syncErr);
-                }
+                this.triggerPostActionSync();
             }
             throw e;
         }
@@ -1129,16 +1170,28 @@ class TradeService {
      * time (capped at `BITUNIX_CLOSE_ALL_PACE_MS` against backward clock
      * steps) and honour `AbortSignal` without leaking timers.
      */
+    private pruneIdleBulkCloseLimiters(now: number): void {
+        if (this.bulkCloseLimiters.size <= BULK_CLOSE_LIMITER_MAX_ENTRIES) return;
+        for (const [entryKey, entry] of this.bulkCloseLimiters.entries()) {
+            if (entry.active === 0 && entry.nextAllowedAt <= now) {
+                this.bulkCloseLimiters.delete(entryKey);
+            }
+        }
+    }
+
     private paceBitunixBulkClose(
         session: CloseAllSessionSnapshot,
         signal?: AbortSignal,
     ): Promise<void> {
         if (session.paperMode) return Promise.resolve();
+        this.pruneIdleBulkCloseLimiters(Date.now());
         const key = `${session.provider}:${session.accountId ?? ""}:${session.accountFingerprint}`;
         const state = this.bulkCloseLimiters.get(key) ?? {
             tail: Promise.resolve(),
             nextAllowedAt: 0,
+            active: 0,
         };
+        state.active += 1;
         this.bulkCloseLimiters.set(key, state);
 
         const makeAbortError = (): Error => {
@@ -1153,29 +1206,33 @@ class TradeService {
         };
 
         const waitForSlot = async (): Promise<void> => {
-            if (signal?.aborted) throw makeAbortError();
-            const now = Date.now();
-            const delayMs = Math.min(
-                BITUNIX_CLOSE_ALL_PACE_MS,
-                Math.max(0, state.nextAllowedAt - now),
-            );
-            if (delayMs > 0) {
-                await new Promise<void>((resolve, reject) => {
-                    const onAbort = () => {
-                        clearTimeout(timer);
-                        reject(makeAbortError());
-                    };
-                    const timer = setTimeout(() => {
-                        signal?.removeEventListener("abort", onAbort);
-                        resolve();
-                    }, delayMs);
-                    if (signal) {
-                        signal.addEventListener("abort", onAbort, { once: true });
-                    }
-                });
+            try {
+                if (signal?.aborted) throw makeAbortError();
+                const now = Date.now();
+                const delayMs = Math.min(
+                    BITUNIX_CLOSE_ALL_PACE_MS,
+                    Math.max(0, state.nextAllowedAt - now),
+                );
+                if (delayMs > 0) {
+                    await new Promise<void>((resolve, reject) => {
+                        const onAbort = () => {
+                            clearTimeout(timer);
+                            reject(makeAbortError());
+                        };
+                        const timer = setTimeout(() => {
+                            signal?.removeEventListener("abort", onAbort);
+                            resolve();
+                        }, delayMs);
+                        if (signal) {
+                            signal.addEventListener("abort", onAbort, { once: true });
+                        }
+                    });
+                }
+                if (signal?.aborted) throw makeAbortError();
+                state.nextAllowedAt = Date.now() + BITUNIX_CLOSE_ALL_PACE_MS;
+            } finally {
+                state.active = Math.max(0, state.active - 1);
             }
-            if (signal?.aborted) throw makeAbortError();
-            state.nextAllowedAt = Date.now() + BITUNIX_CLOSE_ALL_PACE_MS;
         };
 
         const turn = state.tail.then(waitForSlot, waitForSlot);
@@ -1226,9 +1283,21 @@ class TradeService {
     private formatCloseAllReason(cause: unknown): string {
         try {
             const t = get(_) as Translate;
+            if (cause instanceof Error) {
+                if (cause.name === "AbortError") {
+                    return t("trade.closeAllAborted" as import("../locales/schema").TranslationKey);
+                }
+                if (cause.name === "TimeoutError") {
+                    return t("orderEntry.errors.statusUnknown" as import("../locales/schema").TranslationKey);
+                }
+            }
             const raw = getDisplayMessage(cause, t).trim();
             if (!raw || raw === "undefined" || raw === "null") return "";
-            if (/\bSIGNING_[A-Z_]+\b/.test(raw)) {
+            if (
+                /\bSIGNING_[A-Z_]+\b/.test(raw) ||
+                /\bBearer\s+\S+/i.test(raw) ||
+                /\b[A-Fa-f0-9]{32,}\b/.test(raw)
+            ) {
                 return t("apiErrors.generic" as import("../locales/schema").TranslationKey);
             }
             if (/^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/.test(raw)) {
@@ -1244,7 +1313,10 @@ class TradeService {
             if (/\{[a-zA-Z0-9_]+\}/.test(raw)) {
                 return "";
             }
-            return raw;
+            const singleLine = raw.replace(/\s+/g, " ").trim();
+            return singleLine.length > MAX_CLOSE_ALL_REASON_LENGTH
+                ? `${singleLine.slice(0, MAX_CLOSE_ALL_REASON_LENGTH - 1)}…`
+                : singleLine;
         } catch {
             return "";
         }
@@ -1345,8 +1417,11 @@ class TradeService {
      * OMS mirror only catches up on the next price tick, so it cannot
      * verify a flatten that just ran.
      */
-    private readFreshPositions(provider: Venue): Promise<NormalizedPosition[] | null> {
-        return this.positionLifecycle.readFreshPositions(provider);
+    private readFreshPositions(
+        provider: Venue,
+        signal?: AbortSignal,
+    ): Promise<NormalizedPosition[] | null> {
+        return this.positionLifecycle.readFreshPositions(provider, signal);
     }
 
     /**
@@ -1400,7 +1475,20 @@ class TradeService {
                 `[CloseAll] Closes sent but flat could not be confirmed${reason ? ` (${reason})` : ""}`,
                 causeMeta.length > 0 ? { causes: causeMeta } : undefined,
             );
-            toastService.error(get(_)("trade.closeAllUnverified" as import("../locales/schema").TranslationKey, { values: { scope: symbol || "all" } }));
+            const scope = symbol || "all";
+            if (reason) {
+                toastService.error(
+                    get(_)("trade.closeAllUnverifiedWithReason" as import("../locales/schema").TranslationKey, {
+                        values: { scope, reason },
+                    }),
+                );
+            } else {
+                toastService.error(
+                    get(_)("trade.closeAllUnverified" as import("../locales/schema").TranslationKey, {
+                        values: { scope },
+                    }),
+                );
+            }
         } else {
             const joined = names.join(", ");
             logger.error(
@@ -1437,7 +1525,16 @@ class TradeService {
 
     /** Flatten — see ./trade/closeAllPositions. */
     public async closeAllPositions(symbol?: string, options?: CloseAllOptions) {
-        return this.orderCloseAll.closeAllPositions(symbol, options);
+        this.bulkSyncSuppressionDepth += 1;
+        try {
+            return await this.orderCloseAll.closeAllPositions(symbol, options);
+        } finally {
+            this.bulkSyncSuppressionDepth -= 1;
+            if (this.bulkSyncSuppressionDepth === 0 && this.deferredSyncNeeded) {
+                this.deferredSyncNeeded = false;
+                this.triggerPostActionSync();
+            }
+        }
     }
 
     public async getOrderDetail(orderId?: string, clientId?: string): Promise<NormalizedOrder> {

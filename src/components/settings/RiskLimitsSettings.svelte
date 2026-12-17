@@ -329,15 +329,30 @@
    * switch is engaged on purpose — see the sidebar's handler for why.
    */
   let closingAll = $state(false);
+  let closeAllController: AbortController | null = null;
+
+  $effect(() => {
+    return () => {
+      closeAllController?.abort("component-unmounted");
+      closeAllController = null;
+    };
+  });
 
   async function closeAll() {
     if (closingAll) return;
     closingAll = true;
+    const controller = new AbortController();
+    closeAllController = controller;
     try {
-      await confirmAndCloseAllPositions();
+      await confirmAndCloseAllPositions(undefined, { signal: controller.signal });
     } finally {
+      if (closeAllController === controller) closeAllController = null;
       closingAll = false;
     }
+  }
+
+  function cancelCloseAll() {
+    closeAllController?.abort("user-cancelled");
   }
 </script>
 
@@ -569,7 +584,7 @@
       <p class="text-[11px] mt-1 text-[var(--text-secondary)]">
         {$_("settings.risk.closeAll.descriptionShort")}
       </p>
-      <div class="mt-3">
+      <div class="mt-3 flex items-center gap-2">
         <Button
           id="risk-close-all-positions"
           variant="danger"
@@ -579,6 +594,16 @@
         >
           {$_("settings.risk.closeAll.button")}
         </Button>
+        {#if closingAll}
+          <Button
+            id="risk-cancel-close-all"
+            variant="outline"
+            size="sm"
+            onClick={cancelCloseAll}
+          >
+            {$_("common.cancel")}
+          </Button>
+        {/if}
       </div>
     </div>
   </section>

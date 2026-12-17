@@ -76,10 +76,25 @@ export async function confirmAndCloseAllPositions(
         logger.warn("market", "[CloseAll] Refusing a second close-all while one is running");
         return null;
     }
-    const inScope = symbol
-        ? accountState.positions.filter((p) => p.symbol === symbol)
+    if (symbol !== undefined && symbol.trim().length === 0) {
+        // Never widen a blank/whitespace symbol to an account-wide flatten;
+        // let the service report the localized invalid-symbol failure once.
+        try {
+            await activeExchange().trading.closeAllPositions(symbol, { signal: options?.signal });
+        } catch {
+            // Reported by the service.
+        }
+        return null;
+    }
+    const scopedSymbol = symbol?.trim();
+    const inScope = scopedSymbol
+        ? accountState.positions.filter((p) => p.symbol === scopedSymbol)
         : accountState.positions;
-    if (inScope.length === 0) {
+    // Only early-return on an empty cache when scoped to one symbol. For an
+    // account-wide panic flatten, stale/empty cache (WS lag, positions opened
+    // directly on the venue) must never block reaching the service's fresh
+    // exchange read (BUG-0970).
+    if (scopedSymbol && inScope.length === 0) {
         uiState.showToast(t("trade.closeAllEmpty"), "info");
         return null;
     }
@@ -105,14 +120,18 @@ export async function confirmAndCloseAllPositions(
             (sum, p) => sum.plus(p.size.mul(priceOf(p))),
             new Decimal(0),
         );
+        const confirmBody =
+            inScope.length > 0
+                ? t("trade.closeAllConfirmMessage", {
+                      count: String(inScope.length),
+                      notional: notional.toFixed(2),
+                  })
+                : t("trade.closeAllConfirmVerifyMessage");
         const confirmed = await modalState.show(
             t("trade.closeAllConfirmTitle"),
             t("common.accountLine", { account: activeAccountLabel() }) +
                 "<br><br>" +
-                t("trade.closeAllConfirmMessage", {
-                    count: String(inScope.length),
-                    notional: notional.toFixed(2),
-                }),
+                confirmBody,
             "confirm",
         );
         if (confirmed !== true) return null;
@@ -121,13 +140,14 @@ export async function confirmAndCloseAllPositions(
             window.addEventListener("beforeunload", onBeforeUnload);
             unloadGuardAttached = true;
         }
-        let lastAnnouncedCompleted = -1;
-        await activeExchange().trading.closeAllPositions(symbol, {
+        let lastAnnouncedKey = "";
+        const outcome = await activeExchange().trading.closeAllPositions(scopedSymbol, {
             signal: options?.signal,
             onProgress: ({ completed, total, currentSymbol }) => {
-                if (total <= 1 || !currentSymbol || completed === lastAnnouncedCompleted) return;
-                if (completed >= total) return;
-                lastAnnouncedCompleted = completed;
+                if (total <= 1 || !currentSymbol || completed >= total) return;
+                const key = `${completed}:${currentSymbol}`;
+                if (key === lastAnnouncedKey) return;
+                lastAnnouncedKey = key;
                 uiState.showToast(
                     t("trade.closeAllProgress", {
                         completed: String(completed + 1),
@@ -138,12 +158,21 @@ export async function confirmAndCloseAllPositions(
                 );
             },
         });
-        uiState.showToast(t("trade.closeAllSuccess", { count: String(inScope.length) }), "success");
+        const closedCount =
+            outcome && typeof outcome === "object" && "closedCount" in outcome && typeof outcome.closedCount === "number"
+                ? outcome.closedCount
+                : undefined;
         // Same reasoning as a full close: the exchange drops a closed
         // position's plans, and a cached stop on a position that no longer
         // exists is worse than no stop at all.
         tpSlState.invalidate();
-        return { confirmed: inScope.length };
+        if (inScope.length === 0 && (closedCount === undefined || closedCount === 0)) {
+            uiState.showToast(t("trade.closeAllEmpty"), "info");
+            return null;
+        }
+        const reportedCount = inScope.length > 0 ? inScope.length : (closedCount ?? 0);
+        uiState.showToast(t("trade.closeAllSuccess", { count: String(reportedCount) }), "success");
+        return { confirmed: reportedCount };
     } catch {
         // Partial runs close some legs before failing: their cached stops
         // would otherwise linger as ghosts. Invalidating drops the still

@@ -59,6 +59,20 @@ import type { NormalizedPosition } from "../../types/exchange";
 import type { OMSPosition } from "../omsTypes";
 import type { ExchangeProvider } from "../../stores/settings/accounts";
 
+/** Bounded client-side timeout (ms) for `/api/positions` reads during flatten/verify (BUG-0970). */
+const POSITIONS_READ_TIMEOUT_MS = 10_000;
+
+function readTimeoutSignal(callerSignal?: AbortSignal): AbortSignal | undefined {
+    const deadline =
+        typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+            ? AbortSignal.timeout(POSITIONS_READ_TIMEOUT_MS)
+            : undefined;
+    if (deadline && callerSignal && typeof AbortSignal.any === "function") {
+        return AbortSignal.any([deadline, callerSignal]);
+    }
+    return callerSignal ?? deadline;
+}
+
 /**
  * The provider this lane acts for.
  *
@@ -117,6 +131,7 @@ export interface PositionLifecycleService {
     refreshPositionsForProvider(): Promise<void>;
     readFreshPositions(
         provider: ExchangeProvider,
+        signal?: AbortSignal,
     ): Promise<NormalizedPosition[] | null>;
     verifyFlat(
         provider: ExchangeProvider,
@@ -279,7 +294,10 @@ export function createPositionLifecycleService(
         }
     }
 
-    async function readFreshPositions(provider: ExchangeProvider): Promise<NormalizedPosition[] | null> {
+    async function readFreshPositions(
+        provider: ExchangeProvider,
+        signal?: AbortSignal,
+    ): Promise<NormalizedPosition[] | null> {
         // BUG-0587: taken before the first await. This read hydrates the store
         // on the close-all verification path and used to take no ticket, so a
         // response landing after an account or mode switch re-stamped the
@@ -300,6 +318,7 @@ export function createPositionLifecycleService(
             queryParams: buildPositionsQueryParams(provider),
             headers: { "X-Provider": provider },
             fetchFn: appFetch,
+            signal: readTimeoutSignal(signal),
         });
         const json = await response.json();
         const { data } = unwrapApiEnvelope<{ positions: NormalizedPosition[] }>(json);

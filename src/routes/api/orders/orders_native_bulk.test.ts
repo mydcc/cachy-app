@@ -190,6 +190,27 @@ describe("FEAT-0071: Native Bitunix Bulk & Modify Endpoints (/api/orders)", () =
       expect(body.error).toContain("Parameter Error");
       expect(body.code).toBe("10002");
     });
+
+    it("rejects empty or whitespace-only symbol with 400 (BUG-0970)", async () => {
+      for (const badSymbol of ["", "   "]) {
+        const request = new Request("http://localhost/api/orders?action=close-all-positions", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            exchange: "bitunix",
+            type: "close-all-positions",
+            symbol: badSymbol,
+          }),
+        });
+        const response = await POST({
+          request,
+          url: new URL(request.url),
+          getClientAddress,
+        } as unknown as Parameters<typeof POST>[0]);
+        expect(response.status).toBe(400);
+        expect(fetchMock).not.toHaveBeenCalled();
+      }
+    });
   });
 
   describe("flash-close-position", () => {

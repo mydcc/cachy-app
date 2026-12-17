@@ -25,7 +25,8 @@ export const TRADE_ERRORS = {
     POSITION_NOT_FOUND: "tradeErrors.positionNotFound",
     ORDER_NOT_FOUND: "tradeErrors.orderNotFound",
     FETCH_FAILED: "trade.fetchFailed",
-    CLOSE_ALL_FAILED: "trade.closeAllFailed"
+    CLOSE_ALL_FAILED: "trade.closeAllFailed",
+    INVALID_SYMBOL: "trade.invalidSymbol",
 };
 
 export class TradeError extends Error {
