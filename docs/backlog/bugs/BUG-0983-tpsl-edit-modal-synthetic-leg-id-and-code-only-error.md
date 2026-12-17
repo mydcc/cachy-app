@@ -2,14 +2,14 @@
 id: BUG-0983
 title: TpSlEditModal forwards unstripped leg ids without sourceOrderId and shows literal apiErrors.generic for code-only errors
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
 area: execution
 data_class: none
 adr: none
-depends_on: []
+depends_on: [FEAT-0985]
 ---
 
 # BUG-0983 — TpSlEditModal forwards unstripped leg ids without sourceOrderId and shows literal apiErrors.generic for code-only errors
@@ -78,3 +78,5 @@ and order entry (`BUG-0953`, `BUG-0969`).
 
 - BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id refusal
 - BUG-0953 — `extractEntryErrorDetail` for code-only `BitunixApiError`
+- FEAT-0985 — unified venue action error formatter
+- FEAT-0987 — branded `VenueOrderId` TP/SL resolution boundary

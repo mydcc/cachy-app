@@ -2,7 +2,7 @@
 id: BUG-0979
 title: Bitunix close-position API action emits reduceOnly=true without tradeSide or positionId
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -70,6 +70,11 @@ Either:
    (`PlaceOrderSchema` / Bitunix codec) rejecting `tradeSide: "CLOSE"` when
    paired with `reduceOnly: true` or missing `positionId` (defense-in-depth
    mirroring the client `orderGate` guard from BUG-0971).
+4. Tighten client `orderGate` so live Bitunix `place-order` intents carrying
+   `tradeSide: "CLOSE"` are validated regardless of whether they arrive via
+   `kind: "reduce"` or the open lane (`placeOrder`), preventing future callers
+   from smuggling a CLOSE payload past the `positionId`/`positionAmount` and
+   `reduceOnly: false` guard.
 
 ## Acceptance criteria
 
@@ -78,6 +83,8 @@ Either:
       and emits `reduceOnly: false`
 - [ ] Server-side Bitunix `place-order` validation rejects `tradeSide: "CLOSE"`
       with `reduceOnly: true` or missing `positionId`
+- [ ] Client `orderGate` enforces the live Bitunix CLOSE guard even if
+      `tradeSide: "CLOSE"` arrives on a non-`reduce` `place-order` intent
 - [ ] Codec and route tests (`bitunixBodies.test.ts`, `venueBodies.test.ts`,
       `exchangeCodecs.prop.test.ts`) verify the chosen contract
 

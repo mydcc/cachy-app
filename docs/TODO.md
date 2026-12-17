@@ -1393,7 +1393,7 @@ descriptions. Details in FEAT-0818.
 
 ## 38. Live Bitunix verification for BUG-0971 (close-position dialog + partial close)
 
-**From:** [`BUG-0971`](backlog/bugs/BUG-0971-close-position-modal-bitunix-30019-same-side-reduce-only.md) (PR #5010).
+**From:** [`BUG-0971`](backlog/bugs/BUG-0971-close-position-modal-bitunix-30019-same-side-reduce-only.md) (PR #5010) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
 
 **Why it is here:** Agents never place live orders, while PR #5010 flips `BUG-0971`
 to `status: done` on merge (required by CI). The live account-holder check still
@@ -1410,7 +1410,7 @@ needs a tracked place until verified on Bitunix live.
 
 ## 39. Live Bitunix verification for BUG-0970 (account-wide Close All without symbol)
 
-**From:** [`BUG-0970`](backlog/bugs/BUG-0970-bitunix-close-all-without-symbol-fails.md).
+**From:** [`BUG-0970`](backlog/bugs/BUG-0970-bitunix-close-all-without-symbol-fails.md) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
 
 **Why it is here:** Agents never open or close live positions, while the fix PR
 flips `BUG-0970` to `status: done` on merge (required by CI). The live
@@ -1427,7 +1427,7 @@ account-holder check still needs a tracked place until verified on Bitunix live.
 
 ## 40. Live Bitunix verification for BUG-0953 (bracket market order + rejection surfacing)
 
-**From:** [`BUG-0953`](backlog/bugs/BUG-0953-bitunix-bracket-order-10002-502.md).
+**From:** [`BUG-0953`](backlog/bugs/BUG-0953-bitunix-bracket-order-10002-502.md) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
 
 **Why it is here:** Agents never place live orders, while the fix PR flips
 `BUG-0953` to `status: done` on merge (required by CI). The live account-holder
@@ -1446,7 +1446,7 @@ tracked place until verified on Bitunix live.
 
 ## 41. Live Bitunix verification for BUG-0969 (chart TP/SL drag modify + error surfacing)
 
-**From:** [`BUG-0969`](backlog/bugs/BUG-0969-chart-tpsl-drag-modify-fails-with-generic-error.md).
+**From:** [`BUG-0969`](backlog/bugs/BUG-0969-chart-tpsl-drag-modify-fails-with-generic-error.md) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
 
 **Why it is here:** Agents never place or modify live orders, while the fix PR
 flips `BUG-0969` to `status: done` on merge (required by CI). The live
