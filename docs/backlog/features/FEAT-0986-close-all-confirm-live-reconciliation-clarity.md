@@ -2,7 +2,9 @@
 id: FEAT-0986
 title: Clarify live exchange reconciliation in account-wide Close All confirmation
 type: feature
-status: ready
+status: done
+assignee: antigravity
+branch: feature/feat-0986-close-all-confirm-clarity
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -39,14 +41,14 @@ symbol-scoped Close All (`scopedSymbol` set) and
 
 ## Acceptance criteria
 
-- [ ] `src/locales/locales/en.json`, `src/locales/locales/de.json`, and
+- [x] `src/locales/locales/en.json`, `src/locales/locales/de.json`, and
       `src/locales/schema.d.ts` define `trade.closeAllConfirmAccountWideMessage`
       with `{count}` and `{notional}` placeholders
-- [ ] `src/stores/closeAllFlow.ts` uses `trade.closeAllConfirmAccountWideMessage`
+- [x] `src/stores/closeAllFlow.ts` uses `trade.closeAllConfirmAccountWideMessage`
       when `!scopedSymbol && inScope.length > 0`, `trade.closeAllConfirmMessage`
       when `scopedSymbol` is provided, and `trade.closeAllConfirmVerifyMessage`
       when `!scopedSymbol && inScope.length === 0`
-- [ ] Unit tests in `src/stores/closeAllFlow.test.ts` assert the exact
+- [x] Unit tests in `src/stores/closeAllFlow.test.ts` assert the exact
       confirmation copy for all three branches
 
 ## Out of scope

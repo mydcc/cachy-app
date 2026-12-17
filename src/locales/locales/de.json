@@ -5617,6 +5617,7 @@
     "closeAllSuccess": "Alle {count} Positionen geschlossen.",
     "closeAllConfirmTitle": "Alle Positionen schließen?",
     "closeAllConfirmMessage": "Dies schließt {count} Position(en) mit einem Gesamt-Notional von {notional} USDT zum Marktpreis. Dies kann nicht rückgängig gemacht werden.",
+    "closeAllConfirmAccountWideMessage": "Dies schließt {count} zwischengespeicherte Position(en) mit einem Gesamt-Notional von {notional} USDT zum Marktpreis und prüft die Börse live, um auch weitere offene Positionen auf diesem Konto zu schließen. Dies kann nicht rückgängig gemacht werden.",
     "closeAllConfirmVerifyMessage": "Lokal sind derzeit keine offenen Positionen im Cache, aber anderswo geöffnete oder durch Sync verzögerte Positionen können auf der Börse bestehen. Börse prüfen und alle offenen Positionen zum Marktpreis schließen? Dies kann nicht rückgängig gemacht werden.",
     "invalidSymbol": "Ungültiges Handelspaar.",
     "fetchFailed": "Abrufen fehlgeschlagen",

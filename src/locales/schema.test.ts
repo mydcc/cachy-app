@@ -226,6 +226,38 @@ describe("dashboard.alerts rule actions (FEAT-0746)", () => {
     });
 });
 
+describe("trade.closeAllConfirm* DE/EN parity and placeholders (FEAT-0986)", () => {
+    it("keeps {count} and {notional} placeholders in the counted confirmation keys in both languages", () => {
+        const countedKeys = [
+            "trade.closeAllConfirmMessage",
+            "trade.closeAllConfirmAccountWideMessage",
+        ];
+
+        for (const key of countedKeys) {
+            const enVal = pick(en, key);
+            const deVal = pick(de, key);
+            expect(typeof enVal, `missing EN ${key}`).toBe("string");
+            expect(typeof deVal, `missing DE ${key}`).toBe("string");
+            expect(enVal, `en ${key} {count}`).toContain("{count}");
+            expect(enVal, `en ${key} {notional}`).toContain("{notional}");
+            expect(deVal, `de ${key} {count}`).toContain("{count}");
+            expect(deVal, `de ${key} {notional}`).toContain("{notional}");
+        }
+    });
+
+    it("keeps trade.closeAllConfirmVerifyMessage non-empty and placeholder-free in both languages", () => {
+        const key = "trade.closeAllConfirmVerifyMessage";
+        const enVal = pick(en, key);
+        const deVal = pick(de, key);
+        expect(typeof enVal, `missing EN ${key}`).toBe("string");
+        expect(typeof deVal, `missing DE ${key}`).toBe("string");
+        expect(enVal, `empty EN ${key}`).not.toBe("");
+        expect(deVal, `empty DE ${key}`).not.toBe("");
+        expect(enVal, `en ${key} placeholders`).not.toMatch(/\{[^}]+\}/);
+        expect(deVal, `de ${key} placeholders`).not.toMatch(/\{[^}]+\}/);
+    });
+});
+
 describe("full DE/EN key parity", () => {
     it("carries the same key set in both languages", () => {
         // The per-prefix tests above cover the areas that broke historically.
