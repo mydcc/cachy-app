@@ -2,7 +2,7 @@
 id: FEAT-0981
 title: Name refused fields readably and tie errors to their inputs in the alert composer and grid editor
 type: feature
-status: in-progress
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,8 +10,6 @@ area: alerts
 data_class: none
 adr: none
 depends_on: [FEAT-0980]
-assignee: opencode
-branch: feature/alert-desk-error-messages
 ---
 
 # FEAT-0981 — Readable refusals in the alert composer and grid editor
