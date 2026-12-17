@@ -34,6 +34,7 @@ import { marketState } from "../stores/market.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { effectsState } from "../stores/effects.svelte";
 import { safeJsonParse } from "../utils/safeJson";
+import { getDisplayMessage, type Translate } from "../utils/errorUtils";
 import {
     BitunixPositionTierResponseSchema,
 } from "../types/apiSchemas";
@@ -85,6 +86,8 @@ import { BitunixApiError, TRADE_ERRORS, OrderStatusUnknownError } from "./trade/
 
 /** Client-side deadline (ms) for mutating order requests (PA-01). */
 const ORDER_DEADLINE_MS = 15_000;
+/** Spacing (ms) between live Bitunix `close_all_position` calls (1 req/sec/uid, BUG-0970). */
+const BITUNIX_CLOSE_ALL_PACE_MS = 1_050;
 import type { TpSlOrder, PlaceOrderParams, ModifyOrderParams } from "./trade/tradeParams";
 import type { TradingPairInfo } from "../stores/market/types";
 // Payload validation/serialization and the intent builder (FEAT-0342). The
@@ -382,6 +385,10 @@ class TradeService {
         closePosition: (params) => this.closePosition(params),
         cachedPositions: () => this.cachedPositions(),
         reportCloseAllFailure: (symbol, cause) => this.reportCloseAllFailure(symbol, cause),
+        paceBulkClose: () =>
+            this.paperMode
+                ? Promise.resolve()
+                : new Promise((resolve) => setTimeout(resolve, BITUNIX_CLOSE_ALL_PACE_MS)),
     });
 
     /**
@@ -1093,13 +1100,51 @@ class TradeService {
     }
 
     /**
-     * Catch-tail of the close-all path: the generic failure toast, then the
-     * throw. Translation is the owner's job, exactly as the order gate's
-     * refusal keys are translated in `gatedRequest`.
+     * Resolves a human-readable cause for close-all failure toasts/logs
+     * (BUG-0970): prefers localized `OrderRefusedError` wording and
+     * `BitunixApiError.rawMessage`, translates known i18n keys, and returns
+     * `""` when no meaningful reason exists.
+     */
+    private formatCloseAllReason(cause: unknown): string {
+        const t = get(_) as Translate;
+        const raw = getDisplayMessage(cause, t).trim();
+        if (!raw || raw === "undefined" || raw === "null") return "";
+        if (/^SIGNING_[A-Z_]+$/.test(raw)) {
+            return t("apiErrors.generic" as import("../locales/schema").TranslationKey);
+        }
+        if (/^(apiErrors|tradeErrors|trade|bitunixErrors|orderGate)\.[a-zA-Z0-9_.]+$/.test(raw)) {
+            const translated = t(raw as import("../locales/schema").TranslationKey);
+            if (translated && translated !== raw) return translated;
+        }
+        return raw;
+    }
+
+    /**
+     * Catch-tail of the close-all path: toast with the real venue/gate cause
+     * when available, then throw. Translation is the owner's job, exactly as
+     * the order gate's refusal keys are translated in `gatedRequest`.
      */
     private reportCloseAllFailure(symbol: string | undefined, cause: unknown): never {
         const failedSymbols = symbol || "all";
-        toastService.error(get(_)("trade.closeAllFailed" as import("../locales/schema").TranslationKey, { values: { failedSymbols } }));
+        const reason = this.formatCloseAllReason(cause);
+        logger.error(
+            "market",
+            `[CloseAll] Close-all failed for ${failedSymbols}${reason ? `: ${reason}` : ""}`,
+            cause,
+        );
+        if (reason) {
+            toastService.error(
+                get(_)("trade.closeAllFailedWithReason" as import("../locales/schema").TranslationKey, {
+                    values: { failedSymbols, reason },
+                }),
+            );
+        } else {
+            toastService.error(
+                get(_)("trade.closeAllFailed" as import("../locales/schema").TranslationKey, {
+                    values: { failedSymbols },
+                }),
+            );
+        }
         throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause });
     }
 
@@ -1203,16 +1248,41 @@ class TradeService {
         leftover: string[];
         unverified: boolean;
         symbol?: string;
+        failureCauses?: unknown[];
     }): never {
-        const { failedCount, failedSymbols, leftover, unverified, symbol } = args;
+        const { failedCount, failedSymbols, leftover, unverified, symbol, failureCauses } = args;
         const names = [...new Set([...failedSymbols, ...leftover])];
         if (unverified && failedCount === 0 && leftover.length === 0) {
             logger.error("market", "[CloseAll] Closes sent but flat could not be confirmed");
             toastService.error(get(_)("trade.closeAllUnverified" as import("../locales/schema").TranslationKey, { values: { scope: symbol || "all" } }));
         } else {
             const joined = names.join(", ");
-            logger.error("market", `[CloseAll] Failed to close ${failedCount} positions, ${leftover.length} still open: ${joined}`);
-            toastService.error(get(_)("trade.closeAllFailed" as import("../locales/schema").TranslationKey, { values: { failedSymbols: joined || symbol || "all" } }));
+            const reasons = [
+                ...new Set(
+                    (failureCauses ?? [])
+                        .map((cause) => this.formatCloseAllReason(cause))
+                        .filter((r) => r.length > 0),
+                ),
+            ];
+            const reason = reasons.join("; ");
+            logger.error(
+                "market",
+                `[CloseAll] Failed to close ${failedCount} positions, ${leftover.length} still open: ${joined}${reason ? ` (${reason})` : ""}`,
+            );
+            const scope = joined || symbol || "all";
+            if (reason) {
+                toastService.error(
+                    get(_)("trade.closeAllFailedWithReason" as import("../locales/schema").TranslationKey, {
+                        values: { failedSymbols: scope, reason },
+                    }),
+                );
+            } else {
+                toastService.error(
+                    get(_)("trade.closeAllFailed" as import("../locales/schema").TranslationKey, {
+                        values: { failedSymbols: scope },
+                    }),
+                );
+            }
         }
         throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED);
     }

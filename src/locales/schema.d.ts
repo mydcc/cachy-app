@@ -4486,6 +4486,7 @@ export type TranslationKey =
   | "orderGate.liveGridHoldsSide"
   | "trade.closeAbortedSafety"
   | "trade.closeAllFailed"
+  | "trade.closeAllFailedWithReason"
   | "trade.closeAllUnverified"
   | "trade.closeAllEmpty"
   | "trade.closeAllSuccess"

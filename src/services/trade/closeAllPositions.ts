@@ -54,42 +54,51 @@ export interface CloseAllPositionsPorts {
         leftover: string[];
         unverified: boolean;
         symbol?: string;
+        /** Underlying errors from failed per-symbol closes, for toast/log display. */
+        failureCauses?: unknown[];
     }): void;
     /** The single-close lane; the fallback path flattens through it. */
     closePosition(params: ClosePositionParams): Promise<unknown>;
     /** Cached book for the no-keys best-effort path (owner-side). */
     cachedPositions(): OMSPosition[];
-    /** Catch-tail: generic failure toast, then throws (owner-side). */
+    /** Catch-tail: failure toast with cause, then throws (owner-side). */
     reportCloseAllFailure(symbol: string | undefined, cause: unknown): void;
+    /**
+     * Optional spacing between sequential native `close-all-positions` calls
+     * when account-wide Bitunix flatten spans multiple symbols (rate limit:
+     * 1 req/sec/uid, docs/bitunix-api/07_trade.md). Omitted in paper/tests.
+     */
+    paceBulkClose?: () => Promise<void>;
 }
 
 export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
     async function closeAllPositions(symbol?: string) {
-        logger.log("market", `[CloseAll] Closing all positions${symbol ? ` for ${symbol}` : ""}`);
+        const scopedSymbol = symbol?.trim() || undefined;
+        logger.log("market", `[CloseAll] Closing all positions${scopedSymbol ? ` for ${scopedSymbol}` : ""}`);
         try {
             const provider = ports.activeVenue();
-            if (provider === "bitunix") {
+            if (provider === "bitunix" && scopedSymbol) {
                 const result = await ports.gatedRequest({
                     kind: "bulk",
                     endpoint: "/api/orders",
                     payload: {
                         type: "close-all-positions",
-                        symbol: symbol || undefined,
+                        symbol: scopedSymbol,
                     },
-                    displayed: symbol ? { symbol } : {},
+                    displayed: { symbol: scopedSymbol },
                 });
                 // The venue enumerates, so the work list cannot be stale —
                 // but a mid-flatten race (opened during the run) and a
                 // partial fill apply to this path too. Same guarantee as the
                 // fallback: no success reported while anything remains open.
-                const { leftover, unverified } = await ports.verifyFlat(provider, symbol);
+                const { leftover, unverified } = await ports.verifyFlat(provider, scopedSymbol);
                 if (leftover.length > 0 || unverified) {
                     ports.reportFlattenShortfall({
                         failedCount: 0,
                         failedSymbols: [],
                         leftover,
                         unverified,
-                        symbol,
+                        symbol: scopedSymbol,
                     });
                     // Unreachable under the port contract (the report
                     // throws) — the fallthrough guard if a future port ever
@@ -98,6 +107,65 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
                     throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED);
                 }
                 return result;
+            }
+
+            if (provider === "bitunix") {
+                // BUG-0970: Bitunix documents `symbol` as optional on
+                // `POST /api/v1/futures/trade/close_all_position`, but live
+                // rejects `{}` with 10002 (Parameter Error) and enforces
+                // 1 req/sec/uid. Enumerate open symbols from an exchange-fresh
+                // read and call the same native endpoint sequentially per
+                // unique symbol (one call closes both long and short on that
+                // symbol), continuing past individual failures and always
+                // verifying flat afterwards.
+                const fresh = await ports.readFreshPositions(provider);
+                const symbols = [
+                    ...new Set(
+                        (fresh ?? ports.cachedPositions())
+                            .map((p) => p.symbol)
+                            .filter((s): s is string => Boolean(s)),
+                    ),
+                ];
+
+                const results: unknown[] = [];
+                const failedSymbols: string[] = [];
+                const failureCauses: unknown[] = [];
+
+                for (let i = 0; i < symbols.length; i++) {
+                    if (i > 0 && ports.paceBulkClose) {
+                        await ports.paceBulkClose();
+                    }
+                    const sym = symbols[i];
+                    try {
+                        const res = await ports.gatedRequest({
+                            kind: "bulk",
+                            endpoint: "/api/orders",
+                            payload: {
+                                type: "close-all-positions",
+                                symbol: sym,
+                            },
+                            displayed: { symbol: sym },
+                        });
+                        results.push(res);
+                    } catch (err) {
+                        failedSymbols.push(sym);
+                        failureCauses.push(err);
+                    }
+                }
+
+                const { leftover, unverified } = await ports.verifyFlat(provider, undefined);
+                if (failedSymbols.length > 0 || leftover.length > 0 || unverified) {
+                    ports.reportFlattenShortfall({
+                        failedCount: failedSymbols.length,
+                        failedSymbols,
+                        leftover,
+                        unverified,
+                        symbol: undefined,
+                        failureCauses,
+                    });
+                    throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED);
+                }
+                return results;
             }
 
             /*
@@ -118,7 +186,7 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
             // refuse at signing) and let verification report unverified.
             const fresh = await ports.readFreshPositions(provider);
             const toClose = (fresh ?? ports.cachedPositions())
-                .filter((p) => !symbol || p.symbol === symbol)
+                .filter((p) => !scopedSymbol || p.symbol === scopedSymbol)
                 .map((p) => ({
                     symbol: p.symbol,
                     positionSide: (p.side.toLowerCase() === "short" ? "short" : "long") as
@@ -129,7 +197,7 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
             );
             const results = await Promise.allSettled(promises);
 
-            const failures = results.filter((r) => r.status === "rejected");
+            const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
             const failedSymbols = [
                 ...new Set(
                     results
@@ -137,15 +205,17 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
                         .filter((s): s is string => s !== null),
                 ),
             ];
+            const failureCauses = failures.map((f) => f.reason);
 
-            const { leftover, unverified } = await ports.verifyFlat(provider, symbol);
+            const { leftover, unverified } = await ports.verifyFlat(provider, scopedSymbol);
             if (failures.length > 0 || leftover.length > 0 || unverified) {
                 ports.reportFlattenShortfall({
                     failedCount: failures.length,
                     failedSymbols,
                     leftover,
                     unverified,
-                    symbol,
+                    symbol: scopedSymbol,
+                    failureCauses,
                 });
                 // Same fallthrough guard as the native path above.
                 throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED);
@@ -157,8 +227,7 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
             // toast) — rethrow untouched so the trader is not toasted twice,
             // once with names and once without.
             if (e instanceof Error && e.message === TRADE_ERRORS.CLOSE_ALL_FAILED) throw e;
-            logger.error("market", "[CloseAll] Failed to close all positions", e);
-            ports.reportCloseAllFailure(symbol, e);
+            ports.reportCloseAllFailure(scopedSymbol, e);
             // Same fallthrough guard: the report throws under its contract.
             throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause: e });
         }

@@ -17,10 +17,11 @@
 
 import { migrateAccounts } from "../stores/settings/accounts";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { tradeService } from "./tradeService";
+import { tradeService, BitunixApiError } from "./tradeService";
 import { omsService } from "./omsService";
 import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
 import { toastService } from "./toastService.svelte";
+import { OrderRefusedError } from "./orderGate";
 import { Decimal } from "decimal.js";
 import type { NormalizedOrder } from "./types";
 
@@ -146,8 +147,7 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
       const signedRequestSpy = vi
         .spyOn(tradeService, "signedRequest")
         .mockResolvedValue({ success: true });
-      // The venue said success, but the post-flatten read still sees ETHUSDT.
-      vi.mocked(exchangeSignedFetch).mockResolvedValueOnce({
+      const ethPositionResponse = {
         json: async () => ({
           success: true,
           data: {
@@ -164,15 +164,117 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
             ],
           },
         }),
-      } as unknown as Response);
+      } as unknown as Response;
+      // Pre-close fresh read sees ETHUSDT; post-flatten verifyFlat still sees ETHUSDT.
+      vi.mocked(exchangeSignedFetch)
+        .mockResolvedValueOnce(ethPositionResponse)
+        .mockResolvedValueOnce(ethPositionResponse);
 
       await expect(tradeService.closeAllPositions()).rejects.toThrow("trade.closeAllFailed");
       expect(signedRequestSpy).toHaveBeenCalledTimes(1);
+      expect(signedRequestSpy).toHaveBeenCalledWith(
+        "/api/orders",
+        { type: "close-all-positions", symbol: "ETHUSDT" },
+        GATE_PASS,
+        undefined,
+        undefined,
+      );
       expect(vi.mocked(toastService.error)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(toastService.error)).toHaveBeenCalledWith(
         expect.stringContaining("ETHUSDT"),
       );
       signedRequestSpy.mockRestore();
+    });
+
+    it("BUG-0970: surfaces the raw Bitunix venue error in the failure toast instead of only the scope", async () => {
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValue(
+          new BitunixApiError(10002, "apiErrors.generic", "Parameter Error"),
+        );
+
+      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow(
+        "trade.closeAllFailed",
+      );
+      expect(vi.mocked(toastService.error)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(toastService.error)).toHaveBeenCalledWith(
+        expect.stringContaining("Parameter Error"),
+      );
+      signedRequestSpy.mockRestore();
+    });
+
+    it("BUG-0970: surfaces the OrderRefusedError reason in the account-wide shortfall toast", async () => {
+      vi.mocked(exchangeSignedFetch)
+        .mockResolvedValueOnce({
+          json: async () => ({
+            success: true,
+            data: {
+              positions: [
+                {
+                  symbol: "ETHUSDT",
+                  side: "LONG",
+                  size: "1",
+                  entryPrice: "3000",
+                  markPrice: "3100",
+                  leverage: "10",
+                  marginMode: "cross",
+                },
+              ],
+            },
+          }),
+        } as unknown as Response)
+        .mockResolvedValueOnce({
+          json: async () => ({
+            success: true,
+            data: {
+              positions: [
+                {
+                  symbol: "ETHUSDT",
+                  side: "LONG",
+                  size: "1",
+                  entryPrice: "3000",
+                  markPrice: "3100",
+                  leverage: "10",
+                  marginMode: "cross",
+                },
+              ],
+            },
+          }),
+        } as unknown as Response);
+
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValue(
+          new OrderRefusedError({
+            field: "symbol",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+            values: { field: "symbol" },
+          }),
+        );
+
+      await expect(tradeService.closeAllPositions()).rejects.toThrow(
+        "trade.closeAllFailed",
+      );
+      expect(vi.mocked(toastService.error)).toHaveBeenCalledTimes(1);
+      const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+      expect(toastMsg).toContain("ETHUSDT");
+      expect(toastMsg).toContain("missing");
+      signedRequestSpy.mockRestore();
+    });
+
+    it("BUG-0970: translates trade.fetchFailed instead of leaking raw i18n key when pre-close read fails", async () => {
+      vi.mocked(exchangeSignedFetch).mockResolvedValueOnce({
+        json: async () => ({ success: false }),
+      } as unknown as Response);
+
+      await expect(tradeService.closeAllPositions()).rejects.toThrow(
+        "trade.closeAllFailed",
+      );
+      expect(vi.mocked(toastService.error)).toHaveBeenCalledTimes(1);
+      const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+      expect(toastMsg).toContain("Fetch failed");
+      expect(toastMsg).not.toContain("trade.fetchFailed");
     });
   });
 

@@ -1407,3 +1407,20 @@ needs a tracked place until verified on Bitunix live.
 - Note any live resting-close `modifyOrder` margin refusals (if observed, derive
   reduce-only exemption from `tradeSide`/grid `clientId` in a follow-up).
 - Once verified, mark this entry resolved (`✅`).
+
+## 39. Live Bitunix verification for BUG-0970 (account-wide Close All without symbol)
+
+**From:** [`BUG-0970`](backlog/bugs/BUG-0970-bitunix-close-all-without-symbol-fails.md).
+
+**Why it is here:** Agents never open or close live positions, while the fix PR
+flips `BUG-0970` to `status: done` on merge (required by CI). The live
+account-holder check still needs a tracked place until verified on Bitunix live.
+
+**Action needed (account holder):**
+- Open one (or two across distinct symbols) small Bitunix live position(s) and
+  trigger account-wide Close All (without symbol). Confirm all positions close
+  cleanly and `verifyFlat` confirms flat without error 10002 or rate-limit
+  errors.
+- If a failure occurs, verify the toast surfaces the concrete venue/gate reason
+  instead of only `"Close-All fehlgeschlagen für: all"`.
+- Once verified, mark this entry resolved (`✅`).
