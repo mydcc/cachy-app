@@ -43,7 +43,14 @@ function lookup(key: string): string {
 vi.mock("../../locales/i18n", async () => {
     const { readable: r } = await import("svelte/store");
     return {
-        _: r((key: string) => lookup(key) ?? key),
+        _: r((key: string, options?: { values?: Record<string, unknown> }) => {
+            const template = lookup(key);
+            if (template === undefined) return key;
+            if (!options?.values) return template;
+            return template.replace(/\{(\w+)\}/g, (_, k) =>
+                String(options.values?.[k] ?? `{${k}}`),
+            );
+        }),
         locale: r("en"),
         setLocale: vi.fn(),
     };
@@ -51,8 +58,18 @@ vi.mock("../../locales/i18n", async () => {
 
 /** The transport the modal ultimately calls. */
 const modifyTpSlOrder = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
+const exchangeControl = vi.hoisted(() => ({ id: "bitget" as "bitunix" | "bitget" }));
 vi.mock("../../services/exchange", () => ({
-    activeExchange: () => ({ trading: { modifyTpSlOrder } }),
+    activeExchange: () => ({ id: exchangeControl.id, trading: { modifyTpSlOrder } }),
+}));
+
+const paperControl = vi.hoisted(() => ({ enabled: false }));
+vi.mock("../../stores/paperTrading.svelte", () => ({
+    paperState: {
+        get enabled() {
+            return paperControl.enabled;
+        },
+    },
 }));
 
 /** Entry 100, 10x, 2 contracts long — the fixture the other two tests use. */
@@ -88,6 +105,7 @@ vi.mock("./ModalFrame.svelte", async () => ({
 import TpSlEditModal from "./TpSlEditModal.svelte";
 import { marketState } from "../../stores/market.svelte";
 import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
+import { BitunixApiError } from "../../services/trade/tradeErrors";
 
 const OPEN_POSITION = {
     positionId: "p-1",
@@ -111,6 +129,8 @@ let component: Record<string, unknown> | null = null;
 
 beforeEach(() => {
     vi.clearAllMocks();
+    exchangeControl.id = "bitget";
+    paperControl.enabled = false;
     // The live price levels are judged against (BUG-0881).
     (marketState as unknown as { data: unknown }).data = { BTCUSDT: { markPrice: new Decimal(100), markPriceUpdatedAt: Date.now(), lastPrice: new Decimal(100), lastPriceUpdatedAt: Date.now() } };
     positions.current = [];
@@ -450,5 +470,251 @@ describe("BUG-0666 — saving the edit modal obeys the modify-order policy", () 
         await settleAsync();
 
         expect(modifyTpSlOrder).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("BUG-0983 — synthetic leg id refusal and unified venue error formatting", () => {
+    beforeEach(() => {
+        positions.current = [OPEN_POSITION];
+        exchangeControl.id = "bitunix";
+        paperControl.enabled = false;
+        confirmationPolicyStore.reset();
+    });
+
+    afterEach(() => {
+        confirmationPolicyStore.reset();
+    });
+
+    function dialogButton(label: string): HTMLButtonElement | null {
+        return (
+            [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+                (b) => b.textContent?.trim() === label,
+            ) ?? null
+        );
+    }
+
+    it("refuses unresolvable synthetic leg ids locally before confirmation or venue call (SL and TP)", async () => {
+        confirmationPolicyStore.setRequired("modify-order", true);
+
+        // SL leg with non-numeric synthetic id and no sourceOrderId
+        render({
+            orderId: "abc-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(dialogButton(lookup("settings.confirmations.dialog.confirm"))).toBeNull();
+        const slError = host.textContent ?? "";
+        expect(slError).toContain("Cannot update SL: order reference is unavailable.");
+        expect(slError).not.toContain("{field}");
+        expect(slError).not.toContain("from chart");
+
+        // Unmount and verify TP leg refusal interpolates "TP"
+        if (component) unmount(component);
+        component = null;
+        render({
+            orderId: "abc-tp",
+            symbol: "BTCUSDT",
+            planType: "PROFIT",
+            triggerPrice: "110",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(dialogButton(lookup("settings.confirmations.dialog.confirm"))).toBeNull();
+        const tpError = host.textContent ?? "";
+        expect(tpError).toContain("Cannot update TP: order reference is unavailable.");
+        expect(tpError).not.toContain("{field}");
+        expect(tpError).not.toContain("from chart");
+    });
+
+    it("refuses wrong-leg synthetic ids and non-numeric live Bitunix ids while allowing paper mode ids", async () => {
+        // Wrong-leg suffix on SL plan
+        render({
+            orderId: "9001-tp",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(host.textContent ?? "").toContain("Cannot update SL: order reference is unavailable.");
+
+        // Non-numeric stale paper id on live Bitunix is refused
+        if (component) unmount(component);
+        component = null;
+        render({
+            orderId: "paper-tpsl-3",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(host.textContent ?? "").toContain("Cannot update SL: order reference is unavailable.");
+
+        // Same plain paper id succeeds in paper mode
+        if (component) unmount(component);
+        component = null;
+        paperControl.enabled = true;
+        render({
+            orderId: "paper-tpsl-3",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "paper-tpsl-3",
+                planType: "LOSS",
+            }),
+        );
+    });
+
+    it("preserves sourceOrderId precedence and numeric stripLegSuffix fallback on happy paths", async () => {
+        // 1. sourceOrderId wins over synthetic orderId
+        render({
+            orderId: "9001-sl",
+            sourceOrderId: "9001",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledTimes(1);
+        expect(modifyTpSlOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "9001",
+                planType: "LOSS",
+            }),
+        );
+
+        // 2. Numeric leg id without sourceOrderId strips -sl -> "9001"
+        modifyTpSlOrder.mockClear();
+        if (component) unmount(component);
+        component = null;
+        render({
+            orderId: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledTimes(1);
+        expect(modifyTpSlOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "9001",
+                planType: "LOSS",
+            }),
+        );
+    });
+
+    it("surfaces API Error (10002) for code-only BitunixApiError and localized apiErrors.generic for sentinel -1", async () => {
+        const generic = lookup("apiErrors.generic");
+        render({
+            orderId: "9001-sl",
+            sourceOrderId: "9001",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+
+        modifyTpSlOrder.mockRejectedValueOnce(new BitunixApiError("10002", "apiErrors.generic"));
+        saveButton().click();
+        await settleAsync();
+
+        const errorEl = () => host.querySelector<HTMLElement>(".text-xs.text-\\[var\\(--danger-ink\\)\\]");
+        expect(errorEl()?.textContent?.trim()).toBe("API Error (10002)");
+        expect(host.textContent ?? "").not.toContain("apiErrors.generic");
+
+        modifyTpSlOrder.mockRejectedValueOnce(new BitunixApiError(-1, "apiErrors.generic"));
+        saveButton().click();
+        await settleAsync();
+
+        expect(errorEl()?.textContent?.trim()).toBe(generic);
+        expect(host.textContent ?? "").not.toContain("apiErrors.generic");
+    });
+
+    it("handles apiErrors.invalidResponse, Unknown API Error fallback, and whole-output sensitive-token masking", async () => {
+        const generic = lookup("apiErrors.generic");
+        const invalidResp = lookup("apiErrors.invalidResponse");
+        const modifyFailed = lookup("errors.modifyFailed");
+        const hex = "deadbeef0123456789abcdef01234567";
+        const errorEl = () => host.querySelector<HTMLElement>(".text-xs.text-\\[var\\(--danger-ink\\)\\]");
+
+        render({
+            orderId: "9001-sl",
+            sourceOrderId: "9001",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+
+        // 1. apiErrors.invalidResponse with HTTP status vs sentinel -1
+        modifyTpSlOrder.mockRejectedValueOnce(new BitunixApiError(502, "apiErrors.invalidResponse"));
+        saveButton().click();
+        await settleAsync();
+        expect(errorEl()?.textContent?.trim()).toBe("API Error (502)");
+
+        modifyTpSlOrder.mockRejectedValueOnce(new BitunixApiError(-1, "apiErrors.invalidResponse"));
+        saveButton().click();
+        await settleAsync();
+        expect(errorEl()?.textContent?.trim()).toBe(invalidResp);
+
+        // 2. Sentinel "Unknown API Error" -> localized errors.modifyFailed
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError(-1, "apiErrors.generic", "Unknown API Error"),
+        );
+        saveButton().click();
+        await settleAsync();
+        expect(errorEl()?.textContent?.trim()).toBe(modifyFailed);
+
+        // 3. Sensitive tokens (SIGNING_*, Bearer, >=32-char hex) masked to exact localized apiErrors.generic
+        for (const [sensitiveMsg, leaked] of [
+            ["Prefix SIGNING_ERR_401 suffix", "SIGNING_ERR_401"],
+            ["Upstream Bearer secret.jwt.token rejected", "secret.jwt.token"],
+            [`Digest ${hex} invalid`, hex],
+        ] as const) {
+            modifyTpSlOrder.mockRejectedValueOnce(
+                new BitunixApiError(500, "apiErrors.generic", sensitiveMsg),
+            );
+            saveButton().click();
+            await settleAsync();
+            expect(errorEl()?.textContent?.trim()).toBe(generic);
+            expect(errorEl()?.textContent ?? "").not.toContain(leaked);
+        }
+
+        // 4. Overlong venue message is capped at 200 chars with trailing ellipsis
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError(10002, "apiErrors.generic", "X".repeat(250)),
+        );
+        saveButton().click();
+        await settleAsync();
+        expect(errorEl()?.textContent?.trim()).toBe(`${"X".repeat(199)}…`);
     });
 });

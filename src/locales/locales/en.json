@@ -5380,7 +5380,8 @@
     "flashCloseFailed": "Flash Close Failed: {msg}",
     "tpSlUpdated": "TP/SL updated",
     "tpSlUpdateFailed": "TP/SL update failed: {msg}",
-    "tpSlDragUnresolvableId": "Cannot update {field} from chart: order reference is unavailable. Please refresh or use the TP/SL edit dialog."
+    "tpSlDragUnresolvableId": "Cannot update {field} from chart: order reference is unavailable. Please refresh or use the TP/SL edit dialog.",
+    "tpSlEditUnresolvableId": "Cannot update {field}: order reference is unavailable. Please refresh your orders and try again."
   },
   "workerErrors": {
     "eventError": "Worker Error Event",

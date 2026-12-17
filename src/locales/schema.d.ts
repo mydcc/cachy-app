@@ -4530,6 +4530,7 @@ export type TranslationKey =
   | "trade.tpSlUpdated"
   | "trade.tpSlUpdateFailed"
   | "trade.tpSlDragUnresolvableId"
+  | "trade.tpSlEditUnresolvableId"
   | "workerErrors.eventError"
   | "workerErrors.notAvailable"
   | "workerErrors.timeout"

@@ -19,7 +19,8 @@
   import { Decimal } from "decimal.js";
   import { get } from "svelte/store";
   import { activeExchange, type TpSlOrder } from "../../services/exchange";
-  import { getDisplayMessage } from "../../utils/errorUtils";
+  import { resolveTpSlDragOrderId } from "../../services/tpslNormalize";
+  import { formatVenueActionError } from "../../utils/errorUtils";
   import { _ } from "../../locales/i18n";
   import ModalFrame from "./ModalFrame.svelte";
   import ActiveAccountChip from "./ActiveAccountChip.svelte";
@@ -200,17 +201,33 @@
       return;
     }
 
+    // BUG-0983: resolve the venue order id fail-closed before confirmation or
+    // transport so synthetic `<id>-tp` / `<id>-sl` leg ids without
+    // `sourceOrderId` (or non-numeric stale ids on live Bitunix) are never
+    // forwarded verbatim to the venue.
+    const field = order.planType === "PROFIT" ? "TP" : "SL";
+    const leg = order.planType === "PROFIT" ? "tp" : "sl";
+    const candidateOrderId = order.orderId || order.id || order.planId || "";
+    const resolution = resolveTpSlDragOrderId(
+      candidateOrderId,
+      leg,
+      order.sourceOrderId,
+      {
+        requireNumeric: !paperState.enabled && activeExchange().id === "bitunix",
+      },
+    );
+    if (!resolution.ok) {
+      error = get(_)("trade.tpSlEditUnresolvableId", { values: { field } });
+      return;
+    }
+
     // BUG-0666: the modify goes out unconfirmed unless the dialog asked.
     // Validation runs first and the confirm second. The validated payload
     // is frozen into `pendingSave` here — the confirm consumes the snapshot,
     // so nothing typed behind the open dialog (or swapped by the parent)
     // can reach the venue unvalidated.
     const snapshot = {
-      // `sourceOrderId` first (BUG-0292): on a normalised plan, `orderId`
-      // is the leg id this app invented ("123-tp") and the venue has never
-      // seen it. The row id it was split from is the one that modifies
-      // something.
-      orderId: order.sourceOrderId || order.orderId || order.id || order.planId || "",
+      orderId: resolution.orderId,
       symbol: order.symbol,
       planType: order.planType,
       triggerPrice: String(triggerPrice),
@@ -254,9 +271,16 @@
       });
       onsuccess?.();
     } catch (e: unknown) {
-      // Prefer rawMessage on BitunixApiError — `e.message` carries the i18n
-      // key "apiErrors.generic" and would render as a literal string otherwise.
-      error = getDisplayMessage(e, $_) || $_("errors.modifyFailed");
+      // BUG-0983 / FEAT-0985: share the TP/SL venue action error policy
+      // (code fallback for code-only BitunixApiError, localized generic keys,
+      // 200-char cap, and sensitive-token masking).
+      error = formatVenueActionError(e, {
+        t: get(_),
+        maxLength: 200,
+        useCodeFallback: true,
+        translateGenericKeys: ["apiErrors.generic", "apiErrors.invalidResponse"],
+        fallbackKey: "errors.modifyFailed",
+      });
     } finally {
       loading = false;
     }

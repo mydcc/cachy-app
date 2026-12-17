@@ -2,7 +2,9 @@
 id: BUG-0983
 title: TpSlEditModal forwards unstripped leg ids without sourceOrderId and shows literal apiErrors.generic for code-only errors
 type: bug
-status: ready
+status: done
+assignee: antigravity
+branch: fix/bug-0983-tpsl-edit-modal-id-and-error
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -70,11 +72,11 @@ unified venue action error formatter (`formatVenueActionError`, `FEAT-0985`).
 
 ## Acceptance criteria
 
-- [ ] A component test reproduces forwarding a synthetic leg id when
+- [x] A component test reproduces forwarding a synthetic leg id when
       `sourceOrderId` is absent and fails without the fix
-- [ ] A component test reproduces rendering literal `apiErrors.generic` for a
+- [x] A component test reproduces rendering literal `apiErrors.generic` for a
       code-only `BitunixApiError` in `TpSlEditModal` and fails without the fix
-- [ ] Both tests pass with the fix: unresolvable synthetic leg ids are refused
+- [x] Both tests pass with the fix: unresolvable synthetic leg ids are refused
       locally before confirmation/transport with localized
       `trade.tpSlEditUnresolvableId` interpolated with `TP`/`SL` (never literal
       `{field}` and never chart-only wording); a non-sentinel code-only
@@ -82,15 +84,15 @@ unified venue action error formatter (`formatVenueActionError`, `FEAT-0985`).
       renders exact `"API Error (10002)"`; and a sentinel `code: -1`
       `BitunixApiError` with `"apiErrors.generic"` renders localized
       `apiErrors.generic`
-- [ ] Happy-path component tests pin `sourceOrderId` precedence (row with
+- [x] Happy-path component tests pin `sourceOrderId` precedence (row with
       `sourceOrderId: "9001"` + synthetic `orderId: "9001-sl"` forwards `"9001"`)
       and stripped numeric leg fallback (`orderId: "9001-sl"` without
       `sourceOrderId` forwards `"9001"`), preventing over-refusal regressions
-- [ ] Component tests cover `apiErrors.invalidResponse` translation, sentinel
+- [x] Component tests cover `apiErrors.invalidResponse` translation, sentinel
       `"Unknown API Error"` -> localized `errors.modifyFailed`, and sensitive
       tokens (`SIGNING_*`, `Bearer`, >=32-char hex) masked to exact localized
       `apiErrors.generic` with zero raw residue
-- [ ] `trade.tpSlEditUnresolvableId` exists in both `en.json` and `de.json` and
+- [x] `trade.tpSlEditUnresolvableId` exists in both `en.json` and `de.json` and
       `src/locales/schema.d.ts` is updated via `npm run i18n:types`
 
 ## Out of scope
