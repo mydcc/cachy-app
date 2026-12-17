@@ -92,7 +92,14 @@
      * it through its window; the desk passes nothing, because the trader is
      * already there.
      */
-    let { onOpenDesk }: { onOpenDesk?: () => void } = $props();
+    let {
+        onOpenDesk,
+        onRefused,
+    }: {
+        onOpenDesk?: () => void;
+        /** A refused "make bot" marked a field; the panel moves focus to it. */
+        onRefused?: () => void;
+    } = $props();
 
     /** The DOM anchor the shared sections prefix their ids with. */
     const ANCHOR = "trade";
@@ -178,6 +185,7 @@
                 field: tradeFieldOf(corePath),
                 path: corePath,
             };
+            if (refusal.field) onRefused?.();
             return;
         }
         // A vanished alert or an unreadable store each carry their own key,
@@ -197,9 +205,9 @@
      * result is loaded, so the inspector shows what was written — the derived
      * version, when that is what the save made.
      */
-    function saveBot(): void {
+    function saveBot(): boolean {
         refusal = null;
-        if (!bot) return;
+        if (!bot) return true;
         const form = { side, sizeBasis, size, stopDistance, target, exits, firing };
         // A stored bot may carry no stop (the core allows it for a fixed size);
         // its edit must not be blocked on inventing one. A stop the form had and
@@ -209,16 +217,16 @@
         });
         if (violation) {
             refusal = { key: violation.key, field: violation.field, path: "" };
-            return;
+            return false;
         }
         if (alertPanelState.incompleteConditions || alertPanelState.incompleteVeto) {
             refusal = { key: "dashboard.alerts.inspector.trade.signalFirst", field: null, path: "" };
-            return;
+            return false;
         }
         const signal = alertPanelState.validateDraft();
         if (!signal) {
             refusal = { key: "dashboard.alerts.inspector.trade.signalFirst", field: null, path: "" };
-            return;
+            return false;
         }
 
         let saved: ReturnType<typeof saveBotEdit>;
@@ -234,7 +242,7 @@
             });
         } catch (e) {
             report(e);
-            return;
+            return false;
         }
 
         // The desk derives its lists from the store, which is not reactive.
@@ -249,6 +257,7 @@
             ),
             "success",
         );
+        return true;
     }
 
     // The footer's press, while this section is the one that can answer it.
@@ -267,6 +276,7 @@
         const violation = tradeFormViolation(form);
         if (violation) {
             refusal = { key: violation.key, field: violation.field, path: "" };
+            onRefused?.();
             return;
         }
         const order = orderOf(form);
@@ -290,6 +300,7 @@
                 const signal = alertPanelState.validateDraft();
                 if (!signal) {
                     refusal = { key: "dashboard.alerts.inspector.trade.signalFirst", field: null, path: "" };
+                    onRefused?.();
                     return;
                 }
                 const name = signal.name.trim();

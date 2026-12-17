@@ -93,6 +93,43 @@ describe("BUG-0883 — the order that halts a live grid", () => {
     await vi.waitFor(() => expect(settle).toHaveBeenCalledWith("v-17"));
   });
 
+  it("FEAT-0982: takes focus into the question and gives it back on cancel", () => {
+    publishUnsettledGridOrders([order]);
+    flushSync();
+
+    click(text.action);
+    expect(document.activeElement?.textContent).toContain(text.confirm);
+    click(en.common.cancel);
+
+    expect(document.activeElement?.textContent?.trim()).toBe(text.action);
+  });
+
+  it("FEAT-0982: keeps focus on the list's region when settling removes the question", async () => {
+    const region = document.createElement("section");
+    document.body.appendChild(region);
+    const own = mount(LiveGridUnsettled, { target: region, props: { gridName: () => "BTC range" } });
+    setGridOrderSettler(vi.fn(async () => true));
+    publishUnsettledGridOrders([order]);
+    flushSync();
+
+    [...region.querySelectorAll("button")].find((b) => b.textContent?.trim() === text.action)!.click();
+    flushSync();
+    const execute = [...region.querySelectorAll("button")].find((b) => b.textContent?.trim() === text.execute)!;
+    execute.focus();
+    execute.click();
+    flushSync();
+    await Promise.resolve();
+
+    expect(document.activeElement).toBe(region);
+    // The settled order may leave the list only later; focus must not go with it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    publishUnsettledGridOrders([]);
+    flushSync();
+    expect(document.activeElement).toBe(region);
+    unmount(own);
+    region.remove();
+  });
+
   it("sends nothing when the trader backs out", () => {
     const settle = vi.fn(async () => true);
     setGridOrderSettler(settle);
@@ -118,5 +155,78 @@ describe("BUG-0883 — the order that halts a live grid", () => {
     click(text.execute);
 
     await vi.waitFor(() => expect(host.textContent).toContain(text.failed));
+    // FEAT-0982 review — focus is back on the asking button, not the container.
+    expect(document.activeElement).toBe(buttons().find((b) => b.textContent?.trim() === text.action));
+  });
+
+  it("FEAT-0982: asks inside the order's one alert, not in a second one", () => {
+    publishUnsettledGridOrders([order]);
+    flushSync();
+    click(text.action);
+
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  });
+
+  it("FEAT-0982: hands focus to the next order's button after settling one", async () => {
+    const next = { ...order, orderId: "v-18" };
+    setGridOrderSettler(
+      vi.fn(async () => {
+        publishUnsettledGridOrders([next]);
+        return true;
+      }),
+    );
+    publishUnsettledGridOrders([order, next]);
+    flushSync();
+
+    click(text.action);
+    click(text.execute);
+
+    await vi.waitFor(() => expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-18$/));
+  });
+
+  it("FEAT-0982: skips the settled order's own button while it is still listed", async () => {
+    const next = { ...order, orderId: "v-18" };
+    setGridOrderSettler(vi.fn(async () => true));
+    publishUnsettledGridOrders([order, next]);
+    flushSync();
+
+    click(text.action);
+    click(text.execute);
+    await vi.waitFor(() => expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-18$/));
+    publishUnsettledGridOrders([next]);
+    flushSync();
+
+    expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-18$/);
+  });
+
+  it("FEAT-0982: goes on from a settled order in the middle, not back to the first", async () => {
+    const [second, third] = ["v-18", "v-19"].map((orderId) => ({ ...order, orderId }));
+    setGridOrderSettler(vi.fn(async () => true));
+    publishUnsettledGridOrders([order, second, third]);
+    flushSync();
+
+    buttons().filter((b) => b.textContent?.trim() === text.action)[1].click();
+    flushSync();
+    click(text.execute);
+
+    await vi.waitFor(() => expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-19$/));
+  });
+
+  it("FEAT-0982: leaves focus where the trader moved it while settling", async () => {
+    let finish: (done: boolean) => void = () => {};
+    setGridOrderSettler(vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve))));
+    publishUnsettledGridOrders([order]);
+    flushSync();
+    const elsewhere = document.createElement("input");
+    document.body.appendChild(elsewhere);
+
+    click(text.action);
+    click(text.execute);
+    elsewhere.focus();
+    finish(false);
+
+    await vi.waitFor(() => expect(host.textContent).toContain(text.failed));
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
   });
 });

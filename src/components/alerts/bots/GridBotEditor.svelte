@@ -476,6 +476,40 @@
             : [],
     );
 
+    /*
+      FEAT-0982 — the preview recomputes on every keystroke, so its warnings
+      must not be role="alert" regions (they would repeat while typing). One
+      polite status names which warnings are present; its text is built from
+      the warning kinds only, never the prices that move as the trader types,
+      so it changes exactly when the set of warnings does.
+    */
+    let liquidationWarningStatus = $derived.by(() => {
+        const parts = liquidationWarnings.flatMap((warning) => {
+            const liq = warning.liquidation;
+            return [
+                side === "neutral"
+                    ? t(liq.direction === "long" ? "settings.automation.grid.directionLong" : "settings.automation.grid.directionShort")
+                    : null,
+                liq.insideRange ? t("settings.automation.grid.liquidationInsideRange") : null,
+                liq.beforeStopOut ? t("settings.automation.grid.liquidationBeforeStopShort") : null,
+                liq.aboveMaxLeverage ? t("settings.automation.grid.liquidationAboveMaxShort") : null,
+            ];
+        });
+        // A refused start is the one announcement the typing trader needs:
+        // static words per reason, so it appears exactly when the verdict does.
+        if (liquidationGate?.verdict === "refused") {
+            parts.push(
+                t(
+                    liquidationGate.reason === "leverage-above-limit"
+                        ? "settings.automation.grid.liquidationGateAboveLimitShort"
+                        : "settings.automation.grid.liquidationGateBeforeStopShort",
+                ),
+            );
+        }
+        // Both directions of a neutral grid may warn alike; each keeps its words.
+        return parts.filter((part): part is string => part !== null).join(". ");
+    });
+
     /**
      * ADR-0031 decision 9 — a live grid's openings only rest, so it takes no
      * position at start; the option is paper only.
@@ -940,11 +974,12 @@
 <div
     class="flex flex-col gap-3"
     data-testid="grid-bot-editor"
+    aria-busy={startingBusy}
 >
     <div class="flex items-center justify-between gap-2">
-        <h4 class="text-sm font-semibold text-[var(--text-primary)]">
+        <h3 class="text-sm font-semibold text-[var(--text-primary)]">
             {t(creating ? "settings.automation.grid.createTitle" : "settings.automation.grid.editTitle")}
-        </h4>
+        </h3>
         <button
             type="button"
             class="rounded border border-[var(--border-color)] px-2 py-0.5 text-xs text-[var(--text-secondary)]"
@@ -1317,6 +1352,7 @@
                             <span class="text-[var(--text-secondary)]">&nbsp;</span>
                             <select
                                 id={`${idPrefix}-trigger-op`}
+                                aria-label={`${t("settings.automation.grid.startTriggerTitle")} – ${t("dashboard.alerts.combo.relationLabel")}`}
                                 value={triggerRow.op}
                                 onchange={(e) => {
                                     if (triggerRow) triggerRow.op = e.currentTarget.value as CompareOp;
@@ -1486,6 +1522,7 @@
                             <span class="text-[var(--text-secondary)]">&nbsp;</span>
                             <select
                                 id={`${idPrefix}-trend-op`}
+                                aria-label={`${t("settings.automation.grid.trendFilterTitle")} – ${t("dashboard.alerts.combo.relationLabel")}`}
                                 value={trendRow.op}
                                 onchange={(e) => {
                                     if (trendRow) trendRow.op = e.currentTarget.value as CompareOp;
@@ -1562,6 +1599,7 @@
                             <span class="text-[var(--text-secondary)]">&nbsp;</span>
                             <select
                                 id={`${idPrefix}-stopout-${idx}-op`}
+                                aria-label={`${t("dashboard.alerts.combo.relationLabel")} ${idx + 1}`}
                                 value={row.op}
                                 onchange={(e) => {
                                     row.op = e.currentTarget.value as CompareOp;
@@ -1600,6 +1638,10 @@
         {/each}
     </fieldset>
 
+    <!-- Outside the summary: a status inserted together with its text is not announced. -->
+    <p class="visually-hidden" role="status" data-testid="grid-liquidation-status">
+        {liquidationWarningStatus}
+    </p>
     {#if preview.ok}
         <div
             class="flex flex-col gap-2 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-3 text-xs"
@@ -1619,11 +1661,7 @@
             {/each}
             {#if liquidationGate?.verdict === "refused"}
                 <!-- FEAT-0874 — the runtime refuses this start; say so before it is tried. -->
-                <div
-                    class="flex flex-col gap-1 text-[var(--danger-ink)]"
-                    role="alert"
-                    data-testid="grid-liquidation-gate"
-                >
+                <div class="flex flex-col gap-1 text-[var(--danger-ink)]" data-testid="grid-liquidation-gate">
                     <p>
                         {liquidationGate.reason === "leverage-above-limit"
                             ? t("settings.automation.grid.liquidationGateAboveLimit", { leverage: previewLeverage?.toFixed() ?? "" })
@@ -1664,11 +1702,7 @@
 
     {#snippet liquidationWarning(liq: GridLiquidationPreview, stopPrice: Decimal | null)}
         {#if liq.insideRange || liq.beforeStopOut || liq.aboveMaxLeverage}
-            <ul
-                class="list-disc pl-4 text-[var(--danger-ink)]"
-                role="alert"
-                data-testid="grid-liquidation-warning"
-            >
+            <ul class="list-disc pl-4 text-[var(--danger-ink)]" data-testid="grid-liquidation-warning">
                 {#if side === "neutral"}
                     <li class="list-none -ml-4">{t(liq.direction === "long" ? "settings.automation.grid.directionLong" : "settings.automation.grid.directionShort")}</li>
                 {/if}
@@ -1702,9 +1736,9 @@
         data-testid="grid-start-confirm"
         oncancel={cancelStart}
     >
-        <h5 id={`${idPrefix}-start-confirm-title`}>
+        <h3 id={`${idPrefix}-start-confirm-title`}>
             {t(triggerRow !== null ? "settings.automation.grid.armConfirmTitle" : "settings.automation.grid.startConfirmTitle")}
-        </h5>
+        </h3>
         <!-- FEAT-0980 — the facts of the grid this answer starts, not of the form behind the dialog. -->
         {#if pendingStartDoc}
             {@const doc = pendingStartDoc}
@@ -1887,7 +1921,17 @@
         background: var(--overlay-color);
     }
 
-    .start-dialog h5 {
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .start-dialog h3 {
         margin: 0 0 var(--space-3);
         font-size: 0.9rem;
         font-weight: 650;

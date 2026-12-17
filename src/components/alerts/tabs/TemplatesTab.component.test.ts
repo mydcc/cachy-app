@@ -109,7 +109,10 @@ describe("FEAT-0391: TemplatesTab", () => {
 
   describe("category filter", () => {
     it("shows every template until a category is chosen", () => {
-      expect(shownIds(render())).toEqual(ALERT_TEMPLATES.map((entry) => entry.id));
+      const el = render();
+      expect(shownIds(el)).toEqual(ALERT_TEMPLATES.map((entry) => entry.id));
+      // FEAT-0982 — each card title is one level under the composer's h2.
+      expect(el.querySelectorAll("h3.card-name")).toHaveLength(ALERT_TEMPLATES.length);
     });
 
     it("narrows the list to the chosen category, and back", () => {

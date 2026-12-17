@@ -17,7 +17,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 import ControlTable from "./ControlTable.svelte";
 
@@ -58,11 +58,57 @@ describe("ControlTable", () => {
 
         const region = host.querySelector<HTMLElement>('[role="region"]');
         expect(region?.getAttribute("aria-label")).toBe("Signal bots");
-        expect(region?.tabIndex).toBe(0);
+        // FEAT-0982 — nothing scrolls here, so it is not a tab stop.
+        expect(region?.hasAttribute("tabindex")).toBe(false);
         expect(region?.querySelector("table")).not.toBeNull();
         expect(
             [...region!.querySelectorAll<HTMLTableCellElement>("thead th")].map((cell) => cell.scope),
         ).toEqual(["col", "col"]);
+    });
+
+    it("is a tab stop only while the table overflows, driven by the observer (FEAT-0982)", () => {
+        // happy-dom has no ResizeObserver; the stub records it and fires on demand.
+        let fire: (() => void) | null = null;
+        let disconnects = 0;
+        const observed: string[] = [];
+        class StubObserver {
+            constructor(callback: () => void) {
+                fire = callback;
+            }
+            observe(target: Element): void {
+                observed.push(target.tagName);
+            }
+            unobserve(): void {}
+            disconnect(): void {
+                disconnects += 1;
+            }
+        }
+        const original = globalThis.ResizeObserver;
+        globalThis.ResizeObserver = StubObserver as never;
+        const width = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1080);
+        try {
+            render();
+            const region = host.querySelector<HTMLElement>('[role="region"]')!;
+            expect(region.tabIndex, "overflowing at mount").toBe(0);
+            expect(observed, "the table's own growth goes unwatched").toContain("TABLE");
+
+            width.mockReturnValue(0);
+            fire!();
+            flushSync();
+            expect(region.hasAttribute("tabindex"), "stopped overflowing").toBe(false);
+
+            width.mockReturnValue(1080);
+            fire!();
+            flushSync();
+            expect(region.tabIndex, "overflowing again").toBe(0);
+
+            unmount(component as never);
+            component = null;
+            expect(disconnects, "the observer is released on unmount").toBe(1);
+        } finally {
+            width.mockRestore();
+            globalThis.ResizeObserver = original;
+        }
     });
 
     it("scopes every table selector beneath its own wrapper", () => {

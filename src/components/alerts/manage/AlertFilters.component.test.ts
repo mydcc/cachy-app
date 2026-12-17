@@ -94,6 +94,11 @@ describe("AlertFilters", () => {
         expect(bots.querySelector('[data-testid="desk-sort"]')).toBeNull();
     });
 
+    it("FEAT-0982: keeps the decorative arrow out of the filter button's name", () => {
+        const toggle = render().querySelector('[data-testid="desk-filter-toggle"]')!;
+        expect(toggle.querySelector('[aria-hidden="true"]')?.textContent).toBe("▾");
+    });
+
     it("keeps exactly one value per filter group and clears it with Any", () => {
         const el = render();
         openPanel(el);

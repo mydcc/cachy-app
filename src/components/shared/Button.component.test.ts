@@ -141,6 +141,12 @@ describe("FEAT-0346 — Button forwards its label and honours disabled", () => {
 });
 
 describe("FEAT-0610 — variants, sizes and events", () => {
+    it("forwards aria-busy while the action it started is running (FEAT-0982)", () => {
+        render({ ariaLabel: "Start grid", ariaBusy: true });
+
+        expect(button().getAttribute("aria-busy")).toBe("true");
+    });
+
     it("takes the heights from the control tokens", () => {
         // `xs` joined for the window chrome (FEAT-0613): 24px is the WCAG
         // 2.5.8 minimum target, and 34px would grow every title bar.

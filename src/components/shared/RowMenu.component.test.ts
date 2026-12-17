@@ -70,6 +70,19 @@ describe("RowMenu", () => {
         expect(trigger.getAttribute("aria-expanded")).toBe("false");
     });
 
+    it("FEAT-0982: keeps a busy item reachable and announced, and refuses it", () => {
+        const onselect = vi.fn();
+        const el = render([{ label: "Run", testid: "menu-busy", busy: true, onselect }]);
+        const item = el.querySelector<HTMLButtonElement>('[data-testid="menu-busy"]')!;
+
+        item.click();
+
+        expect(item.disabled).toBe(false);
+        expect(item.getAttribute("aria-disabled")).toBe("true");
+        expect(item.getAttribute("aria-busy")).toBe("true");
+        expect(onselect).not.toHaveBeenCalled();
+    });
+
     it("hands the chosen item the trigger, and keeps disabled items inert", () => {
         const onTest = vi.fn();
         const onDisabled = vi.fn();

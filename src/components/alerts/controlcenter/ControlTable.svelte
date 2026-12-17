@@ -27,6 +27,22 @@
         wide?: boolean;
         children: Snippet;
     } = $props();
+
+    /* FEAT-0982 — a tab stop only while there is something to scroll to. */
+    let wrap: HTMLElement | null = $state(null);
+    let scrollable = $state(false);
+
+    $effect(() => {
+        const node = wrap;
+        if (!node) return;
+        const measure = () => (scrollable = node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight);
+        measure();
+        if (typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(node);
+        if (node.firstElementChild) observer.observe(node.firstElementChild);
+        return () => observer.disconnect();
+    });
 </script>
 
 <!-- The overflow region must be keyboard-scrollable when the table is wider than the panel. -->
@@ -36,7 +52,8 @@
     class:wide
     role="region"
     aria-label={label}
-    tabindex="0"
+    tabindex={scrollable ? 0 : undefined}
+    bind:this={wrap}
 >
     <table>
         {@render children()}

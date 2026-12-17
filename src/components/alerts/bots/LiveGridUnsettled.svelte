@@ -29,6 +29,17 @@
     } from "../../../services/alertEngine/gridBookBus";
     import { logger } from "../../../services/logger";
     import Button from "../../shared/Button.svelte";
+    import RowConfirm from "../../shared/RowConfirm.svelte";
+    import { flushSync } from "svelte";
+
+    const instanceId = $props.id();
+
+    function cancel(orderId: string): void {
+        confirmId = null;
+        // The asking button comes back with this update.
+        flushSync();
+        document.getElementById(`unsettled-action-${instanceId}-${orderId}`)?.focus();
+    }
 
     let { gridName }: { gridName: (gridId: string) => string } = $props();
 
@@ -46,6 +57,7 @@
         confirmId = null;
         failedId = null;
         busyId = orderId;
+        const at = orders.findIndex((o) => o.orderId === orderId);
         try {
             if (!(await settleGridOrder(orderId))) failedId = orderId;
         } catch (e) {
@@ -53,6 +65,16 @@
             failedId = orderId;
         } finally {
             busyId = null;
+            flushSync();
+            // A failure goes back to the button that asked, a settled order hands
+            // on to the next one. Focus the trader moved elsewhere stays there.
+            // The settled order can still be listed, and its button goes with it,
+            // so the next one is read from the list without it.
+            const rest = orders.filter((o) => o.orderId !== orderId);
+            const next = failedId === orderId ? orderId : (rest[at] ?? rest[0])?.orderId;
+            const button = next ? document.getElementById(`unsettled-action-${instanceId}-${next}`) : null;
+            const active = document.activeElement;
+            if (button && (!active || active.contains(button))) button.focus();
         }
     }
 </script>
@@ -65,24 +87,24 @@
             })}
         </span>
         {#if confirmId === order.orderId}
-            <span>{$_("botsList.grid.unsettled.confirm")}</span>
-            <div class="flex gap-2">
-                <Button variant="danger" size="xs" onClick={() => void settle(order.orderId)}>
-                    {$_("botsList.grid.unsettled.execute")}
-                </Button>
-                <Button variant="ghost" size="xs" onClick={() => (confirmId = null)}>
-                    {$_("common.cancel")}
-                </Button>
-            </div>
+            <RowConfirm role="presentation" tone="bare" oncancel={() => cancel(order.orderId)}>
+                <span>{$_("botsList.grid.unsettled.confirm")}</span>
+                <div class="flex gap-2">
+                    <Button variant="danger" size="xs" onClick={() => void settle(order.orderId)}>
+                        {$_("botsList.grid.unsettled.execute")}
+                    </Button>
+                    <Button variant="ghost" size="xs" onClick={() => cancel(order.orderId)}>
+                        {$_("common.cancel")}
+                    </Button>
+                </div>
+            </RowConfirm>
         {:else}
             <div>
-                <Button variant="outline" size="xs" disabled={busyId !== null} onClick={() => (confirmId = order.orderId)}>
+                <Button id={`unsettled-action-${instanceId}-${order.orderId}`} variant="outline" size="xs" disabled={busyId !== null} onClick={() => (confirmId = order.orderId)}>
                     {$_("botsList.grid.unsettled.action")}
                 </Button>
             </div>
         {/if}
-        {#if failedId === order.orderId}
-            <span role="status">{$_("botsList.grid.unsettled.failed")}</span>
-        {/if}
+        <span role="status">{failedId === order.orderId ? $_("botsList.grid.unsettled.failed") : ""}</span>
     </div>
 {/each}

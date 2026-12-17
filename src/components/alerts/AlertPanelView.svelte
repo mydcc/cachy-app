@@ -50,6 +50,7 @@
 
 <script lang="ts">
     import type { Component } from "svelte";
+    import { flushSync } from "svelte";
     import { _ } from "../../locales/i18n";
     import { refusalFieldLabel, refusalText } from "../../lib/alerts/refusalFieldLabel";
     import { alertState, gridEditorContext } from "../../stores/alerts.svelte";
@@ -314,6 +315,15 @@
     // Open by default; folding is the trader's choice. A refused arm opens
     // the section the refusal points into, so the reason is on screen.
     let signalOpen = $state(true);
+    let refusedRowEl: HTMLElement | null = null;
+
+    // The temporary tab stop focusRefused sets does not outlive the refusals.
+    $effect(() => {
+        if (alertPanelState.refusals.length === 0 && refusedRowEl) {
+            refusedRowEl.removeAttribute("tabindex");
+            refusedRowEl = null;
+        }
+    });
     $effect(() => {
         const refused = alertPanelState.refusals.some(
             (r) => r.field.startsWith("conditions") || r.field.startsWith("veto"),
@@ -352,9 +362,17 @@
     function handleKeydown(event: KeyboardEvent) {
         if (!trapFocus) return;
         if (event.key === "Tab" && rootElement) {
-            const focusables = rootElement.querySelectorAll(
-                "button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"
-            ) as NodeListOf<HTMLElement>;
+            // FEAT-0982 — only what Tab can actually reach: nothing in a hidden
+            // section or a folded one, or the cycle's ends are never met.
+            const focusables = Array.from(
+                rootElement.querySelectorAll<HTMLElement>(
+                    "button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
+                ),
+            ).filter((node) => {
+                if (node.closest("[hidden], [inert]")) return false;
+                const folded = node.closest("details:not([open])");
+                return !folded || (node.tagName === "SUMMARY" && node.parentElement === folded);
+            });
             if (focusables.length > 0) {
                 const first = focusables[0];
                 const last = focusables[focusables.length - 1];
@@ -388,7 +406,10 @@
         }
 
         const accepted = alertPanelState.validateDraft();
-        if (!accepted) return;
+        if (!accepted) {
+            focusRefused();
+            return;
+        }
 
         /*
          * The ticker, not the chart's kline close the bell used to seed the
@@ -466,12 +487,39 @@
         alertPanelState.rearmedFromDisarmed = false;
     }
 
+    /*
+      FEAT-0982 — a refused press lands on what that press marked. The trade
+      section's marks are its own answer, reset on every press; the header
+      fields and combo rows carry the core's refusals. A mark an earlier press
+      left elsewhere, or one a leaf sets on its own input, is not the answer.
+    */
+    function focusRefused(fromTrade = false): void {
+        flushSync();
+        const find = (selector: string) => rootElement?.querySelector<HTMLElement>(selector);
+        const marked =
+            (fromTrade ? find('[data-testid="section-trade"] [aria-invalid="true"]') : null) ??
+            find('[data-testid="inspector-head"] [aria-invalid="true"], [data-testid="combo-leaf"][aria-describedby]');
+        if (!marked) return;
+        for (let d = marked.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+        // A radiogroup is not focusable itself; its checked radio is.
+        const target =
+            (marked.getAttribute("role") === "radiogroup"
+                ? marked.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+                : null) ?? marked;
+        if (!target.matches("input, select, textarea, button")) {
+            if (refusedRowEl && refusedRowEl !== target) refusedRowEl.removeAttribute("tabindex");
+            refusedRowEl = target;
+            target.setAttribute("tabindex", "-1");
+        }
+        target.focus();
+    }
+
     function arm() {
         // FEAT-0846: a bot is saved through section ③, which owns its order
         // and checks it; writing the draft here would skip both, and the
         // derived-version rule for a bot that holds a position.
         if (alertPanelState.editingBot) {
-            alertPanelState.saveBot?.();
+            if (alertPanelState.saveBot?.() === false) focusRefused(true);
             return;
         }
         if (alertPanelState.drawingDraft) {
@@ -483,7 +531,10 @@
         // keeps a keyboard or programmatic arm from slipping past it.
         if (alertPanelState.incompleteConditions || alertPanelState.incompleteVeto) return;
         const accepted = alertPanelState.validateDraft();
-        if (!accepted) return;
+        if (!accepted) {
+            focusRefused();
+            return;
+        }
         try {
             armRule(accepted);
             clearRearmedState(accepted.id);
@@ -518,8 +569,10 @@
     role="region"
     aria-label={$_("dashboard.alerts.panel.title")}
     bind:this={rootElement}
+    data-focus-home
     onkeydown={handleKeydown}
 >
+    <h2 class="visually-hidden">{$_("dashboard.alerts.panel.title")}</h2>
     <!--
       BUG-0382: while the engine failed to load, rules are stored but nothing
       evaluates them. In the shell, so it stays on screen whatever is open.
@@ -809,7 +862,7 @@
               moves the id on), so a just-made bot still reads as done.
             -->
             {#key alertPanelState.draft}
-                <TradeSection {onOpenDesk} />
+                <TradeSection {onOpenDesk} onRefused={() => focusRefused(true)} />
             {/key}
         </div>
         {/if}
@@ -826,7 +879,7 @@
           readable form.
         -->
         {#if building && !drawing}
-            <div class="sentence" aria-live="polite">
+            <div class="sentence">
                 <span class="sentence-label">{$_("dashboard.alerts.panel.sentenceLabel")}</span>
                 <p class="sentence-text">{sentence}</p>
             </div>
@@ -1157,6 +1210,15 @@
     .arm-btn:focus-visible {
         outline: 2px solid var(--text-primary);
         outline-offset: 2px;
+    }
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
     .arm-btn:disabled {
         opacity: 0.75;

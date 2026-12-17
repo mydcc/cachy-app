@@ -53,6 +53,8 @@
      * control). Separate from `ariaExpanded`, which describes a disclosure.
      */
     ariaPressed?: boolean;
+    /** FEAT-0982 — the action this button started is still running. */
+    ariaBusy?: boolean;
     onClick?: (event: MouseEvent) => void;
     oncontextmenu?: (event: MouseEvent) => void;
     /**
@@ -92,6 +94,7 @@
     ariaExpanded,
     ariaControls,
     ariaPressed,
+    ariaBusy,
     onClick,
     oncontextmenu,
     ondblclick,
@@ -128,6 +131,7 @@
   aria-expanded={ariaExpanded}
   aria-controls={ariaControls}
   aria-pressed={ariaPressed}
+  aria-busy={ariaBusy}
   use:trackClick={ariaDisabled ? undefined : track}
 >
   {#if children}

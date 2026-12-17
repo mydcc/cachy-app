@@ -61,7 +61,7 @@
 <details class="section" class:muted bind:open data-testid={testid} data-scope={scope}>
     <summary class="head">
         <span class="step" aria-hidden="true">{step}</span>
-        <span class="title">{title}</span>
+        <span class="title" role="heading" aria-level="3">{title}</span>
         <span class="scope scope--{scope}" data-testid="section-scope">
             {scope === "bot"
                 ? $_("dashboard.alerts.inspector.scope.bot")

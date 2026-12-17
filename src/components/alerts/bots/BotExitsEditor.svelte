@@ -247,6 +247,7 @@
                     <span class="text-[var(--text-secondary)]">&nbsp;</span>
                     <select
                         id={`${targetId(i)}-op`}
+                        aria-label={`${$_("dashboard.alerts.combo.relationLabel")} ${i + 1}`}
                         value={row.op}
                         onchange={(e) => {
                             row.op = e.currentTarget.value as CompareOp;

@@ -30,6 +30,8 @@
         id?: string;
         title?: string;
         disabled?: boolean;
+        /** Working right now: refused, but still reachable and announced. */
+        busy?: boolean;
         danger?: boolean;
     }
 </script>
@@ -72,6 +74,7 @@
     });
 
     function choose(item: RowMenuItem) {
+        if (item.busy) return;
         menu?.hidePopover?.();
         if (trigger) item.onselect(trigger);
     }
@@ -98,6 +101,8 @@
             id={item.id}
             title={item.title}
             disabled={item.disabled}
+            aria-disabled={item.busy ? "true" : undefined}
+            aria-busy={item.busy ? "true" : undefined}
             onclick={() => choose(item)}
         >
             {item.label}
@@ -138,10 +143,11 @@
         text-align: start;
         cursor: pointer;
     }
-    .row-menu-item:hover:not(:disabled) {
+    .row-menu-item:hover:not(:disabled, [aria-disabled="true"]) {
         background: var(--bg-tertiary);
     }
-    .row-menu-item:disabled {
+    .row-menu-item:disabled,
+    .row-menu-item[aria-disabled="true"] {
         color: var(--text-secondary);
         cursor: default;
     }

@@ -44,6 +44,7 @@ import { readRuleState } from "../../../services/alertEngine/ruleStateStore";
 import { notificationPolicyStore } from "../../../stores/notifications.svelte";
 import type { Condition, RuleDocument } from "../../../lib/rules/types";
 import { safeLocalStorage } from "../../../utils/storageWrapper";
+import * as cutoverNotice from "../../../services/alertEngine/cutoverNotice";
 
 // The cutover notice reads localStorage behind a promise and is FEAT-0388's
 // concern, not this tab's list behaviour. Answering "no" keeps its banner out
@@ -345,7 +346,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     flushSync();
   }
 
-  it("deletes the alarm its row names, not the first one in the list", () => {
+  it("deletes the alarm its row names, not the first one in the list", async () => {
     seedRules([rule({ id: "keep", symbol: "BTCUSDT" }), rule({ id: "drop", symbol: "ETHUSDT" })]);
 
     const el = render();
@@ -354,6 +355,9 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(JSON.parse(localStorage.getItem(RULES_KEY)!).map((r: { id: string }) => r.id)).toEqual([
       "keep",
     ]);
+    // FEAT-0982 — the row and its question are gone; focus stays in the table.
+    await Promise.resolve();
+    expect(document.activeElement?.classList.contains("control-table-wrap")).toBe(true);
   });
 
   it("asks before deleting and keeps the alarm when the question is cancelled", async () => {
@@ -453,6 +457,15 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     // trader has to act on right now — the old red toast made it look like one.
     expect(el.querySelector("[role='alert']")).toBeNull();
     expect(el.querySelector(".engine-info")?.getAttribute("role")).toBe("status");
+    // FEAT-0982 — under the desk's h2, so an h3.
+    expect(el.querySelector(".engine-info h3")?.textContent).toContain("Candle gaps detected");
+  });
+
+  it("FEAT-0982: titles the cutover notice one level under the desk", async () => {
+    vi.spyOn(cutoverNotice, "shouldShowCutoverNotice").mockResolvedValue(true);
+    const el = render();
+
+    await vi.waitFor(() => expect(el.querySelector(".cutover-notice h3")).not.toBeNull());
   });
 
   it("FEAT-0542/FEAT-0848: the row's name opens that row's rule in the inspector and toasts nothing", () => {

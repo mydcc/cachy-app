@@ -580,6 +580,168 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(el.textContent).not.toContain(en.dashboard.alerts.panel.otherRefusals);
   });
 
+  it("FEAT-0982: puts focus on the first refused combo row after a refused arm", () => {
+    alertPanelState.draft.conditions = {
+      kind: "group",
+      op: "all",
+      of: [
+        {
+          kind: "compare",
+          left: { kind: "indicator", indicator: { id: "rsi", params: { length: 14 } } },
+          op: "lt",
+          right: { kind: "constant", value: "30" },
+          timeframe: "1h",
+        },
+      ],
+    };
+    alertPanelState.refusals = [
+      {
+        code: "operand_bad",
+        field: "conditions.of[0].left",
+        i18n_key: "rules.refusal.unknownField",
+        detail: "left operand refused",
+      },
+    ];
+    const el = render();
+    flushSync();
+    const row = el.querySelector<HTMLElement>('[data-testid="combo-leaf"]')!;
+    expect(row.getAttribute("aria-describedby")).toBeTruthy();
+
+    const validate = vi.spyOn(alertPanelState, "validateDraft").mockReturnValue(null);
+    const arm = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+    arm.focus();
+    arm.click();
+    flushSync();
+
+    expect(document.activeElement, "focus did not move to the refused row").toBe(row);
+    validate.mockRestore();
+
+    alertPanelState.refusals = [];
+    flushSync();
+    expect(row.hasAttribute("tabindex"), "the borrowed tab stop was not given back").toBe(false);
+  });
+
+  it("FEAT-0982: a refused arm skips a mark a leaf set on its own input", () => {
+    const price = {
+      kind: "compare" as const,
+      left: { kind: "price" as const, field: "close" as const },
+      op: "gt" as const,
+      right: { kind: "constant" as const, value: "100" },
+      timeframe: "1h",
+    };
+    alertPanelState.draft.conditions = {
+      ...price,
+      left: { kind: "indicator", indicator: { id: "rsi", params: { length: 14 } } },
+    };
+    const crossing = {
+      kind: "cross" as const,
+      left: { kind: "price" as const, field: "close" as const },
+      direction: "above" as const,
+      right: { kind: "constant" as const, value: "150" },
+      timeframe: "1h",
+    };
+    alertPanelState.draft.veto = { kind: "group", op: "all", of: [crossing] };
+    const el = render();
+    const period = el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[type="number"]')!;
+    period.value = "1.5";
+    period.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(period.getAttribute("aria-invalid"), "the leaf marked nothing").toBe("true");
+
+    const validate = vi.spyOn(alertPanelState, "validateDraft").mockImplementation(() => {
+      alertPanelState.refusals = [
+        { code: "bad", field: "veto.of[0].left", i18n_key: "rules.refusal.unknownField", detail: "" },
+      ];
+      return null;
+    });
+    el.querySelector<HTMLButtonElement>(".arm-btn")!.click();
+    flushSync();
+
+    const row = el.querySelector('[data-testid="veto-section"] [data-testid="combo-leaf"]');
+    expect(row, "the veto has no row to land on").not.toBeNull();
+    expect(document.activeElement).toBe(row);
+    validate.mockRestore();
+  });
+
+  it("FEAT-0982: lands on the refused header control's checked option", () => {
+    alertPanelState.draft.conditions = {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gt",
+      right: { kind: "constant", value: "100" },
+      timeframe: "1h",
+    };
+    const el = render();
+    const validate = vi.spyOn(alertPanelState, "validateDraft").mockImplementation(() => {
+      alertPanelState.refusals = [
+        { code: "bad", field: "trigger_timeframe", i18n_key: "rules.refusal.unknownField", detail: "" },
+      ];
+      return null;
+    });
+    const arm = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+    arm.focus();
+    arm.click();
+    flushSync();
+
+    const checked = el.querySelector('[data-testid="timeframe"] [role="radio"][aria-checked="true"]');
+    expect(checked, "no checked timeframe").not.toBeNull();
+    expect(document.activeElement).toBe(checked);
+    validate.mockRestore();
+  });
+
+  function refuseTimeframe() {
+    return vi.spyOn(alertPanelState, "validateDraft").mockImplementation(() => {
+      alertPanelState.refusals = [
+        { code: "bad", field: "trigger_timeframe", i18n_key: "rules.refusal.unknownField", detail: "" },
+      ];
+      return null;
+    });
+  }
+
+  function makeBotWithStop(el: HTMLElement, distance: string): HTMLInputElement {
+    const stop = el.querySelector<HTMLInputElement>("#trade-stop")!;
+    stop.value = distance;
+    stop.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    el.querySelector<HTMLButtonElement>('[data-testid="trade-make"]')!.click();
+    flushSync();
+    return stop;
+  }
+
+  it("FEAT-0982: a refused 'make bot' lands on the trade field it marked", () => {
+    const el = render();
+
+    const stop = makeBotWithStop(el, "");
+
+    expect(document.activeElement).toBe(stop);
+  });
+
+  it("FEAT-0982: a 'make bot' the core refuses lands on the refused header control", () => {
+    const el = render();
+    const validate = refuseTimeframe();
+
+    makeBotWithStop(el, "2");
+
+    const checked = el.querySelector('[data-testid="timeframe"] [role="radio"][aria-checked="true"]');
+    expect(document.activeElement).toBe(checked);
+    validate.mockRestore();
+  });
+
+  it("FEAT-0982: a refused drawing arm lands on the refused header control too", () => {
+    seedDrawing("ARMUSDT");
+    const el = render();
+    const validate = refuseTimeframe();
+
+    el.querySelector<HTMLButtonElement>(".arm-btn")!.click();
+    flushSync();
+
+    const checked = el.querySelector('[data-testid="timeframe"] [role="radio"][aria-checked="true"]');
+    expect(checked, "no checked timeframe").not.toBeNull();
+    expect(document.activeElement).toBe(checked);
+    expect(armDrawingAlertSpy).not.toHaveBeenCalled();
+    validate.mockRestore();
+  });
+
   it("still shows a refusal against a field no control claims", () => {
     const el = render();
     alertPanelState.refusals = [
@@ -1057,6 +1219,40 @@ describe("FEAT-0846: a stored bot in the inspector", () => {
     expect(armRuleSpy).not.toHaveBeenCalled();
   });
 
+  it("FEAT-0982: a refused save lands on the marked field, not on the footer button", () => {
+    alertPanelState.loadForEdit("bot-1");
+    const el = render();
+    const stop = el.querySelector<HTMLInputElement>("#trade-stop")!;
+    stop.value = "";
+    stop.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    const save = el.querySelector<HTMLButtonElement>('[data-testid="arm-btn"]')!;
+    save.focus();
+    save.click();
+    flushSync();
+
+    expect(stop.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(stop);
+  });
+
+  it("FEAT-0982: a mark left by an earlier press does not take the focus of this one", () => {
+    alertPanelState.loadForEdit("bot-1");
+    const el = render();
+    alertPanelState.refusals = [
+      { code: "bad", field: "symbol", i18n_key: "rules.refusal.unknownField", detail: "" },
+    ];
+    const stop = el.querySelector<HTMLInputElement>("#trade-stop")!;
+    stop.value = "";
+    stop.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    el.querySelector<HTMLButtonElement>('[data-testid="arm-btn"]')!.click();
+    flushSync();
+
+    expect(document.activeElement).toBe(stop);
+  });
+
   it("says it is ready to save, not ready to arm", () => {
     alertPanelState.loadForEdit("bot-1");
     const el = render();
@@ -1137,7 +1333,11 @@ describe("FEAT-0389: AlertPanelView keyboard containment", () => {
       el.querySelectorAll<HTMLElement>(
         "button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
       ),
-    );
+    ).filter((node) => {
+      if (node.closest("[hidden], [inert]")) return false;
+      const folded = node.closest("details:not([open])");
+      return !folded || (node.tagName === "SUMMARY" && node.parentElement === folded);
+    });
   }
 
   function pressTab(on: HTMLElement, shiftKey = false) {
@@ -1148,6 +1348,45 @@ describe("FEAT-0389: AlertPanelView keyboard containment", () => {
   it("has more than one stop to cycle between", async () => {
     const el = await render();
     expect(focusables(el).length).toBeGreaterThan(1);
+  });
+
+  it("FEAT-0982: wraps at the last reachable control when the tail of the panel is hidden", async () => {
+    const el = await render();
+    const tail = document.createElement("div");
+    tail.hidden = true;
+    tail.appendChild(document.createElement("button"));
+    (el.querySelector('[role="region"]') ?? el).appendChild(tail);
+    const stops = focusables(el);
+
+    stops[stops.length - 1].focus();
+    pressTab(stops[stops.length - 1]);
+
+    expect(document.activeElement).toBe(stops[0]);
+  });
+
+  it("FEAT-0982: does not count a control inside a folded <details> as the end of the cycle", async () => {
+    const el = await render();
+    const tail = document.createElement("details");
+    tail.innerHTML = "<summary>Tail</summary><button>folded</button>";
+    el.querySelector(".alert-panel")!.appendChild(tail);
+    const summary = tail.querySelector("summary")!;
+
+    summary.focus();
+    pressTab(summary);
+
+    // The summary is the last stop, so Tab wraps to the panel's first: the rule's name.
+    expect(document.activeElement).toBe(el.querySelector(".name-input"));
+  });
+
+  it("FEAT-0982: titles the composer's sections with headings and does not announce the sentence on every edit", async () => {
+    const el = await render();
+    // role=heading rather than an <h3> element: inside <summary> a real
+    // heading element is not exposed as one.
+    const titles = [...el.querySelectorAll('summary [role="heading"][aria-level="3"]')];
+    expect(titles.length).toBeGreaterThan(0);
+    // The panel title is the h2 above them, so nothing is skipped from h1.
+    expect(el.querySelector("h2")?.textContent?.trim()).toBe(en.dashboard.alerts.panel.title);
+    expect(el.querySelector(".sentence[aria-live]")).toBeNull();
   });
 
   it("wraps from the last control back to the first instead of leaving the panel", async () => {

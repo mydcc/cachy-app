@@ -136,8 +136,10 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
     target.remove();
   });
 
+  const refusedSpy = vi.fn();
+
   function render(): HTMLElement {
-    component = mount(TradeSection, { target, props: { onOpenDesk: openDeskSpy } });
+    component = mount(TradeSection, { target, props: { onOpenDesk: openDeskSpy, onRefused: refusedSpy } });
     flushSync();
     return target;
   }
@@ -406,7 +408,27 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
       expect(byTestId(el, "trade-refusal").textContent).toContain(`\`${en.settings.automation.size}\``);
       expect(byTestId(el, "trade-refusal").textContent).not.toContain("action.order.size");
       expect(input(el, "trade-size").getAttribute("aria-invalid")).toBe("true");
+      // FEAT-0982 — the panel is told, so it can move focus to that field.
+      expect(refusedSpy).toHaveBeenCalledTimes(1);
       expect(el.querySelector('[data-testid="trade-done"]')).toBeNull();
+    });
+
+    it("FEAT-0982: names each exit operator select", () => {
+      const el = render();
+      const add = () => {
+        [...el.querySelectorAll<HTMLButtonElement>("button")]
+          .find((button) => button.textContent?.trim() === en.settings.automation.editor.exitAdd)!
+          .click();
+        flushSync();
+      };
+      add();
+      add();
+
+      for (const row of [0, 1]) {
+        expect(el.querySelector(`#trade-exit-${row}-op`)?.getAttribute("aria-label")).toBe(
+          `${en.dashboard.alerts.combo.relationLabel} ${row + 1}`,
+        );
+      }
     });
 
     it("says the alert is gone when it was deleted in the meantime", () => {

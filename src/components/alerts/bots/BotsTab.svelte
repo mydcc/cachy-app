@@ -33,6 +33,7 @@
 <script lang="ts">
     import { settingsState } from "../../../stores/settings.svelte";
     import { onDestroy, tick } from "svelte";
+    import { SvelteSet } from "svelte/reactivity";
     import Button from "../../shared/Button.svelte";
     import { _, locale } from "../../../locales/i18n";
     import { refusalFieldLabel } from "../../../lib/alerts/refusalFieldLabel";
@@ -278,7 +279,8 @@
     let pendingDelete = $state<{ kind: "bot" | "grid"; id: string; name: string } | null>(null);
     let deleteTrigger: HTMLButtonElement | null = null;
     let gridActionError = $state<Record<string, string>>({});
-    let pendingGridIds = $state(new Set<string>());
+    // A plain Set in $state is not reactive: the rows would never render busy.
+    const pendingGridIds = new SvelteSet<string>();
     /** FEAT-0879 — the paper grid whose "Run live" waits for its confirmation. */
     let liveConfirmId = $state<string | null>(null);
     /* BUG-0976 — the account that question names; the start is held to it. */
@@ -980,12 +982,18 @@
     let orphanEndId = $state<string | null>(null);
 
     async function endOrphan(gridId: string): Promise<void> {
+        if (pendingGridIds.has(gridId)) return;
+        pendingGridIds.add(gridId);
         orphanEndId = null;
-        const res = await gridRuntime.endOrphanedGrid(gridId, (id) =>
-            settingsState.accounts.some((a) => a.id === id),
-        );
-        alertState.gridsVersion += 1;
-        if (!res.ok) gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+        try {
+            const res = await gridRuntime.endOrphanedGrid(gridId, (id) =>
+                settingsState.accounts.some((a) => a.id === id),
+            );
+            alertState.gridsVersion += 1;
+            if (!res.ok) gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+        } finally {
+            pendingGridIds.delete(gridId);
+        }
     }
 
     /**
@@ -2205,7 +2213,7 @@
                                                 variant="ghost-danger"
                                                 size="xs"
                                                 onClick={(event) => requestEndOrphan(g.id, event.currentTarget as HTMLButtonElement)}
-                                                disabled={pendingGridIds.has(g.id)}
+                                                ariaDisabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                             >
                                                 {$_("botsList.grid.endOrphan.action")}
                                             </Button>
@@ -2219,7 +2227,7 @@
                                                         isLiveGrid(g)
                                                             ? askLive(view, g.start_trigger ? "arm" : "start", event.currentTarget as HTMLButtonElement)
                                                             : void runGridStart(view)}
-                                                    disabled={pendingGridIds.has(g.id)}
+                                                    ariaDisabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                                 >
                                                     <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
                                                     {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
@@ -2231,7 +2239,7 @@
                                                 variant="ghost"
                                                 size="xs"
                                                 onClick={() => void runGridDisarm(g.id)}
-                                                disabled={pendingGridIds.has(g.id)}
+                                                ariaDisabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                             >
                                                 {$_("botsList.grid.disarm")}
                                             </Button>
@@ -2244,7 +2252,7 @@
                                                     view.status === "paused" && isLiveGrid(g)
                                                         ? askLive(view, "resume", event.currentTarget as HTMLButtonElement)
                                                         : void runGridPauseToggle(view)}
-                                                disabled={pendingGridIds.has(g.id)}
+                                                ariaDisabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                             >
                                                 {view.status === "paused"
                                                     ? $_("botsList.resume")
@@ -2257,7 +2265,7 @@
                                                     variant="ghost-danger"
                                                     size="xs"
                                                     onClick={(event) => requestGridStop(g.id, event.currentTarget as HTMLButtonElement)}
-                                                    disabled={pendingGridIds.has(g.id)}
+                                                    ariaDisabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
                                                 >
                                                     {$_("botsList.stop")}
                                                 </Button>
@@ -2272,7 +2280,7 @@
                                                               {
                                                                   label: $_("botsList.grid.runLive.action"),
                                                                   id: `grid-run-live-${g.id}`,
-                                                                  disabled: pendingGridIds.has(g.id),
+                                                                  busy: pendingGridIds.has(g.id),
                                                                   onselect: () => requestRunLive(g.id),
                                                               },
                                                           ]
@@ -2283,7 +2291,7 @@
                                                                   label: $_("settings.automation.delete"),
                                                                   testid: `grid-delete-${g.id}`,
                                                                   danger: true,
-                                                                  disabled: pendingGridIds.has(g.id),
+                                                                  busy: pendingGridIds.has(g.id),
                                                                   onselect: (trigger: HTMLButtonElement) =>
                                                                       requestDelete("grid", g.id, g.name, trigger),
                                                               },
@@ -2340,7 +2348,12 @@
                                     <td colspan="10">
                                         <RowConfirm oncancel={cancelEndOrphan} testid={`grid-end-orphan-confirm-${g.id}`}>
                                             <span>{$_("botsList.grid.endOrphan.confirm")}</span>
-                                            <Button variant="danger" size="xs" onClick={() => void endOrphan(g.id)}>
+                                            <Button
+                                                variant="danger"
+                                                size="xs"
+                                                onClick={() => void endOrphan(g.id)}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
                                                 {$_("botsList.grid.endOrphan.execute")}
                                             </Button>
                                             <Button variant="ghost" size="xs" onClick={cancelEndOrphan}>

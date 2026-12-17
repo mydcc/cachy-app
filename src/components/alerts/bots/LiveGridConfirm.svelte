@@ -180,7 +180,7 @@
         <Button variant="ghost" size="xs" onClick={onclose} disabled={busy} id={`live-grid-cancel-${instanceId}`}>
             {$_("botsList.grid.runLive.cancel")}
         </Button>
-        <Button variant="danger" size="xs" onClick={() => void run()} disabled={busy} id={`live-grid-run-${instanceId}`}>
+        <Button variant="danger" size="xs" onClick={() => void run()} ariaDisabled={busy} ariaBusy={busy} id={`live-grid-run-${instanceId}`}>
             {$_(offer ? copy.anyway : copy.confirm)}
         </Button>
     </div>

@@ -43,10 +43,60 @@
 
     let element: HTMLElement | null = $state(null);
 
-    // No listener is registered, so there is nothing to clean up.
+    /*
+      FEAT-0982 — answering "yes" removes the question, often with its row, and
+      the browser then leaves focus on <body>. If that happens while the trader
+      was in the question, focus goes to the nearest region around it that is
+      still shown. A "no" is unaffected: the caller has already moved focus.
+    */
+    const HOMES = '.control-table-wrap, [data-focus-home], section, [role="region"], [role="dialog"]';
+
+    /** Also inside a folded <details> counts as not shown — except its summary. */
+    function shown(node: HTMLElement): boolean {
+        if (!node.isConnected || node.closest("[hidden]")) return false;
+        const folded = node.closest("details:not([open])");
+        return !folded || (node.tagName === "SUMMARY" && node.parentElement === folded);
+    }
+    let hadFocus = false;
+
+    function onfocusout(event: FocusEvent): void {
+        const next = event.relatedTarget as Node | null;
+        if (next !== null && element && !element.contains(next)) hadFocus = false;
+    }
+
+    // No listener is registered; the teardown only hands focus on.
     $effect(() => {
-        element?.scrollIntoView?.({ block: "nearest" });
-        element?.focus({ preventScroll: true });
+        const question = element;
+        if (!question) return;
+        const homes: HTMLElement[] = [];
+        for (let node = question.parentElement; node; node = node.parentElement) {
+            if (node.matches(HOMES)) homes.push(node);
+        }
+        question.scrollIntoView?.({ block: "nearest" });
+        question.focus({ preventScroll: true });
+        hadFocus = true;
+        return () => {
+            if (!hadFocus) return;
+            queueMicrotask(() => {
+                const active = document.activeElement;
+                if (active && active !== document.body && shown(active as HTMLElement)) return;
+                const home = homes.find(shown);
+                if (!home) return;
+                // Borrow a tab stop only where there is none, and give it back once
+                // focus leaves — unless its owner has set another meanwhile.
+                if (!home.hasAttribute("tabindex")) {
+                    home.setAttribute("tabindex", "-1");
+                    home.addEventListener(
+                        "blur",
+                        () => {
+                            if (home.getAttribute("tabindex") === "-1") home.removeAttribute("tabindex");
+                        },
+                        { once: true },
+                    );
+                }
+                home.focus({ preventScroll: true });
+            });
+        };
     });
 
     function onkeydown(event: KeyboardEvent): void {
@@ -65,6 +115,8 @@
     tabindex="-1"
     bind:this={element}
     {onkeydown}
+    onfocusin={() => (hadFocus = true)}
+    {onfocusout}
     data-testid={testid}
 >
     {@render children()}

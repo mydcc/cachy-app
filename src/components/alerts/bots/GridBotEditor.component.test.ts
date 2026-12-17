@@ -840,6 +840,16 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             return onsave;
         }
 
+        it("FEAT-0982: announces the liquidation warning of each direction", () => {
+            mountNeutral();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "100");
+
+            expect(host.querySelectorAll('[data-testid="grid-liquidation-warning"]')).toHaveLength(2);
+            const status = host.querySelector('[data-testid="grid-liquidation-status"]')!.textContent ?? "";
+            expect(status.split(lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"))).toHaveLength(3);
+            expect(status).toContain(lookup(en as Record<string, unknown>, "settings.automation.grid.directionShort"));
+        });
+
         it("refuses to save an absolute neutral grid with a price stop on one side only", () => {
             const onsave = vi.fn((_doc: GridDocument) => null as string | null);
             const candles: EvaluationCandle[] = [
@@ -1151,6 +1161,11 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
             const gate = host.querySelector('[data-testid="grid-liquidation-gate"]');
             expect(gate?.textContent).toContain("liquidated before its stop fires");
+            // FEAT-0982 review — the refusal is also in the polite status, statically worded.
+            expect(host.querySelector('[data-testid="grid-liquidation-status"]')?.textContent).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationGateBeforeStopShort"),
+            );
+            expect(gate?.getAttribute("role")).toBeNull();
             const apply = host.querySelector<HTMLButtonElement>('[data-testid="grid-apply-safe-leverage"]')!;
             const safe = /Use (\d+)x/.exec(apply.textContent ?? "")?.[1];
             expect(safe).toBeDefined();
@@ -1164,6 +1179,40 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
             expect(host.querySelector<HTMLInputElement>("#grid-create-leverage")!.value).toBe(safe);
             expect(host.querySelector('[data-testid="grid-liquidation-gate"]')).toBeNull();
+        });
+
+        it("FEAT-0982: announces a leverage above the tier's limit, as warning and as refused start", () => {
+            mountGate("50", [{ ...knownTiers[0], leverage: 20 }]);
+
+            const status = host.querySelector('[data-testid="grid-liquidation-status"]')!.textContent;
+            expect(status).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationAboveMaxShort"),
+            );
+            expect(status).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationGateAboveLimitShort"),
+            );
+        });
+
+        it("FEAT-0982: marks the editor busy while the start runs", async () => {
+            let finish: (error: null) => void = () => {};
+            mountGate(
+                "2",
+                knownTiers,
+                vi.fn(
+                    (_doc: GridDocument, _options?: { confirmLiquidationRisk?: boolean }) =>
+                        new Promise<string | null>((resolve) => (finish = resolve)),
+                ),
+            );
+            const editor = host.querySelector('[data-testid="grid-bot-editor"]')!;
+            openStart();
+            expect(editor.getAttribute("aria-busy")).toBe("false");
+
+            host.querySelector<HTMLButtonElement>("#grid-create-start-confirm-execute")!.click();
+            flushSync();
+
+            expect(editor.getAttribute("aria-busy")).toBe("true");
+            finish(null);
+            await vi.waitFor(() => expect(editor.getAttribute("aria-busy")).toBe("false"));
         });
 
         it("starts without a confirmation when the liquidation lies beyond the stop", async () => {
@@ -1267,6 +1316,70 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             // No tiers were supplied, so the estimate says it assumes no maintenance.
             expect(estimate).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationMaintenanceUnknown"),
+            );
+        });
+
+        it("FEAT-0982: announces the warning set once, in a status region that typing does not reword", () => {
+            mountAt("50");
+
+            const warning = host.querySelector('[data-testid="grid-liquidation-warning"]');
+            expect(warning?.getAttribute("role")).toBeNull();
+            const status = host.querySelector('[data-testid="grid-liquidation-status"]')!;
+            const before = status.textContent?.trim();
+            expect(before).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"),
+            );
+
+            // Still inside the range at 49x: the estimate moves, the warning set does not.
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "49");
+            expect(host.querySelector('[data-testid="grid-liquidation-status"]')).toBe(status);
+            expect(status.textContent?.trim()).toBe(before);
+        });
+
+        it("FEAT-0982: has its status region before there is anything to announce", () => {
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    leverageFor: () => new Decimal("50"),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave: vi.fn(() => null),
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            const status = host.querySelector('[data-testid="grid-liquidation-status"]')!;
+            expect(status, "no status region before the preview").not.toBeNull();
+            expect(status.textContent?.trim()).toBe("");
+
+            fillCreateGrid(host);
+
+            expect(host.querySelector('[data-testid="grid-liquidation-status"]')).toBe(status);
+            expect(status.textContent).toContain(lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"));
+            expect(host.querySelector("h3")).not.toBeNull();
+            expect(host.querySelector('[data-testid="grid-start-confirm"] h5')).toBeNull();
+        });
+
+        it("FEAT-0982: gives every operator select an accessible name", () => {
+            mountAt("10");
+            const label = lookup(en as Record<string, unknown>, "dashboard.alerts.combo.relationLabel");
+            expect(host.querySelector("#grid-create-stopout-0-op")?.getAttribute("aria-label")).toBe(`${label} 1`);
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-stopout-add"]')!.click();
+            flushSync();
+            expect(host.querySelector("#grid-create-stopout-1-op")?.getAttribute("aria-label")).toBe(`${label} 2`);
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-trigger-add"]')!.click();
+            flushSync();
+            expect(host.querySelector("#grid-create-trigger-op")?.getAttribute("aria-label")).toBe(
+                `${lookup(en as Record<string, unknown>, "settings.automation.grid.startTriggerTitle")} – ${label}`,
+            );
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-trend-add"]')!.click();
+            flushSync();
+            expect(host.querySelector("#grid-create-trend-op")?.getAttribute("aria-label")).toBe(
+                `${lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterTitle")} – ${label}`,
             );
         });
 
