@@ -118,7 +118,7 @@
     function setParam(name: string, input: HTMLInputElement, kind: "period" | "factor"): void {
         const raw = input.value;
         if (kind === "period") {
-            const invalid = !/^[1-9]\d*$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw));
+            const invalid = !/^[1-9]\d*$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw));  // audit: safe — bar count, not a price
             invalidParams = { ...invalidParams, [name]: invalid };
             if (invalid) {
                 input.value = String(leaf.form.subject.params[name] ?? "");

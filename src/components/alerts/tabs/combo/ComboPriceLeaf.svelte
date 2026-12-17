@@ -91,7 +91,7 @@
 
     function setLookback(input: HTMLInputElement): void {
         const raw = input.value;
-        lookbackInvalid = !/^[1-9]\d*$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw));
+        lookbackInvalid = !/^[1-9]\d*$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw));  // audit: safe — bar count, not a price
         if (lookbackInvalid) {
             input.value = String(leaf.reading.form.lookback);
             return;
