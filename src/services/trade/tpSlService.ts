@@ -25,7 +25,11 @@
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 import { omsService } from "../omsService";
-import { normalizeTpSlRows, TpSlPartialReadError } from "../tpslNormalize";
+import {
+    normalizeTpSlRows,
+    TpSlPartialReadError,
+    type VenueOrderId,
+} from "../tpslNormalize";
 import { formatApiNum } from "../../utils/utils";
 import { buildTpslReadQueryParams } from "../../utils/exchange/venueQueries";
 import type { GatePass, OrderOrigin } from "../orderGate";
@@ -45,7 +49,7 @@ export interface TpSlPositionContext {
 }
 
 export interface ModifyTpSlParams {
-    orderId: string;
+    orderId: VenueOrderId;
     symbol: string;
     planType: "PROFIT" | "LOSS";
     triggerPrice: string;

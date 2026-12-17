@@ -28,6 +28,7 @@ import { migrateAccounts } from "../stores/settings/accounts";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Decimal } from "decimal.js";
 import { OrderRefusedError } from "./orderGate";
+import { asVenueOrderId } from "./tpslNormalize";
 import { tradeService } from "./tradeService";
 
 vi.mock("./omsService", () => ({
@@ -95,7 +96,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             context: CONTEXT,
@@ -112,7 +113,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             context: CONTEXT,
@@ -128,7 +129,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             context: CONTEXT,
@@ -142,7 +143,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             context: CONTEXT,
@@ -156,7 +157,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             context: CONTEXT,
@@ -171,7 +172,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             context: CONTEXT,
@@ -186,7 +187,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             context: CONTEXT,
@@ -201,7 +202,7 @@ describe("modifyTpSlOrder — wire shape", () => {
 
         await expect(
             tradeService.modifyTpSlOrder({
-                orderId: "1",
+                orderId: asVenueOrderId("1"),
                 symbol: "BTCUSDT",
                 planType: "PROFIT",
                 triggerPrice: "55000",
@@ -216,7 +217,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const tickSize = new Decimal("0.1");
 
         const slRejection = tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             triggerPrice: "55000.05",
@@ -239,7 +240,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         });
 
         const tpRejection = tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             triggerPrice: "70000.05",
@@ -268,7 +269,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             triggerPrice: "55000.1",
@@ -287,7 +288,7 @@ describe("modifyTpSlOrder — wire shape", () => {
     ])("long, entry 100, live 110: SL %s is signed = %s (BUG-0881)", async (triggerPrice, signed) => {
         const spy = spyRequest();
         const request = tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             triggerPrice,
@@ -305,7 +306,7 @@ describe("modifyTpSlOrder — wire shape", () => {
     ])("short, entry 100, live 90: SL %s is signed = %s (BUG-0881)", async (triggerPrice, signed) => {
         const spy = spyRequest();
         const request = tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             triggerPrice,
@@ -320,7 +321,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
         await expect(
             tradeService.modifyTpSlOrder({
-                orderId: "1",
+                orderId: asVenueOrderId("1"),
                 symbol: "BTCUSDT",
                 planType: "LOSS",
                 triggerPrice: "95",
@@ -335,7 +336,7 @@ describe("modifyTpSlOrder — wire shape", () => {
 
         await expect(
             tradeService.modifyTpSlOrder({
-                orderId: "1",
+                orderId: asVenueOrderId("1"),
                 symbol: "BTCUSDT",
                 planType: "LOSS",
                 triggerPrice: "55000",
@@ -354,7 +355,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         const spy = spyRequest();
 
         await tradeService.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             context: CONTEXT,

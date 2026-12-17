@@ -2,7 +2,9 @@
 id: FEAT-0987
 title: Introduce branded VenueOrderId type for TP/SL order resolution boundaries
 type: feature
-status: ready
+status: done
+assignee: antigravity
+branch: refactor/feat-0987-typed-venue-order-id
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -51,23 +53,23 @@ widened back to plain `string` before reaching `tpSlService`:
 
 ## Acceptance criteria
 
-- [ ] `src/services/tpslNormalize.ts` exports `VenueOrderId`, `asVenueOrderId`
+- [x] `src/services/tpslNormalize.ts` exports `VenueOrderId`, `asVenueOrderId`
       (documented for validated boundaries/tests only), and `resolveTpSlOrderId`
       (with `resolveTpSlDragOrderId` kept as a typed alias) returning
       `{ ok: true; orderId: VenueOrderId; source: TpSlOrderIdResolutionSource }`
-- [ ] `ModifyTpSlParams.orderId` (`src/services/trade/tpSlService.ts`),
+- [x] `ModifyTpSlParams.orderId` (`src/services/trade/tpSlService.ts`),
       `TradingPort.modifyTpSlOrder` (`src/services/exchange/types.ts`),
       `TpSlModifyRequest.orderId` (`CandleChartView.svelte`), and
       `pendingSave.orderId` (`TpSlEditModal.svelte`) all require `VenueOrderId`
       (never widened back to plain `string`)
-- [ ] Zero `asVenueOrderId` or `as VenueOrderId` casts appear under
+- [x] Zero `asVenueOrderId` or `as VenueOrderId` casts appear under
       `src/components/` — both `CandleChartView.svelte` and
       `TpSlEditModal.svelte` obtain `VenueOrderId` exclusively from
       `resolveTpSlOrderId`
-- [ ] `src/services/tpslNormalize.test.ts` covers `resolveTpSlOrderId` (and
+- [x] `src/services/tpslNormalize.test.ts` covers `resolveTpSlOrderId` (and
       `resolveTpSlDragOrderId` alias parity) including stored-row, stripped
       numeric leg, case-insensitive suffix refusal, and `requireNumeric` modes
-- [ ] TypeScript type-checking (`svelte-check` / `tsc`) passes with zero errors
+- [x] TypeScript type-checking (`svelte-check` / `tsc`) passes with zero errors
       and existing TP/SL unit/component tests pass
 
 ## Out of scope

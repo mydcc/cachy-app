@@ -33,9 +33,10 @@ vi.mock("../tpslNormalize", async (importOriginal) => ({
     normalizeTpSlRows: (rows: unknown[]) => rows,
 }));
 
-import { TpSlPartialReadError } from "../tpslNormalize";
+import { asVenueOrderId, TpSlPartialReadError } from "../tpslNormalize";
 import {
     createTpSlService,
+    type ModifyTpSlParams,
     type TpSlPorts,
     type TpSlService,
 } from "./tpSlService";
@@ -74,7 +75,7 @@ describe("createTpSlService — write ports", () => {
         const leg = { price: new Decimal("49000"), qty: new Decimal("1") };
         await svc.cancelTpSlOrder(ORDER as never);
         await svc.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             triggerPrice: "52000",
@@ -96,7 +97,7 @@ describe("createTpSlService — write ports", () => {
         await svc.placeTpSlOrder({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
         await svc.placePositionTpSl({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
         await svc.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             triggerPrice: "49000",
@@ -124,7 +125,7 @@ describe("createTpSlService — write ports", () => {
     // is a body the endpoint does not document (BUG-0293).
     it("sends per-leg price and quantity fields, not planType+triggerPrice", async () => {
         await svc.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             triggerPrice: "49000",
@@ -140,6 +141,13 @@ describe("createTpSlService — write ports", () => {
         });
         expect(intent.payload.params.planType).toBeUndefined();
         expect(intent.payload.params.triggerPrice).toBeUndefined();
+
+        // FEAT-0987 compile-time boundary guard: ModifyTpSlParams.orderId must
+        // reject raw unbranded strings.
+        const rejectedModifyOrderId: ModifyTpSlParams["orderId"] =
+            // @ts-expect-error — raw strings cannot bypass resolveTpSlOrderId
+            "1-sl";
+        expect(rejectedModifyOrderId).toBe("1-sl");
     });
 
     // Both callers can hand over exponential notation: the chart drag uses
@@ -158,7 +166,7 @@ describe("createTpSlService — write ports", () => {
             expect(chartQty).toBe("1e-7");
 
             await svc.modifyTpSlOrder({
-                orderId: "1",
+                orderId: asVenueOrderId("1"),
                 symbol: "SOLUSDT",
                 planType,
                 triggerPrice: chartPrice,
@@ -178,7 +186,7 @@ describe("createTpSlService — write ports", () => {
     // do; the test pins that this is intentional, not an accident.
     it("normalises trailing zeros on a modify", async () => {
         await svc.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             triggerPrice: "49000.00",
@@ -192,7 +200,7 @@ describe("createTpSlService — write ports", () => {
     // measuring the wrong field (BUG-0505).
     it("states the take-profit and stop-loss legs in the displayed state", async () => {
         await svc.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             triggerPrice: "52000",
@@ -315,7 +323,7 @@ describe("BUG-0663 — modifyTpSlOrder confirmation intent", () => {
 
     function modifyParams(extra: Record<string, unknown> = {}) {
         return {
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "LOSS",
             triggerPrice: "49000",

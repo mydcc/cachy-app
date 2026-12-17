@@ -29,11 +29,14 @@
 
 import { describe, it, expect } from "vitest";
 import {
+    asVenueOrderId,
     normalizeTpSlRow,
     normalizeTpSlRows,
     stripLegSuffix,
+    resolveTpSlOrderId,
     resolveTpSlDragOrderId,
     planSideMatchesEntry,
+    type VenueOrderId,
 } from "./tpslNormalize";
 
 /** Verbatim from `06_tp_sl.md` §Get Pending TP/SL Order → Response Example. */
@@ -276,67 +279,83 @@ describe("stripLegSuffix", () => {
     });
 });
 
-describe("resolveTpSlDragOrderId (BUG-0969)", () => {
+describe("resolveTpSlOrderId & resolveTpSlDragOrderId alias (BUG-0969 / FEAT-0987)", () => {
+    it("exports resolveTpSlDragOrderId as a typed backwards-compatible alias", () => {
+        expect(resolveTpSlDragOrderId).toBe(resolveTpSlOrderId);
+        const primary = resolveTpSlOrderId("9001-sl", "sl", "9001", { requireNumeric: true });
+        const alias = resolveTpSlDragOrderId("9001-sl", "sl", "9001", { requireNumeric: true });
+        expect(alias).toEqual(primary);
+        expect(primary.ok).toBe(true);
+        if (primary.ok) {
+            // Compile-time check: resolved orderId is branded VenueOrderId.
+            const branded: VenueOrderId = primary.orderId;
+            expect(branded).toBe(asVenueOrderId("9001"));
+        }
+        // @ts-expect-error — FEAT-0987: raw strings must not satisfy branded VenueOrderId
+        const rejected: VenueOrderId = "9001-sl";
+        expect(rejected).toBe("9001-sl");
+    });
+
     it("prefers storedSourceOrderId when present and free of synthetic leg suffixes", () => {
-        expect(resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3")).toEqual({
+        expect(resolveTpSlOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3")).toEqual({
             ok: true,
-            orderId: "paper-tpsl-3",
+            orderId: asVenueOrderId("paper-tpsl-3"),
             source: "storedRow",
         });
-        expect(resolveTpSlDragOrderId("9001-tp", "tp", "9001")).toEqual({
+        expect(resolveTpSlOrderId("9001-tp", "tp", "9001")).toEqual({
             ok: true,
-            orderId: "9001",
+            orderId: asVenueOrderId("9001"),
             source: "storedRow",
         });
     });
 
     it("refuses storedSourceOrderId when it still ends in a synthetic leg suffix (case-insensitive)", () => {
-        expect(resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3-sl")).toEqual({
+        expect(resolveTpSlOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3-sl")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
-        expect(resolveTpSlDragOrderId("venue-id-TP", "tp", "venue-id-TP")).toEqual({
+        expect(resolveTpSlOrderId("venue-id-TP", "tp", "venue-id-TP")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
     });
 
     it("falls back to stripLegSuffix for numeric leg ids when storedSourceOrderId is absent or blank", () => {
-        expect(resolveTpSlDragOrderId("9001-sl", "sl")).toEqual({
+        expect(resolveTpSlOrderId("9001-sl", "sl")).toEqual({
             ok: true,
-            orderId: "9001",
+            orderId: asVenueOrderId("9001"),
             source: "stripLegSuffix",
         });
-        expect(resolveTpSlDragOrderId("9001-tp", "tp", "   ")).toEqual({
+        expect(resolveTpSlOrderId("9001-tp", "tp", "   ")).toEqual({
             ok: true,
-            orderId: "9001",
+            orderId: asVenueOrderId("9001"),
             source: "stripLegSuffix",
         });
     });
 
     it("refuses unresolvable synthetic leg ids (including uppercase) when the stored row is missing", () => {
-        expect(resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl")).toEqual({
+        expect(resolveTpSlOrderId("paper-tpsl-3-sl", "sl")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
-        expect(resolveTpSlDragOrderId("abc-tp", "tp")).toEqual({
+        expect(resolveTpSlOrderId("abc-tp", "tp")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
-        expect(resolveTpSlDragOrderId("abc-SL", "sl")).toEqual({
+        expect(resolveTpSlOrderId("abc-SL", "sl")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
-        expect(resolveTpSlDragOrderId("9001-TP", "tp")).toEqual({
+        expect(resolveTpSlOrderId("9001-TP", "tp")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
-        expect(resolveTpSlDragOrderId("-sl", "sl")).toEqual({
+        expect(resolveTpSlOrderId("-sl", "sl")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
         // Wrong-leg suffix cannot be stripped and must be refused rather than forwarded.
-        expect(resolveTpSlDragOrderId("9001-tp", "sl")).toEqual({
+        expect(resolveTpSlOrderId("9001-tp", "sl")).toEqual({
             ok: false,
             reason: "unresolvable-synthetic-leg-id",
         });
@@ -344,28 +363,28 @@ describe("resolveTpSlDragOrderId (BUG-0969)", () => {
 
     it("enforces strictly numeric ids across all branches when requireNumeric is enabled (live Bitunix)", () => {
         expect(
-            resolveTpSlDragOrderId("9001-sl", "sl", "9001", { requireNumeric: true }),
+            resolveTpSlOrderId("9001-sl", "sl", "9001", { requireNumeric: true }),
         ).toEqual({
             ok: true,
-            orderId: "9001",
+            orderId: asVenueOrderId("9001"),
             source: "storedRow",
         });
         expect(
-            resolveTpSlDragOrderId("9001-tp", "tp", undefined, { requireNumeric: true }),
+            resolveTpSlOrderId("9001-tp", "tp", undefined, { requireNumeric: true }),
         ).toEqual({
             ok: true,
-            orderId: "9001",
+            orderId: asVenueOrderId("9001"),
             source: "stripLegSuffix",
         });
         expect(
-            resolveTpSlDragOrderId("9001", "tp", undefined, { requireNumeric: true }),
+            resolveTpSlOrderId("9001", "tp", undefined, { requireNumeric: true }),
         ).toEqual({
             ok: true,
-            orderId: "9001",
+            orderId: asVenueOrderId("9001"),
             source: "passthrough",
         });
         expect(
-            resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3", {
+            resolveTpSlOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3", {
                 requireNumeric: true,
             }),
         ).toEqual({
@@ -373,7 +392,7 @@ describe("resolveTpSlDragOrderId (BUG-0969)", () => {
             reason: "non-numeric-live-order-id",
         });
         expect(
-            resolveTpSlDragOrderId("sl-1", "sl", undefined, { requireNumeric: true }),
+            resolveTpSlOrderId("sl-1", "sl", undefined, { requireNumeric: true }),
         ).toEqual({
             ok: false,
             reason: "non-numeric-live-order-id",
@@ -381,25 +400,25 @@ describe("resolveTpSlDragOrderId (BUG-0969)", () => {
     });
 
     it("refuses empty or whitespace-only order ids", () => {
-        expect(resolveTpSlDragOrderId("", "sl")).toEqual({
+        expect(resolveTpSlOrderId("", "sl")).toEqual({
             ok: false,
             reason: "empty-order-id",
         });
-        expect(resolveTpSlDragOrderId("   ", "tp")).toEqual({
+        expect(resolveTpSlOrderId("   ", "tp")).toEqual({
             ok: false,
             reason: "empty-order-id",
         });
     });
 
     it("passes plain non-suffixed venue ids through unchanged", () => {
-        expect(resolveTpSlDragOrderId("sl-1", "sl")).toEqual({
+        expect(resolveTpSlOrderId("sl-1", "sl")).toEqual({
             ok: true,
-            orderId: "sl-1",
+            orderId: asVenueOrderId("sl-1"),
             source: "passthrough",
         });
-        expect(resolveTpSlDragOrderId("9001", "tp")).toEqual({
+        expect(resolveTpSlOrderId("9001", "tp")).toEqual({
             ok: true,
-            orderId: "9001",
+            orderId: asVenueOrderId("9001"),
             source: "passthrough",
         });
     });
