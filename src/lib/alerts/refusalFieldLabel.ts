@@ -40,7 +40,11 @@ const FIELD_KEYS: Record<string, TranslationKey> = {
   symbol: "dashboard.alerts.panel.symbol",
   trigger_timeframe: "dashboard.alerts.panel.timeframe",
   evaluation_mode: "dashboard.alerts.panel.evaluationMode",
-  expires_at_ms: "dashboard.alerts.panel.lifecycle.validUntil",
+  valid_until_ms: "dashboard.alerts.panel.lifecycle.validUntil",
+  note: "dashboard.alerts.panel.lifecycle.note",
+  trigger_methods: "dashboard.alerts.panel.lifecycle.triggerMethod",
+  entry_trigger: "settings.automation.editor.entryTrigger",
+  budget_cap: "settings.automation.editor.budgetCap",
   action: `${K}.action` as TranslationKey,
   "action.consequence_level": `${K}.consequence` as TranslationKey,
   "action.order": `${K}.order` as TranslationKey,
@@ -64,6 +68,7 @@ const LEAF_KEYS: Record<string, TranslationKey> = {
   right: `${K}.right` as TranslationKey,
   timeframe: "dashboard.alerts.panel.timeframe",
   lookback: "dashboard.alerts.price.lookbackLabel",
+  period: "dashboard.alerts.indicators.param.period",
   params: `${K}.params` as TranslationKey,
 };
 
@@ -102,9 +107,24 @@ function conditionLabel(parts: readonly string[], t: Translate): string {
           veto ? (`${K}.vetoCondition` as TranslationKey) : "dashboard.alerts.combo.rowLabel",
           { values: { index } },
         );
-  // The innermost part the form has a word for: `left.lookback` is the lookback.
+  return withLeaf(base, rest, t);
+}
+
+/** The innermost part the form has a word for: `left.lookback` is the lookback. */
+function withLeaf(base: string, rest: readonly string[], t: Translate): string {
   const leaf = [...rest].reverse().find((part) => Object.hasOwn(LEAF_KEYS, part));
   return leaf === undefined ? base : `${base} · ${t(LEAF_KEYS[leaf])}`;
+}
+
+/** `exits[0].when.of[1].left` reads "Exit 1 · condition 2 · watched value". */
+function exitLabel(parts: readonly string[], t: Translate): string {
+  if (!isIndex(parts[1] ?? "")) return t("settings.automation.editor.groupExits");
+  const label = t(`${K}.exit` as TranslationKey, { values: { index: Number(parts[1]) + 1 } });
+  if (parts[2] === "fraction") return `${label} · ${t(`${K}.exitFraction` as TranslationKey)}`;
+  if (parts[2] !== "when") return label;
+  const { index, rest } = conditionIndex(parts.slice(2));
+  const when = `${label} · ${t(`${K}.exitWhen` as TranslationKey)}${index === "" ? "" : ` ${index}`}`;
+  return withLeaf(when, rest, t);
 }
 
 /** A refusal's message, with `{field}` spelled as the form spells it. */
@@ -119,15 +139,10 @@ export function refusalText(
 
 export function refusalFieldLabel(path: string, t: Translate): string {
   const parts = segments(path);
-  if (parts.length === 0) return path;
+  // The core names no field for a refusal of the whole document.
+  if (parts.length === 0) return t(`${K}.rule` as TranslationKey);
   if (parts[0] === "conditions" || parts[0] === "veto") return conditionLabel(parts, t);
-
-  if (parts[0] === "exits") {
-    const index = isIndex(parts[1] ?? "") ? String(Number(parts[1]) + 1) : "";
-    const label = t(`${K}.exit` as TranslationKey, { values: { index } }).trim();
-    const part = parts[2] === "when" ? `${K}.exitWhen` : parts[2] === "fraction" ? `${K}.exitFraction` : null;
-    return part ? `${label} · ${t(part as TranslationKey)}` : label;
-  }
+  if (parts[0] === "exits") return exitLabel(parts, t);
 
   // The longest known prefix: `action.order.stop.basis` reads as the stop.
   const named = parts.filter((part) => !isIndex(part));

@@ -1031,6 +1031,7 @@
         "triggerWhen": "Löst aus bei"
       },
       "refusalField": {
+        "rule": "Regel",
         "conditions": "Bedingungen",
         "vetoCondition": "Veto-Bedingung {index}",
         "action": "Aktion",

@@ -423,6 +423,35 @@ describe("FEAT-0813/FEAT-0843: the Signal condition list", () => {
     },
   );
 
+  it("FEAT-0981: keeps a lookback that is not a whole number out of the draft, and forgets the mark on a kind switch", () => {
+    const el = open();
+    pick(el, "signal-add", "price");
+    const kindSelect = () =>
+      [...el.querySelectorAll<HTMLSelectElement>('[data-testid="combo-leaf"] select')].find((select) =>
+        [...select.options].some((option) => option.value === "rise_reaches"),
+      )!;
+    const setKind = (kind: string) => {
+      const select = kindSelect();
+      select.value = kind;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+    };
+    const lookback = () => el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[type="number"][min="1"]');
+    setKind("rise_reaches");
+    const before = JSON.stringify(alertPanelState.draft.conditions);
+
+    lookback()!.value = "0";
+    lookback()!.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(JSON.stringify(alertPanelState.draft.conditions), "a zero lookback reached the draft").toBe(before);
+    expect(lookback()!.getAttribute("aria-invalid")).toBe("true");
+
+    setKind("rises_above");
+    expect(lookback()).toBeNull();
+    setKind("rise_reaches");
+    expect(lookback()!.hasAttribute("aria-invalid")).toBe(false);
+  });
+
   it("opens a bare stored condition as a one-row list instead of locking it", () => {
     alertPanelState.draft.conditions = rsi("70");
     const el = open();

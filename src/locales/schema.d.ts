@@ -892,6 +892,7 @@ export type TranslationKey =
   | "dashboard.alerts.inspector.trade.botSaved"
   | "dashboard.alerts.inspector.trade.savedAsVersion"
   | "dashboard.alerts.inspector.triggerWhen"
+  | "dashboard.alerts.refusalField.rule"
   | "dashboard.alerts.refusalField.conditions"
   | "dashboard.alerts.refusalField.vetoCondition"
   | "dashboard.alerts.refusalField.action"

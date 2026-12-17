@@ -687,7 +687,7 @@ describe("AuthoringTab (FEAT-0817)", () => {
                 refusals: [
                     {
                         code: "ExpiryInPast",
-                        field: "expires_at_ms",
+                        field: "valid_until_ms",
                         i18n_key: "rules.refusal.expiryInPast",
                     },
                 ],
@@ -700,7 +700,7 @@ describe("AuthoringTab (FEAT-0817)", () => {
         const fields = [
             ...(host.querySelector(".refusals")?.querySelectorAll(".refusal-field") ?? []),
         ].map((node) => [node.textContent, node.getAttribute("title")]);
-        expect(fields).toEqual([["Valid until", "expires_at_ms"]]);
+        expect(fields).toEqual([["Valid until", "valid_until_ms"]]);
 
         unmount(component as never);
     });

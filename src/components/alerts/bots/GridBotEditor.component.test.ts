@@ -671,6 +671,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         expect(onsave).not.toHaveBeenCalled();
         const refusal = host.querySelector<HTMLElement>('[data-testid="grid-editor-refusal"]');
         expect(refusal).not.toBeNull();
+        // FEAT-0981 — no row is left to focus, so the stop-out section takes focus and names the refusal.
+        expect(document.activeElement?.id).toBe("grid-create-stopout");
+        expect(document.activeElement?.getAttribute("aria-describedby")).toBe(refusal!.id);
         expect(refusal!.textContent).toContain(
             lookup(de as Record<string, unknown>, "settings.automation.grid.stopOutRequired"),
         );

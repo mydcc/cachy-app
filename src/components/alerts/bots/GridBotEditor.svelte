@@ -846,9 +846,12 @@
         // The input's invalid state and the message render with this update.
         flushSync();
         const anchor = document.getElementById(refusalField);
-        const input = anchor?.matches("input, select, textarea")
-            ? anchor
-            : anchor?.querySelector<HTMLElement>("input, select, textarea");
+        // A refusal about a whole section (stop-out) focuses the section,
+        // which carries the description; otherwise the input itself.
+        const input =
+            anchor?.matches("input, select, textarea") || anchor?.hasAttribute("tabindex")
+                ? anchor
+                : anchor?.querySelector<HTMLElement>("input, select, textarea");
         input?.focus();
     }
 
@@ -1518,6 +1521,7 @@
     <fieldset
         class="editor-fieldset"
         id={`${idPrefix}-stopout`}
+        tabindex="-1"
         aria-describedby={describedBy(`${idPrefix}-stopout`)}
     >
         <legend>{t("settings.automation.grid.stopOutTitle")}</legend>

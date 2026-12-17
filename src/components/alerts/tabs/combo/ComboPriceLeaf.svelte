@@ -69,6 +69,8 @@
     );
 
     function setForm(next: Partial<PriceLeaf["reading"]["form"]>): void {
+        // Another kind brings its own lookback; an old mark does not carry over.
+        if (next.kind !== undefined) lookbackInvalid = false;
         onpatch({ reading: { ...leaf.reading, form: { ...leaf.reading.form, ...next } } });
     }
 
@@ -81,7 +83,7 @@
     let lookbackInvalid = $state(false);
 
     function setLookback(raw: string): void {
-        lookbackInvalid = !/^[1-9]\d*$/.test(raw.trim());
+        lookbackInvalid = !/^[1-9]\d*$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw));
         if (lookbackInvalid) return;
         setForm({ lookback: Number(raw) });  // audit: safe — candle count, not a price
     }

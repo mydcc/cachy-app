@@ -1031,6 +1031,7 @@
         "triggerWhen": "Fires when"
       },
       "refusalField": {
+        "rule": "Rule",
         "conditions": "Conditions",
         "vetoCondition": "Veto condition {index}",
         "action": "Action",

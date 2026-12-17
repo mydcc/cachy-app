@@ -79,6 +79,8 @@
     function chooseIndicator(id: string): void {
         const next = catalogueEntry(id);
         if (!next) return;
+        // A fresh indicator starts with valid params; old marks do not carry over.
+        invalidParams = {};
         // A whole fresh form rather than a swapped id: the previous
         // indicator's params and reference may be in another unit, and
         // carrying them over would build a document the core refuses on arm.
@@ -111,7 +113,7 @@
 
     function setParam(name: string, raw: string, kind: "period" | "factor"): void {
         if (kind === "period") {
-            const invalid = !/^[1-9]\d*$/.test(raw.trim());
+            const invalid = !/^[1-9]\d*$/.test(raw.trim()) || !Number.isSafeInteger(Number(raw));
             invalidParams = { ...invalidParams, [name]: invalid };
             if (invalid) return;
         }

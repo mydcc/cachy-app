@@ -46,19 +46,27 @@ describe("refusalFieldLabel (FEAT-0981)", () => {
     ["veto.of[0].right", "Veto condition 1 · comparison value"],
     ["symbol", "Symbol"],
     ["trigger_timeframe", "Timeframe"],
-    ["expires_at_ms", "Valid until"],
+    ["valid_until_ms", "Valid until"],
+    ["note", "Note"],
+    ["trigger_methods", "Announce on"],
+    ["entry_trigger", "Entry timing"],
+    ["budget_cap", "Total risk budget"],
+    ["", "Rule"],
     ["action.consequence_level", "What happens on trigger"],
     ["action.order.size", "Size"],
     ["action.order.stop.distance", "Stop distance (% of entry)"],
     ["action.order.stop.basis", "Stop distance (% of entry)"],
     ["exits[0].when", "Exit 1 · condition"],
     ["exits[1].fraction", "Exit 2 · share closed"],
+    ["exits[0].when.of[1].left.lookback", "Exit 1 · condition 2 · Lookback"],
+    ["exits", "Exits"],
+    ["conditions.of[0].left.period", "Condition 1 · Period"],
     ["take_profit.distance", "Take profit"],
   ])("names %s as %s", (path, label) => {
     expect(refusalFieldLabel(path, t)).toBe(label);
   });
 
-  it.each(["provenance.derived_from_hash", "constructor", "toString", ""])(
+  it.each(["provenance.derived_from_hash", "constructor", "toString"])(
     "keeps the raw path %j when it has no word for it",
     (path) => {
       expect(refusalFieldLabel(path, t)).toBe(path);
@@ -67,9 +75,11 @@ describe("refusalFieldLabel (FEAT-0981)", () => {
 
   it("has a German word for every path it names", () => {
     const deT = translator(de as Record<string, unknown>);
-    expect(refusalFieldLabel("veto.of[0].of[1].params.period", deT)).toBe(
+    expect(refusalFieldLabel("veto.of[0].of[1].params.std_dev", deT)).toBe(
       "Veto-Bedingung 1.2 · Indikator-Einstellung",
     );
+    expect(refusalFieldLabel("veto.of[0].of[1].params.period", deT)).toBe("Veto-Bedingung 1.2 · Periode");
+    expect(refusalFieldLabel("", deT)).toBe("Regel");
     expect(refusalFieldLabel("exits[0].fraction", deT)).toBe("Ausstieg 1 · geschlossener Anteil");
   });
 });
