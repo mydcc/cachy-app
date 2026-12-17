@@ -42,6 +42,7 @@ vi.mock("./toastService.svelte", () => ({
 }));
 
 import { tradeService } from "./tradeService";
+import { buildBitunixPlaceOrderBody } from "../utils/exchange/bitunixBodies";
 import { accountState } from "../stores/account.svelte";
 import { marketState } from "../stores/market.svelte";
 import {
@@ -578,5 +579,73 @@ describe("BUG-0549 — an open the account cannot fund never reaches the wire", 
             refusal: { field: "availableMargin", messageKey: "orderGate.insufficientMargin" },
         });
         expect(sent).toHaveLength(0);
+    });
+});
+
+describe("BUG-0953 — Bitunix precision-2 bracket market order wire payload", () => {
+    it("forwards ADR-0035 precision-2 SOLUSDT bracket prices cleanly into the signed Bitunix body", async () => {
+        marketState.setSymbolMeta("SOLUSDT", {
+            symbol: "SOLUSDT",
+            venue: "bitunix",
+            basePrecision: 1,
+            quotePrecision: 2,
+            minTradeVolume: new Decimal("0.1"),
+            maxLimitOrderVolume: null,
+            maxMarketOrderVolume: null,
+            minLeverage: 1,
+            maxLeverage: 100,
+            defaultLeverage: 10,
+            priceProtectScope: null,
+            symbolStatus: "OPEN",
+            isApiSupported: true,
+        });
+
+        await tradeService.placeOrder({
+            symbol: "SOLUSDT",
+            side: "BUY",
+            origin: "manual",
+            orderType: "MARKET",
+            qty: new Decimal("3.7"),
+            takeProfit: { price: new Decimal("86.50") },
+            stopLoss: { price: new Decimal("77.33") },
+            displayed: {
+                accountSize: new Decimal("1000"),
+                riskPercentage: new Decimal("1"),
+                entryPrice: new Decimal("80"),
+                stopLossPrice: new Decimal("77.33"),
+                takeProfits: [new Decimal("86.50")],
+                leverage: new Decimal("10"),
+                marginMode: "ISOLATED",
+                accountStateAt: Date.now(),
+            },
+        });
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toMatchObject({
+            type: "place-order",
+            symbol: "SOLUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "3.7",
+            slPrice: "77.33",
+            tpPrice: "86.5",
+        });
+        expect(sent[0].price).toBeUndefined();
+
+        const wire = buildBitunixPlaceOrderBody(sent[0]);
+        expect(wire).toMatchObject({
+            symbol: "SOLUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            reduceOnly: false,
+            qty: "3.7",
+            slPrice: "77.33",
+            slStopType: "MARK_PRICE",
+            slOrderType: "MARKET",
+            tpPrice: "86.5",
+            tpStopType: "MARK_PRICE",
+            tpOrderType: "MARKET",
+        });
+        expect(wire.price).toBeUndefined();
     });
 });

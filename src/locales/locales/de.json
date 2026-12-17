@@ -5809,6 +5809,7 @@
     },
     "errors": {
       "entryRejected": "Die Order wurde nicht platziert.",
+      "entryRejectedWithReason": "Die Order wurde nicht platziert: {reason}",
       "statusUnknown": "Orderstatus unbekannt: Die Anfrage hat vor einer Antwort abgebrochen. Die Order kann die Börse erreicht haben oder nicht — prüfe offene Orders und Positionen, bevor du es erneut versuchst.",
       "protectionUnknownTitle": "Stop-Absicherung unbekannt",
       "protectionUnknown": "Der Einstieg wurde platziert, aber die TP/SL-Pläne konnten nicht gelesen werden. Ob der Stop anliegt, ist unbekannt. Prüfe das jetzt an der Börse.",

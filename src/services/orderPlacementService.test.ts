@@ -119,6 +119,7 @@ import {
     type EntryPlan
 } from "./orderPlacementService";
 import { OrderRefusedError } from "./orderGate";
+import { BitunixApiError, TradeError } from "./trade/tradeErrors";
 
 function plan(overrides: Partial<EntryPlan> = {}): EntryPlan {
     return {
@@ -927,5 +928,53 @@ describe("BUG-0941 — plans that could not be read confirm nothing", () => {
         expect(result.protectionKnown).toBeUndefined();
         expect(result.errorKey).toBeUndefined();
         expect(placePositionTpSl).not.toHaveBeenCalled();
+    });
+});
+
+describe("BUG-0953 — entry rejection errorDetail preservation", () => {
+    it("preserves the venue error text from BitunixApiError.rawMessage", async () => {
+        placeOrder.mockRejectedValueOnce(
+            new BitunixApiError("10002", "apiErrors.generic", "Bitunix Error: 10002 Parameter error"),
+        );
+
+        const result = await orderPlacementService.placeEntryGroup(plan());
+
+        expect(result.entryPlaced).toBe(false);
+        expect(result.errorKey).toBe("orderEntry.errors.entryRejected");
+        expect(result.errorDetail).toBe("Bitunix Error: 10002 Parameter error");
+    });
+
+    it("falls back to the Bitunix error code when rawMessage is generic", async () => {
+        placeOrder.mockRejectedValueOnce(
+            new BitunixApiError("10002", "apiErrors.generic"),
+        );
+
+        const result = await orderPlacementService.placeEntryGroup(plan());
+
+        expect(result.entryPlaced).toBe(false);
+        expect(result.errorKey).toBe("orderEntry.errors.entryRejected");
+        expect(result.errorDetail).toBe("API Error (10002)");
+    });
+
+    it("keeps non-generic i18n keys such as apiErrors.invalidResponse intact", async () => {
+        placeOrder.mockRejectedValueOnce(
+            new BitunixApiError(502, "apiErrors.invalidResponse"),
+        );
+
+        const result = await orderPlacementService.placeEntryGroup(plan());
+
+        expect(result.errorDetail).toBe("apiErrors.invalidResponse");
+    });
+
+    it("omits errorDetail for TradeError with ORDER_STATUS_UNKNOWN just like OrderStatusUnknownError", async () => {
+        placeOrder.mockRejectedValueOnce(
+            new TradeError("timed out", "ORDER_STATUS_UNKNOWN"),
+        );
+
+        const result = await orderPlacementService.placeEntryGroup(plan());
+
+        expect(result.entryPlaced).toBe(false);
+        expect(result.errorKey).toBe("orderEntry.errors.statusUnknown");
+        expect(result.errorDetail).toBeUndefined();
     });
 });

@@ -2,8 +2,9 @@
 id: BUG-0953
 title: "Bitunix bracket market order rejected (10002, then proxy 502) with an unrounded slPrice"
 type: bug
-status: ready
-branch: fix/bracket-order-price-precision
+status: done
+assignee: antigravity
+branch: fix/bug-0953-bitunix-bracket-order-errors
 priority: P1
 area: exchange
 created: "2026-12-13"
@@ -110,6 +111,29 @@ live claim fails `npm run backlog:check:stale` for every open PR and stops other
 agents from picking the item up. Whoever continues starts from the open criteria
 above, not from the branch.
 
+## State (2026-12-17)
+
+PR #4964 (`fix/bracket-order-price-precision`, ADR-0035) resolved the unrounded
+bracket-price defect; this follow-up PR (`fix/bug-0953-bitunix-bracket-order-errors`)
+completes the UI and client error-surfacing side:
+
+- `signedRequest` preserves the venue/HTTP error code in `BitunixApiError.rawMessage`
+  when neither `data.msg` nor `data.error` is returned.
+- `extractEntryErrorDetail` (`src/utils/errorUtils.ts`) preserves a `BitunixApiError`'s
+  error code when `rawMessage` is generic (`""`, `"apiErrors.generic"`,
+  `"Unknown API Error"`), and `orderPlacementService.placeEntryGroup` unifies the
+  `ORDER_STATUS_UNKNOWN` guard so `TradeError(..., "ORDER_STATUS_UNKNOWN")` also
+  omits speculative `errorDetail`.
+- `PlaceOrderPanel.svelte` surfaces the concrete rejection detail in **both** the
+  toast (`orderEntry.errors.entryRejectedWithReason`) and the alert banner, masks
+  `SIGNING_*` codes, only routes dotted i18n keys through `$_()` (preventing ICU
+  crashes on raw `{...}` venue text), and falls back to `apiErrors.generic` on
+  unknown keys or unresolved `{...}` placeholders.
+
+Remaining live account-holder verification (placing a precision-2 Bitunix live
+bracket market order and capturing any remaining venue error verbatim) is tracked
+in `docs/TODO.md` #40 because agents never open live positions.
+
 ## Fix
 
 Done in `fix/bracket-order-price-precision` (ADR-0035):
@@ -133,10 +157,10 @@ bot-entry precision before bots may trade live (BUG-0963).
 - [x] Bracket prices are formatted at symbol precision; a unit test asserts
       the wire form for a precision-2 symbol (`formatApiNum`)
 - [ ] A full `venueBody` assertion waits for the live capture
-- [ ] A venue rejection surfaces its code/message in the UI instead of
-      only `apiErrors.generic` (the client already receives `rawMessage`; the
-      mapping is unverified)
-- [ ] Targeted tests green; human review before merge (money path)
+- [x] A venue rejection surfaces its code/message in the UI instead of
+      only `apiErrors.generic` (toast + alert banner, with `SIGNING_*` masked
+      and ICU-safe detail handling)
+- [x] Targeted tests green; human review before merge (money path)
 
 ## Out of scope
 

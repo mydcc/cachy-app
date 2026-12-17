@@ -68,7 +68,7 @@
   import { activeExchange } from "../../services/exchange";
   import { OrderStatusUnknownError, TradeError } from "../../services/trade/tradeErrors";
   import { logger } from "../../services/logger";
-  import { getDisplayMessage } from "../../utils/errorUtils";
+  import { extractEntryErrorDetail } from "../../utils/errorUtils";
   import ActiveAccountChip from "../shared/ActiveAccountChip.svelte";
   import { translateRefusal, MAX_ACCOUNT_STATE_AGE_MS } from "../../services/orderGate";
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
@@ -479,17 +479,58 @@
     return $_((r.errorKey ?? "orderEntry.errors.entryRejected") as TranslationKey);
   }
 
+  const SIGNING_ERROR_PATTERN = /\bSIGNING_[A-Z0-9_]+\b/;
+  const DOTTED_I18N_KEY_PATTERN = /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+$/;
+
   /**
-   * The exchange's own text, when there is any.
+   * The exchange's own text, when there is any (BUG-0953).
    *
-   * Some errors carry an i18n key here rather than prose — "apiErrors.generic"
-   * is one. svelte-i18n echoes a key it does not know, so a round trip through
-   * `$_` translates the ones that are keys and leaves real exchange text
-   * alone, instead of printing a dotted path at the trader.
+   * Only dotted i18n keys are passed to `$_()` — raw venue prose can contain
+   * `{...}` braces that crash svelte-i18n's ICU parser, and `SIGNING_*` codes
+   * are internal client-side refusals that must stay masked. Unknown dotted
+   * keys or templates with unresolved `{...}` placeholders fall back to the
+   * generic API error label instead of leaking raw keys or placeholders.
    */
   function detailText(detail: string): string {
-    const translated = $_(detail as TranslationKey);
-    return translated === detail ? detail : translated;
+    const trimmed = detail.trim();
+    if (!trimmed) return "";
+    if (SIGNING_ERROR_PATTERN.test(trimmed)) {
+      return $_("apiErrors.generic");
+    }
+    if (DOTTED_I18N_KEY_PATTERN.test(trimmed)) {
+      try {
+        const translated = $_(trimmed as TranslationKey);
+        if (
+          !translated ||
+          translated === trimmed ||
+          /\{[^}]+\}/.test(translated)
+        ) {
+          return $_("apiErrors.generic");
+        }
+        return translated;
+      } catch {
+        return $_("apiErrors.generic");
+      }
+    }
+    return trimmed;
+  }
+
+  function rejectionToastText(r: PlacementResult): string {
+    const base = errorText(r);
+    if (
+      r.refusal ||
+      !r.errorDetail ||
+      (r.errorKey && r.errorKey !== "orderEntry.errors.entryRejected")
+    ) {
+      return base;
+    }
+    const detail = detailText(r.errorDetail);
+    if (!detail || detail === base) {
+      return base;
+    }
+    return $_("orderEntry.errors.entryRejectedWithReason", {
+      values: { reason: detail },
+    });
   }
 
   function isAccountStateStale(): boolean {
@@ -670,7 +711,7 @@
         // the next submission.
         toastService.error(errorText(result));
       } else if (!result.entryPlaced) {
-        toastService.error(errorText(result));
+        toastService.error(rejectionToastText(result));
       } else {
         toastService.success($_("orderEntry.placed"));
       }
@@ -708,7 +749,7 @@
         takeProfit: "none",
         unprotected: false,
         errorKey: isStatusUnknown ? "orderEntry.errors.statusUnknown" : "orderEntry.errors.entryRejected",
-        errorDetail: isStatusUnknown ? undefined : getDisplayMessage(e),
+        errorDetail: isStatusUnknown ? undefined : extractEntryErrorDetail(e),
       };
     } finally {
       submitting = false;
@@ -915,10 +956,16 @@
         })}
       </div>
     {:else}
+      {@const detail =
+        result.errorDetail &&
+        !result.refusal &&
+        result.errorKey !== "orderEntry.errors.statusUnknown"
+          ? detailText(result.errorDetail)
+          : ""}
       <div class="outcome danger" role="alert">
         {errorText(result)}
-        {#if result.errorDetail && !result.refusal}
-          <span class="detail">{detailText(result.errorDetail)}</span>
+        {#if detail}
+          <span class="detail">{detail}</span>
         {/if}
       </div>
     {/if}

@@ -750,13 +750,32 @@ class TradeService {
         // Loose check for "code" != 0 (Bitunix style)
         // We cast to string to handle both number 0 and string "0"
         const code = data.code as string | number | undefined;
-        if (!response.ok || (code !== undefined && String(code) !== "0")) {
-            // Log raw gateway text silently
-            const rawMsg = String(data.msg || data.error || "Unknown API Error");
+        const codeStr = code !== undefined ? String(code).trim() : "";
+        if (!response.ok || (codeStr.length > 0 && codeStr !== "0")) {
+            // Log raw gateway text silently; preserve venue/HTTP code when
+            // neither `msg` nor `error` is present (BUG-0953).
+            const hasVenueCode = codeStr.length > 0 && codeStr !== "0";
+            const effectiveCode = hasVenueCode
+                ? codeStr
+                : !response.ok && response.status
+                  ? String(response.status)
+                  : "";
+            const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
+            const fallbackMsg = effectiveCode
+                ? `${venueLabel} Error: ${effectiveCode}`
+                : "Unknown API Error";
+            const msgText =
+                typeof data.msg === "string" && data.msg.trim().length > 0
+                    ? data.msg.trim()
+                    : typeof data.error === "string" && data.error.trim().length > 0
+                      ? data.error.trim()
+                      : "";
+            const rawMsg = msgText || fallbackMsg;
             if (rawMsg) {
                 logger.debug("api", `[Bitunix] API Exception: ${rawMsg}`);
             }
-            throw new BitunixApiError(code || response.status || -1, "apiErrors.generic", rawMsg);
+            const errCode = hasVenueCode ? code! : response.status || -1;
+            throw new BitunixApiError(errCode, "apiErrors.generic", rawMsg);
         }
 
         return data as T;

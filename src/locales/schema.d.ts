@@ -4837,6 +4837,7 @@ export type TranslationKey =
   | "orderEntry.protection.failed"
   | "orderEntry.result.placed"
   | "orderEntry.errors.entryRejected"
+  | "orderEntry.errors.entryRejectedWithReason"
   | "orderEntry.errors.statusUnknown"
   | "orderEntry.errors.protectionUnknownTitle"
   | "orderEntry.errors.protectionUnknown"

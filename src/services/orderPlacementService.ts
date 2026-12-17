@@ -53,7 +53,7 @@ import { logger } from "./logger";
 import { OrderRefusedError, type OrderRefusal, type OrderOrigin, type BotAttribution } from "./orderGate";
 // Shared with the resting-stop read (review on PR #3551) so the two cannot drift.
 import { planSideMatchesEntry as sideCompatible } from "./tpslNormalize";
-import { getDisplayMessage } from "../utils/errorUtils";
+import { extractEntryErrorDetail } from "../utils/errorUtils";
 import { isTradeDirection, normalizeTradeDirection } from "../lib/tradeDirection";
 
 export type ProtectionState =
@@ -343,6 +343,9 @@ class OrderPlacementService {
             // Nothing was sent, so nothing is unprotected. A refusal is the
             // gate doing its job and is reported as itself, not as a failure.
             logger.error("market", "[OrderPlacement] entry failed", e);
+            const isStatusUnknown =
+                e instanceof OrderStatusUnknownError ||
+                (e instanceof TradeError && e.code === "ORDER_STATUS_UNKNOWN");
             return {
                 entryPlaced: false,
                 stopLoss: "none",
@@ -351,17 +354,14 @@ class OrderPlacementService {
                 errorKey:
                     e instanceof OrderRefusedError
                         ? e.refusal.messageKey
-                        : (e instanceof OrderStatusUnknownError || (e instanceof TradeError && e.code === "ORDER_STATUS_UNKNOWN"))
+                        : isStatusUnknown
                           ? "orderEntry.errors.statusUnknown"
                           : "orderEntry.errors.entryRejected",
                 refusal: e instanceof OrderRefusedError ? e.refusal : undefined,
-                // `getDisplayMessage`, not `e.message`: BitunixApiError puts the
-                // i18n key "apiErrors.generic" in `message` and the exchange's
-                // own text — the only thing that says *why* the order failed —
-                // in `rawMessage`. Reading `message` threw that away and showed
-                // the trader the key instead.
-                errorDetail:
-                    e instanceof OrderStatusUnknownError ? undefined : getDisplayMessage(e),
+                // `extractEntryErrorDetail`, not `e.message`: BitunixApiError puts
+                // the i18n key "apiErrors.generic" in `message` and the exchange's
+                // own text — or code — in `rawMessage` / `code` (BUG-0953).
+                errorDetail: isStatusUnknown ? undefined : extractEntryErrorDetail(e),
             };
         }
 
