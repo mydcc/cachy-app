@@ -168,9 +168,10 @@ describe("BUG-0781 — client-side deadline on mutating dispatches", () => {
         const write = seen.find((d) => d.payload?.type === "place-order");
         expect(write).toBeDefined();
         expect(write?.signal).toBeInstanceOf(AbortSignal);
-        expect(timeout).toHaveBeenCalledTimes(1);
-        expect(timeout).toHaveBeenCalledWith(15_000);
-        expect(write?.signal).toBe(timeout.mock.results[0].value);
+        const writeTimeoutIndex = timeout.mock.calls.findIndex(([ms]) => ms === 15_000);
+        expect(writeTimeoutIndex).toBeGreaterThanOrEqual(0);
+        expect(timeout.mock.calls.filter(([ms]) => ms === 15_000)).toHaveLength(1);
+        expect(write?.signal).toBe(timeout.mock.results[writeTimeoutIndex].value);
     });
 
     // `closePosition`'s position read takes its own path, so the read half of
