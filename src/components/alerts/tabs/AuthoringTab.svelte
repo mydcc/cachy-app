@@ -82,6 +82,8 @@
     } from "../../../services/alertEngine/armRule";
     import { freeRuleId } from "../../../services/alertEngine/ruleIdentity";
     import { logger } from "../../../services/logger";
+    import RowConfirm from "../../shared/RowConfirm.svelte";
+    import { flushSync } from "svelte";
 
     /**
      * The shell's contract for every builder tab: the symbol the panel header
@@ -319,7 +321,39 @@
      * Put the proposed conditions into the panel's draft and hand over to the
      * Combo builder, where every value is editable before anything is armed.
      */
+    /*
+     * FEAT-0980 — adoption replaces the conditions and the veto being built,
+     * so over a draft with either it asks first, as loading a template does.
+     * The question belongs to the candidate it was asked about: a new answer
+     * from the model withdraws it.
+     */
+    let hasRuleInProgress = $derived(
+        alertPanelState.draft.conditions.kind !== "group" ||
+            alertPanelState.draft.conditions.of.length > 0 ||
+            alertPanelState.draft.veto !== undefined,
+    );
+    let confirmingAdoptOf = $state<RuleDocument | null>(null);
+    let adoptButton = $state<HTMLButtonElement | null>(null);
+    let confirmingAdopt = $derived(confirmingAdoptOf !== null && confirmingAdoptOf === candidate);
+
+    function requestAdopt(): void {
+        if (!candidate) return;
+        if (hasRuleInProgress) {
+            confirmingAdoptOf = candidate;
+            return;
+        }
+        adopt();
+    }
+
+    function cancelAdopt(): void {
+        confirmingAdoptOf = null;
+        // The button is enabled again by this update; focus it once it is.
+        flushSync();
+        adoptButton?.focus();
+    }
+
     function adopt(): void {
+        confirmingAdoptOf = null;
         if (!candidate) return;
         // One call, because adoption *replaces* the draft. The footer keys its
         // veto section on the draft object so that a draft arriving from
@@ -624,8 +658,9 @@
                 <button
                     class="send-btn"
                     type="button"
-                    onclick={adopt}
-                    disabled={refusals.length > 0}
+                    bind:this={adoptButton}
+                    onclick={requestAdopt}
+                    disabled={refusals.length > 0 || confirmingAdopt}
                     title={refusals.length > 0
                         ? $_("dashboard.alerts.panel.authoring.adoptRefused")
                         : undefined}
@@ -641,6 +676,19 @@
                     {$_("dashboard.alerts.panel.authoring.save")}
                 </button>
             </div>
+            {#if confirmingAdopt}
+                <RowConfirm oncancel={cancelAdopt} testid="authoring-adopt-confirm">
+                    <span>{$_("dashboard.alerts.panel.authoring.adoptReplaceHint")}</span>
+                    <div class="actions">
+                        <button class="send-btn" type="button" data-testid="authoring-adopt-replace" onclick={adopt}>
+                            {$_("dashboard.alerts.panel.authoring.adoptReplace")}
+                        </button>
+                        <button class="ghost-btn" type="button" data-testid="authoring-adopt-cancel" onclick={cancelAdopt}>
+                            {$_("common.cancel")}
+                        </button>
+                    </div>
+                </RowConfirm>
+            {/if}
             <p class="payload-note">
                 {$_("dashboard.alerts.panel.authoring.notArmed")}
             </p>

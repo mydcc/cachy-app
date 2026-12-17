@@ -47,6 +47,8 @@
     import { addPick, type ConditionPick } from "../../../lib/alerts/conditionMenu";
     import AddConditionMenu from "../inspector/AddConditionMenu.svelte";
     import ConditionTree from "../tabs/combo/ConditionTree.svelte";
+    import RowConfirm from "../../shared/RowConfirm.svelte";
+    import { flushSync, tick } from "svelte";
 
     let { translate }: { translate: SentenceTranslator } = $props();
 
@@ -107,6 +109,8 @@
     }
 
     function edit(next: ComboForm): void {
+        // An edit answers an open remove question with "keep".
+        confirmingRemove = false;
         form = next;
         touched = true;
     }
@@ -115,26 +119,67 @@
         edit(addPick(emptyComboForm(), pick));
     }
 
+    /*
+     * FEAT-0980 — a veto keeps a rule from firing, so losing it in one click
+     * changes what the rule does. The question comes first; Cancel or Escape
+     * keeps the veto and hands focus back to the button that asked.
+     */
+    let confirmingRemove = $state(false);
+    let removeButton = $state<HTMLButtonElement | null>(null);
+    let section = $state<HTMLElement | null>(null);
+
+    function cancelRemove(): void {
+        confirmingRemove = false;
+        // The button comes back with this update; focus it once it exists.
+        flushSync();
+        removeButton?.focus();
+    }
+
     function removeVeto(): void {
+        confirmingRemove = false;
         form = emptyComboForm();
         touched = false;
         locked = null;
         alertPanelState.setVeto(null);
         alertPanelState.incompleteVeto = false;
+        // The question and its button are gone; the next thing to do is add one.
+        void tick().then(() => section?.querySelector<HTMLElement>('[data-testid="veto-add"]')?.focus());
     }
 
     const key = (raw: string): TranslationKey => raw as TranslationKey;
 </script>
 
-<section class="veto" data-testid="veto-section" aria-labelledby="veto-heading">
+<section class="veto" data-testid="veto-section" aria-labelledby="veto-heading" bind:this={section}>
     <header>
         <h4 id="veto-heading">{$_("dashboard.alerts.veto.title")}</h4>
         {#if hasVeto}
-            <button type="button" class="remove" data-testid="veto-remove" onclick={removeVeto}>
-                {$_("dashboard.alerts.veto.remove")}
-            </button>
+            {#if !confirmingRemove}
+                <button
+                    type="button"
+                    class="remove"
+                    data-testid="veto-remove"
+                    bind:this={removeButton}
+                    onclick={() => (confirmingRemove = true)}
+                >
+                    {$_("dashboard.alerts.veto.remove")}
+                </button>
+            {/if}
         {/if}
     </header>
+
+    {#if hasVeto && confirmingRemove}
+        <RowConfirm oncancel={cancelRemove} testid="veto-remove-confirm">
+            <span>{$_("dashboard.alerts.veto.removeConfirm")}</span>
+            <div class="confirm-actions">
+                <button type="button" class="remove danger" data-testid="veto-remove-yes" onclick={removeVeto}>
+                    {$_("dashboard.alerts.veto.remove")}
+                </button>
+                <button type="button" class="remove" data-testid="veto-remove-no" onclick={cancelRemove}>
+                    {$_("common.cancel")}
+                </button>
+            </div>
+        </RowConfirm>
+    {/if}
 
     {#if locked !== null}
         <p class="hint" role="status" data-testid="veto-locked" data-lock-reason={locked}>
@@ -233,6 +278,15 @@
         color: var(--text-secondary);
         font-size: var(--text-xs);
         cursor: pointer;
+    }
+    .confirm-actions {
+        display: flex;
+        gap: var(--space-2);
+        margin-block-start: var(--space-1);
+    }
+    .remove.danger {
+        border-color: var(--danger-ink);
+        color: var(--danger-ink);
     }
     .remove:hover {
         border-color: var(--danger-ink);

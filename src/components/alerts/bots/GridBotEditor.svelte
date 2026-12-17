@@ -1656,8 +1656,56 @@
         <h5 id={`${idPrefix}-start-confirm-title`}>
             {t(triggerRow !== null ? "settings.automation.grid.armConfirmTitle" : "settings.automation.grid.startConfirmTitle")}
         </h5>
-        <p>{t("settings.automation.grid.trendFilterHint")}</p>
-        <p>{t("settings.automation.grid.stopOutHint")}</p>
+        <!-- FEAT-0980 — the facts of the grid this answer starts, not of the form behind the dialog. -->
+        {#if pendingStartDoc}
+            {@const doc = pendingStartDoc}
+            <dl class="start-facts" data-testid="grid-start-facts">
+                <dt>{t("settings.automation.grid.startConfirmMode")}</dt>
+                <dd data-testid="grid-start-fact-mode">
+                    {doc.consequence_level === "send"
+                        ? t("dashboard.controlCenter.liveBadge")
+                        : t("settings.automation.grid.startConfirmPaper")}
+                </dd>
+                <dt>{t("settings.automation.grid.symbol")}</dt>
+                <dd data-testid="grid-start-fact-symbol">{doc.symbol}</dd>
+                <dt>{t("settings.automation.grid.side")}</dt>
+                <dd data-testid="grid-start-fact-side">
+                    {t(
+                        doc.side === "long"
+                            ? "settings.automation.grid.sideLong"
+                            : doc.side === "short"
+                              ? "settings.automation.grid.sideShort"
+                              : "settings.automation.grid.sideNeutral",
+                    )}
+                </dd>
+                <dt>{t("settings.automation.grid.rangeMode")}</dt>
+                <dd data-testid="grid-start-fact-range">
+                    {doc.relative_range
+                        ? t("settings.automation.grid.startConfirmRangeRelative", {
+                              below: doc.relative_range.below_pct,
+                              above: doc.relative_range.above_pct,
+                              stop: doc.relative_range.stop_pct,
+                              levels: doc.level_count,
+                          })
+                        : t("settings.automation.grid.startConfirmRangeFixed", {
+                              lower: doc.lower_price ?? "—",
+                              upper: doc.upper_price ?? "—",
+                              levels: doc.level_count,
+                          })}
+                </dd>
+                <dt>{t("settings.automation.grid.tileBudget")}</dt>
+                <dd data-testid="grid-start-fact-budget">{doc.sizing.amount} USDT</dd>
+                <dt>{t("settings.automation.grid.leverage")}</dt>
+                <dd data-testid="grid-start-fact-leverage">{doc.leverage ? `${doc.leverage}x` : "—"}</dd>
+            </dl>
+            {#if doc.trend_filter}
+                <p data-testid="grid-start-hint-trend">{t("settings.automation.grid.trendFilterHint")}</p>
+            {/if}
+            <!-- A relative range carries its own stop, so its stop-out list may be empty. -->
+            {#if doc.stop_out.length > 0 || doc.relative_range}
+                <p data-testid="grid-start-hint-stop-out">{t("settings.automation.grid.stopOutHint")}</p>
+            {/if}
+        {/if}
         {#if liquidationRisks.length > 0}
             <!-- FEAT-0874 — a liquidation nothing can check is accepted by name. -->
             <div class="text-sm text-[var(--warning-ink)]" data-testid="grid-liquidation-risk">
@@ -1793,6 +1841,24 @@
         margin: 0 0 var(--space-3);
         font-size: 0.9rem;
         font-weight: 650;
+    }
+
+    .start-facts {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: var(--space-1) var(--space-3);
+        margin: 0 0 var(--space-3);
+        font-size: 0.78rem;
+    }
+
+    .start-facts dt {
+        color: var(--text-secondary);
+    }
+
+    .start-facts dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
     }
 
     .start-dialog p {

@@ -18,11 +18,14 @@
 <!--
   The grid editor's pre-start budget and risk, read at a glance: a price bar
   (range, price, stops, liquidations) and a row of tiles. The sentences that
-  explain each figure live in its tooltip only.
+  explain each figure live in its tooltip; with tooltips turned off they are
+  printed below the tiles instead, because they carry the caveats of a money
+  figure (FEAT-0980).
 -->
 <script lang="ts">
     import { Decimal } from "decimal.js";
     import InfoTip from "../../shared/InfoTip.svelte";
+    import { settingsState } from "../../../stores/settings.svelte";
     import type {
         GridDirectionPreview,
         GridLiquidationPreview,
@@ -199,6 +202,13 @@
         }),
     );
 
+    let feesTip = $derived(
+        t("settings.automation.grid.tileFeesTip", {
+            roundTripFees: money(preview.exposure.roundTripFees),
+            openFees: money(preview.exposure.openFees),
+        }),
+    );
+
     let entry = $derived(openOnStart && side !== "neutral" ? preview.immediateEntry : undefined);
     let entryTip = $derived.by(() => {
         if (entry === undefined) return "";
@@ -295,7 +305,7 @@
         {/if}
 
         <div class="tile" data-testid="grid-fees">
-            <span class="tile-label">{t("settings.automation.grid.tileFees")} <InfoTip text={budgetTip} /></span>
+            <span class="tile-label">{t("settings.automation.grid.tileFees")} <InfoTip text={feesTip} /></span>
             <span class="tile-value">{money(preview.exposure.roundTripFees)}</span>
             <span class="tile-unit">{t("settings.automation.grid.tilePerCycle")}</span>
         </div>
@@ -312,6 +322,25 @@
             </div>
         {/if}
     </div>
+
+    {#if !settingsState.showTooltips}
+        <ul class="risk-notes" data-testid="grid-risk-notes">
+            <li>{budgetTip}</li>
+            <li>{maxLossTip}</li>
+            {#if side === "neutral"}
+                {#each directions as dir (dir.direction)}
+                    <li>{worstCaseTip(dir)}</li>
+                {/each}
+            {/if}
+            {#each liquidations as dir (dir.direction)}
+                <li>{liquidationTip(dir.liquidation)}</li>
+            {/each}
+            <li>{feesTip}</li>
+            {#if entry !== undefined}
+                <li>{entryTip}</li>
+            {/if}
+        </ul>
+    {/if}
 </div>
 
 <style>
@@ -465,5 +494,17 @@
     .tile-unit {
         color: var(--text-secondary);
         font-size: 0.7rem;
+    }
+
+    .risk-notes {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        margin: 0;
+        padding-inline-start: var(--space-4);
+        color: var(--text-secondary);
+        font-size: var(--text-xs);
+        line-height: 1.5;
+        list-style: disc;
     }
 </style>

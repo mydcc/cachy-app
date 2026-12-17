@@ -109,6 +109,8 @@
             alerts: number;
             log: number;
             total: number;
+            /** FEAT-0980 — stored alarms that can fire now; the header's number. */
+            armed: number;
             available: boolean;
         }) => void;
     } = $props();
@@ -269,6 +271,7 @@
     });
     let logEntries = $derived(buildFiringLog(records, baseRows, botRows, vetoClauseOf));
     let timeframeChoices = $derived(timeframeOptions(baseRows));
+    let armedCount = $derived(baseRows.filter((row) => row.status === "armed").length);
 
     // `alarmRows` degrades an unreadable rule store to an empty list. The
     // header must not turn that unknown into the definitive number zero.
@@ -291,6 +294,7 @@
             alerts: visibleRows.length,
             log: logEntries.length,
             total: baseRows.length,
+            armed: armedCount,
             available: rulesAvailable,
             timeframes: timeframeChoices,
         });

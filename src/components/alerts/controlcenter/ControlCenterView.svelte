@@ -74,7 +74,7 @@
     let logToggle = $state<HTMLButtonElement | null>(null);
     let root = $state<HTMLElement | null>(null);
     let inspectorPane = $state<HTMLElement | null>(null);
-    let counts = $state({ alerts: 0, log: 0, total: 0, available: false, timeframes: [] as string[] });
+    let counts = $state({ alerts: 0, log: 0, total: 0, armed: 0, available: false, timeframes: [] as string[] });
     let query = $state("");
     let filters = $state<ManageFilters>(NO_FILTERS);
     let sort = $state<ManageSort>("symbol");
@@ -323,7 +323,7 @@
             <div class="cc-summary" data-testid="cc-summary">
                 {#if counts.available && botCounts.available}
                     {$_("dashboard.controlCenter.summary", {
-                        values: { alerts: counts.total, bots: botCounts.active },
+                        values: { alerts: counts.armed, bots: botCounts.active },
                     })}
                 {:else}
                     {$_("dashboard.controlCenter.summaryUnavailable")}
@@ -561,8 +561,11 @@
         font-weight: 700;
         letter-spacing: 0.08em;
     }
+    /* FEAT-0980: live can lose money, so it is the louder of the two. */
     .cc-live-badge {
-        color: var(--text-primary);
+        border-color: var(--btn-danger-bg);
+        background-color: var(--btn-danger-bg);
+        color: var(--btn-danger-text);
     }
     .cc-summary {
         display: flex;
