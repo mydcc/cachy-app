@@ -141,7 +141,7 @@
         border-radius: var(--radius-sm);
         background: var(--bg-tertiary);
         color: var(--text-secondary);
-        font-size: 0.65rem;
+        font-size: var(--text-2xs);
         font-weight: var(--font-bold);
         text-align: center;
         font-variant-numeric: tabular-nums;

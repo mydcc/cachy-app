@@ -160,7 +160,7 @@
     </legend>
 
     <div class="flex flex-wrap items-start gap-3">
-        <label class="flex flex-col gap-1 text-xs" for={`${anchor}-firing-policy`}>
+        <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs" for={`${anchor}-firing-policy`}>
             <span class="text-[var(--text-secondary)]">
                 {$_("settings.automation.editor.firingPolicy")}
             </span>
@@ -171,7 +171,7 @@
                     policy = e.currentTarget.value as FiringPolicy | "";
                     publish();
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 <option value="">
                     {$_("settings.automation.editor.policyOncePerCandle")}
@@ -182,7 +182,7 @@
         </label>
 
         {#each limitFields as field (field.key)}
-            <label class="flex flex-col gap-1 text-xs" for={`${anchor}-${field.key}`}>
+            <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs" for={`${anchor}-${field.key}`}>
                 <span class="text-[var(--text-secondary)]">
                     {$_(field.label)}
                 </span>
@@ -205,7 +205,7 @@
             </label>
         {/each}
 
-        <label class="flex flex-col gap-1 text-xs" for={`${anchor}-entry-trigger`}>
+        <label class="flex min-w-0 max-w-full flex-col gap-1 text-xs" for={`${anchor}-entry-trigger`}>
             <span class="text-[var(--text-secondary)]">
                 {$_("settings.automation.editor.entryTrigger")}
             </span>
@@ -216,7 +216,7 @@
                     entryTrigger = e.currentTarget.value as EntryTriggerMode | "";
                     publish();
                 }}
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
+                class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             >
                 <option value="">
                     {$_("settings.automation.editor.triggerImmediate")}

@@ -116,10 +116,8 @@
 <style>
     .segmented {
         display: inline-flex;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         max-width: 100%;
-        overflow-x: auto;
-        scrollbar-width: none;
         padding: 2px;
         gap: 2px;
         border: 1px solid var(--border-color);
@@ -132,6 +130,7 @@
     .segment {
         flex: 1 0 auto;
         min-width: 2rem;
+        min-block-size: 1.5rem;
         padding: 0.2rem 0.55rem;
         border: none;
         border-radius: var(--radius-sm);

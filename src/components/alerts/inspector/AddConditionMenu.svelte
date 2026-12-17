@@ -281,7 +281,7 @@
         padding: 0.3rem var(--space-3) 0.15rem;
         background: var(--bg-secondary);
         color: var(--text-secondary);
-        font-size: 0.65rem;
+        font-size: var(--text-2xs);
         font-weight: var(--font-bold);
         letter-spacing: 0.06em;
         text-transform: uppercase;

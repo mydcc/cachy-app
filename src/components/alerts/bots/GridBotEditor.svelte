@@ -1896,7 +1896,7 @@
     .editor-fieldset legend {
         padding-inline: var(--space-2);
         color: var(--text-secondary);
-        font-size: 0.68rem;
+        font-size: var(--text-2xs);
         font-weight: 700;
         letter-spacing: 0.06em;
         text-transform: uppercase;

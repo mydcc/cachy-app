@@ -181,7 +181,7 @@
 
     .log-cap {
         color: var(--text-secondary);
-        font-size: 0.68rem;
+        font-size: var(--text-2xs);
     }
 
     .veto-badge {
@@ -192,7 +192,7 @@
         border: 1px solid var(--warning-ink);
         border-radius: var(--radius-sm);
         color: var(--warning-ink);
-        font-size: 0.62rem;
+        font-size: var(--text-2xs);
         font-weight: 650;
         text-transform: uppercase;
     }
@@ -206,7 +206,7 @@
     .veto-clause {
         max-inline-size: 360px;
         color: var(--text-secondary);
-        font-size: 0.68rem;
+        font-size: var(--text-2xs);
         white-space: normal;
     }
 
