@@ -38,6 +38,7 @@ import { tradeState } from "../../../stores/trade.svelte";
 import { uiState } from "../../../stores/ui.svelte";
 import { paperState } from "../../../stores/paperTrading.svelte";
 import { alertState } from "../../../stores/alerts.svelte";
+import { clearShadowLedger, recordFiring } from "../../../services/alertEngine/shadowLedger";
 
 const dictionary = en as Record<string, unknown>;
 
@@ -528,6 +529,28 @@ describe("FEAT-0749: ControlCenterView", () => {
         function toggle(): HTMLButtonElement {
             return target.querySelector<HTMLButtonElement>('[data-testid="cc-log-toggle"]')!;
         }
+
+        it("FEAT-0991: counts the firings since the log was last open on its button", () => {
+            clearShadowLedger();
+            try {
+                render();
+                expect(target.querySelector('[data-testid="cc-log-unread"]')).toBeNull();
+                expect(toggle().hasAttribute("aria-label")).toBe(false);
+
+                recordFiring({ source: "rule", recordedAtMs: Date.now() + 60_000, symbol: "BTCUSDT", id: "rule-1" });
+                alertState.firingsVersion += 1;
+                flushSync();
+
+                expect(target.querySelector('[data-testid="cc-log-unread"]')?.textContent?.trim()).toBe("1");
+                expect(toggle().getAttribute("aria-label")).toContain(translate("dashboard.controlCenter.logToggle"));
+
+                toggle().click();
+                flushSync();
+                expect(target.querySelector('[data-testid="cc-log-unread"]')).toBeNull();
+            } finally {
+                clearShadowLedger();
+            }
+        });
 
         it("opens beside the list and closes from its toggle", () => {
             render();

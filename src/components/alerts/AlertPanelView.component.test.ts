@@ -1126,6 +1126,135 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(readRuleStates()["spent"]).toBeUndefined();
     validate.mockRestore();
   });
+
+  it("FEAT-0991: a new alarm says arm and shows no unsaved marker until it differs", () => {
+    const el = render();
+
+    expect(el.querySelector(".arm-btn")!.textContent?.trim()).toBe(en.dashboard.alerts.panel.arm);
+    expect(el.querySelector('[data-testid="unsaved-indicator"]')).toBeNull();
+
+    alertPanelState.draft.name = "changed";
+    flushSync();
+
+    expect(el.querySelector('[data-testid="unsaved-indicator"]')?.textContent?.trim()).toBe(
+      en.dashboard.alerts.panel.unsaved,
+    );
+  });
+
+  it("FEAT-0991: saving an armed alarm says save changes and reports it as saved", () => {
+    localStorage.setItem(
+      RULES_STORAGE_KEY,
+      JSON.stringify([
+        {
+          schema_version: 2,
+          id: "armed-1",
+          name: "armed-1 alert",
+          symbol: "BTCUSDT",
+          trigger_timeframe: "1h",
+          conditions: {
+            kind: "cross",
+            left: { kind: "price", field: "close" },
+            direction: "above",
+            right: { kind: "constant", value: "70000" },
+            timeframe: "1h",
+          },
+          action: { consequence_level: "notify" },
+          enabled: true,
+          provenance: { source: "human", created_at_ms: 1 },
+          frequency: "once",
+        },
+      ]),
+    );
+    expect(alertPanelState.loadForEdit("armed-1")).toBe("loaded");
+    const validate = acceptDraftAsIs();
+    const toast = vi.spyOn(uiState, "showToast");
+    const el = render();
+    const button = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+
+    expect(button.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveChanges);
+    button.click();
+    flushSync();
+
+    expect(toast).toHaveBeenCalledWith(en.dashboard.alerts.panel.saved, "success");
+    validate.mockRestore();
+    toast.mockRestore();
+  });
+
+  it("FEAT-0991: saving a paused alarm still says it arms, and reports it as armed", () => {
+    localStorage.setItem(
+      RULES_STORAGE_KEY,
+      JSON.stringify([
+        {
+          schema_version: 2,
+          id: "paused-1",
+          name: "paused-1 alert",
+          symbol: "BTCUSDT",
+          trigger_timeframe: "1h",
+          conditions: {
+            kind: "cross",
+            left: { kind: "price", field: "close" },
+            direction: "above",
+            right: { kind: "constant", value: "70000" },
+            timeframe: "1h",
+          },
+          action: { consequence_level: "notify" },
+          enabled: false,
+          provenance: { source: "human", created_at_ms: 1 },
+          frequency: "once",
+        },
+      ]),
+    );
+    expect(alertPanelState.loadForEdit("paused-1")).toBe("loaded");
+    const validate = acceptDraftAsIs();
+    const toast = vi.spyOn(uiState, "showToast");
+    const el = render();
+    const button = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+
+    // The press stores the alarm enabled, so the label must not read like a plain save.
+    expect(button.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveAndArm);
+    button.click();
+    flushSync();
+
+    expect(toast).toHaveBeenCalledWith(en.dashboard.alerts.panel.armed, "success");
+    validate.mockRestore();
+    toast.mockRestore();
+  });
+
+  it("FEAT-0991: puts the new-alarm action first and groups the starters apart", () => {
+    localStorage.setItem(
+      RULES_STORAGE_KEY,
+      JSON.stringify([
+        {
+          schema_version: 2,
+          id: "armed-2",
+          name: "armed-2 alert",
+          symbol: "BTCUSDT",
+          trigger_timeframe: "1h",
+          conditions: {
+            kind: "cross",
+            left: { kind: "price", field: "close" },
+            direction: "above",
+            right: { kind: "constant", value: "70000" },
+            timeframe: "1h",
+          },
+          action: { consequence_level: "notify" },
+          enabled: true,
+          provenance: { source: "human", created_at_ms: 1 },
+          frequency: "once",
+        },
+      ]),
+    );
+    expect(alertPanelState.loadForEdit("armed-2")).toBe("loaded");
+    const el = render();
+
+    const start = el.querySelector('[data-testid="start-new"]');
+    expect(start?.textContent?.trim()).toBe(en.dashboard.alerts.inspector.startNew);
+    expect(start?.classList.contains("tool--primary")).toBe(true);
+    const group = el.querySelector('[role="group"].tool-group');
+    expect(group?.getAttribute("aria-label")).toBe(en.dashboard.alerts.panel.startersGroup);
+    expect(group?.querySelector('[data-testid^="starter-"]')).not.toBeNull();
+    expect(group?.contains(start as Node)).toBe(false);
+  });
 });
 
 /**

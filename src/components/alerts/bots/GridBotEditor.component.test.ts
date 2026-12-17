@@ -580,7 +580,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
         const atrBanner = host.querySelector<HTMLElement>('[data-testid="grid-atr-suggestion"]');
         expect(atrBanner).not.toBeNull();
-        expect(atrBanner!.textContent).toContain("2000.00");
+        expect(atrBanner!.textContent).toContain("2,000.00");
         host.querySelector<HTMLButtonElement>('[data-testid="grid-atr-apply"]')!.click();
         flushSync();
         expect(host.querySelector<HTMLInputElement>("#grid-create-levels")!.value).toBe("5");
@@ -965,7 +965,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
             // 40000–44000 in steps of 1000: the limit allows six, max_shifts five.
             expect(host.querySelector('[data-testid="grid-trail-reach"]')!.textContent).toContain(
-                "At most 5 steps; the range then spans about 45000 – 49000",
+                // The step count is an ICU plural, pinned in i18n.alertPlurals.component.test.ts.
+                "the range then spans about 45000 – 49000",
             );
             save();
             const saved = onsave.mock.calls[0][0] as GridDocument;

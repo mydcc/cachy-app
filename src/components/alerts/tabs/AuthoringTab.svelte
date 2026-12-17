@@ -694,11 +694,11 @@
                 <RowConfirm oncancel={cancelAdopt} testid="authoring-adopt-confirm">
                     <span>{$_("dashboard.alerts.panel.authoring.adoptReplaceHint")}</span>
                     <div class="actions">
-                        <button class="send-btn" type="button" data-testid="authoring-adopt-replace" onclick={adopt}>
-                            {$_("dashboard.alerts.panel.authoring.adoptReplace")}
-                        </button>
                         <button class="ghost-btn" type="button" data-testid="authoring-adopt-cancel" onclick={cancelAdopt}>
                             {$_("common.cancel")}
+                        </button>
+                        <button class="send-btn" type="button" data-testid="authoring-adopt-replace" onclick={adopt}>
+                            {$_("dashboard.alerts.panel.authoring.adoptReplace")}
                         </button>
                     </div>
                 </RowConfirm>

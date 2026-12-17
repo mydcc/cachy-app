@@ -506,7 +506,7 @@ describe("AuthoringTab (FEAT-0817)", () => {
         // FEAT-0981 — the form's words for each field, the raw path only as a tooltip.
         expect(fields.map((node) => node.textContent)).toEqual(["Conditions", "Veto"]);
         expect(fields.map((node) => node.getAttribute("title"))).toEqual(["conditions", "veto"]);
-        expect(refusals?.textContent).toContain("Unknown indicator in `Veto`.");
+        expect(refusals?.textContent).toContain("Unknown indicator in “Veto”.");
         // A draft the core refused is neither adoptable nor storable.
         const buttons = [
             ...host.querySelectorAll<HTMLButtonElement>(

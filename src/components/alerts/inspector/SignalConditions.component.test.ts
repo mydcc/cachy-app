@@ -40,6 +40,15 @@ import type { Condition } from "../../../lib/rules/types";
 const SYMBOL = "BTCUSDT";
 const dictionary = en as Record<string, unknown>;
 
+/** The mock translates with a regex; this resolves the one ICU shape the copy uses. */
+function resolvePlurals(template: string, values?: Record<string, unknown>): string {
+  return template.replace(
+    /\{(\w+), plural, one \{([^}]*)\} other \{([^}]*)\}\}/g,
+    (_m, name: string, one: string, other: string) =>
+      (Number(values?.[name]) === 1 ? one : other).replace("#", String(values?.[name])),
+  );
+}
+
 function getNestedTranslation(path: string): string {
   let current: unknown = dictionary;
   for (const part of path.split(".")) {
@@ -51,7 +60,7 @@ function getNestedTranslation(path: string): string {
 
 vi.mock("../../../locales/i18n", () => {
   const translate = (key: string, opts?: { values?: Record<string, unknown> }) =>
-    getNestedTranslation(key).replace(/\{(\w+)\}/g, (_m, name: string) =>
+    resolvePlurals(getNestedTranslation(key), opts?.values).replace(/\{(\w+)\}/g, (_m, name: string) =>
       String(opts?.values?.[name] ?? `{${name}}`),
     );
   return {

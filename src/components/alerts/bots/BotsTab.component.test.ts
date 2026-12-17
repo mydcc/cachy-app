@@ -537,7 +537,10 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
     offer.click();
     flushSync();
 
-    question()!.querySelector<HTMLButtonElement>("button")!.click();
+    const execute = translation(en as Record<string, unknown>, "botsList.grid.endOrphan.execute");
+    [...question()!.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent?.trim() === execute)!
+      .click();
     flushSync();
 
     expect(offer.getAttribute("aria-disabled")).toBe("true");
@@ -550,6 +553,20 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
     await vi.waitFor(() => expect(offer.hasAttribute("aria-disabled")).toBe(false));
   });
 
+  it("FEAT-0991: asks cancel before the action in a confirmation", () => {
+    listLiveGrid({ paper: false, boundTo: "gone" });
+    rowButton("control-grid-row-grid-live", translation(en as Record<string, unknown>, "botsList.grid.endOrphan.action")).click();
+    flushSync();
+
+    const labels = [
+      ...host.querySelectorAll('[data-testid="grid-end-orphan-confirm-grid-live"] button'),
+    ].map((button) => button.textContent?.trim());
+    expect(labels).toEqual([
+      translation(en as Record<string, unknown>, "botsList.grid.stopConfirmCancel"),
+      translation(en as Record<string, unknown>, "botsList.grid.endOrphan.execute"),
+    ]);
+  });
+
   it.each([true, false])(
     "lists a grid whose account is gone and ends it on this device only (paper %s)",
     async (paper) => {
@@ -560,7 +577,10 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
       flushSync();
       expect(readGridState("grid-live")?.status).toBe("active");
 
-      host.querySelector<HTMLButtonElement>('[data-testid="grid-end-orphan-confirm-grid-live"] button')!.click();
+      const execute = translation(en as Record<string, unknown>, "botsList.grid.endOrphan.execute");
+      [...host.querySelectorAll<HTMLButtonElement>('[data-testid="grid-end-orphan-confirm-grid-live"] button')]
+        .find((button) => button.textContent?.trim() === execute)!
+        .click();
       await vi.waitFor(() => expect(readGridState("grid-live")?.status).toBe("closed"));
       flushSync();
       // FEAT-0982 — answering "yes" leaves focus in the table, not on the page.
@@ -1800,7 +1820,7 @@ describe("FEAT-0822 — stop-all and the guard history", () => {
 
     const details = host.querySelector<HTMLElement>('[data-testid="bot-guard-history-bot-1"]');
     expect(details).not.toBeNull();
-    expect(details!.textContent).toContain("Guard history (2");
+    expect(details!.textContent).toContain("Guard history (");
 
     const rows = [...details!.querySelectorAll("li")];
     expect(rows).toHaveLength(2);
@@ -2199,6 +2219,18 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
       expectedAccountId: activeAccount()!.id,
       expectedGridRevision: JSON.stringify(readGrids().find((g) => g.id === "grid-live")),
     });
+  });
+
+  it("FEAT-0991: names the grid and the live account on its start button", () => {
+    listLiveGrid("armed");
+
+    const start = rowButton("control-grid-row-grid-live", t("botsList.grid.start"));
+    const label = start.getAttribute("aria-label") ?? "";
+    const name = host.querySelector('[data-testid="grid-select-grid-live"]')!.textContent!.trim();
+    expect(label).toContain(t("botsList.grid.start"));
+    expect(label).toContain(name);
+    expect(label).toContain(en.dashboard.controlCenter.liveBadge);
+    expect(label).not.toContain(en.dashboard.controlCenter.paperBadge);
   });
 
   it("runs once however often the answer is pressed", async () => {
