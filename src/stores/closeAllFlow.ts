@@ -120,13 +120,17 @@ export async function confirmAndCloseAllPositions(
             (sum, p) => sum.plus(p.size.mul(priceOf(p))),
             new Decimal(0),
         );
-        const confirmBody =
-            inScope.length > 0
-                ? t("trade.closeAllConfirmMessage", {
-                      count: String(inScope.length),
-                      notional: notional.toFixed(2),
-                  })
-                : t("trade.closeAllConfirmVerifyMessage");
+        const confirmBody = scopedSymbol
+            ? t("trade.closeAllConfirmMessage", {
+                  count: String(inScope.length),
+                  notional: notional.toFixed(2),
+              })
+            : inScope.length > 0
+              ? t("trade.closeAllConfirmAccountWideMessage", {
+                    count: String(inScope.length),
+                    notional: notional.toFixed(2),
+                })
+              : t("trade.closeAllConfirmVerifyMessage");
         const confirmed = await modalState.show(
             t("trade.closeAllConfirmTitle"),
             t("common.accountLine", { account: activeAccountLabel() }) +

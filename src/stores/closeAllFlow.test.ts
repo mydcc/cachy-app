@@ -93,8 +93,9 @@ describe("closeAllFlow", () => {
         expect(showMock).toHaveBeenCalledTimes(1);
         const [title, message] = showMock.mock.calls[0];
         expect(title).toBe("trade.closeAllConfirmTitle");
-        expect(message).toContain("trade.closeAllConfirmMessage");
-        expect(message).toContain("2");
+        expect(message).toBe(
+            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmAccountWideMessage {"count":"2","notional":"102000.00"}',
+        );
         expect(closeAllMock).toHaveBeenCalledTimes(1);
         expect(closeAllMock).toHaveBeenCalledWith(
             undefined,
@@ -104,6 +105,27 @@ describe("closeAllFlow", () => {
         expect(toastMock.showToast).toHaveBeenCalledWith(
             expect.stringContaining("trade.closeAllSuccess"),
             "success",
+        );
+    });
+
+    it("FEAT-0986: uses symbol-scoped confirmation copy and scoped notional when symbol is provided", async () => {
+        positionsMock.list = [position("BTCUSDT"), position("ETHUSDT")] as never[];
+        showMock.mockResolvedValue(true);
+        closeAllMock.mockResolvedValue({});
+
+        const outcome = await confirmAndCloseAllPositions("  BTCUSDT  ");
+
+        expect(outcome).toEqual({ confirmed: 1 });
+        expect(showMock).toHaveBeenCalledTimes(1);
+        const [title, message, type] = showMock.mock.calls[0];
+        expect(title).toBe("trade.closeAllConfirmTitle");
+        expect(message).toBe(
+            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmMessage {"count":"1","notional":"51000.00"}',
+        );
+        expect(type).toBe("confirm");
+        expect(closeAllMock).toHaveBeenCalledWith(
+            "BTCUSDT",
+            expect.objectContaining({ onProgress: expect.any(Function) }),
         );
     });
 
@@ -132,7 +154,10 @@ describe("closeAllFlow", () => {
 
         expect(await confirmAndCloseAllPositions()).toBeNull();
         expect(showMock).toHaveBeenCalledTimes(1);
-        expect(showMock.mock.calls[0][1]).toContain("trade.closeAllConfirmVerifyMessage");
+        expect(showMock.mock.calls[0][0]).toBe("trade.closeAllConfirmTitle");
+        expect(showMock.mock.calls[0][1]).toBe(
+            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmVerifyMessage',
+        );
         expect(closeAllMock).toHaveBeenCalledWith(
             undefined,
             expect.objectContaining({ onProgress: expect.any(Function) }),

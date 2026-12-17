@@ -5373,6 +5373,7 @@
     "closeAllSuccess": "All {count} positions closed.",
     "closeAllConfirmTitle": "Close all positions?",
     "closeAllConfirmMessage": "This closes {count} position(s) with a total notional of {notional} USDT at market. This cannot be undone.",
+    "closeAllConfirmAccountWideMessage": "This closes {count} cached position(s) with a total notional of {notional} USDT at market, and checks the exchange live to close any additional open positions on this account. This cannot be undone.",
     "closeAllConfirmVerifyMessage": "No open positions are currently cached locally, but positions opened elsewhere or delayed by sync may still exist on the exchange. Check the exchange and close all open positions at market? This cannot be undone.",
     "invalidSymbol": "Invalid trading symbol.",
     "apiError": "API Error: {error}",

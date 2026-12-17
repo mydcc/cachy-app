@@ -4522,6 +4522,7 @@ export type TranslationKey =
   | "trade.closeAllSuccess"
   | "trade.closeAllConfirmTitle"
   | "trade.closeAllConfirmMessage"
+  | "trade.closeAllConfirmAccountWideMessage"
   | "trade.closeAllConfirmVerifyMessage"
   | "trade.invalidSymbol"
   | "trade.apiError"
