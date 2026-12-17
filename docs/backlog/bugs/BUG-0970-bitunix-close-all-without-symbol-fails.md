@@ -2,7 +2,7 @@
 id: BUG-0970
 title: Account-wide Bitunix close-all without symbol fails with a generic toast and closes nothing
 type: bug
-status: specced
+status: ready
 priority: P1
 milestone: none
 editions: [community, pro, private]

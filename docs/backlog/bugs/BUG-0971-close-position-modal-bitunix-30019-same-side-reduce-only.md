@@ -2,7 +2,7 @@
 id: BUG-0971
 title: Close-position dialog order is rejected on Bitunix with 30019 same-direction reduce-only
 type: bug
-status: specced
+status: ready
 priority: P1
 milestone: none
 editions: [community, pro, private]

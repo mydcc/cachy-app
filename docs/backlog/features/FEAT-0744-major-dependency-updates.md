@@ -2,7 +2,7 @@
 id: FEAT-0744
 title: Major dependency updates
 type: feature
-status: specced
+status: ready
 priority: P3
 milestone: none
 editions: [community, pro, private]
