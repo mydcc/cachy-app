@@ -462,10 +462,11 @@ describe("AuthoringTab (FEAT-0817)", () => {
         await ask(host);
 
         const refusals = host.querySelector(".refusals");
-        const fields = [...(refusals?.querySelectorAll("code") ?? [])].map(
-            (node) => node.textContent,
-        );
-        expect(fields).toEqual(["conditions", "veto"]);
+        const fields = [...(refusals?.querySelectorAll(".refusal-field") ?? [])];
+        // FEAT-0981 — the form's words for each field, the raw path only as a tooltip.
+        expect(fields.map((node) => node.textContent)).toEqual(["Conditions", "Veto"]);
+        expect(fields.map((node) => node.getAttribute("title"))).toEqual(["conditions", "veto"]);
+        expect(refusals?.textContent).toContain("Unknown indicator in `Veto`.");
         // A draft the core refused is neither adoptable nor storable.
         const buttons = [
             ...host.querySelectorAll<HTMLButtonElement>(
@@ -503,8 +504,8 @@ describe("AuthoringTab (FEAT-0817)", () => {
         await ask(host);
 
         const fields = [
-            ...(host.querySelector(".refusals")?.querySelectorAll("code") ?? []),
-        ].map((node) => node.textContent);
+            ...(host.querySelector(".refusals")?.querySelectorAll(".refusal-field") ?? []),
+        ].map((node) => node.getAttribute("title"));
         expect(fields).toEqual(["conditions"]);
         expect(host.querySelector(".sentence-text")?.textContent).toBe("");
 
@@ -697,9 +698,9 @@ describe("AuthoringTab (FEAT-0817)", () => {
 
         expect(mocks.armRule).not.toHaveBeenCalled();
         const fields = [
-            ...(host.querySelector(".refusals")?.querySelectorAll("code") ?? []),
-        ].map((node) => node.textContent);
-        expect(fields).toEqual(["expires_at_ms"]);
+            ...(host.querySelector(".refusals")?.querySelectorAll(".refusal-field") ?? []),
+        ].map((node) => [node.textContent, node.getAttribute("title")]);
+        expect(fields).toEqual([["Valid until", "expires_at_ms"]]);
 
         unmount(component as never);
     });

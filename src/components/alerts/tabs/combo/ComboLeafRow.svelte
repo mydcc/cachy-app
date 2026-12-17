@@ -31,6 +31,7 @@
     import { _ } from "../../../../locales/i18n";
     import type { ComboLeaf, ComboLeafPatch } from "../../../../lib/alerts/comboConditionForm";
     import type { RuleRefusal } from "../../../../lib/rules/types";
+    import { refusalText } from "../../../../lib/alerts/refusalFieldLabel";
     import type { TranslationKey } from "../../../../locales/schema";
     import ComboFeedLeaf from "./ComboFeedLeaf.svelte";
     import ComboIndicatorLeaf from "./ComboIndicatorLeaf.svelte";
@@ -63,6 +64,11 @@
     } = $props();
 
     const key = (raw: string): TranslationKey => raw as TranslationKey;
+
+    // FEAT-0981 — the row points at its refusals, so a screen reader names
+    // what is wrong with the row when focus enters it.
+    const uid = $props.id();
+    let refusalIds = $derived(refusals.map((_refusal, i) => `${uid}-refusal-${i}`));
 </script>
 
 <fieldset
@@ -70,6 +76,7 @@
     class:refused={refusals.length > 0}
     data-testid="combo-leaf"
     data-leaf-kind={leaf.kind}
+    aria-describedby={refusalIds.length > 0 ? refusalIds.join(" ") : undefined}
 >
     <legend class="visually-hidden">{label}</legend>
     <div class="row-head">
@@ -104,8 +111,8 @@
         {/if}
     </div>
 
-    {#each refusals as refusal (refusal.field + refusal.code)}
-        <p class="refusal" role="alert">{$_(key(refusal.i18n_key))}</p>
+    {#each refusals as refusal, i (refusal.field + refusal.code)}
+        <p class="refusal" role="alert" id={refusalIds[i]}>{refusalText(refusal, $_)}</p>
     {/each}
 </fieldset>
 

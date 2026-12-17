@@ -1029,6 +1029,22 @@
           "savedAsVersion": "Saved as a new, paused version of “{name}”. The previous version keeps managing what it holds."
         },
         "triggerWhen": "Fires when"
+      },
+      "refusalField": {
+        "conditions": "Conditions",
+        "vetoCondition": "Veto condition {index}",
+        "action": "Action",
+        "consequence": "What happens on trigger",
+        "order": "Order",
+        "takeProfit": "Take profit",
+        "firingPolicy": "Firing",
+        "trailing": "Trailing stop",
+        "left": "watched value",
+        "right": "comparison value",
+        "params": "indicator setting",
+        "exit": "Exit {index}",
+        "exitWhen": "condition",
+        "exitFraction": "share closed"
       }
     },
     "generalInputs": {

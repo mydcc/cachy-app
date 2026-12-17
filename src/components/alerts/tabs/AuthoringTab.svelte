@@ -46,6 +46,7 @@
 
 <script lang="ts">
     import { _ } from "../../../locales/i18n";
+    import { refusalFieldLabel, refusalText } from "../../../lib/alerts/refusalFieldLabel";
     import type { TranslationKey } from "../../../locales/schema";
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { alertState } from "../../../stores/alerts.svelte";
@@ -618,14 +619,12 @@
                     <ul>
                         {#each refusalsByField as [field, list] (field)}
                             <li>
-                                <code>{field}</code>
+                                <!-- FEAT-0981: the form's words; the raw path is the tooltip. -->
+                                <span class="refusal-field" title={field}>{refusalFieldLabel(field, $_)}</span>
                                 <ul>
                                     {#each list as refusal (refusal.code + refusal.field)}
                                         <li>
-                                            {$_(
-                                                refusal.i18n_key as TranslationKey,
-                                                { values: { field: refusal.field } },
-                                            )}
+                                            {refusalText(refusal, $_)}
                                         </li>
                                     {/each}
                                 </ul>
@@ -851,7 +850,7 @@
         margin: var(--space-1) 0 0 0;
         padding-left: var(--space-4);
     }
-    .refusals code {
+    .refusals .refusal-field {
         color: var(--text-primary);
     }
 </style>

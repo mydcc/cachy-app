@@ -45,7 +45,7 @@
         vetoAsGroup,
     } from "../../../lib/alerts/comboConditionForm";
     import type { RuleRefusal } from "../../../lib/rules/types";
-    import type { TranslationKey } from "../../../locales/schema";
+    import { refusalText } from "../../../lib/alerts/refusalFieldLabel";
     import ConditionTree from "../tabs/combo/ConditionTree.svelte";
 
     let { symbol }: { symbol: string } = $props();
@@ -129,8 +129,6 @@
         if (built.incomplete) return [];
         return refusalsForField(conditionRefusals, refusalPath(rootIndex, memberIndex));
     }
-
-    const key = (raw: string): TranslationKey => raw as TranslationKey;
 </script>
 
 
@@ -164,7 +162,7 @@
         {/if}
 
         {#each treeRefusals as refusal (refusal.field + refusal.code)}
-            <p class="refusal" role="alert">{$_(key(refusal.i18n_key))}</p>
+            <p class="refusal" role="alert">{refusalText(refusal, $_)}</p>
         {/each}
     </div>
 {/if}

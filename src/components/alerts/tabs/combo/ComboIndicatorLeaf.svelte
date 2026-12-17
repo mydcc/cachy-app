@@ -105,7 +105,16 @@
         setForm({ ...leaf.form, subject: field === undefined ? rest : { ...rest, field } });
     }
 
+    /* FEAT-0981 — a period is a whole number of bars; anything else stays
+       out of the draft and marks its input instead of becoming 0 or NaN. */
+    let invalidParams = $state<Record<string, boolean>>({});
+
     function setParam(name: string, raw: string, kind: "period" | "factor"): void {
+        if (kind === "period") {
+            const invalid = !/^[1-9]\d*$/.test(raw.trim());
+            invalidParams = { ...invalidParams, [name]: invalid };
+            if (invalid) return;
+        }
         // A factor stays a string all the way to the document: these values
         // are compared against prices, and parsing one into a float here is
         // the rounding decimal.js exists to avoid.
@@ -206,6 +215,7 @@
             <input
                 type="number"
                 value={leaf.form.subject.params[param.name]}
+                aria-invalid={invalidParams[param.name] ? "true" : undefined}
                 onchange={(e) => setParam(param.name, e.currentTarget.value, param.kind)}
             />
         </label>
@@ -349,5 +359,8 @@
         overflow: hidden;
         clip: rect(0 0 0 0);
         white-space: nowrap;
+    }
+    .field input[aria-invalid="true"] {
+        border-color: var(--danger-ink);
     }
 </style>

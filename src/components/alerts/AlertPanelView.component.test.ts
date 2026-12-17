@@ -593,7 +593,10 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     flushSync();
 
     expect(el.textContent).toContain(en.dashboard.alerts.panel.otherRefusals);
-    expect(el.textContent).toContain("conditions.of.0.left");
+    // FEAT-0981 — named as the form names it; the core's path stays as the tooltip.
+    const field = el.querySelector(".refusal-field");
+    expect(field?.textContent).toBe("Condition 1 · watched value");
+    expect(field?.getAttribute("title")).toBe("conditions.of.0.left");
   });
 
   it("sends the Trade section to the Automation desk — FEAT-0843", () => {
@@ -696,7 +699,8 @@ describe("FEAT-0389: AlertPanelView shell", () => {
       node.textContent?.includes(en.dashboard.alerts.panel.otherRefusals),
     );
     expect(banner, "the hidden veto's refusal disappeared with its editor").toBeDefined();
-    expect(banner!.textContent).toContain("veto.of.0.left");
+    expect(banner!.querySelector(".refusal-field")?.getAttribute("title")).toBe("veto.of.0.left");
+    expect(banner!.textContent).toContain("Veto condition 1 · watched value");
     alertPanelState.refusals = [];
     alertPanelState.mode = "build";
   });

@@ -316,6 +316,11 @@ describe("FEAT-0813/FEAT-0843: the Signal condition list", () => {
       "rules.refusal.test_refusal",
     );
     expect(el.querySelectorAll(".refusal")).toHaveLength(1);
+    // FEAT-0981 — the refused row names its refusal to assistive technology.
+    const describedBy = nestedLeaves[1].getAttribute("aria-describedby");
+    expect(describedBy, "the refused row is not tied to its message").toBeTruthy();
+    expect(el.querySelector(`[id="${describedBy}"]`)).toBe(nestedLeaves[1].querySelector(".refusal"));
+    expect(nestedLeaves[0].hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("says so when the draft needs more history than the ceiling, instead of hiding the line", () => {
@@ -390,6 +395,33 @@ describe("FEAT-0813/FEAT-0843: the Signal condition list", () => {
     if (tree?.kind !== "group") throw new Error("expected a group in the draft");
     expect(plain(tree.of[0])).toMatchObject({ left: { kind: "atr_percentile", period: 14 } });
   });
+
+  it.each(["", "0", "-3", "1.5"])(
+    "FEAT-0981: keeps an indicator period of %j out of the draft and marks the input",
+    (typed) => {
+      alertPanelState.draft.conditions = { kind: "group", op: "all", of: [rsi("70")] };
+      const el = open();
+      const period = el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[type="number"]');
+      if (!period) throw new Error("no period input");
+
+      period.value = typed;
+      period.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+
+      const tree = alertPanelState.draft.conditions;
+      if (tree?.kind !== "group") throw new Error("expected a group in the draft");
+      expect(plain(tree.of[0])).toMatchObject({ left: { indicator: { params: { period: 14 } } } });
+      expect(period.getAttribute("aria-invalid")).toBe("true");
+
+      period.value = "21";
+      period.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+      const next = alertPanelState.draft.conditions;
+      if (next?.kind !== "group") throw new Error("expected a group in the draft");
+      expect(plain(next.of[0])).toMatchObject({ left: { indicator: { params: { period: 21 } } } });
+      expect(period.hasAttribute("aria-invalid")).toBe(false);
+    },
+  );
 
   it("opens a bare stored condition as a one-row list instead of locking it", () => {
     alertPanelState.draft.conditions = rsi("70");

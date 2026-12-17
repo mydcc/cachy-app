@@ -51,8 +51,7 @@ is FEAT-0980 (money and state).
    it with `aria-describedby`, and the refused input receives focus after a
    failed save (scrolled into view). The same for the start-dialog refusal.
 3. Combo rows: each row's refusal gets an id and the row's fieldset points to
-   it with `aria-describedby`; the first refused row gets focus after a refused
-   arm or save.
+   it with `aria-describedby`.
 4. Promote form: the size input gets the same `aria-invalid`/`aria-describedby`
    wiring as the stop distance.
 5. Lookback and indicator periods are accepted only as positive integers;
@@ -80,6 +79,11 @@ is FEAT-0980 (money and state).
 - Layout, touch targets, font sizes (item 4)
 - Number formatting (`toFixed`), glossary, button order (item 5)
 - Changing the refusal paths or codes the Rust core emits
+- Moving focus to the first refused combo row after a refused arm (item 3,
+  with the other focus work)
+- Readable names for grid document paths in `GridEditorHost` (`sizing.*`,
+  `relative_range.*`, `stop_out[i]`): the grid editor refuses those fields
+  itself before the core sees them
 
 ## Open questions
 

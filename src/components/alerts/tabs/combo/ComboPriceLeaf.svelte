@@ -76,7 +76,13 @@
         onpatch({ reading: { ...leaf.reading, ...next } });
     }
 
+    /* FEAT-0981 — a lookback is a whole number of candles; anything else
+       stays out of the draft and marks the input instead of becoming 0 or NaN. */
+    let lookbackInvalid = $state(false);
+
     function setLookback(raw: string): void {
+        lookbackInvalid = !/^[1-9]\d*$/.test(raw.trim());
+        if (lookbackInvalid) return;
         setForm({ lookback: Number(raw) });  // audit: safe — candle count, not a price
     }
 </script>
@@ -144,6 +150,7 @@
             min="1"
             step="1"
             value={leaf.reading.form.lookback}
+            aria-invalid={lookbackInvalid ? "true" : undefined}
             onchange={(e) => setLookback(e.currentTarget.value)}
         />
     </label>
@@ -158,5 +165,8 @@
     .field span {
         color: var(--text-secondary);
         font-size: 0.8rem;
+    }
+    .field input[aria-invalid="true"] {
+        border-color: var(--danger-ink);
     }
 </style>

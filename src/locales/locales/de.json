@@ -1029,6 +1029,22 @@
           "savedAsVersion": "Als neue, pausierte Version von „{name}“ gespeichert. Die bisherige Version verwaltet weiter, was sie hält."
         },
         "triggerWhen": "Löst aus bei"
+      },
+      "refusalField": {
+        "conditions": "Bedingungen",
+        "vetoCondition": "Veto-Bedingung {index}",
+        "action": "Aktion",
+        "consequence": "Was beim Auslösen passiert",
+        "order": "Order",
+        "takeProfit": "Take-Profit",
+        "firingPolicy": "Auslösen",
+        "trailing": "Trailing-Stop",
+        "left": "beobachteter Wert",
+        "right": "Vergleichswert",
+        "params": "Indikator-Einstellung",
+        "exit": "Ausstieg {index}",
+        "exitWhen": "Bedingung",
+        "exitFraction": "geschlossener Anteil"
       }
     },
     "generalInputs": {
