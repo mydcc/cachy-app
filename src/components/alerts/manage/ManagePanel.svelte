@@ -109,7 +109,7 @@
             alerts: number;
             log: number;
             total: number;
-            /** FEAT-0979 — stored alarms that can fire now; the header's number. */
+            /** FEAT-0980 — stored alarms that can fire now; the header's number. */
             armed: number;
             available: boolean;
         }) => void;

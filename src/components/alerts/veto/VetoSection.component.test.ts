@@ -161,11 +161,11 @@ describe("FEAT-0814: the veto section", () => {
     expect("veto" in alertPanelState.draft).toBe(false);
     expect(testid(el, "veto-empty")).toBeTruthy();
     await tick();
-    // FEAT-0979 — the question is gone; focus lands on what comes next, not the page.
+    // FEAT-0980 — the question is gone; focus lands on what comes next, not the page.
     expect(document.activeElement).toBe(testid(el, "veto-add"));
   });
 
-  it("asks before removing a veto, and Cancel or Escape keeps it (FEAT-0979)", async () => {
+  it("asks before removing a veto, and Cancel or Escape keeps it (FEAT-0980)", async () => {
     const veto: Condition = { kind: "group", op: "all", of: [closeAbove("150")] };
     alertPanelState.draft.veto = veto;
     const el = open();

@@ -532,7 +532,7 @@ describe("AuthoringTab (FEAT-0817)", () => {
         unmount(component as never);
     });
 
-    it("asks before the model's draft replaces a rule in progress (FEAT-0979)", async () => {
+    it("asks before the model's draft replaces a rule in progress (FEAT-0980)", async () => {
         mocks.draft = {
             ...plantedDraft(),
             conditions: {
@@ -574,7 +574,7 @@ describe("AuthoringTab (FEAT-0817)", () => {
         unmount(component as never);
     });
 
-    it("asks before replacing a draft that holds only a veto, and Escape keeps it (FEAT-0979)", async () => {
+    it("asks before replacing a draft that holds only a veto, and Escape keeps it (FEAT-0980)", async () => {
         mocks.draft = {
             ...plantedDraft(),
             veto: {

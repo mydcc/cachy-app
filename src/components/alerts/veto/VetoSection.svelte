@@ -120,7 +120,7 @@
     }
 
     /*
-     * FEAT-0979 — a veto keeps a rule from firing, so losing it in one click
+     * FEAT-0980 — a veto keeps a rule from firing, so losing it in one click
      * changes what the rule does. The question comes first; Cancel or Escape
      * keeps the veto and hands focus back to the button that asked.
      */

@@ -20,7 +20,7 @@
   (range, price, stops, liquidations) and a row of tiles. The sentences that
   explain each figure live in its tooltip; with tooltips turned off they are
   printed below the tiles instead, because they carry the caveats of a money
-  figure (FEAT-0979).
+  figure (FEAT-0980).
 -->
 <script lang="ts">
     import { Decimal } from "decimal.js";

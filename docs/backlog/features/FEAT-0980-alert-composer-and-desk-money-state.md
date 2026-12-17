@@ -1,5 +1,5 @@
 ---
-id: FEAT-0979
+id: FEAT-0980
 title: Show money and state honestly in the alert composer and automation desk
 type: feature
 status: done
@@ -12,7 +12,7 @@ adr: none
 depends_on: []
 ---
 
-# FEAT-0979 — Money and state in the alert composer and automation desk
+# FEAT-0980 — Money and state in the alert composer and automation desk
 
 First of five UI/UX items from a review of the alert composer
 (`AlertPanelView`) and the automation desk (`ControlCenterView`). The others

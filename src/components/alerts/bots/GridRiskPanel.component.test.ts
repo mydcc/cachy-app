@@ -64,7 +64,7 @@ function preview(): GridPreviewSuccess {
     return result;
 }
 
-describe("GridRiskPanel (FEAT-0979)", () => {
+describe("GridRiskPanel (FEAT-0980)", () => {
     let host: HTMLElement;
     let component: ReturnType<typeof mount> | null = null;
     let previousTooltips: boolean;

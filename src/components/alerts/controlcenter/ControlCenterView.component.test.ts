@@ -219,7 +219,7 @@ describe("FEAT-0749: ControlCenterView", () => {
         }
     });
 
-    it("counts only armed alarms in the header summary (FEAT-0979)", () => {
+    it("counts only armed alarms in the header summary (FEAT-0980)", () => {
         const notify = (id: string, enabled: boolean) => ({
             schema_version: 2,
             id,
@@ -338,7 +338,7 @@ describe("FEAT-0749: ControlCenterView", () => {
       render();
 
       expect(target.querySelector('[data-testid="cc-mode"]')?.textContent?.trim()).toBe("Live");
-      // FEAT-0979 — the live badge carries the filled danger style, not the paper outline.
+      // FEAT-0980 — the live badge carries the filled danger style, not the paper outline.
       expect(target.querySelector('[data-testid="cc-mode"]')?.classList.contains("cc-live-badge")).toBe(true);
     } finally {
       paperState.setEnabled(true);

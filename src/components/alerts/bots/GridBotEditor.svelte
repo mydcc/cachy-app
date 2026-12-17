@@ -1656,7 +1656,7 @@
         <h5 id={`${idPrefix}-start-confirm-title`}>
             {t(triggerRow !== null ? "settings.automation.grid.armConfirmTitle" : "settings.automation.grid.startConfirmTitle")}
         </h5>
-        <!-- FEAT-0979 — the facts of the grid this answer starts, not of the form behind the dialog. -->
+        <!-- FEAT-0980 — the facts of the grid this answer starts, not of the form behind the dialog. -->
         {#if pendingStartDoc}
             {@const doc = pendingStartDoc}
             <dl class="start-facts" data-testid="grid-start-facts">

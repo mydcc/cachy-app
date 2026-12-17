@@ -561,7 +561,7 @@
         font-weight: 700;
         letter-spacing: 0.08em;
     }
-    /* FEAT-0979: live can lose money, so it is the louder of the two. */
+    /* FEAT-0980: live can lose money, so it is the louder of the two. */
     .cc-live-badge {
         border-color: var(--btn-danger-bg);
         background-color: var(--btn-danger-bg);

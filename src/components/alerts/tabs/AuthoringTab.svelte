@@ -322,7 +322,7 @@
      * Combo builder, where every value is editable before anything is armed.
      */
     /*
-     * FEAT-0979 — adoption replaces the conditions and the veto being built,
+     * FEAT-0980 — adoption replaces the conditions and the veto being built,
      * so over a draft with either it asks first, as loading a template does.
      * The question belongs to the candidate it was asked about: a new answer
      * from the model withdraws it.
