@@ -1005,9 +1005,11 @@
   }
 </script>
 
+<!-- FEAT-0982: where focus goes when a confirmed question takes its row along. -->
 <div
   class="relative p-2 overflow-y-auto max-h-[500px] scrollbar-thin"
   data-testid="bots-list"
+  data-focus-home
 >
   {#if rulesRefused}
     <!-- The rule store refused to parse (FEAT-0542): a refusal, not a crash —

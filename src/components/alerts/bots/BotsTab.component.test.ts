@@ -525,6 +525,31 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
     );
   });
 
+  it("FEAT-0982: refuses a second end of an orphaned grid while the first one runs", async () => {
+    let finish: (result: { ok: true }) => void = () => {};
+    const endGrid = vi
+      .spyOn(gridRuntime, "endOrphanedGrid")
+      .mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const label = translation(en as Record<string, unknown>, "botsList.grid.endOrphan.action");
+    const question = () => host.querySelector('[data-testid="grid-end-orphan-confirm-grid-live"]');
+    listLiveGrid({ paper: false, boundTo: "gone" });
+    const offer = rowButton("control-grid-row-grid-live", label);
+    offer.click();
+    flushSync();
+
+    question()!.querySelector<HTMLButtonElement>("button")!.click();
+    flushSync();
+
+    expect(offer.getAttribute("aria-disabled")).toBe("true");
+    expect(offer.getAttribute("aria-busy")).toBe("true");
+    offer.click();
+    flushSync();
+    expect(question()).toBeNull();
+    expect(endGrid).toHaveBeenCalledTimes(1);
+    finish({ ok: true });
+    await vi.waitFor(() => expect(offer.hasAttribute("aria-disabled")).toBe(false));
+  });
+
   it.each([true, false])(
     "lists a grid whose account is gone and ends it on this device only (paper %s)",
     async (paper) => {
@@ -1384,12 +1409,14 @@ describe("FEAT-0841 — compact automation desk", () => {
     rowButton("bot-row-bot-a", text("settings.automation.delete")).click();
     flushSync();
     expect(deleteBot).not.toHaveBeenCalled();
+    vi.mocked(deleteBot).mockReturnValueOnce(true);
     confirmDelete("bot", "bot-a");
     expect(deleteBot).toHaveBeenCalledWith("bot-a");
     expect(deleteBot).not.toHaveBeenCalledWith("bot-b");
-    // FEAT-0982 — the question is gone; focus is not dropped onto the page.
+    // FEAT-0982 — the question is gone; focus is on the table around it.
+    expect(host.querySelector('[data-testid="bot-delete-confirm-bot-a"]')).toBeNull();
     await Promise.resolve();
-    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.classList.contains("control-table-wrap")).toBe(true);
   });
 
   it("asks before deleting a bot, focuses the question and cancels on Escape", () => {
@@ -2166,8 +2193,16 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     expect(row.disabled).toBe(false);
     expect(row.getAttribute("aria-disabled")).toBe("true");
     expect(row.getAttribute("aria-busy")).toBe("true");
+    // The ⋯ menu's entries say the same, and stay reachable.
+    const remove = host.querySelector<HTMLButtonElement>('[data-testid="grid-delete-grid-live"]')!;
+    expect(remove.disabled).toBe(false);
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(remove.getAttribute("aria-busy")).toBe("true");
     finish({ ok: true });
     await vi.waitFor(() => expect(dialog()).toBeNull());
+    // FEAT-0982 — the confirmed start closes the question; focus returns to the button that asked.
+    await Promise.resolve();
+    expect(document.activeElement).toBe(row);
   });
 
   it("shows on the row a refusal that arrives after the account was left", async () => {

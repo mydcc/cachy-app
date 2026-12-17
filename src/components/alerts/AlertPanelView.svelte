@@ -406,7 +406,10 @@
         }
 
         const accepted = alertPanelState.validateDraft();
-        if (!accepted) return;
+        if (!accepted) {
+            focusRefused();
+            return;
+        }
 
         /*
          * The ticker, not the chart's kline close the bell used to seed the
@@ -859,7 +862,7 @@
               moves the id on), so a just-made bot still reads as done.
             -->
             {#key alertPanelState.draft}
-                <TradeSection {onOpenDesk} />
+                <TradeSection {onOpenDesk} onRefused={() => focusRefused(true)} />
             {/key}
         </div>
         {/if}

@@ -121,6 +121,11 @@ describe("BUG-0883 — the order that halts a live grid", () => {
     await Promise.resolve();
 
     expect(document.activeElement).toBe(region);
+    // The settled order may leave the list only later; focus must not go with it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    publishUnsettledGridOrders([]);
+    flushSync();
+    expect(document.activeElement).toBe(region);
     unmount(own);
     region.remove();
   });
@@ -177,6 +182,21 @@ describe("BUG-0883 — the order that halts a live grid", () => {
     click(text.execute);
 
     await vi.waitFor(() => expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-18$/));
+  });
+
+  it("FEAT-0982: skips the settled order's own button while it is still listed", async () => {
+    const next = { ...order, orderId: "v-18" };
+    setGridOrderSettler(vi.fn(async () => true));
+    publishUnsettledGridOrders([order, next]);
+    flushSync();
+
+    click(text.action);
+    click(text.execute);
+    await vi.waitFor(() => expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-18$/));
+    publishUnsettledGridOrders([next]);
+    flushSync();
+
+    expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-18$/);
   });
 
   it("FEAT-0982: leaves focus where the trader moved it while settling", async () => {

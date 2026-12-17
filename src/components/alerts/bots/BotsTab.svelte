@@ -982,12 +982,18 @@
     let orphanEndId = $state<string | null>(null);
 
     async function endOrphan(gridId: string): Promise<void> {
+        if (pendingGridIds.has(gridId)) return;
+        pendingGridIds.add(gridId);
         orphanEndId = null;
-        const res = await gridRuntime.endOrphanedGrid(gridId, (id) =>
-            settingsState.accounts.some((a) => a.id === id),
-        );
-        alertState.gridsVersion += 1;
-        if (!res.ok) gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+        try {
+            const res = await gridRuntime.endOrphanedGrid(gridId, (id) =>
+                settingsState.accounts.some((a) => a.id === id),
+            );
+            alertState.gridsVersion += 1;
+            if (!res.ok) gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+        } finally {
+            pendingGridIds.delete(gridId);
+        }
     }
 
     /**
@@ -2274,7 +2280,7 @@
                                                               {
                                                                   label: $_("botsList.grid.runLive.action"),
                                                                   id: `grid-run-live-${g.id}`,
-                                                                  disabled: pendingGridIds.has(g.id),
+                                                                  busy: pendingGridIds.has(g.id),
                                                                   onselect: () => requestRunLive(g.id),
                                                               },
                                                           ]
@@ -2285,7 +2291,7 @@
                                                                   label: $_("settings.automation.delete"),
                                                                   testid: `grid-delete-${g.id}`,
                                                                   danger: true,
-                                                                  disabled: pendingGridIds.has(g.id),
+                                                                  busy: pendingGridIds.has(g.id),
                                                                   onselect: (trigger: HTMLButtonElement) =>
                                                                       requestDelete("grid", g.id, g.name, trigger),
                                                               },
@@ -2342,7 +2348,12 @@
                                     <td colspan="10">
                                         <RowConfirm oncancel={cancelEndOrphan} testid={`grid-end-orphan-confirm-${g.id}`}>
                                             <span>{$_("botsList.grid.endOrphan.confirm")}</span>
-                                            <Button variant="danger" size="xs" onClick={() => void endOrphan(g.id)}>
+                                            <Button
+                                                variant="danger"
+                                                size="xs"
+                                                onClick={() => void endOrphan(g.id)}
+                                                disabled={pendingGridIds.has(g.id)}
+                                            >
                                                 {$_("botsList.grid.endOrphan.execute")}
                                             </Button>
                                             <Button variant="ghost" size="xs" onClick={cancelEndOrphan}>

@@ -1181,6 +1181,40 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(host.querySelector('[data-testid="grid-liquidation-gate"]')).toBeNull();
         });
 
+        it("FEAT-0982: announces a leverage above the tier's limit, as warning and as refused start", () => {
+            mountGate("50", [{ ...knownTiers[0], leverage: 20 }]);
+
+            const status = host.querySelector('[data-testid="grid-liquidation-status"]')!.textContent;
+            expect(status).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationAboveMaxShort"),
+            );
+            expect(status).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationGateAboveLimitShort"),
+            );
+        });
+
+        it("FEAT-0982: marks the editor busy while the start runs", async () => {
+            let finish: (error: null) => void = () => {};
+            mountGate(
+                "2",
+                knownTiers,
+                vi.fn(
+                    (_doc: GridDocument, _options?: { confirmLiquidationRisk?: boolean }) =>
+                        new Promise<string | null>((resolve) => (finish = resolve)),
+                ),
+            );
+            const editor = host.querySelector('[data-testid="grid-bot-editor"]')!;
+            openStart();
+            expect(editor.getAttribute("aria-busy")).toBe("false");
+
+            host.querySelector<HTMLButtonElement>("#grid-create-start-confirm-execute")!.click();
+            flushSync();
+
+            expect(editor.getAttribute("aria-busy")).toBe("true");
+            finish(null);
+            await vi.waitFor(() => expect(editor.getAttribute("aria-busy")).toBe("false"));
+        });
+
         it("starts without a confirmation when the liquidation lies beyond the stop", async () => {
             const onsaveandstart = mountGate("2", knownTiers);
             openStart();
@@ -1332,6 +1366,9 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             mountAt("10");
             const label = lookup(en as Record<string, unknown>, "dashboard.alerts.combo.relationLabel");
             expect(host.querySelector("#grid-create-stopout-0-op")?.getAttribute("aria-label")).toBe(`${label} 1`);
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-stopout-add"]')!.click();
+            flushSync();
+            expect(host.querySelector("#grid-create-stopout-1-op")?.getAttribute("aria-label")).toBe(`${label} 2`);
 
             host.querySelector<HTMLButtonElement>('[data-testid="grid-trigger-add"]')!.click();
             flushSync();

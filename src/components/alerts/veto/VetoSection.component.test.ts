@@ -160,6 +160,10 @@ describe("FEAT-0814: the veto section", () => {
     flushSync();
     expect("veto" in alertPanelState.draft).toBe(false);
     expect(testid(el, "veto-empty")).toBeTruthy();
+    // FEAT-0982 — the question and its button are gone; adding one is next.
+    await tick();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(testid(el, "veto-add"));
     await tick();
     // FEAT-0980 — the question is gone; focus lands on what comes next, not the page.
     expect(document.activeElement).toBe(testid(el, "veto-add"));

@@ -67,7 +67,8 @@
             flushSync();
             // A failure goes back to the button that asked, a settled order hands
             // on to the next one. Focus the trader moved elsewhere stays there.
-            const next = failedId === orderId ? orderId : orders[0]?.orderId;
+            // The settled order can still be listed, and its button goes with it.
+            const next = failedId === orderId ? orderId : orders.find((o) => o.orderId !== orderId)?.orderId;
             const button = next ? document.getElementById(`unsettled-action-${instanceId}-${next}`) : null;
             const active = document.activeElement;
             if (button && (!active || active.contains(button))) button.focus();

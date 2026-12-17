@@ -1247,6 +1247,22 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(row()?.querySelector('[data-testid="grid-position-facts"]')?.textContent).toContain("0.02");
         });
 
+        it("FEAT-0982: keeps focus on the list after a confirmed stop removes the question", async () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            render();
+            row()!.querySelector<HTMLButtonElement>('[data-testid="grid-stop"]')!.click();
+            flushSync();
+            const execute = row()!.querySelector<HTMLButtonElement>('[data-testid="grid-stop-confirm-execute"]')!;
+
+            execute.focus();
+            execute.click();
+            flushSync();
+            await Promise.resolve();
+
+            expect(document.activeElement).toBe(host.querySelector('[data-testid="bots-list"]'));
+        });
+
         it.each([
             [false, true],
             [true, false],

@@ -689,6 +689,59 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     validate.mockRestore();
   });
 
+  function refuseTimeframe() {
+    return vi.spyOn(alertPanelState, "validateDraft").mockImplementation(() => {
+      alertPanelState.refusals = [
+        { code: "bad", field: "trigger_timeframe", i18n_key: "rules.refusal.unknownField", detail: "" },
+      ];
+      return null;
+    });
+  }
+
+  function makeBotWithStop(el: HTMLElement, distance: string): HTMLInputElement {
+    const stop = el.querySelector<HTMLInputElement>("#trade-stop")!;
+    stop.value = distance;
+    stop.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    el.querySelector<HTMLButtonElement>('[data-testid="trade-make"]')!.click();
+    flushSync();
+    return stop;
+  }
+
+  it("FEAT-0982: a refused 'make bot' lands on the trade field it marked", () => {
+    const el = render();
+
+    const stop = makeBotWithStop(el, "");
+
+    expect(document.activeElement).toBe(stop);
+  });
+
+  it("FEAT-0982: a 'make bot' the core refuses lands on the refused header control", () => {
+    const el = render();
+    const validate = refuseTimeframe();
+
+    makeBotWithStop(el, "2");
+
+    const checked = el.querySelector('[data-testid="timeframe"] [role="radio"][aria-checked="true"]');
+    expect(document.activeElement).toBe(checked);
+    validate.mockRestore();
+  });
+
+  it("FEAT-0982: a refused drawing arm lands on the refused header control too", () => {
+    seedDrawing("ARMUSDT");
+    const el = render();
+    const validate = refuseTimeframe();
+
+    el.querySelector<HTMLButtonElement>(".arm-btn")!.click();
+    flushSync();
+
+    const checked = el.querySelector('[data-testid="timeframe"] [role="radio"][aria-checked="true"]');
+    expect(checked, "no checked timeframe").not.toBeNull();
+    expect(document.activeElement).toBe(checked);
+    expect(armDrawingAlertSpy).not.toHaveBeenCalled();
+    validate.mockRestore();
+  });
+
   it("still shows a refusal against a field no control claims", () => {
     const el = render();
     alertPanelState.refusals = [
@@ -1309,6 +1362,20 @@ describe("FEAT-0389: AlertPanelView keyboard containment", () => {
     pressTab(stops[stops.length - 1]);
 
     expect(document.activeElement).toBe(stops[0]);
+  });
+
+  it("FEAT-0982: does not count a control inside a folded <details> as the end of the cycle", async () => {
+    const el = await render();
+    const tail = document.createElement("details");
+    tail.innerHTML = "<summary>Tail</summary><button>folded</button>";
+    el.querySelector(".alert-panel")!.appendChild(tail);
+    const summary = tail.querySelector("summary")!;
+
+    summary.focus();
+    pressTab(summary);
+
+    // The summary is the last stop, so Tab wraps to the panel's first: the rule's name.
+    expect(document.activeElement).toBe(el.querySelector(".name-input"));
   });
 
   it("FEAT-0982: titles the composer's sections with headings and does not announce the sentence on every edit", async () => {

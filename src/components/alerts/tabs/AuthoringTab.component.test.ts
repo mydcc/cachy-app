@@ -611,9 +611,9 @@ describe("AuthoringTab (FEAT-0817)", () => {
         flushSync();
         expect(mocks.adoptModelDraft).toHaveBeenCalledTimes(1);
         expect(host.querySelector('[data-testid="authoring-adopt-confirm"]')).toBeNull();
-        // FEAT-0982 — the question is gone; focus is not dropped onto the page.
+        // FEAT-0982 — the question is gone; focus is on the draft around it.
         await Promise.resolve();
-        expect(document.activeElement).not.toBe(document.body);
+        expect(document.activeElement).toBe(host.querySelector("section.draft"));
 
         unmount(component as never);
     });

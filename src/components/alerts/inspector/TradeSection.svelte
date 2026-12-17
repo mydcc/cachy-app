@@ -92,7 +92,14 @@
      * it through its window; the desk passes nothing, because the trader is
      * already there.
      */
-    let { onOpenDesk }: { onOpenDesk?: () => void } = $props();
+    let {
+        onOpenDesk,
+        onRefused,
+    }: {
+        onOpenDesk?: () => void;
+        /** A refused "make bot" marked a field; the panel moves focus to it. */
+        onRefused?: () => void;
+    } = $props();
 
     /** The DOM anchor the shared sections prefix their ids with. */
     const ANCHOR = "trade";
@@ -268,6 +275,7 @@
         const violation = tradeFormViolation(form);
         if (violation) {
             refusal = { key: violation.key, field: violation.field, path: "" };
+            onRefused?.();
             return;
         }
         const order = orderOf(form);
@@ -291,6 +299,7 @@
                 const signal = alertPanelState.validateDraft();
                 if (!signal) {
                     refusal = { key: "dashboard.alerts.inspector.trade.signalFirst", field: null, path: "" };
+                    onRefused?.();
                     return;
                 }
                 const name = signal.name.trim();
