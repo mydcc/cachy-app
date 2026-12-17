@@ -48,13 +48,12 @@ import {
 import {
   buildBitunixAccountSettingBody,
   buildBitunixCancelOrderBody,
-  buildBitunixClosePositionPayload,
   buildBitunixModifyOrderBody,
   buildBitunixOrderPayload,
   buildBitunixPlaceOrderBody,
 } from "./bitunixBodies";
 import { buildBitgetCancelOrderBody } from "./bitgetBodies";
-import { ORDER_ERRORS } from "./orderErrors";
+import { ORDER_ERRORS, type ExchangeError } from "./orderErrors";
 import { buildVenueBody } from "./venueBodies";
 
 const KEYS = { apiKey: "key-0001-abcdef", apiSecret: "secret-0001-abcdef" };
@@ -113,19 +112,69 @@ describe("buildVenueBody dispatches to the module that owns the body", () => {
     );
   });
 
-  it("builds the Bitunix close-position body through bitunixBodies", () => {
+  it("refuses Bitunix close-position fail-closed with 400 VALIDATION_ERROR (BUG-0979)", () => {
     const payload = closePosition();
 
-    expect(buildVenueBody("bitunix", payload)).toBe(
-      JSON.stringify(
-        buildBitunixPlaceOrderBody(
-          buildBitunixClosePositionPayload({
-            symbol: payload.symbol,
-            side: payload.side,
-            qty: payload.amount,
-          }),
-        ),
+    let caught: unknown;
+    try {
+      buildVenueBody("bitunix", payload);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    const err = caught as ExchangeError;
+    expect(err.message).toBe(ORDER_ERRORS.VALIDATION_ERROR);
+    expect(err.code).toBe("VALIDATION_ERROR");
+    expect(err.status).toBe(400);
+  });
+
+  it("refuses Bitunix place-order tradeSide=CLOSE with reduceOnly=true or missing positionId (BUG-0979)", () => {
+    expect(() =>
+      buildVenueBody(
+        "bitunix",
+        PlaceOrderSchema.parse({
+          exchange: "bitunix",
+          type: "place-order",
+          symbol: "BTCUSDT",
+          side: "buy",
+          orderType: "MARKET",
+          qty: "0.5",
+          reduceOnly: true,
+          tradeSide: "CLOSE",
+          positionId: "pos-1",
+        }),
       ),
+    ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+    expect(() =>
+      buildVenueBody(
+        "bitunix",
+        PlaceOrderSchema.parse({
+          exchange: "bitunix",
+          type: "place-order",
+          symbol: "BTCUSDT",
+          side: "buy",
+          orderType: "MARKET",
+          qty: "0.5",
+          reduceOnly: false,
+          tradeSide: "CLOSE",
+        }),
+      ),
+    ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+    const validClose = PlaceOrderSchema.parse({
+      exchange: "bitunix",
+      type: "place-order",
+      symbol: "BTCUSDT",
+      side: "buy",
+      orderType: "MARKET",
+      qty: "0.5",
+      reduceOnly: false,
+      tradeSide: "CLOSE",
+      positionId: "pos-1",
+    });
+    expect(buildVenueBody("bitunix", validClose)).toBe(
+      '{"symbol":"BTCUSDT","side":"BUY","orderType":"MARKET","qty":"0.5","reduceOnly":false,"tradeSide":"CLOSE","positionId":"pos-1"}',
     );
   });
 
@@ -352,7 +401,21 @@ describe("buildVenueBody refuses silently-dropped protection on Bitget", () => {
 describe("the client and the server sign the bytes the builder produced", () => {
   const cases: Array<[string, string, OrderRequestPayload | ReturnType<typeof accountSetting>]> = [
     ["bitunix", "/api/v1/futures/trade/place_order", placeOrder()],
-    ["bitunix", "/api/v1/futures/trade/place_order", closePosition()],
+    [
+      "bitunix",
+      "/api/v1/futures/trade/place_order",
+      PlaceOrderSchema.parse({
+        exchange: "bitunix",
+        type: "place-order",
+        symbol: "BTCUSDT",
+        side: "buy",
+        orderType: "MARKET",
+        qty: "0.5",
+        reduceOnly: false,
+        tradeSide: "CLOSE",
+        positionId: "pos-1",
+      }),
+    ],
     ["bitunix", "/api/v1/futures/trade/modify_order", modifyOrder()],
     ["bitunix", "/api/v1/futures/account/change_leverage", accountSetting({ type: "change-leverage", leverage: 10 })],
     [

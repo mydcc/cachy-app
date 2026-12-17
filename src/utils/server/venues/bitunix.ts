@@ -32,7 +32,8 @@ import {
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   type UpstreamApiError,
 } from "../fetchWithTimeout";
-import type { ExchangeError } from "../../exchange/orderErrors";
+import { ORDER_ERRORS, type ExchangeError } from "../../exchange/orderErrors";
+import { assertBitunixPlaceOrderCloseContract } from "../../exchange/bitunixBodies";
 import {
   UPSTREAM_RETRY_ATTEMPTS,
   isRetryableUpstreamStatus,
@@ -888,11 +889,12 @@ function bitunixIsSymbolNotFoundBody(data: unknown): boolean {
  *
  * FEAT-0405 A5 — nothing here signs. `venueBody` is the exact string the client
  * signed; the three read actions carry no body at all, because their signature
- * covers `envelope.query`, which is also what the URL below is built from. The
- * only action whose body is not forwarded verbatim is none of them: the
- * zero-amount refusal for `close-position` now lives in `buildVenueBody`, on
- * the side that produces the bytes, rather than here where a rejection would
- * arrive after the client had already signed.
+ * covers `envelope.query`, which is also what the URL below is built from.
+ *
+ * BUG-0979 — `close-position` is retired on Bitunix and refused fail-closed
+ * with HTTP 400 `VALIDATION_ERROR`, and `place-order` re-verifies the
+ * `tradeSide: "CLOSE"` contract (`reduceOnly: false` + non-empty `positionId`)
+ * on both the Cachy payload and the wire body before forwarding upstream.
  */
 async function executeOrder(
   envelope: PresignedEnvelope,
@@ -908,10 +910,36 @@ async function executeOrder(
     return { orders };
   }
   if (payload.type === "place-order") {
+    assertBitunixPlaceOrderCloseContract(payload);
+    if (venueBody) {
+      let parsedBody: unknown;
+      try {
+        parsedBody = safeJsonParse(venueBody);
+      } catch {
+        const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+        error.code = "VALIDATION_ERROR";
+        error.status = 400;
+        error.details = "Invalid JSON in Bitunix place-order venueBody";
+        throw error;
+      }
+      if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+        const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+        error.code = "VALIDATION_ERROR";
+        error.status = 400;
+        error.details = "Invalid object in Bitunix place-order venueBody";
+        throw error;
+      }
+      assertBitunixPlaceOrderCloseContract(parsedBody as Record<string, unknown>);
+    }
     return await placeBitunixOrder(envelope, venueBody);
   }
   if (payload.type === "close-position") {
-    return await placeBitunixOrder(envelope, venueBody);
+    const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+    error.code = "VALIDATION_ERROR";
+    error.status = 400;
+    error.details =
+      "Bitunix close-position action is unsupported; use place-order with tradeSide=CLOSE or flash-close-position";
+    throw error;
   }
   if (payload.type === "close-all-positions") {
     return await closeAllBitunixPositions(envelope, venueBody);

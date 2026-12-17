@@ -26,14 +26,19 @@
 import { describe, it, expect } from "vitest";
 import { Decimal } from "decimal.js";
 import {
-  buildBitunixClosePositionPayload,
+  assertBitunixPlaceOrderCloseContract,
   buildBitunixModifyOrderBody,
   buildBitunixOrderPayload,
   buildBitunixPlaceOrderBody,
 } from "./bitunixBodies";
 import { buildBitgetPlaceOrderBody, buildBitgetModifyOrderBody } from "./bitgetBodies";
 import { buildVenueBody } from "./venueBodies";
-import { ORDER_ERRORS, cleanPayload, requirePositiveApiNum } from "./orderErrors";
+import {
+  ORDER_ERRORS,
+  cleanPayload,
+  requirePositiveApiNum,
+  type ExchangeError,
+} from "./orderErrors";
 import type { PlaceOrderPayload } from "../../types/orderSchemas";
 
 const asRequest = (value: Record<string, unknown>): PlaceOrderPayload =>
@@ -285,35 +290,140 @@ describe("buildBitunixPlaceOrderBody", () => {
   });
 });
 
-describe("buildBitunixClosePositionPayload", () => {
-  it("builds a reduce-only MARKET payload in the signed key order", () => {
-    const payload = buildBitunixClosePositionPayload({
-      symbol: "BTCUSDT",
-      side: "SELL",
-      qty: "1",
-    });
+describe("Bitunix place-order CLOSE contract (BUG-0979)", () => {
+  const expectValidation400 = (fn: () => unknown) => {
+    let caught: unknown;
+    try {
+      fn();
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    const err = caught as ExchangeError;
+    expect(err.message).toBe(ORDER_ERRORS.VALIDATION_ERROR);
+    expect(err.code).toBe("VALIDATION_ERROR");
+    expect(err.status).toBe(400);
+  };
 
-    expect(Object.keys(payload)).toEqual([
-      "symbol",
-      "side",
-      "orderType",
-      "qty",
-      "reduceOnly",
-    ]);
+  it("accepts tradeSide=CLOSE with reduceOnly=false and non-empty positionId", () => {
+    const payload = buildBitunixOrderPayload(
+      asRequest({
+        type: "place-order",
+        symbol: "BTCUSDT",
+        side: "BUY",
+        orderType: "MARKET",
+        qty: "0.25",
+        reduceOnly: false,
+        tradeSide: "CLOSE",
+        positionId: "662491704776252252",
+      }),
+    );
+    const body = buildBitunixPlaceOrderBody(payload);
+
+    expect(JSON.stringify(body)).toBe(
+      '{"symbol":"BTCUSDT","side":"BUY","orderType":"MARKET","qty":"0.25","reduceOnly":false,"tradeSide":"CLOSE","positionId":"662491704776252252"}',
+    );
   });
 
-  it("serialises the close-position body to the exact signed bytes", () => {
-    const body = buildBitunixPlaceOrderBody(
-      buildBitunixClosePositionPayload({
+  it("rejects tradeSide=CLOSE paired with reduceOnly=true in both payload and body builders", () => {
+    expectValidation400(() =>
+      buildBitunixOrderPayload(
+        asRequest({
+          type: "place-order",
+          symbol: "BTCUSDT",
+          side: "BUY",
+          orderType: "MARKET",
+          qty: "0.25",
+          reduceOnly: true,
+          tradeSide: "CLOSE",
+          positionId: "662491704776252252",
+        }),
+      ),
+    );
+
+    expectValidation400(() =>
+      buildBitunixPlaceOrderBody({
         symbol: "BTCUSDT",
-        side: "SELL",
+        side: "BUY",
+        orderType: "MARKET",
         qty: "0.25",
+        reduceOnly: true,
+        tradeSide: "CLOSE",
+        positionId: "662491704776252252",
       }),
     );
 
-    expect(JSON.stringify(body)).toBe(
-      '{"symbol":"BTCUSDT","side":"SELL","orderType":"MARKET","qty":"0.25","reduceOnly":true}',
+    expectValidation400(() =>
+      assertBitunixPlaceOrderCloseContract({
+        tradeSide: "close",
+        reduceOnly: "true",
+        positionId: "662491704776252252",
+      }),
     );
+  });
+
+  it("rejects tradeSide=CLOSE when positionId is missing or whitespace", () => {
+    for (const positionId of [undefined, "", "   "]) {
+      expectValidation400(() =>
+        buildBitunixOrderPayload(
+          asRequest({
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "0.25",
+            reduceOnly: false,
+            tradeSide: "CLOSE",
+            positionId,
+          }),
+        ),
+      );
+
+      expectValidation400(() =>
+        buildBitunixPlaceOrderBody({
+          symbol: "BTCUSDT",
+          side: "BUY",
+          orderType: "MARKET",
+          qty: "0.25",
+          reduceOnly: false,
+          tradeSide: "CLOSE",
+          positionId,
+        }),
+      );
+    }
+  });
+
+  it("still allows tradeSide=OPEN without positionId and ONE_WAY reduceOnly=true without tradeSide", () => {
+    const openBody = buildBitunixPlaceOrderBody(
+      buildBitunixOrderPayload(
+        asRequest({
+          type: "place-order",
+          symbol: "BTCUSDT",
+          side: "BUY",
+          orderType: "MARKET",
+          qty: "0.25",
+          reduceOnly: false,
+          tradeSide: "OPEN",
+        }),
+      ),
+    );
+    expect(openBody.tradeSide).toBe("OPEN");
+    expect(openBody.positionId).toBeUndefined();
+
+    const oneWayCloseBody = buildBitunixPlaceOrderBody(
+      buildBitunixOrderPayload(
+        asRequest({
+          type: "place-order",
+          symbol: "BTCUSDT",
+          side: "SELL",
+          orderType: "MARKET",
+          qty: "0.25",
+          reduceOnly: true,
+        }),
+      ),
+    );
+    expect(oneWayCloseBody.reduceOnly).toBe(true);
+    expect(oneWayCloseBody.tradeSide).toBeUndefined();
   });
 });
 
@@ -569,19 +679,29 @@ describe("requirePositiveApiNum and non-finite/unparseable wire guards", () => {
         }),
       ).toThrow(ORDER_ERRORS.INVALID_PRICE);
 
-      for (const venue of ["bitunix", "bitget"] as const) {
-        expect(() =>
-          buildVenueBody(venue, {
-            exchange: venue,
-            type: "close-position",
-            symbol: "BTCUSDT",
-            side: "sell",
-            amount: bad,
-            posSide: "long",
-            marginMode: "crossed",
-          } as never),
-        ).toThrow(ORDER_ERRORS.INVALID_AMOUNT);
-      }
+      // BUG-0979: Bitunix close-position is refused fail-closed before amount
+      // validation, while Bitget UTA close-position still validates amount.
+      expect(() =>
+        buildVenueBody("bitunix", {
+          exchange: "bitunix",
+          type: "close-position",
+          symbol: "BTCUSDT",
+          side: "sell",
+          amount: bad,
+        } as never),
+      ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+      expect(() =>
+        buildVenueBody("bitget", {
+          exchange: "bitget",
+          type: "close-position",
+          symbol: "BTCUSDT",
+          side: "sell",
+          amount: bad,
+          posSide: "long",
+          marginMode: "crossed",
+        } as never),
+      ).toThrow(ORDER_ERRORS.INVALID_AMOUNT);
     }
   });
 });

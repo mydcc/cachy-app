@@ -68,14 +68,16 @@ export interface RouteSigningPlan {
 export const ROUTE_SIGNING_PLAN = {
   // Eleven actions ride this one route and only three of them reach Bitunix as
   // a signed GET: `pending`, `history` and `order-detail`, which is why the map
-  // covers those three and nothing else. The other eight — `place-order`,
-  // `close-position`, `modify-order`, `cancel-order`, `cancel-all`,
+  // covers those three and nothing else. The write actions — `place-order`,
+  // `close-position` (Bitget UTA only; retired fail-closed on Bitunix in
+  // BUG-0979), `modify-order`, `cancel-order`, `cancel-all`,
   // `close-all-positions`, `flash-close-position` — are signed POST bodies on
-  // *both* venues, so the route's `body` default is their shape and no action
-  // here needs a per-venue override. Bitunix documents the four writes as
-  // `POST` with the parameters in the body (`docs/bitunix-api/07_trade.md`:
-  // `cancel_orders`, `cancel_all_orders`, `close_all_position`,
-  // `flash_close_position`), which is also how `bitunix.ts` sends them.
+  // every venue that implements them, so the route's `body` default is their
+  // shape and no action here needs a per-venue override. Bitunix documents the
+  // four writes as `POST` with the parameters in the body
+  // (`docs/bitunix-api/07_trade.md`: `cancel_orders`, `cancel_all_orders`,
+  // `close_all_position`, `flash_close_position`), which is also how
+  // `bitunix.ts` sends them.
   "/api/orders": {
     signed: "body",
     signedByAction: {

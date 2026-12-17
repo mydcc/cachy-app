@@ -326,7 +326,8 @@ export function buildBitgetOrderPayload(
 /**
  * The close-position request, expressed as the same intermediate payload a
  * place-order produces. `amount` arrives already formatted by the caller, in
- * the same way `buildBitunixClosePositionPayload` takes a formatted `qty`.
+ * the same way `buildVenueBody` validates positive numeric sizes before
+ * building the Bitget close payload.
  *
  * `posSide` is required (compile-time, not validated): without it a hedge
  * close is an open with the wrong sign, so a close that does not name its

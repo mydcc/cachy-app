@@ -47,13 +47,12 @@ import {
   buildBitunixCancelAllBody,
   buildBitunixCancelOrderBody,
   buildBitunixCloseAllPositionsBody,
-  buildBitunixClosePositionPayload,
   buildBitunixFlashCloseBody,
   buildBitunixModifyOrderBody,
   buildBitunixOrderPayload,
   buildBitunixPlaceOrderBody,
 } from "./bitunixBodies";
-import { ORDER_ERRORS, requirePositiveApiNum } from "./orderErrors";
+import { ORDER_ERRORS, requirePositiveApiNum, type ExchangeError } from "./orderErrors";
 import type { Venue } from "./restSigningPlan";
 
 /**
@@ -91,16 +90,19 @@ function venueBody(
         : buildBitgetPlaceOrderBody(buildBitgetOrderPayload(payload));
 
     case "close-position": {
-      const safeAmount = requirePositiveApiNum(payload.amount, ORDER_ERRORS.INVALID_AMOUNT);
       if (venue === "bitunix") {
-        return buildBitunixPlaceOrderBody(
-          buildBitunixClosePositionPayload({
-            symbol: payload.symbol,
-            side: payload.side,
-            qty: safeAmount,
-          }),
-        );
+        // BUG-0979: Bitunix `close-position` is retired — active close lanes use
+        // `place-order` (`tradeSide: "CLOSE"`, `positionId`, `reduceOnly: false`)
+        // or `flash-close-position`. Fail closed before signing so the dead
+        // action can never emit `reduceOnly: true` without `tradeSide`.
+        const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+        error.code = "VALIDATION_ERROR";
+        error.status = 400;
+        error.details =
+          "Bitunix close-position action is unsupported; use place-order with tradeSide=CLOSE or flash-close-position";
+        throw error;
       }
+      const safeAmount = requirePositiveApiNum(payload.amount, ORDER_ERRORS.INVALID_AMOUNT);
       // UTA hedge closes name their side: without `posSide` this body would
       // open instead of close, so the route refuses it rather than the venue.
       // (One-way closes travel as `place-order` + `reduceOnly`, not here.)
