@@ -1424,7 +1424,16 @@ class TradeService {
                 );
             }
         }
-        throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED);
+        const cause =
+            failureCauses && failureCauses.length === 1
+                ? failureCauses[0]
+                : failureCauses && failureCauses.length > 0
+                  ? failureCauses
+                  : undefined;
+        throw new Error(
+            TRADE_ERRORS.CLOSE_ALL_FAILED,
+            cause !== undefined ? { cause } : undefined,
+        );
     }
 
     /** Flatten — see ./trade/closeAllPositions. */

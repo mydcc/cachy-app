@@ -245,20 +245,25 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
           }),
         } as unknown as Response);
 
+      const refused = new OrderRefusedError({
+        field: "symbol",
+        reason: "missing",
+        messageKey: "orderGate.missing",
+        values: { field: "symbol" },
+      });
       const signedRequestSpy = vi
         .spyOn(tradeService, "signedRequest")
-        .mockRejectedValue(
-          new OrderRefusedError({
-            field: "symbol",
-            reason: "missing",
-            messageKey: "orderGate.missing",
-            values: { field: "symbol" },
-          }),
-        );
+        .mockRejectedValue(refused);
 
-      await expect(tradeService.closeAllPositions()).rejects.toThrow(
-        "trade.closeAllFailed",
-      );
+      let thrown: unknown;
+      try {
+        await tradeService.closeAllPositions();
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toBe("trade.closeAllFailed");
+      expect((thrown as Error).cause).toBe(refused);
       expect(vi.mocked(toastService.error)).toHaveBeenCalledTimes(1);
       const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
       expect(toastMsg).toContain("ETHUSDT");
