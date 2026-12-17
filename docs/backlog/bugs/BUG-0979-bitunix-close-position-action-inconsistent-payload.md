@@ -2,7 +2,7 @@
 id: BUG-0979
 title: Bitunix close-position API action emits reduceOnly=true without tradeSide or positionId
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -23,9 +23,11 @@ the position-side convention (`BUY` for long, `SELL` for short), Bitunix
 rejects it with error `30019 Reduce-Only order must be in the opposite
 direction` (or with missing `tradeSide` / `positionId` in hedge mode).
 
-No production caller currently dispatches `type: "close-position"` (all active
-close lanes use `place-order`, `flash-close-position`, or
-`close-all-positions`), so this is latent dead code today.
+Codebase audit confirmed zero production callers currently dispatch
+`type: "close-position"` on Bitunix (all active close lanes use `place-order`,
+`flash-close-position`, or `close-all-positions`; `"close-position"` in
+`confirmationPolicy.ts` / `orderGate.ts` / locales is the UI confirmation
+policy key, not the `/api/orders` wire action).
 
 ## Evidence
 
@@ -47,44 +49,66 @@ close lanes use `place-order`, `flash-close-position`, or
   action on the server.
 - `src/routes/api/orders/orders_place_order_ordertype.test.ts:104-119` pins
   `reduceOnly: true` for `close-position`.
+- Note: Client `orderGate.ts:1363-1370` (pinned by `orderGate.test.ts:2539`)
+  already strictly refuses any non-`reduce` `place-order` intent carrying
+  `tradeSide: "CLOSE"`.
 
 ## Cause
 
 `buildBitunixClosePositionPayload` predates the `BUG-0062`/`BUG-0063` and
 `BUG-0971` Bitunix `tradeSide: "CLOSE"` + `positionId` + `reduceOnly: false`
-contract and was never retired or updated when active close callers moved to
-`place-order` and `flash-close-position`.
+contract and was never retired when active close callers moved to `place-order`
+and `flash-close-position`.
 
 ## Fix
 
-Either:
+**Chosen approach (money-first, fail-closed):** Remove the unused Bitunix
+`close-position` wire path instead of maintaining a dead second close shape
+that can drift again, while leaving Bitget UTA `close-position` untouched:
 
-1. Remove the unused Bitunix `close-position` action from `venueBodies.ts`,
-   `bitunixBodies.ts`, `ClosePositionSchema`, and `executeOrder` (keeping Bitget
-   UTA `close-position` if still used, or verifying its callers too); **or**
-2. Align `ClosePositionSchema` and `buildBitunixClosePositionPayload` with the
-   `tradeSide: "CLOSE"` + required `positionId` + `reduceOnly: false` contract.
-   Never flip `reduceOnly` to `false` without requiring `tradeSide: "CLOSE"`
-   and `positionId`.
-3. Add server-side schema/codec validation on `/api/orders` `place-order`
-   (`PlaceOrderSchema` / Bitunix codec) rejecting `tradeSide: "CLOSE"` when
-   paired with `reduceOnly: true` or missing `positionId` (defense-in-depth
-   mirroring the client `orderGate` guard from BUG-0971).
+1. Remove `buildBitunixClosePositionPayload` from `src/utils/exchange/bitunixBodies.ts`,
+   refuse `payload.type === "close-position"` for `venue === "bitunix"` in
+   `src/utils/exchange/venueBodies.ts` (before any envelope can be signed) and
+   in `src/utils/server/venues/bitunix.ts` (`executeOrder`) / Bitunix signing
+   tables if listed there. Keep `ClosePositionSchema` and Bitget UTA
+   `close-position` untouched.
+2. Add server-side validation on `/api/orders` Bitunix `place-order`
+   (`buildBitunixOrderPayload` / `buildBitunixPlaceOrderBody` and route
+   validation) rejecting `tradeSide: "CLOSE"` when paired with
+   `reduceOnly: true` or missing `positionId` (defense-in-depth mirroring the
+   client `orderGate` guard from `BUG-0971`).
+3. Update codec and route tests (`bitunixBodies.test.ts`, `venueBodies.test.ts`,
+   `exchangeCodecs.prop.test.ts`, `orders_place_order_ordertype.test.ts`) to
+   assert that Bitunix `close-position` is refused fail-closed and invalid
+   Bitunix `place-order` `tradeSide: "CLOSE"` payloads are rejected before
+   upstream dispatch.
 
 ## Acceptance criteria
 
-- [ ] Either no unused Bitunix `close-position` path remains, or a Bitunix
-      `close-position` payload requires `tradeSide: "CLOSE"` + `positionId`
-      and emits `reduceOnly: false`
-- [ ] Server-side Bitunix `place-order` validation rejects `tradeSide: "CLOSE"`
-      with `reduceOnly: true` or missing `positionId`
+- [ ] `buildBitunixClosePositionPayload` is removed and `type: "close-position"`
+      on `venue === "bitunix"` is refused fail-closed in `venueBodies.ts` and
+      `venues/bitunix.ts` (Bitget UTA `close-position` and UI confirmation
+      policy `"close-position"` remain untouched)
+- [ ] Both the shared Bitunix `place-order` codec (`bitunixBodies.ts` /
+      `venueBodies.ts`) **and** the `/api/orders` server dispatch path
+      (`venues/bitunix.ts`) reject `tradeSide: "CLOSE"` when paired with
+      `reduceOnly: true` or missing `positionId` before upstream dispatch
 - [ ] Codec and route tests (`bitunixBodies.test.ts`, `venueBodies.test.ts`,
-      `exchangeCodecs.prop.test.ts`) verify the chosen contract
+      `exchangeCodecs.prop.test.ts`, `orders_place_order_ordertype.test.ts`)
+      pin: (a) fail-closed Bitunix `close-position` refusal, (b) positive
+      Bitget UTA `close-position` body construction still succeeding, and (c)
+      Bitunix `place-order` CLOSE guard rejecting `reduceOnly: true` or missing
+      `positionId`
 
 ## Out of scope
 
 - Active `closePosition`, `flashClosePosition`, and `gridOrder` close lanes
-  (already fixed in BUG-0971).
+  (already fixed in `BUG-0971`).
+- Client `orderGate.ts:1363-1370` (already enforces strict refusal for
+  non-`reduce` `place-order` carrying `tradeSide: "CLOSE"`; must not be
+  weakened).
+- Bitget UTA `close-position` and UI `confirmationPolicy` `"close-position"`
+  catalogue entry.
 
 ## Links
 

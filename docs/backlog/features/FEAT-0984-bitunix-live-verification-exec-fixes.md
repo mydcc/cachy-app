@@ -1,0 +1,154 @@
+---
+id: FEAT-0984
+title: Live Bitunix verification for BUG-0971, BUG-0970, BUG-0953, and BUG-0969
+type: feature
+status: ready
+priority: P1
+milestone: none
+editions: [community, pro, private]
+area: execution
+data_class: none
+adr: none
+depends_on: [FEAT-0985, BUG-0983, FEAT-0986, BUG-0979, FEAT-0988, FEAT-0989]
+agent_eligible: false
+---
+
+# FEAT-0984 — Live Bitunix verification for BUG-0971, BUG-0970, BUG-0953, and BUG-0969
+
+## Problem
+
+Fixes for `BUG-0971`, `BUG-0970`, `BUG-0953`, and `BUG-0969` are merged into
+`develop` with unit/component coverage, and follow-up hardening (`FEAT-0985`,
+`BUG-0983`, `FEAT-0986`, `BUG-0979`, `FEAT-0988`, plus `FEAT-0989`'s fixture
+README destination — which transitively follows compile-time-only `FEAT-0987`)
+updates the exact error, modal, confirmation, codec, and envelope surfaces under
+test. Coding agents never place, modify, or close live exchange orders. Without
+a tracked human smoke-test item sequenced after those hardening PRs, the live
+Bitunix checks could either be forgotten or executed against an outdated build.
+
+## Proposal
+
+Once all `depends_on` items (`FEAT-0985`, `BUG-0983`, `FEAT-0986`, `BUG-0979`,
+`FEAT-0988`, `FEAT-0989`) are merged into `develop`, run a single compact live
+Bitunix smoke-test sequence as the account holder on a small test position,
+covering all four fixes plus `BUG-0983`'s modal edit path in an executable
+order (entry -> chart TP/SL drag + modal TP/SL edit -> partial + 100 % dialog
+close -> fresh 1-2 small positions hydrated in cache -> re-confirm blast-radius
+guard -> account-wide Close All -> mandatory active flatten + end-state flat
+check) plus two opportunistic wire-payload observations, record the tested full
+commit SHA and outcome in a `## Resolution` section appended to this file, mark
+`docs/TODO.md` `#38`–`#41` resolved (`✅`), and flip this item to `done`.
+
+### Safety preconditions & redaction rules
+
+- **Blast-radius guard & account exclusivity:** Before starting — and again
+  **directly before Step 4 (account-wide Close All)** — confirm the Bitunix
+  test account holds **zero unrelated open positions** and that no bots, live
+  grids, or second devices are placing orders on the same account during the
+  run (account-wide Close All closes every open position on the account).
+- **Test sizing (mandatory cap):** Use minimum viable contract size with
+  notional **<= $25** and **1–2x** leverage. Record the actual symbol(s),
+  notional, and leverage used in `## Resolution`.
+- **Build & evidence recording:** Append a `## Resolution` section to this
+  file (`FEAT-0984`) containing the full 40-char commit SHA
+  (`git rev-parse HEAD`, plus deployed build version if applicable), UTC date,
+  tested symbol(s)/notional/leverage, and per-step pass/fail/skipped notes,
+  and add a brief status line with date + SHA to `docs/TODO.md` `#38`–`#41`.
+- **Redaction scope for any captured payload:** Never commit raw account
+  traffic. Before sharing or committing any snippet (only to
+  `src/services/exchange/__fixtures__/bitunix/rest/` per `FEAT-0989` and
+  `bitget/rest/README.md`), strip all credentials, API keys, signatures,
+  `userId`, `orderId`, `positionId`, `clientId`, account balances,
+  quantities/sizes, margin/PnL values, and personal trade prices/timestamps
+  (prefer empty-list envelopes or field-name-only notes in `README.md`).
+
+## Acceptance criteria
+
+- [ ] **Preconditions recorded:** Zero unrelated open positions and exclusive
+      account use (no active bots/grids/second device) confirmed on the Bitunix
+      account; test sizing strictly <= $25 notional at 1–2x leverage; full
+      40-char commit SHA, UTC date, and actual symbol/notional/leverage
+      recorded in `## Resolution`
+- [ ] **Step 1 — BUG-0953 (`TODO.md` #40, Bracket market entry):** Place a
+      small live Bitunix MARKET bracket order on a precision-2 symbol
+      (`SOLUSDT` with attached SL and TP). Confirm Bitunix accepts the rounded
+      order cleanly. **Failure branch:** if rejected, capture the redacted
+      `venueBody` + response and verify toast & alert banner show the concrete
+      venue code/message (never literal `apiErrors.generic`), note the failure
+      in `## Resolution`, mark Steps 2–3 explicitly as `skipped` (never
+      `passed`; keep their sub-checks and corresponding TODO entries unticked
+      until re-run, unless a non-bug sizing error is corrected and retried
+      once), and proceed either to Step 4 (opening fresh small positions) or
+      directly to Step 5 (abort)
+- [ ] **Step 2 — BUG-0969 & BUG-0983 (`TODO.md` #41, Chart TP/SL drag + Modal
+      edit):** On the open position from Step 1, (a) drag the SL (or TP) line
+      in `CandleChartView` and confirm Bitunix updates it cleanly — or, if
+      rejected, surfaces the concrete venue error (never literal
+      `apiErrors.generic`) and logs `TP/SL drag update failed` with
+      `rawMessage`, `code`, and `orderIdSource`; and (b) open `TpSlEditModal`,
+      nudge SL or TP by 1 tick, click Save (confirming the `modify-order`
+      confirmation dialog if enabled, or observing immediate dispatch if
+      disabled), and confirm Bitunix updates it cleanly (or surfaces concrete
+      formatted errors on rejection; an unresolvable-ID local refusal counts as
+      a failure)
+- [ ] **Step 3 — BUG-0971 (`TODO.md` #38, Close-position dialog):** On the open
+      position from Step 1, execute **both** a partial close **and** a 100 %
+      close via the Positions tab close dialog and confirm Bitunix accepts
+      `tradeSide: "CLOSE"` + `positionId` + `reduceOnly: false` without error
+      `30019`. **Failure branch:** record the partial-close and 100 %-close
+      outcomes separately in `## Resolution`; if the partial close fails, mark
+      the partial sub-check `failed` (a subsequent 100 %-close success does
+      **not** pass the partial sub-check), then either attempt the 100 % close
+      (recording its outcome separately) or abort directly to Step 5, and
+      confirm the position is 100 % flat before entering Step 4 so no residual
+      position contaminates Step 4's count
+- [ ] **Step 4 — BUG-0970 & FEAT-0986 (`TODO.md` #39, Account-wide Close All):**
+      Open 1–2 small fresh live positions (across distinct symbols to exercise
+      sequential pacing), **re-confirm zero unrelated open positions**, wait
+      until the new position(s) are hydrated and visible in Cachy's Positions
+      tab (non-empty local cache), then trigger account-wide Close All (without
+      symbol). Record the verbatim confirmation dialog text in `## Resolution`
+      and verify it displays the cached count and notional **plus** the live
+      exchange reconciliation note (`FEAT-0986` — if the fallback verify-only
+      message `closeAllConfirmVerifyMessage` appears instead, the `FEAT-0986`
+      sub-check is **not** met: cancel the dialog, wait/re-sync until the cache
+      is hydrated, and re-trigger Close All). Then confirm all positions close
+      cleanly and `verifyFlat` confirms flat without `10002` or rate-limit
+      errors. **Failure branch:** if any failure occurs, verify the toast
+      surfaces the concrete venue/gate reason instead of only
+      `"Close-All fehlgeschlagen für: all"`, then proceed directly to Step 5
+- [ ] **Step 5 — Active flatten & end-state safety check (mandatory, even on
+      failure/abort):** If any test position, resting order, or TP/SL plan
+      remains open after failure or abort, actively close/cancel it directly on
+      Bitunix; then confirm directly on Bitunix that the account is 100 % flat
+      with zero stray resting orders or TP/SL plans left open
+- [ ] **Step 6 — Wire observations (opportunistic during the run):** Record in
+      `src/services/exchange/__fixtures__/bitunix/rest/README.md` (created by
+      `FEAT-0989`, strictly following the redaction rules above) an explicit
+      `observed: <details>` or `not observed: <reason>` entry for both: (a)
+      whether modifying a resting Bitunix close leg triggers any `modifyOrder`
+      margin refusal after `reduceOnly: false`, and (b) whether live Bitunix
+      `get_pending_orders` / `get_history_trades` responses include a
+      `tradeSide` field
+- [ ] Record the outcome in `## Resolution` of this file (marking any unrun
+      sub-step `skipped`, never `passed`) and mark `docs/TODO.md` entries
+      `#38`–`#41` resolved (`✅`) only for sub-checks that passed
+
+## Out of scope
+
+- Any automated agent execution against live exchange accounts.
+- Code changes (tracked in follow-up items if a live check uncovers a new gap).
+
+## Open questions
+
+None — ready for the account holder once `FEAT-0985`, `BUG-0983`, `FEAT-0986`,
+`BUG-0979`, `FEAT-0988`, and `FEAT-0989` are merged.
+
+## Links
+
+- `docs/TODO.md` (`#38`, `#39`, `#40`, `#41`)
+- `BUG-0971` — Close-position dialog order rejected on Bitunix with 30019
+- `BUG-0970` — Account-wide Close All without symbol fails on Bitunix
+- `BUG-0953` — Bitunix bracket market order 10002/502 error surfacing
+- `BUG-0969` — Chart TP/SL drag modify error surfacing and synthetic leg id refusal
+- `FEAT-0985`, `BUG-0983`, `FEAT-0986`, `BUG-0979`, `FEAT-0987`, `FEAT-0988`, `FEAT-0989`
