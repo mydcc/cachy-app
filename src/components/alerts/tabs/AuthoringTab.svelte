@@ -553,6 +553,7 @@
             {$_("dashboard.alerts.panel.authoring.sending")}
         {:else if outcome?.kind === "not_expressible"}
             {$_("dashboard.alerts.panel.authoring.notExpressible")}
+            {outcome.reason}
         {:else if candidate}
             {$_("dashboard.alerts.panel.authoring.draftTitle")}
         {/if}

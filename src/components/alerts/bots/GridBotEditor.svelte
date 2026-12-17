@@ -506,7 +506,8 @@
                 ),
             );
         }
-        return [...new Set(parts.filter((part): part is string => part !== null))].join(". ");
+        // Both directions of a neutral grid may warn alike; each keeps its words.
+        return parts.filter((part): part is string => part !== null).join(". ");
     });
 
     /**
@@ -1637,6 +1638,10 @@
         {/each}
     </fieldset>
 
+    <!-- Outside the summary: a status inserted together with its text is not announced. -->
+    <p class="visually-hidden" role="status" data-testid="grid-liquidation-status">
+        {liquidationWarningStatus}
+    </p>
     {#if preview.ok}
         <div
             class="flex flex-col gap-2 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] p-3 text-xs"
@@ -1651,9 +1656,6 @@
                 live={liveGridDoc}
                 {t}
             />
-            <p class="visually-hidden" role="status" data-testid="grid-liquidation-status">
-                {liquidationWarningStatus}
-            </p>
             {#each liquidationWarnings as warning (warning.direction)}
                 {@render liquidationWarning(warning.liquidation, warning.stopOutPrice)}
             {/each}

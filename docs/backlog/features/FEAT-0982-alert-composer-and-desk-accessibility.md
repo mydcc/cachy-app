@@ -43,8 +43,9 @@ FEAT-0980 (money and state) and FEAT-0981 (readable refusals).
 ## Proposal
 
 1. Operator selects get a visually hidden label.
-2. After a confirmed action, focus moves to the next row's control, else the
-   list's heading or search field.
+2. After a confirmed action, focus moves to the nearest visible region around
+   the question (the table, the panel); settling an unsettled order hands on to
+   the next order's button.
 3. Section titles and notice titles become headings in order (`h3`, then `h4`).
 4. A persistent status region announces the AI draft's outcome; the section
    carries `aria-busy` while sending.
@@ -54,20 +55,20 @@ FEAT-0980 (money and state) and FEAT-0981 (readable refusals).
 7. Running actions are marked `aria-busy` — on the region that stays
    reachable, not only on buttons that are disabled while busy.
 8. "▾" is `aria-hidden`; the table is focusable only when it overflows; a
-   refused arm focuses the first refused combo row.
+   refused arm or bot save focuses the first marked field or combo row.
 
 ## Acceptance criteria
 
-- [ ] No operator select is without an accessible name
-- [ ] After confirming delete, stop, end, remove-veto, adopt or settle, focus
+- [x] No operator select is without an accessible name
+- [x] After confirming delete, stop, end, remove-veto, adopt or settle, focus
       is on a visible element, not `<body>`
-- [ ] No heading level is skipped in the composer and the desk
-- [ ] The AI draft outcome is in a live region that exists before the request
-- [ ] Tab stays inside the composer in every mode
-- [ ] Typing in the composer or grid editor does not re-announce an unchanged
+- [x] No heading level is skipped in the composer and the desk
+- [x] The AI draft outcome is in a live region that exists before the request
+- [x] Tab stays inside the composer in every mode
+- [x] Typing in the composer or grid editor does not re-announce an unchanged
       sentence or warning set
-- [ ] Each change has a component test
-- [ ] German and English strings for every new text
+- [x] Each change has a component test
+- [x] German and English strings for every new text
 
 ## Out of scope
 

@@ -840,6 +840,16 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             return onsave;
         }
 
+        it("FEAT-0982: announces the liquidation warning of each direction", () => {
+            mountNeutral();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "100");
+
+            expect(host.querySelectorAll('[data-testid="grid-liquidation-warning"]')).toHaveLength(2);
+            const status = host.querySelector('[data-testid="grid-liquidation-status"]')!.textContent ?? "";
+            expect(status.split(lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"))).toHaveLength(3);
+            expect(status).toContain(lookup(en as Record<string, unknown>, "settings.automation.grid.directionShort"));
+        });
+
         it("refuses to save an absolute neutral grid with a price stop on one side only", () => {
             const onsave = vi.fn((_doc: GridDocument) => null as string | null);
             const candles: EvaluationCandle[] = [
@@ -1290,6 +1300,32 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "49");
             expect(host.querySelector('[data-testid="grid-liquidation-status"]')).toBe(status);
             expect(status.textContent?.trim()).toBe(before);
+        });
+
+        it("FEAT-0982: has its status region before there is anything to announce", () => {
+            component = mount(GridBotEditor, {
+                target: host,
+                props: {
+                    grid: null,
+                    feeRate: new Decimal("0.0006"),
+                    accountEquity: new Decimal("10000"),
+                    leverageFor: () => new Decimal("50"),
+                    t: makeTranslator(en as Record<string, unknown>),
+                    onsave: vi.fn(() => null),
+                    oncancel: vi.fn(),
+                },
+            });
+            flushSync();
+            const status = host.querySelector('[data-testid="grid-liquidation-status"]')!;
+            expect(status, "no status region before the preview").not.toBeNull();
+            expect(status.textContent?.trim()).toBe("");
+
+            fillCreateGrid(host);
+
+            expect(host.querySelector('[data-testid="grid-liquidation-status"]')).toBe(status);
+            expect(status.textContent).toContain(lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"));
+            expect(host.querySelector("h3")).not.toBeNull();
+            expect(host.querySelector('[data-testid="grid-start-confirm"] h5')).toBeNull();
         });
 
         it("FEAT-0982: gives every operator select an accessible name", () => {

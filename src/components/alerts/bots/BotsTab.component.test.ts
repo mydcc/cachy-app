@@ -538,6 +538,8 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
       host.querySelector<HTMLButtonElement>('[data-testid="grid-end-orphan-confirm-grid-live"] button')!.click();
       await vi.waitFor(() => expect(readGridState("grid-live")?.status).toBe("closed"));
       flushSync();
+      // FEAT-0982 — answering "yes" leaves focus in the table, not on the page.
+      expect(document.activeElement?.classList.contains("control-table-wrap")).toBe(true);
 
       const labels = [...row()!.querySelectorAll("button")].map((b) => b.textContent?.trim());
       expect(labels).toContain(translation(en as Record<string, unknown>, "settings.automation.delete"));
@@ -1369,7 +1371,7 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(document.getElementById(labelId!)?.textContent).toBe(text("settings.automation.promoteTitle"));
   });
 
-  it("keeps row actions scoped to the bot whose button was pressed", () => {
+  it("keeps row actions scoped to the bot whose button was pressed", async () => {
     const first = { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-a", enabled: true };
     const second = { ...bot({ basis: "percent_of_entry", distance: "2" }), id: "bot-b", enabled: true };
     storedRules = [first, second];
@@ -1385,6 +1387,9 @@ describe("FEAT-0841 — compact automation desk", () => {
     confirmDelete("bot", "bot-a");
     expect(deleteBot).toHaveBeenCalledWith("bot-a");
     expect(deleteBot).not.toHaveBeenCalledWith("bot-b");
+    // FEAT-0982 — the question is gone; focus is not dropped onto the page.
+    await Promise.resolve();
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("asks before deleting a bot, focuses the question and cancels on Escape", () => {
@@ -1854,6 +1859,16 @@ describe("FEAT-0820 — grid position policy", () => {
     const dialog = host.querySelector<HTMLElement>('[data-testid="control-grid-stop-confirm-grid-a"]');
     expect(dialog!.textContent).toContain("LONG + SHORT");
     expect(dialog!.textContent).toContain("0.02 + 0.03 BTCUSDT");
+
+    // FEAT-0982 — answering "yes" removes the question; focus stays in the table.
+    const execute = [...dialog!.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === translation(en, "botsList.grid.stopConfirmExecute"),
+    )!;
+    execute.focus();
+    execute.click();
+    flushSync();
+    await Promise.resolve();
+    expect(document.activeElement?.classList.contains("control-table-wrap")).toBe(true);
   });
 
   it("names the grid share in the stop confirmation and cancels without stopping", async () => {
@@ -2146,6 +2161,11 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     run().click();
 
     expect(start).toHaveBeenCalledTimes(1);
+    // FEAT-0982 — the row says it is busy and stays reachable by keyboard.
+    const row = rowButton("control-grid-row-grid-live", t("botsList.grid.start"));
+    expect(row.disabled).toBe(false);
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(row.getAttribute("aria-busy")).toBe("true");
     finish({ ok: true });
     await vi.waitFor(() => expect(dialog()).toBeNull());
   });

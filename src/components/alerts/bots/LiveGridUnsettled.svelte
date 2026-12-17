@@ -64,11 +64,13 @@
             failedId = orderId;
         } finally {
             busyId = null;
-            if (failedId === orderId) {
-                // Back to the button that asked, so the failure is where the trader is.
-                flushSync();
-                document.getElementById(`unsettled-action-${instanceId}-${orderId}`)?.focus();
-            }
+            flushSync();
+            // A failure goes back to the button that asked, a settled order hands
+            // on to the next one. Focus the trader moved elsewhere stays there.
+            const next = failedId === orderId ? orderId : orders[0]?.orderId;
+            const button = next ? document.getElementById(`unsettled-action-${instanceId}-${next}`) : null;
+            const active = document.activeElement;
+            if (button && (!active || active.contains(button))) button.focus();
         }
     }
 </script>
@@ -81,7 +83,7 @@
             })}
         </span>
         {#if confirmId === order.orderId}
-            <RowConfirm tone="bare" oncancel={() => cancel(order.orderId)}>
+            <RowConfirm role="presentation" tone="bare" oncancel={() => cancel(order.orderId)}>
                 <span>{$_("botsList.grid.unsettled.confirm")}</span>
                 <div class="flex gap-2">
                     <Button variant="danger" size="xs" onClick={() => void settle(order.orderId)}>

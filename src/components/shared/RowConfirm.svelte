@@ -82,7 +82,18 @@
                 if (active && active !== document.body && shown(active as HTMLElement)) return;
                 const home = homes.find(shown);
                 if (!home) return;
-                if (!home.hasAttribute("tabindex")) home.setAttribute("tabindex", "-1");
+                // Borrow a tab stop only where there is none, and give it back once
+                // focus leaves — unless its owner has set another meanwhile.
+                if (!home.hasAttribute("tabindex")) {
+                    home.setAttribute("tabindex", "-1");
+                    home.addEventListener(
+                        "blur",
+                        () => {
+                            if (home.getAttribute("tabindex") === "-1") home.removeAttribute("tabindex");
+                        },
+                        { once: true },
+                    );
+                }
                 home.focus({ preventScroll: true });
             });
         };

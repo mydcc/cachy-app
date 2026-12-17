@@ -317,7 +317,7 @@
     let signalOpen = $state(true);
     let refusedRowEl: HTMLElement | null = null;
 
-    // The temporary tab stop focusRefusedRow sets does not outlive the refusals.
+    // The temporary tab stop focusRefused sets does not outlive the refusals.
     $effect(() => {
         if (alertPanelState.refusals.length === 0 && refusedRowEl) {
             refusedRowEl.removeAttribute("tabindex");
@@ -484,18 +484,29 @@
         alertPanelState.rearmedFromDisarmed = false;
     }
 
-    /* FEAT-0982 — a refused arm lands on the first combo row the core named. */
-    function focusRefusedRow(): void {
-        // Through the bound state, not the DOM node: the section's own toggle
-        // and the panel's state stay one truth.
-        signalOpen = true;
+    /*
+      FEAT-0982 — a refused press lands on the first thing the refusal marked:
+      a control carrying aria-invalid (header fields, the bot's size, stop and
+      exits) or a combo row the core named.
+    */
+    function focusRefused(): void {
         flushSync();
-        const row = rootElement?.querySelector<HTMLElement>('[data-testid="combo-leaf"][aria-describedby]');
-        if (!row) return;
-        if (refusedRowEl && refusedRowEl !== row) refusedRowEl.removeAttribute("tabindex");
-        refusedRowEl = row;
-        row.setAttribute("tabindex", "-1");
-        row.focus();
+        const marked = rootElement?.querySelector<HTMLElement>(
+            '[aria-invalid="true"], [data-testid="combo-leaf"][aria-describedby]',
+        );
+        if (!marked) return;
+        for (let d = marked.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+        // A radiogroup is not focusable itself; its checked radio is.
+        const target =
+            (marked.getAttribute("role") === "radiogroup"
+                ? marked.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+                : null) ?? marked;
+        if (!target.matches("input, select, textarea, button")) {
+            if (refusedRowEl && refusedRowEl !== target) refusedRowEl.removeAttribute("tabindex");
+            refusedRowEl = target;
+            target.setAttribute("tabindex", "-1");
+        }
+        target.focus();
     }
 
     function arm() {
@@ -503,7 +514,7 @@
         // and checks it; writing the draft here would skip both, and the
         // derived-version rule for a bot that holds a position.
         if (alertPanelState.editingBot) {
-            alertPanelState.saveBot?.();
+            if (alertPanelState.saveBot?.() === false) focusRefused();
             return;
         }
         if (alertPanelState.drawingDraft) {
@@ -516,7 +527,7 @@
         if (alertPanelState.incompleteConditions || alertPanelState.incompleteVeto) return;
         const accepted = alertPanelState.validateDraft();
         if (!accepted) {
-            focusRefusedRow();
+            focusRefused();
             return;
         }
         try {

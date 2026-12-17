@@ -250,7 +250,7 @@ class AlertPanelStore {
    * which owns the trade form the save needs. The footer calls it; `null`
    * while no section is mounted to answer.
    */
-  saveBot: (() => void) | null = null;
+  saveBot: (() => boolean) | null = null;
 
   /** True while the draft is a stored bot being edited (FEAT-0846). */
   get editingBot(): boolean {

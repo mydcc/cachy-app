@@ -151,6 +151,49 @@ describe("BUG-0883 — the order that halts a live grid", () => {
 
     await vi.waitFor(() => expect(host.textContent).toContain(text.failed));
     // FEAT-0982 review — focus is back on the asking button, not the container.
-    expect(document.activeElement?.textContent?.trim()).toBe(text.action);
+    expect(document.activeElement).toBe(buttons().find((b) => b.textContent?.trim() === text.action));
+  });
+
+  it("FEAT-0982: asks inside the order's one alert, not in a second one", () => {
+    publishUnsettledGridOrders([order]);
+    flushSync();
+    click(text.action);
+
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  });
+
+  it("FEAT-0982: hands focus to the next order's button after settling one", async () => {
+    const next = { ...order, orderId: "v-18" };
+    setGridOrderSettler(
+      vi.fn(async () => {
+        publishUnsettledGridOrders([next]);
+        return true;
+      }),
+    );
+    publishUnsettledGridOrders([order, next]);
+    flushSync();
+
+    click(text.action);
+    click(text.execute);
+
+    await vi.waitFor(() => expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-18$/));
+  });
+
+  it("FEAT-0982: leaves focus where the trader moved it while settling", async () => {
+    let finish: (done: boolean) => void = () => {};
+    setGridOrderSettler(vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve))));
+    publishUnsettledGridOrders([order]);
+    flushSync();
+    const elsewhere = document.createElement("input");
+    document.body.appendChild(elsewhere);
+
+    click(text.action);
+    click(text.execute);
+    elsewhere.focus();
+    finish(false);
+
+    await vi.waitFor(() => expect(host.textContent).toContain(text.failed));
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
   });
 });

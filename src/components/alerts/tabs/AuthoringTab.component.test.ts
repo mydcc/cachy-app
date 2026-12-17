@@ -363,6 +363,7 @@ describe("AuthoringTab (FEAT-0817)", () => {
         );
         // ADR-0030 decision 4: shown *before* a first request exists.
         expect(mocks.transport).not.toHaveBeenCalled();
+        expect(host.querySelector(".payload h3")).not.toBeNull();
 
         unmount(component as never);
     });
@@ -388,6 +389,20 @@ describe("AuthoringTab (FEAT-0817)", () => {
         expect(host.querySelector('[data-testid="authoring-status"]')).toBe(status);
         expect(status.textContent).toContain(lookup("dashboard.alerts.panel.authoring.draftTitle"));
         expect(status.getAttribute("aria-busy")).toBe("false");
+        expect(host.querySelector(".draft h3")?.textContent).toContain(lookup("dashboard.alerts.panel.authoring.draftTitle"));
+
+        unmount(component as never);
+    });
+
+    it("FEAT-0982: announces the model's reason, not just that it cannot be expressed", async () => {
+        mocks.transport.mockResolvedValue(JSON.stringify({ ok: false, reason: "No operand expresses order-book depth." }));
+        const { host, component } = mountTab();
+
+        await ask(host);
+
+        const status = host.querySelector('[data-testid="authoring-status"]')!;
+        expect(status.textContent).toContain(lookup("dashboard.alerts.panel.authoring.notExpressible"));
+        expect(status.textContent).toContain("No operand expresses order-book depth.");
 
         unmount(component as never);
     });
@@ -596,6 +611,9 @@ describe("AuthoringTab (FEAT-0817)", () => {
         flushSync();
         expect(mocks.adoptModelDraft).toHaveBeenCalledTimes(1);
         expect(host.querySelector('[data-testid="authoring-adopt-confirm"]')).toBeNull();
+        // FEAT-0982 — the question is gone; focus is not dropped onto the page.
+        await Promise.resolve();
+        expect(document.activeElement).not.toBe(document.body);
 
         unmount(component as never);
     });

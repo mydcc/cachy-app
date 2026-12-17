@@ -70,11 +70,14 @@ describe("ControlTable", () => {
         // happy-dom has no ResizeObserver; the stub records it and fires on demand.
         let fire: (() => void) | null = null;
         let disconnects = 0;
+        const observed: string[] = [];
         class StubObserver {
             constructor(callback: () => void) {
                 fire = callback;
             }
-            observe(): void {}
+            observe(target: Element): void {
+                observed.push(target.tagName);
+            }
             unobserve(): void {}
             disconnect(): void {
                 disconnects += 1;
@@ -87,6 +90,7 @@ describe("ControlTable", () => {
             render();
             const region = host.querySelector<HTMLElement>('[role="region"]')!;
             expect(region.tabIndex, "overflowing at mount").toBe(0);
+            expect(observed, "the table's own growth goes unwatched").toContain("TABLE");
 
             width.mockReturnValue(0);
             fire!();

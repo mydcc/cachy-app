@@ -615,6 +615,36 @@ describe("FEAT-0389: AlertPanelView shell", () => {
 
     expect(document.activeElement, "focus did not move to the refused row").toBe(row);
     validate.mockRestore();
+
+    alertPanelState.refusals = [];
+    flushSync();
+    expect(row.hasAttribute("tabindex"), "the borrowed tab stop was not given back").toBe(false);
+  });
+
+  it("FEAT-0982: lands on the refused header control's checked option", () => {
+    alertPanelState.draft.conditions = {
+      kind: "compare",
+      left: { kind: "price", field: "close" },
+      op: "gt",
+      right: { kind: "constant", value: "100" },
+      timeframe: "1h",
+    };
+    const el = render();
+    const validate = vi.spyOn(alertPanelState, "validateDraft").mockImplementation(() => {
+      alertPanelState.refusals = [
+        { code: "bad", field: "trigger_timeframe", i18n_key: "rules.refusal.unknownField", detail: "" },
+      ];
+      return null;
+    });
+    const arm = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+    arm.focus();
+    arm.click();
+    flushSync();
+
+    const checked = el.querySelector('[data-testid="timeframe"] [role="radio"][aria-checked="true"]');
+    expect(checked, "no checked timeframe").not.toBeNull();
+    expect(document.activeElement).toBe(checked);
+    validate.mockRestore();
   });
 
   it("still shows a refusal against a field no control claims", () => {
@@ -1092,6 +1122,23 @@ describe("FEAT-0846: a stored bot in the inspector", () => {
 
     expect(save).toHaveBeenCalledTimes(1);
     expect(armRuleSpy).not.toHaveBeenCalled();
+  });
+
+  it("FEAT-0982: a refused save lands on the marked field, not on the footer button", () => {
+    alertPanelState.loadForEdit("bot-1");
+    const el = render();
+    const stop = el.querySelector<HTMLInputElement>("#trade-stop")!;
+    stop.value = "";
+    stop.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    const save = el.querySelector<HTMLButtonElement>('[data-testid="arm-btn"]')!;
+    save.focus();
+    save.click();
+    flushSync();
+
+    expect(stop.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(stop);
   });
 
   it("says it is ready to save, not ready to arm", () => {

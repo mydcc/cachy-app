@@ -143,6 +143,24 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
   });
 
+  it("FEAT-0982: stays reachable while running, says it is busy and refuses a second press", async () => {
+    let finish: (result: { ok: true }) => void = () => {};
+    const { onrun, onclose } = render(vi.fn(() => new Promise<{ ok: true }>((resolve) => (finish = resolve))));
+    const run = host.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!;
+    run.focus();
+    click("live-grid-run");
+
+    expect(run.disabled).toBe(false);
+    expect(run.getAttribute("aria-disabled")).toBe("true");
+    expect(run.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(run);
+    click("live-grid-run");
+    expect(onrun).toHaveBeenCalledTimes(1);
+
+    finish({ ok: true });
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
+  });
+
   it("stays open with the refusal's reason", async () => {
     const { onclose } = render(vi.fn(async () => ({ ok: false as const, reason: "account_unavailable" })));
 
