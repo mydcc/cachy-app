@@ -68,6 +68,7 @@ describe('TradeService Hardening', () => {
       symbol,
       side,
       amount: new Decimal(10),
+      positionId: 'pos-1',
       lastUpdated: Date.now() - 1000, // 1s old
     };
 
@@ -81,6 +82,7 @@ describe('TradeService Hardening', () => {
           symbol,
           positionSide: 'LONG',
           positionAmount: '10', // Confirming same amount for test simplicity
+          positionId: 'pos-1',
           updateTime: Date.now()
         }]
       }))
@@ -110,6 +112,7 @@ describe('TradeService Hardening', () => {
       symbol,
       side,
       amount: new Decimal(10),
+      positionId: 'pos-1',
       lastUpdated: Date.now() - 50, // 50ms old
     };
 

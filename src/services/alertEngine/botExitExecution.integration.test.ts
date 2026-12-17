@@ -408,7 +408,7 @@ describe("FEAT-0810 — a bot exits through the single-close lane", () => {
             side: "BUY",
             tradeSide: "CLOSE",
             qty: "1",
-            reduceOnly: true,
+            reduceOnly: false,
         });
         expect(paperState.positions[0]?.origin).toBe("bot");
         expect(paperState.positions[0]?.botId).toBe("bot-3");

@@ -1701,6 +1701,34 @@ describe("FEAT-0879 review 3 R1/R10 — what a placement's answer does to the bo
         );
     });
 
+    it("records a placed close leg with tradeSide=CLOSE and reduceOnly=false (BUG-0971)", async () => {
+        const notePlaced = vi.fn();
+        const d = deps();
+        d.value.venue.notePlaced = notePlaced;
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+
+        await env.placeGridOrder({
+            ...opening,
+            leg: "close",
+            clientId: "grid:g-1:s3:close",
+            positionId: "pos-1",
+            positionAmount: new Decimal("0.01"),
+        });
+
+        expect(notePlaced).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "o-new",
+                clientId: "grid:g-1:s3:close",
+                symbol: "BTCUSDT",
+                side: "SELL",
+                tradeSide: "CLOSE",
+                reduceOnly: false,
+                status: "NEW",
+                filledQty: "0",
+            }),
+        );
+    });
+
     it("owes a venue read after a refused or unanswered placement (ADR-0031 decision 8)", async () => {
         const onPlacementFailed = vi.fn();
         const d = deps({ onPlacementFailed });

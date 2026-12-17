@@ -1358,6 +1358,17 @@ class OrderGate {
         // (flash-close-position, close-all-positions) carry no such field —
         // they are close-only by construction, and `tradeSide: "CLOSE"`
         // covers the place-order shape.
+        // Non-reduce `place-order` intents must never smuggle `tradeSide: "CLOSE"`
+        // past the reduce-lane identity and `positionAmount` ceiling checks.
+        if (
+            payload.type === "place-order" &&
+            payload.tradeSide === "CLOSE" &&
+            kind !== "reduce"
+        ) {
+            checked.push("tradeSide");
+            return mismatch("tradeSide", "OPEN", "CLOSE");
+        }
+
         if (kind === "reduce" && payload.type === "place-order") {
             checked.push("reduceOnly");
             const isReduceOnly = payload.reduceOnly === true;
@@ -1365,12 +1376,42 @@ class OrderGate {
             if (!isReduceOnly && !closesByTradeSide) {
                 return mismatch("reduceOnly", "true", String(payload.reduceOnly ?? "—"));
             }
+            // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` closes must send
+            // `reduceOnly: false` (Bitunix rejects same-direction `reduceOnly: true`
+            // with 30019). Bitunix's place_order contract also requires `positionId`
+            // whenever `tradeSide = CLOSE`; without both payload and displayed
+            // position identity plus a positive finite `displayed.positionAmount`,
+            // a live order cannot be verified to close rather than open/increase,
+            // so fail closed.
+            // Paper mode (paperExchange closes by tradeSide locally) and Bitget
+            // (UTA closes via posSide or inverted reduceOnly) are unaffected.
+            if (
+                displayed.provider === "bitunix" &&
+                displayed.paperMode !== true &&
+                closesByTradeSide
+            ) {
+                if (isReduceOnly) {
+                    return mismatch("reduceOnly", "false", "true");
+                }
+                checked.push("positionId");
+                if (asId(payload.positionId) === undefined || asId(displayed.positionId) === undefined) {
+                    return missing("positionId");
+                }
+                checked.push("positionAmount");
+                if (
+                    !Decimal.isDecimal(displayed.positionAmount) ||
+                    !displayed.positionAmount.isFinite() ||
+                    displayed.positionAmount.lte(0)
+                ) {
+                    return missing("positionAmount");
+                }
+            }
         }
 
         // --- position identity ---------------------------------------------
         const displayedPositionId = asId(displayed.positionId);
         if (displayedPositionId !== undefined) {
-            checked.push("positionId");
+            if (!checked.includes("positionId")) checked.push("positionId");
             const payloadPositionId = asId(payload.positionId);
             if (payloadPositionId !== undefined && payloadPositionId !== displayedPositionId) {
                 return mismatch("positionId", displayedPositionId, payloadPositionId);

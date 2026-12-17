@@ -203,7 +203,9 @@ async function flashClosePosition(
                           side: apiSide,
                           orderType: "MARKET",
                           qty,
-                          reduceOnly: true,
+                          // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` rejects
+                          // `reduceOnly: true` with 30019; Bitget UTA overrides below.
+                          reduceOnly: false,
                           clientOrderId: candidateOrderId,
                           tradeSide,
                           positionId,

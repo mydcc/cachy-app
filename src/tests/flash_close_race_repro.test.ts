@@ -74,6 +74,7 @@ describe('Flash Close Race Condition Reproduction', () => {
                 unrealizedPnl: new Decimal('0'),
                 marginMode: 'cross',
                 markPrice: new Decimal('50000'),
+                positionId: 'pos-1',
                 // ensurePositionFreshness refreshes anything older than 200ms and
                 // aborts the operation if that refresh fails, so an undated
                 // fixture never reaches the close call under test.
@@ -101,8 +102,8 @@ describe('Flash Close Race Condition Reproduction', () => {
                  throw new Error('Cancel All Failed (Simulated)');
             }
 
-            // Allow Place Order
-            if (endpoint === '/api/orders' && (body as { side?: string }).side === 'BUY') {
+            // Allow Flash Close
+            if (endpoint === '/api/orders' && (body as { type?: string }).type === 'flash-close-position') {
                 return { code: 0, msg: 'success', data: { orderId: '123' } };
             }
             return {};
@@ -120,7 +121,7 @@ describe('Flash Close Race Condition Reproduction', () => {
         // We can check if any call threw? No, we mocked it to throw.
 
         // Verify Close WAS called
-        const closeCall = calls.find((call) => call[0] === '/api/orders' && call[1] && call[1].side === 'BUY');
+        const closeCall = calls.find((call) => call[0] === '/api/orders' && call[1] && (call[1] as { type?: string }).type === 'flash-close-position');
         expect(closeCall).toBeDefined();
     });
 });

@@ -103,7 +103,7 @@ function reduceIntent(): OrderIntent {
             side: "BUY",
             orderType: "MARKET",
             qty: "0.5",
-            reduceOnly: true,
+            reduceOnly: false,
             tradeSide: "CLOSE",
             positionId: "pos-1",
         },
@@ -1699,6 +1699,56 @@ describe("orderGate — UTA side triple on reduce intents", () => {
         expect(refused.approved).toBe(false);
         expect(refused.refusal?.field).toBe("side");
     });
+
+    it("approves Bitunix reduce close with tradeSide=CLOSE and reduceOnly=false (BUG-0971)", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
+    });
+
+    it("refuses live Bitunix tradeSide=CLOSE with reduceOnly=false when positionId is missing (BUG-0971)", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+        delete intent.payload.positionId;
+        delete intent.displayed.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionId",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+        });
+    });
+
+    it("allows paper Bitunix tradeSide=CLOSE with reduceOnly=false when positionId is missing", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+        delete intent.payload.positionId;
+        delete intent.displayed.positionId;
+        intent.displayed.paperMode = true;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
+    });
+
+    it("allows Bitget UTA hedge close with reduceOnly=false and tradeSide=CLOSE without positionId", () => {
+        const intent = utaCloseIntent({ posSide: "LONG", reduceOnly: false });
+        delete intent.payload.positionId;
+        delete intent.displayed.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
+    });
 });
 
 // BUG-0575 (#3693). `orderGate.invalidTpSl` is the one template whose own
@@ -2414,5 +2464,115 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             },
         });
         expect(transport).not.toHaveBeenCalled();
+    });
+});
+
+describe("orderGate — BUG-0971 Bitunix close guards", () => {
+    it("refuses live Bitunix tradeSide=CLOSE with reduceOnly=true (BUG-0971 30019 guard)", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = true;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "reduceOnly",
+            reason: "mismatch",
+            values: { expected: "false", actual: "true" },
+        });
+    });
+
+    it("refuses live Bitunix tradeSide=CLOSE when only payload.positionId is missing", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+        delete intent.payload.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionId",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+        });
+    });
+
+    it("refuses live Bitunix tradeSide=CLOSE when displayed.positionId is missing", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
+        delete intent.displayed.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionId",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+        });
+    });
+
+    it("refuses live Bitunix tradeSide=CLOSE when displayed.positionAmount is missing, non-Decimal, zero, negative, or non-finite", () => {
+        for (const badAmount of [
+            undefined,
+            null as unknown as Decimal,
+            new Decimal(0),
+            new Decimal(-1),
+            new Decimal(Number.NaN),
+            new Decimal(Number.POSITIVE_INFINITY),
+        ]) {
+            const intent = reduceIntent();
+            intent.payload.reduceOnly = false;
+            intent.displayed.positionAmount = badAmount;
+
+            const verdict = orderGate.verify(intent);
+
+            expect(verdict.approved).toBe(false);
+            expect(verdict.refusal).toMatchObject({
+                field: "positionAmount",
+                reason: "missing",
+                messageKey: "orderGate.missing",
+            });
+        }
+    });
+
+    it("refuses non-reduce place-order intent carrying tradeSide=CLOSE so open lanes cannot bypass reduce guards", () => {
+        const intent = openIntent();
+        intent.payload.tradeSide = "CLOSE";
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "tradeSide",
+            reason: "mismatch",
+            values: { expected: "OPEN", actual: "CLOSE" },
+        });
+    });
+
+    it("allows Bitget UTA one-way close with reduceOnly=true and no positionId", () => {
+        const intent = reduceIntent();
+        intent.displayed.provider = "bitget";
+        intent.payload.side = "SELL";
+        intent.payload.reduceOnly = true;
+        delete intent.payload.tradeSide;
+        delete intent.payload.positionId;
+        delete intent.displayed.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
+    });
+
+    it("allows paper Bitunix tradeSide=CLOSE with reduceOnly=true", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = true;
+        intent.displayed.paperMode = true;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
     });
 });

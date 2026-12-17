@@ -5288,6 +5288,7 @@
       "order": "the order",
       "orderId": "the order ID",
       "orderType": "the order type",
+      "positionAmount": "the open position size",
       "positionId": "the position ID",
       "price": "the entry price",
       "qty": "the position size",
@@ -5300,6 +5301,7 @@
       "takeProfit": "the take profit",
       "takeProfits": "the take-profit targets",
       "tpSlAtEntry": "the take profit / stop loss on entry",
+      "tradeSide": "the trade side",
       "confirmation": "Confirmation"
     },
     "fieldsBare": {

@@ -65,6 +65,12 @@ export function liveBookOrderOf(order: NormalizedOrder): LiveBookOrder {
     ...(order.clientId !== undefined ? { clientId: order.clientId } : {}),
     symbol: order.symbol,
     side,
+    // Grid orders carry their leg in `clientId`; Bitunix `get_pending_orders`
+    // does not document `tradeSide` (07_trade.md), and we do not invent
+    // undocumented wire fields (BUG-0001). Non-grid REST closes echoed with
+    // `reduceOnly: false` therefore have `isClosing() === false` and
+    // conservatively trigger `directionConflict` until filled or cancelled
+    // (intentional fail-closed trade-off; no money risk).
     ...(slot !== null ? { tradeSide: slot.leg === "open" ? "OPEN" : "CLOSE" } : {}),
     reduceOnly: order.reduceOnly === true,
     qty: order.amount,
@@ -225,9 +231,12 @@ export interface TradeSideHint {
 
 /**
  * A trade's side: the venue's own when it names one; otherwise only what
- * proves it — the order it belongs to, a grid order's leg, or a reduce-only
- * close of the position. Not reduce-only proves nothing (one-way mode can
- * reduce with it), so that is refused rather than read as an opening.
+ * proves it — the order it belongs to, a grid order's leg, a reduce-only
+ * close of the position, or an opportunistic `tradeSide` fallback when a
+ * venue supplies it (note: `get_history_trades` in `docs/bitunix-api/07_trade.md`
+ * does not document `tradeSide`, so when omitted live this still fails closed
+ * with `trades-side-unknown`). `reduceOnly: true` always wins over `tradeSide`
+ * so a closing fill can never be flipped into an opening.
  */
 function tradeSide(row: Record<string, unknown>, hint: TradeSideHint | undefined): "BUY" | "SELL" {
   const named = String(row.side ?? "").toUpperCase();
@@ -241,6 +250,9 @@ function tradeSide(row: Record<string, unknown>, hint: TradeSideHint | undefined
     if (leg === "open") return opening;
     if (leg === "close") return closing;
     if (row.reduceOnly === true) return closing;
+    const ts = String(row.tradeSide ?? "").toUpperCase();
+    if (ts === "OPEN") return opening;
+    if (ts === "CLOSE") return closing;
   }
   throw new Error("trades-side-unknown");
 }

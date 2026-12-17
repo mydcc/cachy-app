@@ -79,6 +79,7 @@ describe('TradeService Flash Close Reproduction', () => {
       symbol,
       side,
       amount: new Decimal(1),
+      positionId: 'pos-1',
       lastUpdated: Date.now(),
     };
 
@@ -86,7 +87,7 @@ describe('TradeService Flash Close Reproduction', () => {
 
     // Mock fetch to simulate cancelAllOrders failure.
     // BUG-0586 (close-then-cancel): the first call is the close
-    // (`place-order`), the post-close cleanup (`cancel-all`) is second.
+    // (`flash-close-position`), the post-close cleanup (`cancel-all`) is second.
     vi.mocked(global.fetch).mockImplementation(async (url: string, options: { body: string }) => {
         const body = JSON.parse(options.body);
 
@@ -98,7 +99,7 @@ describe('TradeService Flash Close Reproduction', () => {
             };
         }
 
-        if (body.type === 'place-order' || body.side === 'SELL' || body.side === 'BUY') {
+        if (body.type === 'flash-close-position' || body.type === 'place-order' || body.side === 'SELL' || body.side === 'BUY') {
              return {
                 ok: true,
                 text: () => Promise.resolve(JSON.stringify({ code: 0, msg: 'success' }))
@@ -115,15 +116,16 @@ describe('TradeService Flash Close Reproduction', () => {
     await expect(tradeService.flashClosePosition(symbol, side)).resolves.toEqual({ success: true, data: { code: 0, msg: 'success' } });
 
     // Verify that the CLOSE order WAS sent despite cancel failure
-    // We expect 2 calls (place-order first, then the cancel-all cleanup)
+    // We expect 2 calls (flash-close-position first, then the cancel-all cleanup)
     expect(global.fetch).toHaveBeenCalledTimes(2);
 
     const firstCallArgs = vi.mocked(global.fetch).mock.calls[0];
     const firstBody = JSON.parse(firstCallArgs[1].body);
     // It is a POST /api/orders — FEAT-0405 A5b carries the action in `?action=`,
     // which is where the route resolves the signature shape from.
-    expect(firstCallArgs[0]).toBe('/api/orders?action=place-order');
-    expect(firstBody.reduceOnly).toBe(true);
+    expect(firstCallArgs[0]).toBe('/api/orders?action=flash-close-position');
+    expect(firstBody.type).toBe('flash-close-position');
+    expect(firstBody.positionId).toBe('pos-1');
 
     const secondCallArgs = vi.mocked(global.fetch).mock.calls[1];
     expect(JSON.parse(secondCallArgs[1].body).type).toBe('cancel-all');

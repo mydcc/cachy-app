@@ -60,7 +60,7 @@ function reduceIntent(): OrderIntent {
             side: "BUY",
             orderType: "MARKET",
             qty: "0.5",
-            reduceOnly: true,
+            reduceOnly: false,
             tradeSide: "CLOSE",
             positionId: "pos-1",
         },

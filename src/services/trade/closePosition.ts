@@ -139,7 +139,11 @@ export function createClosePositionService(ports: ClosePositionPorts) {
                 side,
                 orderType: "MARKET",
                 qty,
-                reduceOnly: true,
+                // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` rejects
+                // `reduceOnly: true` with 30019 ("Reduce-Only order must be in the
+                // opposite direction"); docs/bitunix-api/07_trade.md uses `false`.
+                // Bitget UTA overrides `side`/`reduceOnly` via `bitgetUtaCloseFields` below.
+                reduceOnly: false,
                 tradeSide,
                 positionId,
                 ...(params.clientId !== undefined ? { clientId: params.clientId } : {}),

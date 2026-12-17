@@ -200,7 +200,18 @@ describe("orderGate — a live grid intent (FEAT-0879, ADR-0031 decision 4)", ()
       orderGate.verify({
         ...close,
         kind: "reduce",
-        payload: { ...close.payload, reduceOnly: true, tradeSide: "CLOSE", clientId: "grid:grid-1:s0:close" },
+        payload: {
+          ...close.payload,
+          reduceOnly: false,
+          tradeSide: "CLOSE",
+          positionId: "pos-1",
+          clientId: "grid:grid-1:s0:close",
+        },
+        displayed: {
+          ...close.displayed,
+          positionId: "pos-1",
+          positionAmount: new Decimal("0.01"),
+        },
       }),
     ).toMatchObject({ approved: true });
     expect(seen.map((i) => i.attribution?.botId)).toEqual(["grid-1", "grid-1"]);

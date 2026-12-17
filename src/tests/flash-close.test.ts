@@ -130,6 +130,7 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
                 liquidationPrice: new Decimal('45000'),
                 unrealizedPnl: new Decimal('0'),
                 marginMode: 'cross',
+                positionId: 'pos-1',
                 lastUpdated: Date.now()
             }
         ]);
@@ -155,12 +156,12 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         vi.restoreAllMocks();
     });
 
-    it('should use exact OMS position amount for flash close', async () => {
+    it('should use native flash-close-position with positionId for flash close', async () => {
         await tradeService.flashClosePosition('BTCUSDT', 'long');
 
         // [HARDENING FIX] Now that we call cancelAllOrders first, we must find the CLOSE order
         const calls = signedRequestSpy.mock.calls;
-        const callArgs = calls.find((c) => c[1] && c[1].side === 'BUY');
+        const callArgs = calls.find((c) => c[1] && c[1].type === 'flash-close-position');
 
         if (!callArgs) {
             throw new Error(`Flash close order not found in ${calls.length} calls: ${JSON.stringify(calls)}`);
@@ -168,10 +169,9 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
 
         const body = callArgs[1];
 
-        // CRITICAL: Must use exact position size, not Safe Max
-        expect(body.qty).toBe('12.345');
-        expect(body.reduceOnly).toBe(true);
-        expect(body.orderType).toBe('MARKET');
+        expect(body.type).toBe('flash-close-position');
+        expect(body.symbol).toBe('BTCUSDT');
+        expect(body.positionId).toBe('pos-1');
     });
 
     it('should return failure object when position is unknown', async () => {
@@ -204,7 +204,8 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         const body = callArgs[1];
 
         expect(body.qty).toBe('12.345');
-        expect(body.reduceOnly).toBe(true);
+        expect(body.tradeSide).toBe('CLOSE');
+        expect(body.reduceOnly).toBe(false);
     });
 
     it('should allow partial close with explicit amount', async () => {
@@ -218,23 +219,27 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         const body = callArgs[1];
 
         expect(body.qty).toBe('5');
-        expect(body.reduceOnly).toBe(true);
+        expect(body.tradeSide).toBe('CLOSE');
+        expect(body.reduceOnly).toBe(false);
     });
 
-    it('should prevent opening opposite position with reduceOnly flag', async () => {
-        await tradeService.flashClosePosition('BTCUSDT', 'long');
+    it('should close via tradeSide CLOSE without conflicting same-direction reduceOnly (BUG-0971)', async () => {
+        await tradeService.closePosition({
+            symbol: 'BTCUSDT',
+            positionSide: 'long',
+            forceFullClose: true
+        });
 
-        // [HARDENING FIX] Find the CLOSE order call
-        const calls = signedRequestSpy.mock.calls;
-        const callArgs = calls.find((c) => c[1] && c[1].side === 'BUY');
-        const body = callArgs![1];
+        const callArgs = signedRequestSpy.mock.calls[0];
+        const body = callArgs[1];
 
         // side matches the position being closed (BUY = long), not
         // inverted — see buildCloseOrderFields (BUG-0062/BUG-0063).
         expect(body.side).toBe('BUY');
         expect(body.tradeSide).toBe('CLOSE');
-        // CRITICAL: reduceOnly prevents opening a bigger opposite position
-        expect(body.reduceOnly).toBe(true);
+        expect(body.positionId).toBe('pos-1');
+        // BUG-0971: Bitunix rejects same-direction reduceOnly=true with 30019.
+        expect(body.reduceOnly).toBe(false);
     });
 
     it('should close the position before cancelling resting orders (BUG-0586 close-then-cancel)', async () => {
@@ -259,7 +264,7 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         expect(cancelCall).toBeDefined();
 
         // Ensure Close call is also present
-        const closeCall = calls.find((call) => call[1] && call[1].side === 'BUY');
+        const closeCall = calls.find((call) => call[1] && call[1].type === 'flash-close-position');
         expect(closeCall).toBeDefined();
 
         // Ensure Close happens BEFORE Cancel (BUG-0586 product decision
