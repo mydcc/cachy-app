@@ -20,7 +20,7 @@
   import { get } from "svelte/store";
   import { activeExchange, type TpSlOrder } from "../../services/exchange";
   import { logger } from "../../services/logger";
-  import { resolveTpSlDragOrderId } from "../../services/tpslNormalize";
+  import { resolveTpSlOrderId, type VenueOrderId } from "../../services/tpslNormalize";
   import { formatVenueActionError } from "../../utils/errorUtils";
   import { _ } from "../../locales/i18n";
   import ModalFrame from "./ModalFrame.svelte";
@@ -71,7 +71,7 @@
    * never passed validation, or throw on a nulled order.
    */
   let pendingSave: {
-    orderId: string;
+    orderId: VenueOrderId;
     symbol: string;
     planType: "PROFIT" | "LOSS";
     triggerPrice: string;
@@ -209,7 +209,7 @@
     const field = order.planType === "PROFIT" ? "TP" : "SL";
     const leg = order.planType === "PROFIT" ? "tp" : "sl";
     const candidateOrderId = order.orderId || order.id || order.planId || "";
-    const resolution = resolveTpSlDragOrderId(
+    const resolution = resolveTpSlOrderId(
       candidateOrderId,
       leg,
       order.sourceOrderId,
@@ -268,7 +268,7 @@
     // under paper or Bitget before confirmation cannot be dispatched to live
     // Bitunix if the active account/mode changed while the dialog was open.
     const dispatchExchange = activeExchange();
-    const dispatchCheck = resolveTpSlDragOrderId(
+    const dispatchCheck = resolveTpSlOrderId(
       snapshot.orderId,
       snapshot.planType === "PROFIT" ? "tp" : "sl",
       undefined,

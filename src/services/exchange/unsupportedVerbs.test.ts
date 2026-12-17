@@ -30,6 +30,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
 import { paperState } from "../../stores/paperTrading.svelte";
+import { asVenueOrderId } from "../tpslNormalize";
 
 vi.mock("../logger", () => ({
     logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -111,7 +112,7 @@ describe("FEAT-0229 — a write the venue cannot do never reaches the transport"
     it("refuses modifyTpSlOrder without calling tradeService", async () => {
         await expect(
             bitget().trading.modifyTpSlOrder({
-                orderId: "1",
+                orderId: asVenueOrderId("1"),
                 symbol: "BTCUSDT",
                 planType: "LOSS",
                 triggerPrice: "100",
@@ -198,7 +199,7 @@ describe("FEAT-0229 — the guard is reachable only through a false support flag
         await bitunix().trading.fetchTpSlOrders("pending");
         await bitunix().trading.cancelTpSlOrder({ orderId: "1" } as never);
         await bitunix().trading.modifyTpSlOrder({
-            orderId: "1",
+            orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
             planType: "PROFIT",
             triggerPrice: "100",
@@ -336,7 +337,7 @@ const TRADING_VERBS: Record<string, VerbSpec> = {
     modifyTpSlOrder: {
         gate: "tpSl",
         kind: "write",
-        args: [{ orderId: "1", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "1" }],
+        args: [{ orderId: asVenueOrderId("1"), symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "1" }],
         transport: "modifyTpSlOrder",
     },
     placePositionTpSl: {

@@ -79,11 +79,30 @@ export function stripLegSuffix(orderId: string, leg: "tp" | "sl"): string {
     return match && match[2] === leg ? match[1] : orderId;
 }
 
-/** Which branch produced the venue order id for a chart TP/SL drag (BUG-0969). */
+/**
+ * Branded venue order id produced by `resolveTpSlOrderId` (FEAT-0987).
+ *
+ * Prevents UI callers from passing unresolved synthetic leg keys
+ * (`<baseId>-tp` / `<baseId>-sl`) into TP/SL modify transports.
+ */
+export type VenueOrderId = string & { readonly __brand: "VenueOrderId" };
+
+/**
+ * Brands a validated venue order id (FEAT-0987).
+ *
+ * Strictly for validated resolver internals and unit/component test fixtures
+ * (`*.test.ts`). UI components under `src/components/` must never call
+ * `asVenueOrderId` directly — obtain a `VenueOrderId` from `resolveTpSlOrderId`.
+ */
+export function asVenueOrderId(id: string): VenueOrderId {
+    return id as VenueOrderId;
+}
+
+/** Which branch produced the venue order id for a TP/SL update (BUG-0969 / FEAT-0987). */
 export type TpSlOrderIdResolutionSource = "storedRow" | "stripLegSuffix" | "passthrough";
 
 export type TpSlOrderIdResolution =
-    | { ok: true; orderId: string; source: TpSlOrderIdResolutionSource }
+    | { ok: true; orderId: VenueOrderId; source: TpSlOrderIdResolutionSource }
     | {
           ok: false;
           reason:
@@ -92,7 +111,7 @@ export type TpSlOrderIdResolution =
               | "non-numeric-live-order-id";
       };
 
-export interface ResolveTpSlDragOrderIdOptions {
+export interface ResolveTpSlOrderIdOptions {
     /**
      * When true (live Bitunix), every resolved venue order id must be strictly
      * numeric (`/^\d+$/`). Refuses stale paper ids (`paper-tpsl-3`) or
@@ -101,11 +120,14 @@ export interface ResolveTpSlDragOrderIdOptions {
     requireNumeric?: boolean;
 }
 
+/** Backwards-compatible alias for `ResolveTpSlOrderIdOptions`. */
+export type ResolveTpSlDragOrderIdOptions = ResolveTpSlOrderIdOptions;
+
 const SYNTHETIC_LEG_SUFFIX_RE = /-(tp|sl)$/i;
 const NUMERIC_ORDER_ID_RE = /^\d+$/;
 
 /**
- * Resolves the venue row id for a chart TP/SL drag drop (BUG-0969).
+ * Resolves the venue row id for a TP/SL update (BUG-0969 / BUG-0983 / FEAT-0987).
  *
  * Resolution order:
  * 1. `storedSourceOrderId` from the exact matching store row (`source: "storedRow"`),
@@ -123,11 +145,11 @@ const NUMERIC_ORDER_ID_RE = /^\d+$/;
  *    resolved id matches `/^\d+$/` regardless of branch, refusing stale paper
  *    or non-numeric ids fail-closed.
  */
-export function resolveTpSlDragOrderId(
+export function resolveTpSlOrderId(
     orderId: string,
     leg: "tp" | "sl",
     storedSourceOrderId?: string,
-    options?: ResolveTpSlDragOrderIdOptions,
+    options?: ResolveTpSlOrderIdOptions,
 ): TpSlOrderIdResolution {
     const requireNumeric = options?.requireNumeric === true;
     const validateResolved = (
@@ -140,7 +162,7 @@ export function resolveTpSlDragOrderId(
         if (requireNumeric && !NUMERIC_ORDER_ID_RE.test(id)) {
             return { ok: false, reason: "non-numeric-live-order-id" };
         }
-        return { ok: true, orderId: id, source };
+        return { ok: true, orderId: asVenueOrderId(id), source };
     };
 
     const stored = typeof storedSourceOrderId === "string" ? storedSourceOrderId.trim() : "";
@@ -164,6 +186,9 @@ export function resolveTpSlDragOrderId(
 
     return validateResolved(trimmed, "passthrough");
 }
+
+/** Backwards-compatible alias for `resolveTpSlOrderId` (FEAT-0987). */
+export const resolveTpSlDragOrderId = resolveTpSlOrderId;
 
 /**
  * Whether a plan's side can belong to an entry of the given venue side.

@@ -47,6 +47,7 @@ import type { Ticker24h, FundingRateHistoryItem, Kline } from "../apiService";
 import type { ExchangeCapabilities } from "./capabilityTypes";
 import type { TpSlOrder, ModifyOrderParams, PlaceOrderParams } from "../tradeService";
 import type { CloseAllOptions, CloseAllResult } from "../trade/closeAllPositions";
+import type { VenueOrderId } from "../tpslNormalize";
 
 /** Every venue Cachy can talk to. A third one is FEAT-0016's proof, not its scope. */
 export type ExchangeId = "bitunix" | "bitget";
@@ -325,7 +326,7 @@ export interface TradingPort {
     fetchTpSlOrders(view?: "pending" | "history"): Promise<TpSlOrder[]>;
     cancelTpSlOrder(order: TpSlOrder): Promise<unknown>;
     modifyTpSlOrder(params: {
-        orderId: string;
+        orderId: VenueOrderId;
         symbol: string;
         planType: "PROFIT" | "LOSS";
         triggerPrice: string;

@@ -63,7 +63,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
     /** One confirmed-or-immediate TP/SL modify, as the drag built it. */
     interface TpSlModifyRequest {
-        orderId: string;
+        orderId: VenueOrderId;
         orderIdSource: TpSlOrderIdResolutionSource;
         symbol: string;
         planType: "PROFIT" | "LOSS";
@@ -97,8 +97,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     } from "../../../services/chart/priceLineManager";
     import { parseGridOrderClientId } from "../../../lib/calculators/gridEditorPreview";
     import {
-        resolveTpSlDragOrderId,
+        resolveTpSlOrderId,
         type TpSlOrderIdResolutionSource,
+        type VenueOrderId,
     } from "../../../services/tpslNormalize";
     import {
         containsSensitiveErrorToken,
@@ -920,7 +921,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // id (or a stale non-numeric paper id on live Bitunix) to a venue that
         // resolves orders by id alone.
         const requireNumeric = !paperState.enabled && activeExchange().id === "bitunix";
-        const resolvedId = resolveTpSlDragOrderId(orderId, leg, storedRow?.sourceOrderId, {
+        const resolvedId = resolveTpSlOrderId(orderId, leg, storedRow?.sourceOrderId, {
             requireNumeric,
         });
         if (!resolvedId.ok) {
@@ -988,15 +989,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // which cannot see through the helper.
         const referencePrice = surfaceTriggerPrice(marketState.data[normalizedSymbol], paperState.enabled);
         if (!dropPassesPrecheck(kind, price, position, referencePrice, tickSize) || position === undefined) return;
-        const venueOrderId =
-            // Redundant with `baseId` since the store-first resolution: when
-            // the plan owns the dragged line its `sourceOrderId` IS `baseId`,
-            // and otherwise the fallback already is. Kept as the statement of
-            // intent — the id sent to a venue must be the one the owning plan
-            // names, not whatever the dragged line happened to carry.
-            plan?.sourceOrderId === baseId ? plan.sourceOrderId : baseId;
         submitTpSlModify({
-            orderId: venueOrderId,
+            orderId: baseId,
             orderIdSource: resolvedId.source,
             symbol: normalizedSymbol,
             planType,
