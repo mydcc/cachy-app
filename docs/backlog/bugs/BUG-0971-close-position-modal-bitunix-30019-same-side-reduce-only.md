@@ -95,8 +95,10 @@ venue's real reason.
       (live check by the holder), including a partial close
 - [x] Flash Close's native path and Bitget UTA close behavior are
       unchanged
-- [x] Gate classification still treats the close as `reduce` (no new
-      refusal path)
+- [x] Gate classification still treats the close as `reduce` and fails
+      closed on invalid live Bitunix `tradeSide: "CLOSE"` shapes
+      (`reduceOnly: true`, missing `positionId`, or missing/non-positive
+      `positionAmount`)
 
 ## State / What shipped
 
@@ -104,7 +106,8 @@ venue's real reason.
   - `src/services/trade/closePosition.ts`: send `reduceOnly: false` on Bitunix `tradeSide: "CLOSE"` `place-order` closes (Bitget UTA spread still overrides last).
   - `src/services/trade/flashClose.ts`: send `reduceOnly: false` on the `place-order` fallback (native `flash-close-position` and Bitget UTA unchanged).
   - `src/services/trade/gridOrder.ts` and `src/services/alertEngine/liveGridEnvironment.ts`: send `reduceOnly: false` on Bitunix grid `leg === "close"` orders and mirror messages (Bitget UTA overrides unchanged).
-  - `src/services/orderGate.ts`: fail closed (`missing("positionId")`) on live Bitunix `place-order` reduce intents carrying `tradeSide: "CLOSE"` and `reduceOnly: false` without `positionId` (paper mode and Bitget UTA unaffected).
+  - `src/services/alertEngine/liveGridVenueReads.ts`: keep `reduceOnly === true` ahead of the `tradeSide` fallback in trade-history side inference and document the fail-closed REST order behavior.
+  - `src/services/orderGate.ts` (+ `en.json`/`de.json`/`schema.d.ts` for `orderGate.fields.positionAmount`): fail closed on live Bitunix `place-order` reduce intents carrying `tradeSide: "CLOSE"` when `reduceOnly: true` (`mismatch("reduceOnly")`), when `payload.positionId` or `displayed.positionId` is missing (`missing("positionId")`), or when `displayed.positionAmount` is missing/non-finite/non-positive (`missing("positionAmount")`); paper mode and Bitget UTA unaffected.
 - Live acceptance criterion remains unticked pending account-holder verification on live Bitunix (agents never place live orders).
 
 ## Out of scope

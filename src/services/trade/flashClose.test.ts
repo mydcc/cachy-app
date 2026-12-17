@@ -346,10 +346,15 @@ describe("flashClose lane", () => {
     it("refuses live bitunix flash close before side effects when positionId is missing (BUG-0971)", async () => {
         const cancelAllOrders = vi.fn();
         const gatedRequest = vi.fn();
+        const t = vi.fn((key: string, opts?: { values?: Record<string, string> }) => {
+            if (key === "orderGate.fields.positionId") return "the position ID";
+            return opts?.values?.field ? `${key}:${opts.values.field}` : key;
+        });
         const svc = createFlashCloseService(
             ports({
                 cancelAllOrders,
                 gatedRequest,
+                t,
                 activeVenue: () => "bitunix",
                 ensurePositionFreshness: async () => ({
                     ...position(),
@@ -360,7 +365,11 @@ describe("flashClose lane", () => {
 
         const result = await svc.flashClosePosition("BTCUSDT", "long");
 
-        expect(result.success).toBe(false);
+        expect(result).toEqual({
+            success: false,
+            error: "orderGate.missing:the position ID",
+        });
+        expect(t).toHaveBeenCalledWith("orderGate.fields.positionId");
         expect(gatedRequest).not.toHaveBeenCalled();
         expect(cancelAllOrders).not.toHaveBeenCalled();
         expect(omsState.orders.size).toBe(0);
@@ -386,6 +395,7 @@ describe("flashClose lane", () => {
                 }),
                 ensurePositionFreshness: async () => ({
                     ...position(),
+                    amount: new Decimal("12.345"),
                     positionId: undefined,
                 }),
             }),
@@ -404,6 +414,7 @@ describe("flashClose lane", () => {
         expect(intent.kind).toBe("reduce");
         expect(intent.payload["type"]).toBe("place-order");
         expect(intent.payload["side"]).toBe("BUY");
+        expect(intent.payload["qty"]).toBe("12.345");
         expect(intent.payload["tradeSide"]).toBe("CLOSE");
         expect(intent.payload["reduceOnly"]).toBe(false);
         expect(intent.payload).not.toHaveProperty("posSide");
@@ -475,6 +486,7 @@ describe("flashClose lane", () => {
         // the position-side convention of the Bitunix branch.
         expect(intent.payload["type"]).toBe("place-order");
         expect(intent.payload["side"]).toBe("SELL");
+        expect(intent.payload["qty"]).toBe("0.5");
         expect(intent.payload["posSide"]).toBe("LONG");
     });
 });

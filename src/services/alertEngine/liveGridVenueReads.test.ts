@@ -358,4 +358,18 @@ describe("FEAT-0904 — the final funding of a closed position", () => {
     );
     expect(shortClose[0]?.side).toBe("BUY");
   });
+
+  it("prefers reduceOnly=true over tradeSide=OPEN so a closing fill is never flipped to an opening", () => {
+    const longClose = venueTradesOf(
+      { data: [{ tradeId: "t3", qty: "1", price: "100", ctime: "1000", reduceOnly: true, tradeSide: "OPEN" }] },
+      { positionSide: "long" },
+    );
+    expect(longClose[0]?.side).toBe("SELL");
+
+    const shortClose = venueTradesOf(
+      { data: [{ tradeId: "t4", qty: "1", price: "100", ctime: "1000", reduceOnly: true, tradeSide: "OPEN" }] },
+      { positionSide: "short" },
+    );
+    expect(shortClose[0]?.side).toBe("BUY");
+  });
 });

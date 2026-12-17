@@ -65,6 +65,9 @@ export function liveBookOrderOf(order: NormalizedOrder): LiveBookOrder {
     ...(order.clientId !== undefined ? { clientId: order.clientId } : {}),
     symbol: order.symbol,
     side,
+    // Grid orders carry their leg in `clientId`; Bitunix `get_pending_orders`
+    // does not document `tradeSide` (07_trade.md), so non-grid REST closes with
+    // `reduceOnly: false` are conservatively treated as resting orders (fail closed).
     ...(slot !== null ? { tradeSide: slot.leg === "open" ? "OPEN" : "CLOSE" } : {}),
     reduceOnly: order.reduceOnly === true,
     qty: order.amount,
@@ -225,9 +228,11 @@ export interface TradeSideHint {
 
 /**
  * A trade's side: the venue's own when it names one; otherwise only what
- * proves it — the order it belongs to, a grid order's leg, or a reduce-only
- * close of the position. Not reduce-only proves nothing (one-way mode can
- * reduce with it), so that is refused rather than read as an opening.
+ * proves it — the order it belongs to, a grid order's leg, a reduce-only
+ * close of the position, or an explicit `tradeSide` fallback when present.
+ * `reduceOnly: true` always wins over `tradeSide` so a closing fill can never
+ * be flipped into an opening. Not reduce-only without a side or `tradeSide`
+ * proves nothing (one-way mode can reduce with it), so it fails closed.
  */
 function tradeSide(row: Record<string, unknown>, hint: TradeSideHint | undefined): "BUY" | "SELL" {
   const named = String(row.side ?? "").toUpperCase();
@@ -240,10 +245,10 @@ function tradeSide(row: Record<string, unknown>, hint: TradeSideHint | undefined
     const leg = typeof row.clientId === "string" ? gridClientIdOf(row.clientId)?.leg : undefined;
     if (leg === "open") return opening;
     if (leg === "close") return closing;
+    if (row.reduceOnly === true) return closing;
     const ts = String(row.tradeSide ?? "").toUpperCase();
     if (ts === "OPEN") return opening;
     if (ts === "CLOSE") return closing;
-    if (row.reduceOnly === true) return closing;
   }
   throw new Error("trades-side-unknown");
 }

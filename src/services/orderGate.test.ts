@@ -103,7 +103,7 @@ function reduceIntent(): OrderIntent {
             side: "BUY",
             orderType: "MARKET",
             qty: "0.5",
-            reduceOnly: true,
+            reduceOnly: false,
             tradeSide: "CLOSE",
             positionId: "pos-1",
         },
@@ -2466,10 +2466,23 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
         expect(transport).not.toHaveBeenCalled();
     });
 
-    it("refuses live Bitunix tradeSide=CLOSE even with reduceOnly=true when positionId is missing", () => {
+    it("refuses live Bitunix tradeSide=CLOSE with reduceOnly=true (BUG-0971 30019 guard)", () => {
         const intent = reduceIntent();
         intent.payload.reduceOnly = true;
-        delete intent.payload.positionId;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "reduceOnly",
+            reason: "mismatch",
+            values: { expected: "false", actual: "true" },
+        });
+    });
+
+    it("refuses live Bitunix tradeSide=CLOSE when displayed.positionId is missing", () => {
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = false;
         delete intent.displayed.positionId;
 
         const verdict = orderGate.verify(intent);
@@ -2482,18 +2495,31 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
         });
     });
 
-    it("refuses live Bitunix tradeSide=CLOSE when displayed.positionAmount is missing", () => {
+    it("refuses live Bitunix tradeSide=CLOSE when displayed.positionAmount is missing, zero, negative, or non-finite", () => {
+        for (const badAmount of [undefined, new Decimal(0), new Decimal(-1), new Decimal(Number.NaN), new Decimal(Number.POSITIVE_INFINITY)]) {
+            const intent = reduceIntent();
+            intent.payload.reduceOnly = false;
+            intent.displayed.positionAmount = badAmount;
+
+            const verdict = orderGate.verify(intent);
+
+            expect(verdict.approved).toBe(false);
+            expect(verdict.refusal).toMatchObject({
+                field: "positionAmount",
+                reason: "missing",
+                messageKey: "orderGate.missing",
+            });
+        }
+    });
+
+    it("allows paper Bitunix tradeSide=CLOSE with reduceOnly=true", () => {
         const intent = reduceIntent();
-        intent.payload.reduceOnly = false;
-        delete intent.displayed.positionAmount;
+        intent.payload.reduceOnly = true;
+        intent.displayed.paperMode = true;
 
         const verdict = orderGate.verify(intent);
 
-        expect(verdict.approved).toBe(false);
-        expect(verdict.refusal).toMatchObject({
-            field: "positionAmount",
-            reason: "missing",
-            messageKey: "orderGate.missing",
-        });
+        expect(verdict.approved).toBe(true);
+        expect(verdict.refusal).toBeNull();
     });
 });

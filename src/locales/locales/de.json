@@ -5216,6 +5216,7 @@
       "order": "die Order",
       "orderId": "die Order-ID",
       "orderType": "der Order-Typ",
+      "positionAmount": "die offene Positionsgröße",
       "positionId": "die Positions-ID",
       "price": "der Einstiegskurs",
       "qty": "die Positionsgröße",

@@ -1365,11 +1365,13 @@ class OrderGate {
             if (!isReduceOnly && !closesByTradeSide) {
                 return mismatch("reduceOnly", "true", String(payload.reduceOnly ?? "—"));
             }
-            // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` closes send
-            // `reduceOnly: false` (Bitunix rejects same-direction reduceOnly
-            // with 30019). Bitunix's place_order contract requires `positionId`
-            // whenever `tradeSide = CLOSE`; without it a live order cannot be
-            // guaranteed to close rather than open/increase, so fail closed.
+            // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` closes must send
+            // `reduceOnly: false` (Bitunix rejects same-direction `reduceOnly: true`
+            // with 30019). Bitunix's place_order contract also requires `positionId`
+            // whenever `tradeSide = CLOSE`; without both payload and displayed
+            // position identity plus a positive finite `displayed.positionAmount`,
+            // a live order cannot be verified to close rather than open/increase,
+            // so fail closed.
             // Paper mode (paperExchange closes by tradeSide locally) and Bitget
             // (UTA closes via posSide or inverted reduceOnly) are unaffected.
             if (
@@ -1377,8 +1379,11 @@ class OrderGate {
                 displayed.paperMode !== true &&
                 closesByTradeSide
             ) {
+                if (isReduceOnly) {
+                    return mismatch("reduceOnly", "false", "true");
+                }
                 checked.push("positionId");
-                if (asId(payload.positionId) === undefined) {
+                if (asId(payload.positionId) === undefined || asId(displayed.positionId) === undefined) {
                     return missing("positionId");
                 }
                 checked.push("positionAmount");
@@ -1391,7 +1396,7 @@ class OrderGate {
         // --- position identity ---------------------------------------------
         const displayedPositionId = asId(displayed.positionId);
         if (displayedPositionId !== undefined) {
-            checked.push("positionId");
+            if (!checked.includes("positionId")) checked.push("positionId");
             const payloadPositionId = asId(payload.positionId);
             if (payloadPositionId !== undefined && payloadPositionId !== displayedPositionId) {
                 return mismatch("positionId", displayedPositionId, payloadPositionId);

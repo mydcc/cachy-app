@@ -4444,6 +4444,7 @@ export type TranslationKey =
   | "orderGate.fields.order"
   | "orderGate.fields.orderId"
   | "orderGate.fields.orderType"
+  | "orderGate.fields.positionAmount"
   | "orderGate.fields.positionId"
   | "orderGate.fields.price"
   | "orderGate.fields.qty"
