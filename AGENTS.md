@@ -101,6 +101,13 @@ Gortex and jCodeMunch are required MCP servers — both mandatory for every agen
   - A re-issued `localize` after a completed contract replays the same payload; repetition is not confirmation.
   - Still unanswered → Gortex integration failure: report it. A bypass is forbidden.
 - **A known path is not a bypass:** direct reads of an exact path are correct. The refusal applies only when a graph tool answers a navigation question with someone else's neighbourhood. Verify graph-tool claims about code before acting on them.
+- **Store hygiene** — keeps generations and store growth bounded. The store file never shrinks (freed pages are reused); there is no reset routine:
+  - Linked worktrees are automatic checkouts: never `gortex track` them. After `git worktree add`, run `gortex repos reconcile <abs-main-checkout>` and `gortex repos explain-view <abs-worktree>`. Gortex CLI resolves relative paths against the daemon's cwd, not yours — pass absolute paths.
+  - Edit in batches; wait for the write receipt before the next batch. Do not edit a checkout while its generation is building.
+  - Open MCP sessions hold generations. Close sessions you no longer use. If `retiring` in `gortex daemon status` does not fall after that, report it; restarting the OpenCode server or the daemon is a human decision.
+  - Before changing Gortex config, check the key's scope in Gortex `docs/configuration.md`. Daemon-only keys (`views.*`, `semantic.*`) in the repo `.gortex.yaml` are ignored; an unknown-key warning means the change did nothing — revert it. Daemon settings live on the machine, not in this repo.
+  - On failed generations or `file changed while index mutation`: stop editing, read `gortex daemon status`, then `gortex repos reconcile <abs-main-checkout>`.
+  - Never delete, reset or vacuum the store; `gortex store` only offers `cleanup-backup`.
 
 **jCodeMunch** — code analysis, action routing, semantic understanding.
 - Session start: `order { "action": "resolve_repo", "args": { "path": "." } }` to confirm the index; if unindexed: `order { "action": "index_folder", "args": { "path": "." } }`.
@@ -139,7 +146,7 @@ Per task inside the worktree: clean tree first; create a dedicated branch (`git 
 
 Worktree routine (~5 s, mandatory):
 - `bash scripts/agent-workspace.sh status` before `git worktree add` and at session end — lists worktrees, processes and Gortex checkouts; read-only apart from `clean`; reports other sessions' orphan catalog entries without removing them; degrades to git when Gortex is busy/down.
-- `... check` exits non-zero for a registered worktree missing on disk; `... clean` runs `git worktree prune`.
+- `... check` exits non-zero for a registered worktree missing on disk or left behind idle; run it before the first edit and at session end. `... clean` runs `git worktree prune`.
 
 Lifecycle:
 - **Ownership:** touch only your own work — your session worktree, task branch, claimed items. Never edit/delete/retire another agent's worktree, branch or claim, even if stale, unless explicitly instructed naming that exact work. When in doubt, `git worktree list` and item `assignee` decide; otherwise hands off and report.
