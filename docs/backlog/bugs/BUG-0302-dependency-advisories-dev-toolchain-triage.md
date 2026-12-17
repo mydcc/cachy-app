@@ -2,7 +2,7 @@
 id: BUG-0302
 title: Dependency advisories confined to dev and release toolchain need triage decision
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]

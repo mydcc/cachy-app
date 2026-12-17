@@ -2,7 +2,7 @@
 id: FEAT-0952
 title: "Re-audit and control the Bitunix and Bitget API doc mirrors against live vendor behaviour"
 type: feature
-status: specced
+status: ready
 priority: P1
 area: docs
 created: "2026-12-13"

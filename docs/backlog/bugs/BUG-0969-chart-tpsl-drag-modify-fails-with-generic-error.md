@@ -2,7 +2,7 @@
 id: BUG-0969
 title: Chart TP/SL drag modify fails with the literal apiErrors.generic while the edit modal succeeds
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]

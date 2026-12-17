@@ -2,7 +2,7 @@
 id: FEAT-0914
 title: Test the live grid's sidebar stop and trend withdrawal on a real account
 type: feature
-status: specced
+status: ready
 priority: P1
 milestone: none
 editions: [community, pro, private]

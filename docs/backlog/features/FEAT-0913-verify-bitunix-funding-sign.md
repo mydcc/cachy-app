@@ -2,7 +2,7 @@
 id: FEAT-0913
 title: Verify the sign of Bitunix's position funding on a real settlement
 type: feature
-status: specced
+status: ready
 priority: P1
 milestone: none
 editions: [community, pro, private]
