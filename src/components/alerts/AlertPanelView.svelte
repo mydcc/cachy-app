@@ -485,15 +485,17 @@
     }
 
     /*
-      FEAT-0982 — a refused press lands on the first thing the refusal marked:
-      a control carrying aria-invalid (header fields, the bot's size, stop and
-      exits) or a combo row the core named.
+      FEAT-0982 — a refused press lands on what that press marked. The trade
+      section's marks are its own answer, reset on every press; the header
+      fields and combo rows carry the core's refusals. A mark an earlier press
+      left elsewhere, or one a leaf sets on its own input, is not the answer.
     */
-    function focusRefused(): void {
+    function focusRefused(fromTrade = false): void {
         flushSync();
-        const marked = rootElement?.querySelector<HTMLElement>(
-            '[aria-invalid="true"], [data-testid="combo-leaf"][aria-describedby]',
-        );
+        const find = (selector: string) => rootElement?.querySelector<HTMLElement>(selector);
+        const marked =
+            (fromTrade ? find('[data-testid="section-trade"] [aria-invalid="true"]') : null) ??
+            find('[data-testid="inspector-head"] [aria-invalid="true"], [data-testid="combo-leaf"][aria-describedby]');
         if (!marked) return;
         for (let d = marked.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
         // A radiogroup is not focusable itself; its checked radio is.
@@ -514,7 +516,7 @@
         // and checks it; writing the draft here would skip both, and the
         // derived-version rule for a bot that holds a position.
         if (alertPanelState.editingBot) {
-            if (alertPanelState.saveBot?.() === false) focusRefused();
+            if (alertPanelState.saveBot?.() === false) focusRefused(true);
             return;
         }
         if (alertPanelState.drawingDraft) {

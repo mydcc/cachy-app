@@ -621,6 +621,48 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(row.hasAttribute("tabindex"), "the borrowed tab stop was not given back").toBe(false);
   });
 
+  it("FEAT-0982: a refused arm skips a mark a leaf set on its own input", () => {
+    const price = {
+      kind: "compare" as const,
+      left: { kind: "price" as const, field: "close" as const },
+      op: "gt" as const,
+      right: { kind: "constant" as const, value: "100" },
+      timeframe: "1h",
+    };
+    alertPanelState.draft.conditions = {
+      ...price,
+      left: { kind: "indicator", indicator: { id: "rsi", params: { length: 14 } } },
+    };
+    const crossing = {
+      kind: "cross" as const,
+      left: { kind: "price" as const, field: "close" as const },
+      direction: "above" as const,
+      right: { kind: "constant" as const, value: "150" },
+      timeframe: "1h",
+    };
+    alertPanelState.draft.veto = { kind: "group", op: "all", of: [crossing] };
+    const el = render();
+    const period = el.querySelector<HTMLInputElement>('[data-testid="combo-leaf"] input[type="number"]')!;
+    period.value = "1.5";
+    period.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(period.getAttribute("aria-invalid"), "the leaf marked nothing").toBe("true");
+
+    const validate = vi.spyOn(alertPanelState, "validateDraft").mockImplementation(() => {
+      alertPanelState.refusals = [
+        { code: "bad", field: "veto.of[0].left", i18n_key: "rules.refusal.unknownField", detail: "" },
+      ];
+      return null;
+    });
+    el.querySelector<HTMLButtonElement>(".arm-btn")!.click();
+    flushSync();
+
+    const row = el.querySelector('[data-testid="veto-section"] [data-testid="combo-leaf"]');
+    expect(row, "the veto has no row to land on").not.toBeNull();
+    expect(document.activeElement).toBe(row);
+    validate.mockRestore();
+  });
+
   it("FEAT-0982: lands on the refused header control's checked option", () => {
     alertPanelState.draft.conditions = {
       kind: "compare",
@@ -1138,6 +1180,23 @@ describe("FEAT-0846: a stored bot in the inspector", () => {
     flushSync();
 
     expect(stop.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(stop);
+  });
+
+  it("FEAT-0982: a mark left by an earlier press does not take the focus of this one", () => {
+    alertPanelState.loadForEdit("bot-1");
+    const el = render();
+    alertPanelState.refusals = [
+      { code: "bad", field: "symbol", i18n_key: "rules.refusal.unknownField", detail: "" },
+    ];
+    const stop = el.querySelector<HTMLInputElement>("#trade-stop")!;
+    stop.value = "";
+    stop.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    el.querySelector<HTMLButtonElement>('[data-testid="arm-btn"]')!.click();
+    flushSync();
+
     expect(document.activeElement).toBe(stop);
   });
 
