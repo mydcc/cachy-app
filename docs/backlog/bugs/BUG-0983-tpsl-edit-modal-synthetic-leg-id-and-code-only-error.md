@@ -77,8 +77,11 @@ unified venue action error formatter (`formatVenueActionError`, `FEAT-0985`).
 - [ ] Both tests pass with the fix: unresolvable synthetic leg ids are refused
       locally before confirmation/transport with localized
       `trade.tpSlEditUnresolvableId` interpolated with `TP`/`SL` (never literal
-      `{field}` and never chart-only wording), and code-only API errors render
-      `"API Error (<code>)"` or a localized message
+      `{field}` and never chart-only wording); a non-sentinel code-only
+      `BitunixApiError` (e.g. `code: 10002`, `message: "apiErrors.generic"`)
+      renders exact `"API Error (10002)"`; and a sentinel `code: -1`
+      `BitunixApiError` with `"apiErrors.generic"` renders localized
+      `apiErrors.generic`
 - [ ] Happy-path component tests pin `sourceOrderId` precedence (row with
       `sourceOrderId: "9001"` + synthetic `orderId: "9001-sl"` forwards `"9001"`)
       and stripped numeric leg fallback (`orderId: "9001-sl"` without

@@ -1458,9 +1458,10 @@ flips `BUG-0969` to `status: done` on merge (required by CI). The live
 account-holder check still needs a tracked place until verified on Bitunix live.
 
 **Action needed (account holder):**
-- Open a small Bitunix live position with an attached SL (or TP) and drag the
-  SL line in `CandleChartView`, while leaving the `TpSlEditModal` path
-  available for comparison.
+- Open a small Bitunix live position with an attached SL (or TP), drag the SL
+  line in `CandleChartView`, and also execute one live TP/SL nudge + Save via
+  `TpSlEditModal` (per [`BUG-0983`](backlog/bugs/BUG-0983-tpsl-edit-modal-synthetic-leg-id-and-code-only-error.md)
+  and [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md) Step 2b).
 - Confirm either that the drag updates cleanly on Bitunix, or — if the venue
   still rejects it — confirm the chart toast displays the concrete venue error
   reason (never literal `apiErrors.generic`) and the `TP/SL drag update failed`

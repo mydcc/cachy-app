@@ -75,33 +75,48 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       order cleanly. **Failure branch:** if rejected, capture the redacted
       `venueBody` + response and verify toast & alert banner show the concrete
       venue code/message (never literal `apiErrors.generic`), note the failure
-      in `## Resolution`, skip Steps 2–3 (unless a non-bug sizing error is
-      corrected and retried once), and proceed to Step 4 or Step 5
+      in `## Resolution`, mark Steps 2–3 explicitly as `skipped` (never
+      `passed`; keep their sub-checks and corresponding TODO entries unticked
+      until re-run, unless a non-bug sizing error is corrected and retried
+      once), and proceed either to Step 4 (opening fresh small positions) or
+      directly to Step 5 (abort)
 - [ ] **Step 2 — BUG-0969 & BUG-0983 (`TODO.md` #41, Chart TP/SL drag + Modal
       edit):** On the open position from Step 1, (a) drag the SL (or TP) line
       in `CandleChartView` and confirm Bitunix updates it cleanly — or, if
       rejected, surfaces the concrete venue error (never literal
       `apiErrors.generic`) and logs `TP/SL drag update failed` with
-      `rawMessage`, `code`, and `orderIdSource`; and (b) execute one live TP/SL
-      update via `TpSlEditModal` (e.g. nudge SL or TP by 1 tick) and confirm it
-      updates cleanly (or surfaces concrete formatted errors on rejection)
+      `rawMessage`, `code`, and `orderIdSource`; and (b) open `TpSlEditModal`,
+      nudge SL or TP by 1 tick, click Save (confirming the `modify-order`
+      confirmation dialog if enabled, or observing immediate dispatch if
+      disabled), and confirm Bitunix updates it cleanly (or surfaces concrete
+      formatted errors on rejection; an unresolvable-ID local refusal counts as
+      a failure)
 - [ ] **Step 3 — BUG-0971 (`TODO.md` #38, Close-position dialog):** On the open
       position from Step 1, execute **both** a partial close **and** a 100 %
       close via the Positions tab close dialog and confirm Bitunix accepts
       `tradeSide: "CLOSE"` + `positionId` + `reduceOnly: false` without error
-      `30019`
+      `30019`. **Failure branch:** record the partial-close and 100 %-close
+      outcomes separately in `## Resolution`; if the partial close fails, mark
+      the partial sub-check `failed` (a subsequent 100 %-close success does
+      **not** pass the partial sub-check), then either attempt the 100 % close
+      (recording its outcome separately) or abort directly to Step 5, and
+      confirm the position is 100 % flat before entering Step 4 so no residual
+      position contaminates Step 4's count
 - [ ] **Step 4 — BUG-0970 & FEAT-0986 (`TODO.md` #39, Account-wide Close All):**
       Open 1–2 small fresh live positions (across distinct symbols to exercise
       sequential pacing), **re-confirm zero unrelated open positions**, wait
       until the new position(s) are hydrated and visible in Cachy's Positions
       tab (non-empty local cache), then trigger account-wide Close All (without
-      symbol). Verify the confirmation dialog displays the cached count and
-      notional **plus** the live exchange reconciliation note (`FEAT-0986`),
-      and confirm all positions close cleanly and `verifyFlat` confirms flat
-      without `10002` or rate-limit errors. **Failure branch:** if any failure
-      occurs, verify the toast surfaces the concrete venue/gate reason instead
-      of only `"Close-All fehlgeschlagen für: all"`, then proceed directly to
-      Step 5
+      symbol). Record the verbatim confirmation dialog text in `## Resolution`
+      and verify it displays the cached count and notional **plus** the live
+      exchange reconciliation note (`FEAT-0986` — if the fallback verify-only
+      message `closeAllConfirmVerifyMessage` appears instead, the `FEAT-0986`
+      sub-check is **not** met: cancel the dialog, wait/re-sync until the cache
+      is hydrated, and re-trigger Close All). Then confirm all positions close
+      cleanly and `verifyFlat` confirms flat without `10002` or rate-limit
+      errors. **Failure branch:** if any failure occurs, verify the toast
+      surfaces the concrete venue/gate reason instead of only
+      `"Close-All fehlgeschlagen für: all"`, then proceed directly to Step 5
 - [ ] **Step 5 — Active flatten & end-state safety check (mandatory, even on
       failure/abort):** If any test position, resting order, or TP/SL plan
       remains open after failure or abort, actively close/cancel it directly on
@@ -109,13 +124,15 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       with zero stray resting orders or TP/SL plans left open
 - [ ] **Step 6 — Wire observations (opportunistic during the run):** Record in
       `src/services/exchange/__fixtures__/bitunix/rest/README.md` (created by
-      `FEAT-0989`, strictly following the redaction rules above) whether (a)
-      modifying a resting Bitunix close leg triggers any `modifyOrder` margin
-      refusal after `reduceOnly: false`, and (b) live Bitunix
+      `FEAT-0989`, strictly following the redaction rules above) an explicit
+      `observed: <details>` or `not observed: <reason>` entry for both: (a)
+      whether modifying a resting Bitunix close leg triggers any `modifyOrder`
+      margin refusal after `reduceOnly: false`, and (b) whether live Bitunix
       `get_pending_orders` / `get_history_trades` responses include a
       `tradeSide` field
-- [ ] Record the outcome in `## Resolution` of this file and mark
-      `docs/TODO.md` entries `#38`–`#41` resolved (`✅`)
+- [ ] Record the outcome in `## Resolution` of this file (marking any unrun
+      sub-step `skipped`, never `passed`) and mark `docs/TODO.md` entries
+      `#38`–`#41` resolved (`✅`) only for sub-checks that passed
 
 ## Out of scope
 

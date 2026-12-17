@@ -112,9 +112,13 @@ substring replacement — so zero raw residual text survives.
       existing suites do not yet assert: Close-All 140-char truncation cap,
       `undefined` / `null` / `"undefined"` / `"null"` -> `""`, `AbortError` ->
       `trade.closeAllAborted`, `TimeoutError` -> `orderEntry.errors.statusUnknown`,
-      `catchToEmpty`; Chart TP/SL drag 200-char cap, `apiErrors.invalidResponse`
-      translation, and `errors.modifyFailed` fallback; and
-      `PlaceOrderPanel.detailText` masking + dotted-key placeholder suppression
+      `catchToEmpty`; Chart TP/SL drag 200-char cap, `apiErrors.generic`
+      translation (when display is `"apiErrors.generic"` and code fallback
+      yields nothing), `apiErrors.invalidResponse` translation, and
+      `errors.modifyFailed` fallback (e.g. `"Unknown API Error"`); and
+      `PlaceOrderPanel.detailText` returning `""` for `null`/`undefined`/empty
+      input, masking sensitive tokens, and falling back to localized
+      `apiErrors.generic` for unknown, throwing, or `{placeholder}` dotted keys
 - [ ] `extractEntryErrorDetail` reuses `isGenericVenueErrorText` and
       `containsSensitiveErrorToken` without breaking any existing order-entry
       behavior
