@@ -19,6 +19,7 @@
   import { Decimal } from "decimal.js";
   import { get } from "svelte/store";
   import { activeExchange, type TpSlOrder } from "../../services/exchange";
+  import { logger } from "../../services/logger";
   import { resolveTpSlDragOrderId } from "../../services/tpslNormalize";
   import { formatVenueActionError } from "../../utils/errorUtils";
   import { _ } from "../../locales/i18n";
@@ -217,6 +218,12 @@
       },
     );
     if (!resolution.ok) {
+      logger.warn("api", "TP/SL edit update refused locally", {
+        orderId: candidateOrderId,
+        symbol: order.symbol,
+        planType: order.planType,
+        reason: resolution.reason,
+      });
       error = get(_)("trade.tpSlEditUnresolvableId", { values: { field } });
       return;
     }
@@ -256,11 +263,36 @@
     // Choke point for both paths: a second confirm queued before the dialog
     // teardown flushes must not open a second flight.
     if (loading) return;
+
+    // Re-validate against dispatch-time venue/paper mode so an id accepted
+    // under paper or Bitget before confirmation cannot be dispatched to live
+    // Bitunix if the active account/mode changed while the dialog was open.
+    const dispatchExchange = activeExchange();
+    const dispatchCheck = resolveTpSlDragOrderId(
+      snapshot.orderId,
+      snapshot.planType === "PROFIT" ? "tp" : "sl",
+      undefined,
+      {
+        requireNumeric: !paperState.enabled && dispatchExchange.id === "bitunix",
+      },
+    );
+    if (!dispatchCheck.ok) {
+      const field = snapshot.planType === "PROFIT" ? "TP" : "SL";
+      logger.warn("api", "TP/SL edit dispatch refused locally", {
+        orderId: snapshot.orderId,
+        symbol: snapshot.symbol,
+        planType: snapshot.planType,
+        reason: dispatchCheck.reason,
+      });
+      error = get(_)("trade.tpSlEditUnresolvableId", { values: { field } });
+      return;
+    }
+
     loading = true;
     error = "";
 
     try {
-      await activeExchange().trading.modifyTpSlOrder({
+      await dispatchExchange.trading.modifyTpSlOrder({
         ...snapshot,
         // Read now, not at Save: the confirmation dialog sits in between.
         context: snapshot.context

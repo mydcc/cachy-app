@@ -105,6 +105,7 @@ vi.mock("./ModalFrame.svelte", async () => ({
 import TpSlEditModal from "./TpSlEditModal.svelte";
 import { marketState } from "../../stores/market.svelte";
 import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
+import { logger } from "../../services/logger";
 import { BitunixApiError } from "../../services/trade/tradeErrors";
 
 const OPEN_POSITION = {
@@ -474,14 +475,18 @@ describe("BUG-0666 — saving the edit modal obeys the modify-order policy", () 
 });
 
 describe("BUG-0983 — synthetic leg id refusal and unified venue error formatting", () => {
+    let warnSpy: ReturnType<typeof vi.spyOn>;
+
     beforeEach(() => {
         positions.current = [OPEN_POSITION];
         exchangeControl.id = "bitunix";
         paperControl.enabled = false;
         confirmationPolicyStore.reset();
+        warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
     });
 
     afterEach(() => {
+        warnSpy.mockRestore();
         confirmationPolicyStore.reset();
     });
 
@@ -513,6 +518,12 @@ describe("BUG-0983 — synthetic leg id refusal and unified venue error formatti
         expect(slError).toContain("Cannot update SL: order reference is unavailable.");
         expect(slError).not.toContain("{field}");
         expect(slError).not.toContain("from chart");
+        expect(warnSpy).toHaveBeenCalledWith("api", "TP/SL edit update refused locally", {
+            orderId: "abc-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            reason: "unresolvable-synthetic-leg-id",
+        });
 
         // Unmount and verify TP leg refusal interpolates "TP"
         if (component) unmount(component);
@@ -580,12 +591,120 @@ describe("BUG-0983 — synthetic leg id refusal and unified venue error formatti
         saveButton().click();
         await settleAsync();
 
+        expect(modifyTpSlOrder).toHaveBeenCalledTimes(1);
         expect(modifyTpSlOrder).toHaveBeenCalledWith(
             expect.objectContaining({
                 orderId: "paper-tpsl-3",
                 planType: "LOSS",
             }),
         );
+    });
+
+    it("falls back through id and planId when orderId is empty and refuses when all ids are empty", async () => {
+        // 1. orderId empty -> id fallback strips synthetic suffix
+        render({
+            orderId: "",
+            id: "9001-sl",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledTimes(1);
+        expect(modifyTpSlOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "9001",
+                planType: "LOSS",
+            }),
+        );
+
+        // 2. orderId and id empty -> planId fallback strips synthetic suffix
+        modifyTpSlOrder.mockClear();
+        if (component) unmount(component);
+        component = null;
+        render({
+            orderId: "",
+            planId: "9002-tp",
+            symbol: "BTCUSDT",
+            planType: "PROFIT",
+            triggerPrice: "110",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledTimes(1);
+        expect(modifyTpSlOrder).toHaveBeenCalledWith(
+            expect.objectContaining({
+                orderId: "9002",
+                planType: "PROFIT",
+            }),
+        );
+
+        // 3. All candidate ids empty -> local refusal with empty-order-id reason
+        modifyTpSlOrder.mockClear();
+        warnSpy.mockClear();
+        if (component) unmount(component);
+        component = null;
+        render({
+            orderId: "",
+            id: "",
+            planId: "",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(host.textContent ?? "").toContain("Cannot update SL: order reference is unavailable.");
+        expect(warnSpy).toHaveBeenCalledWith("api", "TP/SL edit update refused locally", {
+            orderId: "",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            reason: "empty-order-id",
+        });
+    });
+
+    it("re-validates the resolved order id at dispatch time if venue or paper mode changes before confirm", async () => {
+        confirmationPolicyStore.setRequired("modify-order", true);
+        paperControl.enabled = true;
+
+        render({
+            orderId: "paper-tpsl-3",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "90",
+            status: "NEW",
+        });
+        saveButton().click();
+        await settleAsync();
+
+        const confirmBtn = dialogButton(lookup("settings.confirmations.dialog.confirm"));
+        expect(confirmBtn).not.toBeNull();
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+
+        // Switch from paper mode to live Bitunix while the confirmation dialog is open
+        paperControl.enabled = false;
+        exchangeControl.id = "bitunix";
+        warnSpy.mockClear();
+
+        confirmBtn!.click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).not.toHaveBeenCalled();
+        expect(host.textContent ?? "").toContain("Cannot update SL: order reference is unavailable.");
+        expect(warnSpy).toHaveBeenCalledWith("api", "TP/SL edit dispatch refused locally", {
+            orderId: "paper-tpsl-3",
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            reason: "non-numeric-live-order-id",
+        });
     });
 
     it("preserves sourceOrderId precedence and numeric stripLegSuffix fallback on happy paths", async () => {
