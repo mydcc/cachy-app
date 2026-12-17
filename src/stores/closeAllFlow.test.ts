@@ -129,6 +129,20 @@ describe("closeAllFlow", () => {
         );
     });
 
+    it("FEAT-0986: reports actual service closedCount in account-wide success toast while preserving confirmed count", async () => {
+        positionsMock.list = [position("BTCUSDT")] as never[];
+        showMock.mockResolvedValue(true);
+        closeAllMock.mockResolvedValueOnce({ closedCount: 3, responses: [{}, {}, {}] });
+
+        const outcome = await confirmAndCloseAllPositions();
+
+        expect(outcome).toEqual({ confirmed: 1 });
+        expect(toastMock.showToast).toHaveBeenCalledWith(
+            'trade.closeAllSuccess {"count":"3"}',
+            "success",
+        );
+    });
+
     it("runs nothing when the trader cancels", async () => {
         positionsMock.list = [position("BTCUSDT")] as never[];
         showMock.mockResolvedValue(false);

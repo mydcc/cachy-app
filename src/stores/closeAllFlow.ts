@@ -170,13 +170,21 @@ export async function confirmAndCloseAllPositions(
         // position's plans, and a cached stop on a position that no longer
         // exists is worse than no stop at all.
         tpSlState.invalidate();
-        if (inScope.length === 0 && (closedCount === undefined || closedCount === 0)) {
+        if (
+            (inScope.length === 0 && (closedCount === undefined || closedCount === 0)) ||
+            (!scopedSymbol && closedCount === 0)
+        ) {
             uiState.showToast(t("trade.closeAllEmpty"), "info");
             return null;
         }
-        const reportedCount = inScope.length > 0 ? inScope.length : (closedCount ?? 0);
-        uiState.showToast(t("trade.closeAllSuccess", { count: String(reportedCount) }), "success");
-        return { confirmed: reportedCount };
+        const confirmedCount = inScope.length > 0 ? inScope.length : (closedCount ?? 0);
+        // Account-wide close-all reconciles against the live exchange book, so
+        // the toast reports the actual closedCount when provided rather than
+        // under-reporting stale cached exposure; `confirmed` keeps the
+        // confirmation count the trader agreed to.
+        const toastCount = !scopedSymbol && closedCount !== undefined ? closedCount : confirmedCount;
+        uiState.showToast(t("trade.closeAllSuccess", { count: String(toastCount) }), "success");
+        return { confirmed: confirmedCount };
     } catch {
         // Partial runs close some legs before failing: their cached stops
         // would otherwise linger as ghosts. Invalidating drops the still
