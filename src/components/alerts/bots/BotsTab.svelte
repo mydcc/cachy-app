@@ -1919,7 +1919,7 @@
                                         </span>
                                     {/if}
                                 </th>
-                                <td>{bot.symbol}</td>
+                                <td class="control-table-nowrap">{bot.symbol}</td>
                                 <td>{$_(`rules.sentence.orderSide.${bot.action.order?.side ?? "buy"}`)}</td>
                                 <td>
                                     <span
@@ -1942,7 +1942,7 @@
                                     {/if}
                                 </td>
                                 <td
-                                    class="control-table-condition control-table-muted col-wide"
+                                    class="control-table-condition sentence control-table-muted col-wide"
                                     title={sentenceOf(bot)}
                                     data-testid={`bot-condition-${bot.id}`}
                                 >
@@ -2141,7 +2141,7 @@
                                         · {view.filledCount} / {g.level_count}
                                     </span>
                                 </th>
-                                <td>{g.symbol}</td>
+                                <td class="control-table-nowrap">{g.symbol}</td>
                                 <td class="col-wide">{g.side === "long" ? $_("settings.automation.grid.sideLong") : g.side === "short" ? $_("settings.automation.grid.sideShort") : $_("settings.automation.grid.sideNeutral")}</td>
                                 <td>
                                     <span

@@ -19,7 +19,7 @@
  * FEAT-0685 — the window type scale is one contract across two files.
  *
  * `themes.css` holds the literals in `--type-*` and the root's `--text-*` reads
- * them; the window frame re-composes the six `--text-*` tokens with the window's
+ * them; the window frame re-composes every `--text-*` token with the window's
  * own factor. The re-composition has to happen in the frame, because a custom
  * property's `var()` is substituted on the element that *declares* it: a factor
  * set on the frame's content can never reach a token already resolved at the
@@ -40,8 +40,8 @@ const FRAME = readFileSync(
     "utf-8",
 );
 
-/** The six steps of the scale, Tailwind v4's own `--text-*` names. */
-const SIZES = ["xs", "sm", "base", "lg", "xl", "2xl"] as const;
+/** The steps of the scale: Tailwind v4's own `--text-*` names plus FEAT-0990's `2xs` micro step. */
+const SIZES = ["2xs", "xs", "sm", "base", "lg", "xl", "2xl"] as const;
 
 describe("FEAT-0685 — the window type scale", () => {
     it("keeps a literal for every size, and reads it from the root tokens", () => {

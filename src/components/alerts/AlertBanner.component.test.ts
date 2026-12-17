@@ -38,10 +38,16 @@ afterEach(() => {
     host.remove();
 });
 
-function render(): HTMLElement {
+function render(
+    props: { role?: string; testid?: string; class?: string } = {
+        role: "alert",
+        testid: "cc-engine-warning",
+        class: "cc-engine-warning",
+    },
+): HTMLElement {
     component = mount(AlertBanner, {
         target: host,
-        props: { role: "alert", testid: "cc-engine-warning", class: "cc-engine-warning", children },
+        props: { ...props, children },
     }) as never;
     flushSync();
     return host;
@@ -59,5 +65,22 @@ describe("AlertBanner", () => {
         expect(banner!.classList.contains("cc-engine-warning")).toBe(true);
         expect(banner!.textContent).toContain("The engine cannot evaluate right now.");
         expect(banner!.textContent).toContain("Stored rules are untouched.");
+    });
+
+    it("passes the caller's role through instead of fixing one (suspended rules are a status, not an alert)", () => {
+        render({ role: "status", class: "engine-warning" });
+
+        const banner = host.querySelector(".banner--warning");
+        expect(banner!.getAttribute("role")).toBe("status");
+        expect(banner!.classList.contains("engine-warning")).toBe(true);
+    });
+
+    it("leaves out the test id and the role when the caller sets none", () => {
+        render({});
+
+        const banner = host.querySelector(".banner--warning");
+        expect(banner).not.toBeNull();
+        expect(banner!.hasAttribute("data-testid")).toBe(false);
+        expect(banner!.hasAttribute("role")).toBe(false);
     });
 });

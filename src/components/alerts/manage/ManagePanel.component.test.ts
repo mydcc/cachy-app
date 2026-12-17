@@ -663,6 +663,19 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(details!.closest("tr")?.classList.contains("alert-details-row")).toBe(true);
   });
 
+  it("keeps the note reachable in the narrow layout when the rule has no sentence", () => {
+    seedRules([rule({ conditions: { kind: "bogus" } as never, note: "watch the level" })]);
+    const el = render();
+
+    // The note under the name is hidden below the breakpoint, so the details
+    // row has to carry it even though there is no sentence to repeat.
+    expect(el.querySelector('[data-testid^="alert-condition-full-"]')).toBeNull();
+    const details = el.querySelector('[data-testid^="alert-details-"]');
+    expect(details).not.toBeNull();
+    expect(details!.closest("tr")?.classList.contains("alert-details-row")).toBe(true);
+    expect(details!.textContent).toContain("watch the level");
+  });
+
   it("FEAT-0543: shows the intrabar evaluation mode", () => {
     seedRules([
       rule({ conditions: PRICE_CROSS, evaluation_mode: "intrabar" }),

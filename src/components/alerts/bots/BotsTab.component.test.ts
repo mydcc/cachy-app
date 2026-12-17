@@ -740,6 +740,18 @@ describe("BotsTab order intent", () => {
     expect(sideCell!.classList.contains("col-wide")).toBe(false);
   });
 
+  it("lets a bot's full condition wrap and keeps its symbol on one line", () => {
+    storedRules = [bot()];
+    render();
+
+    const condition = host.querySelector('[data-testid="bot-condition-bot-1"]');
+    expect(condition).not.toBeNull();
+    // `.sentence` is the stylesheet's exception to the 11rem cap on the cell.
+    expect(condition!.classList.contains("sentence")).toBe(true);
+    const symbolCell = host.querySelector('[data-testid="bot-row-bot-1"] td');
+    expect(symbolCell!.classList.contains("control-table-nowrap")).toBe(true);
+  });
+
   const twoBots = () => [
     bot(),
     { ...bot(), id: "bot-2", name: "Pullback bot" },

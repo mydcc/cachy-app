@@ -108,7 +108,7 @@
      * exception in the other direction: in the wide layout it shows in full
      * (`.sentence`), the details row repeats it only in the narrow one.
      */
-    .control-table-wrap :global(td:nth-child(2)),
+    .control-table-wrap :global(td.control-table-nowrap),
     .control-table-wrap :global(td.control-table-mono),
     .control-table-wrap :global(th.control-table-mono),
     .control-table-wrap :global(.status-badge),

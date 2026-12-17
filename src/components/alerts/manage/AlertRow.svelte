@@ -321,7 +321,7 @@
     </td>
 </tr>
 {/if}
-{#if row.sentence !== null}
+{#if row.sentence !== null || row.note}
 <tr class="details-row alert-details-row">
     <td colspan="8">
         <details class="row-details" data-testid={`alert-details-${row.id}`}>
