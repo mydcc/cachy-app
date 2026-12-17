@@ -2198,11 +2198,16 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     expect(remove.disabled).toBe(false);
     expect(remove.getAttribute("aria-disabled")).toBe("true");
     expect(remove.getAttribute("aria-busy")).toBe("true");
+    // As a real start does: the grid runs, so its Start button is gone.
+    writeGridState("grid-live", { status: "active", openSlots: [], liveAccountId: activeAccount()!.id });
+    alertState.gridsVersion += 1;
     finish({ ok: true });
     await vi.waitFor(() => expect(dialog()).toBeNull());
-    // FEAT-0982 — the confirmed start closes the question; focus returns to the button that asked.
-    await Promise.resolve();
-    expect(document.activeElement).toBe(row);
+    // FEAT-0982 — focus lands on the grid's row, not on the page.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(host.querySelector('[data-testid="grid-select-grid-live"]')),
+    );
+    expect(row.isConnected).toBe(false);
   });
 
   it("shows on the row a refusal that arrives after the account was left", async () => {

@@ -136,8 +136,10 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
     target.remove();
   });
 
+  const refusedSpy = vi.fn();
+
   function render(): HTMLElement {
-    component = mount(TradeSection, { target, props: { onOpenDesk: openDeskSpy } });
+    component = mount(TradeSection, { target, props: { onOpenDesk: openDeskSpy, onRefused: refusedSpy } });
     flushSync();
     return target;
   }
@@ -406,6 +408,8 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
       expect(byTestId(el, "trade-refusal").textContent).toContain(`\`${en.settings.automation.size}\``);
       expect(byTestId(el, "trade-refusal").textContent).not.toContain("action.order.size");
       expect(input(el, "trade-size").getAttribute("aria-invalid")).toBe("true");
+      // FEAT-0982 — the panel is told, so it can move focus to that field.
+      expect(refusedSpy).toHaveBeenCalledTimes(1);
       expect(el.querySelector('[data-testid="trade-done"]')).toBeNull();
     });
 

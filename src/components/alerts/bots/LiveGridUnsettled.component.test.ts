@@ -199,6 +199,19 @@ describe("BUG-0883 — the order that halts a live grid", () => {
     expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-18$/);
   });
 
+  it("FEAT-0982: goes on from a settled order in the middle, not back to the first", async () => {
+    const [second, third] = ["v-18", "v-19"].map((orderId) => ({ ...order, orderId }));
+    setGridOrderSettler(vi.fn(async () => true));
+    publishUnsettledGridOrders([order, second, third]);
+    flushSync();
+
+    buttons().filter((b) => b.textContent?.trim() === text.action)[1].click();
+    flushSync();
+    click(text.execute);
+
+    await vi.waitFor(() => expect(document.activeElement?.id).toMatch(/^unsettled-action-.*-v-19$/));
+  });
+
   it("FEAT-0982: leaves focus where the trader moved it while settling", async () => {
     let finish: (done: boolean) => void = () => {};
     setGridOrderSettler(vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve))));

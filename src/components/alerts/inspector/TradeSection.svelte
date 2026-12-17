@@ -185,6 +185,7 @@
                 field: tradeFieldOf(corePath),
                 path: corePath,
             };
+            if (refusal.field) onRefused?.();
             return;
         }
         // A vanished alert or an unreadable store each carry their own key,

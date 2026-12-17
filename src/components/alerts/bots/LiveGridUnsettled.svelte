@@ -57,6 +57,7 @@
         confirmId = null;
         failedId = null;
         busyId = orderId;
+        const at = orders.findIndex((o) => o.orderId === orderId);
         try {
             if (!(await settleGridOrder(orderId))) failedId = orderId;
         } catch (e) {
@@ -67,8 +68,10 @@
             flushSync();
             // A failure goes back to the button that asked, a settled order hands
             // on to the next one. Focus the trader moved elsewhere stays there.
-            // The settled order can still be listed, and its button goes with it.
-            const next = failedId === orderId ? orderId : orders.find((o) => o.orderId !== orderId)?.orderId;
+            // The settled order can still be listed, and its button goes with it,
+            // so the next one is read from the list without it.
+            const rest = orders.filter((o) => o.orderId !== orderId);
+            const next = failedId === orderId ? orderId : (rest[at] ?? rest[0])?.orderId;
             const button = next ? document.getElementById(`unsettled-action-${instanceId}-${next}`) : null;
             const active = document.activeElement;
             if (button && (!active || active.contains(button))) button.focus();
