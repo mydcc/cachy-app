@@ -1,5 +1,5 @@
 ---
-id: BUG-0976
+id: BUG-0979
 title: Bitunix close-position API action emits reduceOnly=true without tradeSide or positionId
 type: bug
 status: specced
@@ -12,7 +12,7 @@ adr: none
 depends_on: []
 ---
 
-# BUG-0976 — Bitunix close-position API action emits reduceOnly=true without tradeSide or positionId
+# BUG-0979 — Bitunix close-position API action emits reduceOnly=true without tradeSide or positionId
 
 ## Symptom
 

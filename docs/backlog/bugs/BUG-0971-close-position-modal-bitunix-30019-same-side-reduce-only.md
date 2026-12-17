@@ -113,11 +113,11 @@ venue's real reason.
   from BUG-0062/0063.
 - BUG-0972 (unreadable submit button contrast).
 - BUG-0970 (account-wide close-all without symbol).
-- BUG-0976 (latent unused `/api/orders` `close-position` route shape in `bitunixBodies.ts` / `venueBodies.ts`).
+- BUG-0979 (latent unused `/api/orders` `close-position` route shape in `bitunixBodies.ts` / `venueBodies.ts`).
 
 ## Links
 
 - BUG-0062, BUG-0063 — Bitunix close side/tradeSide/positionId contract
 - BUG-0970 — account-wide close-all failure from the 2026-12-15 session
-- BUG-0976 — Bitunix `close-position` API action emits `reduceOnly=true` without `tradeSide` or `positionId`
+- BUG-0979 — Bitunix `close-position` API action emits `reduceOnly=true` without `tradeSide` or `positionId`
 - `docs/bitunix-api/07_trade.md`, `docs/bitunix-api/09_error_codes.md`
