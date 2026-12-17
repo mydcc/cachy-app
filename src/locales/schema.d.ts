@@ -4457,6 +4457,7 @@ export type TranslationKey =
   | "orderGate.fields.takeProfit"
   | "orderGate.fields.takeProfits"
   | "orderGate.fields.tpSlAtEntry"
+  | "orderGate.fields.tradeSide"
   | "orderGate.fields.confirmation"
   | "orderGate.fieldsBare.takeProfit"
   | "orderGate.fieldsBare.stopLoss"

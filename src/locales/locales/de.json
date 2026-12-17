@@ -5229,6 +5229,7 @@
       "takeProfit": "der Take-Profit",
       "takeProfits": "die Take-Profit-Ziele",
       "tpSlAtEntry": "der TP/SL am Einstieg",
+      "tradeSide": "die Handelsseite",
       "confirmation": "Bestätigung"
     },
     "fieldsBare": {

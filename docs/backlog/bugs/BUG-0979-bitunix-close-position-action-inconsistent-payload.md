@@ -66,12 +66,18 @@ Either:
    `tradeSide: "CLOSE"` + required `positionId` + `reduceOnly: false` contract.
    Never flip `reduceOnly` to `false` without requiring `tradeSide: "CLOSE"`
    and `positionId`.
+3. Add server-side schema/codec validation on `/api/orders` `place-order`
+   (`PlaceOrderSchema` / Bitunix codec) rejecting `tradeSide: "CLOSE"` when
+   paired with `reduceOnly: true` or missing `positionId` (defense-in-depth
+   mirroring the client `orderGate` guard from BUG-0971).
 
 ## Acceptance criteria
 
 - [ ] Either no unused Bitunix `close-position` path remains, or a Bitunix
       `close-position` payload requires `tradeSide: "CLOSE"` + `positionId`
       and emits `reduceOnly: false`
+- [ ] Server-side Bitunix `place-order` validation rejects `tradeSide: "CLOSE"`
+      with `reduceOnly: true` or missing `positionId`
 - [ ] Codec and route tests (`bitunixBodies.test.ts`, `venueBodies.test.ts`,
       `exchangeCodecs.prop.test.ts`) verify the chosen contract
 

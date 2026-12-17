@@ -1358,6 +1358,17 @@ class OrderGate {
         // (flash-close-position, close-all-positions) carry no such field —
         // they are close-only by construction, and `tradeSide: "CLOSE"`
         // covers the place-order shape.
+        // Non-reduce `place-order` intents must never smuggle `tradeSide: "CLOSE"`
+        // past the reduce-lane identity and `positionAmount` ceiling checks.
+        if (
+            payload.type === "place-order" &&
+            payload.tradeSide === "CLOSE" &&
+            kind !== "reduce"
+        ) {
+            checked.push("tradeSide");
+            return mismatch("tradeSide", "OPEN", "CLOSE");
+        }
+
         if (kind === "reduce" && payload.type === "place-order") {
             checked.push("reduceOnly");
             const isReduceOnly = payload.reduceOnly === true;
@@ -1387,7 +1398,11 @@ class OrderGate {
                     return missing("positionId");
                 }
                 checked.push("positionAmount");
-                if (displayed.positionAmount === undefined || !displayed.positionAmount.isFinite() || displayed.positionAmount.lte(0)) {
+                if (
+                    !Decimal.isDecimal(displayed.positionAmount) ||
+                    !displayed.positionAmount.isFinite() ||
+                    displayed.positionAmount.lte(0)
+                ) {
                     return missing("positionAmount");
                 }
             }

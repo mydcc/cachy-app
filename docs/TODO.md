@@ -1390,3 +1390,20 @@ FEAT-0809 lands. No performance claims anywhere in the library.
 **Decided 2026-11-23:** 8–12 templates with entries and the exit each source
 describes (FEAT-0809 is done), chapter citations, proper names with localized
 descriptions. Details in FEAT-0818.
+
+## 38. Live Bitunix verification for BUG-0971 (close-position dialog + partial close)
+
+**From:** [`BUG-0971`](backlog/bugs/BUG-0971-close-position-modal-bitunix-30019-same-side-reduce-only.md) (PR #5010).
+
+**Why it is here:** Agents never place live orders, while PR #5010 flips `BUG-0971`
+to `status: done` on merge (required by CI). The live account-holder check still
+needs a tracked place until verified on Bitunix live.
+
+**Action needed (account holder):**
+- Open a small Bitunix live position and close it via the Positions tab's
+  close-position dialog (both partial close and 100 % close) to confirm Bitunix
+  accepts `side` (position side) + `tradeSide: "CLOSE"` + `positionId` +
+  `reduceOnly: false` without error 30019.
+- Note any live resting-close `modifyOrder` margin refusals (if observed, derive
+  reduce-only exemption from `tradeSide`/grid `clientId` in a follow-up).
+- Once verified, mark this entry resolved (`✅`).

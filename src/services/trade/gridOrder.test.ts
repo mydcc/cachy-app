@@ -65,7 +65,11 @@ describe("gridOrder lane", () => {
         });
 
         expect(seen).toHaveLength(1);
-        const intent = seen[0] as { kind: string; payload: Record<string, unknown> };
+        const intent = seen[0] as {
+            kind: string;
+            payload: Record<string, unknown>;
+            displayed: { positionId?: string; positionAmount?: Decimal };
+        };
         expect(intent.kind).toBe("reduce");
         expect(intent.payload).toMatchObject({
             type: "place-order",
@@ -76,6 +80,8 @@ describe("gridOrder lane", () => {
             positionId: "pos-1",
             reduceOnly: false,
         });
+        expect(intent.displayed.positionId).toBe("pos-1");
+        expect(intent.displayed.positionAmount?.toString()).toBe("1");
     });
 
     it("sends SELL with reduceOnly=false on a Bitunix short close leg (BUG-0971)", async () => {
@@ -99,7 +105,11 @@ describe("gridOrder lane", () => {
         });
 
         expect(seen).toHaveLength(1);
-        const intent = seen[0] as { kind: string; payload: Record<string, unknown> };
+        const intent = seen[0] as {
+            kind: string;
+            payload: Record<string, unknown>;
+            displayed: { positionId?: string; positionAmount?: Decimal };
+        };
         expect(intent.kind).toBe("reduce");
         expect(intent.payload).toMatchObject({
             type: "place-order",
@@ -110,6 +120,8 @@ describe("gridOrder lane", () => {
             positionId: "pos-2",
             reduceOnly: false,
         });
+        expect(intent.displayed.positionId).toBe("pos-2");
+        expect(intent.displayed.positionAmount?.toString()).toBe("1");
     });
 
     it("lets Bitget UTA close fields win for both hedge and one-way close legs", async () => {

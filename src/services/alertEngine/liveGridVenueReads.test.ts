@@ -345,7 +345,7 @@ describe("FEAT-0904 — the final funding of a closed position", () => {
     expect(closedPositionFundingOf(bare, "2", { side: "long" })).toBeUndefined();
   });
 
-  it("classifies side-less non-grid app closes with reduceOnly=false via tradeSide=CLOSE", () => {
+  it("uses opportunistic tradeSide=CLOSE fallback when a venue row carries it without side (otherwise fails closed)", () => {
     const longClose = venueTradesOf(
       { data: [{ tradeId: "t1", qty: "1", price: "100", ctime: "1000", reduceOnly: false, tradeSide: "CLOSE" }] },
       { positionSide: "long" },
@@ -357,6 +357,13 @@ describe("FEAT-0904 — the final funding of a closed position", () => {
       { positionSide: "short" },
     );
     expect(shortClose[0]?.side).toBe("BUY");
+
+    expect(() =>
+      venueTradesOf(
+        { data: [{ tradeId: "t2b", qty: "1", price: "100", ctime: "1000", reduceOnly: false }] },
+        { positionSide: "long" },
+      ),
+    ).toThrow("trades-side-unknown");
   });
 
   it("prefers reduceOnly=true over tradeSide=OPEN so a closing fill is never flipped to an opening", () => {

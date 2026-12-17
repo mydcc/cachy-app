@@ -5301,6 +5301,7 @@
       "takeProfit": "the take profit",
       "takeProfits": "the take-profit targets",
       "tpSlAtEntry": "the take profit / stop loss on entry",
+      "tradeSide": "the trade side",
       "confirmation": "Confirmation"
     },
     "fieldsBare": {
