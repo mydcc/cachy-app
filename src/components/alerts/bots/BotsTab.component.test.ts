@@ -725,6 +725,21 @@ describe("BotsTab order intent", () => {
     );
   });
 
+  it("keeps a bot side and missing stop visible in the narrow layout", () => {
+    storedRules = [bot()];
+    render();
+
+    const row = host.querySelector<HTMLElement>('[data-testid="bot-row-bot-1"]');
+    expect(row).not.toBeNull();
+    const badge = host.querySelector('[id="bot-no-stop-bot-1"]');
+    expect(badge).not.toBeNull();
+    expect(badge!.closest("td")?.classList.contains("col-wide")).toBe(false);
+    const sideLabel = translation(en as Record<string, unknown>, "rules.sentence.orderSide.buy");
+    const sideCell = [...row!.querySelectorAll("td")].find((td) => td.textContent?.trim() === sideLabel);
+    expect(sideCell).toBeDefined();
+    expect(sideCell!.classList.contains("col-wide")).toBe(false);
+  });
+
   const twoBots = () => [
     bot(),
     { ...bot(), id: "bot-2", name: "Pullback bot" },
@@ -2351,6 +2366,18 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     const mode = (id: string) => host.querySelector(`[data-testid="control-grid-mode-${id}"]`)?.textContent?.trim();
     expect(mode("grid-live")).toBe(t("botsList.grid.mode.live"));
     expect(mode("grid-a")).toBe(t("botsList.grid.mode.paper"));
+  });
+
+  it("names the grid direction in the narrow-layout line under the name", () => {
+    saveGrid(grid("grid-a"));
+    render();
+    showBotView("grids");
+
+    const row = host.querySelector<HTMLElement>('[data-testid="control-grid-row-grid-a"]');
+    expect(row).not.toBeNull();
+    const narrow = row!.querySelector(".col-narrow.grid-spacing-label");
+    expect(narrow).not.toBeNull();
+    expect(narrow!.textContent).toContain(t("settings.automation.grid.sideLong"));
   });
 
   it("withdraws an open question when live grids are switched off or the account changes", () => {

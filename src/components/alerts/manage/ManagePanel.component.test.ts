@@ -651,6 +651,18 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     ]);
   });
 
+  it("shows the note under the name and marks the details row as narrow-only", () => {
+    seedRules([rule({ note: "watch the level" })]);
+    const el = render();
+
+    const note = el.querySelector('[data-testid^="alert-note-"]');
+    expect(note).not.toBeNull();
+    expect(note!.textContent).toBe("watch the level");
+    const details = el.querySelector('[data-testid^="alert-details-"]');
+    expect(details).not.toBeNull();
+    expect(details!.closest("tr")?.classList.contains("alert-details-row")).toBe(true);
+  });
+
   it("FEAT-0543: shows the intrabar evaluation mode", () => {
     seedRules([
       rule({ conditions: PRICE_CROSS, evaluation_mode: "intrabar" }),

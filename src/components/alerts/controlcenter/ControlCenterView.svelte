@@ -45,6 +45,7 @@
     import ManagePanel from "../manage/ManagePanel.svelte";
     import BotsTab from "../bots/BotsTab.svelte";
     import AlertFilters from "../manage/AlertFilters.svelte";
+    import AlertBanner from "../AlertBanner.svelte";
     import { NO_FILTERS, type ManageFilters, type ManageSort } from "../manage/manageView";
     import AlertPanelView from "../AlertPanelView.svelte";
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
@@ -375,9 +376,9 @@
       "Armed". The open inspector says so itself.
     -->
     {#if alertState.engineStatus === "failed" && !inspectorOpen}
-        <div class="cc-engine-warning" role="alert" data-testid="cc-engine-warning">
+        <AlertBanner class="cc-engine-warning" role="alert" testid="cc-engine-warning">
             {$_("dashboard.alerts.engineUnavailableHint")}
-        </div>
+        </AlertBanner>
     {/if}
 
     <AlertFilters
@@ -516,6 +517,7 @@
     }
     .cc-header {
         display: flex;
+        flex-wrap: wrap;
         align-items: flex-end;
         justify-content: space-between;
         gap: var(--space-4);
@@ -540,13 +542,9 @@
         font-weight: 650;
         letter-spacing: -0.02em;
     }
-    .cc-engine-warning {
+    /* FEAT-0990 — the banner itself is AlertBanner; the desk only owns flex-shrink. */
+    :global(.cc-engine-warning) {
         flex-shrink: 0;
-        padding: var(--space-2) var(--space-3);
-        border: 1px solid var(--warning-color);
-        border-radius: var(--radius-sm);
-        color: var(--text-primary);
-        font-size: 0.78rem;
     }
     .cc-paper-badge,
     .cc-live-badge {
@@ -557,7 +555,7 @@
         border: 1px solid var(--warning-ink);
         border-radius: var(--radius-sm);
         color: var(--warning-ink);
-        font-size: 0.62rem;
+        font-size: var(--text-2xs);
         font-weight: 700;
         letter-spacing: 0.08em;
     }
@@ -619,6 +617,7 @@
         display: flex;
         align-items: center;
         gap: var(--space-2);
+        margin-inline-start: auto;
     }
     .cc-log-toggle {
         background: none;

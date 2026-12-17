@@ -259,6 +259,7 @@
    * already resolved here at the root — which is why composing them here left
    * the control inert. Outside a window these are exactly what they always were.
    */
+  --type-2xs: 0.7rem;
   --type-xs: 0.75rem;
   --type-sm: 0.875rem;
   --type-base: 1rem;
@@ -266,6 +267,7 @@
   --type-xl: 1.25rem;
   --type-2xl: 1.5rem;
 
+  --text-2xs: var(--type-2xs);
   --text-xs: var(--type-xs);
   --text-sm: var(--type-sm);
   --text-base: var(--type-base);

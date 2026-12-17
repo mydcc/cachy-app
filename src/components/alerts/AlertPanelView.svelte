@@ -74,6 +74,7 @@
     import { logger } from "../../services/logger";
     import { isLiveGrid } from "../../services/alertEngine/botAccount";
     import RuleLifecycleFields from "./RuleLifecycleFields.svelte";
+    import AlertBanner from "./AlertBanner.svelte";
     import VetoSection from "./veto/VetoSection.svelte";
     import InspectorSection from "./inspector/InspectorSection.svelte";
     import Segmented from "./inspector/Segmented.svelte";
@@ -578,9 +579,9 @@
       evaluates them. In the shell, so it stays on screen whatever is open.
     -->
     {#if alertState.engineStatus === "failed"}
-        <div class="banner banner--warning" role="alert">
+        <AlertBanner role="alert" class="panel-banner">
             {$_("dashboard.alerts.engineUnavailableHint")}
-        </div>
+        </AlertBanner>
     {/if}
 
     <!--
@@ -783,9 +784,9 @@
                 onchange={() => (alertPanelState.gridTouched = true)}
             >
                 {#if gridHostFailed}
-                    <div class="banner banner--warning" role="alert">
+                    <AlertBanner role="alert" class="panel-banner">
                         {$_("dashboard.alerts.panel.gridLoadFailed")}
-                    </div>
+                    </AlertBanner>
                 {:else if GridHost}
                     <!-- Keyed on each start or load (FEAT-0853): a save that
                          reopens what it wrote, and one new grid replacing
@@ -815,9 +816,9 @@
                     <span class="starter-title">{$_(STARTER_LABEL_KEYS[alertPanelState.mode as StarterMode])}</span>
                 </div>
                 {#if starterLoadFailed}
-                    <div class="banner banner--warning" role="alert">
+                    <AlertBanner role="alert" class="panel-banner">
                         {$_("dashboard.alerts.panel.tabLoadFailed")}
-                    </div>
+                    </AlertBanner>
                 {:else if StarterComponent}
                     <StarterComponent symbol={alertPanelState.draft.symbol} />
                 {:else}
@@ -886,9 +887,9 @@
         {/if}
 
         {#if alertPanelState.coreUnavailable}
-            <div class="banner banner--warning" role="alert">
+            <AlertBanner role="alert" class="panel-banner">
                 {$_("dashboard.alerts.panel.coreUnavailable")}
-            </div>
+            </AlertBanner>
         {/if}
 
         <!--
@@ -896,7 +897,7 @@
           refused arm with nothing on screen explaining it is BUG-0382.
         -->
         {#if otherRefusals.length > 0}
-            <div class="banner banner--warning" role="alert">
+            <AlertBanner role="alert" class="panel-banner">
                 <strong>{$_("dashboard.alerts.panel.otherRefusals")}</strong>
                 <ul>
                     {#each otherRefusals as refusal (refusal.code + refusal.field)}
@@ -904,7 +905,7 @@
                         <li><span class="refusal-field" title={refusal.field}>{refusalFieldLabel(refusal.field, $_)}</span> — {refusalText(refusal, $_)}</li>
                     {/each}
                 </ul>
-            </div>
+            </AlertBanner>
         {/if}
 
         {#if building}
@@ -950,20 +951,9 @@
         color: var(--text-primary);
         font-size: var(--text-sm);
     }
-    .banner {
+    /* FEAT-0990 — the banner itself is AlertBanner; the panel only owns its margin. */
+    :global(.panel-banner) {
         margin: var(--space-2);
-        padding: var(--space-2) var(--space-3);
-        background: var(--bg-secondary);
-        border-radius: var(--radius-sm);
-        font-size: var(--text-xs);
-        line-height: 1.5;
-    }
-    .banner--warning {
-        border-left: 3px solid var(--warning-color, var(--border-color));
-    }
-    .banner ul {
-        margin: var(--space-1) 0 0 0;
-        padding-left: var(--space-4);
     }
 
     /* ---- header: identity of the rule and its evaluation anchor ---- */
@@ -990,7 +980,7 @@
         flex: none;
         padding: 0.1rem 0.45rem;
         border-radius: var(--radius-sm);
-        font-size: 0.65rem;
+        font-size: var(--text-2xs);
         font-weight: var(--font-bold);
         letter-spacing: 0.08em;
         text-transform: uppercase;
@@ -1032,6 +1022,7 @@
         white-space: nowrap;
     }
     .tool {
+        min-block-size: 1.5rem;
         padding: 0.15rem 0.5rem;
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
@@ -1168,7 +1159,7 @@
         border-top: 1px solid var(--border-color);
         background: var(--bg-secondary);
     }
-    .inspector-foot .banner {
+    .inspector-foot :global(.panel-banner) {
         margin: 0;
     }
     .sentence {
@@ -1177,7 +1168,7 @@
     }
     .sentence-label {
         color: var(--text-secondary);
-        font-size: 0.65rem;
+        font-size: var(--text-2xs);
         letter-spacing: 0.06em;
         text-transform: uppercase;
     }

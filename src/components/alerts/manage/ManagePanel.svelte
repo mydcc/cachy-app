@@ -65,6 +65,7 @@
     import AlertRow from "../manage/AlertRow.svelte";
     import FiringLog from "../manage/FiringLog.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
+    import AlertBanner from "../AlertBanner.svelte";
     import {
         buildFiringLog,
         buildManageRows,
@@ -454,7 +455,7 @@
   that for as long as it is true.
 -->
 {#if alertState.orphanReport && (alertState.orphanReport.suspended.length > 0 || alertState.orphanReport.withheld.length > 0)}
-    <div
+    <AlertBanner
         class="engine-warning"
         role={alertState.orphanReport.withheld.length > 0 ? "alert" : "status"}
     >
@@ -472,7 +473,7 @@
                 })}
             </p>
         {/if}
-    </div>
+    </AlertBanner>
 {/if}
 
 <!--
@@ -482,7 +483,7 @@
   its own line because "could not verify" must never be shown as "verified".
 -->
 {#if alertState.legacyMigrationReport && alertState.legacyMigrationReport.verdict !== "clean"}
-    <div class="engine-warning" role="alert">
+    <AlertBanner class="engine-warning" role="alert">
         {#if alertState.legacyMigrationReport.verdict === "unmigrated"}
             <p>
                 {$_("dashboard.alerts.legacyUnmigratedHint", {
@@ -492,7 +493,7 @@
         {:else}
             <p>{$_("dashboard.alerts.legacyUnverifiedHint")}</p>
         {/if}
-    </div>
+    </AlertBanner>
 {/if}
 
 <!--
@@ -503,7 +504,7 @@
   for as long as it is true.
 -->
 {#if alertState.drawingReport && (alertState.drawingReport.suspended.length > 0 || alertState.drawingReport.withheld.length > 0)}
-    <div
+    <AlertBanner
         class="engine-warning"
         role={alertState.drawingReport.withheld.length > 0 ? "alert" : "status"}
     >
@@ -521,7 +522,7 @@
                 })}
             </p>
         {/if}
-    </div>
+    </AlertBanner>
 {/if}
 
 <!--
@@ -605,14 +606,9 @@
 {/if}
 
 <style>
-    .engine-warning {
+    /* FEAT-0990 — the banner itself is AlertBanner; the panel only owns its margin. */
+    :global(.engine-warning) {
         margin-bottom: var(--space-4);
-        padding: var(--space-3);
-        background: var(--bg-secondary);
-        border-radius: var(--radius-sm);
-        border-left: 3px solid var(--warning-color, var(--border-color));
-        color: var(--text-primary);
-        font-size: 0.85rem;
     }
     .cutover-notice {
         margin-bottom: var(--space-4);

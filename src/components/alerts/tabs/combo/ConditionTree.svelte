@@ -253,7 +253,7 @@
         padding: 0 0.4rem;
         border-left: 2px solid var(--accent-ink);
         color: var(--accent-ink);
-        font-size: 0.65rem;
+        font-size: var(--text-2xs);
         font-weight: var(--font-bold);
         letter-spacing: 0.08em;
         text-transform: uppercase;

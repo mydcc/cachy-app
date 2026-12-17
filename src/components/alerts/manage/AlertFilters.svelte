@@ -229,6 +229,10 @@
         align-items: center;
         gap: var(--space-2);
         flex-shrink: 0;
+        /* FEAT-0990 — the alarm filters and sort are not offered for bots and
+           grids, but the bar keeps the height they take there, so the list
+           below does not jump when the desk tab changes. */
+        min-block-size: 2.625rem;
     }
     .search {
         flex: 1 1 12rem;

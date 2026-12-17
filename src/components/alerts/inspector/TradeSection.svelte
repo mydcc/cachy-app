@@ -567,6 +567,9 @@
         outline-offset: 1px;
     }
     .tool {
+        display: inline-flex;
+        align-items: center;
+        min-block-size: 1.5rem;
         margin-top: var(--space-2);
         padding: 0;
         border: none;

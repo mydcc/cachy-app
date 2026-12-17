@@ -1876,9 +1876,9 @@
                         <tr>
                             <th scope="col">{$_("settings.automation.editor.createName")}</th>
                             <th scope="col">{$_("settings.automation.editor.createSymbol")}</th>
-                            <th scope="col" class="col-wide">{$_("settings.automation.side")}</th>
+                            <th scope="col">{$_("settings.automation.side")}</th>
                             <th scope="col">{$_("dashboard.alerts.manageList.colStatus")}</th>
-                            <th scope="col" class="col-wide">{$_("settings.automation.stopDistance")}</th>
+                            <th scope="col">{$_("settings.automation.stopDistance")}</th>
                             <th scope="col" class="col-wide">{$_("settings.automation.editor.createEntry")}</th>
                             <th scope="col">{$_("dashboard.alerts.manageList.colActions")}</th>
                         </tr>
@@ -1920,7 +1920,7 @@
                                     {/if}
                                 </th>
                                 <td>{bot.symbol}</td>
-                                <td class="col-wide">{$_(`rules.sentence.orderSide.${bot.action.order?.side ?? "buy"}`)}</td>
+                                <td>{$_(`rules.sentence.orderSide.${bot.action.order?.side ?? "buy"}`)}</td>
                                 <td>
                                     <span
                                         class="status-badge"
@@ -1930,7 +1930,7 @@
                                         {$_(BOT_STATE_KEY[life.state])}
                                     </span>
                                 </td>
-                                <td class="col-wide">
+                                <td>
                                     {#if bot.action.order?.stop}
                                         <span class="control-table-mono">
                                             {bot.action.order.stop.distance}{bot.action.order.stop.basis === "percent_of_entry" ? "%" : ""}
@@ -2133,7 +2133,7 @@
                                         {$_(isLiveGrid(g) ? "botsList.grid.mode.live" : "botsList.grid.mode.paper")}
                                     </span>
                                     <span class="col-narrow grid-spacing-label">
-                                        {view.range.kind === "prices"
+                                        {g.side === "long" ? $_("settings.automation.grid.sideLong") : g.side === "short" ? $_("settings.automation.grid.sideShort") : $_("settings.automation.grid.sideNeutral")} · {view.range.kind === "prices"
                                             ? `${view.range.lower} – ${view.range.upper}`
                                             : $_("botsList.grid.relativeRangeShort", {
                                                   values: { below: view.range.below, above: view.range.above },
@@ -2555,7 +2555,7 @@
         display: block;
         margin-block-start: 0.15rem;
         color: var(--text-secondary);
-        font-size: 0.66rem;
+        font-size: var(--text-2xs);
     }
 
     .panel-popover {
@@ -2701,8 +2701,9 @@
     .lineage-line {
         display: block;
         color: var(--text-secondary);
-        font-size: 0.68rem;
+        font-size: var(--text-2xs);
         font-weight: 400;
+        overflow-wrap: anywhere;
     }
 
     .bot-view-panel[hidden] {
@@ -2731,7 +2732,7 @@
         padding: 0 var(--space-2);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
-        font-size: 0.62rem;
+        font-size: var(--text-2xs);
         font-weight: 700;
         letter-spacing: 0.05em;
         text-transform: uppercase;
@@ -2775,6 +2776,7 @@
     }
 
     .row-select {
+        min-block-size: 1.5rem;
         padding: 0;
         border: none;
         background: none;
@@ -2835,7 +2837,7 @@
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
         color: var(--text-secondary);
-        font-size: 0.62rem;
+        font-size: var(--text-2xs);
         font-weight: 700;
         text-transform: uppercase;
     }
@@ -2850,6 +2852,7 @@
     }
 
     .details-row summary {
+        min-block-size: 1.5rem;
         color: var(--text-secondary);
         cursor: pointer;
         font-size: 0.72rem;

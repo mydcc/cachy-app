@@ -196,6 +196,9 @@
                 })}
             </span>
         {/if}
+        {#if row.note}
+            <span class="lineage-line row-note" data-testid={`alert-note-${row.id}`}>{row.note}</span>
+        {/if}
     </th>
     <td class="control-table-mono"><strong>{row.symbol}</strong></td>
     <td>
@@ -319,7 +322,7 @@
 </tr>
 {/if}
 {#if row.sentence !== null}
-<tr class="details-row">
+<tr class="details-row alert-details-row">
     <td colspan="8">
         <details class="row-details" data-testid={`alert-details-${row.id}`}>
             <summary aria-label={`${row.symbol}: ${$_("dashboard.alerts.configuration")}`}>
@@ -374,7 +377,7 @@
         padding: 0 var(--space-2);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
-        font-size: 0.62rem;
+        font-size: var(--text-2xs);
         font-weight: 650;
         letter-spacing: 0.04em;
         text-transform: uppercase;
@@ -383,8 +386,9 @@
     .lineage-line {
         display: block;
         color: var(--text-secondary);
-        font-size: 0.68rem;
+        font-size: var(--text-2xs);
         font-weight: 400;
+        overflow-wrap: anywhere;
     }
 
     .kind-chip {
@@ -404,6 +408,7 @@
 
     /* A bare button: the row's name selects, it does not look like a control. */
     .row-select {
+        min-block-size: 1.5rem;
         padding: 0;
         border: none;
         background: none;
@@ -462,7 +467,7 @@
     .valid-until {
         display: block;
         color: var(--text-secondary);
-        font-size: 0.68rem;
+        font-size: var(--text-2xs);
     }
 
     .broken-badge {
@@ -471,7 +476,7 @@
 
     .suspended-badge {
         color: var(--warning-color, var(--text-secondary));
-        font-size: 0.68rem;
+        font-size: var(--text-2xs);
     }
 
     .meta-divider {
@@ -543,6 +548,7 @@
     }
 
     .details-row summary {
+        min-block-size: 1.5rem;
         color: var(--text-secondary);
         cursor: pointer;
         font-size: 0.72rem;

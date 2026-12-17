@@ -368,6 +368,7 @@
     .method {
         display: inline-flex;
         align-items: center;
+        min-block-size: 1.5rem;
         gap: 0.3rem;
         padding: 0.15rem 0.5rem;
         border: 1px solid var(--border-color);
@@ -375,6 +376,12 @@
         color: var(--text-secondary);
         font-size: var(--text-xs);
         cursor: pointer;
+    }
+    .method input {
+        inline-size: 1.5rem;
+        block-size: 1.5rem;
+        margin: 0;
+        flex: none;
     }
     .method:has(input:checked) {
         border-color: var(--accent-ink);
@@ -402,6 +409,7 @@
         font-size: var(--text-xs);
     }
     .test-btn {
+        min-block-size: 1.5rem;
         padding: 0.1rem 0.5rem;
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);

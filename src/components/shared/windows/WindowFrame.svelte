@@ -1712,6 +1712,7 @@
          * sites inside the window resolve against the window's own factor, while
          * everything outside keeps the root's.
          */
+        --text-2xs: calc(var(--type-2xs) * var(--text-scale, 1));
         --text-xs: calc(var(--type-xs) * var(--text-scale, 1));
         --text-sm: calc(var(--type-sm) * var(--text-scale, 1));
         --text-base: calc(var(--type-base) * var(--text-scale, 1));

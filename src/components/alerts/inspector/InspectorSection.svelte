@@ -110,7 +110,7 @@
         border-radius: var(--radius-full);
         background: var(--bg-tertiary);
         color: var(--text-primary);
-        font-size: 0.65rem;
+        font-size: var(--text-2xs);
         font-weight: var(--font-bold);
     }
     .title {
@@ -125,7 +125,7 @@
         border: 1px solid var(--border-color);
         border-radius: var(--radius-full);
         color: var(--text-secondary);
-        font-size: 0.65rem;
+        font-size: var(--text-2xs);
         line-height: 1.5;
         white-space: nowrap;
     }

@@ -77,13 +77,13 @@
 
     .control-table-wrap :global(table) {
         inline-size: 100%;
-        min-inline-size: 680px;
+        min-inline-size: 0;
         border-collapse: collapse;
         font-variant-numeric: tabular-nums;
     }
 
     .control-table-wrap.wide :global(table) {
-        min-inline-size: 1080px;
+        min-inline-size: 0;
     }
 
     .control-table-wrap :global(thead) {
@@ -99,12 +99,42 @@
         border-block-end: 1px solid var(--border-color);
         text-align: start;
         vertical-align: middle;
+        white-space: normal;
+    }
+
+    /*
+     * FEAT-0990 — long text wraps instead of pushing the actions column off
+     * the window; only short facts stay on one line. The rule sentence is the
+     * exception in the other direction: in the wide layout it shows in full
+     * (`.sentence`), the details row repeats it only in the narrow one.
+     */
+    .control-table-wrap :global(td:nth-child(2)),
+    .control-table-wrap :global(td.control-table-mono),
+    .control-table-wrap :global(th.control-table-mono),
+    .control-table-wrap :global(.status-badge),
+    .control-table-wrap :global(.kind-chip),
+    .control-table-wrap :global(.mode-badge) {
         white-space: nowrap;
+    }
+
+    .control-table-wrap :global(.control-table-condition.sentence) {
+        white-space: normal;
+        overflow: visible;
+        max-inline-size: none;
+        text-overflow: clip;
+    }
+
+    /* The actions stay reachable even where a table still overflows. */
+    .control-table-wrap :global(td:has(> .control-table-actions)) {
+        position: sticky;
+        inset-inline-end: 0;
+        z-index: 1;
+        background: var(--bg-secondary);
     }
 
     .control-table-wrap :global(th) {
         color: var(--text-secondary);
-        font-size: 0.68rem;
+        font-size: var(--text-2xs);
         font-weight: 650;
         letter-spacing: 0.06em;
         text-transform: uppercase;
@@ -148,7 +178,8 @@
     }
 
     .control-table-wrap :global(.control-table-condition) {
-        max-inline-size: 320px;
+        white-space: nowrap;
+        max-inline-size: 11rem;
         overflow: hidden;
         text-overflow: ellipsis;
     }
@@ -163,12 +194,18 @@
         display: none;
     }
 
+    /* FEAT-0990 — in the wide layout everything the details row held stands
+       in a column or under the name; the row itself is a narrow-layout aid. */
+    .control-table-wrap :global(.alert-details-row) {
+        display: none;
+    }
+
     /*
      * A narrow list keeps name, symbol, mode, status, PnL and actions without
      * side-scrolling. What leaves the row is repeated under the name or in the
      * configuration block.
      */
-    @container (max-width: 900px) {
+    @container (max-width: 960px) {
         .control-table-wrap table,
         .control-table-wrap.wide table {
             min-inline-size: 0;
@@ -178,6 +215,12 @@
         }
         .control-table-wrap :global(.col-narrow) {
             display: block;
+        }
+        .control-table-wrap :global(.alert-details-row) {
+            display: table-row;
+        }
+        .control-table-wrap :global(.row-note) {
+            display: none;
         }
         .control-table-wrap :global(th),
         .control-table-wrap :global(td) {
