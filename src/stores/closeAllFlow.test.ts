@@ -96,7 +96,10 @@ describe("closeAllFlow", () => {
         expect(message).toContain("trade.closeAllConfirmMessage");
         expect(message).toContain("2");
         expect(closeAllMock).toHaveBeenCalledTimes(1);
-        expect(closeAllMock).toHaveBeenCalledWith(undefined);
+        expect(closeAllMock).toHaveBeenCalledWith(
+            undefined,
+            expect.objectContaining({ onProgress: expect.any(Function) }),
+        );
         expect(invalidateMock).toHaveBeenCalledTimes(1);
         expect(toastMock.showToast).toHaveBeenCalledWith(
             expect.stringContaining("trade.closeAllSuccess"),
@@ -179,5 +182,27 @@ describe("closeAllFlow", () => {
         const [, message] = showMock.mock.calls[0];
         // 2 × 50000 entry, not 2 × 0 mark.
         expect(message).toContain("100000");
+    });
+
+    it("surfaces multi-symbol close progress via info toasts", async () => {
+        positionsMock.list = [position("BTCUSDT"), position("ETHUSDT")] as never[];
+        showMock.mockResolvedValue(true);
+        closeAllMock.mockImplementation(
+            async (
+                _sym?: string,
+                opts?: { onProgress?: (p: { completed: number; total: number; currentSymbol?: string }) => void },
+            ) => {
+                opts?.onProgress?.({ completed: 0, total: 2, currentSymbol: "BTCUSDT" });
+                opts?.onProgress?.({ completed: 1, total: 2, currentSymbol: "ETHUSDT" });
+                return {};
+            },
+        );
+
+        await confirmAndCloseAllPositions();
+
+        expect(toastMock.showToast).toHaveBeenCalledWith(
+            expect.stringContaining("trade.closeAllProgress"),
+            "info",
+        );
     });
 });

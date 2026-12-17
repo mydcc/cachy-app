@@ -46,6 +46,7 @@ import type { Decimal } from "decimal.js";
 import type { Ticker24h, FundingRateHistoryItem, Kline } from "../apiService";
 import type { ExchangeCapabilities } from "./capabilityTypes";
 import type { TpSlOrder, ModifyOrderParams, PlaceOrderParams } from "../tradeService";
+import type { CloseAllOptions } from "../trade/closeAllPositions";
 
 /** Every venue Cachy can talk to. A third one is FEAT-0016's proof, not its scope. */
 export type ExchangeId = "bitunix" | "bitget";
@@ -315,7 +316,7 @@ export interface TradingPort {
      * close is not in the confirmation-policy catalogue on purpose, so no
      * settings toggle can unguard it — the dialog is unconditional.
      */
-    closeAllPositions(symbol?: string): Promise<unknown>;
+    closeAllPositions(symbol?: string, options?: CloseAllOptions): Promise<unknown>;
     modifyOrder(params: ModifyOrderParams): Promise<unknown>;
 
     /** Resting TP/SL plans. `supports.tpSl === false` means the venue's route refuses these. */

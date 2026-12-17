@@ -31,13 +31,48 @@ import { TRADE_ERRORS } from "./tradeErrors";
 import type { ClosePositionParams } from "./closePosition";
 import type { PartialIntent } from "./payloadCodec";
 import type { NormalizedPosition } from "../../types/exchange";
-import type { OMSPosition } from "../omsTypes";
 import type { Venue } from "../../utils/exchange/restSigningPlan";
 import type { TpSlVenue } from "./tpSlService";
+
+export interface CloseAllSessionSnapshot {
+    /** Account session epoch seq from `accountEpoch.current().seq`. */
+    readonly epochSeq: number;
+    /** Active exchange provider at run start. */
+    readonly provider: TpSlVenue;
+    /** Active account id at run start (undefined when single/unconfigured). */
+    readonly accountId: string | undefined;
+    /** Fingerprint of the active account's API key at run start. */
+    readonly accountFingerprint: string;
+    /** Paper vs live mode at run start. */
+    readonly paperMode: boolean;
+}
+
+export interface CloseAllProgress {
+    /** Number of symbols completed so far. */
+    readonly completed: number;
+    /** Total symbols scheduled for this run. */
+    readonly total: number;
+    /** Symbol currently being closed (or just closed). */
+    readonly currentSymbol?: string;
+}
+
+export interface CloseAllOptions {
+    /** Optional cancellation signal checked before and between symbols. */
+    readonly signal?: AbortSignal;
+    /** Optional progress callback for multi-symbol flattens. */
+    readonly onProgress?: (progress: CloseAllProgress) => void;
+}
 
 export interface CloseAllPositionsPorts {
     /** The venue the UI is configured for; decides the close-all path. */
     activeVenue(): TpSlVenue;
+    /**
+     * Captures the account/mode/epoch identity at run start and between awaits
+     * so an account, venue, or paper/live switch mid-flatten aborts fail-closed
+     * rather than closing positions on the newly selected account or verifying
+     * flat against the wrong book (BUG-0970).
+     */
+    captureSession(): CloseAllSessionSnapshot;
     /** The order gate. Every write goes through it — there is no other path. */
     gatedRequest: <T>(intent: PartialIntent) => Promise<T>;
     /** Exchange-fresh position list; null means no read was possible. */
@@ -59,39 +94,138 @@ export interface CloseAllPositionsPorts {
     }): void;
     /** The single-close lane; the fallback path flattens through it. */
     closePosition(params: ClosePositionParams): Promise<unknown>;
-    /** Cached book for the no-keys best-effort path (owner-side). */
-    cachedPositions(): OMSPosition[];
+    /** Cached book for discrepancy/outage/no-keys coverage (owner-side). */
+    cachedPositions(): Array<{ symbol: string; side: string }>;
     /** Catch-tail: failure toast with cause, then throws (owner-side). */
     reportCloseAllFailure(symbol: string | undefined, cause: unknown): void;
     /**
-     * Optional spacing between sequential native `close-all-positions` calls
-     * when account-wide Bitunix flatten spans multiple symbols (rate limit:
-     * 1 req/sec/uid, docs/bitunix-api/07_trade.md). Omitted in paper/tests.
+     * Serialized per-account dispatch-spacing gate called before every native
+     * Bitunix `close-all-positions` call (including the first symbol and
+     * symbol-scoped calls, enforcing Bitunix's 1 req/sec/uid limit across
+     * concurrent or back-to-back runs). Resolves immediately in paper mode.
      */
-    paceBulkClose?: () => Promise<void>;
+    paceBulkClose(session: CloseAllSessionSnapshot, signal?: AbortSignal): Promise<void>;
+}
+
+function sameSession(a: CloseAllSessionSnapshot, b: CloseAllSessionSnapshot): boolean {
+    return (
+        a.epochSeq === b.epochSeq &&
+        a.provider === b.provider &&
+        a.accountId === b.accountId &&
+        a.accountFingerprint === b.accountFingerprint &&
+        a.paperMode === b.paperMode
+    );
+}
+
+function uniqueSymbols(list: ReadonlyArray<{ symbol?: string | null }>): string[] {
+    return [
+        ...new Set(
+            list
+                .map((p) => p.symbol?.trim())
+                .filter((s): s is string => Boolean(s)),
+        ),
+    ];
+}
+
+function isAbortError(err: unknown): boolean {
+    return (
+        err instanceof Error &&
+        (err.name === "AbortError" || err.name === "TimeoutError")
+    );
+}
+
+function toAbortError(reason: unknown): Error {
+    if (reason instanceof Error) return reason;
+    const err = new Error(typeof reason === "string" && reason.length > 0 ? reason : "Aborted");
+    err.name = "AbortError";
+    return err;
+}
+
+function emitProgress(
+    onProgress: CloseAllOptions["onProgress"],
+    progress: CloseAllProgress,
+): void {
+    if (!onProgress) return;
+    try {
+        onProgress(progress);
+    } catch {
+        // UI progress callback failure must never interrupt a panic flatten.
+    }
 }
 
 export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
-    async function closeAllPositions(symbol?: string) {
-        const scopedSymbol = symbol?.trim() || undefined;
+    async function closeAllPositions(symbol?: string, options?: CloseAllOptions) {
+        const signal = options?.signal;
+        if (symbol !== undefined && symbol.trim().length === 0) {
+            // Never widen an explicit blank/whitespace symbol to an account-wide
+            // flatten of all positions.
+            ports.reportCloseAllFailure(symbol, new Error("Invalid symbol"));
+            throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED);
+        }
+        const scopedSymbol = symbol?.trim();
         logger.log("market", `[CloseAll] Closing all positions${scopedSymbol ? ` for ${scopedSymbol}` : ""}`);
         try {
             const provider = ports.activeVenue();
+            const startSession = ports.captureSession();
+
             if (provider === "bitunix" && scopedSymbol) {
-                const result = await ports.gatedRequest({
-                    kind: "bulk",
-                    endpoint: "/api/orders",
-                    payload: {
-                        type: "close-all-positions",
-                        symbol: scopedSymbol,
-                    },
-                    displayed: { symbol: scopedSymbol },
-                });
+                let aborted = Boolean(signal?.aborted);
+                let sessionChanged = false;
+                let result: unknown;
+                const failureCauses: unknown[] = [];
+
+                if (!aborted) {
+                    try {
+                        await ports.paceBulkClose(startSession, signal);
+                    } catch (err) {
+                        if (signal?.aborted || isAbortError(err)) {
+                            aborted = true;
+                            failureCauses.push(err);
+                        } else {
+                            throw err;
+                        }
+                    }
+                } else {
+                    failureCauses.push(toAbortError(signal?.reason));
+                }
+
+                if (!aborted && !sameSession(startSession, ports.captureSession())) {
+                    sessionChanged = true;
+                    failureCauses.push(new Error("orderGate.sessionRotated"));
+                } else if (!aborted && signal?.aborted) {
+                    aborted = true;
+                    failureCauses.push(toAbortError(signal.reason));
+                } else if (!aborted) {
+                    result = await ports.gatedRequest({
+                        kind: "bulk",
+                        endpoint: "/api/orders",
+                        payload: {
+                            type: "close-all-positions",
+                            symbol: scopedSymbol,
+                        },
+                        displayed: { symbol: scopedSymbol },
+                    });
+                }
+
                 // The venue enumerates, so the work list cannot be stale —
-                // but a mid-flatten race (opened during the run) and a
-                // partial fill apply to this path too. Same guarantee as the
-                // fallback: no success reported while anything remains open.
-                const { leftover, unverified } = await ports.verifyFlat(provider, scopedSymbol);
+                // but a mid-flatten race (opened during the run), a partial
+                // fill, an abort, or a mid-run account switch all apply here.
+                // Never verify flat against a different account's book.
+                let leftover: string[] = [];
+                let unverified = aborted || sessionChanged;
+                if (!sessionChanged && sameSession(startSession, ports.captureSession())) {
+                    const check = await ports.verifyFlat(provider, scopedSymbol);
+                    leftover = check.leftover;
+                    unverified = unverified || check.unverified;
+                    if (!sameSession(startSession, ports.captureSession())) {
+                        unverified = true;
+                        failureCauses.push(new Error("orderGate.sessionRotated"));
+                    }
+                } else if (!sessionChanged) {
+                    unverified = true;
+                    failureCauses.push(new Error("orderGate.sessionRotated"));
+                }
+
                 if (leftover.length > 0 || unverified) {
                     ports.reportFlattenShortfall({
                         failedCount: 0,
@@ -99,6 +233,7 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
                         leftover,
                         unverified,
                         symbol: scopedSymbol,
+                        failureCauses,
                     });
                     // Unreachable under the port contract (the report
                     // throws) — the fallthrough guard if a future port ever
@@ -114,29 +249,84 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
                 // `POST /api/v1/futures/trade/close_all_position`, but live
                 // rejects `{}` with 10002 (Parameter Error) and enforces
                 // 1 req/sec/uid. Enumerate open symbols from an exchange-fresh
-                // read and call the same native endpoint sequentially per
-                // unique symbol (one call closes both long and short on that
-                // symbol), continuing past individual failures and always
-                // verifying flat afterwards.
-                const fresh = await ports.readFreshPositions(provider);
-                const symbols = [
-                    ...new Set(
-                        (fresh ?? ports.cachedPositions())
-                            .map((p) => p.symbol)
-                            .filter((s): s is string => Boolean(s)),
-                    ),
-                ];
+                // read (unioned with pre-read cached/UI symbols so an
+                // under-reporting or transiently failing `/api/positions` read
+                // never drops known exposure or fakes flat) and call the same
+                // native endpoint sequentially per unique symbol with
+                // serialized per-account pacing and session pinning.
+                const cachedBefore = ports.cachedPositions();
+                const cachedSymbols = uniqueSymbols(cachedBefore);
+
+                let fresh: NormalizedPosition[] | null = null;
+                let preReadUnverified = false;
+                const failureCauses: unknown[] = [];
+
+                try {
+                    fresh = await ports.readFreshPositions(provider);
+                } catch (readErr) {
+                    if (cachedSymbols.length === 0) {
+                        throw readErr;
+                    }
+                    // Transient `/api/positions` failure during a panic flatten
+                    // while we already know open symbols locally: attempt
+                    // closing the cached symbols anyway, then verify flat and
+                    // keep the run unverified (fail-closed) so unknown
+                    // positions can never be masked as success.
+                    preReadUnverified = true;
+                    failureCauses.push(readErr);
+                }
+
+                let symbols: string[];
+                if (fresh === null) {
+                    preReadUnverified = true;
+                    symbols = cachedSymbols;
+                } else {
+                    const freshSymbols = uniqueSymbols(fresh);
+                    if (freshSymbols.length === 0 && cachedSymbols.length > 0) {
+                        // Direct contradiction: exchange read returned empty
+                        // while cached/UI book holds open positions. Still
+                        // issue idempotent per-symbol closes to protect money,
+                        // and mark unverified so two empty reads from a
+                        // degraded endpoint cannot produce a false-flat toast.
+                        preReadUnverified = true;
+                    }
+                    symbols = [...new Set([...freshSymbols, ...cachedSymbols])];
+                }
 
                 const results: unknown[] = [];
                 const failedSymbols: string[] = [];
-                const failureCauses: unknown[] = [];
+                let sessionChanged = false;
+                let aborted = false;
 
                 for (let i = 0; i < symbols.length; i++) {
-                    if (i > 0 && ports.paceBulkClose) {
-                        await ports.paceBulkClose();
+                    if (!sameSession(startSession, ports.captureSession())) {
+                        sessionChanged = true;
+                        failureCauses.push(new Error("orderGate.sessionRotated"));
+                        break;
+                    }
+                    if (signal?.aborted) {
+                        aborted = true;
+                        failureCauses.push(toAbortError(signal.reason));
+                        break;
                     }
                     const sym = symbols[i];
+                    emitProgress(options?.onProgress, {
+                        completed: i,
+                        total: symbols.length,
+                        currentSymbol: sym,
+                    });
                     try {
+                        await ports.paceBulkClose(startSession, signal);
+                        if (!sameSession(startSession, ports.captureSession())) {
+                            sessionChanged = true;
+                            failureCauses.push(new Error("orderGate.sessionRotated"));
+                            break;
+                        }
+                        if (signal?.aborted) {
+                            aborted = true;
+                            failureCauses.push(toAbortError(signal.reason));
+                            break;
+                        }
                         const res = await ports.gatedRequest({
                             kind: "bulk",
                             endpoint: "/api/orders",
@@ -148,12 +338,36 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
                         });
                         results.push(res);
                     } catch (err) {
+                        if (signal?.aborted || isAbortError(err)) {
+                            aborted = true;
+                            failureCauses.push(err);
+                            break;
+                        }
                         failedSymbols.push(sym);
                         failureCauses.push(err);
                     }
+                    emitProgress(options?.onProgress, {
+                        completed: i + 1,
+                        total: symbols.length,
+                        currentSymbol: sym,
+                    });
                 }
 
-                const { leftover, unverified } = await ports.verifyFlat(provider, undefined);
+                let leftover: string[] = [];
+                let unverified = preReadUnverified || aborted || sessionChanged;
+                if (!sessionChanged && sameSession(startSession, ports.captureSession())) {
+                    const check = await ports.verifyFlat(provider, undefined);
+                    leftover = check.leftover;
+                    unverified = unverified || check.unverified;
+                    if (!sameSession(startSession, ports.captureSession())) {
+                        unverified = true;
+                        failureCauses.push(new Error("orderGate.sessionRotated"));
+                    }
+                } else if (!sessionChanged) {
+                    unverified = true;
+                    failureCauses.push(new Error("orderGate.sessionRotated"));
+                }
+
                 if (failedSymbols.length > 0 || leftover.length > 0 || unverified) {
                     ports.reportFlattenShortfall({
                         failedCount: failedSymbols.length,
@@ -185,6 +399,17 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
             // possible — proceed on the cache best-effort (the closes then
             // refuse at signing) and let verification report unverified.
             const fresh = await ports.readFreshPositions(provider);
+            if (!sameSession(startSession, ports.captureSession())) {
+                ports.reportFlattenShortfall({
+                    failedCount: 0,
+                    failedSymbols: [],
+                    leftover: [],
+                    unverified: true,
+                    symbol: scopedSymbol,
+                    failureCauses: [new Error("orderGate.sessionRotated")],
+                });
+                throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED);
+            }
             const toClose = (fresh ?? ports.cachedPositions())
                 .filter((p) => !scopedSymbol || p.symbol === scopedSymbol)
                 .map((p) => ({
@@ -192,10 +417,18 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
                     positionSide: (p.side.toLowerCase() === "short" ? "short" : "long") as
                         "long" | "short",
                 }));
-            const promises = toClose.map((p) =>
-                ports.closePosition({ symbol: p.symbol, positionSide: p.positionSide, forceFullClose: true }),
-            );
-            const results = await Promise.allSettled(promises);
+            const abortedBeforeClose = Boolean(signal?.aborted);
+            const results = abortedBeforeClose
+                ? []
+                : await Promise.allSettled(
+                      toClose.map((p) =>
+                          ports.closePosition({
+                              symbol: p.symbol,
+                              positionSide: p.positionSide,
+                              forceFullClose: true,
+                          }),
+                      ),
+                  );
 
             const failures = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
             const failedSymbols = [
@@ -205,9 +438,26 @@ export function createCloseAllPositionsService(ports: CloseAllPositionsPorts) {
                         .filter((s): s is string => s !== null),
                 ),
             ];
-            const failureCauses = failures.map((f) => f.reason);
+            const failureCauses: unknown[] = failures.map((f) => f.reason);
+            if (abortedBeforeClose) {
+                failureCauses.push(toAbortError(signal?.reason));
+            }
 
-            const { leftover, unverified } = await ports.verifyFlat(provider, scopedSymbol);
+            let leftover: string[] = [];
+            let unverified = abortedBeforeClose;
+            if (sameSession(startSession, ports.captureSession())) {
+                const check = await ports.verifyFlat(provider, scopedSymbol);
+                leftover = check.leftover;
+                unverified = unverified || check.unverified;
+                if (!sameSession(startSession, ports.captureSession())) {
+                    unverified = true;
+                    failureCauses.push(new Error("orderGate.sessionRotated"));
+                }
+            } else {
+                unverified = true;
+                failureCauses.push(new Error("orderGate.sessionRotated"));
+            }
+
             if (failures.length > 0 || leftover.length > 0 || unverified) {
                 ports.reportFlattenShortfall({
                     failedCount: failures.length,

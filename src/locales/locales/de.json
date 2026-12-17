@@ -5580,6 +5580,7 @@
     "closeAbortedSafety": "Schließen sicherheitshalber abgebrochen. Offene Orders konnten nicht storniert werden.",
     "closeAllFailed": "Close-All fehlgeschlagen für: {failedSymbols}",
     "closeAllFailedWithReason": "Close-All fehlgeschlagen für {failedSymbols}: {reason}",
+    "closeAllProgress": "Schließe Positionen ({completed}/{total}): {symbol}…",
     "closeAllUnverified": "Closes gesendet, aber flach konnte für {scope} nicht bestätigt werden. Bitte Positionen prüfen.",
     "closeAllEmpty": "Keine offenen Positionen zum Schließen.",
     "closeAllSuccess": "Alle {count} Positionen geschlossen.",

@@ -4487,6 +4487,7 @@ export type TranslationKey =
   | "trade.closeAbortedSafety"
   | "trade.closeAllFailed"
   | "trade.closeAllFailedWithReason"
+  | "trade.closeAllProgress"
   | "trade.closeAllUnverified"
   | "trade.closeAllEmpty"
   | "trade.closeAllSuccess"

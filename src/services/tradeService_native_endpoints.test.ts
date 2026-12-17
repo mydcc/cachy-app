@@ -16,9 +16,12 @@
  */
 
 import { migrateAccounts } from "../stores/settings/accounts";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { tradeService, BitunixApiError } from "./tradeService";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { tradeService, BitunixApiError, OrderStatusUnknownError, TRADE_ERRORS } from "./tradeService";
 import { omsService } from "./omsService";
+import { logger } from "./logger";
+import { paperState } from "../stores/paperTrading.svelte";
+import * as paperFeed from "./paperAccountFeed";
 import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
 import { toastService } from "./toastService.svelte";
 import { OrderRefusedError } from "./orderGate";
@@ -275,6 +278,148 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
       const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
       expect(toastMsg).toContain("Fetch failed");
       expect(toastMsg).not.toContain("trade.fetchFailed");
+    });
+
+    it("BUG-0970: translates OrderStatusUnknownError (orderEntry.errors.statusUnknown) instead of leaking raw key", async () => {
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValue(new OrderStatusUnknownError());
+
+      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow(
+        "trade.closeAllFailed",
+      );
+      const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+      expect(toastMsg).not.toContain("orderEntry.errors.statusUnknown");
+      expect(toastMsg).toContain("Order status unknown");
+      signedRequestSpy.mockRestore();
+    });
+
+    it("BUG-0970: suppresses unresolved template placeholders for tradeErrors.positionNotFound", async () => {
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValue(new Error(TRADE_ERRORS.POSITION_NOT_FOUND));
+
+      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow(
+        "trade.closeAllFailed",
+      );
+      const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+      expect(toastMsg).not.toContain("{symbol}");
+      expect(toastMsg).not.toContain("{side}");
+      expect(toastMsg).not.toContain("tradeErrors.positionNotFound");
+      signedRequestSpy.mockRestore();
+    });
+
+    it("BUG-0970: masks bare and embedded SIGNING_* codes in toast and never logs raw error object", async () => {
+      const signingErr = new Error("Request refused: SIGNING_NO_KEY");
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValue(signingErr);
+
+      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow(
+        "trade.closeAllFailed",
+      );
+      const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+      expect(toastMsg).not.toContain("SIGNING_NO_KEY");
+      expect(toastMsg).toContain("An unknown API error occurred.");
+      const logArgs = vi.mocked(logger.error).mock.calls[0] ?? [];
+      expect(JSON.stringify(logArgs)).not.toContain("SIGNING_NO_KEY");
+      signedRequestSpy.mockRestore();
+    });
+
+    it("BUG-0970: recovers cleanly when cause.formatDisplayMessage throws", async () => {
+      const badDisplayErr = Object.assign(new Error("Venue busy"), {
+        formatDisplayMessage: () => {
+          throw new Error("formatter crash");
+        },
+      });
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValue(badDisplayErr);
+
+      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow(
+        "trade.closeAllFailed",
+      );
+      const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+      expect(toastMsg).toContain("Venue busy");
+      signedRequestSpy.mockRestore();
+    });
+
+    describe("BUG-0970: Bitunix bulk-close dispatch pacing & paper mode", () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("spaces multi-symbol and concurrent live Bitunix bulk closes by 1050ms from dispatch time", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date("2026-12-17T12:00:00.000Z"));
+        const dispatchTimes: Array<{ symbol: unknown; at: number }> = [];
+        const signedRequestSpy = vi
+          .spyOn(tradeService, "signedRequest")
+          .mockImplementation(async (_endpoint, body) => {
+            dispatchTimes.push({ symbol: body.symbol, at: Date.now() });
+            return { success: true };
+          });
+        vi.mocked(exchangeSignedFetch)
+          .mockResolvedValueOnce({
+            json: async () => ({
+              success: true,
+              data: {
+                positions: [
+                  { symbol: "BTCUSDT", side: "LONG", size: "1", entryPrice: "60000", markPrice: "60000", leverage: "10", marginMode: "cross" },
+                  { symbol: "ETHUSDT", side: "SHORT", size: "2", entryPrice: "3000", markPrice: "3000", leverage: "10", marginMode: "cross" },
+                ],
+              },
+            }),
+          } as unknown as Response)
+          .mockResolvedValue({
+            json: async () => ({ success: true, data: { positions: [] } }),
+          } as unknown as Response);
+
+        // Start an account-wide close (2 symbols) and a concurrent symbol-scoped close on the same account.
+        const run1 = tradeService.closeAllPositions();
+        const run2 = tradeService.closeAllPositions("SOLUSDT");
+
+        await vi.advanceTimersByTimeAsync(4_000);
+        await Promise.all([run1, run2]);
+
+        expect(dispatchTimes).toHaveLength(3);
+        expect(dispatchTimes[1].at - dispatchTimes[0].at).toBeGreaterThanOrEqual(1_050);
+        expect(dispatchTimes[2].at - dispatchTimes[1].at).toBeGreaterThanOrEqual(1_050);
+        signedRequestSpy.mockRestore();
+      });
+
+      it("dispatches account-wide Bitunix closes immediately (0ms pacing) in paper mode", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date("2026-12-17T12:05:00.000Z"));
+        const paperEnabledSpy = vi.spyOn(paperState, "enabled", "get").mockReturnValue(true);
+        let book = [
+          { symbol: "BTCUSDT", side: "LONG", size: "1", entryPrice: "60000", markPrice: "60000", leverage: "10", marginMode: "cross" },
+          { symbol: "ETHUSDT", side: "SHORT", size: "2", entryPrice: "3000", markPrice: "3000", leverage: "10", marginMode: "cross" },
+        ];
+        const feedSpy = vi
+          .spyOn(paperFeed, "paperAccountFeed")
+          .mockReturnValue({ positions: () => [...book] } as never);
+        const dispatchTimes: number[] = [];
+        const signedRequestSpy = vi
+          .spyOn(tradeService, "signedRequest")
+          .mockImplementation(async (_endpoint, body) => {
+            dispatchTimes.push(Date.now());
+            book = book.filter((p) => p.symbol !== body.symbol);
+            return { success: true };
+          });
+
+        try {
+          await tradeService.closeAllPositions();
+
+          expect(dispatchTimes).toHaveLength(2);
+          expect(dispatchTimes[1] - dispatchTimes[0]).toBe(0);
+          expect(exchangeSignedFetch).not.toHaveBeenCalled();
+        } finally {
+          signedRequestSpy.mockRestore();
+          feedSpy.mockRestore();
+          paperEnabledSpy.mockRestore();
+        }
+      });
     });
   });
 

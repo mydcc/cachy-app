@@ -68,7 +68,10 @@ export interface CloseAllOutcome {
  * (optionally scoped to one symbol). Resolves null when there is nothing to
  * close, the trader cancels, another flatten is running, or the run fails.
  */
-export async function confirmAndCloseAllPositions(symbol?: string): Promise<CloseAllOutcome | null> {
+export async function confirmAndCloseAllPositions(
+    symbol?: string,
+    options?: { signal?: AbortSignal },
+): Promise<CloseAllOutcome | null> {
     if (running) {
         logger.warn("market", "[CloseAll] Refusing a second close-all while one is running");
         return null;
@@ -85,6 +88,11 @@ export async function confirmAndCloseAllPositions(symbol?: string): Promise<Clos
     // but the refusal belongs here where the race is understood). The
     // finally below clears it on every path including cancel.
     running = true;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+        event.preventDefault();
+        event.returnValue = "";
+    };
+    let unloadGuardAttached = false;
     try {
         // Client-computed Σ size × price — the same formula the positions panel
         // totals with, so the dialog quotes the number on screen. A Decimal is
@@ -109,7 +117,27 @@ export async function confirmAndCloseAllPositions(symbol?: string): Promise<Clos
         );
         if (confirmed !== true) return null;
 
-        await activeExchange().trading.closeAllPositions(symbol);
+        if (typeof window !== "undefined") {
+            window.addEventListener("beforeunload", onBeforeUnload);
+            unloadGuardAttached = true;
+        }
+        let lastAnnouncedCompleted = -1;
+        await activeExchange().trading.closeAllPositions(symbol, {
+            signal: options?.signal,
+            onProgress: ({ completed, total, currentSymbol }) => {
+                if (total <= 1 || !currentSymbol || completed === lastAnnouncedCompleted) return;
+                if (completed >= total) return;
+                lastAnnouncedCompleted = completed;
+                uiState.showToast(
+                    t("trade.closeAllProgress", {
+                        completed: String(completed + 1),
+                        total: String(total),
+                        symbol: currentSymbol,
+                    }),
+                    "info",
+                );
+            },
+        });
         uiState.showToast(t("trade.closeAllSuccess", { count: String(inScope.length) }), "success");
         // Same reasoning as a full close: the exchange drops a closed
         // position's plans, and a cached stop on a position that no longer
@@ -126,6 +154,9 @@ export async function confirmAndCloseAllPositions(symbol?: string): Promise<Clos
         tpSlState.invalidate();
         return null;
     } finally {
+        if (unloadGuardAttached && typeof window !== "undefined") {
+            window.removeEventListener("beforeunload", onBeforeUnload);
+        }
         running = false;
     }
 }

@@ -186,7 +186,9 @@ describe("FEAT-0071: Native Bitunix Bulk & Modify Endpoints (/api/orders)", () =
 
       expect(response.status).toBe(502);
       const body = await response.json();
+      expect(body.error).toContain("10002");
       expect(body.error).toContain("Parameter Error");
+      expect(body.code).toBe("10002");
     });
   });
 

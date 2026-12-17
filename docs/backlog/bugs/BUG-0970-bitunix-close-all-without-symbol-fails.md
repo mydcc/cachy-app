@@ -65,9 +65,9 @@ Verified against the signing, route, and order-gate layers:
 ## Fix
 
 - Branch `fix/bug-0970-bitunix-close-all-no-symbol`:
-  - Added symbol-less `{}` signing/forwarding and `10002` error-propagation tests in `src/routes/api/orders/orders_native_bulk.test.ts`.
-  - Updated account-wide Bitunix close-all in `src/services/trade/closeAllPositions.ts` to read fresh open positions via `readFreshPositions("bitunix")` (falling back to cached positions only when `null` / no keys, throwing on read failure), deduplicate unique symbols, and close each symbol sequentially via the same native `close-all-positions` endpoint (`{ symbol }`) with 1050 ms pacing between symbols on live Bitunix (`1 req/sec/uid`), continuing past single-symbol failures and always running `verifyFlat`. Symbol-scoped `closeAllPositions(symbol)` is unchanged.
-  - Surfaced the resolved venue/gate reason (`getDisplayMessage`) in `reportCloseAllFailure` and `reportFlattenShortfall` via new `trade.closeAllFailedWithReason` (`en.json`, `de.json`, `schema.d.ts`) and error logs.
+  - Added symbol-less `{}` signing/forwarding and `10002` error-propagation tests in `src/routes/api/orders/orders_native_bulk.test.ts`, and mapped `exchangeError.venueCode` onto the `/api/orders` JSON error `code` field.
+  - Updated account-wide Bitunix close-all in `src/services/trade/closeAllPositions.ts` to capture pre-read cached/UI positions, union with `readFreshPositions("bitunix")` (closing cached symbols and staying fail-closed `unverified` on empty-vs-cached contradiction or transient read failure), pin account/epoch/paper-mode identity across awaits, honour `AbortSignal` + progress callbacks (still running `verifyFlat` on abort), reject whitespace-only symbols without widening scope, and serialize all live Bitunix `close-all-positions` dispatches per account via a shared 1050 ms dispatch-spacing limiter (`1 req/sec/uid`, 0 ms in paper mode).
+  - Surfaced sanitized venue/gate reasons (`getDisplayMessage` with guarded formatter, `SIGNING_*` masking, dotted i18n key translation including `orderEntry.errors.statusUnknown`, and suppression of uninterpolated `{placeholder}` templates) in `reportCloseAllFailure` and `reportFlattenShortfall` via `trade.closeAllFailedWithReason` and `trade.closeAllProgress` (`en.json`, `de.json`, `schema.d.ts`), plus consistent non-secret error logging and a `beforeunload` guard in `src/stores/closeAllFlow.ts`.
 
 ## Acceptance criteria
 

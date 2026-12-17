@@ -5336,6 +5336,7 @@
     "closeAbortedSafety": "Close aborted for safety. Failed to cancel open orders.",
     "closeAllFailed": "Close-all failed for: {failedSymbols}",
     "closeAllFailedWithReason": "Close-all failed for {failedSymbols}: {reason}",
+    "closeAllProgress": "Closing positions ({completed}/{total}): {symbol}…",
     "closeAllUnverified": "Closes sent but the account could not be confirmed flat for: {scope}. Please check your positions.",
     "closeAllEmpty": "No open positions to close.",
     "closeAllSuccess": "All {count} positions closed.",

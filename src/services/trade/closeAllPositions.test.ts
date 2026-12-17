@@ -30,6 +30,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
     createCloseAllPositionsService,
     type CloseAllPositionsPorts,
+    type CloseAllSessionSnapshot,
 } from "./closeAllPositions";
 import { TRADE_ERRORS } from "./tradeErrors";
 
@@ -52,9 +53,22 @@ vi.mock("../logger", () => ({
  * the point — a new dependency must be a conscious choice, not a silent
  * import.
  */
-function ports(overrides: Partial<CloseAllPositionsPorts> = {}): CloseAllPositionsPorts {
+function session(overrides: Partial<CloseAllSessionSnapshot> = {}): CloseAllSessionSnapshot {
     return {
-        activeVenue: () => "bitunix",
+        epochSeq: 1,
+        provider: "bitunix",
+        accountId: "acc-1",
+        accountFingerprint: "fp-1",
+        paperMode: false,
+        ...overrides,
+    };
+}
+
+function ports(overrides: Partial<CloseAllPositionsPorts> = {}): CloseAllPositionsPorts {
+    const activeVenue = overrides.activeVenue ?? (() => "bitunix");
+    return {
+        activeVenue,
+        captureSession: () => session({ provider: activeVenue() }),
         gatedRequest: () => {
             throw new Error("unexpected gatedRequest");
         },
@@ -66,12 +80,11 @@ function ports(overrides: Partial<CloseAllPositionsPorts> = {}): CloseAllPositio
         closePosition: async () => {
             throw new Error("unexpected closePosition");
         },
-        cachedPositions: () => {
-            throw new Error("unexpected cachedPositions");
-        },
+        cachedPositions: () => [],
         reportCloseAllFailure: () => {
             throw new Error("unexpected reportCloseAllFailure");
         },
+        paceBulkClose: async () => {},
         ...overrides,
     };
 }
@@ -148,14 +161,234 @@ describe("closeAllPositions lane", () => {
             { symbol: "BTCUSDT" },
             { symbol: "ETHUSDT" },
         ]);
-        expect(paceBulkClose).toHaveBeenCalledTimes(1);
+        expect(paceBulkClose).toHaveBeenCalledTimes(2);
         expect(events).toEqual([
+            "pace",
             "close:BTCUSDT",
             "pace",
             "close:ETHUSDT",
             "verifyFlat",
         ]);
         expect(verifyFlat).toHaveBeenCalledWith("bitunix", undefined);
+    });
+
+    it("BUG-0970: succeeds with zero close calls when both fresh read and cache are empty", async () => {
+        const gatedRequest = vi.fn();
+        const verifyFlat = vi.fn(async () => ({ leftover: [], unverified: false }));
+        const svc = createCloseAllPositionsService(
+            ports({
+                readFreshPositions: async () => [],
+                cachedPositions: () => [],
+                gatedRequest,
+                verifyFlat,
+            }),
+        );
+
+        const res = await svc.closeAllPositions();
+
+        expect(res).toEqual([]);
+        expect(gatedRequest).not.toHaveBeenCalled();
+        expect(verifyFlat).toHaveBeenCalledWith("bitunix", undefined);
+    });
+
+    it("BUG-0970: closes cached symbols and marks unverified when fresh read returns [] while cache has open positions (no false-flat)", async () => {
+        const seenSymbols: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: { payload: Record<string, unknown> }) => {
+            seenSymbols.push(intent.payload["symbol"]);
+            return { code: "0" };
+        });
+        const reportFlattenShortfall = vi.fn((args: unknown): never => {
+            throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause: args });
+        });
+        const svc = createCloseAllPositionsService(
+            ports({
+                readFreshPositions: async () => [],
+                cachedPositions: () => [
+                    { symbol: "BTCUSDT", side: "long" },
+                    { symbol: "ETHUSDT", side: "short" },
+                ],
+                gatedRequest,
+                verifyFlat: async () => ({ leftover: [], unverified: false }),
+                reportFlattenShortfall,
+            }),
+        );
+
+        await expect(svc.closeAllPositions()).rejects.toThrow(
+            TRADE_ERRORS.CLOSE_ALL_FAILED,
+        );
+        expect(seenSymbols).toEqual(["BTCUSDT", "ETHUSDT"]);
+        expect(reportFlattenShortfall).toHaveBeenCalledWith(
+            expect.objectContaining({ unverified: true, failedCount: 0, leftover: [] }),
+        );
+    });
+
+    it("BUG-0970: still closes cached symbols and fails closed as unverified when pre-close fresh read throws", async () => {
+        const readErr = new Error(TRADE_ERRORS.FETCH_FAILED);
+        const seenSymbols: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: { payload: Record<string, unknown> }) => {
+            seenSymbols.push(intent.payload["symbol"]);
+            return { code: "0" };
+        });
+        const verifyFlat = vi.fn(async () => ({ leftover: [], unverified: false }));
+        const reportFlattenShortfall = vi.fn((args: unknown): never => {
+            throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause: args });
+        });
+        const svc = createCloseAllPositionsService(
+            ports({
+                readFreshPositions: async () => {
+                    throw readErr;
+                },
+                cachedPositions: () => [{ symbol: "SOLUSDT", side: "long" }],
+                gatedRequest,
+                verifyFlat,
+                reportFlattenShortfall,
+            }),
+        );
+
+        await expect(svc.closeAllPositions()).rejects.toThrow(
+            TRADE_ERRORS.CLOSE_ALL_FAILED,
+        );
+        expect(seenSymbols).toEqual(["SOLUSDT"]);
+        expect(verifyFlat).toHaveBeenCalledWith("bitunix", undefined);
+        expect(reportFlattenShortfall).toHaveBeenCalledWith(
+            expect.objectContaining({
+                unverified: true,
+                failureCauses: [readErr],
+            }),
+        );
+    });
+
+    it("BUG-0970: aborts fail-closed without closing or verifying on the new account when session switches mid-run", async () => {
+        let current = session({ epochSeq: 1, accountId: "acc-1", accountFingerprint: "fp-1" });
+        const seenSymbols: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: { payload: Record<string, unknown> }) => {
+            seenSymbols.push(intent.payload["symbol"]);
+            // Simulate account switch right after closing the first symbol.
+            current = session({ epochSeq: 2, accountId: "acc-2", accountFingerprint: "fp-2" });
+            return { code: "0" };
+        });
+        const verifyFlat = vi.fn(async () => ({ leftover: [], unverified: false }));
+        const reportFlattenShortfall = vi.fn((args: unknown): never => {
+            throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause: args });
+        });
+        const svc = createCloseAllPositionsService(
+            ports({
+                captureSession: () => current,
+                readFreshPositions: async () => [
+                    { symbol: "BTCUSDT", side: "LONG", marginMode: "CROSS" },
+                    { symbol: "ETHUSDT", side: "SHORT", marginMode: "CROSS" },
+                ],
+                gatedRequest,
+                verifyFlat,
+                reportFlattenShortfall,
+            }),
+        );
+
+        await expect(svc.closeAllPositions()).rejects.toThrow(
+            TRADE_ERRORS.CLOSE_ALL_FAILED,
+        );
+        // ETHUSDT must never be dispatched to acc-2, and verifyFlat must not trust acc-2's book.
+        expect(seenSymbols).toEqual(["BTCUSDT"]);
+        expect(verifyFlat).not.toHaveBeenCalled();
+        expect(reportFlattenShortfall).toHaveBeenCalledWith(
+            expect.objectContaining({ unverified: true }),
+        );
+    });
+
+    it("BUG-0970: stops dispatching on AbortSignal mid-loop, still runs verifyFlat, and reports shortfall", async () => {
+        const controller = new AbortController();
+        const seenSymbols: unknown[] = [];
+        const progress: Array<{ completed: number; total: number; currentSymbol?: string }> = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: { payload: Record<string, unknown> }) => {
+            seenSymbols.push(intent.payload["symbol"]);
+            controller.abort("user cancelled");
+            return { code: "0" };
+        });
+        const verifyFlat = vi.fn(async () => ({ leftover: ["ETHUSDT"], unverified: false }));
+        const reportFlattenShortfall = vi.fn((args: unknown): never => {
+            throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause: args });
+        });
+        const svc = createCloseAllPositionsService(
+            ports({
+                readFreshPositions: async () => [
+                    { symbol: "BTCUSDT", side: "LONG", marginMode: "CROSS" },
+                    { symbol: "ETHUSDT", side: "SHORT", marginMode: "CROSS" },
+                ],
+                gatedRequest,
+                verifyFlat,
+                reportFlattenShortfall,
+            }),
+        );
+
+        await expect(
+            svc.closeAllPositions(undefined, {
+                signal: controller.signal,
+                onProgress: (p) => progress.push(p),
+            }),
+        ).rejects.toThrow(TRADE_ERRORS.CLOSE_ALL_FAILED);
+
+        expect(seenSymbols).toEqual(["BTCUSDT"]);
+        expect(verifyFlat).toHaveBeenCalledWith("bitunix", undefined);
+        expect(progress.length).toBeGreaterThanOrEqual(2);
+        expect(reportFlattenShortfall).toHaveBeenCalledWith(
+            expect.objectContaining({ leftover: ["ETHUSDT"], unverified: true }),
+        );
+    });
+
+    it("BUG-0970: refuses whitespace-only symbol instead of widening scope to account-wide", async () => {
+        const readFreshPositions = vi.fn();
+        const gatedRequest = vi.fn();
+        const reportCloseAllFailure = vi.fn((sym: unknown, err: unknown): never => {
+            throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause: [sym, err] });
+        });
+        const svc = createCloseAllPositionsService(
+            ports({ readFreshPositions, gatedRequest, reportCloseAllFailure }),
+        );
+
+        await expect(svc.closeAllPositions("   ")).rejects.toThrow(
+            TRADE_ERRORS.CLOSE_ALL_FAILED,
+        );
+        expect(readFreshPositions).not.toHaveBeenCalled();
+        expect(gatedRequest).not.toHaveBeenCalled();
+        expect(reportCloseAllFailure).toHaveBeenCalledTimes(1);
+    });
+
+    it("BUG-0970: still runs verifyFlat when paceBulkClose rejects mid-loop", async () => {
+        const paceErr = new Error("limiter failure");
+        let calls = 0;
+        const paceBulkClose = vi.fn(async () => {
+            calls += 1;
+            if (calls === 2) throw paceErr;
+        });
+        const gatedRequest = vi.fn(async () => ({ code: "0" }));
+        const verifyFlat = vi.fn(async () => ({ leftover: ["ETHUSDT"], unverified: false }));
+        const reportFlattenShortfall = vi.fn((args: unknown): never => {
+            throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause: args });
+        });
+        const svc = createCloseAllPositionsService(
+            ports({
+                readFreshPositions: async () => [
+                    { symbol: "BTCUSDT", side: "LONG", marginMode: "CROSS" },
+                    { symbol: "ETHUSDT", side: "SHORT", marginMode: "CROSS" },
+                ],
+                paceBulkClose,
+                gatedRequest,
+                verifyFlat,
+                reportFlattenShortfall,
+            }),
+        );
+
+        await expect(svc.closeAllPositions()).rejects.toThrow(
+            TRADE_ERRORS.CLOSE_ALL_FAILED,
+        );
+        expect(verifyFlat).toHaveBeenCalledWith("bitunix", undefined);
+        expect(reportFlattenShortfall).toHaveBeenCalledWith(
+            expect.objectContaining({
+                failedSymbols: ["ETHUSDT"],
+                leftover: ["ETHUSDT"],
+                failureCauses: [paceErr],
+            }),
+        );
     });
 
     it("BUG-0970: continues closing remaining Bitunix symbols after one fails and passes failureCauses to shortfall report", async () => {

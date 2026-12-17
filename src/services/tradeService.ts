@@ -116,7 +116,11 @@ import { createModifyOrderService } from "./trade/modifyOrder";
 import { createPlaceOrderService, newClientOrderId as mintClientOrderId } from "./trade/placeOrder";
 import { createAddToPositionService, type AddToPositionParams } from "./trade/addToPosition";
 import { createClosePositionService, type ClosePositionParams } from "./trade/closePosition";
-import { createCloseAllPositionsService } from "./trade/closeAllPositions";
+import {
+    createCloseAllPositionsService,
+    type CloseAllOptions,
+    type CloseAllSessionSnapshot,
+} from "./trade/closeAllPositions";
 import { createGridOrderService, type PlaceGridOrderParams } from "./trade/gridOrder";
 export type { PlaceGridOrderParams } from "./trade/gridOrder";
 
@@ -373,11 +377,23 @@ class TradeService {
     });
 
     /**
+     * Per-account serialized dispatch-spacing state for Bitunix
+     * `close_all_position` (1 req/sec/uid, BUG-0970). Keyed by provider,
+     * account id, and key fingerprint so concurrent or back-to-back runs on
+     * the same account never collide.
+     */
+    private readonly bulkCloseLimiters = new Map<
+        string,
+        { tail: Promise<void>; nextAllowedAt: number }
+    >();
+
+    /**
      * Close-all lane (see ./trade/closeAllPositions). The single-close lane
      * arrives as a port; the toast-carrying reports stay owner-side.
      */
     private readonly orderCloseAll = createCloseAllPositionsService({
         activeVenue: () => settingsState.apiProvider || "bitunix",
+        captureSession: () => this.captureCloseAllSession(),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         readFreshPositions: (provider) => this.readFreshPositions(provider),
         verifyFlat: (provider, symbol) => this.verifyFlat(provider, symbol),
@@ -385,10 +401,7 @@ class TradeService {
         closePosition: (params) => this.closePosition(params),
         cachedPositions: () => this.cachedPositions(),
         reportCloseAllFailure: (symbol, cause) => this.reportCloseAllFailure(symbol, cause),
-        paceBulkClose: () =>
-            this.paperMode
-                ? Promise.resolve()
-                : new Promise((resolve) => setTimeout(resolve, BITUNIX_CLOSE_ALL_PACE_MS)),
+        paceBulkClose: (session, signal) => this.paceBitunixBulkClose(session, signal),
     });
 
     /**
@@ -1094,29 +1107,148 @@ class TradeService {
         effectsState.triggerDuckEvent({ type: kind, pnl });
     }
 
-    /** Cached book for the no-keys best-effort close-all path. */
-    private cachedPositions(): OMSPosition[] {
-        return omsService.getPositions();
+    /**
+     * Captures the active session identity (epoch + provider + account + paper
+     * mode) so multi-step close-all runs detect switches mid-flight and fail
+     * closed rather than dispatching to the new account (BUG-0970).
+     */
+    private captureCloseAllSession(): CloseAllSessionSnapshot {
+        const account = this.displayedAccount();
+        return {
+            epochSeq: accountEpoch.current().seq,
+            provider: account.provider || "bitunix",
+            accountId: account.accountId,
+            accountFingerprint: account.accountFingerprint,
+            paperMode: account.paperMode,
+        };
+    }
+
+    /**
+     * Serialized per-account dispatch-spacing gate for live Bitunix
+     * `close_all_position` calls (1 req/sec/uid, BUG-0970). Paper mode
+     * dispatches immediately; live calls reserve the next slot from dispatch
+     * time (capped at `BITUNIX_CLOSE_ALL_PACE_MS` against backward clock
+     * steps) and honour `AbortSignal` without leaking timers.
+     */
+    private paceBitunixBulkClose(
+        session: CloseAllSessionSnapshot,
+        signal?: AbortSignal,
+    ): Promise<void> {
+        if (session.paperMode) return Promise.resolve();
+        const key = `${session.provider}:${session.accountId ?? ""}:${session.accountFingerprint}`;
+        const state = this.bulkCloseLimiters.get(key) ?? {
+            tail: Promise.resolve(),
+            nextAllowedAt: 0,
+        };
+        this.bulkCloseLimiters.set(key, state);
+
+        const makeAbortError = (): Error => {
+            if (signal?.reason instanceof Error) return signal.reason;
+            const err = new Error(
+                typeof signal?.reason === "string" && signal.reason.length > 0
+                    ? signal.reason
+                    : "Aborted",
+            );
+            err.name = "AbortError";
+            return err;
+        };
+
+        const waitForSlot = async (): Promise<void> => {
+            if (signal?.aborted) throw makeAbortError();
+            const now = Date.now();
+            const delayMs = Math.min(
+                BITUNIX_CLOSE_ALL_PACE_MS,
+                Math.max(0, state.nextAllowedAt - now),
+            );
+            if (delayMs > 0) {
+                await new Promise<void>((resolve, reject) => {
+                    const onAbort = () => {
+                        clearTimeout(timer);
+                        reject(makeAbortError());
+                    };
+                    const timer = setTimeout(() => {
+                        signal?.removeEventListener("abort", onAbort);
+                        resolve();
+                    }, delayMs);
+                    if (signal) {
+                        signal.addEventListener("abort", onAbort, { once: true });
+                    }
+                });
+            }
+            if (signal?.aborted) throw makeAbortError();
+            state.nextAllowedAt = Date.now() + BITUNIX_CLOSE_ALL_PACE_MS;
+        };
+
+        const turn = state.tail.then(waitForSlot, waitForSlot);
+        state.tail = turn.then(
+            () => undefined,
+            () => undefined,
+        );
+        return turn;
+    }
+
+    /**
+     * Cached book for close-all discrepancy, outage, and no-keys coverage:
+     * unions OMS positions with the displayed account store so neither source
+     * can hide open exposure when `/api/positions` under-reports or fails.
+     */
+    private cachedPositions(): Array<{ symbol: string; side: string }> {
+        const oms = omsService.getPositions() ?? [];
+        const ui = accountState.positions ?? [];
+        if (ui.length === 0) return oms;
+        if (oms.length === 0) return ui;
+        const seen = new Set(oms.map((p) => `${p.symbol}:${p.side.toLowerCase()}`));
+        const extra = ui.filter((p) => !seen.has(`${p.symbol}:${p.side.toLowerCase()}`));
+        return [...oms, ...extra];
+    }
+
+    /**
+     * Non-secret diagnostic metadata for close-all error logs (never logs the
+     * raw cause object, preserving consistent sanitization across log & toast).
+     */
+    private describeCloseAllCause(cause: unknown): { name: string; code?: string | number } {
+        const name = cause instanceof Error ? cause.name : typeof cause;
+        if (cause && typeof cause === "object" && "code" in cause) {
+            const code = (cause as { code?: unknown }).code;
+            if (typeof code === "string" || typeof code === "number") {
+                return { name, code };
+            }
+        }
+        return { name };
     }
 
     /**
      * Resolves a human-readable cause for close-all failure toasts/logs
      * (BUG-0970): prefers localized `OrderRefusedError` wording and
-     * `BitunixApiError.rawMessage`, translates known i18n keys, and returns
-     * `""` when no meaningful reason exists.
+     * `BitunixApiError.rawMessage`, masks `SIGNING_*` codes (bare or
+     * embedded), translates dotted i18n keys with generic fallback, suppresses
+     * uninterpolated `{placeholder}` templates, and returns `""` on error.
      */
     private formatCloseAllReason(cause: unknown): string {
-        const t = get(_) as Translate;
-        const raw = getDisplayMessage(cause, t).trim();
-        if (!raw || raw === "undefined" || raw === "null") return "";
-        if (/^SIGNING_[A-Z_]+$/.test(raw)) {
-            return t("apiErrors.generic" as import("../locales/schema").TranslationKey);
+        try {
+            const t = get(_) as Translate;
+            const raw = getDisplayMessage(cause, t).trim();
+            if (!raw || raw === "undefined" || raw === "null") return "";
+            if (/\bSIGNING_[A-Z_]+\b/.test(raw)) {
+                return t("apiErrors.generic" as import("../locales/schema").TranslationKey);
+            }
+            if (/^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/.test(raw)) {
+                const translated = t(raw as import("../locales/schema").TranslationKey);
+                if (!translated || translated === raw) {
+                    return t("apiErrors.generic" as import("../locales/schema").TranslationKey);
+                }
+                if (/\{[a-zA-Z0-9_]+\}/.test(translated)) {
+                    return "";
+                }
+                return translated;
+            }
+            if (/\{[a-zA-Z0-9_]+\}/.test(raw)) {
+                return "";
+            }
+            return raw;
+        } catch {
+            return "";
         }
-        if (/^(apiErrors|tradeErrors|trade|bitunixErrors|orderGate)\.[a-zA-Z0-9_.]+$/.test(raw)) {
-            const translated = t(raw as import("../locales/schema").TranslationKey);
-            if (translated && translated !== raw) return translated;
-        }
-        return raw;
     }
 
     /**
@@ -1125,12 +1257,12 @@ class TradeService {
      * the order gate's refusal keys are translated in `gatedRequest`.
      */
     private reportCloseAllFailure(symbol: string | undefined, cause: unknown): never {
-        const failedSymbols = symbol || "all";
+        const failedSymbols = symbol?.trim() || "all";
         const reason = this.formatCloseAllReason(cause);
         logger.error(
             "market",
             `[CloseAll] Close-all failed for ${failedSymbols}${reason ? `: ${reason}` : ""}`,
-            cause,
+            this.describeCloseAllCause(cause),
         );
         if (reason) {
             toastService.error(
@@ -1252,22 +1384,30 @@ class TradeService {
     }): never {
         const { failedCount, failedSymbols, leftover, unverified, symbol, failureCauses } = args;
         const names = [...new Set([...failedSymbols, ...leftover])];
+        const reasons = [
+            ...new Set(
+                (failureCauses ?? [])
+                    .map((cause) => this.formatCloseAllReason(cause))
+                    .filter((r) => r.length > 0),
+            ),
+        ];
+        const reason = reasons.join("; ");
+        const causeMeta = (failureCauses ?? []).map((cause) =>
+            this.describeCloseAllCause(cause),
+        );
         if (unverified && failedCount === 0 && leftover.length === 0) {
-            logger.error("market", "[CloseAll] Closes sent but flat could not be confirmed");
+            logger.error(
+                "market",
+                `[CloseAll] Closes sent but flat could not be confirmed${reason ? ` (${reason})` : ""}`,
+                causeMeta.length > 0 ? { causes: causeMeta } : undefined,
+            );
             toastService.error(get(_)("trade.closeAllUnverified" as import("../locales/schema").TranslationKey, { values: { scope: symbol || "all" } }));
         } else {
             const joined = names.join(", ");
-            const reasons = [
-                ...new Set(
-                    (failureCauses ?? [])
-                        .map((cause) => this.formatCloseAllReason(cause))
-                        .filter((r) => r.length > 0),
-                ),
-            ];
-            const reason = reasons.join("; ");
             logger.error(
                 "market",
                 `[CloseAll] Failed to close ${failedCount} positions, ${leftover.length} still open: ${joined}${reason ? ` (${reason})` : ""}`,
+                causeMeta.length > 0 ? { causes: causeMeta } : undefined,
             );
             const scope = joined || symbol || "all";
             if (reason) {
@@ -1288,8 +1428,8 @@ class TradeService {
     }
 
     /** Flatten — see ./trade/closeAllPositions. */
-    public async closeAllPositions(symbol?: string) {
-        return this.orderCloseAll.closeAllPositions(symbol);
+    public async closeAllPositions(symbol?: string, options?: CloseAllOptions) {
+        return this.orderCloseAll.closeAllPositions(symbol, options);
     }
 
     public async getOrderDetail(orderId?: string, clientId?: string): Promise<NormalizedOrder> {
