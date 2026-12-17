@@ -53,7 +53,7 @@ import { logger } from "./logger";
 import { OrderRefusedError, type OrderRefusal, type OrderOrigin, type BotAttribution } from "./orderGate";
 // Shared with the resting-stop read (review on PR #3551) so the two cannot drift.
 import { planSideMatchesEntry as sideCompatible } from "./tpslNormalize";
-import { extractEntryErrorDetail } from "../utils/errorUtils";
+import { extractEntryErrorDetail, getDisplayMessage } from "../utils/errorUtils";
 import { isTradeDirection, normalizeTradeDirection } from "../lib/tradeDirection";
 
 export type ProtectionState =

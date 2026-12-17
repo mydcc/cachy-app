@@ -72,15 +72,16 @@ export function getDisplayMessage(e: unknown, t?: Translate): string {
  * Extracts trader-facing detail for an order-entry failure (BUG-0953).
  *
  * Prefers `getDisplayMessage(e)`. When a `BitunixApiError` carries only a
- * generic placeholder (`""`, `"apiErrors.generic"`, or `"Unknown API Error"`)
- * alongside a meaningful venue or HTTP code, preserves that code so the trader
- * is not left staring at a generic failure label.
+ * generic placeholder (`""`, `"apiErrors.generic"`, `"apiErrors.invalidResponse"`,
+ * or `"Unknown API Error"`) alongside a meaningful venue or HTTP code, preserves
+ * that code so the trader is not left staring at a generic failure label.
  */
 export function extractEntryErrorDetail(e: unknown): string {
     const display = getDisplayMessage(e).trim();
     const isGeneric =
         display.length === 0 ||
         display === "apiErrors.generic" ||
+        display === "apiErrors.invalidResponse" ||
         display === "Unknown API Error";
     if (
         isGeneric &&

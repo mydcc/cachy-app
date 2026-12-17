@@ -354,6 +354,48 @@ describe("BUG-0953 — entry rejection detail surfacing in toast and banner", ()
         expect(alert?.textContent ?? "").toContain("API Error (10002)");
     });
 
+    it("keeps gate-refusal detail out of toast and banner even when errorDetail is set", async () => {
+        placeEntryGroupMock.mockResolvedValueOnce({
+            entryPlaced: false,
+            stopLoss: "none",
+            takeProfit: "none",
+            unprotected: false,
+            errorKey: "orderGate.killSwitch",
+            refusal: {
+                field: "killSwitch",
+                reason: "blocked",
+                messageKey: "orderGate.killSwitch",
+                values: {},
+            },
+            errorDetail: "API Error (10002)",
+        });
+
+        await submit();
+
+        expect(toastErrorMock).toHaveBeenCalledWith(lookup("orderGate.killSwitch"));
+        const alert = host.querySelector<HTMLElement>('[role="alert"]');
+        expect(alert?.querySelector(".detail")).toBeNull();
+        expect(alert?.textContent ?? "").not.toContain("10002");
+    });
+
+    it("keeps statusUnknown detail out of toast and banner even when errorDetail is set", async () => {
+        placeEntryGroupMock.mockResolvedValueOnce({
+            entryPlaced: false,
+            stopLoss: "none",
+            takeProfit: "none",
+            unprotected: false,
+            errorKey: "orderEntry.errors.statusUnknown",
+            errorDetail: "API Error (10002)",
+        });
+
+        await submit();
+
+        expect(toastErrorMock).toHaveBeenCalledWith(lookup("orderEntry.errors.statusUnknown"));
+        const alert = host.querySelector<HTMLElement>('[role="alert"]');
+        expect(alert?.querySelector(".detail")).toBeNull();
+        expect(alert?.textContent ?? "").not.toContain("10002");
+    });
+
     it("keeps statusUnknown and gate refusals free of detail suffixes", async () => {
         placeEntryGroupMock.mockResolvedValueOnce({
             entryPlaced: false,

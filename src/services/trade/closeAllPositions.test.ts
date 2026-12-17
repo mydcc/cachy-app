@@ -361,6 +361,51 @@ describe("closeAllPositions lane", () => {
         );
     });
 
+    it("BUG-0953: treats HTTP 503 with venue code \"0\" from venueEnvelopeFailure as a transport failure for the circuit breaker", async () => {
+        const { venueEnvelopeFailure } = await import("./tradeErrors");
+        const envelopeErr = venueEnvelopeFailure({
+            ok: false,
+            status: 503,
+            code: "0",
+            msg: undefined,
+            error: undefined,
+            venueLabel: "Bitunix",
+        });
+        expect(envelopeErr).not.toBeNull();
+        const seenSymbols: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: { payload: Record<string, unknown> }) => {
+            seenSymbols.push(intent.payload["symbol"]);
+            throw envelopeErr;
+        });
+        const verifyFlat = vi.fn(async () => ({ leftover: ["SOLUSDT"], unverified: false }));
+        const reportFlattenShortfall = vi.fn((args: unknown): never => {
+            throw new Error(TRADE_ERRORS.CLOSE_ALL_FAILED, { cause: args });
+        });
+        const svc = createCloseAllPositionsService(
+            ports({
+                readFreshPositions: async () => [
+                    { symbol: "BTCUSDT", side: "LONG", marginMode: "CROSS" },
+                    { symbol: "ETHUSDT", side: "LONG", marginMode: "CROSS" },
+                    { symbol: "BNBUSDT", side: "LONG", marginMode: "CROSS" },
+                    { symbol: "SOLUSDT", side: "LONG", marginMode: "CROSS" },
+                ],
+                gatedRequest,
+                verifyFlat,
+                reportFlattenShortfall,
+            }),
+        );
+
+        await expect(svc.closeAllPositions()).rejects.toThrow(TRADE_ERRORS.CLOSE_ALL_FAILED);
+        expect(seenSymbols).toEqual(["BTCUSDT", "ETHUSDT", "BNBUSDT"]);
+        expect(reportFlattenShortfall).toHaveBeenCalledWith(
+            expect.objectContaining({
+                failedSymbols: ["BTCUSDT", "ETHUSDT", "BNBUSDT"],
+                leftover: ["SOLUSDT"],
+                unverified: true,
+            }),
+        );
+    });
+
     it("BUG-0970: drops post-verify leftover symbols from the new account if session switches during verifyFlat", async () => {
         let current = session({ epochSeq: 1, accountId: "acc-1", accountFingerprint: "fp-1" });
         const gatedRequest = vi.fn(async () => ({ code: "0" }));

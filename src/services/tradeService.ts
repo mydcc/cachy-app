@@ -81,7 +81,12 @@ import {
 // re-exported here so existing importers keep working.
 export { BitunixApiError, TradeError, TRADE_ERRORS, OrderStatusUnknownError } from "./trade/tradeErrors";
 export type { TpSlOrder, PlaceOrderParams, ModifyOrderParams } from "./trade/tradeParams";
-import { BitunixApiError, TRADE_ERRORS, OrderStatusUnknownError } from "./trade/tradeErrors";
+import {
+    TRADE_ERRORS,
+    OrderStatusUnknownError,
+    invalidVenueResponseError,
+    venueEnvelopeFailure,
+} from "./trade/tradeErrors";
 
 /** Client-side deadline (ms) for mutating order requests (PA-01). */
 const ORDER_DEADLINE_MS = 15_000;
@@ -735,6 +740,7 @@ class TradeService {
         }
 
         if (response === undefined) throw new OrderStatusUnknownError();
+        const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
         const text = await response.text();
         let data: Record<string, unknown> = {};
         try {
@@ -743,39 +749,24 @@ class TradeService {
             // If response is not JSON (e.g. 502 Bad Gateway HTML, or 429 plain text)
             // use the status code as the error code. Do NOT expose raw text or statusText.
             if (!response.ok) {
-                 throw new BitunixApiError(response.status, "apiErrors.invalidResponse");
+                throw invalidVenueResponseError(response.status, venueLabel);
             }
         }
 
-        // Loose check for "code" != 0 (Bitunix style)
-        // We cast to string to handle both number 0 and string "0"
-        const code = data.code as string | number | undefined;
-        const codeStr = code !== undefined ? String(code).trim() : "";
-        if (!response.ok || (codeStr.length > 0 && codeStr !== "0")) {
-            // Log raw gateway text silently; preserve venue/HTTP code when
-            // neither `msg` nor `error` is present (BUG-0953).
-            const hasVenueCode = codeStr.length > 0 && codeStr !== "0";
-            const effectiveCode = hasVenueCode
-                ? codeStr
-                : !response.ok && response.status
-                  ? String(response.status)
-                  : "";
-            const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
-            const fallbackMsg = effectiveCode
-                ? `${venueLabel} Error: ${effectiveCode}`
-                : "Unknown API Error";
-            const msgText =
-                typeof data.msg === "string" && data.msg.trim().length > 0
-                    ? data.msg.trim()
-                    : typeof data.error === "string" && data.error.trim().length > 0
-                      ? data.error.trim()
-                      : "";
-            const rawMsg = msgText || fallbackMsg;
-            if (rawMsg) {
-                logger.debug("api", `[Bitunix] API Exception: ${rawMsg}`);
-            }
-            const errCode = hasVenueCode ? code! : response.status || -1;
-            throw new BitunixApiError(errCode, "apiErrors.generic", rawMsg);
+        // The one envelope reading, shared with accountSettingRequest
+        // (tradeErrors.venueEnvelopeFailure): a malformed `code` on an
+        // HTTP 200 fails closed instead of returning `data` as success.
+        const failure = venueEnvelopeFailure({
+            ok: response.ok,
+            status: response.status,
+            code: data.code,
+            msg: data.msg,
+            error: data.error,
+            venueLabel,
+        });
+        if (failure) {
+            logger.debug("api", `[Bitunix] API Exception: ${failure.rawMessage}`);
+            throw failure;
         }
 
         return data as T;

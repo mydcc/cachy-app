@@ -956,14 +956,24 @@ describe("BUG-0953 — entry rejection errorDetail preservation", () => {
         expect(result.errorDetail).toBe("API Error (10002)");
     });
 
-    it("keeps non-generic i18n keys such as apiErrors.invalidResponse intact", async () => {
+    it("preserves the HTTP status behind apiErrors.invalidResponse on a non-JSON 502", async () => {
         placeOrder.mockRejectedValueOnce(
             new BitunixApiError(502, "apiErrors.invalidResponse"),
         );
 
         const result = await orderPlacementService.placeEntryGroup(plan());
 
-        expect(result.errorDetail).toBe("apiErrors.invalidResponse");
+        expect(result.errorDetail).toBe("API Error (502)");
+    });
+
+    it("keeps non-generic domain i18n keys intact", async () => {
+        placeOrder.mockRejectedValueOnce(
+            new BitunixApiError("10002", "tradeErrors.positionNotFound"),
+        );
+
+        const result = await orderPlacementService.placeEntryGroup(plan());
+
+        expect(result.errorDetail).toBe("tradeErrors.positionNotFound");
     });
 
     it("omits errorDetail for TradeError with ORDER_STATUS_UNKNOWN just like OrderStatusUnknownError", async () => {
