@@ -247,6 +247,36 @@ export default [
     },
   },
 
+  // FEAT-0987: UI components must obtain a branded `VenueOrderId` via
+  // `resolveTpSlOrderId` rather than bypassing the boundary with
+  // `asVenueOrderId`. Tests (`*.test.ts`) remain allowed to construct fixtures.
+  {
+    files: ["src/components/**/*.svelte", "src/components/**/*.ts"],
+    ignores: ["**/*.test.ts", "**/*.spec.ts"],
+    plugins: {
+      "@typescript-eslint": tsPlugin,
+    },
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "**/tpslNormalize",
+                "**/tpslNormalize.ts",
+                "**/tpslNormalize.js",
+              ],
+              importNames: ["asVenueOrderId"],
+              message:
+                "FEAT-0987: UI components must not import `asVenueOrderId`. Resolve a branded `VenueOrderId` via `resolveTpSlOrderId`.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // Test, benchmark and spec files.
   //
   // Test code legitimately does things production code must not: replacing

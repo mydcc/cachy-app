@@ -36,7 +36,6 @@ vi.mock("../tpslNormalize", async (importOriginal) => ({
 import { asVenueOrderId, TpSlPartialReadError } from "../tpslNormalize";
 import {
     createTpSlService,
-    type ModifyTpSlParams,
     type TpSlPorts,
     type TpSlService,
 } from "./tpSlService";
@@ -141,13 +140,8 @@ describe("createTpSlService — write ports", () => {
         });
         expect(intent.payload.params.planType).toBeUndefined();
         expect(intent.payload.params.triggerPrice).toBeUndefined();
-
-        // FEAT-0987 compile-time boundary guard: ModifyTpSlParams.orderId must
-        // reject raw unbranded strings.
-        const rejectedModifyOrderId: ModifyTpSlParams["orderId"] =
-            // @ts-expect-error — raw strings cannot bypass resolveTpSlOrderId
-            "1-sl";
-        expect(rejectedModifyOrderId).toBe("1-sl");
+        // Compile-time `ModifyTpSlParams["orderId"]` brand guard lives in
+        // `src/services/tpslNormalize.typecheck.ts` (included in tsconfig.json).
     });
 
     // Both callers can hand over exponential notation: the chart drag uses

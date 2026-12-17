@@ -287,13 +287,11 @@ describe("resolveTpSlOrderId & resolveTpSlDragOrderId alias (BUG-0969 / FEAT-098
         expect(alias).toEqual(primary);
         expect(primary.ok).toBe(true);
         if (primary.ok) {
-            // Compile-time check: resolved orderId is branded VenueOrderId.
             const branded: VenueOrderId = primary.orderId;
             expect(branded).toBe(asVenueOrderId("9001"));
         }
-        // @ts-expect-error — FEAT-0987: raw strings must not satisfy branded VenueOrderId
-        const rejected: VenueOrderId = "9001-sl";
-        expect(rejected).toBe("9001-sl");
+        // Compile-time `@ts-expect-error` guards live in
+        // `src/services/tpslNormalize.typecheck.ts` (included in tsconfig.json).
     });
 
     it("prefers storedSourceOrderId when present and free of synthetic leg suffixes", () => {
