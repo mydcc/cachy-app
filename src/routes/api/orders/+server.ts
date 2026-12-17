@@ -231,7 +231,11 @@ export const POST: RequestHandler = async ({ request, getClientAddress, url }) =
       if (sanitizedDetails) sanitizedDetails = sanitizedDetails.replaceAll(forwardedPassphrase, "***");
     }
     return json(
-      { error: sanitizedMsg, code: errorCode, details: sanitizedDetails },
+      {
+        error: sanitizedMsg,
+        code: errorCode ?? exchangeError.venueCode,
+        details: sanitizedDetails,
+      },
       { status: upstreamErrorStatus(e) ?? 500 },
     );
   }

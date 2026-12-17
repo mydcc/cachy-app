@@ -44,6 +44,7 @@ describe("tradeErrors", () => {
       ORDER_NOT_FOUND: "tradeErrors.orderNotFound",
       FETCH_FAILED: "trade.fetchFailed",
       CLOSE_ALL_FAILED: "trade.closeAllFailed",
+      INVALID_SYMBOL: "trade.invalidSymbol",
     });
   });
 });

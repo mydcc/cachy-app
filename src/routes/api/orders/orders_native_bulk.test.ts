@@ -141,6 +141,76 @@ describe("FEAT-0071: Native Bitunix Bulk & Modify Endpoints (/api/orders)", () =
       expect(options.method).toBe("POST");
       expect(JSON.parse(options.body)).toEqual({ symbol: "ETHUSDT" });
     });
+
+    it("signs and forwards an empty JSON body {} when symbol is omitted (BUG-0970)", async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        text: async () => JSON.stringify({ code: 0, data: "", msg: "Success" }),
+      });
+
+      const { request, url } = await writeRequest("close-all-positions", {
+        exchange: "bitunix",
+        type: "close-all-positions",
+      });
+      const response = await POST({
+        request,
+        url,
+        getClientAddress,
+      } as unknown as Parameters<typeof POST>[0]);
+
+      expect(response.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [forwardedUrl, options] = fetchMock.mock.calls[0];
+      expect(forwardedUrl).toBe("https://fapi.bitunix.com/api/v1/futures/trade/close_all_position");
+      expect(options.method).toBe("POST");
+      expect(options.body).toBe("{}");
+      expect(options.headers["sign"]).toBeTruthy();
+    });
+
+    it("preserves the venue error text when Bitunix rejects empty {} with 10002 (BUG-0970)", async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        text: async () =>
+          JSON.stringify({ code: 10002, data: null, msg: "Parameter Error" }),
+      });
+
+      const { request, url } = await writeRequest("close-all-positions", {
+        exchange: "bitunix",
+        type: "close-all-positions",
+      });
+      const response = await POST({
+        request,
+        url,
+        getClientAddress,
+      } as unknown as Parameters<typeof POST>[0]);
+
+      expect(response.status).toBe(502);
+      const body = await response.json();
+      expect(body.error).toContain("10002");
+      expect(body.error).toContain("Parameter Error");
+      expect(body.code).toBe("10002");
+    });
+
+    it("rejects empty or whitespace-only symbol with 400 (BUG-0970)", async () => {
+      for (const badSymbol of ["", "   "]) {
+        const request = new Request("http://localhost/api/orders?action=close-all-positions", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            exchange: "bitunix",
+            type: "close-all-positions",
+            symbol: badSymbol,
+          }),
+        });
+        const response = await POST({
+          request,
+          url: new URL(request.url),
+          getClientAddress,
+        } as unknown as Parameters<typeof POST>[0]);
+        expect(response.status).toBe(400);
+        expect(fetchMock).not.toHaveBeenCalled();
+      }
+    });
   });
 
   describe("flash-close-position", () => {

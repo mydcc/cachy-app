@@ -53,8 +53,13 @@ export function getDisplayMessage(e: unknown, t?: Translate): string {
         'formatDisplayMessage' in e &&
         typeof (e as Partial<DisplayableError>).formatDisplayMessage === 'function'
     ) {
-        const formatted = (e as DisplayableError).formatDisplayMessage(t);
-        if (typeof formatted === 'string' && formatted.length > 0) return formatted;
+        try {
+            const formatted = (e as DisplayableError).formatDisplayMessage(t);
+            if (typeof formatted === 'string' && formatted.length > 0) return formatted;
+        } catch {
+            // Fall through to rawMessage / Error.message so a broken formatter
+            // never masks the underlying failure cause.
+        }
     }
     if (e && typeof e === 'object' && 'rawMessage' in e) {
         const raw = (e as { rawMessage?: unknown }).rawMessage;

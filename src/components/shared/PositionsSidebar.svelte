@@ -1241,13 +1241,24 @@
    * allowing one, and a panic button that disappears in a panic is not one.
    */
   let closingAll = $state(false);
+  let closeAllController: AbortController | null = null;
+
+  $effect(() => {
+    return () => {
+      closeAllController?.abort("component-unmounted");
+      closeAllController = null;
+    };
+  });
 
   async function handleCloseAll() {
     if (closingAll) return;
     closingAll = true;
+    const controller = new AbortController();
+    closeAllController = controller;
     try {
-      await confirmAndCloseAllPositions();
+      await confirmAndCloseAllPositions(undefined, { signal: controller.signal });
     } finally {
+      if (closeAllController === controller) closeAllController = null;
       closingAll = false;
     }
   }

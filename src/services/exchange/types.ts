@@ -46,6 +46,7 @@ import type { Decimal } from "decimal.js";
 import type { Ticker24h, FundingRateHistoryItem, Kline } from "../apiService";
 import type { ExchangeCapabilities } from "./capabilityTypes";
 import type { TpSlOrder, ModifyOrderParams, PlaceOrderParams } from "../tradeService";
+import type { CloseAllOptions, CloseAllResult } from "../trade/closeAllPositions";
 
 /** Every venue Cachy can talk to. A third one is FEAT-0016's proof, not its scope. */
 export type ExchangeId = "bitunix" | "bitget";
@@ -309,13 +310,15 @@ export interface TradingPort {
     /**
      * Every open position, optionally scoped to one symbol — BUG-0513.
      *
-     * One venue call on Bitunix (the venue enumerates); a loop over an
-     * exchange-fresh list with post-flatten verification elsewhere
-     * (BUG-0514). Always confirmed by the caller before it runs: a bulk
-     * close is not in the confirmation-policy catalogue on purpose, so no
-     * settings toggle can unguard it — the dialog is unconditional.
+     * On Bitunix: symbol-scoped uses one native call; account-wide enumerates
+     * an exchange-fresh list and dispatches native symbol-scoped closes
+     * sequentially under the per-account 1 req/s limiter (BUG-0970).
+     * Elsewhere: a loop over an exchange-fresh list with post-flatten
+     * verification (BUG-0514). Always confirmed by the caller before it runs:
+     * a bulk close is not in the confirmation-policy catalogue on purpose, so
+     * no settings toggle can unguard it — the dialog is unconditional.
      */
-    closeAllPositions(symbol?: string): Promise<unknown>;
+    closeAllPositions(symbol?: string, options?: CloseAllOptions): Promise<CloseAllResult>;
     modifyOrder(params: ModifyOrderParams): Promise<unknown>;
 
     /** Resting TP/SL plans. `supports.tpSl === false` means the venue's route refuses these. */

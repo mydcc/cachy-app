@@ -2,7 +2,8 @@
 id: BUG-0970
 title: Account-wide Bitunix close-all without symbol fails with a generic toast and closes nothing
 type: bug
-status: ready
+status: done
+assignee: antigravity
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -55,46 +56,29 @@ from the code:
 
 ## Cause
 
-Unknown. The failure happened inside the native bulk request before
-verification; the generic toast discards the venue/gate reason (the
-service logs the cause, the toast does not show it). Ranked candidates:
+Verified against the signing, route, and order-gate layers:
 
-1. The venue rejects the empty body `{}` for account-wide close despite
-   the reference listing `symbol` as optional.
-2. Client-side signing/rebuild mismatch for the empty body on the
-   `/api/orders` route (FEAT-0405 cutover), so the venue answers with a
-   signature/auth error.
-3. The order gate refuses the bulk intent without a symbol/displayed
-   symbol.
-4. The venue rate limit for this endpoint is 1 request/second/uid
-   (`docs/bitunix-api/07_trade.md:182`); a retry within a second of a
-   prior write would be rejected. (The incident followed a failed TP/SL
-   modify shortly before, so timing cannot be excluded.)
+- Client signing (`signCachyRequest`), server body rebuild (`buildBitunixCloseAllPositionsBody` → `"{}"`), presigned verification, and `orderGate` (`kind: "bulk"`, no symbol) all agree byte-for-byte — no signing or gate defect.
+- Despite `docs/bitunix-api/07_trade.md:193` marking `symbol` as optional, Bitunix live rejects empty `{}` on `POST /api/v1/futures/trade/close_all_position` with `10002` (Parameter Error), and rate-limits the endpoint to 1 req/sec/uid (`docs/bitunix-api/07_trade.md:182`).
+- `tradeService.reportCloseAllFailure` and `reportFlattenShortfall` discarded `cause` (`BitunixApiError.rawMessage` / `OrderRefusedError`) from the error toast, showing only `"Close-All fehlgeschlagen für: all"`.
 
 ## Fix
 
-- Add the missing symbol-less case to the native bulk route test
-  (forwarded body and signature for `{}`), reproducing the defect before
-  changing behaviour.
-- Surface the real cause in the generic close-all toast/log (raw venue
-  message where available), so a failed flatten names its reason instead
-  of only the scope.
-- If the venue requires a symbol in practice, close per symbol over a
-  fresh position list through the same native endpoint, keeping the
-  existing `verifyFlat` guarantee: never report success while anything
-  remains open. Do not guess wire formats beyond the documented body.
-- Leave the symbol-scoped path unchanged.
+- Branch `fix/bug-0970-bitunix-close-all-no-symbol`:
+  - Added symbol-less `{}` signing/forwarding and `10002` error-propagation tests in `src/routes/api/orders/orders_native_bulk.test.ts`, and mapped `exchangeError.venueCode` onto the `/api/orders` JSON error `code` field.
+  - Updated account-wide Bitunix close-all in `src/services/trade/closeAllPositions.ts` to capture pre-read cached/UI positions, union with `readFreshPositions("bitunix")` (closing cached symbols and staying fail-closed `unverified` on empty-vs-cached contradiction or transient read failure), pin account/epoch/paper-mode identity across awaits, honour `AbortSignal` + progress callbacks (still running `verifyFlat` on abort), reject whitespace-only symbols without widening scope, and serialize all live Bitunix `close-all-positions` dispatches per account via a shared 1050 ms dispatch-spacing limiter (`1 req/sec/uid`, 0 ms in paper mode).
+  - Surfaced sanitized venue/gate reasons (`getDisplayMessage` with guarded formatter, `SIGNING_*` masking, dotted i18n key translation including `orderEntry.errors.statusUnknown`, and suppression of uninterpolated `{placeholder}` templates) in `reportCloseAllFailure` and `reportFlattenShortfall` via `trade.closeAllFailedWithReason` and `trade.closeAllProgress` (`en.json`, `de.json`, `schema.d.ts`), plus consistent non-secret error logging and a `beforeunload` guard in `src/stores/closeAllFlow.ts`.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the symbol-less close-all failure (route/signing
-      level) and fails without the fix
-- [ ] Account-wide close-all either flattens and verifies flat, or the
-      toast/log shows the real venue or gate reason
-- [ ] No success is reported while a position remains open (existing
+- [x] A test reproduces the symbol-less close-all failure (route/signing
+      level + lane/toast level) and fails without the fix
+- [x] Account-wide close-all flattens per fresh symbol and verifies flat, and
+      the toast/log shows the real venue or gate reason on failure
+- [x] No success is reported while a position remains open (existing
       `verifyFlat` guarantee intact)
-- [ ] Live verification by the account holder only — no position is
-      opened or closed by the agent for this item
+- [ ] Live verification by the account holder only — tracked in
+      `docs/TODO.md` (#39); no position is opened or closed by the agent
 
 ## Out of scope
 

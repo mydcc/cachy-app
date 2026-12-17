@@ -176,6 +176,21 @@ describe("positionLifecycle read ticket (BUG-0587)", () => {
         expect(await service.readFreshPositions("bitget")).toBeNull();
         expect(exchangeSignedFetchMock).not.toHaveBeenCalled();
     });
+
+    it("passes a bounded AbortSignal (combining caller signal) to exchangeSignedFetch (BUG-0970)", async () => {
+        const controller = new AbortController();
+        exchangeSignedFetchMock.mockResolvedValue(positionsResponse([]));
+        const ports = makePorts();
+        const service = createPositionLifecycleService(ports);
+
+        await service.readFreshPositions("bitunix", controller.signal);
+
+        const call = exchangeSignedFetchMock.mock.calls[0]?.[0] as { signal?: AbortSignal };
+        expect(call?.signal).toBeInstanceOf(AbortSignal);
+        expect(call?.signal?.aborted).toBe(false);
+        controller.abort("cancelled");
+        expect(call?.signal?.aborted).toBe(true);
+    });
 });
 
 describe("positionLifecycle flat verification", () => {
