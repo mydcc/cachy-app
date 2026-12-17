@@ -1220,20 +1220,20 @@
                 {/if}
                 <button
                   type="button"
+                  class="py-0.5 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)]"
+                  data-testid="grid-stop-confirm-cancel"
+                  onclick={cancelStopGrid}
+                >
+                  {$_("botsList.grid.stopConfirmCancel")}
+                </button>
+                <button
+                  type="button"
                   class="py-0.5 px-2 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
                   data-testid="grid-stop-confirm-execute"
                   onclick={() => void confirmStopGrid(row)}
                   disabled={pendingGridIds.has(row.id)}
                 >
                   {$_("botsList.grid.stopConfirmExecute")}
-                </button>
-                <button
-                  type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)]"
-                  data-testid="grid-stop-confirm-cancel"
-                  onclick={cancelStopGrid}
-                >
-                  {$_("botsList.grid.stopConfirmCancel")}
                 </button>
               </RowConfirm>
             {/if}
@@ -1498,19 +1498,19 @@
                 {$_("botsList.killAsk", { values: { symbol: row.symbol } })}
                 <button
                   type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
-                  data-testid="bot-kill-confirm-close"
-                  onclick={() => confirmKill(row)}
-                >
-                  {$_("botsList.killClose")}
-                </button>
-                <button
-                  type="button"
                   class="py-0.5 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)]"
                   data-testid="bot-kill-confirm-keep"
                   onclick={cancelKill}
                 >
                   {$_("botsList.killKeep")}
+                </button>
+                <button
+                  type="button"
+                  class="py-0.5 px-2 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
+                  data-testid="bot-kill-confirm-close"
+                  onclick={() => confirmKill(row)}
+                >
+                  {$_("botsList.killClose")}
                 </button>
               </p>
             {/if}

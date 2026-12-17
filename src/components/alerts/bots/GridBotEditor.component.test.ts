@@ -23,6 +23,7 @@ import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBotEditor from "./GridBotEditor.svelte";
 import { uiState } from "../../../stores/ui.svelte";
+import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
 import type { EvaluationCandle, GridDocument } from "../../../lib/rules/types";
 
 function lookup(bundle: Record<string, unknown>, key: string): string {
@@ -33,7 +34,7 @@ function lookup(bundle: Record<string, unknown>, key: string): string {
 
 function makeTranslator(bundle: Record<string, unknown>) {
     return (key: string, values?: Record<string, unknown>) => {
-        const template = lookup(bundle, key) ?? key;
+        const template = resolvePlurals(lookup(bundle, key) ?? key, values);
         return Object.entries(values ?? {}).reduce(
             (text, [name, val]) => text.replaceAll(`{${name}}`, String(val)),
             template,
@@ -965,8 +966,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
             // 40000–44000 in steps of 1000: the limit allows six, max_shifts five.
             expect(host.querySelector('[data-testid="grid-trail-reach"]')!.textContent).toContain(
-                // The step count is an ICU plural, pinned in i18n.alertPlurals.component.test.ts.
-                "the range then spans about 45000 – 49000",
+                "At most 5 steps; the range then spans about 45000 – 49000",
             );
             save();
             const saved = onsave.mock.calls[0][0] as GridDocument;

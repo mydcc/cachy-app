@@ -33,21 +33,13 @@ import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import SignalConditions from "./SignalConditions.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
+import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
 import { ruleSchema } from "../../../lib/rules/ruleSchema";
 import { MAX_COMBO_CONDITIONS } from "../../../lib/alerts/comboConditionForm";
 import type { Condition } from "../../../lib/rules/types";
 
 const SYMBOL = "BTCUSDT";
 const dictionary = en as Record<string, unknown>;
-
-/** The mock translates with a regex; this resolves the one ICU shape the copy uses. */
-function resolvePlurals(template: string, values?: Record<string, unknown>): string {
-  return template.replace(
-    /\{(\w+), plural, one \{([^}]*)\} other \{([^}]*)\}\}/g,
-    (_m, name: string, one: string, other: string) =>
-      (Number(values?.[name]) === 1 ? one : other).replace("#", String(values?.[name])),
-  );
-}
 
 function getNestedTranslation(path: string): string {
   let current: unknown = dictionary;

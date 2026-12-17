@@ -346,6 +346,19 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(target.querySelector('[data-testid="alert-row-rule-1"]')).not.toBeNull();
   });
 
+  it("FEAT-0991: asks cancel before delete in a row's question", () => {
+    seedRules([rule({ id: "ask-order", symbol: "BTCUSDT" })]);
+    const el = render();
+
+    (el.querySelector('[data-testid="alert-row-ask-order"] .delete-btn') as HTMLButtonElement).click();
+    flushSync();
+
+    const labels = [
+      ...el.querySelectorAll('[data-testid="alert-delete-confirm-ask-order"] button'),
+    ].map((button) => button.textContent?.trim());
+    expect(labels).toEqual([en.common.cancel, en.common.delete]);
+  });
+
   /** Presses a row's delete button and answers the question it asks. */
   function deleteAndConfirm(el: HTMLElement, id: string): void {
     const row = el.querySelector(`[data-testid="alert-row-${id}"]`);

@@ -1220,6 +1220,47 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     toast.mockRestore();
   });
 
+  it("FEAT-0991: saving an armed drawing alarm says save changes and reports it as saved", () => {
+    seedDrawing("SAVEDLINEUSDT");
+    quote("SAVEDLINEUSDT", "69000");
+    alertPanelState.isEditing = true;
+    const validate = vi.spyOn(alertPanelState, "validateDraft").mockReturnValue(alertPanelState.draft);
+    const toast = vi.spyOn(uiState, "showToast");
+    const el = render();
+    const button = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+
+    // The toast must agree with the button the trader pressed.
+    expect(button.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveChanges);
+    button.click();
+    flushSync();
+
+    expect(armDrawingAlertSpy).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(en.dashboard.alerts.panel.saved, "success");
+    validate.mockRestore();
+    toast.mockRestore();
+  });
+
+  it("FEAT-0991: saving a paused drawing alarm still says it arms, and reports it as armed", () => {
+    seedDrawing("PAUSEDLINEUSDT");
+    quote("PAUSEDLINEUSDT", "69000");
+    alertPanelState.isEditing = true;
+    alertPanelState.rearmedFromDisarmed = true;
+    const validate = vi.spyOn(alertPanelState, "validateDraft").mockReturnValue(alertPanelState.draft);
+    const toast = vi.spyOn(uiState, "showToast");
+    const el = render();
+    const button = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+
+    // The toast must agree with the button the trader pressed.
+    expect(button.textContent?.trim()).toBe(en.dashboard.alerts.panel.saveAndArm);
+    button.click();
+    flushSync();
+
+    expect(armDrawingAlertSpy).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith(en.dashboard.alerts.panel.armed, "success");
+    validate.mockRestore();
+    toast.mockRestore();
+  });
+
   it("FEAT-0991: puts the new-alarm action first and groups the starters apart", () => {
     localStorage.setItem(
       RULES_STORAGE_KEY,

@@ -599,6 +599,13 @@ describe("AuthoringTab (FEAT-0817)", () => {
         expect(mocks.adoptModelDraft, "one click replaced the rule in progress").not.toHaveBeenCalled();
         expect(host.querySelector('[data-testid="authoring-adopt-confirm"]')).not.toBeNull();
 
+        // FEAT-0991 — cancel comes before the replacing action.
+        expect(
+            [...host.querySelectorAll('[data-testid="authoring-adopt-confirm"] button')].map((button) =>
+                button.getAttribute("data-testid"),
+            ),
+        ).toEqual(["authoring-adopt-cancel", "authoring-adopt-replace"]);
+
         host.querySelector<HTMLButtonElement>('[data-testid="authoring-adopt-cancel"]')!.click();
         flushSync();
         await tick();

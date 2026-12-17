@@ -17,6 +17,25 @@
 
 import type { Decimal } from "decimal.js";
 
+const separatorCache = new Map<string, { group: string; decimal: string }>();
+
+/**
+ * The group and decimal separators of a locale tag, looked up once per tag:
+ * grid rows format several figures on every price tick, and building an
+ * `Intl.NumberFormat` for each costs far more than the digits do.
+ */
+function separatorsFor(tag: string): { group: string; decimal: string } {
+  const cached = separatorCache.get(tag);
+  if (cached) return cached;
+  const parts = new Intl.NumberFormat(tag).formatToParts(1234567.5);
+  const found = {
+    group: parts.find((part) => part.type === "group")?.value ?? ",",
+    decimal: parts.find((part) => part.type === "decimal")?.value ?? ".",
+  };
+  separatorCache.set(tag, found);
+  return found;
+}
+
 /**
  * A `Decimal` at a fixed number of places, written the way the app's language
  * writes numbers (`1.234,50` in German, `1,234.50` in English).
@@ -40,9 +59,7 @@ export function formatDecimalFixed(
       : value.toDecimalPlaces(places, options.rounding);
   const [integer, fraction] = rounded.abs().toFixed(places).split(".");
 
-  const parts = new Intl.NumberFormat(tag).formatToParts(1234567.5);
-  const group = parts.find((part) => part.type === "group")?.value ?? ",";
-  const decimal = parts.find((part) => part.type === "decimal")?.value ?? ".";
+  const { group, decimal } = separatorsFor(tag);
 
   const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, group);
   const body = fraction === undefined ? grouped : `${grouped}${decimal}${fraction}`;

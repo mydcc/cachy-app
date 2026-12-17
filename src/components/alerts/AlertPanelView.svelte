@@ -396,7 +396,7 @@
      * the chart was clicked. The footer's four fields travel with the request;
      * `armDrawingAlert` stays the only writer of a drawing rule.
      */
-    function armDrawing(): void {
+    function armDrawing(savedOnly: boolean): void {
         const draft = alertPanelState.drawingDraft;
         if (!draft) return;
 
@@ -457,7 +457,7 @@
             clearRearmedState(accepted.id);
             alertPanelState.continueAfterArm();
             alertState.rulesVersion += 1;
-            uiState.showToast($_("dashboard.alerts.panel.armed"), "success");
+            uiState.showToast($_(savedOnly ? "dashboard.alerts.panel.saved" : "dashboard.alerts.panel.armed"), "success");
             return;
         }
 
@@ -523,8 +523,12 @@
             if (alertPanelState.saveBot?.() === false) focusRefused(true);
             return;
         }
+        // FEAT-0991 — read before the arm resets it: saving an alarm that is
+        // already armed says "saved", a re-arm of a paused one still says "armed".
+        // Taken ahead of the drawing branch so both paths agree with the button.
+        const savedOnly = alertPanelState.isEditing && !alertPanelState.rearmedFromDisarmed;
         if (alertPanelState.drawingDraft) {
-            armDrawing();
+            armDrawing(savedOnly);
             return;
         }
         // FEAT-0813: an unfinished combo leaf is left out of the draft, so the
@@ -536,9 +540,6 @@
             focusRefused();
             return;
         }
-        // FEAT-0991 — read before the arm resets it: saving an alarm that is
-        // already armed says "saved", a re-arm of a paused one still says "armed".
-        const savedOnly = alertPanelState.isEditing && !alertPanelState.rearmedFromDisarmed;
         try {
             armRule(accepted);
             clearRearmedState(accepted.id);

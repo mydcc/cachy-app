@@ -86,6 +86,19 @@ const ROWS: Record<"en" | "de", Row[]> = {
         ],
         ["settings.automation.guardHistory", {}, "Guard history (1 entry)", "Guard history (2 entries)"],
         [
+            "botsList.grid.stopConfirmWithPosition",
+            { side: "LONG", amount: "0.02", symbol: "BTCUSDT" },
+            "Cancel 1 resting order and close the grid’s LONG share (0.02 BTCUSDT)? Any manual add stays open.",
+            "Cancel 2 resting orders and close the grid’s LONG share (0.02 BTCUSDT)? Any manual add stays open.",
+        ],
+        [
+            "botsList.grid.stopConfirmWithPositionLive",
+            { side: "LONG", amount: "0.02", symbol: "BTCUSDT" },
+            "Cancel 1 resting order and close the whole LONG position on the exchange (0.02 BTCUSDT), including anything you added by hand?",
+            "Cancel 2 resting orders and close the whole LONG position on the exchange (0.02 BTCUSDT), including anything you added by hand?",
+        ],
+        ["dashboard.controlCenter.logUnreadCount", {}, "1 unread entry", "2 unread entries"],
+        [
             "settings.automation.grid.backtestTrail",
             {},
             "Trailing moved the range once.",
@@ -131,6 +144,19 @@ const ROWS: Record<"en" | "de", Row[]> = {
         ],
         ["settings.automation.guardHistory", {}, "Guard-Verlauf (1 Eintrag)", "Guard-Verlauf (2 Einträge)"],
         [
+            "botsList.grid.stopConfirmWithPosition",
+            { side: "LONG", amount: "0.02", symbol: "BTCUSDT" },
+            "1 ruhende Order stornieren und den LONG-Anteil des Grids (0.02 BTCUSDT) schließen? Manuelle Zukäufe bleiben offen.",
+            "2 ruhende Orders stornieren und den LONG-Anteil des Grids (0.02 BTCUSDT) schließen? Manuelle Zukäufe bleiben offen.",
+        ],
+        [
+            "botsList.grid.stopConfirmWithPositionLive",
+            { side: "LONG", amount: "0.02", symbol: "BTCUSDT" },
+            "1 ruhende Order stornieren und die gesamte LONG-Position auf der Börse (0.02 BTCUSDT) schließen, auch manuell Zugekauftes?",
+            "2 ruhende Orders stornieren und die gesamte LONG-Position auf der Börse (0.02 BTCUSDT) schließen, auch manuell Zugekauftes?",
+        ],
+        ["dashboard.controlCenter.logUnreadCount", {}, "1 ungelesener Eintrag", "2 ungelesene Einträge"],
+        [
             "settings.automation.grid.trailingReach",
             { lower: 10, upper: 20 },
             "Höchstens 1 Schritt; die Spanne reicht dann etwa von 10 bis 20.",
@@ -142,6 +168,8 @@ const ROWS: Record<"en" | "de", Row[]> = {
 /** What the keys' placeholders call the number: the first one the template names. */
 const COUNT_NAME: Record<string, string> = {
     "botsList.grid.stopConfirmOrdersOnly": "orders",
+    "botsList.grid.stopConfirmWithPosition": "orders",
+    "botsList.grid.stopConfirmWithPositionLive": "orders",
     "settings.automation.grid.backtestTrail": "shifts",
     "settings.automation.grid.trailingReach": "shifts",
 };

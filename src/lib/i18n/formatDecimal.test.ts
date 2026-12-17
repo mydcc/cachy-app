@@ -15,7 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Decimal } from "decimal.js";
 import { formatDecimalFixed } from "./formatDecimal";
 
@@ -53,5 +53,18 @@ describe("formatDecimalFixed", () => {
 
   it("writes a whole number without a separator when no places are asked for", () => {
     expect(formatDecimalFixed(new Decimal("1234.6"), 0, "de-DE")).toBe("1.235");
+  });
+
+  it("looks the separators of a locale up once, not on every figure", () => {
+    // A tag no other test uses, so the first call is a miss whatever ran before.
+    const construct = vi.spyOn(Intl, "NumberFormat");
+    try {
+      for (let i = 0; i < 25; i += 1) formatDecimalFixed(new Decimal(i), 2, "sv-SE");
+
+      expect(construct).toHaveBeenCalledTimes(1);
+      expect(formatDecimalFixed(new Decimal("1234.5"), 2, "sv-SE")).toBe("1\u00a0234,50");
+    } finally {
+      construct.mockRestore();
+    }
   });
 });

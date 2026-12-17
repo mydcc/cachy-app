@@ -103,6 +103,7 @@ vi.mock("../../../services/logger", () => ({
 
 vi.mock("../../../locales/i18n", async () => {
   const { readable } = await import("svelte/store");
+  const { resolvePlurals } = await import("../../../tests/helpers/i18nMessages");
   const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
     let value: unknown = en;
     for (const part of key.split(".")) {
@@ -111,7 +112,7 @@ vi.mock("../../../locales/i18n", async () => {
     if (typeof value !== "string") return key;
     return Object.entries(options?.values ?? {}).reduce(
       (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
-      value,
+      resolvePlurals(value, options?.values),
     );
   };
   return { _: readable(translate), locale: readable("en") };
@@ -1398,6 +1399,21 @@ describe("FEAT-0841 — compact automation desk", () => {
     }
   });
 
+  it("FEAT-0991: asks cancel before delete in a grid's delete question", () => {
+    localStorage.clear();
+    saveGrid(grid("grid-a"));
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    rowButton("control-grid-row-grid-a", text("settings.automation.delete")).click();
+    flushSync();
+
+    const labels = [
+      ...host.querySelectorAll('[data-testid="grid-delete-confirm-grid-a"] button'),
+    ].map((button) => button.textContent?.trim());
+    expect(labels).toEqual([translation(en, "common.cancel"), translation(en, "common.delete")]);
+  });
+
   it("returns focus to the grid delete button when its question is cancelled", () => {
     localStorage.clear();
     saveGrid(grid("grid-a"));
@@ -1820,7 +1836,7 @@ describe("FEAT-0822 — stop-all and the guard history", () => {
 
     const details = host.querySelector<HTMLElement>('[data-testid="bot-guard-history-bot-1"]');
     expect(details).not.toBeNull();
-    expect(details!.textContent).toContain("Guard history (");
+    expect(details!.textContent).toContain("Guard history (2 entries)");
 
     const rows = [...details!.querySelectorAll("li")];
     expect(rows).toHaveLength(2);
@@ -1933,6 +1949,12 @@ describe("FEAT-0820 — grid position policy", () => {
     const dialog = host.querySelector<HTMLElement>('[data-testid="control-grid-stop-confirm-grid-a"]');
     expect(dialog!.textContent).toContain("LONG + SHORT");
     expect(dialog!.textContent).toContain("0.02 + 0.03 BTCUSDT");
+
+    // FEAT-0991 — cancel comes before the action.
+    expect([...dialog!.querySelectorAll("button")].map((button) => button.textContent?.trim())).toEqual([
+      translation(en, "botsList.grid.stopConfirmCancel"),
+      translation(en, "botsList.grid.stopConfirmExecute"),
+    ]);
 
     // FEAT-0982 — answering "yes" removes the question; focus stays in the table.
     const execute = [...dialog!.querySelectorAll("button")].find(
@@ -2231,6 +2253,34 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     expect(label).toContain(name);
     expect(label).toContain(en.dashboard.controlCenter.liveBadge);
     expect(label).not.toContain(en.dashboard.controlCenter.paperBadge);
+  });
+
+  it("FEAT-0991: names an armed live grid with its own verb", () => {
+    listLiveGrid("armed", armedByTrigger);
+
+    const arm = rowButton("control-grid-row-grid-live", t("botsList.grid.arm"));
+    const name = host.querySelector('[data-testid="grid-select-grid-live"]')!.textContent!.trim();
+    expect(arm.getAttribute("aria-label")).toBe(
+      t("botsList.grid.armNamedMode").replace("{name}", name).replace("{mode}", en.dashboard.controlCenter.liveBadge),
+    );
+  });
+
+  it("FEAT-0991: names a paper grid with the paper badge, not the live one", () => {
+    paperState.setEnabled(true);
+    try {
+      saveGrid(grid("grid-paper"));
+      writeGridState("grid-paper", { status: "armed", openSlots: [] });
+      alertState.gridsVersion += 1;
+      render();
+      showBotView("grids");
+
+      const label =
+        rowButton("control-grid-row-grid-paper", t("botsList.grid.start")).getAttribute("aria-label") ?? "";
+      expect(label).toContain(en.dashboard.controlCenter.paperBadge);
+      expect(label).not.toContain(en.dashboard.controlCenter.liveBadge);
+    } finally {
+      paperState.setEnabled(false);
+    }
   });
 
   it("runs once however often the answer is pressed", async () => {

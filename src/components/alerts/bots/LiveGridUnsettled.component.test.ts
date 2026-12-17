@@ -88,6 +88,10 @@ describe("BUG-0883 — the order that halts a live grid", () => {
 
     click(text.action);
     expect(settle).not.toHaveBeenCalled();
+    // FEAT-0991 — cancel comes before the settling action.
+    const labels = [...host.querySelectorAll("button")].map((button) => button.textContent?.trim());
+    expect(labels.indexOf(en.common.cancel)).toBeGreaterThanOrEqual(0);
+    expect(labels.indexOf(en.common.cancel)).toBeLessThan(labels.indexOf(text.execute));
     click(text.execute);
 
     await vi.waitFor(() => expect(settle).toHaveBeenCalledWith("v-17"));
