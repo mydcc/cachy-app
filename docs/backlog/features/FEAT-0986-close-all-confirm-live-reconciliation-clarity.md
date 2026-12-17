@@ -6,7 +6,7 @@ status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
-area: ui
+area: execution
 data_class: none
 adr: none
 depends_on: []

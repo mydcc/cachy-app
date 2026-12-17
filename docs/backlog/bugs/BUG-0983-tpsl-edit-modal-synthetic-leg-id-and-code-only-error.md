@@ -35,29 +35,32 @@ When editing a TP/SL order in `TpSlEditModal`, two edge-case hazards mirror what
 
 - `src/components/shared/TpSlEditModal.svelte:213` resolves
   `orderId: order.sourceOrderId || order.orderId || order.id || order.planId || ""`
-  without calling `resolveTpSlDragOrderId` (or an equivalent shared leg-id
-  resolver), so a row missing `sourceOrderId` can pass a synthetic leg id
-  verbatim.
+  without calling `resolveTpSlDragOrderId`, so a row missing `sourceOrderId`
+  can pass a synthetic leg id verbatim.
 - `src/components/shared/TpSlEditModal.svelte:259` resolves
   `error = getDisplayMessage(e, $_) || $_("errors.modifyFailed")` without
-  filtering generic i18n placeholder strings or consulting
-  `extractEntryErrorDetail(e)` / sanitizing sensitive tokens.
+  filtering generic i18n placeholder strings, consulting code fallback, or
+  sanitizing sensitive tokens.
 
 ## Cause
 
 `TpSlEditModal` predates the shared resolver (`resolveTpSlDragOrderId`) and
-code-only error fallback (`extractEntryErrorDetail`) introduced for chart drags
-and order entry (`BUG-0953`, `BUG-0969`).
+unified venue action error formatter (`formatVenueActionError`, `FEAT-0985`).
 
 ## Fix
 
-- Resolve the modal's `orderId` through `resolveTpSlDragOrderId` (or a shared
-  venue-neutral rename) with `requireNumeric` on live Bitunix; on refusal, show
-  `trade.tpSlDragUnresolvableId` (or modal-scoped copy) and do not call
-  `modifyTpSlOrder`.
-- Resolve `dispatchSave` catch errors through the same generic-key fallback,
-  `extractEntryErrorDetail`, and token sanitization used by `CandleChartView`.
-- Leave the `/api/tpsl` wire format unchanged.
+- Resolve the modal's `orderId` through existing `resolveTpSlDragOrderId` with
+  `requireNumeric: !paperState.enabled && activeExchange().id === "bitunix"`
+  (preserving `order.sourceOrderId` precedence and `order.orderId || order.id || order.planId || ""`
+  candidate lookup); on refusal, show `trade.tpSlDragUnresolvableId` and do not
+  call `modifyTpSlOrder` (nor open the confirmation dialog).
+- Resolve `dispatchSave` catch errors through `formatVenueActionError` (from
+  `FEAT-0985`) with the same TP/SL error policy as `CandleChartView` (`maxLength: 200`,
+  `useCodeFallback: true`, `translateGenericKeys: ["apiErrors.generic", "apiErrors.invalidResponse"]`,
+  `fallbackKey: "errors.modifyFailed"`, sensitive-token masking).
+- Leave `src/services/tpslNormalize.ts` (branded `VenueOrderId` + rename to
+  `resolveTpSlOrderId` is owned by `FEAT-0987`, which depends on this item) and
+  the `/api/tpsl` wire format unchanged.
 
 ## Acceptance criteria
 
@@ -66,11 +69,16 @@ and order entry (`BUG-0953`, `BUG-0969`).
 - [ ] A component test reproduces rendering literal `apiErrors.generic` for a
       code-only `BitunixApiError` in `TpSlEditModal` and fails without the fix
 - [ ] Both tests pass with the fix: unresolvable synthetic leg ids are refused
-      locally, and code-only API errors render `"API Error (<code>)"` or a
-      localized message without leaking raw tokens
+      locally before confirmation/transport, and code-only API errors render
+      `"API Error (<code>)"` or a localized message
+- [ ] A component test verifies sensitive tokens (`SIGNING_*`, `Bearer`,
+      >=32-char hex) in `modifyTpSlOrder` errors are masked to localized
+      `apiErrors.generic`
 
 ## Out of scope
 
+- Introducing branded `VenueOrderId` or renaming `resolveTpSlDragOrderId` to
+  `resolveTpSlOrderId` (tracked in `FEAT-0987`, sequenced after this item).
 - Changing `/api/tpsl` wire format or `tpSlService.ts`.
 - Changing chart TP/SL drag behavior (`BUG-0969`).
 
@@ -79,4 +87,4 @@ and order entry (`BUG-0953`, `BUG-0969`).
 - BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id refusal
 - BUG-0953 — `extractEntryErrorDetail` for code-only `BitunixApiError`
 - FEAT-0985 — unified venue action error formatter
-- FEAT-0987 — branded `VenueOrderId` TP/SL resolution boundary
+- FEAT-0987 — branded `VenueOrderId` TP/SL resolution boundary (follows this item)
