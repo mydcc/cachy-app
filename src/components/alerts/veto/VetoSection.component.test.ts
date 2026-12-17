@@ -23,7 +23,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flushSync, mount, unmount } from "svelte";
+import { flushSync, mount, tick, unmount } from "svelte";
 
 import en from "../../../locales/locales/en.json";
 import VetoSection from "./VetoSection.svelte";
@@ -156,8 +156,36 @@ describe("FEAT-0814: the veto section", () => {
     const el = open();
     testid(el, "veto-remove").click();
     flushSync();
+    testid(el, "veto-remove-yes").click();
+    flushSync();
     expect("veto" in alertPanelState.draft).toBe(false);
     expect(testid(el, "veto-empty")).toBeTruthy();
+  });
+
+  it("asks before removing a veto, and Cancel or Escape keeps it (FEAT-0979)", async () => {
+    const veto: Condition = { kind: "group", op: "all", of: [closeAbove("150")] };
+    alertPanelState.draft.veto = veto;
+    const el = open();
+
+    testid(el, "veto-remove").click();
+    flushSync();
+    expect(plain(alertPanelState.draft.veto), "one click removed the veto").toEqual(veto);
+    expect(testid(el, "veto-remove-confirm")).toBeTruthy();
+
+    testid(el, "veto-remove-no").click();
+    flushSync();
+    await tick();
+    expect(plain(alertPanelState.draft.veto)).toEqual(veto);
+    expect(el.querySelector('[data-testid="veto-remove-confirm"]')).toBeNull();
+    expect(document.activeElement).toBe(testid(el, "veto-remove"));
+
+    testid(el, "veto-remove").click();
+    flushSync();
+    testid(el, "veto-remove-confirm").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    flushSync();
+    await tick();
+    expect(plain(alertPanelState.draft.veto)).toEqual(veto);
+    expect(document.activeElement).toBe(testid(el, "veto-remove"));
   });
 
   it("opens a stored bare-leaf veto without rewriting it", () => {
@@ -176,6 +204,8 @@ describe("FEAT-0814: the veto section", () => {
     expect(plain(alertPanelState.draft.veto)).toEqual(nor);
 
     testid(el, "veto-remove").click();
+    flushSync();
+    testid(el, "veto-remove-yes").click();
     flushSync();
     expect("veto" in alertPanelState.draft).toBe(false);
     expect(el.querySelector('[data-testid="veto-locked"]')).toBeNull();

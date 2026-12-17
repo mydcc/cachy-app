@@ -219,6 +219,36 @@ describe("FEAT-0749: ControlCenterView", () => {
         }
     });
 
+    it("counts only armed alarms in the header summary (FEAT-0979)", () => {
+        const notify = (id: string, enabled: boolean) => ({
+            schema_version: 2,
+            id,
+            name: id,
+            symbol: "BTCUSDT",
+            trigger_timeframe: "1h",
+            enabled,
+            conditions: {
+                kind: "compare",
+                left: { kind: "price", field: "close" },
+                op: "gte",
+                right: { kind: "constant", value: "70000" },
+                timeframe: "1h",
+            },
+            action: { consequence_level: "notify" },
+            provenance: { source: "human", created_at_ms: 1 },
+        });
+        localStorage.setItem("cachy_rules_v1", JSON.stringify([notify("armed", true), notify("paused", false)]));
+        try {
+            render();
+            expect(target.querySelector('[data-testid="cc-filter-alarms"] .cc-count')?.textContent).toBe("2");
+            expect(target.querySelector('[data-testid="cc-summary"]')?.textContent?.trim()).toBe(
+                translate("dashboard.controlCenter.summary", { values: { alerts: 1, bots: 0 } }),
+            );
+        } finally {
+            localStorage.removeItem("cachy_rules_v1");
+        }
+    });
+
     it("puts no empty tab stop between the tabs and the first control", () => {
         render();
         expect(target.querySelector('[role="tabpanel"]')?.hasAttribute("tabindex")).toBe(false);

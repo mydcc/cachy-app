@@ -308,7 +308,16 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
             expect(dialog!.open).toBe(true);
             expect(dialog!.getAttribute("data-open")).toBe("true");
-            expect(dialog.textContent).toContain(
+            // FEAT-0979 — the answer names the grid it starts; a hint shows only for what the grid has.
+            const fact = (name: string) =>
+                dialog!.querySelector(`[data-testid="grid-start-fact-${name}"]`)?.textContent?.trim();
+            expect(fact("mode")).toBe(lookup(en as Record<string, unknown>, "settings.automation.grid.startConfirmPaper"));
+            expect(fact("symbol")).toBe("BTCUSDT");
+            expect(fact("side")).toBe(lookup(en as Record<string, unknown>, "settings.automation.grid.sideLong"));
+            expect(fact("range")).toBe("40000 – 44000 · 4 levels");
+            expect(fact("budget")).toBe("4000 USDT");
+            expect(fact("leverage")).toBe("10x");
+            expect(dialog.textContent).not.toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
             );
             expect(dialog.textContent).toContain(
@@ -322,6 +331,41 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(onsaveandstart).not.toHaveBeenCalled();
         },
     );
+
+    it("names the trend filter in the start confirmation only for a grid that has one (FEAT-0979)", () => {
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: {
+                    ...editableGrid,
+                    trend_filter: {
+                        kind: "compare",
+                        left: { kind: "price", field: "close" },
+                        op: "gt",
+                        right: { kind: "constant", value: "41000" },
+                        timeframe: "1h",
+                    },
+                },
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                onsaveandstart: vi.fn(async () => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]')!;
+        ensureDialogMethods(dialog);
+        host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+        flushSync();
+
+        expect(dialog.open).toBe(true);
+        expect(dialog.querySelector('[data-testid="grid-start-hint-trend"]')?.textContent).toBe(
+            lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
+        );
+    });
 
     it("keeps the start confirmation open and reports a rejected start", async () => {
         const onsaveandstart = vi.fn().mockRejectedValue(new Error("start failed"));

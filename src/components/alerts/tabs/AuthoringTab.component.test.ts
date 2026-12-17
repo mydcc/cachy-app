@@ -50,7 +50,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { mount, unmount, flushSync } from "svelte";
+import { mount, unmount, flushSync, tick } from "svelte";
 
 import en from "../../../locales/locales/en.json";
 
@@ -117,7 +117,7 @@ function plantedDraft(): Record<string, unknown> {
         schema_version: 3,
         enabled: true,
         frequency: "once",
-        conditions: { kind: "group", op: "and", children: [] },
+        conditions: { kind: "group", op: "all", of: [] },
         // Class A, every one of them.
         notes: "PLANTED_PRIVATE_NOTE",
         stop: { kind: "price", value: "PLANTED_STOP_41999" },
@@ -528,6 +528,48 @@ describe("AuthoringTab (FEAT-0817)", () => {
         // sentence the trader read and the builder that opened.
         expect(adopted.conditions.kind).toBe("group");
         expect(adopted.conditions.of).toHaveLength(1);
+
+        unmount(component as never);
+    });
+
+    it("asks before the model's draft replaces a rule in progress (FEAT-0979)", async () => {
+        mocks.draft = {
+            ...plantedDraft(),
+            conditions: {
+                kind: "group",
+                op: "all",
+                of: [
+                    {
+                        kind: "compare",
+                        left: { kind: "price", field: "close" },
+                        op: "gte",
+                        right: { kind: "constant", value: "70000" },
+                        timeframe: "1h",
+                    },
+                ],
+            },
+        };
+        mocks.transport.mockResolvedValue(SINGLE_CONDITION_REPLY);
+        const { host, component } = mountTab();
+        await ask(host);
+
+        adoptButton(host).click();
+        flushSync();
+        expect(mocks.adoptModelDraft, "one click replaced the rule in progress").not.toHaveBeenCalled();
+        expect(host.querySelector('[data-testid="authoring-adopt-confirm"]')).not.toBeNull();
+
+        host.querySelector<HTMLButtonElement>('[data-testid="authoring-adopt-cancel"]')!.click();
+        flushSync();
+        await tick();
+        expect(mocks.adoptModelDraft).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(adoptButton(host));
+
+        adoptButton(host).click();
+        flushSync();
+        host.querySelector<HTMLButtonElement>('[data-testid="authoring-adopt-replace"]')!.click();
+        flushSync();
+        expect(mocks.adoptModelDraft).toHaveBeenCalledTimes(1);
+        expect(host.querySelector('[data-testid="authoring-adopt-confirm"]')).toBeNull();
 
         unmount(component as never);
     });

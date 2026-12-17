@@ -1,0 +1,129 @@
+// @vitest-environment happy-dom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
+import { Decimal } from "decimal.js";
+import en from "../../../locales/locales/en.json";
+import GridRiskPanel from "./GridRiskPanel.svelte";
+import { settingsState } from "../../../stores/settings.svelte";
+import { computeGridPreview, type GridPreviewSuccess } from "../../../lib/calculators/gridEditorPreview";
+import type { Condition } from "../../../lib/rules/types";
+
+function lookup(key: string): string {
+    return key
+        .split(".")
+        .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], en) as string;
+}
+
+function t(key: string, values?: Record<string, unknown>): string {
+    return Object.entries(values ?? {}).reduce(
+        (text, [name, val]) => text.replaceAll(`{${name}}`, String(val)),
+        lookup(key) ?? key,
+    );
+}
+
+const stopOut: Condition = {
+    kind: "compare",
+    left: { kind: "price", field: "close" },
+    op: "lte",
+    right: { kind: "constant", value: "85000" },
+    timeframe: "1h",
+};
+
+function preview(): GridPreviewSuccess {
+    const result = computeGridPreview({
+        side: "long",
+        lowerPrice: "90000",
+        upperPrice: "100000",
+        levelCount: 5,
+        spacing: "arithmetic",
+        budgetAmount: "1000",
+        stopOut: [stopOut],
+        feeRate: new Decimal("0.0006"),
+        accountEquity: new Decimal("10000"),
+    });
+    if (!result.ok) throw new Error("the sample grid has no preview");
+    return result;
+}
+
+describe("GridRiskPanel (FEAT-0979)", () => {
+    let host: HTMLElement;
+    let component: ReturnType<typeof mount> | null = null;
+    let previousTooltips: boolean;
+
+    beforeEach(() => {
+        host = document.createElement("div");
+        document.body.appendChild(host);
+        previousTooltips = settingsState.showTooltips;
+    });
+
+    afterEach(() => {
+        if (component) unmount(component);
+        component = null;
+        host.remove();
+        settingsState.showTooltips = previousTooltips;
+    });
+
+    function render(): GridPreviewSuccess {
+        const shown = preview();
+        component = mount(GridRiskPanel, {
+            target: host,
+            props: { preview: shown, side: "long", price: null, openOnStart: false, relative: false, live: false, t },
+        });
+        flushSync();
+        return shown;
+    }
+
+    it("prints the risk explanations when tooltips are turned off", () => {
+        settingsState.showTooltips = false;
+        const shown = render();
+
+        const notes = host.querySelector('[data-testid="grid-risk-notes"]');
+        expect(notes, "with tooltips off the explanations must stay readable").not.toBeNull();
+        const text = notes!.textContent ?? "";
+        const fees = shown.exposure.roundTripFees.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+        expect(text).toContain(t("settings.automation.grid.tileFeesTip", {
+            roundTripFees: fees,
+            openFees: shown.exposure.openFees.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
+        }));
+        // Budget and maximum loss each carry their own sentence.
+        expect(notes!.querySelectorAll("li").length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("leaves the explanations to the tooltips when they are on", () => {
+        settingsState.showTooltips = true;
+        render();
+
+        expect(host.querySelector('[data-testid="grid-risk-notes"]')).toBeNull();
+    });
+
+    it("explains the fees tile with the fees, not the budget", () => {
+        settingsState.showTooltips = true;
+        const shown = render();
+
+        const tip = host.querySelector('[data-testid="grid-fees"] .info-tip');
+        expect(tip, "the fees tile has no explanation").not.toBeNull();
+        expect(tip!.getAttribute("aria-label")).toBe(
+            t("settings.automation.grid.tileFeesTip", {
+                roundTripFees: shown.exposure.roundTripFees.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
+                openFees: shown.exposure.openFees.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
+            }),
+        );
+    });
+});
