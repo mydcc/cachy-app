@@ -3772,7 +3772,7 @@
         "startConfirmMode": "Mode",
         "startConfirmPaper": "Paper — no order reaches the exchange",
         "startConfirmRangeFixed": "{lower} – {upper} · {levels} levels",
-        "startConfirmRangeRelative": "{below} % below to {above} % above the start · {levels} levels",
+        "startConfirmRangeRelative": "{below} % below to {above} % above the start, stop {stop} % · {levels} levels",
         "levelSplit": "{levels} levels · {active} resting · {waiting} waiting",
         "levelSplitOnStart": "{levels} levels · {active} resting · {waiting} taken at start",
         "levelSplitUnpriced": "{levels} levels",

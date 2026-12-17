@@ -1684,6 +1684,7 @@
                         ? t("settings.automation.grid.startConfirmRangeRelative", {
                               below: doc.relative_range.below_pct,
                               above: doc.relative_range.above_pct,
+                              stop: doc.relative_range.stop_pct,
                               levels: doc.level_count,
                           })
                         : t("settings.automation.grid.startConfirmRangeFixed", {
@@ -1700,7 +1701,8 @@
             {#if doc.trend_filter}
                 <p data-testid="grid-start-hint-trend">{t("settings.automation.grid.trendFilterHint")}</p>
             {/if}
-            {#if doc.stop_out.length > 0}
+            <!-- A relative range carries its own stop, so its stop-out list may be empty. -->
+            {#if doc.stop_out.length > 0 || doc.relative_range}
                 <p data-testid="grid-start-hint-stop-out">{t("settings.automation.grid.stopOutHint")}</p>
             {/if}
         {/if}

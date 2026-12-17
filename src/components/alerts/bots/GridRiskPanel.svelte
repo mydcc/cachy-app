@@ -326,12 +326,11 @@
     {#if !settingsState.showTooltips}
         <ul class="risk-notes" data-testid="grid-risk-notes">
             <li>{budgetTip}</li>
+            <li>{maxLossTip}</li>
             {#if side === "neutral"}
                 {#each directions as dir (dir.direction)}
                     <li>{worstCaseTip(dir)}</li>
                 {/each}
-            {:else}
-                <li>{maxLossTip}</li>
             {/if}
             {#each liquidations as dir (dir.direction)}
                 <li>{liquidationTip(dir.liquidation)}</li>

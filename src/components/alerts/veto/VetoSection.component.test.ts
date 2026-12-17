@@ -151,7 +151,7 @@ describe("FEAT-0814: the veto section", () => {
     expect(testid(el, "veto-sentence").textContent).toContain(lookup("rules.sentence.feed.funding_rate"));
   });
 
-  it("removes the veto by deleting the field, not by writing an empty group", () => {
+  it("removes the veto by deleting the field, not by writing an empty group", async () => {
     alertPanelState.draft.veto = { kind: "group", op: "all", of: [closeAbove("150")] };
     const el = open();
     testid(el, "veto-remove").click();
@@ -160,6 +160,9 @@ describe("FEAT-0814: the veto section", () => {
     flushSync();
     expect("veto" in alertPanelState.draft).toBe(false);
     expect(testid(el, "veto-empty")).toBeTruthy();
+    await tick();
+    // FEAT-0979 — the question is gone; focus lands on what comes next, not the page.
+    expect(document.activeElement).toBe(testid(el, "veto-add"));
   });
 
   it("asks before removing a veto, and Cancel or Escape keeps it (FEAT-0979)", async () => {

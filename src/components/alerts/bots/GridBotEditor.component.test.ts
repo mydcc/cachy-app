@@ -367,6 +367,39 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
         );
     });
 
+    it("names a relative range with its own stop, and its stop-out, in the start confirmation (FEAT-0979)", () => {
+        const { lower_price: _lower, upper_price: _upper, ...rest } = editableGrid;
+        component = mount(GridBotEditor, {
+            target: host,
+            props: {
+                grid: {
+                    ...rest,
+                    relative_range: { below_pct: "5", above_pct: "5", stop_pct: "8" },
+                    stop_out: [],
+                },
+                feeRate: new Decimal("0.0006"),
+                accountEquity: new Decimal("10000"),
+                t: makeTranslator(en as Record<string, unknown>),
+                onsave: vi.fn(() => null),
+                onsaveandstart: vi.fn(async () => null),
+                oncancel: vi.fn(),
+            },
+        });
+        flushSync();
+
+        const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]')!;
+        ensureDialogMethods(dialog);
+        host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save-start"]')!.click();
+        flushSync();
+
+        expect(dialog.open, "the relative grid did not reach the confirmation").toBe(true);
+        expect(dialog.querySelector('[data-testid="grid-start-fact-range"]')?.textContent?.trim()).toBe(
+            "5 % below to 5 % above the start, stop 8 % · 4 levels",
+        );
+        expect(dialog.querySelector('[data-testid="grid-start-hint-stop-out"]')).not.toBeNull();
+        expect(dialog.querySelector('[data-testid="grid-start-hint-trend"]')).toBeNull();
+    });
+
     it("keeps the start confirmation open and reports a rejected start", async () => {
         const onsaveandstart = vi.fn().mockRejectedValue(new Error("start failed"));
         component = mount(GridBotEditor, {

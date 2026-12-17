@@ -3772,7 +3772,7 @@
         "startConfirmMode": "Modus",
         "startConfirmPaper": "Papierhandel — keine Order geht an die Börse",
         "startConfirmRangeFixed": "{lower} – {upper} · {levels} Level",
-        "startConfirmRangeRelative": "{below} % unter bis {above} % über dem Start · {levels} Level",
+        "startConfirmRangeRelative": "{below} % unter bis {above} % über dem Start, Stop {stop} % · {levels} Level",
         "levelSplit": "{levels} Level · {active} aktiv · {waiting} wartend",
         "levelSplitOnStart": "{levels} Level · {active} aktiv · {waiting} beim Start eröffnet",
         "levelSplitUnpriced": "{levels} Level",

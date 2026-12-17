@@ -57,6 +57,8 @@ function preview(): GridPreviewSuccess {
         stopOut: [stopOut],
         feeRate: new Decimal("0.0006"),
         accountEquity: new Decimal("10000"),
+        // A leverage gives the panel a liquidation tile to explain as well.
+        leverage: new Decimal("10"),
     });
     if (!result.ok) throw new Error("the sample grid has no preview");
     return result;
@@ -90,20 +92,19 @@ describe("GridRiskPanel (FEAT-0979)", () => {
         return shown;
     }
 
-    it("prints the risk explanations when tooltips are turned off", () => {
-        settingsState.showTooltips = false;
-        const shown = render();
+    it("prints every tooltip's explanation when tooltips are turned off", () => {
+        settingsState.showTooltips = true;
+        render();
+        const tips = [...host.querySelectorAll(".tiles .info-tip")].map((tip) => tip.getAttribute("aria-label"));
+        // Budget, maximum loss, liquidation and fees: the sample grid has all four.
+        expect(tips).toHaveLength(4);
+        unmount(component!);
+        component = null;
 
-        const notes = host.querySelector('[data-testid="grid-risk-notes"]');
-        expect(notes, "with tooltips off the explanations must stay readable").not.toBeNull();
-        const text = notes!.textContent ?? "";
-        const fees = shown.exposure.roundTripFees.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
-        expect(text).toContain(t("settings.automation.grid.tileFeesTip", {
-            roundTripFees: fees,
-            openFees: shown.exposure.openFees.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
-        }));
-        // Budget and maximum loss each carry their own sentence.
-        expect(notes!.querySelectorAll("li").length).toBeGreaterThanOrEqual(3);
+        settingsState.showTooltips = false;
+        render();
+        const notes = [...host.querySelectorAll('[data-testid="grid-risk-notes"] li')].map((li) => li.textContent);
+        expect(notes, "with tooltips off an explanation went missing").toEqual(tips);
     });
 
     it("leaves the explanations to the tooltips when they are on", () => {

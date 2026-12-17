@@ -574,6 +574,35 @@ describe("AuthoringTab (FEAT-0817)", () => {
         unmount(component as never);
     });
 
+    it("asks before replacing a draft that holds only a veto, and Escape keeps it (FEAT-0979)", async () => {
+        mocks.draft = {
+            ...plantedDraft(),
+            veto: {
+                kind: "compare",
+                left: { kind: "price", field: "close" },
+                op: "gte",
+                right: { kind: "constant", value: "90000" },
+                timeframe: "1h",
+            },
+        };
+        mocks.transport.mockResolvedValue(SINGLE_CONDITION_REPLY);
+        const { host, component } = mountTab();
+        await ask(host);
+
+        adoptButton(host).click();
+        flushSync();
+        const question = host.querySelector<HTMLElement>('[data-testid="authoring-adopt-confirm"]');
+        expect(question, "a draft with a veto was replaced unasked").not.toBeNull();
+
+        question!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        flushSync();
+        expect(mocks.adoptModelDraft).not.toHaveBeenCalled();
+        expect(host.querySelector('[data-testid="authoring-adopt-confirm"]')).toBeNull();
+        expect(document.activeElement).toBe(adoptButton(host));
+
+        unmount(component as never);
+    });
+
     it("stores a draft disarmed, and storing is not arming", async () => {
         const { host, component } = mountTab();
         await ask(host);
