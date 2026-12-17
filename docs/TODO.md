@@ -1424,3 +1424,22 @@ account-holder check still needs a tracked place until verified on Bitunix live.
 - If a failure occurs, verify the toast surfaces the concrete venue/gate reason
   instead of only `"Close-All fehlgeschlagen für: all"`.
 - Once verified, mark this entry resolved (`✅`).
+
+## 40. Live Bitunix verification for BUG-0953 (bracket market order + rejection surfacing)
+
+**From:** [`BUG-0953`](backlog/bugs/BUG-0953-bitunix-bracket-order-10002-502.md).
+
+**Why it is here:** Agents never place live orders, while the fix PR flips
+`BUG-0953` to `status: done` on merge (required by CI). The live account-holder
+check for a precision-2 Bitunix bracket market order (and verbatim capture if
+Bitunix still rejects any parameter after ADR-0035 rounding) still needs a
+tracked place until verified on Bitunix live.
+
+**Action needed (account holder):**
+- Place a small live Bitunix MARKET bracket order on a precision-2 symbol
+  (e.g. `SOLUSDT` with attached SL and TP) from the order panel.
+- Confirm either that Bitunix accepts the rounded bracket order cleanly, or —
+  if a rejection still occurs — capture the exact `venueBody` + response
+  (no credentials/signatures) and confirm the toast and alert banner display
+  the concrete venue code/message rather than only `apiErrors.generic`.
+- Once verified, mark this entry resolved (`✅`).

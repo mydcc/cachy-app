@@ -17,7 +17,13 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { getBitunixErrorKey, getErrorMessage, getDisplayMessage, mapApiErrorToLabel } from "./errorUtils";
+import {
+  getBitunixErrorKey,
+  getErrorMessage,
+  getDisplayMessage,
+  mapApiErrorToLabel,
+  extractEntryErrorDetail,
+} from "./errorUtils";
 import { BitunixApiError } from "../services/tradeService";
 import { PaperExchangeError } from "../services/paperExchange";
 import { OrderRefusedError } from "../services/orderGate";
@@ -146,6 +152,52 @@ describe("errorUtils", () => {
       };
       const t = (key: string) => key;
       expect(getDisplayMessage(err, t as never)).toBe("plain message");
+    });
+  });
+
+  describe("extractEntryErrorDetail", () => {
+    it("preserves the venue code when the display is the generic key", () => {
+      expect(extractEntryErrorDetail(new BitunixApiError("10002", "apiErrors.generic"))).toBe("API Error (10002)");
+    });
+
+    it("preserves the code behind an 'Unknown API Error' raw message", () => {
+      expect(extractEntryErrorDetail(new BitunixApiError("10002", "apiErrors.generic", "Unknown API Error"))).toBe(
+        "API Error (10002)",
+      );
+    });
+
+    it("preserves the HTTP status behind the invalid-response key", () => {
+      expect(extractEntryErrorDetail(new BitunixApiError(502, "apiErrors.invalidResponse"))).toBe("API Error (502)");
+    });
+
+    it("preserves the code when the display is empty or whitespace", () => {
+      const empty = { name: "BitunixApiError", code: "10002", rawMessage: "", message: "" };
+      expect(extractEntryErrorDetail(empty)).toBe("API Error (10002)");
+      const whitespace = { name: "BitunixApiError", code: "10002", rawMessage: "   ", message: "   " };
+      expect(extractEntryErrorDetail(whitespace)).toBe("API Error (10002)");
+    });
+
+    it("does not dress the -1 / 0 sentinels up as codes", () => {
+      expect(extractEntryErrorDetail(new BitunixApiError(-1, "apiErrors.generic", "Unknown API Error"))).toBe(
+        "Unknown API Error",
+      );
+      expect(extractEntryErrorDetail(new BitunixApiError("0", "apiErrors.generic", "Unknown API Error"))).toBe(
+        "Unknown API Error",
+      );
+      expect(extractEntryErrorDetail(new BitunixApiError(0, "apiErrors.generic", "Unknown API Error"))).toBe(
+        "Unknown API Error",
+      );
+    });
+
+    it("ignores a non-string code on a generic display", () => {
+      const err = { name: "BitunixApiError", code: null, rawMessage: "Unknown API Error", message: "apiErrors.generic" };
+      expect(extractEntryErrorDetail(err)).toBe("Unknown API Error");
+    });
+
+    it("leaves a real venue message untouched", () => {
+      expect(
+        extractEntryErrorDetail(new BitunixApiError("10002", "apiErrors.generic", "Parameter error: amount too small")),
+      ).toBe("Parameter error: amount too small");
     });
   });
 

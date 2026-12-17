@@ -43,7 +43,7 @@ import { BitunixLeverageMarginModeSchema } from "../../types/apiSchemas";
 // allows it (`allowTypeImports: true`) precisely because this carries no
 // coupling. Re-declaring the union here would be a second place to change.
 import type { ExchangeProvider } from "../../stores/settings/accounts";
-import { BitunixApiError } from "./tradeErrors";
+import { BitunixApiError, invalidVenueResponseError, venueEnvelopeFailure } from "./tradeErrors";
 
 /**
  * Attempts for a post-write read-back, the immediate one included
@@ -246,19 +246,29 @@ async function accountSettingRequest(
         payload: parsed.data,
     });
 
+    const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
     const text = await response.text();
     let data: Record<string, unknown> = {};
     try {
         data = safeJsonParse(text);
     } catch {
-        if (!response.ok) throw new BitunixApiError(response.status, "apiErrors.invalidResponse");
+        if (!response.ok) throw invalidVenueResponseError(response.status, venueLabel);
     }
 
-    const code = data.code as string | number | undefined;
-    if (!response.ok || (code !== undefined && String(code) !== "0")) {
-        const rawMsg = String(data.error || data.msg || "Unknown API Error");
-        logger.debug("api", `[TradeService] Account setting rejected: ${rawMsg}`);
-        throw new BitunixApiError(code ?? response.status ?? -1, "apiErrors.generic", rawMsg);
+    // The same envelope reading as signedRequest (tradeErrors.venueEnvelopeFailure),
+    // so a missing/whitespace message or a `code: "0"` on a failed HTTP layer
+    // still surfaces the HTTP status instead of a generic label (BUG-0953 review).
+    const failure = venueEnvelopeFailure({
+        ok: response.ok,
+        status: response.status,
+        code: data.code,
+        msg: data.msg,
+        error: data.error,
+        venueLabel,
+    });
+    if (failure) {
+        logger.debug("api", `[TradeService] Account setting rejected: ${failure.rawMessage}`);
+        throw failure;
     }
 
     return data.data ?? null;

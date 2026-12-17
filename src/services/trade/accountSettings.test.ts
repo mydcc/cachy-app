@@ -213,6 +213,66 @@ describe("accountSettings paper-mode refusal (FEAT-0068)", () => {
     });
 });
 
+describe("accountSettings envelope failures (BUG-0953 review)", () => {
+    beforeEach(() => {
+        resetMocks();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    const respond = (body: unknown, ok: boolean, status: number) => ({
+        ok,
+        status,
+        text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
+        json: async () => body,
+    });
+
+    it("surfaces the HTTP status when a failed layer carries no message and venue code \"0\"", async () => {
+        exchangeSignedFetchMock.mockResolvedValue(respond({ code: "0" }, false, 502));
+        const service = createAccountSettingsService(makePorts({ sessionFetch: workingSessionFetch() }));
+
+        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: 502,
+            rawMessage: "Bitunix Error: 502",
+        });
+    });
+
+    it("keeps the venue code when neither msg nor error is present", async () => {
+        exchangeSignedFetchMock.mockResolvedValue(respond({ code: "10002" }, false, 400));
+        const service = createAccountSettingsService(makePorts({ sessionFetch: workingSessionFetch() }));
+
+        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: "10002",
+            rawMessage: "Bitunix Error: 10002",
+        });
+    });
+
+    it("fails closed on a malformed code on HTTP 200", async () => {
+        exchangeSignedFetchMock.mockResolvedValue(respond({ code: null, msg: "success" }, true, 200));
+        const service = createAccountSettingsService(makePorts({ sessionFetch: workingSessionFetch() }));
+
+        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: -1,
+        });
+    });
+
+    it("keeps the status on a non-JSON failure instead of a bare generic label", async () => {
+        exchangeSignedFetchMock.mockResolvedValue(respond("<html>Bad Gateway</html>", false, 502));
+        const service = createAccountSettingsService(makePorts({ sessionFetch: workingSessionFetch() }));
+
+        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: 502,
+            rawMessage: "Bitunix Error: 502",
+        });
+    });
+});
+
 describe("accountSettings unconfirmed-write warning (BUG-0409)", () => {
     beforeEach(() => {
         resetMocks();

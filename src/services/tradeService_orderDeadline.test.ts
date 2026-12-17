@@ -36,7 +36,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { tradeService } from "./tradeService";
 import { omsService } from "./omsService";
 import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
-import { OrderStatusUnknownError } from "./trade/tradeErrors";
+import { BitunixApiError, OrderStatusUnknownError } from "./trade/tradeErrors";
 import type { OMSPosition } from "./omsTypes";
 
 vi.mock("./omsService", () => ({
@@ -57,6 +57,7 @@ vi.mock("../stores/settings.svelte", () => ({
         ...migrateAccounts({
             apiKeys: {
                 bitget: { key: "test-key", secret: "test-secret", passphrase: "test-pass" },
+                bitunix: { key: "test-key", secret: "test-secret" },
             },
         }),
         appAccessToken: "test-token",
@@ -78,7 +79,7 @@ vi.mock("../utils/exchange/browserSigning", () => ({
 }));
 
 vi.mock("./logger", () => ({
-    logger: { warn: vi.fn(), error: vi.fn(), log: vi.fn() },
+    logger: { warn: vi.fn(), error: vi.fn(), log: vi.fn(), debug: vi.fn() },
 }));
 
 vi.mock("./toastService.svelte", () => ({
@@ -229,5 +230,160 @@ describe("BUG-0781 — client-side deadline on mutating dispatches", () => {
 
         await expect(outcome).rejects.toBe(abort);
         expect(seen).toHaveLength(1);
+    });
+});
+
+describe("BUG-0953 — signedRequest preserves venue error code when message is absent", () => {
+    it("preserves proxy JSON error text and code on HTTP 502", async () => {
+        useVenue(async () => ({
+            ok: false,
+            status: 502,
+            text: async () =>
+                JSON.stringify({
+                    error: "Bitunix Error: 10002 Parameter error",
+                    code: "10002",
+                }),
+        } as unknown as Response));
+
+        await expect(
+            tradeService.signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" }),
+        ).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: "10002",
+            rawMessage: "Bitunix Error: 10002 Parameter error",
+        });
+    });
+
+    it("includes the venue code in rawMessage instead of 'Unknown API Error' when msg/error are absent", async () => {
+        const { settingsState } = await import("../stores/settings.svelte");
+        const prev = settingsState.apiProvider;
+        settingsState.apiProvider = "bitunix";
+        try {
+            useVenue(async () => ({
+                ok: false,
+                status: 502,
+                text: async () => JSON.stringify({ code: "10002" }),
+            } as unknown as Response));
+
+            const err = await tradeService
+                .signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" })
+                .catch((e) => e);
+            expect(err).toBeInstanceOf(BitunixApiError);
+            expect((err as BitunixApiError).code).toBe("10002");
+            expect((err as BitunixApiError).rawMessage).toBe("Bitunix Error: 10002");
+        } finally {
+            settingsState.apiProvider = prev;
+        }
+    });
+
+    it("fails closed on a malformed code on HTTP 200 instead of returning the body as success", async () => {
+        for (const code of ["", "   ", null]) {
+            useVenue(async () =>
+                ({
+                    ok: true,
+                    status: 200,
+                    text: async () => JSON.stringify({ code, msg: "success" }),
+                }) as unknown as Response,
+            );
+            const err = await tradeService
+                .signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" })
+                .catch((e) => e);
+            expect(err).toBeInstanceOf(BitunixApiError);
+            expect((err as BitunixApiError).code).toBe(-1);
+            expect((err as BitunixApiError).rawMessage).not.toContain("null");
+        }
+    });
+
+    it("preserves the HTTP status when a failed layer carries venue code \"0\" or 0 (transport classification)", async () => {
+        for (const code of ["0", 0]) {
+            useVenue(async () =>
+                ({
+                    ok: false,
+                    status: 503,
+                    text: async () => JSON.stringify({ code }),
+                }) as unknown as Response,
+            );
+
+            await expect(
+                tradeService.signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" }),
+            ).rejects.toMatchObject({ name: "BitunixApiError", code: 503, rawMessage: "Bitget Error: 503" });
+        }
+    });
+
+    it("falls back to the HTTP status when a failed response omits code and has whitespace msg/error", async () => {
+        useVenue(async () =>
+            ({
+                ok: false,
+                status: 502,
+                text: async () => JSON.stringify({ msg: "   ", error: "\t" }),
+            }) as unknown as Response,
+        );
+
+        await expect(
+            tradeService.signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" }),
+        ).rejects.toMatchObject({ name: "BitunixApiError", code: 502, rawMessage: "Bitget Error: 502" });
+    });
+
+    it("ignores whitespace msg/error and preserves a nonzero venue code", async () => {
+        useVenue(async () =>
+            ({
+                ok: false,
+                status: 400,
+                text: async () => JSON.stringify({ code: "10002", msg: "   ", error: " " }),
+            }) as unknown as Response,
+        );
+
+        await expect(
+            tradeService.signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" }),
+        ).rejects.toMatchObject({ name: "BitunixApiError", code: "10002", rawMessage: "Bitget Error: 10002" });
+    });
+
+    it("rejects a nonzero venue code on HTTP 200", async () => {
+        useVenue(async () =>
+            ({
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({ code: "10002", msg: "Parameter error" }),
+            }) as unknown as Response,
+        );
+
+        await expect(
+            tradeService.signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" }),
+        ).rejects.toMatchObject({ name: "BitunixApiError", code: "10002", rawMessage: "Parameter error" });
+    });
+
+    it("labels a codeless failure with the venue that answered (Bitget)", async () => {
+        // The module mock's default provider is bitget.
+        useVenue(async () =>
+            ({
+                ok: false,
+                status: 400,
+                text: async () => JSON.stringify({ code: "40001" }),
+            }) as unknown as Response,
+        );
+
+        const err = await tradeService
+            .signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" })
+            .catch((e) => e);
+        expect((err as BitunixApiError).rawMessage).toBe("Bitget Error: 40001");
+    });
+
+    it("keeps the HTTP status on a non-JSON 502", async () => {
+        useVenue(async () =>
+            ({
+                ok: false,
+                status: 502,
+                text: async () => "<html>Bad Gateway</html>",
+            }) as unknown as Response,
+        );
+
+        await expect(
+            tradeService.signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" }),
+        ).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: 502,
+            message: "apiErrors.invalidResponse",
+            rawMessage: "Bitget Error: 502",
+        });
     });
 });

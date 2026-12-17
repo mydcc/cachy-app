@@ -21,6 +21,74 @@ export class BitunixApiError extends Error {
     }
 }
 
+/**
+ * One reading of a venue envelope, shared by `signedRequest` and
+ * `accountSettingRequest` so the two parsers cannot drift (BUG-0953 review).
+ *
+ * Success is exactly: HTTP ok, and `code` absent or "0". Anything else is a
+ * failure — including a present-but-malformed `code` (`null`, `""`,
+ * whitespace, a boolean/object) on an HTTP 200, which must never slip
+ * through as success: the caller may act on `data` as though the venue had
+ * accepted. Only a string/number `code` counts as a venue code; a malformed
+ * one falls back to the HTTP status for the error code, and to `-1` (the
+ * "no meaningful code" sentinel `extractEntryErrorDetail` excludes) when the
+ * HTTP layer itself said ok. A failed HTTP layer with venue code "0" also
+ * carries the HTTP status, deliberately: 408/429/5xx then classify as
+ * transport failures downstream, exactly as the non-JSON path below does.
+ */
+export interface VenueEnvelopeInput {
+    ok: boolean;
+    status: number;
+    code: unknown;
+    msg: unknown;
+    error: unknown;
+    venueLabel: string;
+}
+
+export function venueEnvelopeFailure(input: VenueEnvelopeInput): BitunixApiError | null {
+    const codeStr =
+        typeof input.code === "string" ||
+        (typeof input.code === "number" && Number.isFinite(input.code))
+            ? String(input.code).trim()
+            : "";
+    const hasVenueCode = codeStr.length > 0 && codeStr !== "0";
+    const malformedCode = input.code !== undefined && codeStr.length === 0;
+    if (input.ok && !hasVenueCode && !malformedCode) return null;
+
+    const msgText =
+        typeof input.msg === "string" && input.msg.trim().length > 0
+            ? input.msg.trim()
+            : typeof input.error === "string" && input.error.trim().length > 0
+              ? input.error.trim()
+              : "";
+    const effectiveCode = hasVenueCode
+        ? codeStr
+        : !input.ok && input.status
+          ? String(input.status)
+          : "";
+    const rawMsg =
+        msgText ||
+        (effectiveCode ? `${input.venueLabel} Error: ${effectiveCode}` : "Unknown API Error");
+    const errCode = hasVenueCode
+        ? typeof input.code === "number"
+            ? input.code
+            : codeStr
+        : !input.ok
+          ? input.status || -1
+          : -1;
+    return new BitunixApiError(errCode, "apiErrors.generic", rawMsg);
+}
+
+/**
+ * A non-JSON body (a proxy 502 page, a plain-text 429): the HTTP status is
+ * the only fact the venue left us, so it travels in `rawMessage` where the
+ * trader-facing detail keeps it, instead of a bare generic label.
+ */
+export function invalidVenueResponseError(status: number, venueLabel: string): BitunixApiError {
+    const rawMsg = status > 0 ? `${venueLabel} Error: ${status}` : undefined;
+    return new BitunixApiError(status, "apiErrors.invalidResponse", rawMsg);
+}
+
 export const TRADE_ERRORS = {
     POSITION_NOT_FOUND: "tradeErrors.positionNotFound",
     ORDER_NOT_FOUND: "tradeErrors.orderNotFound",
