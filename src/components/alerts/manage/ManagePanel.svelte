@@ -439,7 +439,7 @@
 -->
 {#if showCutoverNotice}
     <div class="cutover-notice" role="status">
-        <h4>{$_("dashboard.alerts.cutoverNoticeTitle")}</h4>
+        <h3>{$_("dashboard.alerts.cutoverNoticeTitle")}</h3>
         <p>{$_("dashboard.alerts.cutoverNoticeBody")}</p>
         <button type="button" class="cutover-dismiss" onclick={dismissCutoverNotice}>
             {$_("dashboard.alerts.cutoverNoticeDismiss")}
@@ -533,7 +533,7 @@
 -->
 {#if alertState.seriesGapReport.length > 0}
     <div class="engine-info" role="status">
-        <h4>{$_("dashboard.alerts.seriesGapTitle")}</h4>
+        <h3>{$_("dashboard.alerts.seriesGapTitle")}</h3>
         <p>{$_("dashboard.alerts.seriesGapHint")}</p>
         <ul>
             {#each alertState.seriesGapReport as gap (gap.symbol + ":" + gap.timeframe)}
@@ -632,7 +632,7 @@
         color: var(--text-primary);
         font-size: 0.85rem;
     }
-    .engine-info h4 {
+    .engine-info h3 {
         margin: 0 0 var(--space-2) 0;
         font-size: 0.9rem;
     }
@@ -646,7 +646,7 @@
         padding-left: 1.25rem;
         color: var(--text-secondary);
     }
-    .cutover-notice h4 {
+    .cutover-notice h3 {
         margin: 0 0 var(--space-2) 0;
         font-size: 0.9rem;
     }

@@ -61,7 +61,7 @@
 <details class="section" class:muted bind:open data-testid={testid} data-scope={scope}>
     <summary class="head">
         <span class="step" aria-hidden="true">{step}</span>
-        <span class="title">{title}</span>
+        <h3 class="title">{title}</h3>
         <span class="scope scope--{scope}" data-testid="section-scope">
             {scope === "bot"
                 ? $_("dashboard.alerts.inspector.scope.bot")
@@ -114,6 +114,7 @@
         font-weight: var(--font-bold);
     }
     .title {
+        margin: 0;
         color: var(--text-primary);
         font-size: var(--text-xs);
         font-weight: var(--font-bold);

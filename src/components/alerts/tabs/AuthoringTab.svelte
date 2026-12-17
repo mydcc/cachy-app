@@ -485,9 +485,9 @@
       Rendered from the payload object itself, not from a copy of its parts.
     -->
     <section class="payload" aria-label={$_("dashboard.alerts.panel.authoring.previewTitle")}>
-        <h4 class="payload-heading">
+        <h3 class="payload-heading">
             {$_("dashboard.alerts.panel.authoring.previewTitle")}
-        </h4>
+        </h3>
         <dl class="payload-list">
             <dt>{$_("dashboard.alerts.panel.authoring.previewProse")}</dt>
             <dd class="payload-prose">
@@ -544,8 +544,22 @@
         </div>
     {/if}
 
+    <!--
+      FEAT-0982 — present before the request, so what arrives in it is
+      announced. Failures and refusals are role="alert" banners of their own.
+    -->
+    <p class="visually-hidden" role="status" data-testid="authoring-status">
+        {#if isSending}
+            {$_("dashboard.alerts.panel.authoring.sending")}
+        {:else if outcome?.kind === "not_expressible"}
+            {$_("dashboard.alerts.panel.authoring.notExpressible")}
+        {:else if candidate}
+            {$_("dashboard.alerts.panel.authoring.draftTitle")}
+        {/if}
+    </p>
+
     <div class="actions">
-        <button class="send-btn" type="button" onclick={ask} disabled={!canSend}>
+        <button class="send-btn" aria-busy={isSending} type="button" onclick={ask} disabled={!canSend}>
             {isSending
                 ? $_("dashboard.alerts.panel.authoring.sending")
                 : $_("dashboard.alerts.panel.authoring.send")}
@@ -564,7 +578,7 @@
           available outcome, so this is deliberately not an error box: nothing
           is broken, the language simply has no equivalent.
         -->
-        <div class="banner" role="status">
+        <div class="banner">
             <strong
                 >{$_("dashboard.alerts.panel.authoring.notExpressible")}</strong
             >
@@ -589,9 +603,9 @@
 
     {#if candidate}
         <section class="draft" aria-label={$_("dashboard.alerts.panel.authoring.draftTitle")}>
-            <h4 class="payload-heading">
+            <h3 class="payload-heading">
                 {$_("dashboard.alerts.panel.authoring.draftTitle")}
-            </h4>
+            </h3>
 
             <p class="sentence-text">{sentence}</p>
 
@@ -852,5 +866,14 @@
     }
     .refusals .refusal-field {
         color: var(--text-primary);
+    }
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 </style>

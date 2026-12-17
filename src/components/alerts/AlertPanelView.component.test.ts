@@ -580,6 +580,43 @@ describe("FEAT-0389: AlertPanelView shell", () => {
     expect(el.textContent).not.toContain(en.dashboard.alerts.panel.otherRefusals);
   });
 
+  it("FEAT-0982: puts focus on the first refused combo row after a refused arm", () => {
+    alertPanelState.draft.conditions = {
+      kind: "group",
+      op: "all",
+      of: [
+        {
+          kind: "compare",
+          left: { kind: "indicator", indicator: { id: "rsi", params: { length: 14 } } },
+          op: "lt",
+          right: { kind: "constant", value: "30" },
+          timeframe: "1h",
+        },
+      ],
+    };
+    alertPanelState.refusals = [
+      {
+        code: "operand_bad",
+        field: "conditions.of[0].left",
+        i18n_key: "rules.refusal.unknownField",
+        detail: "left operand refused",
+      },
+    ];
+    const el = render();
+    flushSync();
+    const row = el.querySelector<HTMLElement>('[data-testid="combo-leaf"]')!;
+    expect(row.getAttribute("aria-describedby")).toBeTruthy();
+
+    const validate = vi.spyOn(alertPanelState, "validateDraft").mockReturnValue(null);
+    const arm = el.querySelector<HTMLButtonElement>(".arm-btn")!;
+    arm.focus();
+    arm.click();
+    flushSync();
+
+    expect(document.activeElement, "focus did not move to the refused row").toBe(row);
+    validate.mockRestore();
+  });
+
   it("still shows a refusal against a field no control claims", () => {
     const el = render();
     alertPanelState.refusals = [
@@ -1137,7 +1174,11 @@ describe("FEAT-0389: AlertPanelView keyboard containment", () => {
       el.querySelectorAll<HTMLElement>(
         "button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
       ),
-    );
+    ).filter((node) => {
+      if (node.closest("[hidden], [inert]")) return false;
+      const folded = node.closest("details:not([open])");
+      return !folded || (node.tagName === "SUMMARY" && node.parentElement === folded);
+    });
   }
 
   function pressTab(on: HTMLElement, shiftKey = false) {
@@ -1148,6 +1189,28 @@ describe("FEAT-0389: AlertPanelView keyboard containment", () => {
   it("has more than one stop to cycle between", async () => {
     const el = await render();
     expect(focusables(el).length).toBeGreaterThan(1);
+  });
+
+  it("FEAT-0982: wraps at the last reachable control when the tail of the panel is hidden", async () => {
+    const el = await render();
+    const tail = document.createElement("div");
+    tail.hidden = true;
+    tail.appendChild(document.createElement("button"));
+    (el.querySelector('[role="region"]') ?? el).appendChild(tail);
+    const stops = focusables(el);
+
+    stops[stops.length - 1].focus();
+    pressTab(stops[stops.length - 1]);
+
+    expect(document.activeElement).toBe(stops[0]);
+  });
+
+  it("FEAT-0982: titles the composer's sections with headings and does not announce the sentence on every edit", async () => {
+    const el = await render();
+    const titles = [...el.querySelectorAll('summary h3')];
+    expect(titles.length).toBeGreaterThan(0);
+    expect(el.querySelector("h4")?.closest("details") ?? el.querySelector("details")).not.toBeNull();
+    expect(el.querySelector(".sentence[aria-live]")).toBeNull();
   });
 
   it("wraps from the last control back to the first instead of leaving the panel", async () => {

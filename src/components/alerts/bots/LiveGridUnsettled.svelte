@@ -29,6 +29,17 @@
     } from "../../../services/alertEngine/gridBookBus";
     import { logger } from "../../../services/logger";
     import Button from "../../shared/Button.svelte";
+    import RowConfirm from "../../shared/RowConfirm.svelte";
+    import { flushSync } from "svelte";
+
+    const instanceId = $props.id();
+
+    function cancel(orderId: string): void {
+        confirmId = null;
+        // The asking button comes back with this update.
+        flushSync();
+        document.getElementById(`unsettled-action-${instanceId}-${orderId}`)?.focus();
+    }
 
     let { gridName }: { gridName: (gridId: string) => string } = $props();
 
@@ -65,18 +76,20 @@
             })}
         </span>
         {#if confirmId === order.orderId}
-            <span>{$_("botsList.grid.unsettled.confirm")}</span>
-            <div class="flex gap-2">
-                <Button variant="danger" size="xs" onClick={() => void settle(order.orderId)}>
-                    {$_("botsList.grid.unsettled.execute")}
-                </Button>
-                <Button variant="ghost" size="xs" onClick={() => (confirmId = null)}>
-                    {$_("common.cancel")}
-                </Button>
-            </div>
+            <RowConfirm role="presentation" tone="bare" oncancel={() => cancel(order.orderId)}>
+                <span>{$_("botsList.grid.unsettled.confirm")}</span>
+                <div class="flex gap-2">
+                    <Button variant="danger" size="xs" onClick={() => void settle(order.orderId)}>
+                        {$_("botsList.grid.unsettled.execute")}
+                    </Button>
+                    <Button variant="ghost" size="xs" onClick={() => cancel(order.orderId)}>
+                        {$_("common.cancel")}
+                    </Button>
+                </div>
+            </RowConfirm>
         {:else}
             <div>
-                <Button variant="outline" size="xs" disabled={busyId !== null} onClick={() => (confirmId = order.orderId)}>
+                <Button id={`unsettled-action-${instanceId}-${order.orderId}`} variant="outline" size="xs" disabled={busyId !== null} onClick={() => (confirmId = order.orderId)}>
                     {$_("botsList.grid.unsettled.action")}
                 </Button>
             </div>

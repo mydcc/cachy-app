@@ -1270,6 +1270,37 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             );
         });
 
+        it("FEAT-0982: announces the warning set once, in a status region that typing does not reword", () => {
+            mountAt("50");
+
+            const warning = host.querySelector('[data-testid="grid-liquidation-warning"]');
+            expect(warning?.getAttribute("role")).toBeNull();
+            const status = host.querySelector('[data-testid="grid-liquidation-status"]')!;
+            const before = status.textContent?.trim();
+            expect(before).toContain(
+                lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"),
+            );
+
+            // Still inside the range at 49x: the estimate moves, the warning set does not.
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-leverage")!, "49");
+            expect(host.querySelector('[data-testid="grid-liquidation-status"]')).toBe(status);
+            expect(status.textContent?.trim()).toBe(before);
+        });
+
+        it("FEAT-0982: gives every operator select an accessible name", () => {
+            mountAt("10");
+            const label = lookup(en as Record<string, unknown>, "dashboard.alerts.combo.relationLabel");
+            expect(host.querySelector("#grid-create-stopout-0-op")?.getAttribute("aria-label")).toBe(label);
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-trigger-add"]')!.click();
+            flushSync();
+            expect(host.querySelector("#grid-create-trigger-op")?.getAttribute("aria-label")).toBe(label);
+
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-trend-add"]')!.click();
+            flushSync();
+            expect(host.querySelector("#grid-create-trend-op")?.getAttribute("aria-label")).toBe(label);
+        });
+
         it("shows the estimate without a warning when the liquidation lies beyond the stop-out", () => {
             mountAt("2");
 

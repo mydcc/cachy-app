@@ -367,6 +367,29 @@ describe("AuthoringTab (FEAT-0817)", () => {
         unmount(component as never);
     });
 
+    it("FEAT-0982: keeps one status region from before the request to its outcome, and marks the send busy", async () => {
+        const { host, component } = mountTab();
+        const status = host.querySelector('[data-testid="authoring-status"]')!;
+        expect(status.getAttribute("role")).toBe("status");
+        expect(status.textContent?.trim()).toBe("");
+
+        typeProse(host, PROSE);
+        sendButton(host).click();
+        flushSync();
+
+        expect(host.querySelector('[data-testid="authoring-status"]')).toBe(status);
+        expect(status.textContent).toContain(lookup("dashboard.alerts.panel.authoring.sending"));
+        expect(sendButton(host).getAttribute("aria-busy")).toBe("true");
+
+        await settle();
+
+        expect(host.querySelector('[data-testid="authoring-status"]')).toBe(status);
+        expect(status.textContent).toContain(lookup("dashboard.alerts.panel.authoring.draftTitle"));
+        expect(sendButton(host).getAttribute("aria-busy")).toBe("false");
+
+        unmount(component as never);
+    });
+
     it("sends the prose, symbol, timeframe and language — and no Class A field", async () => {
         const { host, component } = mountTab();
         await ask(host);

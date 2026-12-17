@@ -50,6 +50,7 @@
 
 <script lang="ts">
     import type { Component } from "svelte";
+    import { flushSync } from "svelte";
     import { _ } from "../../locales/i18n";
     import { refusalFieldLabel, refusalText } from "../../lib/alerts/refusalFieldLabel";
     import { alertState, gridEditorContext } from "../../stores/alerts.svelte";
@@ -352,9 +353,17 @@
     function handleKeydown(event: KeyboardEvent) {
         if (!trapFocus) return;
         if (event.key === "Tab" && rootElement) {
-            const focusables = rootElement.querySelectorAll(
-                "button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"
-            ) as NodeListOf<HTMLElement>;
+            // FEAT-0982 — only what Tab can actually reach: nothing in a hidden
+            // section or a folded one, or the cycle's ends are never met.
+            const focusables = Array.from(
+                rootElement.querySelectorAll<HTMLElement>(
+                    "button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
+                ),
+            ).filter((node) => {
+                if (node.closest("[hidden], [inert]")) return false;
+                const folded = node.closest("details:not([open])");
+                return !folded || (node.tagName === "SUMMARY" && node.parentElement === folded);
+            });
             if (focusables.length > 0) {
                 const first = focusables[0];
                 const last = focusables[focusables.length - 1];
@@ -466,6 +475,17 @@
         alertPanelState.rearmedFromDisarmed = false;
     }
 
+    /* FEAT-0982 — a refused arm lands on the first combo row the core named. */
+    function focusRefusedRow(): void {
+        flushSync();
+        const row = rootElement?.querySelector<HTMLElement>('[data-testid="combo-leaf"][aria-describedby]');
+        if (!row) return;
+        const folded = row.closest("details");
+        if (folded) folded.open = true;
+        row.setAttribute("tabindex", "-1");
+        row.focus();
+    }
+
     function arm() {
         // FEAT-0846: a bot is saved through section ③, which owns its order
         // and checks it; writing the draft here would skip both, and the
@@ -483,7 +503,10 @@
         // keeps a keyboard or programmatic arm from slipping past it.
         if (alertPanelState.incompleteConditions || alertPanelState.incompleteVeto) return;
         const accepted = alertPanelState.validateDraft();
-        if (!accepted) return;
+        if (!accepted) {
+            focusRefusedRow();
+            return;
+        }
         try {
             armRule(accepted);
             clearRearmedState(accepted.id);
@@ -518,6 +541,7 @@
     role="region"
     aria-label={$_("dashboard.alerts.panel.title")}
     bind:this={rootElement}
+    data-focus-home
     onkeydown={handleKeydown}
 >
     <!--
@@ -826,7 +850,7 @@
           readable form.
         -->
         {#if building && !drawing}
-            <div class="sentence" aria-live="polite">
+            <div class="sentence">
                 <span class="sentence-label">{$_("dashboard.alerts.panel.sentenceLabel")}</span>
                 <p class="sentence-text">{sentence}</p>
             </div>

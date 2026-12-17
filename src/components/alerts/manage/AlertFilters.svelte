@@ -179,7 +179,7 @@
             >
                 {$_("dashboard.alerts.manageList.filter")}
                 {#if activeCount > 0}<span data-testid="desk-filter-count">({activeCount})</span>{/if}
-                ▾
+                <span aria-hidden="true">▾</span>
             </button>
             {#if open}
                 <div class="panel" id="desk-filter-{instanceId}" data-testid="desk-filter-panel">

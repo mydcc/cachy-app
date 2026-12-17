@@ -3786,6 +3786,8 @@
         "liquidationMaintenanceUnknown": "The venue's maintenance rate for this size is not loaded, so the estimate assumes none and is too optimistic.",
         "liquidationInsideRange": "The liquidation lies inside the range: on a venue the remaining levels would never fill.",
         "liquidationBeforeStop": "The liquidation comes before the stop-out at {stopPrice}: on a venue the stop-out would never fire.",
+        "liquidationBeforeStopShort": "The liquidation comes before the stop-out.",
+        "liquidationAboveMaxShort": "The leverage is above what the venue allows for a position of this size.",
         "liquidationAboveMaxLeverage": "{leverage}x is above the {max}x the venue allows for a position of this size.",
         "startTriggerTitle": "Start trigger (optional)",
         "startTriggerAdd": "Add start trigger",

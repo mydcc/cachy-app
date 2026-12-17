@@ -2199,7 +2199,7 @@
                                     {view.mtmPnl?.toFixed(2) ?? "—"}
                                 </td>
                                 <td>
-                                    <div class="control-table-actions">
+                                    <div class="control-table-actions" aria-busy={pendingGridIds.has(g.id)}>
                                         {#if isOrphanedGrid(g) && view.status !== "closed"}
                                             <Button
                                                 variant="ghost-danger"

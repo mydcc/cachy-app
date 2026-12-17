@@ -409,6 +409,18 @@ describe("FEAT-0844 / FEAT-0845: the Trade section makes a bot from the open rul
       expect(el.querySelector('[data-testid="trade-done"]')).toBeNull();
     });
 
+    it("FEAT-0982: names the exit operator select", () => {
+      const el = render();
+      [...el.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent?.trim() === en.settings.automation.editor.exitAdd)!
+        .click();
+      flushSync();
+
+      expect(el.querySelector("#trade-exit-0-op")?.getAttribute("aria-label")).toBe(
+        en.dashboard.alerts.combo.relationLabel,
+      );
+    });
+
     it("says the alert is gone when it was deleted in the meantime", () => {
       storeDraftAs("alert-1");
       promoteSpy.mockImplementation(() => {

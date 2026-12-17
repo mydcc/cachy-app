@@ -130,7 +130,7 @@
         {#each cards as { entry, uses } (entry.id)}
             <li class="card" data-template={entry.id}>
                 <div class="card-head">
-                    <h4 class="card-name">{$_(key(templateNameKey(entry.id)))}</h4>
+                    <h3 class="card-name">{$_(key(templateNameKey(entry.id)))}</h3>
                     <span class="badge">{entry.timeframe}</span>
                 </div>
                 <p class="card-description">{$_(key(templateDescriptionKey(entry.id)))}</p>

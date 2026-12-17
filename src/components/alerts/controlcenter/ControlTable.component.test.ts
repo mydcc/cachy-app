@@ -17,7 +17,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 import ControlTable from "./ControlTable.svelte";
 
@@ -58,11 +58,22 @@ describe("ControlTable", () => {
 
         const region = host.querySelector<HTMLElement>('[role="region"]');
         expect(region?.getAttribute("aria-label")).toBe("Signal bots");
-        expect(region?.tabIndex).toBe(0);
+        // FEAT-0982 — nothing scrolls here, so it is not a tab stop.
+        expect(region?.hasAttribute("tabindex")).toBe(false);
         expect(region?.querySelector("table")).not.toBeNull();
         expect(
             [...region!.querySelectorAll<HTMLTableCellElement>("thead th")].map((cell) => cell.scope),
         ).toEqual(["col", "col"]);
+    });
+
+    it("is a tab stop while the table is wider than the panel (FEAT-0982)", () => {
+        const width = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1080);
+        try {
+            render();
+            expect(host.querySelector<HTMLElement>('[role="region"]')?.tabIndex).toBe(0);
+        } finally {
+            width.mockRestore();
+        }
     });
 
     it("scopes every table selector beneath its own wrapper", () => {

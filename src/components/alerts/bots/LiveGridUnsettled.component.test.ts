@@ -93,6 +93,38 @@ describe("BUG-0883 — the order that halts a live grid", () => {
     await vi.waitFor(() => expect(settle).toHaveBeenCalledWith("v-17"));
   });
 
+  it("FEAT-0982: takes focus into the question and gives it back on cancel", () => {
+    publishUnsettledGridOrders([order]);
+    flushSync();
+
+    click(text.action);
+    expect(document.activeElement?.textContent).toContain(text.confirm);
+    click(en.common.cancel);
+
+    expect(document.activeElement?.textContent?.trim()).toBe(text.action);
+  });
+
+  it("FEAT-0982: keeps focus on the list's region when settling removes the question", async () => {
+    const region = document.createElement("section");
+    document.body.appendChild(region);
+    const own = mount(LiveGridUnsettled, { target: region, props: { gridName: () => "BTC range" } });
+    setGridOrderSettler(vi.fn(async () => true));
+    publishUnsettledGridOrders([order]);
+    flushSync();
+
+    [...region.querySelectorAll("button")].find((b) => b.textContent?.trim() === text.action)!.click();
+    flushSync();
+    const execute = [...region.querySelectorAll("button")].find((b) => b.textContent?.trim() === text.execute)!;
+    execute.focus();
+    execute.click();
+    flushSync();
+    await Promise.resolve();
+
+    expect(document.activeElement).toBe(region);
+    unmount(own);
+    region.remove();
+  });
+
   it("sends nothing when the trader backs out", () => {
     const settle = vi.fn(async () => true);
     setGridOrderSettler(settle);
