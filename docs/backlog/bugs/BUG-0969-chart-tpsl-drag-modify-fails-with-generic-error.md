@@ -2,7 +2,9 @@
 id: BUG-0969
 title: Chart TP/SL drag modify fails with the literal apiErrors.generic while the edit modal succeeds
 type: bug
-status: ready
+status: done
+assignee: antigravity
+branch: fix/bug-0969-chart-tpsl-drag-modify
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -81,14 +83,15 @@ Two parts:
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the chart toast showing the literal
+- [x] A test reproduces the chart toast showing the literal
       `apiErrors.generic` for a `BitunixApiError` and fails without the fix
-- [ ] A test pins the orderId resolution when the stored row is missing
+- [x] A test pins the orderId resolution when the stored row is missing
       (numeric and non-numeric base ids)
-- [ ] The chart toast shows the venue's raw reason, and the log line
+- [x] The chart toast shows the venue's raw reason, and the log line
       carries it
 - [ ] Live verification by the account holder only (drag SL in chart,
-      modal path unchanged) — no order is placed by the agent
+      modal path unchanged) — no order is placed by the agent (tracked in
+      `docs/TODO.md` #41)
 
 ## Out of scope
 

@@ -64,6 +64,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     /** One confirmed-or-immediate TP/SL modify, as the drag built it. */
     interface TpSlModifyRequest {
         orderId: string;
+        orderIdSource: TpSlOrderIdResolutionSource;
         symbol: string;
         planType: "PROFIT" | "LOSS";
         triggerPrice: string;
@@ -95,7 +96,15 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         type TpSlKind,
     } from "../../../services/chart/priceLineManager";
     import { parseGridOrderClientId } from "../../../lib/calculators/gridEditorPreview";
-    import { stripLegSuffix } from "../../../services/tpslNormalize";
+    import {
+        resolveTpSlDragOrderId,
+        type TpSlOrderIdResolutionSource,
+    } from "../../../services/tpslNormalize";
+    import {
+        getDisplayMessage,
+        extractEntryErrorDetail,
+        type Translate,
+    } from "../../../utils/errorUtils";
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     // FEAT-0395 -- creating an alert from the chart.
     import { conditionFromChartClick, ruleTimeframeFor } from "../../../lib/alerts/chartAlertSeed";
@@ -901,7 +910,28 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // `sourceOrderId` is reachable in principle and must fall through
         // rather than go to the venue as `orderId: ""`.
         const storedRow = tpSlState.ordersFor(normalizedSymbol).find((o) => o.orderId === orderId);
-        const baseId = storedRow?.sourceOrderId || stripLegSuffix(orderId, leg);
+        // BUG-0969: resolve the venue id explicitly and refuse locally if the
+        // stored row is missing and a synthetic leg id cannot be stripped back
+        // to a numeric base — never forward a synthetic `<id>-tp` / `<id>-sl`
+        // id to a venue that resolves orders by id alone.
+        const resolvedId = resolveTpSlDragOrderId(orderId, leg, storedRow?.sourceOrderId);
+        if (!resolvedId.ok) {
+            const field = kind === "takeProfit" ? "TP" : "SL";
+            logger.warn("api", "TP/SL drag update refused locally", {
+                orderId,
+                symbol: normalizedSymbol,
+                planType,
+                reason: resolvedId.reason,
+            });
+            toastService.error(
+                get(_)("orderGate.invalidTpSlLevel", {
+                    values: { field, actual: price.toString() },
+                }),
+            );
+            refreshTpSlLines();
+            return;
+        }
+        const baseId = resolvedId.orderId;
         // BUG-0385: `plansFor()` is keyed by symbol alone, so when a position
         // plan and a pending bracket coexist it can return the *other* plan —
         // and the store can even shift between mousedown and mouseup. Only
@@ -958,6 +988,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             plan?.sourceOrderId === baseId ? plan.sourceOrderId : baseId;
         submitTpSlModify({
             orderId: venueOrderId,
+            orderIdSource: resolvedId.source,
             symbol: normalizedSymbol,
             planType,
             triggerPrice: price.toString(),
@@ -1031,6 +1062,37 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         void tpSlState.ensureFresh(Date.now(), true);
     }
 
+    /**
+     * Resolves a trader-facing error string for a failed TP/SL chart drag
+     * (BUG-0969). Mirrors `TpSlEditModal` (`getDisplayMessage`) so
+     * `BitunixApiError` surfaces `rawMessage` (or a code-carrying detail when
+     * `rawMessage` is generic) and `DisplayableError` renders localized text,
+     * never leaking literal i18n keys like `apiErrors.generic`.
+     */
+    function resolveTpSlDragErrorMessage(e: unknown, t: Translate): string {
+        const display = getDisplayMessage(e, t).trim();
+        const isGeneric =
+            display.length === 0 ||
+            display === "apiErrors.generic" ||
+            display === "apiErrors.invalidResponse" ||
+            display === "Unknown API Error";
+        if (!isGeneric) return display;
+
+        const detail = extractEntryErrorDetail(e);
+        if (
+            detail.length > 0 &&
+            detail !== "apiErrors.generic" &&
+            detail !== "apiErrors.invalidResponse" &&
+            detail !== "Unknown API Error"
+        ) {
+            return detail;
+        }
+        if (display === "apiErrors.generic" || display === "apiErrors.invalidResponse") {
+            return t(display);
+        }
+        return t("errors.modifyFailed");
+    }
+
     async function dispatchTpSlModify(request: TpSlModifyRequest, confirmedAt?: number) {
         try {
             await activeExchange().trading.modifyTpSlOrder({
@@ -1053,16 +1115,40 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             });
             toastService.success(get(_)("trade.tpSlUpdated"));
         } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : String(e);
-            // BUG-0386: the toast alone gave no reproducible trace — log the
-            // failed mutation (payload + error) before surfacing it.
+            const t = get(_);
+            const msg = resolveTpSlDragErrorMessage(e, t);
+            const rawMessage =
+                e &&
+                typeof e === "object" &&
+                "rawMessage" in e &&
+                typeof (e as { rawMessage?: unknown }).rawMessage === "string" &&
+                (e as { rawMessage: string }).rawMessage.trim().length > 0
+                    ? (e as { rawMessage: string }).rawMessage.trim()
+                    : undefined;
+            const rawCode =
+                e && typeof e === "object" && "code" in e
+                    ? (e as { code?: unknown }).code
+                    : undefined;
+            const code =
+                typeof rawCode === "string" && rawCode.trim().length > 0
+                    ? rawCode.trim()
+                    : typeof rawCode === "number" && Number.isFinite(rawCode)
+                      ? rawCode
+                      : undefined;
+            // BUG-0386 / BUG-0969: the toast alone gave no reproducible trace —
+            // log the failed mutation (resolved id + source branch + venue
+            // rawMessage/code) before surfacing it.
             logger.warn("api", "TP/SL drag update failed", {
                 orderId: request.orderId,
+                orderIdSource: request.orderIdSource,
+                symbol: request.symbol,
                 planType: request.planType,
                 error: msg,
+                ...(rawMessage !== undefined ? { rawMessage } : {}),
+                ...(code !== undefined ? { code } : {}),
             });
             toastService.error(
-                get(_)("trade.tpSlUpdateFailed", {
+                t("trade.tpSlUpdateFailed", {
                     values: { msg },
                 }),
             );

@@ -28,7 +28,13 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { normalizeTpSlRow, normalizeTpSlRows, stripLegSuffix, planSideMatchesEntry } from "./tpslNormalize";
+import {
+    normalizeTpSlRow,
+    normalizeTpSlRows,
+    stripLegSuffix,
+    resolveTpSlDragOrderId,
+    planSideMatchesEntry,
+} from "./tpslNormalize";
 
 /** Verbatim from `06_tp_sl.md` §Get Pending TP/SL Order → Response Example. */
 const DOCUMENTED_ROW = {
@@ -267,6 +273,83 @@ describe("stripLegSuffix", () => {
         // truncated into a different, wrong id.
         expect(stripLegSuffix("abc-tp", "tp")).toBe("abc-tp");
         expect(stripLegSuffix("ORDER123-tp", "tp")).toBe("ORDER123-tp");
+    });
+});
+
+describe("resolveTpSlDragOrderId (BUG-0969)", () => {
+    it("prefers storedSourceOrderId when present", () => {
+        expect(resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl", "paper-tpsl-3")).toEqual({
+            ok: true,
+            orderId: "paper-tpsl-3",
+            source: "storedRow",
+        });
+        expect(resolveTpSlDragOrderId("9001-tp", "tp", "9001")).toEqual({
+            ok: true,
+            orderId: "9001",
+            source: "storedRow",
+        });
+        expect(resolveTpSlDragOrderId("venue-id-tp", "tp", "venue-id-tp")).toEqual({
+            ok: true,
+            orderId: "venue-id-tp",
+            source: "storedRow",
+        });
+    });
+
+    it("falls back to stripLegSuffix for numeric leg ids when storedSourceOrderId is absent or blank", () => {
+        expect(resolveTpSlDragOrderId("9001-sl", "sl")).toEqual({
+            ok: true,
+            orderId: "9001",
+            source: "stripLegSuffix",
+        });
+        expect(resolveTpSlDragOrderId("9001-tp", "tp", "   ")).toEqual({
+            ok: true,
+            orderId: "9001",
+            source: "stripLegSuffix",
+        });
+    });
+
+    it("refuses unresolvable synthetic leg ids when the stored row is missing", () => {
+        expect(resolveTpSlDragOrderId("paper-tpsl-3-sl", "sl")).toEqual({
+            ok: false,
+            reason: "unresolvable-synthetic-leg-id",
+        });
+        expect(resolveTpSlDragOrderId("abc-tp", "tp")).toEqual({
+            ok: false,
+            reason: "unresolvable-synthetic-leg-id",
+        });
+        expect(resolveTpSlDragOrderId("-sl", "sl")).toEqual({
+            ok: false,
+            reason: "unresolvable-synthetic-leg-id",
+        });
+        // Wrong-leg suffix cannot be stripped and must be refused rather than forwarded.
+        expect(resolveTpSlDragOrderId("9001-tp", "sl")).toEqual({
+            ok: false,
+            reason: "unresolvable-synthetic-leg-id",
+        });
+    });
+
+    it("refuses empty or whitespace-only order ids", () => {
+        expect(resolveTpSlDragOrderId("", "sl")).toEqual({
+            ok: false,
+            reason: "empty-order-id",
+        });
+        expect(resolveTpSlDragOrderId("   ", "tp")).toEqual({
+            ok: false,
+            reason: "empty-order-id",
+        });
+    });
+
+    it("passes plain non-suffixed venue ids through unchanged", () => {
+        expect(resolveTpSlDragOrderId("sl-1", "sl")).toEqual({
+            ok: true,
+            orderId: "sl-1",
+            source: "passthrough",
+        });
+        expect(resolveTpSlDragOrderId("9001", "tp")).toEqual({
+            ok: true,
+            orderId: "9001",
+            source: "passthrough",
+        });
     });
 });
 

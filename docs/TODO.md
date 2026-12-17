@@ -1443,3 +1443,21 @@ tracked place until verified on Bitunix live.
   (no credentials/signatures) and confirm the toast and alert banner display
   the concrete venue code/message rather than only `apiErrors.generic`.
 - Once verified, mark this entry resolved (`✅`).
+
+## 41. Live Bitunix verification for BUG-0969 (chart TP/SL drag modify + error surfacing)
+
+**From:** [`BUG-0969`](backlog/bugs/BUG-0969-chart-tpsl-drag-modify-fails-with-generic-error.md).
+
+**Why it is here:** Agents never place or modify live orders, while the fix PR
+flips `BUG-0969` to `status: done` on merge (required by CI). The live
+account-holder check still needs a tracked place until verified on Bitunix live.
+
+**Action needed (account holder):**
+- Open a small Bitunix live position with an attached SL (or TP) and drag the
+  SL line in `CandleChartView`, while leaving the `TpSlEditModal` path
+  available for comparison.
+- Confirm either that the drag updates cleanly on Bitunix, or — if the venue
+  still rejects it — confirm the chart toast displays the concrete venue error
+  reason (never literal `apiErrors.generic`) and the `TP/SL drag update failed`
+  warn log carries `rawMessage`, `code`, and `orderIdSource`.
+- Once verified, mark this entry resolved (`✅`).

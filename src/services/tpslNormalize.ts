@@ -79,6 +79,55 @@ export function stripLegSuffix(orderId: string, leg: "tp" | "sl"): string {
     return match && match[2] === leg ? match[1] : orderId;
 }
 
+/** Which branch produced the venue order id for a chart TP/SL drag (BUG-0969). */
+export type TpSlOrderIdResolutionSource = "storedRow" | "stripLegSuffix" | "passthrough";
+
+export type TpSlOrderIdResolution =
+    | { ok: true; orderId: string; source: TpSlOrderIdResolutionSource }
+    | { ok: false; reason: "unresolvable-synthetic-leg-id" | "empty-order-id" };
+
+const SYNTHETIC_LEG_SUFFIX_RE = /-(tp|sl)$/;
+
+/**
+ * Resolves the venue row id for a chart TP/SL drag drop (BUG-0969).
+ *
+ * Resolution order:
+ * 1. `storedSourceOrderId` from the exact matching store row (`source: "storedRow"`).
+ * 2. Numeric-base stripping via `stripLegSuffix` when the store row is missing
+ *    or lacks `sourceOrderId` (`source: "stripLegSuffix"`).
+ * 3. Refuse locally if the remaining id still ends in `-tp` / `-sl` — a
+ *    synthetic leg id whose base could not be recovered (non-numeric base,
+ *    suffix-only id, or wrong-leg suffix) must never be forwarded to a venue
+ *    that resolves orders by id alone.
+ * 4. Otherwise pass through a plain non-leg venue id (`source: "passthrough"`).
+ */
+export function resolveTpSlDragOrderId(
+    orderId: string,
+    leg: "tp" | "sl",
+    storedSourceOrderId?: string,
+): TpSlOrderIdResolution {
+    const stored = typeof storedSourceOrderId === "string" ? storedSourceOrderId.trim() : "";
+    if (stored.length > 0) {
+        return { ok: true, orderId: stored, source: "storedRow" };
+    }
+
+    const trimmed = typeof orderId === "string" ? orderId.trim() : "";
+    if (trimmed.length === 0) {
+        return { ok: false, reason: "empty-order-id" };
+    }
+
+    const stripped = stripLegSuffix(trimmed, leg);
+    if (stripped !== trimmed) {
+        return { ok: true, orderId: stripped, source: "stripLegSuffix" };
+    }
+
+    if (SYNTHETIC_LEG_SUFFIX_RE.test(trimmed)) {
+        return { ok: false, reason: "unresolvable-synthetic-leg-id" };
+    }
+
+    return { ok: true, orderId: trimmed, source: "passthrough" };
+}
+
 /**
  * Whether a plan's side can belong to an entry of the given venue side.
  *
