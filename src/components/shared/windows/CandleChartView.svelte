@@ -104,6 +104,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         containsSensitiveErrorToken,
         formatVenueActionError,
         isGenericVenueErrorText,
+        sanitizeErrorCode,
         sanitizeErrorText,
         type Translate,
     } from "../../../utils/errorUtils";
@@ -1128,12 +1129,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 e && typeof e === "object" && "code" in e
                     ? (e as { code?: unknown }).code
                     : undefined;
-            const code =
-                typeof rawCode === "string" && rawCode.trim().length > 0
-                    ? rawCode.trim()
-                    : typeof rawCode === "number" && Number.isFinite(rawCode)
-                      ? rawCode
-                      : undefined;
+            const code = sanitizeErrorCode(rawCode);
             // BUG-0386 / BUG-0969: the toast alone gave no reproducible trace —
             // log the failed mutation (resolved id + source branch + venue
             // rawMessage/code) before surfacing it.

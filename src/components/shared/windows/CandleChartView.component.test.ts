@@ -2940,6 +2940,20 @@ describe("BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id ref
             expect(vi.mocked(toastService.error).mock.calls[0]?.[0]).toBe(expectedGenericToast);
         }
 
+        // FEAT-0985: sensitive string `code` values must never reach warn logs
+        warnSpy.mockClear();
+        vi.mocked(toastService.error).mockClear();
+        modifyTpSlOrder.mockRejectedValueOnce(
+            new BitunixApiError("SIGNING_ERR_401", "apiErrors.generic", "Order rejected"),
+        );
+        dragSl(container, 90, 95);
+        await settle();
+        const sensitiveCodeWarn = warnSpy.mock.calls.find(
+            (call) => call[0] === "api" && call[1] === "TP/SL drag update failed",
+        );
+        expect(sensitiveCodeWarn?.[2]).not.toHaveProperty("code");
+        expect(JSON.stringify(sensitiveCodeWarn?.[2])).not.toContain("SIGNING_ERR_401");
+
         vi.mocked(toastService.error).mockClear();
         const longReason = `Line one\n${"x".repeat(250)}`;
         modifyTpSlOrder.mockRejectedValueOnce(

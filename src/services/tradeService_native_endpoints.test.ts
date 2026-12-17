@@ -300,19 +300,56 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
       signedRequestSpy.mockRestore();
     });
 
-    it("BUG-0970: suppresses unresolved template placeholders for tradeErrors.positionNotFound", async () => {
+    it("BUG-0970: suppresses unresolved template placeholders for tradeErrors.positionNotFound to exact empty reason", async () => {
       const signedRequestSpy = vi
         .spyOn(tradeService, "signedRequest")
         .mockRejectedValue(new Error(TRADE_ERRORS.POSITION_NOT_FOUND));
 
-      await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow(
-        "trade.closeAllFailed",
-      );
-      const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
-      expect(toastMsg).not.toContain("{symbol}");
-      expect(toastMsg).not.toContain("{side}");
-      expect(toastMsg).not.toContain("tradeErrors.positionNotFound");
-      signedRequestSpy.mockRestore();
+      try {
+        await expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow(
+          "trade.closeAllFailed",
+        );
+        const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+        expect(toastMsg).toBe("Close-all failed for: BTCUSDT");
+      } finally {
+        signedRequestSpy.mockRestore();
+      }
+    });
+
+    it("FEAT-0985: preserves non-placeholder braces in raw prose and strips sensitive string codes from close-all logs", async () => {
+      const hex64 = "deadbeef0123456789abcdef01234567deadbeef0123456789abcdef01234567";
+      const signedRequestSpy = vi
+        .spyOn(tradeService, "signedRequest")
+        .mockRejectedValueOnce(new Error('Venue returned {"code":10002} for {amount-usd}'))
+        .mockRejectedValueOnce(new BitunixApiError("SIGNING_ERR_401", "apiErrors.generic", "Order rejected"))
+        .mockRejectedValueOnce(new BitunixApiError(`signature_${hex64}`, "apiErrors.generic", "Order rejected"));
+
+      vi.useFakeTimers();
+      try {
+        const p1 = expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+        await vi.advanceTimersByTimeAsync(1300);
+        await p1;
+        expect(vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "").toContain(
+          'Venue returned {"code":10002} for {amount-usd}',
+        );
+
+        const p2 = expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+        await vi.advanceTimersByTimeAsync(1300);
+        await p2;
+        const log2 = vi.mocked(logger.error).mock.calls[1] ?? [];
+        expect(JSON.stringify(log2)).not.toContain("SIGNING_ERR_401");
+        expect(log2[2]).not.toHaveProperty("code");
+
+        const p3 = expect(tradeService.closeAllPositions("BTCUSDT")).rejects.toThrow("trade.closeAllFailed");
+        await vi.advanceTimersByTimeAsync(1300);
+        await p3;
+        const log3 = vi.mocked(logger.error).mock.calls[2] ?? [];
+        expect(JSON.stringify(log3)).not.toContain(hex64);
+        expect(log3[2]).not.toHaveProperty("code");
+      } finally {
+        vi.useRealTimers();
+        signedRequestSpy.mockRestore();
+      }
     });
 
     it("BUG-0970: masks bare and embedded SIGNING_* codes in toast and never logs raw error object", async () => {

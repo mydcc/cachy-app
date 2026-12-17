@@ -68,11 +68,18 @@ export function getDisplayMessage(e: unknown, t?: Translate): string {
     return getErrorMessage(e);
 }
 
-const SENSITIVE_SIGNING_PATTERN = /\bSIGNING_[A-Z0-9_]+\b/;
-const SENSITIVE_BEARER_PATTERN = /\bBearer\s+\S+/i;
-const SENSITIVE_HEX_PATTERN = /\b[A-Fa-f0-9]{32,}\b/;
+const SENSITIVE_SIGNING_PATTERN = /SIGNING_[A-Z0-9_]+/i;
+const SENSITIVE_BEARER_PATTERN = /\bBearer(?:\s+|:)\S+/i;
+const SENSITIVE_HEX_PATTERN = /[A-Fa-f0-9]{32,}/;
+const SENSITIVE_JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/;
+const SENSITIVE_BASE64_PATTERN =
+    /(?<![A-Za-z0-9+/=])(?=[A-Za-z0-9+/]*[+/=])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z])(?=[A-Za-z0-9+/]*[0-9])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/=])/;
+const SENSITIVE_KV_SECRET_PATTERN =
+    /\b(?:api[-_]?key|api[-_]?secret|secret[-_]?key|passphrase|password|access[-_]?token|refresh[-_]?token|private[-_]?key)\s*[:=]\s*\S+/i;
 const DOTTED_I18N_KEY_PATTERN = /^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/;
-const PLACEHOLDER_PATTERN = /\{[^}]+\}/;
+// Linear-time identifier placeholder pattern (matches `{symbol}`, `{side}`, etc.
+// without quadratic backtracking on repeated `{` or suppressing raw JSON / prose).
+const PLACEHOLDER_PATTERN = /\{[a-zA-Z0-9_]+\}/;
 
 /**
  * Matches placeholder venue error strings that carry no actionable detail on
@@ -90,16 +97,44 @@ export function isGenericVenueErrorText(value: string): boolean {
 }
 
 /**
- * Detects client-side signing codes (`SIGNING_*`, including digits), HTTP
- * `Bearer` tokens, and >=32-character hex strings (API keys, signatures,
- * hashes) that must never reach trader-facing toasts, banners, or logs.
+ * Detects client-side signing codes (`SIGNING_*`, case-insensitive, including
+ * prefixed/suffixed forms), HTTP `Bearer` tokens (`Bearer <tok>` / `Bearer:<tok>`),
+ * >=32-character hex strings (API keys, signatures, hashes), bare JWTs,
+ * mixed-class base64 secrets/signatures, and echoed `apiKey=`/`password=`/
+ * `passphrase=`/`secret=` key-value pairs that must never reach trader-facing
+ * toasts, banners, or logs.
  */
 export function containsSensitiveErrorToken(value: string): boolean {
     return (
         SENSITIVE_SIGNING_PATTERN.test(value) ||
         SENSITIVE_BEARER_PATTERN.test(value) ||
-        SENSITIVE_HEX_PATTERN.test(value)
+        SENSITIVE_HEX_PATTERN.test(value) ||
+        SENSITIVE_JWT_PATTERN.test(value) ||
+        SENSITIVE_BASE64_PATTERN.test(value) ||
+        SENSITIVE_KV_SECRET_PATTERN.test(value)
     );
+}
+
+/**
+ * Sanitizes an error `code` value before writing it to structured logs:
+ * preserves finite numbers, trims/caps strings, and omits strings containing
+ * sensitive tokens.
+ */
+export function sanitizeErrorCode(
+    code: unknown,
+    maxLength = 64,
+): string | number | undefined {
+    if (typeof code === "number") {
+        return Number.isFinite(code) ? code : undefined;
+    }
+    if (typeof code === "string") {
+        const trimmed = code.trim();
+        if (trimmed.length === 0 || containsSensitiveErrorToken(trimmed)) {
+            return undefined;
+        }
+        return sanitizeErrorText(trimmed, maxLength);
+    }
+    return undefined;
 }
 
 /**
@@ -174,7 +209,8 @@ export interface FormatVenueActionErrorOptions {
     mapErrorName?: Partial<Record<string, TranslationKey>>;
     /**
      * Translate arbitrary dotted i18n keys matching `^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$`,
-     * falling back to `t("apiErrors.generic")` when missing/untranslated or throwing.
+     * falling back to `t("apiErrors.generic")` when missing/untranslated, or when
+     * `t` throws (returns `""` on throw when `catchToEmpty` is enabled).
      */
     translateDottedKeys?: boolean;
     /**
@@ -183,7 +219,7 @@ export interface FormatVenueActionErrorOptions {
      */
     translateGenericKeys?: readonly TranslationKey[];
     /**
-     * Suppress strings containing `{...}` placeholders:
+     * Suppress strings containing `{identifier}` placeholders (`\{[a-zA-Z0-9_]+\}`):
      * - `true` / `"all"`: suppress on both translated dotted keys and raw prose.
      * - `"translated"`: suppress only on translated dotted keys (preserves raw venue prose with `{...}`).
      * - `false` / omitted: do not suppress placeholders.
@@ -221,9 +257,31 @@ function formatVenueActionErrorInner(
         suppressPlaceholders = false,
         placeholderFallback = "empty",
         useCodeFallback = false,
+        catchToEmpty = false,
     } = options;
 
-    const genericLabel = (): string => t("apiErrors.generic");
+    const genericLabel = (): string => {
+        try {
+            const label = t("apiErrors.generic");
+            if (typeof label !== "string" || containsSensitiveErrorToken(label)) {
+                return "";
+            }
+            return label;
+        } catch {
+            return "";
+        }
+    };
+    const safeTranslateKey = (key: TranslationKey): string => {
+        try {
+            const translated = t(key);
+            if (typeof translated !== "string") {
+                return catchToEmpty ? "" : genericLabel();
+            }
+            return translated;
+        } catch {
+            return catchToEmpty ? "" : genericLabel();
+        }
+    };
     const finalize = (candidate: string, capRaw: boolean): string => {
         if (containsSensitiveErrorToken(candidate)) {
             return genericLabel();
@@ -232,7 +290,7 @@ function formatVenueActionErrorInner(
     };
     const fallback = (): string => {
         if (!fallbackKey) return "";
-        return finalize(t(fallbackKey), false);
+        return finalize(safeTranslateKey(fallbackKey), false);
     };
     const placeholderReplacement = (): string =>
         placeholderFallback === "generic" ? genericLabel() : "";
@@ -250,7 +308,7 @@ function formatVenueActionErrorInner(
         if (errorName && Object.hasOwn(mapErrorName, errorName)) {
             const mappedKey = mapErrorName[errorName];
             if (mappedKey) {
-                return finalize(t(mappedKey), false);
+                return finalize(safeTranslateKey(mappedKey), false);
             }
         }
     }
@@ -260,7 +318,16 @@ function formatVenueActionErrorInner(
     }
 
     const display = getDisplayMessage(e, t).trim();
-    if (!display || (emptySentinelStrings && emptySentinelStrings.includes(display))) {
+    if (!display) {
+        if (useCodeFallback) {
+            const codeFallback = extractRawCodeFallback(e);
+            if (codeFallback !== null) {
+                return finalize(codeFallback, true);
+            }
+        }
+        return fallback();
+    }
+    if (emptySentinelStrings && emptySentinelStrings.includes(display)) {
         return fallback();
     }
 
@@ -277,7 +344,7 @@ function formatVenueActionErrorInner(
             translateGenericKeys &&
             translateGenericKeys.includes(display as TranslationKey)
         ) {
-            return finalize(t(display as TranslationKey), false);
+            return finalize(safeTranslateKey(display as TranslationKey), false);
         }
         return fallback();
     }
@@ -291,7 +358,7 @@ function formatVenueActionErrorInner(
             translateGenericKeys &&
             translateGenericKeys.includes(display as TranslationKey)
         ) {
-            return finalize(t(display as TranslationKey), false);
+            return finalize(safeTranslateKey(display as TranslationKey), false);
         }
         return fallback();
     }
@@ -301,7 +368,7 @@ function formatVenueActionErrorInner(
         try {
             translated = t(display as TranslationKey);
         } catch {
-            return genericLabel();
+            return catchToEmpty ? "" : genericLabel();
         }
         if (!translated || translated === display) {
             return genericLabel();

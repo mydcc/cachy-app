@@ -25,6 +25,7 @@ import {
   extractEntryErrorDetail,
   isGenericVenueErrorText,
   containsSensitiveErrorToken,
+  sanitizeErrorCode,
   sanitizeErrorText,
   formatVenueActionError,
   type Translate,
@@ -245,19 +246,53 @@ describe("errorUtils", () => {
   });
 
   describe("containsSensitiveErrorToken", () => {
-    it("detects SIGNING_* codes including digits, Bearer tokens, and >=32-char hex strings", () => {
+    it("detects SIGNING_* (incl. prefixed/lowercase), Bearer (space/colon), prefixed/suffixed >=32-char hex, bare JWTs, base64 secrets, and key-value secret echoes", () => {
+      const hex64 = "deadbeef0123456789abcdef01234567deadbeef0123456789abcdef01234567";
+      const jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+      const base64Sig = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
+
       expect(containsSensitiveErrorToken("SIGNING_LOCKED")).toBe(true);
       expect(containsSensitiveErrorToken("Error: SIGNING_ERR_401 during submit")).toBe(true);
+      expect(containsSensitiveErrorToken("xSIGNING_ERR_401")).toBe(true);
+      expect(containsSensitiveErrorToken("signing_no_key")).toBe(true);
       expect(containsSensitiveErrorToken("Authorization failed: Bearer abc.def.ghi")).toBe(true);
       expect(containsSensitiveErrorToken("bearer token123")).toBe(true);
+      expect(containsSensitiveErrorToken("Authorization Bearer:secretToken999")).toBe(true);
       expect(containsSensitiveErrorToken("deadbeef0123456789abcdef01234567")).toBe(true);
       expect(containsSensitiveErrorToken("prefix 0123456789ABCDEF0123456789abcdef99 suffix")).toBe(true);
+      expect(containsSensitiveErrorToken(`signature_${hex64}`)).toBe(true);
+      expect(containsSensitiveErrorToken(`x${hex64}`)).toBe(true);
+      expect(containsSensitiveErrorToken(`${hex64}z`)).toBe(true);
+      expect(containsSensitiveErrorToken(`Upstream rejected ${jwt}`)).toBe(true);
+      expect(containsSensitiveErrorToken(`HMAC mismatch ${base64Sig}`)).toBe(true);
+      expect(containsSensitiveErrorToken("Upstream failed apiKey=my_key_123")).toBe(true);
+      expect(containsSensitiveErrorToken("Invalid password=supersecret")).toBe(true);
+      expect(containsSensitiveErrorToken("Auth error passphrase: my-pass")).toBe(true);
+      expect(containsSensitiveErrorToken("secret_key=abc123")).toBe(true);
     });
 
-    it("does not flag ordinary venue prose, error codes, or 19-digit order ids", () => {
+    it("does not flag ordinary venue prose, error codes, URLs, repeated ASCII, or 19-digit order ids", () => {
       expect(containsSensitiveErrorToken("Order 2017253123456789012 rejected: Parameter error")).toBe(false);
+      expect(containsSensitiveErrorToken("Invalid API Key")).toBe(false);
       expect(containsSensitiveErrorToken("deadbeef0123456789abcdef0123456")).toBe(false); // 31 hex chars
       expect(containsSensitiveErrorToken("API Error (10002)")).toBe(false);
+      expect(containsSensitiveErrorToken("X".repeat(250))).toBe(false);
+      expect(containsSensitiveErrorToken("https://api.bitunix.com/api/v1/futures/trade/place_order")).toBe(false);
+    });
+  });
+
+  describe("sanitizeErrorCode", () => {
+    it("preserves finite numbers and safe strings, truncates overlong strings, and omits sensitive or empty codes", () => {
+      expect(sanitizeErrorCode(10002)).toBe(10002);
+      expect(sanitizeErrorCode(Number.NaN)).toBeUndefined();
+      expect(sanitizeErrorCode(Number.POSITIVE_INFINITY)).toBeUndefined();
+      expect(sanitizeErrorCode("  10002  ")).toBe("10002");
+      expect(sanitizeErrorCode("   ")).toBeUndefined();
+      expect(sanitizeErrorCode(null)).toBeUndefined();
+      expect(sanitizeErrorCode("Z".repeat(100))).toBe(`${"Z".repeat(63)}…`);
+      expect(sanitizeErrorCode("SIGNING_ERR_401")).toBeUndefined();
+      expect(sanitizeErrorCode("Bearer:secret_tok")).toBeUndefined();
+      expect(sanitizeErrorCode("signature_deadbeef0123456789abcdef01234567")).toBeUndefined();
     });
   });
 
@@ -364,9 +399,18 @@ describe("errorUtils", () => {
           translateDottedKeys: true,
         }),
       ).toBe(dict["apiErrors.generic"]);
+      // Under catchToEmpty (Close-All contract), a throwing dotted-key translator
+      // yields "" rather than appending a generic reason suffix.
+      expect(
+        formatVenueActionError(new Error("broken.i18n.key"), {
+          t: throwingT,
+          translateDottedKeys: true,
+          catchToEmpty: true,
+        }),
+      ).toBe("");
     });
 
-    it("distinguishes suppressPlaceholders all vs translated and empty vs generic fallback", () => {
+    it("distinguishes suppressPlaceholders all vs translated, keeps non-identifier braces intact, and stays linear on pathological input", () => {
       expect(
         formatVenueActionError(new Error("tradeErrors.positionNotFound"), {
           t,
@@ -383,6 +427,31 @@ describe("errorUtils", () => {
           placeholderFallback: "empty",
         }),
       ).toBe("");
+      // Non-identifier braces (JSON snippets, hyphenated tokens, spaced braces) are not template placeholders.
+      for (const rawBraceProse of [
+        'Venue payload {"code":10002}',
+        "Invalid {amount-usd} value",
+        "Check { amount } field",
+      ]) {
+        expect(
+          formatVenueActionError(new Error(rawBraceProse), {
+            t,
+            translateDottedKeys: true,
+            suppressPlaceholders: true,
+            placeholderFallback: "empty",
+          }),
+        ).toBe(rawBraceProse);
+      }
+      // Linear-time guard against pathological unclosed `{` input
+      const manyBraces = "{".repeat(50_000);
+      expect(
+        formatVenueActionError(new Error(manyBraces), {
+          t,
+          maxLength: 140,
+          suppressPlaceholders: true,
+          placeholderFallback: "empty",
+        }),
+      ).toBe(`${"{".repeat(139)}…`);
       expect(
         formatVenueActionError("tradeErrors.positionNotFound", {
           t,
@@ -417,6 +486,19 @@ describe("errorUtils", () => {
       expect(formatVenueActionError(new BitunixApiError(502, "apiErrors.invalidResponse"), chartOpts)).toBe(
         "API Error (502)",
       );
+      // Empty / whitespace display on a BitunixApiError still falls back to code before fallbackKey
+      expect(
+        formatVenueActionError(
+          { name: "BitunixApiError", code: "10002", rawMessage: "", message: "" },
+          chartOpts,
+        ),
+      ).toBe("API Error (10002)");
+      expect(
+        formatVenueActionError(
+          { name: "BitunixApiError", code: "10002", rawMessage: "   ", message: "   " },
+          chartOpts,
+        ),
+      ).toBe("API Error (10002)");
       expect(formatVenueActionError(new BitunixApiError(-1, "apiErrors.generic"), chartOpts)).toBe(
         dict["apiErrors.generic"],
       );
@@ -431,21 +513,23 @@ describe("errorUtils", () => {
       ).toBe(`${"X".repeat(199)}…`);
     });
 
-    it("enforces whole-output sensitive masking on every branch with zero raw residual text", () => {
+    it("enforces whole-output sensitive masking on every branch with zero raw residual text, including a leaky generic label", () => {
       const hex = "deadbeef0123456789abcdef01234567";
       const generic = dict["apiErrors.generic"];
 
       // Raw display branch
       for (const raw of [
         "Prefix SIGNING_ERR_401 suffix",
+        "Prefix xSIGNING_ERR_401 suffix",
         "Upstream Bearer secret.jwt.token rejected",
-        `Hash ${hex} invalid`,
+        "Upstream Bearer:secret.jwt.token rejected",
+        `Hash signature_${hex} invalid`,
       ]) {
         expect(formatVenueActionError(new Error(raw), { t })).toBe(generic);
       }
 
       // Code-fallback branch (even when display is "Unknown API Error")
-      for (const badCode of ["SIGNING_ERR_401", "Bearer tok123", hex]) {
+      for (const badCode of ["SIGNING_ERR_401", "Bearer:tok123", `sig_${hex}`]) {
         expect(
           formatVenueActionError(new BitunixApiError(badCode, "apiErrors.generic", "Unknown API Error"), {
             t,
@@ -484,24 +568,75 @@ describe("errorUtils", () => {
           fallbackKey: "errors.modifyFailed",
         }),
       ).toBe(generic);
+
+      // Even if apiErrors.generic itself somehow returns a sensitive token, genericLabel returns ""
+      const leakyGenericT: Translate = () => "Corrupted SIGNING_KEY_LEAK";
+      expect(formatVenueActionError(new Error("SIGNING_ERR_401"), { t: leakyGenericT })).toBe("");
     });
 
-    it("returns empty string on formatter/translator exceptions when catchToEmpty is enabled", () => {
+    it("never lets a throwing translator escape any branch, and catches hostile getters only under catchToEmpty", () => {
       const alwaysThrowT: Translate = () => {
         throw new Error("translator crashed");
       };
+      // Throwing translator is safely handled across all branches even with catchToEmpty: false
       expect(
-        formatVenueActionError(new Error("SIGNING_ERR_401"), {
-          t: alwaysThrowT,
-          catchToEmpty: true,
-        }),
-      ).toBe("");
-      expect(() =>
         formatVenueActionError(new Error("SIGNING_ERR_401"), {
           t: alwaysThrowT,
           catchToEmpty: false,
         }),
-      ).toThrow("translator crashed");
+      ).toBe("");
+      expect(
+        formatVenueActionError(Object.assign(new Error("aborted"), { name: "AbortError" }), {
+          t: alwaysThrowT,
+          mapErrorName: { AbortError: "trade.closeAllAborted" },
+          catchToEmpty: false,
+        }),
+      ).toBe("");
+      expect(
+        formatVenueActionError(new BitunixApiError(-1, "apiErrors.invalidResponse"), {
+          t: alwaysThrowT,
+          useCodeFallback: true,
+          translateGenericKeys: ["apiErrors.invalidResponse"],
+          fallbackKey: "errors.modifyFailed",
+          catchToEmpty: false,
+        }),
+      ).toBe("");
+      expect(
+        formatVenueActionError(null, {
+          t: alwaysThrowT,
+          fallbackKey: "errors.modifyFailed",
+          catchToEmpty: false,
+        }),
+      ).toBe("");
+      expect(
+        formatVenueActionError("trade.fetchFailed", {
+          t: alwaysThrowT,
+          translateDottedKeys: true,
+          catchToEmpty: false,
+        }),
+      ).toBe("");
+
+      // Hostile property getters are only swallowed when catchToEmpty is enabled
+      const hostileGetter = {
+        get rawMessage(): string {
+          throw new Error("getter exploded");
+        },
+        get message(): string {
+          throw new Error("getter exploded");
+        },
+      };
+      expect(
+        formatVenueActionError(hostileGetter, {
+          t,
+          catchToEmpty: true,
+        }),
+      ).toBe("");
+      expect(() =>
+        formatVenueActionError(hostileGetter, {
+          t,
+          catchToEmpty: false,
+        }),
+      ).toThrow("getter exploded");
     });
   });
 

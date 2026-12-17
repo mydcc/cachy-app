@@ -34,7 +34,13 @@ import { marketState } from "../stores/market.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { effectsState } from "../stores/effects.svelte";
 import { safeJsonParse } from "../utils/safeJson";
-import { formatVenueActionError, type Translate } from "../utils/errorUtils";
+import {
+    containsSensitiveErrorToken,
+    formatVenueActionError,
+    sanitizeErrorCode,
+    sanitizeErrorText,
+    type Translate,
+} from "../utils/errorUtils";
 import {
     BitunixPositionTierResponseSchema,
 } from "../types/apiSchemas";
@@ -1270,13 +1276,17 @@ class TradeService {
 
     /**
      * Non-secret diagnostic metadata for close-all error logs (never logs the
-     * raw cause object, preserving consistent sanitization across log & toast).
+     * raw cause object or sensitive/unbounded error codes, preserving consistent
+     * sanitization across log & toast).
      */
     private describeCloseAllCause(cause: unknown): { name: string; code?: string | number } {
-        const name = cause instanceof Error ? cause.name : typeof cause;
+        const rawName = cause instanceof Error ? cause.name : typeof cause;
+        const name = containsSensitiveErrorToken(rawName)
+            ? "Error"
+            : sanitizeErrorText(rawName, 64) || "Error";
         if (cause && typeof cause === "object" && "code" in cause) {
-            const code = (cause as { code?: unknown }).code;
-            if (typeof code === "string" || typeof code === "number") {
+            const code = sanitizeErrorCode((cause as { code?: unknown }).code);
+            if (code !== undefined) {
                 return { name, code };
             }
         }

@@ -484,10 +484,11 @@
    *
    * Delegates to `formatVenueActionError` with the order-entry panel policy:
    * no length cap, masks sensitive tokens (`SIGNING_*`, `Bearer`, >=32-char
-   * hex) to `apiErrors.generic`, translates dotted i18n keys (falling back to
-   * `apiErrors.generic` when unknown, throwing, or containing unresolved
-   * `{...}` placeholders), and preserves raw venue prose verbatim (including
-   * any ICU-like `{...}` braces without passing them through svelte-i18n).
+   * hex, bare JWT, base64/key-value secrets) to `apiErrors.generic`,
+   * translates dotted i18n keys (falling back to `apiErrors.generic` when
+   * unknown, throwing, or containing unresolved `{identifier}` placeholders),
+   * and preserves raw venue prose without truncation (single-line whitespace
+   * normalized, keeping any ICU-like `{...}` braces untouched).
    */
   function detailText(detail: string | null | undefined): string {
     return formatVenueActionError(detail, {

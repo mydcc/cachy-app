@@ -41,14 +41,23 @@ Extract shared error-formatting and sanitization primitives in
   `"apiErrors.generic"`, `"apiErrors.invalidResponse"`, and
   `"Unknown API Error"`.
 - `containsSensitiveErrorToken(value: string): boolean` — matches
-  `\bSIGNING_[A-Z0-9_]+\b` (covering digits as in `PlaceOrderPanel`),
-  `\bBearer\s+\S+/i`, and `\b[A-Fa-f0-9]{32,}\b`.
+  `SIGNING_[A-Z0-9_]+` (case-insensitive, including prefixed/suffixed forms),
+  `\bBearer(?:\s+|:)\S+/i`, `>=32`-char hex runs (`[A-Fa-f0-9]{32,}`), bare
+  JWTs (`eyJ…`), mixed-class base64 secrets/signatures, and key-value secret
+  echoes (`apiKey=`, `password=`, `passphrase=`, `secret_key=`, etc.).
+- `sanitizeErrorCode(code: unknown, maxLength = 64): string | number | undefined` —
+  preserves finite numeric codes, trims/caps string codes, and omits strings
+  matching `containsSensitiveErrorToken` so structured logs never leak raw
+  sensitive codes.
 - `sanitizeErrorText(value: string, maxLength = 200): string` — collapses
-  whitespace to a single line and truncates to `maxLength` with trailing `…`.
+  whitespace to a single line and truncates to `maxLength` with trailing `…`
+  (or keeps full single-line text when `maxLength === null`).
 - `formatVenueActionError(e: unknown, options: FormatVenueActionErrorOptions): string`
   with explicit per-surface policy options:
-  - `t: Translate`
-  - `maxLength?: number` (default `200`, `null` = no truncation cap)
+  - `t: Translate` (internal translator calls for `apiErrors.generic`,
+    `fallbackKey`, `mapErrorName`, and `translateGenericKeys` are guarded so
+    a throwing translator never breaks rendering or skips error logging)
+  - `maxLength?: number | null` (default `200`, `null` = no truncation cap)
   - `fallbackKey?: TranslationKey | null` (`null` = return `""` when no usable
     detail exists, e.g. Close-All reason suffix or `PlaceOrderPanel.detailText`;
     otherwise `t(fallbackKey)`)
@@ -58,33 +67,38 @@ Extract shared error-formatting and sanitization primitives in
     `TimeoutError`)
   - `translateDottedKeys?: boolean` (translate arbitrary dotted keys via
     `^[a-z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$`, falling back to
-    `t("apiErrors.generic")` when missing/untranslated or throwing)
+    `t("apiErrors.generic")` when missing/untranslated, or on throw unless
+    `catchToEmpty: true` is set, in which case throws yield `""`)
   - `translateGenericKeys?: readonly TranslationKey[]` (keys like
     `"apiErrors.generic"` / `"apiErrors.invalidResponse"` translated directly
     when code fallback yields nothing)
-  - `suppressPlaceholders?: boolean` (suppress strings containing `{...}`
-    placeholders, either returning `""` or `t("apiErrors.generic")` per
-    `placeholderFallback`: `"empty" | "generic"`)
-  - `useCodeFallback?: boolean` (consult `extractEntryErrorDetail` when display
-    text is generic so non-sentinel `BitunixApiError` codes render as
+  - `suppressPlaceholders?: boolean | "all" | "translated"` (suppress strings
+    containing `{identifier}` placeholders via linear `/\{[a-zA-Z0-9_]+\}/`,
+    either on both translated dotted keys and raw prose (`true`/`"all"`) or
+    only on translated dotted keys (`"translated"`), returning `""` or
+    `t("apiErrors.generic")` per `placeholderFallback`: `"empty" | "generic"`)
+  - `useCodeFallback?: boolean` (consult code fallback when display text is
+    empty or generic so non-sentinel `BitunixApiError` codes render as
     `"API Error (<code>)"`)
   - `catchToEmpty?: boolean` (wrap formatting in `try/catch` returning `""` so
-    a faulty formatter never masks a caller's failure path)
+    a faulty formatter or throwing translator never masks a caller's failure path)
 
 Sensitive-token masking (`containsSensitiveErrorToken`) MUST run on the final
 candidate output of **every** branch (including `extractEntryErrorDetail`,
-`PlaceOrderPanel.detailText`, and code-fallback outputs). When a match is
-detected, it MUST replace the **entire** output with `t("apiErrors.generic")`
-(or `"apiErrors.generic"` in translator-less `extractEntryErrorDetail`) — never
-substring replacement — so zero raw residual text survives.
+`PlaceOrderPanel.detailText`, `genericLabel`, and code-fallback outputs). When
+a match is detected, it MUST replace the **entire** output with
+`t("apiErrors.generic")` (or `"apiErrors.generic"` in translator-less
+`extractEntryErrorDetail`, or `""` if even `t("apiErrors.generic")` throws or
+leaks a sensitive token) — never substring replacement — so zero raw residual
+text survives.
 
 ### Surface policy matrix (preserves existing contracts)
 
 | Surface | Caller | `maxLength` | `mapErrorName` | `useCodeFallback` | `translateDottedKeys` / `suppressPlaceholders` | `emptySentinelStrings` & missing/generic fallback |
 | --- | --- | --- | --- | --- | --- | --- |
-| Close-All reason | `tradeService.ts` (`formatCloseAllReason`) | `140` | `AbortError` -> `trade.closeAllAborted`, `TimeoutError` -> `orderEntry.errors.statusUnknown` | `false` | `true` / `true` (`"empty"`) | `["undefined", "null"]` -> `""`; empty / `{placeholder}` / caught error -> `""`; missing dotted key -> `t("apiErrors.generic")` |
+| Close-All reason | `tradeService.ts` (`formatCloseAllReason`) | `140` | `AbortError` -> `trade.closeAllAborted`, `TimeoutError` -> `orderEntry.errors.statusUnknown` | `false` | `true` / `true` (`"empty"`) | `["undefined", "null"]` -> `""`; empty / `{identifier}` / caught error (incl. throwing dotted-key `t`) -> `""`; missing dotted key -> `t("apiErrors.generic")` |
 | Chart TP/SL drag | `CandleChartView.svelte` (`resolveTpSlDragErrorMessage`) | `200` | none | `true` | `false` / `false` | `t("apiErrors.generic")` or `t("apiErrors.invalidResponse")` if display was that key; else `t("errors.modifyFailed")` |
-| Order entry panel detail | `PlaceOrderPanel.svelte` (`detailText`) | `null` (no cap) | none | `false` (already extracted upstream) | `true` / `true` (`"generic"` for translated dotted keys with `{...}`) | Empty -> `""`; unknown/throwing/placeholder dotted key -> `t("apiErrors.generic")`; raw non-key prose preserved unless sensitive token matches |
+| Order entry panel detail | `PlaceOrderPanel.svelte` (`detailText`) | `null` (no cap) | none | `false` (already extracted upstream) | `true` / `"translated"` (`"generic"` for translated dotted keys with `{identifier}`) | Empty -> `""`; unknown/throwing/placeholder dotted key -> `t("apiErrors.generic")`; raw non-key prose preserved (single-line normalized, uncapped) unless sensitive token matches |
 | Order entry detail | `errorUtils.ts` (`extractEntryErrorDetail`, no `t`) | `null` (raw) | none | `true` | `false` / `false` | Returns trimmed display or `"API Error (<code>)"`; returns exact `"apiErrors.generic"` if sensitive token detected |
 
 `TpSlEditModal.svelte` will adopt the Chart TP/SL drag policy in `BUG-0983`.
