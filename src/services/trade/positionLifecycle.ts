@@ -311,6 +311,7 @@ export function createPositionLifecycleService(
         if (paper) return paper.positions();
         const keys = ports.activeKeys(provider);
         if (!keys?.key || !keys?.secret) return null;
+        const readSignal = readTimeoutSignal(signal);
         const response = await exchangeSignedFetch({
             cachyPath: "/api/positions",
             keys: { apiKey: keys.key, apiSecret: keys.secret, passphrase: keys.passphrase },
@@ -319,13 +320,13 @@ export function createPositionLifecycleService(
             queryParams: buildPositionsQueryParams(provider),
             headers: { "X-Provider": provider },
             fetchFn: appFetch,
-            signal: readTimeoutSignal(signal),
+            signal: readSignal,
         });
         const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
         const envelope = await readApiEnvelopeResponse<{ positions?: unknown }>(
             response,
             venueLabel,
-            { callerSignal: signal },
+            { callerSignal: readSignal },
         );
         if (envelope.data === null || !Array.isArray(envelope.data.positions)) {
             const rawMsg =

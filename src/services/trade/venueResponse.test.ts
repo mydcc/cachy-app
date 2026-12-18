@@ -450,4 +450,55 @@ describe("readApiEnvelopeResponse (FEAT-0988)", () => {
             expect(okFailed.message).toBeUndefined();
         }
     });
+
+    it("detects >=32-char hex secrets straddling the 200-char boundary before truncation and sanitizes envelope codes", async () => {
+        const straddlingHex = `${"A".repeat(185)}0123456789abcdef0123456789abcdef`;
+        const err = await readApiEnvelopeResponse(
+            mockResponse(
+                JSON.stringify({ success: false, error: { message: straddlingHex } }),
+                false,
+                502,
+            ),
+            "Bitunix",
+        ).catch((e) => e);
+        expect(err).toBeInstanceOf(BitunixApiError);
+        expect((err as BitunixApiError).rawMessage).toBe("Bitunix Error: 502");
+        expect((err as BitunixApiError).rawMessage).not.toContain("0123456789");
+
+        const sensitiveCode = await readApiEnvelopeResponse(
+            mockResponse(
+                JSON.stringify({
+                    success: false,
+                    error: {
+                        code: "SIGNING_SECRET_LEAK",
+                        message: "Upstream error",
+                    },
+                }),
+                true,
+                200,
+            ),
+            "Bitunix",
+        );
+        expect(sensitiveCode.data).toBeNull();
+        expect(sensitiveCode.code).toBeUndefined();
+        expect(sensitiveCode.message).toBe("Upstream error");
+
+        const longCode = await readApiEnvelopeResponse(
+            mockResponse(
+                JSON.stringify({
+                    success: false,
+                    error: {
+                        code: "ERR_".repeat(30),
+                        message: "Upstream error",
+                    },
+                }),
+                true,
+                200,
+            ),
+            "Bitunix",
+        );
+        expect(longCode.data).toBeNull();
+        expect(typeof longCode.code).toBe("string");
+        expect(String(longCode.code).length).toBeLessThanOrEqual(64);
+    });
 });

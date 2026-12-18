@@ -388,6 +388,27 @@ describe("positionLifecycle flat verification", () => {
             service.readFreshPositions("bitunix", controller.signal),
         ).rejects.toBe(callerAbort);
 
+        // Read-deadline abort firing mid-body (via the internal AbortSignal.timeout
+        // signal) propagates as TimeoutError rather than BitunixApiError(200, invalidResponse).
+        const timeoutErr = new DOMException("The operation timed out", "TimeoutError");
+        const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+            const c = new AbortController();
+            c.abort(timeoutErr);
+            return c.signal;
+        });
+        try {
+            exchangeSignedFetchMock.mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                text: async () => {
+                    throw timeoutErr;
+                },
+            });
+            await expect(service.readFreshPositions("bitunix")).rejects.toBe(timeoutErr);
+        } finally {
+            timeoutSpy.mockRestore();
+        }
+
         exchangeSignedFetchMock.mockResolvedValueOnce({
             ok: true,
             status: 200,

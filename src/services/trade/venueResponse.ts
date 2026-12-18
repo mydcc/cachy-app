@@ -34,7 +34,11 @@
  *   status via `BitunixApiError`.
  */
 
-import { containsSensitiveErrorToken, sanitizeErrorText } from "../../utils/errorUtils";
+import {
+    containsSensitiveErrorToken,
+    sanitizeErrorCode,
+    sanitizeErrorText,
+} from "../../utils/errorUtils";
 import { safeJsonParse } from "../../utils/safeJson";
 import { unwrapApiEnvelope, type ApiEnvelope } from "../../utils/utils";
 import {
@@ -62,6 +66,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function sanitizeUpstreamMessage(raw: unknown): string {
     if (typeof raw !== "string") return "";
+    // Check sensitive patterns on the full string BEFORE truncation so a
+    // >=32-char hex/token straddling the 200-char boundary cannot leave a
+    // truncated prefix behind, and re-check after whitespace collapsing.
+    if (containsSensitiveErrorToken(raw)) {
+        return "";
+    }
     const cleaned = sanitizeErrorText(raw, UPSTREAM_TEXT_MAX_LENGTH);
     if (cleaned.length === 0 || containsSensitiveErrorToken(cleaned)) {
         return "";
@@ -99,18 +109,16 @@ function extractEnvelopeErrorCode(
     parsed: Record<string, unknown>,
     unwrappedCode: string | number | undefined,
 ): string | number | undefined {
-    if (unwrappedCode !== undefined) return unwrappedCode;
+    const fromUnwrapped = sanitizeErrorCode(unwrappedCode);
+    if (fromUnwrapped !== undefined) return fromUnwrapped;
     const errField = parsed.error;
     if (isPlainObject(errField)) {
-        const nestedCode = errField.code;
-        if (typeof nestedCode === "string" || typeof nestedCode === "number") {
+        const nestedCode = sanitizeErrorCode(errField.code);
+        if (nestedCode !== undefined) {
             return nestedCode;
         }
     }
-    if (typeof parsed.code === "string" || typeof parsed.code === "number") {
-        return parsed.code;
-    }
-    return undefined;
+    return sanitizeErrorCode(parsed.code);
 }
 
 /**
@@ -245,8 +253,13 @@ export async function readApiEnvelopeResponse<T>(
         };
     }
 
-    if (envelope.data === null && sanitizedMsg) {
-        return { ...envelope, message: sanitizedMsg };
+    if (envelope.data === null) {
+        const errCode = extractEnvelopeErrorCode(parsed, envelope.code);
+        return {
+            data: null,
+            ...(errCode !== undefined ? { code: errCode } : {}),
+            ...(sanitizedMsg ? { message: sanitizedMsg } : {}),
+        };
     }
 
     return envelope;

@@ -151,11 +151,9 @@ export interface VenueModule {
    * its own, which is what keeps the secret off this process (ADR-0013).
    *
    * Resolves to `null` for a venue that has none of these wired, and the
-   * route answers 400 rather than 200 — unlike `executeOrder`, whose `null`
-   * predates this contract and has to stay a 200 for compatibility. A write
-   * that answered "success, nothing happened" would let a trader believe
-   * their leverage moved when it did not, which is the one outcome this
-   * family must never produce.
+   * route answers 400 rather than 200. A write that answered "success,
+   * nothing happened" would let a trader believe their leverage moved when it
+   * did not, which is the one outcome this family must never produce.
    */
   executeAccountSetting(
     envelope: PresignedEnvelope,

@@ -549,4 +549,53 @@ describe("BUG-0953 — signedRequest preserves venue error code when message is 
             .catch((e) => e);
         expect(aborted).toBe(callerAbortErr);
     });
+
+    it("FEAT-0988: falls back to the sanitized venue error label in debug logs when signedRequest venue msg contains sensitive tokens", async () => {
+        const { logger } = await import("./logger");
+        const debugSpy = vi.spyOn(logger, "debug").mockImplementation(() => {});
+        debugSpy.mockClear();
+        const straddlingHex = `${"P".repeat(185)}0123456789abcdef0123456789abcdef`;
+        try {
+            useVenue(async () =>
+                new Response(
+                    JSON.stringify({
+                        code: "10002",
+                        msg: `apiKey=sk_live_secret_xyz ${straddlingHex}`,
+                    }),
+                    { status: 200 },
+                ),
+            );
+            const rejected = await close().catch((e) => e);
+            expect(rejected).toBeInstanceOf(BitunixApiError);
+            expect(debugSpy).toHaveBeenCalledWith(
+                "api",
+                "[Bitget] API Exception: Bitget Error: 10002",
+            );
+
+            debugSpy.mockClear();
+            useVenue(async () =>
+                new Response(
+                    JSON.stringify({
+                        code: null,
+                        msg: `SIGNING_PRIVATE_FAIL ${straddlingHex}`,
+                    }),
+                    { status: 200 },
+                ),
+            );
+            const unknown = await close().catch((e) => e);
+            expect(unknown).toBeInstanceOf(OrderStatusUnknownError);
+            expect(debugSpy).toHaveBeenCalledWith(
+                "api",
+                "[Bitget] Order status unknown: Bitget Error: -1",
+            );
+            for (const call of debugSpy.mock.calls) {
+                const line = String(call[1] ?? "");
+                expect(line).not.toContain("sk_live_secret_xyz");
+                expect(line).not.toContain("SIGNING_PRIVATE_FAIL");
+                expect(line).not.toContain("0123456789");
+            }
+        } finally {
+            debugSpy.mockRestore();
+        }
+    });
 });

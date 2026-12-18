@@ -754,21 +754,26 @@ class TradeService {
             });
         } catch (e) {
             const safeDetail = (raw: string, fallback: string): string => {
+                if (containsSensitiveErrorToken(raw)) {
+                    return fallback;
+                }
                 const cleaned = sanitizeErrorText(raw, 200);
                 return cleaned.length > 0 && !containsSensitiveErrorToken(cleaned)
                     ? cleaned
                     : fallback;
             };
+            const safeCodeLabel = (code: unknown): string =>
+                `${venueLabel} Error: ${sanitizeErrorCode(code) ?? "UNKNOWN"}`;
             if (e instanceof BitunixApiError) {
                 logger.debug(
                     "api",
-                    `[${venueLabel}] API Exception: ${safeDetail(e.rawMessage, `${venueLabel} Error: ${e.code}`)}`,
+                    `[${venueLabel}] API Exception: ${safeDetail(e.rawMessage, safeCodeLabel(e.code))}`,
                 );
             } else if (e instanceof OrderStatusUnknownError) {
                 const causeDetail =
                     e.cause instanceof BitunixApiError
-                        ? safeDetail(e.cause.rawMessage, `${venueLabel} Error: ${e.cause.code}`)
-                        : safeDetail(e.message, e.code);
+                        ? safeDetail(e.cause.rawMessage, safeCodeLabel(e.cause.code))
+                        : safeDetail(e.message, String(sanitizeErrorCode(e.code) ?? "UNKNOWN"));
                 logger.debug("api", `[${venueLabel}] Order status unknown: ${causeDetail}`);
             }
             throw e;
