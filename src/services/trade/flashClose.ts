@@ -41,6 +41,7 @@ import type { OMSOrderSide } from "../omsTypes";
 import type { OMSPosition } from "../omsTypes";
 import type { DuckTriggerEvent } from "../../lib/pets/types";
 import type { TpSlVenue } from "./tpSlService";
+import type { SessionPin } from "./dispatchSession";
 import {
     completeIntent,
     type AccountHalf,
@@ -48,6 +49,8 @@ import {
 } from "./payloadCodec";
 
 export interface FlashClosePorts {
+    /** Pins the account, venue and mode this close starts under (BUG-1007). */
+    pinSession(): SessionPin;
     /** The order gate. Every write goes through it — there is no other path. */
     gatedRequest: <T>(intent: PartialIntent) => Promise<T>;
     /** The account half of the displayed state; the intent builder needs it. */
@@ -122,6 +125,9 @@ async function flashClosePosition(
 ): Promise<{ success: true; data: unknown } | { success: false; error: string }> {
     let clientOrderId = "";
     try {
+        // Taken before the first await: everything read below belongs to it.
+        const assertSameSession = ports.pinSession();
+
         // 1. Get fresh position
         const position = await ports.ensurePositionFreshness(symbol, positionSide);
 
@@ -227,6 +233,10 @@ async function flashClosePosition(
                       confirmedAt,
                   };
 
+        // BUG-1007: no await follows before the gate reads the account, so a
+        // switch during the reads above is refused here and cannot recur.
+        assertSameSession();
+
         /*
          * BUG-0331. Verified BEFORE anything below has a side effect.
          *
@@ -300,6 +310,9 @@ async function flashClosePosition(
          * live and need the trader's attention.
          */
         try {
+            // BUG-1007: after a switch while the close was in flight, this
+            // would cancel the other account's stops on the symbol.
+            assertSameSession();
             await ports.cancelAllOrders(symbol, true, {
                 action: "flash-close-position",
                 confirmedAt,

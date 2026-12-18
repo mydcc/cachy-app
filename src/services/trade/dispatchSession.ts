@@ -38,6 +38,12 @@ export type DispatchContextReader = () => DispatchContext;
  */
 export type SessionCurrentCheck = (session: AccountSession) => boolean;
 
+/**
+ * Throws the named refusal when the context moved since the pin was taken;
+ * returns silently while it is unchanged.
+ */
+export type SessionPin = () => void;
+
 /** Wraps `fetch` so a request whose context moved under the signing await throws. */
 export type DispatchUnderSession = (
     session: AccountSession,
@@ -113,6 +119,32 @@ export function createSessionDispatch(
                 assertSessionIntact(session, expected);
                 beforeAttempt?.();
             });
+    };
+}
+
+/**
+ * BUG-1007 — the same rule, for the reads a close makes before it has a request.
+ *
+ * A close reads the position and then the position mode, each behind an await,
+ * and the gate reads the account only afterwards. A switch in between used to
+ * leave the first account's position in a request approved, signed and sent
+ * under the second: both halves of the gate's comparison already named the new
+ * account, so it saw nothing to refuse. A lane takes the pin before its first
+ * read and calls it once its last await is behind it.
+ */
+export function createSessionPin(
+    readContext: DispatchContextReader,
+    currentSession: () => AccountSession,
+    isCurrentSession: SessionCurrentCheck,
+): () => SessionPin {
+    return () => {
+        const session = currentSession();
+        const expected = readContext();
+        return () => {
+            const current = readContext();
+            if (isCurrentSession(session) && sameDispatchContext(current, expected)) return;
+            throw sessionChangedRefusal(expected, current);
+        };
     };
 }
 

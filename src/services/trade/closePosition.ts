@@ -34,6 +34,7 @@ import type { BotAttribution } from "../orderGate";
 import type { TradingPairInfo } from "../../stores/market/types";
 import type { OMSPosition } from "../omsTypes";
 import type { TpSlVenue } from "./tpSlService";
+import type { SessionPin } from "./dispatchSession";
 
 export interface ClosePositionParams {
     symbol: string;
@@ -55,6 +56,8 @@ export interface ClosePositionParams {
 }
 
 export interface ClosePositionPorts {
+    /** Pins the account, venue and mode this close starts under (BUG-1007). */
+    pinSession(): SessionPin;
     /** Fresh position or undefined; throws when the read itself fails. */
     ensurePositionFreshness(
         symbol: string,
@@ -90,6 +93,9 @@ export interface ClosePositionPorts {
 export function createClosePositionService(ports: ClosePositionPorts) {
     async function closePosition(params: ClosePositionParams) {
         const { symbol, positionSide, amount, forceFullClose } = params;
+
+        // Taken before the first await: everything read below belongs to it.
+        const assertSameSession = ports.pinSession();
 
         // 1. Get fresh position
         const position = await ports.ensurePositionFreshness(symbol, positionSide);
@@ -156,6 +162,10 @@ export function createClosePositionService(ports: ClosePositionPorts) {
                           () => ports.refreshAccountPositionMode(),
                       ),
                   );
+
+        // BUG-1007: no await follows before the gate reads the account, so a
+        // switch during the reads above is refused here and cannot recur.
+        assertSameSession();
 
         const pnlVal = position.unrealizedPnl ?? new Decimal(0);
         ports.notifyTradeResult(pnlVal.isNegative() ? "trade_loss" : "trade_win", pnlVal);
