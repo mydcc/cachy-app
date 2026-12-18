@@ -92,7 +92,10 @@
      * is judged against it; omitted, against the entry as before an order.
      */
     reference?: () => Decimal | null;
-    /** Current trigger price. The single source of truth. */
+    /**
+     * Current trigger price. The single source of truth. Zero means the leg is
+     * not set: no trigger can be zero, so it is shown as empty (BUG-1002).
+     */
     price: Decimal;
     /**
      * Fee rates for the after-fees readout. Omit when no rate is known — the
@@ -118,8 +121,16 @@
   const sign = $derived(kind === "TP" ? new Decimal(1) : new Decimal(-1));
   const maxRoi = $derived(kind === "TP" ? TP_MAX_ROI_PERCENT : SL_MAX_ROI_PERCENT);
 
+  /**
+   * BUG-1002: a leg that is not set has no distance from entry either. Read as
+   * a price, zero became a target of -1000 % on a 10x long and put the stop
+   * slider at its far end, both looking like levels somebody had chosen.
+   */
+  const isSet = $derived(price.gt(0));
+
   /** The active mode's value for the current price, as a signed quantity. */
   const signedModeValue = $derived.by(() => {
+    if (!isSet) return new Decimal(0);
     if (mode === "ROI") return roiPercentFromPrice(ctx, price);
     if (mode === "CHANGE") return changePercentFromPrice(ctx, price);
     return pnlFromPrice(ctx, price);
@@ -209,9 +220,9 @@
   /** Set when a typed draft was dropped, so the field says so instead of going quiet. */
   let draftError = $state(false);
 
-  const priceDisplay = $derived(priceDraft ?? price.toString());
+  const priceDisplay = $derived(priceDraft ?? (isSet ? price.toString() : ""));
   const targetDisplay = $derived(
-    targetDraft ?? sliderValue.toDecimalPlaces(mode === "PNL" ? 2 : 2).toString(),
+    targetDraft ?? (isSet ? sliderValue.toDecimalPlaces(2).toString() : ""),
   );
 
   function emitPrice(next: Decimal): boolean {
@@ -398,15 +409,17 @@
     Showing net beside it is what stops that being invisible, without letting
     an estimated fee rate move the order itself.
   -->
-  <div class="text-[10px] font-mono flex flex-col gap-0.5">
-    <p class="text-[var(--text-secondary)]">
-      {$_("dashboard.tpslManager.grossBeforeFees")}: {grossRoi}% {$_("common.roi")} ·
-      {grossChange}% · {grossPnl} USDT
-    </p>
-    {#if netRoi !== null && netPnl !== null}
-      <p class="text-[var(--text-primary)]">
-        {$_("dashboard.tpslManager.netAfterFees")}: {netRoi}% {$_("common.roi")} · {netPnl} USDT
+  {#if isSet}
+    <div class="text-[10px] font-mono flex flex-col gap-0.5">
+      <p class="text-[var(--text-secondary)]">
+        {$_("dashboard.tpslManager.grossBeforeFees")}: {grossRoi}% {$_("common.roi")} ·
+        {grossChange}% · {grossPnl} USDT
       </p>
-    {/if}
-  </div>
+      {#if netRoi !== null && netPnl !== null}
+        <p class="text-[var(--text-primary)]">
+          {$_("dashboard.tpslManager.netAfterFees")}: {netRoi}% {$_("common.roi")} · {netPnl} USDT
+        </p>
+      {/if}
+    </div>
+  {/if}
 </div>

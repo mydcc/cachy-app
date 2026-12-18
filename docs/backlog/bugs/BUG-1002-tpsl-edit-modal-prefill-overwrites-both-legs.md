@@ -2,7 +2,9 @@
 id: BUG-1002
 title: TP/SL edit modal prefills wrong trigger values and changing one leg shows both changed
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug1002-tpsl-unset-leg
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -77,12 +79,12 @@ item.
 
 ## Acceptance criteria
 
-- [ ] A component test mounts `TpSlEditModal` for a PROFIT leg whose
+- [x] A component test mounts `TpSlEditModal` for a PROFIT leg whose
       resting `triggerPrice` differs from the sibling LOSS leg's and
       asserts the initial field equals the mounted leg's own trigger;
       repeated for a LOSS leg. Fails with the bogus prefill before the
       fix
-- [ ] A component test edits one leg's field and asserts the emitted
+- [x] A component test edits one leg's field and asserts the emitted
       `modifyTpSlOrder` call changes only that leg: the other leg's
       resting value remains in effect (either absent from the body or
       sent at its resting value, per the BUG-1003 payload decision) and
@@ -93,6 +95,31 @@ item.
 - [ ] Live re-check by the account holder: modal opens with the actual
       resting TP and SL values, and nudging + saving one leg updates
       only that leg on Bitunix
+
+## Resolution
+
+Two windows edit TP/SL. `TpSlEditModal`, which this item names, holds one leg
+and has no field for the other. The tests for the first two criteria pass on
+it without any code change, for both legs. They stay as pins.
+
+The reported picture, a wrong trigger in both an SL and a TP field, is
+reproduced in the other window, "Set TP/SL" (`TpSlCreateModal`), which opens
+from the position card. A leg without a position-wide plan reached
+`TpSlPriceInput` as price 0 and was drawn as a level. On a 10x long that
+showed trigger `0`, a target of `-1000` (TP) or `1000` (SL), and the stop
+slider at its far end.
+
+`TpSlPriceInput` now shows a leg that is not set as empty, with the slider at
+zero and no profit/loss line. Saving was not affected: an unset leg was never
+sent.
+
+**Inferred, not confirmed:** that the account holder was looking at "Set
+TP/SL". Neither window nor row was recorded, so the third criterion stays
+open. A bracket that names a quantity counts as a partial plan, and this
+window does not prefill partial plans; its fields open empty even though the
+levels rest.
+
+The payload half of the second criterion is decided in BUG-1003.
 
 ## Out of scope
 
