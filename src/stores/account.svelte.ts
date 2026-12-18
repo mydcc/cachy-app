@@ -172,6 +172,18 @@ export type AccountSnapshotMode = "live" | "paper";
 const safeDecimal = (val: Decimal.Value | null | undefined, fallback: Decimal) =>
   val === undefined || val === null ? fallback : parseDecimal(val as string | number | Decimal);
 
+/**
+ * BUG-0993 — the position store speaks the REST/hydrated vocabulary
+ * (`"cross" | "isolated"`), not the venue's raw `ISOLATION`/`CROSS`. The WS
+ * position channel sends the raw spelling just like the REST docs, so
+ * lowercasing alone stored `isolation` and every push on an isolated position
+ * disagreed with the REST snapshot the shadow reconciliation compares against.
+ */
+function storeMarginMode(value: string | undefined, fallback: string): string {
+  if (!value) return fallback;
+  return value.toLowerCase().startsWith("isolat") ? "isolated" : "cross";
+}
+
 class AccountManager {
   positions = $state<Position[]>([]);
   openOrders = $state<OpenOrder[]>([]);
@@ -395,9 +407,7 @@ class AccountManager {
             existing.unrealizedPnl,
           ),
           margin: safeDecimal(data.margin, existing.margin),
-          marginMode: data.marginMode
-            ? data.marginMode.toLowerCase()
-            : existing.marginMode,
+          marginMode: storeMarginMode(data.marginMode, existing.marginMode),
           realizedPnl: safeDecimal(data.realizedPNL, existing.realizedPnl),
           // Preserve existing rarely updated fields — the WS position
           // channel never sends liqPrice/markPrice/marginRate, only
@@ -419,7 +429,7 @@ class AccountManager {
           leverage: safeDecimal(data.leverage, new Decimal(0)),
           unrealizedPnl: safeDecimal(data.unrealizedPNL, new Decimal(0)),
           margin: safeDecimal(data.margin, new Decimal(0)),
-          marginMode: data.marginMode ? data.marginMode.toLowerCase() : "cross",
+          marginMode: storeMarginMode(data.marginMode, "cross"),
           realizedPnl: safeDecimal(data.realizedPNL, new Decimal(0)),
           liquidationPrice: new Decimal(0),
           markPrice: new Decimal(0),

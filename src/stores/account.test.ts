@@ -58,6 +58,36 @@ describe('AccountManager', () => {
         expect(accountState.positions[0].side).toBe('long'); // Should persist
     });
 
+    it('stores a WS position margin mode in the REST vocabulary', () => {
+        accountState.updatePositionFromWs({
+            positionId: '124',
+            symbol: 'BTCUSDT',
+            side: 'long',
+            qty: '1',
+            averagePrice: '50000',
+            leverage: '10',
+            margin: '100',
+            marginMode: 'ISOLATION',
+        });
+        expect(accountState.positions[0].marginMode).toBe('isolated');
+
+        accountState.updatePositionFromWs({
+            positionId: '124',
+            symbol: 'BTCUSDT',
+            qty: '0.5',
+            marginMode: 'ISOLATION',
+        });
+        expect(accountState.positions[0].marginMode).toBe('isolated');
+
+        accountState.updatePositionFromWs({
+            positionId: '124',
+            symbol: 'BTCUSDT',
+            qty: '0.25',
+            marginMode: 'CROSS',
+        });
+        expect(accountState.positions[0].marginMode).toBe('cross');
+    });
+
     // Regression (BUG-0058): a WS push that omits `qty` entirely (e.g. an
     // UPDATE carrying only a margin/PnL change) used to be treated as a
     // close, because the same `Decimal(0)` fallback used for "field absent"
