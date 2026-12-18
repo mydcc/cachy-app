@@ -336,31 +336,30 @@ async function placeBitunixOrder(
   return res.data;
 }
 
-async function fetchBitunixPendingOrders(envelope: PresignedEnvelope): Promise<NormalizedOrder[]> {
-  const baseUrl = "https://fapi.bitunix.com";
-  const path = "/api/v1/futures/trade/get_pending_orders";
-  // This endpoint signs no parameters at all, so `envelope.query` is the empty
-  // string the client sent rather than an absent header — there is nothing to
-  // append, and appending a bare `?` would make the URL differ from the one
-  // the signature was built for.
-  const url = envelope.query
-    ? `${baseUrl}${path}?${envelope.query}`
-    : `${baseUrl}${path}`;
-
-  const response = await fetchWithTimeout(url, {
-    method: "GET",
-    headers: bitunixCallHeaders(envelope),
-  });
-
-  const text = await response.text();
-  assertBitunixOk(response, text);
-  const res = safeJsonParse(text) as BitunixResponse<BitunixOrder[] | BitunixOrderListWrapper>;
+/**
+ * Pure normalizer for Bitunix `GET /api/v1/futures/trade/get_pending_orders`
+ * responses (`docs/bitunix-api/07_trade.md` § Get Pending Orders).
+ *
+ * Accepts the raw REST envelope (both `{ data: { orderList } }` and bare
+ * `{ data: [...] }`) so contract tests can drive the real unwrap and mapping
+ * directly against documented fixtures without mocking `fetch` (FEAT-0989).
+ */
+export function normalizeBitunixPendingOrders(res: unknown): NormalizedOrder[] {
+  const data =
+    res !== null && typeof res === "object"
+      ? (res as Partial<BitunixResponse<BitunixOrder[] | BitunixOrderListWrapper>>).data
+      : undefined;
 
   let listData: BitunixOrder[] = [];
-  if (res.data) {
-    if (Array.isArray(res.data)) listData = res.data;
-    else if ("orderList" in res.data && Array.isArray((res.data as BitunixOrderListWrapper).orderList)) {
-      listData = (res.data as BitunixOrderListWrapper).orderList;
+  if (data) {
+    if (Array.isArray(data)) {
+      listData = data;
+    } else if (
+      typeof data === "object" &&
+      "orderList" in data &&
+      Array.isArray((data as BitunixOrderListWrapper).orderList)
+    ) {
+      listData = (data as BitunixOrderListWrapper).orderList;
     }
   }
 
@@ -393,6 +392,27 @@ async function fetchBitunixPendingOrders(envelope: PresignedEnvelope): Promise<N
     slStopType: o.slStopType,
     slOrderType: o.slOrderType,
   }));
+}
+
+async function fetchBitunixPendingOrders(envelope: PresignedEnvelope): Promise<NormalizedOrder[]> {
+  const baseUrl = "https://fapi.bitunix.com";
+  const path = "/api/v1/futures/trade/get_pending_orders";
+  // This endpoint signs no parameters at all, so `envelope.query` is the empty
+  // string the client sent rather than an absent header — there is nothing to
+  // append, and appending a bare `?` would make the URL differ from the one
+  // the signature was built for.
+  const url = envelope.query
+    ? `${baseUrl}${path}?${envelope.query}`
+    : `${baseUrl}${path}`;
+
+  const response = await fetchWithTimeout(url, {
+    method: "GET",
+    headers: bitunixCallHeaders(envelope),
+  });
+
+  const text = await response.text();
+  assertBitunixOk(response, text);
+  return normalizeBitunixPendingOrders(safeJsonParse(text));
 }
 
 async function fetchBitunixHistoryOrders(

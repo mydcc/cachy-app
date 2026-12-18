@@ -2,7 +2,8 @@
 id: FEAT-0989
 title: Add documented Bitunix REST contract fixtures and conformance test suite
 type: feature
-status: ready
+status: done
+assignee: antigravity
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -87,21 +88,21 @@ provenance and redaction discipline as `bitget/rest/README.md`:
 
 ## Acceptance criteria
 
-- [ ] `src/services/exchange/__fixtures__/bitunix/rest/README.md` lists every
+- [x] `src/services/exchange/__fixtures__/bitunix/rest/README.md` lists every
       fixture file with its exact provenance category (vendor-documented sample
       with `docs/bitunix-api/` file/section citation vs. synthetic Cachy proxy
       edge-case fixture vs. live capture), `Transcribed / Verified` date,
       resync trigger, redaction rules, and an initial placeholder section for
       `FEAT-0984` wire observations
-- [ ] Every fixture file listed in `README.md` exists on disk under
+- [x] Every fixture file listed in `README.md` exists on disk under
       `src/services/exchange/__fixtures__/bitunix/rest/` and contains zero
       secrets, credentials, signatures, account data, or invented undocumented
       Bitunix fields
-- [ ] `src/utils/server/venues/bitunix.ts` exports pure
+- [x] `src/utils/server/venues/bitunix.ts` exports pure
       `normalizeBitunixPendingOrders(res: unknown): NormalizedOrder[]`
       (accepting the raw `get_pending_orders` REST envelope including unwrap)
       called by `fetchBitunixPendingOrders` (behavior-preserving extraction)
-- [ ] `src/services/exchange/bitunixRestContracts.test.ts` loads every fixture
+- [x] `src/services/exchange/bitunixRestContracts.test.ts` loads every fixture
       from disk and verifies: `venueEnvelopeFailure` (error & proxy fixtures),
       `normalizeTpSlRows` + `resolveTpSlOrderId` (`pending-tpsl-orders.json`),
       `normalizeBitunixPendingOrders(fixture)` -> `liveBookOrderOf`
@@ -109,6 +110,10 @@ provenance and redaction discipline as `bitget/rest/README.md`:
       mirror `/api/sync` while keeping `history-trades.json` in vendor envelope
       shape — `venueTradesOf({ data: tradeList }, ...)` +
       `deriveFeeRatesFromFills(tradeList)` (`history-trades.json`)
+
+## Implementation notes
+
+- Branch: `feature/feat-0989-bitunix-rest-contract-fixtures`
 
 ## Out of scope
 
