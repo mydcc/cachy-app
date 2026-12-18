@@ -146,7 +146,7 @@
     <div class="flex items-center gap-2">
       {#if tpDetail}
         <span class="font-mono text-xs text-[var(--success-ink)] font-medium">
-          +${formatProfit(tpDetail.netProfit)}
+          {tpDetail.netProfit.gte(0) ? "+" : ""}${formatProfit(tpDetail.netProfit)}
         </span>
         <span
           class="font-mono text-xs font-medium {tpDetail.riskRewardRatio.gte(2)

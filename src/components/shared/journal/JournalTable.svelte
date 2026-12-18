@@ -21,7 +21,7 @@
     import { intlTagFor } from "../../../lib/i18n/intlTag";
     import { settingsState } from "../../../stores/settings.svelte";
 
-    // FEAT-0998 — the SL/ATR multiple is written in the app's language.
+    // FEAT-0998 — the journal figures are written in the app's language.
     let intlTag = $derived(intlTagFor($locale));
 
     /*
