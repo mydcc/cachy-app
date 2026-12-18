@@ -18,7 +18,12 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { computePosition, flip, shift, offset, arrow, autoUpdate } from "@floating-ui/dom";
-  import { _ } from "../../../locales/i18n";
+  import { _, locale } from "../../../locales/i18n";
+  import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../../lib/i18n/intlTag";
+  import { Decimal } from "decimal.js";
+  // FEAT-0998 - figures are written in the app's language.
+  const intlTag = $derived(intlTagFor($locale));
 
   interface Props {
     data?: {
@@ -246,7 +251,7 @@
               ? "text-[var(--danger-ink)]"
               : "text-[var(--text-secondary)]"}
           >
-            ${(stats.totalPnl ?? 0).toFixed(0)}
+            ${formatDecimalFixed(new Decimal(stats.totalPnl ?? 0), 0, intlTag)}
           </div>
           <div class="text-[var(--text-tertiary)]">
             {$_("charts.tradesCount", { values: { count: stats.totalTrades } })}
@@ -300,7 +305,7 @@
       <div class="text-left">
         <div class="text-[var(--text-secondary)] text-xs mb-1">{hoveredDateStr}</div>
         <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-ink, #10b981)' : hoveredEntry.pnl < 0 ? 'var(--danger-ink, #ef4444)' : 'var(--text-secondary, #94a3b8)'}">
-          {$_("charts.pnlLabel")} ${(hoveredEntry.pnl ?? 0).toFixed(2)}
+          {$_("charts.pnlLabel")} ${formatDecimalFixed(new Decimal(hoveredEntry.pnl ?? 0), 2, intlTag)}
         </div>
         <div class="text-[var(--text-primary)] text-xs">
           {$_("charts.tradesLabel")} {hoveredEntry.count}
@@ -314,7 +319,7 @@
           {$_("charts.topLabel")} <span class="font-semibold">{hoveredEntry.bestSymbol}</span>
           {#if hoveredEntry.bestSymbolPnl !== undefined && hoveredEntry.bestSymbolPnl !== null}
             <span style="color: {hoveredEntry.bestSymbolPnl > 0 ? 'var(--success-ink)' : hoveredEntry.bestSymbolPnl < 0 ? 'var(--danger-ink)' : 'inherit'}">
-              (${hoveredEntry.bestSymbolPnl.toFixed(2)})
+              (${formatDecimalFixed(new Decimal(hoveredEntry.bestSymbolPnl), 2, intlTag)})
             </span>
           {/if}
         </div>

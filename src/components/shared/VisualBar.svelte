@@ -16,7 +16,12 @@
 -->
 
 <script lang="ts">
-  import { _ } from "../../locales/i18n";
+  import { _, locale } from "../../locales/i18n";
+  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
+  import { Decimal } from "decimal.js";
+  // FEAT-0998 - figures are written in the app's language.
+  const intlTag = $derived(intlTagFor($locale));
   import type { IndividualTpResult } from "../../stores/types";
 
   import { tradeState } from "../../stores/trade.svelte";
@@ -82,8 +87,8 @@
             idx: i + 1,
             x: getX(priceNum),
             rr: detail?.riskRewardRatio
-              ? detail.riskRewardRatio.toFixed(1)
-              : "0.0",
+              ? formatDecimalFixed(detail.riskRewardRatio, 1, intlTag)
+              : formatDecimalFixed(new Decimal(0), 1, intlTag),
           };
         })
         .filter((t) => t !== null)}

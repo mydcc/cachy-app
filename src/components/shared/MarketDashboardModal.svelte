@@ -30,7 +30,12 @@
     import { app } from "../../services/app";
     import { toastService } from "../../services/toastService.svelte";
     import { isMobileDevice } from "../../services/capabilityDetection";
-    import { _ } from "../../locales/i18n";
+    import { _, locale } from "../../locales/i18n";
+    import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+    import { formatFundingRate, formatMarketPrice, formatQuoteVolume } from "../../lib/i18n/marketFigures";
+    import { intlTagFor } from "../../lib/i18n/intlTag";
+    // FEAT-0998 - figures are written in the app's language.
+    const intlTag = $derived(intlTagFor($locale));
     import { Decimal } from "decimal.js";
     import Tooltip from "./Tooltip.svelte";
     import {
@@ -158,17 +163,13 @@
     function fundingOf(symbol: string): string | null {
         const rate = marketState.data[symbol]?.fundingRate;
         if (rate === null || rate === undefined) return null;
-        return `${new Decimal(rate).times(100).toFixed(4)}%`;
+        return formatFundingRate(rate, intlTag);
     }
 
     function volumeOf(symbol: string): string | null {
         const vol = marketState.data[symbol]?.quoteVolume;
         if (vol === null || vol === undefined) return null;
-        const d = new Decimal(vol);
-        if (d.gte(1_000_000_000)) return `$${d.div(1_000_000_000).toFixed(2)}B`;
-        if (d.gte(1_000_000)) return `$${d.div(1_000_000).toFixed(1)}M`;
-        if (d.gte(1_000)) return `$${d.div(1_000).toFixed(1)}K`;
-        return `$${d.toFixed(0)}`;
+        return formatQuoteVolume(vol, intlTag);
     }
 
     // Row click = load this symbol into the calculator, exactly like the
@@ -323,13 +324,7 @@
 
     function formatPrice(price: string | number) {
         const p = typeof price === "string" ? parseFloat(price) : price;  // audit: safe — display formatting of a market snapshot, not an order value
-        if (isNaN(p)) return "0.00";
-        return p < 1
-            ? p.toFixed(6)
-            : p.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-              });
+        return formatMarketPrice(p, intlTag);
     }
 </script>
 
@@ -769,7 +764,7 @@
                                             ? 'text-[var(--success-ink)]'
                                             : 'text-[var(--danger-ink)]'}"
                                     >
-                                        {liveChange > 0 ? "+" : ""}{liveChange.toFixed(2)}%
+                                        {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2, intlTag)}%
                                     </span>
                                 {/if}
                             </div>
@@ -915,7 +910,7 @@
                                                 ? 'text-[var(--success-ink)]'
                                                 : 'text-[var(--danger-ink)]'}"
                                         >
-                                            {liveChange > 0 ? "+" : ""}{liveChange.toFixed(2)}%
+                                            {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2, intlTag)}%
                                         </span>
                                     {/if}
                                 </div>
