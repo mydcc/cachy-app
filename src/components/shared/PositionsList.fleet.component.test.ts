@@ -27,7 +27,7 @@ import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
 import en from "../../locales/locales/en.json";
 import type { OMSPosition } from "../../services/omsTypes";
-import { formatDynamicDecimal } from "../../utils/utils";
+import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
 
 const settings = vi.hoisted(() => ({
     positionViewMode: "detailed" as "detailed" | "focus",
@@ -232,13 +232,13 @@ describe("FEAT-0824 — aggregates", () => {
         render({ positions: tenPositions(), botOwners: BOTS, onshowbot: vi.fn() });
 
         // 0.1+0.2+0.3-0.05+1+2+3-4+5+6 = 13.55 — a float sum drifts here.
-        expect(text("fleet-pnl")).toBe(`+${formatDynamicDecimal(new Decimal("13.55"))}`);
+        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("13.55"), 4, "en-US")}`);
         expect(text("fleet-count")).toBe("10");
         // 10 × (2 × 110)
-        expect(text("fleet-exposure")).toBe(formatDynamicDecimal(new Decimal("2200")));
+        expect(text("fleet-exposure")).toBe(formatDecimalDynamic(new Decimal("2200"), 4, "en-US"));
         // Only rsi-1 (long, stop 95) and rsi-2 (long, stop 90) are protected:
         // (100-95)*2 + (100-90)*2 = 30. The other eight have no attributable stop.
-        expect(text("fleet-open-risk")).toBe(formatDynamicDecimal(new Decimal("30")));
+        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("30"), 4, "en-US"));
         expect(text("fleet-unprotected")).toContain("8 not fully covered");
     });
 
@@ -253,7 +253,7 @@ describe("FEAT-0824 — aggregates", () => {
         // The BTC stop may not be what the venue holds, so it measures
         // nothing: only the ETH risk (100-90)*2 = 20 counts, and rsi-1 joins
         // the uncovered remainder instead of silently covering it.
-        expect(text("fleet-open-risk")).toBe(formatDynamicDecimal(new Decimal("20")));
+        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("20"), 4, "en-US"));
         expect(text("fleet-unprotected")).toContain("9 not fully covered");
     });
 
@@ -266,7 +266,7 @@ describe("FEAT-0824 — aggregates", () => {
             ],
         });
         // Only the long owns the stop: risk (100-95)*2 = 10, the short is uncovered.
-        expect(text("fleet-open-risk")).toBe(formatDynamicDecimal(new Decimal("10")));
+        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("10"), 4, "en-US"));
         expect(text("fleet-unprotected")).toContain("1 not fully covered");
     });
 
@@ -279,7 +279,7 @@ describe("FEAT-0824 — aggregates", () => {
             ],
         });
         // (100-90)*0.5 = 5, not (100-90)*2 = 20; the other 1.5 is uncovered.
-        expect(text("fleet-open-risk")).toBe(formatDynamicDecimal(new Decimal("5")));
+        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("5"), 4, "en-US"));
         expect(text("fleet-unprotected")).toContain("2 not fully covered");
     });
 
@@ -299,8 +299,8 @@ describe("FEAT-0824 — aggregates", () => {
             onshowbot: vi.fn(),
         });
         expect(text("fleet-count")).toBe("9");
-        expect(text("fleet-pnl")).toBe(`+${formatDynamicDecimal(new Decimal("17.55"))}`);
-        expect(text("fleet-exposure")).toBe(formatDynamicDecimal(new Decimal("1980")));
+        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("17.55"), 4, "en-US")}`);
+        expect(text("fleet-exposure")).toBe(formatDecimalDynamic(new Decimal("1980"), 4, "en-US"));
     });
 
     it("leave an unpriced leg out of the PnL and say so", () => {
@@ -310,7 +310,7 @@ describe("FEAT-0824 — aggregates", () => {
                 position("b", "ETHUSDT", "-999", { unpriced: true }),
             ],
         });
-        expect(text("fleet-pnl")).toBe(`+${formatDynamicDecimal(new Decimal("10"))}`);
+        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("10"), 4, "en-US")}`);
         expect(text("fleet-unpriced")).toContain("1 unpriced");
     });
 

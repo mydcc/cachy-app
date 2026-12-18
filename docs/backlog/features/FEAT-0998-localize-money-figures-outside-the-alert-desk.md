@@ -2,8 +2,7 @@
 id: FEAT-0998
 title: Write money figures in the app's number format outside the alert desk
 type: feature
-status: in-progress
-assignee: opencode
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -17,7 +16,7 @@ depends_on: [FEAT-0991]
 
 Follow-up to the review of FEAT-0991 (finding on `formatDecimalFixed`).
 
-Branch: `refactor/localize-money-figures`, slice 1 only.
+Shipped in four slices (PRs #5065, #5077, #5078 and this one for slice 4).
 
 ## Problem
 
@@ -83,9 +82,10 @@ formatting, and the tests pin both locales.
       bar R/R and the journal delete dialog. RSI, scores and breadth
       percentages are indicator readouts, not money, and stay as they are.
       Branch: `refactor/localize-money-figures-slice3`.
-- [ ] Slice 4: `PositionsList` and `AccountTooltip`. Each mixes `toFixed` with
+- [x] Slice 4: `PositionsList` and `AccountTooltip`. Each mixed `toFixed` with
       about fifteen `formatDynamicDecimal` figures; a half-localized panel
-      reads worse than an unlocalized one, so they move together.
+      reads worse than an unlocalized one, so they moved together, through
+      `formatDecimalDynamic`. Branch: `refactor/localize-money-figures-slice4`.
 
 ## Out of scope
 

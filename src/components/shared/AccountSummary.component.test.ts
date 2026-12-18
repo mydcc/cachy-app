@@ -33,8 +33,10 @@ function lookup(key: string): string {
         .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], en) as string;
 }
 
+const uiLocale = vi.hoisted(() => ({ store: null as unknown as { set(value: string): void } }));
+
 vi.mock("../../locales/i18n", async () => {
-    const { readable: r } = await import("svelte/store");
+    const { readable: r, writable: w } = await import("svelte/store");
     const translate = (key: string, options?: { values?: Record<string, string | number> }) => {
         const text = lookup(key) ?? key;
         if (!options?.values) return text;
@@ -43,7 +45,9 @@ vi.mock("../../locales/i18n", async () => {
             text
         );
     };
-    return { _: r(translate), locale: r("en"), setLocale: vi.fn() };
+    const locale = w("en");
+    uiLocale.store = locale;
+    return { _: r(translate), locale, setLocale: vi.fn() };
 });
 
 // The real formatter trims a whole number to "1000"; these tests pin the
@@ -64,6 +68,7 @@ let host: HTMLElement;
 let component: Record<string, unknown> | null = null;
 
 beforeEach(() => {
+    uiLocale.store.set("en");
     host = document.createElement("div");
     document.body.appendChild(host);
 });
@@ -239,9 +244,20 @@ describe("BUG-0562 — account details are a disclosure, not a hover", () => {
         expect(details).not.toBeNull();
         const text = details?.textContent ?? "";
         expect(text).toContain(lookup("dashboard.account.totalEquity"));
-        expect(text).toContain("1250.00");
+        expect(text).toContain("1,250.00");
         expect(text).toContain(lookup("dashboard.account.marginLevel"));
         expect(text).toContain("20.0");
+    });
+
+    // FEAT-0998 slice 4 - a German trader must not read 1.250,00 as 1.25.
+    it("writes the equity with German separators", () => {
+        uiLocale.store.set("de");
+        render({ available: 1000, margin: 250, currency: "USDT" });
+
+        activate(trigger());
+        const text = panel()?.textContent ?? "";
+        expect(text).toContain("1.250,00");
+        expect(text).toContain("20,0%");
     });
 
     it("opens on focus alone and closes on blur", () => {
