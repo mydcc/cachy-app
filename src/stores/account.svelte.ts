@@ -173,7 +173,7 @@ const safeDecimal = (val: Decimal.Value | null | undefined, fallback: Decimal) =
   val === undefined || val === null ? fallback : parseDecimal(val as string | number | Decimal);
 
 /**
- * BUG-0993 — the position store speaks the REST/hydrated vocabulary
+ * BUG-0999 — the position store speaks the REST/hydrated vocabulary
  * (`"cross" | "isolated"`), not the venue's raw `ISOLATION`/`CROSS`. The WS
  * position channel sends the raw spelling just like the REST docs, so
  * lowercasing alone stored `isolation` and every push on an isolated position

@@ -1,5 +1,5 @@
 ---
-id: BUG-0993
+id: BUG-0999
 title: WS position pushes store margin mode as "isolation", disagreeing with the REST snapshot
 type: bug
 status: done
@@ -14,7 +14,7 @@ adr: none
 depends_on: []
 ---
 
-# BUG-0993 — WS position pushes store margin mode as "isolation", disagreeing with the REST snapshot
+# BUG-0999 — WS position pushes store margin mode as "isolation", disagreeing with the REST snapshot
 
 ## Symptom
 
