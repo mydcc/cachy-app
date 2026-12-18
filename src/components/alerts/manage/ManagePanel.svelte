@@ -94,7 +94,6 @@
         query = "",
         filters = NO_FILTERS,
         sort = "symbol",
-        onnew,
     }: {
         view: "alerts" | "log";
         /**
@@ -106,8 +105,6 @@
         query?: string;
         filters?: ManageFilters;
         sort?: ManageSort;
-        /** FEAT-0991 — the empty list offers the way to its first alarm. */
-        onnew?: () => void;
         oncounts?: (counts: {
             timeframes: string[];
             alerts: number;
@@ -562,11 +559,6 @@
     {#if baseRows.length === 0}
         <div class="empty-state">
             {$_("dashboard.alerts.manageList.emptyAlerts")}
-            {#if onnew}
-                <button type="button" class="empty-new" data-testid="manage-empty-new" onclick={onnew}>
-                    {$_("dashboard.controlCenter.newAlert")}
-                </button>
-            {/if}
         </div>
     {:else if visibleRows.length === 0}
         <div class="empty-state">
@@ -680,20 +672,5 @@
         text-align: center;
         color: var(--text-secondary);
         padding: var(--space-6);
-    }
-    .empty-new {
-        display: block;
-        margin: var(--space-3) auto 0;
-        min-block-size: 1.5rem;
-        padding: var(--space-1) var(--space-3);
-        background: none;
-        border: 1px solid var(--accent-ink);
-        border-radius: var(--radius-sm);
-        color: var(--accent-ink);
-        cursor: pointer;
-    }
-    .empty-new:focus-visible {
-        outline: 2px solid var(--focus-ring-color);
-        outline-offset: 1px;
     }
 </style>

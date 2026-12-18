@@ -453,7 +453,7 @@
                         {/if}
                     </span>
                 </h2>
-                <ManagePanel view="alerts" {query} {filters} {sort} onnew={openBuilder} oncounts={(next) => (counts = next)} />
+                <ManagePanel view="alerts" {query} {filters} {sort} oncounts={(next) => (counts = next)} />
             </section>
             <div class="cc-bots" data-testid="cc-bots" hidden={filter === "alarms"}>
                 <BotsTab view={botView} {query} onactive={(next) => (botCounts = next)} />

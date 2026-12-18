@@ -1863,9 +1863,6 @@
             {#if bots.length === 0 && hiddenBotCount === 0}
                 <div class="empty-row">
                     <span>{$_("settings.automation.noBots")}</span>
-                    <Button variant="outline-accent" size="xs" onClick={createInInspector}>
-                        {$_("settings.automation.editor.createButton")}
-                    </Button>
                 </div>
             {:else}
                 <ControlTable label={$_("settings.automation.botView.signals")}>
@@ -2067,13 +2064,6 @@
             {#if gridViews.length === 0}
                 <div class="empty-row">
                     <span>{$_("settings.automation.grid.empty")}</span>
-                    <Button
-                        variant="outline-accent"
-                        size="xs"
-                        onClick={() => void createGridInInspector()}
-                    >
-                        {$_("settings.automation.grid.createButton")}
-                    </Button>
                 </div>
             {:else}
                 <ControlTable label={$_("settings.automation.botView.grids")} wide>
