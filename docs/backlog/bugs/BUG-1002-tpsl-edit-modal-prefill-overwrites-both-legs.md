@@ -11,7 +11,7 @@ editions: [community, pro, private]
 area: execution
 data_class: none
 adr: none
-depends_on: [BUG-0983]
+depends_on: [BUG-0983, BUG-1003]
 ---
 
 # BUG-1002 — TP/SL edit modal prefills wrong trigger values and changing one leg shows both changed
