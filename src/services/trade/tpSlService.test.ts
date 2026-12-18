@@ -42,6 +42,15 @@ import {
 
 const ORDER = { sourceOrderId: "row-7", orderId: "row-7-tp", symbol: "BTCUSDT", planType: "PROFIT" };
 
+/** The venue row a modify of order "1" finds: a partial plan with one leg. */
+function restingAt(planType: "PROFIT" | "LOSS") {
+    const row =
+        planType === "PROFIT"
+            ? { id: "1", positionId: "p1", tpPrice: "51000", tpQty: "1" }
+            : { id: "1", positionId: "p1", slPrice: "48000", slQty: "1" };
+    return async () => ({ rows: [row] });
+}
+
 function makePorts(overrides: Partial<TpSlPorts> = {}) {
     const gatedRequest = vi.fn(async () => ({ ok: true }));
     const signedRequest = vi.fn(async () => ({ rows: [] }));
@@ -71,6 +80,7 @@ describe("createTpSlService — write ports", () => {
     });
 
     it("routes every write through the gate port, never the transport", async () => {
+        signedRequest.mockImplementation(restingAt("PROFIT"));
         const leg = { price: new Decimal("49000"), qty: new Decimal("1") };
         await svc.cancelTpSlOrder(ORDER as never);
         await svc.modifyTpSlOrder({
@@ -83,15 +93,16 @@ describe("createTpSlService — write ports", () => {
         await svc.placeTpSlOrder({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
 
         expect(gatedRequest).toHaveBeenCalledTimes(4);
-        // The transport answers reads. A write arriving here means one of the
-        // four skipped the gate, which is the one thing this module must not
-        // be able to do.
-        expect(signedRequest).not.toHaveBeenCalled();
+        // The transport answers reads, and the modify makes exactly one: the
+        // resting plan (BUG-1003). A write arriving here means one of the four
+        // skipped the gate, which this module must not be able to do.
+        expect(signedRequest.mock.calls.map((call) => call[1].action)).toEqual(["pending"]);
     });
 
     // Setting a stop reduces exposure and must keep working while the kill
     // switch is engaged — which is why the kind is "modify" and not "open".
     it("declares every place as a modify, never an open", async () => {
+        signedRequest.mockImplementation(restingAt("LOSS"));
         const leg = { price: new Decimal("49000"), qty: new Decimal("1") };
         await svc.placeTpSlOrder({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
         await svc.placePositionTpSl({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
@@ -123,6 +134,7 @@ describe("createTpSlService — write ports", () => {
     // The venue reads tpPrice/slPrice per leg; a planType+triggerPrice switch
     // is a body the endpoint does not document (BUG-0293).
     it("sends per-leg price and quantity fields, not planType+triggerPrice", async () => {
+        signedRequest.mockImplementation(restingAt("LOSS"));
         await svc.modifyTpSlOrder({
             orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
@@ -154,6 +166,7 @@ describe("createTpSlService — write ports", () => {
     ] as const)(
         "serialises a sub-micro price and quantity for %s",
         async (planType, priceField, qtyField, entryPrice) => {
+            signedRequest.mockImplementation(restingAt(planType));
             const chartPrice = new Decimal("0.0000001").toString();
             const chartQty = new Decimal("0.0000001").toString();
             expect(chartPrice).toBe("1e-7");
@@ -179,6 +192,7 @@ describe("createTpSlService — write ports", () => {
     // The serializer also normalises trailing zeros, as the other write paths
     // do; the test pins that this is intentional, not an accident.
     it("normalises trailing zeros on a modify", async () => {
+        signedRequest.mockImplementation(restingAt("LOSS"));
         await svc.modifyTpSlOrder({
             orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
@@ -193,6 +207,7 @@ describe("createTpSlService — write ports", () => {
     // Each leg has to land in the slot the gate checks, or the gate is
     // measuring the wrong field (BUG-0505).
     it("states the take-profit and stop-loss legs in the displayed state", async () => {
+        signedRequest.mockImplementation(restingAt("PROFIT"));
         await svc.modifyTpSlOrder({
             orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
@@ -311,6 +326,7 @@ describe("BUG-0663 — modifyTpSlOrder confirmation intent", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         const made = makePorts();
+        made.signedRequest.mockImplementation(restingAt("LOSS") as never);
         svc = createTpSlService(made.ports);
         gatedRequest = made.gatedRequest;
     });

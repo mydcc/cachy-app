@@ -5099,6 +5099,9 @@
     "positionNotFound": "Position not found: {symbol} {side}",
     "positionModeUnknown": "Close not sent: the position mode (one-way or hedge) is unknown or contradictory. The account was re-read once and could not settle it. Try again in a moment; to exit now, use Flash Close.",
     "positionMismatch": "Position side mismatch (expected {expected}, got {actual})",
+    "tpSlPlanGone": "TP/SL not changed: this plan or level no longer rests on the exchange. Nothing was sent. Reload the orders and check your protection.",
+    "tpSlPlanAmbiguous": "TP/SL not changed: the exchange's answer does not say clearly which plan belongs to this position. Nothing was sent; change it on the exchange.",
+    "tpSlQtyOnPositionPlan": "TP/SL not changed: this plan always covers the whole position and takes no amount. Nothing was sent. Clear the amount, or create a partial TP/SL.",
     "dataError": "Data Inconsistency Detected",
     "orderNotFound": "Order not found"
   },

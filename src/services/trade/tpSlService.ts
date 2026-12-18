@@ -34,6 +34,12 @@ import { formatApiNum } from "../../utils/utils";
 import { buildTpslReadQueryParams } from "../../utils/exchange/venueQueries";
 import type { GatePass, OrderOrigin } from "../orderGate";
 import { BitunixApiError } from "./tradeErrors";
+import {
+    resolveRestingTpSlPlan,
+    TPSL_MODIFY_REFUSALS,
+    TpSlModifyRefusedError,
+    type RestingTpSlLeg,
+} from "./tpSlRestingPlan";
 import type { TpSlOrder } from "./tradeParams";
 import type { PartialIntent } from "./payloadCodec";
 
@@ -333,43 +339,89 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         });
     }
 
+    /** The venue's resting TP/SL rows for one symbol, read now (BUG-1003). */
+    async function readRestingRows(symbol: string): Promise<unknown[]> {
+        // The venue lists ten rows unless asked for its maximum.
+        const params = { symbol, limit: "100" };
+        const data = await ports.signedRequest<Record<string, unknown>>(
+            "/api/tpsl",
+            { exchange: "bitunix", action: "pending", params },
+            undefined,
+            buildTpslReadQueryParams(params),
+        );
+        if (Array.isArray(data)) return data;
+        return Array.isArray(data.rows) ? data.rows : [];
+    }
+
     /**
-     * Modifies one leg of an existing TP/SL order (BUG-0293).
+     * Modifies one leg of an existing TP/SL order (BUG-0293, BUG-1003).
      *
-     * `POST /tpsl/modify_order` reads `tpPrice`/`slPrice` (at least one),
-     * each with its own stop type, order type/price and quantity — the same
-     * per-leg shape `placeTpSlOrder` sends, not a `planType`+`triggerPrice`
-     * switch. It has no `symbol` parameter either; the order is identified by
-     * `orderId` alone. This used to build a wire body the endpoint does not
-     * document — `{orderId, symbol, planType, triggerPrice, qty}` — which
-     * every call since it shipped sent, and which the venue's own "at least
-     * one of tpPrice/slPrice" rule would reject.
+     * The plan is read from the venue first, because the request cannot be
+     * built without it:
+     *
+     * - A partial plan goes to `tpsl/modify_order`, which wants a quantity.
+     *   The chart drag knows none, so the resting one is sent.
+     * - A position-wide plan has no quantity and goes to
+     *   `tpsl/position/modify_order`, addressed by position.
+     *
+     * Either way the leg that was not edited travels at its resting value. The
+     * venue does not document what it does to a leg a modify leaves out, and
+     * on the create endpoint leaving one out cancels it (BUG-0687). Naming it
+     * unchanged is correct under both readings; omitting it could cost the
+     * trader a stop.
+     *
+     * A failed read throws and nothing is sent: the resting plan stays.
      */
     async function modifyTpSlOrder(params: ModifyTpSlParams) {
-        const wire: Record<string, unknown> = { orderId: params.orderId };
-        // BUG-0777: both callers can hand over exponential notation — the
-        // chart drag uses `Decimal.toString()`, the edit modal `String(number)`
-        // from a `type="number"` input. Below 1e-6 that is `1e-7`, which the
-        // venue rejects (see `placeOrder.ts`). Every leg goes through the same
-        // serializer the other TP/SL write paths use.
-        if (params.planType === "PROFIT") {
-            wire.tpPrice = formatApiNum(params.triggerPrice);
-            wire.tpStopType = params.stopType ?? "MARK_PRICE";
-            if (params.qty !== undefined) wire.tpQty = formatApiNum(params.qty);
-        } else {
-            wire.slPrice = formatApiNum(params.triggerPrice);
-            wire.slStopType = params.stopType ?? "MARK_PRICE";
-            if (params.qty !== undefined) wire.slQty = formatApiNum(params.qty);
+        const isProfit = params.planType === "PROFIT";
+        const resting = resolveRestingTpSlPlan(
+            await readRestingRows(params.symbol),
+            params.orderId,
+            isProfit ? "takeProfit" : "stopLoss",
+        );
+        const positionWide = resting.scope === "position";
+        if (positionWide && params.qty !== undefined) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_ON_POSITION_PLAN);
         }
+
+        const editedQty =
+            params.qty !== undefined
+                ? new Decimal(params.qty)
+                : (isProfit ? resting.takeProfit : resting.stopLoss)?.qty;
+        const edited: RestingTpSlLeg = {
+            price: new Decimal(params.triggerPrice),
+            stopType: params.stopType ?? "MARK_PRICE",
+            ...(editedQty !== undefined ? { qty: editedQty } : {}),
+        };
+        const takeProfit = isProfit ? edited : resting.takeProfit;
+        const stopLoss = isProfit ? resting.stopLoss : edited;
+
+        const wire: Record<string, unknown> = positionWide
+            ? { symbol: params.symbol, positionId: resting.positionId }
+            : { orderId: params.orderId };
+        // BUG-0777: every figure goes through the serializer. The callers can
+        // hand over `1e-7`, which the venue rejects (see `placeOrder.ts`).
+        const writeLeg = (prefix: "tp" | "sl", leg: RestingTpSlLeg | undefined) => {
+            if (!leg) return;
+            wire[`${prefix}Price`] = formatApiNum(leg.price);
+            if (leg.stopType) wire[`${prefix}StopType`] = leg.stopType;
+            // The position endpoint documents none of the fields below.
+            if (positionWide) return;
+            if (leg.orderType) wire[`${prefix}OrderType`] = leg.orderType;
+            if (leg.orderPrice) wire[`${prefix}OrderPrice`] = formatApiNum(leg.orderPrice);
+            if (leg.qty) wire[`${prefix}Qty`] = formatApiNum(leg.qty);
+        };
+        writeLeg("tp", takeProfit);
+        writeLeg("sl", stopLoss);
 
         return ports.gatedRequest({
             kind: "modify",
             endpoint: "/api/tpsl",
             payload: {
                 exchange: "bitunix",
-                action: "modify",
+                action: positionWide ? "modify-position" : "modify",
                 symbol: params.symbol,
-                orderId: params.orderId,
+                ...(positionWide ? {} : { orderId: params.orderId }),
                 params: wire,
             },
             // BUG-0663: the policy action is `modify-order`; the wire action
@@ -384,30 +436,20 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 : {}),
             displayed: {
                 symbol: params.symbol,
-                orderId: params.orderId,
+                ...(positionWide
+                    ? { positionId: resting.positionId }
+                    : { orderId: params.orderId }),
                 positionSide: params.context?.side.toUpperCase(),
                 entryPrice: params.context?.entryPrice,
                 referencePrice: params.context?.referencePrice,
                 tickSize: params.tickSize,
-                // A PROFIT plan's trigger is a take-profit level, a LOSS
-                // plan's is a stop — same field on the wire, different
-                // meaning, and each has to land in the slot the gate checks.
-                takeProfits:
-                    params.planType === "PROFIT"
-                        ? [new Decimal(params.triggerPrice)]
-                        : undefined,
-                stopLossPrice:
-                    params.planType === "LOSS" ? new Decimal(params.triggerPrice) : undefined,
-                // The quantity travels on the same leg it prices; the gate
-                // compares it back against this (BUG-0505).
-                takeProfitQty:
-                    params.planType === "PROFIT" && params.qty !== undefined
-                        ? new Decimal(params.qty)
-                        : undefined,
-                stopLossQty:
-                    params.planType === "LOSS" && params.qty !== undefined
-                        ? new Decimal(params.qty)
-                        : undefined,
+                // Both legs, each in the slot the gate compares it against —
+                // including the one carried over, so nothing on the wire goes
+                // unchecked (BUG-0505).
+                takeProfits: takeProfit ? [takeProfit.price] : undefined,
+                stopLossPrice: stopLoss?.price,
+                takeProfitQty: positionWide ? undefined : takeProfit?.qty,
+                stopLossQty: positionWide ? undefined : stopLoss?.qty,
             },
             priceFields: {
                 stopLoss: "params.slPrice",

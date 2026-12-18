@@ -5027,6 +5027,9 @@
     "positionNotFound": "Position nicht gefunden: {symbol} {side}",
     "positionModeUnknown": "Schließen nicht gesendet: Der Positionsmodus (One-way oder Hedge) ist unbekannt oder widersprüchlich. Das Konto wurde einmal neu gelesen und konnte ihn nicht klären. Versuche es gleich noch einmal; zum sofortigen Ausstieg nutze Flash Close.",
     "positionMismatch": "Position Seite stimmt nicht überein (erwartet {expected}, erhalten {actual})",
+    "tpSlPlanGone": "TP/SL nicht geändert: Dieser Plan oder dieses Level liegt nicht mehr an der Börse. Es wurde nichts gesendet. Lade die Orders neu und prüfe deine Absicherung.",
+    "tpSlPlanAmbiguous": "TP/SL nicht geändert: Aus der Antwort der Börse geht nicht eindeutig hervor, welcher Plan zu dieser Position gehört. Es wurde nichts gesendet; ändere ihn direkt an der Börse.",
+    "tpSlQtyOnPositionPlan": "TP/SL nicht geändert: Dieser Plan gilt immer für die ganze Position und hat keine Menge. Es wurde nichts gesendet. Leere das Mengenfeld oder lege einen Teil-TP/SL an.",
     "dataError": "Dateninkonsistenz erkannt",
     "orderNotFound": "Order nicht gefunden"
   },
