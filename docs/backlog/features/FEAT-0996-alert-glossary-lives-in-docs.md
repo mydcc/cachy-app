@@ -51,5 +51,4 @@ None.
 ## Links
 
 - [FEAT-0991](FEAT-0991-alert-composer-and-desk-wording.md)
-- [FEAT-0999](FEAT-0999-automation-desk-empty-states-offer-each-action-once.md)
 - `docs/alert-glossary.md`
