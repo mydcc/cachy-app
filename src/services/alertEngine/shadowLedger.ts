@@ -140,6 +140,22 @@ function isRecord(value: unknown): value is ShadowFiringRecord {
 }
 
 /**
+ * The last ledger read, kept with the stored text it was parsed from (FEAT-0992).
+ *
+ * A firing makes the desk, the log list and the sidebar badge each ask for the
+ * ledger. Keying the result on the text itself means every write — this tab's,
+ * another tab's, a clear — changes the key and the next read parses again, so
+ * there is no version to keep in step and nothing to invalidate.
+ */
+let lastRead: { raw: string; records: readonly ShadowFiringRecord[] } | null = null;
+
+function ledgerOf(records: readonly ShadowFiringRecord[]): ShadowLedger {
+  // A copy, so a caller that sorts or pushes cannot change what the next
+  // reader sees; the records themselves are shared and not to be mutated.
+  return { schema_version: SHADOW_LEDGER_SCHEMA_VERSION, records: [...records] };
+}
+
+/**
  * Reads the ledger, keeping every record that survives validation.
  *
  * A single corrupt record does not discard the rest — the value of this file
@@ -151,7 +167,11 @@ export function readShadowLedger(): ShadowLedger {
 
   try {
     const raw = safeLocalStorage.getItem(SHADOW_LEDGER_STORAGE_KEY);
-    if (raw === null) return emptyShadowLedger();
+    if (raw === null) {
+      lastRead = null;
+      return emptyShadowLedger();
+    }
+    if (lastRead !== null && lastRead.raw === raw) return ledgerOf(lastRead.records);
 
     const parsed: unknown = JSON.parse(raw);
     if (parsed === null || typeof parsed !== "object") return emptyShadowLedger();
@@ -159,11 +179,11 @@ export function readShadowLedger(): ShadowLedger {
     const records = (parsed as Partial<ShadowLedger>).records;
     if (!Array.isArray(records)) return emptyShadowLedger();
 
-    return {
-      schema_version: SHADOW_LEDGER_SCHEMA_VERSION,
-      records: records.filter(isRecord),
-    };
+    const valid = records.filter(isRecord);
+    lastRead = { raw, records: valid };
+    return ledgerOf(valid);
   } catch (e) {
+    lastRead = null;
     logger.warn("alerts", "[Shadow] Ledger unreadable — starting a fresh one", e);
     return emptyShadowLedger();
   }
