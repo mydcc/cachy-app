@@ -36,7 +36,7 @@ import { logger } from "../logger";
 import { RetryPolicy } from "../../utils/retryPolicy";
 import { orderGate, translateRefusal, OrderRefusedError } from "../orderGate";
 import { BitunixApiError, TRADE_ERRORS } from "./tradeErrors";
-import { buildCloseOrderFields, resolveClosePositionMode } from "./closeOrderFields";
+import { buildCloseOrderFields, resolveClosePositionModeFresh } from "./closeOrderFields";
 import type { OMSOrderSide } from "../omsTypes";
 import type { OMSPosition } from "../omsTypes";
 import type { DuckTriggerEvent } from "../../lib/pets/types";
@@ -62,6 +62,11 @@ export interface FlashClosePorts {
      * or undefined. BUG-1001: a Bitunix close is shaped by it.
      */
     accountPositionMode(): string | undefined;
+    /**
+     * One read of the account's position mode, run once before a close is
+     * refused for an unknown or contradictory mode (BUG-1001). Never throws.
+     */
+    refreshAccountPositionMode(): Promise<void>;
     /** UTA close fields; reads the remote margin mode and position mode. */
     bitgetUtaCloseFields(positionSide: "long" | "short"): {
         side: "BUY" | "SELL";
@@ -197,9 +202,10 @@ async function flashClosePosition(
                             : buildCloseOrderFields(
                                   positionSide,
                                   positionId,
-                                  resolveClosePositionMode(
+                                  await resolveClosePositionModeFresh(
                                       position.positionMode,
-                                      ports.accountPositionMode(),
+                                      () => ports.accountPositionMode(),
+                                      () => ports.refreshAccountPositionMode(),
                                   ),
                               )),
                       },

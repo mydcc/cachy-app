@@ -33,6 +33,7 @@ function ports(overrides: Partial<GridOrderPorts> = {}): GridOrderPorts {
         },
         activeVenue: () => "bitunix",
         accountPositionMode: () => "HEDGE",
+        positionModeOf: () => undefined,
         lookupSymbolMeta: () => undefined,
         usdtBalance: () => undefined,
         remoteAccountStateAt: () => undefined,
@@ -253,9 +254,47 @@ describe("gridOrder lane — Bitunix close leg by position mode (BUG-1001)", () 
             ports({ gatedRequest, accountPositionMode: () => undefined }),
         );
 
-        await expect(svc.placeGridOrder(closeLeg("long"))).rejects.toThrow(
-            "tradeErrors.positionModeUnknown",
+        await expect(svc.placeGridOrder(closeLeg("long"))).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: { field: "positionMode", messageKey: "tradeErrors.positionModeUnknown" },
+        });
+        expect(gatedRequest).not.toHaveBeenCalled();
+    });
+
+    it("prefers the mode the venue stamped on the position over the account snapshot", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const positionModeOf = vi.fn((id: string | undefined) => (id === "pos-1" ? "one_way" : undefined));
+        const svc = createGridOrderService(
+            ports({ gatedRequest, positionModeOf, accountPositionMode: () => undefined }),
         );
+
+        await svc.placeGridOrder(closeLeg("long"));
+
+        expect(positionModeOf).toHaveBeenCalledWith("pos-1");
+        expect((seen[0] as { payload: Record<string, unknown> }).payload).toMatchObject({
+            side: "SELL",
+            reduceOnly: true,
+            positionMode: "ONE_WAY",
+        });
+    });
+
+    it("refuses when the position's mode contradicts the account's", async () => {
+        const gatedRequest = vi.fn();
+        const svc = createGridOrderService(
+            ports({
+                gatedRequest,
+                positionModeOf: () => "one_way",
+                accountPositionMode: () => "HEDGE",
+            }),
+        );
+
+        await expect(svc.placeGridOrder(closeLeg("long"))).rejects.toMatchObject({
+            refusal: { field: "positionMode", reason: "mismatch" },
+        });
         expect(gatedRequest).not.toHaveBeenCalled();
     });
 });

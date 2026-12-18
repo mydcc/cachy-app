@@ -73,6 +73,11 @@ export interface GridOrderPorts {
    * or undefined. BUG-1001: a Bitunix close leg is shaped by it.
    */
   accountPositionMode(): string | undefined;
+  /**
+   * The mode the venue stamped on one position, looked up by its id in the
+   * OMS (BUG-1001) — preferred over the account's snapshot, which can lag.
+   */
+  positionModeOf(positionId: string | undefined): string | undefined;
   activeVenue(): TpSlVenue;
   lookupSymbolMeta(symbol: string): TradingPairInfo | undefined;
   usdtBalance: () => { available: Decimal; at: number } | undefined;
@@ -137,7 +142,10 @@ export function createGridOrderService(ports: GridOrderPorts) {
           : buildCloseOrderFields(
               positionSide,
               params.positionId,
-              resolveClosePositionMode(undefined, ports.accountPositionMode()),
+              resolveClosePositionMode(
+                ports.positionModeOf(params.positionId),
+                ports.accountPositionMode(),
+              ),
             );
       const payload: Record<string, unknown> = {
         type: "place-order",

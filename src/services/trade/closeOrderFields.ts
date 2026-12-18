@@ -21,6 +21,7 @@
  * the grid close leg.
  */
 
+import { OrderRefusedError } from "../orderGate";
 import { TRADE_ERRORS } from "./tradeErrors";
 
 /** Bitunix position mode as the close payload names it to the gate and route. */
@@ -31,6 +32,21 @@ function readPositionMode(raw: string | undefined): BitunixPositionMode | undefi
     if (upper === "ONE_WAY") return "ONE_WAY";
     if (upper === "HEDGE") return "HEDGE";
     return undefined;
+}
+
+/**
+ * The refusal for a close whose mode cannot be settled. An `OrderRefusedError`
+ * on purpose: it names a close that was never sent, so the dialog and the
+ * toast render the translated sentence (`formatDisplayMessage`) and the grid
+ * wrappers classify it as "not sent" instead of "may have reached the venue".
+ */
+function modeRefusal(reason: "missing" | "mismatch"): OrderRefusedError {
+    return new OrderRefusedError({
+        field: "positionMode",
+        reason,
+        messageKey: TRADE_ERRORS.POSITION_MODE_UNKNOWN,
+        values: {},
+    });
 }
 
 /**
@@ -49,11 +65,40 @@ export function resolveClosePositionMode(
     const fromPosition = readPositionMode(positionMode);
     const fromAccount = readPositionMode(accountMode);
     if (fromPosition && fromAccount && fromPosition !== fromAccount) {
-        throw new Error(TRADE_ERRORS.POSITION_MODE_UNKNOWN);
+        throw modeRefusal("mismatch");
     }
     const mode = fromPosition ?? fromAccount;
-    if (!mode) throw new Error(TRADE_ERRORS.POSITION_MODE_UNKNOWN);
+    if (!mode) throw modeRefusal("missing");
     return mode;
+}
+
+/**
+ * `resolveClosePositionMode` with one bounded recovery read before refusing.
+ *
+ * A refusal here can lock a trader into a position, and the usual cause is a
+ * stale or never-read account mode, not a real contradiction. So the account
+ * mode is re-read once and the pair re-resolved; only a mode that is still
+ * unknown or contradictory after a fresh read refuses. The refresh port is
+ * expected to swallow its own errors (a failed read changes nothing), and a
+ * throwing one is treated the same way: the second resolve then refuses on
+ * whatever is known.
+ */
+export async function resolveClosePositionModeFresh(
+    positionMode: string | undefined,
+    accountMode: () => string | undefined,
+    refreshAccountMode: () => Promise<void>,
+): Promise<BitunixPositionMode> {
+    try {
+        return resolveClosePositionMode(positionMode, accountMode());
+    } catch (first) {
+        if (!(first instanceof OrderRefusedError)) throw first;
+        try {
+            await refreshAccountMode();
+        } catch {
+            // Fall through: the re-resolve below decides on what is known.
+        }
+        return resolveClosePositionMode(positionMode, accountMode());
+    }
 }
 
 /**

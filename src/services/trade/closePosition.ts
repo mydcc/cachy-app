@@ -28,7 +28,7 @@
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 import { TRADE_ERRORS } from "./tradeErrors";
-import { buildCloseOrderFields, resolveClosePositionMode } from "./closeOrderFields";
+import { buildCloseOrderFields, resolveClosePositionModeFresh } from "./closeOrderFields";
 import type { PartialIntent } from "./payloadCodec";
 import type { BotAttribution } from "../orderGate";
 import type { TradingPairInfo } from "../../stores/market/types";
@@ -76,6 +76,11 @@ export interface ClosePositionPorts {
      * or undefined. BUG-1001: a Bitunix close is shaped by it.
      */
     accountPositionMode(): string | undefined;
+    /**
+     * One read of the account's position mode, run once before a close is
+     * refused for an unknown or contradictory mode (BUG-1001). Never throws.
+     */
+    refreshAccountPositionMode(): Promise<void>;
     /** Instrument metadata for the size guards, best-effort (owner-side). */
     lookupSymbolMeta(symbol: string): TradingPairInfo | undefined;
     /** Duck-event fan-out for a closed trade (owner-side effects). */
@@ -145,9 +150,10 @@ export function createClosePositionService(ports: ClosePositionPorts) {
                 : buildCloseOrderFields(
                       positionSide,
                       positionId,
-                      resolveClosePositionMode(
+                      await resolveClosePositionModeFresh(
                           position.positionMode,
-                          ports.accountPositionMode(),
+                          () => ports.accountPositionMode(),
+                          () => ports.refreshAccountPositionMode(),
                       ),
                   );
 

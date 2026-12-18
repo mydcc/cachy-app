@@ -129,6 +129,7 @@ function ports(overrides: Partial<FlashClosePorts> = {}): FlashClosePorts {
         },
         activeVenue: () => "bitunix",
         accountPositionMode: () => undefined,
+        refreshAccountPositionMode: async () => {},
         lastPrice: () => new Decimal(51000),
         triggerDuckEvent: () => {},
         t: (key) => key,
@@ -573,12 +574,14 @@ describe("flashClose lane — Bitunix place-order fallback by position mode (BUG
     });
 
     it("refuses before any side effect when the position mode is unknown", async () => {
+        const refreshAccountPositionMode = vi.fn(async () => {});
         const gatedRequest = vi.fn();
         const cancelAllOrders = vi.fn();
         const svc = createFlashCloseService(
             paperPorts({
                 gatedRequest,
                 cancelAllOrders,
+                refreshAccountPositionMode,
                 ensurePositionFreshness: async () => ({
                     ...position(),
                     positionId: undefined,
@@ -590,6 +593,7 @@ describe("flashClose lane — Bitunix place-order fallback by position mode (BUG
         const result = await svc.flashClosePosition("BTCUSDT", "long");
 
         expect(result).toEqual({ success: false, error: "tradeErrors.positionModeUnknown" });
+        expect(refreshAccountPositionMode).toHaveBeenCalledTimes(1);
         expect(gatedRequest).not.toHaveBeenCalled();
         expect(cancelAllOrders).not.toHaveBeenCalled();
         expect(omsState.orders.size).toBe(0);

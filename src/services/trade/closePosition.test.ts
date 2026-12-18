@@ -33,6 +33,7 @@ import {
     type ClosePositionPorts,
 } from "./closePosition";
 import { TRADE_ERRORS } from "./tradeErrors";
+import { getDisplayMessage } from "../../utils/errorUtils";
 import type { OMSPosition } from "../omsTypes";
 
 const loggerMock = vi.hoisted(() => ({
@@ -80,6 +81,7 @@ function ports(overrides: Partial<ClosePositionPorts> = {}): ClosePositionPorts 
         },
         activeVenue: () => "bitunix",
         accountPositionMode: () => undefined,
+        refreshAccountPositionMode: async () => {},
         lookupSymbolMeta: () => undefined,
         notifyTradeResult: () => {},
         ...overrides,
@@ -432,9 +434,85 @@ describe("closePosition — Bitunix position mode (BUG-1001)", () => {
 
         await expect(
             svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true }),
-        ).rejects.toThrow("tradeErrors.positionModeUnknown");
+        ).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: { field: "positionMode", messageKey: "tradeErrors.positionModeUnknown" },
+        });
         expect(seen).toHaveLength(0);
         expect(notified).toHaveLength(0);
+    });
+
+    it("renders the refusal as the translated sentence, not the raw key", async () => {
+        const { svc } = capture({
+            ensurePositionFreshness: async () => ({ ...position(), positionMode: undefined }),
+        });
+
+        const error = await svc
+            .closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true })
+            .catch((e: unknown) => e);
+
+        const shown = getDisplayMessage(error, (key: string) =>
+            key === "tradeErrors.positionModeUnknown" ? "Close not sent: mode unknown" : key,
+        );
+        expect(shown).toBe("Close not sent: mode unknown");
+    });
+
+    it("re-reads the account once and closes when that settles the mode", async () => {
+        let mode: string | undefined;
+        const refresh = vi.fn(async () => {
+            mode = "ONE_WAY";
+        });
+        const { svc, seen } = capture({
+            ensurePositionFreshness: async () => ({ ...position(), positionMode: undefined }),
+            accountPositionMode: () => mode,
+            refreshAccountPositionMode: refresh,
+        });
+
+        await svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true });
+
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(seen[0]!.payload["side"]).toBe("SELL");
+        expect(seen[0]!.payload["reduceOnly"]).toBe(true);
+    });
+
+    it("heals a stale contradicting account mode with the re-read", async () => {
+        let mode: string | undefined = "ONE_WAY";
+        const refresh = vi.fn(async () => {
+            mode = "HEDGE";
+        });
+        const { svc, seen } = capture({
+            accountPositionMode: () => mode,
+            refreshAccountPositionMode: refresh,
+        });
+
+        await svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true });
+
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(seen[0]!.payload["side"]).toBe("BUY");
+        expect(seen[0]!.payload["positionMode"]).toBe("HEDGE");
+    });
+
+    it("does not re-read when the mode is already known", async () => {
+        const refresh = vi.fn(async () => {});
+        const { svc } = capture({ refreshAccountPositionMode: refresh });
+
+        await svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true });
+
+        expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it("still refuses when the re-read throws", async () => {
+        const { svc, seen } = capture({
+            ensurePositionFreshness: async () => ({ ...position(), positionMode: undefined }),
+            refreshAccountPositionMode: async () => {
+                throw new Error("network");
+            },
+        });
+
+        await expect(
+            svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true }),
+        ).rejects.toMatchObject({ name: "OrderRefusedError" });
+        expect(seen).toHaveLength(0);
     });
 
     it("refuses before sending when position and account disagree", async () => {
@@ -442,7 +520,7 @@ describe("closePosition — Bitunix position mode (BUG-1001)", () => {
 
         await expect(
             svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true }),
-        ).rejects.toThrow("tradeErrors.positionModeUnknown");
+        ).rejects.toMatchObject({ name: "OrderRefusedError", refusal: { reason: "mismatch" } });
         expect(seen).toHaveLength(0);
     });
 });

@@ -2,8 +2,7 @@
 id: BUG-1001
 title: Bitunix close-position dialog adds to a one-way position instead of closing it
 type: bug
-status: done
-shipped: unreleased
+status: in-progress
 assignee: opencode
 branch: fix/bitunix-one-way-close-adds
 priority: P0
@@ -78,6 +77,13 @@ same-side `tradeSide: "CLOSE"` shape is only a close in hedge mode.
 - Server guard `assertBitunixPlaceOrderCloseContract`: the Cachy
   payload must name the mode with a matching `reduceOnly`; the wire
   body must not carry `positionMode`.
+- The refusal is an `OrderRefusedError`, so the dialog and the toast show the
+  translated sentence and the grid wrappers treat it as "not sent". Before
+  refusing, the lanes re-read the account's position mode once and
+  re-resolve; the grid close leg prefers the mode the venue stamped on the
+  position (OMS lookup by `positionId`) over the account snapshot. The OMS
+  mapper keeps an undocumented mode spelling unknown instead of guessing
+  `one_way`.
 - Paper: the simulator's positions are hedge-shaped
   (`positionMode: "hedge"`), and its close resolution inverts the side
   for a one-way payload.

@@ -99,6 +99,13 @@ describe("Mappers", () => {
             expect(result.positionMode).toBe("one_way");
         });
 
+        it("keeps a spelling the venue never documented unknown instead of guessing one_way (BUG-1001)", () => {
+            for (const raw of ["ONEWAY", "hedge-ish", "", 1, null]) {
+                expect(mapToOMSPosition({ symbol: "BTCUSDT", positionMode: raw }).positionMode).toBeUndefined();
+            }
+            expect(mapToOMSPosition({ symbol: "BTCUSDT", positionMode: " one_way " }).positionMode).toBe("one_way");
+        });
+
         it("leaves positionId/positionMode undefined when absent", () => {
             const result = mapToOMSPosition({ symbol: "BTCUSDT" });
             expect(result.positionId).toBeUndefined();

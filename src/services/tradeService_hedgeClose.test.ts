@@ -175,8 +175,13 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
           positionSide: "long",
           forceFullClose: true,
         }),
-      ).rejects.toThrow("tradeErrors.positionModeUnknown");
-      expect(fetchSpy).not.toHaveBeenCalled();
+      ).rejects.toMatchObject({
+        name: "OrderRefusedError",
+        refusal: { messageKey: "tradeErrors.positionModeUnknown" },
+      });
+      // The one recovery read of the account may go out; no order may.
+      const orderCalls = fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/api/orders"));
+      expect(orderCalls).toHaveLength(0);
     });
 
     it("refuses live Bitunix closePosition when positionId is missing (BUG-0971)", async () => {
