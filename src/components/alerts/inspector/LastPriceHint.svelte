@@ -27,7 +27,9 @@
 
 <script lang="ts">
     import type { Decimal } from "decimal.js";
-    import { _ } from "../../../locales/i18n";
+    import { _, locale } from "../../../locales/i18n";
+    import { intlTagFor } from "../../../lib/i18n/intlTag";
+    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
     import { parsePriceThreshold } from "../../../lib/alerts/priceFormLeaf";
     import { resolveMarketQuote } from "../../../services/priceResolution";
     import { marketState } from "../../../stores/market.svelte";
@@ -79,8 +81,7 @@
         const level = parsePriceThreshold(threshold);
         if (!lastPrice || !level || !level.gt(0) || lastPrice.isZero()) return null;
         const percent = level.minus(lastPrice).div(lastPrice).times(100);
-        const fixed = percent.toFixed(2);
-        return percent.isPositive() && !percent.isZero() ? `+${fixed}` : fixed;
+        return formatDecimalFixed(percent, 2, intlTagFor($locale), { signed: true });
     });
 </script>
 

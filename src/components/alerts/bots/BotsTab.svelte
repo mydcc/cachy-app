@@ -116,6 +116,7 @@
         BOT_GUARD_REASON_KEYS as GUARD_REASON_KEYS,
     } from "../../../services/alertEngine/botGuardStore";
     import { intlTagFor } from "../../../lib/i18n/intlTag";
+    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
     import Toggle from "../../shared/Toggle.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
@@ -1752,6 +1753,9 @@
                         })}
                     </span>
                 {/if}
+                <Button variant="ghost" size="xs" onClick={cancelDelete}>
+                    {$_("common.cancel")}
+                </Button>
                 <Button
                     variant="danger"
                     size="xs"
@@ -1759,9 +1763,6 @@
                     onClick={confirmDelete}
                 >
                     {$_("common.delete")}
-                </Button>
-                <Button variant="ghost" size="xs" onClick={cancelDelete}>
-                    {$_("common.cancel")}
                 </Button>
                 {#if kind === "grid" && journalText !== ""}
                     <span class="risk-badge" role="status">
@@ -2188,7 +2189,7 @@
                                     class:negative={view.realizedPnl.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-realized-${g.id}`}
                                 >
-                                    {view.realizedPnl.toFixed(2)}
+                                    {formatDecimalFixed(view.realizedPnl, 2, intlTagFor($locale))}
                                 </td>
                                 <td
                                     class="control-table-mono col-wide"
@@ -2196,7 +2197,7 @@
                                     class:negative={view.unrealizedPnl?.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-unrealized-${g.id}`}
                                 >
-                                    {view.unrealizedPnl?.toFixed(2) ?? "—"}
+                                    {view.unrealizedPnl ? formatDecimalFixed(view.unrealizedPnl, 2, intlTagFor($locale)) : "—"}
                                 </td>
                                 <td
                                     class="control-table-mono"
@@ -2204,7 +2205,7 @@
                                     class:negative={view.mtmPnl?.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-mtm-${g.id}`}
                                 >
-                                    {view.mtmPnl?.toFixed(2) ?? "—"}
+                                    {view.mtmPnl ? formatDecimalFixed(view.mtmPnl, 2, intlTagFor($locale)) : "—"}
                                 </td>
                                 <td>
                                     <div class="control-table-actions">
@@ -2228,6 +2229,12 @@
                                                             ? askLive(view, g.start_trigger ? "arm" : "start", event.currentTarget as HTMLButtonElement)
                                                             : void runGridStart(view)}
                                                     ariaDisabled={pendingGridIds.has(g.id)} ariaBusy={pendingGridIds.has(g.id)}
+                                                    ariaLabel={$_(g.start_trigger ? "botsList.grid.armNamedMode" : "botsList.grid.startNamedMode", {
+                                                        values: {
+                                                            name: g.name,
+                                                            mode: $_(isLiveGrid(g) ? "dashboard.controlCenter.liveBadge" : "dashboard.controlCenter.paperBadge"),
+                                                        },
+                                                    })}
                                                 >
                                                     <!-- A grid with a start trigger is armed, not started (FEAT-0851). -->
                                                     {g.start_trigger ? $_("botsList.grid.arm") : $_("botsList.grid.start")}
@@ -2328,6 +2335,9 @@
                                                     })}
                                                 {/if}
                                             </span>
+                                            <Button variant="ghost" size="xs" onClick={cancelGridStop}>
+                                                {$_("botsList.grid.stopConfirmCancel")}
+                                            </Button>
                                             <Button
                                                 variant="danger"
                                                 size="xs"
@@ -2335,9 +2345,6 @@
                                                 disabled={pendingGridIds.has(g.id)}
                                             >
                                                 {$_("botsList.grid.stopConfirmExecute")}
-                                            </Button>
-                                            <Button variant="ghost" size="xs" onClick={cancelGridStop}>
-                                                {$_("botsList.grid.stopConfirmCancel")}
                                             </Button>
                                         </RowConfirm>
                                     </td>
@@ -2348,6 +2355,9 @@
                                     <td colspan="10">
                                         <RowConfirm oncancel={cancelEndOrphan} testid={`grid-end-orphan-confirm-${g.id}`}>
                                             <span>{$_("botsList.grid.endOrphan.confirm")}</span>
+                                            <Button variant="ghost" size="xs" onClick={cancelEndOrphan}>
+                                                {$_("botsList.grid.stopConfirmCancel")}
+                                            </Button>
                                             <Button
                                                 variant="danger"
                                                 size="xs"
@@ -2355,9 +2365,6 @@
                                                 disabled={pendingGridIds.has(g.id)}
                                             >
                                                 {$_("botsList.grid.endOrphan.execute")}
-                                            </Button>
-                                            <Button variant="ghost" size="xs" onClick={cancelEndOrphan}>
-                                                {$_("botsList.grid.stopConfirmCancel")}
                                             </Button>
                                         </RowConfirm>
                                     </td>

@@ -23,6 +23,7 @@ import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBotEditor from "./GridBotEditor.svelte";
 import { uiState } from "../../../stores/ui.svelte";
+import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
 import type { EvaluationCandle, GridDocument } from "../../../lib/rules/types";
 
 function lookup(bundle: Record<string, unknown>, key: string): string {
@@ -33,7 +34,7 @@ function lookup(bundle: Record<string, unknown>, key: string): string {
 
 function makeTranslator(bundle: Record<string, unknown>) {
     return (key: string, values?: Record<string, unknown>) => {
-        const template = lookup(bundle, key) ?? key;
+        const template = resolvePlurals(lookup(bundle, key) ?? key, values);
         return Object.entries(values ?? {}).reduce(
             (text, [name, val]) => text.replaceAll(`{${name}}`, String(val)),
             template,
@@ -580,7 +581,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
         const atrBanner = host.querySelector<HTMLElement>('[data-testid="grid-atr-suggestion"]');
         expect(atrBanner).not.toBeNull();
-        expect(atrBanner!.textContent).toContain("2000.00");
+        expect(atrBanner!.textContent).toContain("2,000.00");
         host.querySelector<HTMLButtonElement>('[data-testid="grid-atr-apply"]')!.click();
         flushSync();
         expect(host.querySelector<HTMLInputElement>("#grid-create-levels")!.value).toBe("5");

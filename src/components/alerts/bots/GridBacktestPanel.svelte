@@ -26,6 +26,9 @@
 <script lang="ts">
     import { Decimal } from "decimal.js";
     import InfoTip from "../../shared/InfoTip.svelte";
+    import { locale } from "../../../locales/i18n";
+    import { intlTagFor } from "../../../lib/i18n/intlTag";
+    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
     import type { SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import { GRID_BACKTEST_PERIODS_DAYS } from "../../../services/alertEngine/gridCandleLoader";
@@ -47,8 +50,10 @@
 
     let { outcome, busy, progress = null, days, ondays, blocked = false, onrun, t }: Props = $props();
 
+    let intlTag = $derived(intlTagFor($locale));
+
     function money(value: Decimal): string {
-        return value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+        return formatDecimalFixed(value, 2, intlTag, { rounding: Decimal.ROUND_HALF_UP });
     }
 
     const REFUSALS: Record<string, string> = {
@@ -185,7 +190,7 @@
                             ? "settings.automation.grid.backtestFundingReceived"
                             : "settings.automation.grid.backtestFundingPaid",
                         // Four places: small amounts must not read as zero.
-                        { amount: report.funding.paid.abs().toFixed(4), count: report.funding.settlements },
+                        { amount: formatDecimalFixed(report.funding.paid.abs(), 4, intlTag), count: report.funding.settlements },
                     )}
                 {/if}
             </p>

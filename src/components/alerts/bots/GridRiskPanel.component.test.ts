@@ -16,7 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { get } from "svelte/store";
+import { locale as svelteLocale } from "svelte-i18n";
+import { i18nReady, setLocale, updateEffectiveLocale } from "../../../locales/i18n";
+import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
 import { flushSync, mount, unmount } from "svelte";
 import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
@@ -105,6 +109,26 @@ describe("GridRiskPanel (FEAT-0980)", () => {
         render();
         const notes = [...host.querySelectorAll('[data-testid="grid-risk-notes"] li')].map((li) => li.textContent);
         expect(notes, "with tooltips off an explanation went missing").toEqual(tips);
+    });
+
+    it("FEAT-0991: writes the money figures the way the app's language writes numbers", async () => {
+        await i18nReady;
+        setLocale("de");
+        await updateEffectiveLocale(false);
+        await vi.waitFor(() => expect(get(svelteLocale)).toBe("de"), { timeout: 3_000 });
+        try {
+            const shown = render();
+
+            const fees = host.querySelector('[data-testid="grid-fees"] .tile-value')!.textContent!.trim();
+            expect(fees).toBe(
+                formatDecimalFixed(shown.exposure.roundTripFees, 2, "de-DE", { rounding: Decimal.ROUND_HALF_UP }),
+            );
+            expect(fees).toContain(",");
+            expect(fees).not.toContain(".");
+        } finally {
+            setLocale("en");
+            await updateEffectiveLocale(false);
+        }
     });
 
     it("leaves the explanations to the tooltips when they are on", () => {

@@ -178,6 +178,12 @@ describe("FEAT-0814: the veto section", () => {
     flushSync();
     expect(plain(alertPanelState.draft.veto), "one click removed the veto").toEqual(veto);
     expect(testid(el, "veto-remove-confirm")).toBeTruthy();
+    // FEAT-0991 — cancel comes before the removing action.
+    expect(
+      [...testid(el, "veto-remove-confirm").querySelectorAll("button")].map((button) =>
+        button.getAttribute("data-testid"),
+      ),
+    ).toEqual(["veto-remove-no", "veto-remove-yes"]);
 
     testid(el, "veto-remove-no").click();
     flushSync();

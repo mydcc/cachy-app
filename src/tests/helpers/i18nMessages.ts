@@ -47,6 +47,21 @@ export function messageFrom(
     return value;
 }
 
+/**
+ * Resolves the one ICU shape the alert and automation copy uses —
+ * `{name, plural, one {…} other {…}}` with `#` for the number — for tests whose
+ * translator substitutes plain `{name}` placeholders and would otherwise render
+ * the raw ICU text. Both categories of both locales are pinned through the real
+ * store in `src/locales/i18n.alertPlurals.component.test.ts`.
+ */
+export function resolvePlurals(template: string, values?: Record<string, unknown>): string {
+    return template.replace(
+        /\{(\w+), plural, one \{([^}]*)\} other \{([^}]*)\}\}/g,
+        (_match, name: string, one: string, other: string) =>
+            (Number(values?.[name]) === 1 ? one : other).replace("#", String(values?.[name])),
+    );
+}
+
 /** `en.json` copy for a dotted key — the default of these tests. */
 export function message(key: string): string {
     return messageFrom(key, en);

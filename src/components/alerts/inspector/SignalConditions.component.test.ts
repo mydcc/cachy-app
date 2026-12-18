@@ -33,6 +33,7 @@ import { flushSync, mount, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
 import SignalConditions from "./SignalConditions.svelte";
 import { alertPanelState } from "../../../stores/alertPanel.svelte";
+import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
 import { ruleSchema } from "../../../lib/rules/ruleSchema";
 import { MAX_COMBO_CONDITIONS } from "../../../lib/alerts/comboConditionForm";
 import type { Condition } from "../../../lib/rules/types";
@@ -51,7 +52,7 @@ function getNestedTranslation(path: string): string {
 
 vi.mock("../../../locales/i18n", () => {
   const translate = (key: string, opts?: { values?: Record<string, unknown> }) =>
-    getNestedTranslation(key).replace(/\{(\w+)\}/g, (_m, name: string) =>
+    resolvePlurals(getNestedTranslation(key), opts?.values).replace(/\{(\w+)\}/g, (_m, name: string) =>
       String(opts?.values?.[name] ?? `{${name}}`),
     );
   return {

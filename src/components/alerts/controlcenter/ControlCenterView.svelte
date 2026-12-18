@@ -53,6 +53,7 @@
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
     import { startNewInComposer } from "../../../stores/alerts/openAlertPanel";
     import { controlCenterUnread } from "../../../stores/controlCenterUnread.svelte";
+    import { readShadowLedger } from "../../../services/alertEngine/shadowLedger";
     import { tradeState } from "../../../stores/trade.svelte";
     import { uiState } from "../../../stores/ui.svelte";
     import { paperState } from "../../../stores/paperTrading.svelte";
@@ -80,6 +81,26 @@
     let filters = $state<ManageFilters>(NO_FILTERS);
     let sort = $state<ManageSort>("symbol");
     let botCounts = $state({ active: 0, available: false, signals: 0, grids: 0 });
+
+    /*
+     * FEAT-0991 — the log button counts firings since the log was last open,
+     * not the ledger's size. Session-only like the sidebar badge (FEAT-0749):
+     * a stored "last looked" instant would be Class A metadata nobody asked
+     * for. The start is what the sidebar last showed, so a firing that came
+     * in before the desk opened is still unread here.
+     */
+    let logSeenMs = $state(untrack(() => controlCenterUnread.lastSeenMs));
+    let logUnread = $derived.by(() => {
+        void alertState.firingsVersion;
+        if (logOpen) return 0;
+        return readShadowLedger().records.filter(
+            (record) => record.source === "rule" && record.recordedAtMs > logSeenMs,
+        ).length;
+    });
+    $effect(() => {
+        void alertState.firingsVersion;
+        if (logOpen) logSeenMs = Date.now();
+    });
     const instanceId = $props.id();
 
     /*
@@ -360,10 +381,20 @@
                 class:active={logOpen}
                 aria-expanded={logOpen}
                 aria-controls="cc-log-{instanceId}"
+                aria-label={logUnread > 0
+                    ? $_("dashboard.controlCenter.logToggleUnread", {
+                          values: {
+                              unread: $_("dashboard.controlCenter.logUnreadCount", { values: { count: logUnread } }),
+                          },
+                      })
+                    : undefined}
                 data-testid="cc-log-toggle"
                 onclick={toggleLog}
             >
-                {$_("dashboard.alerts.manageList.tabLog", { values: { count: counts.log } })}
+                {$_("dashboard.controlCenter.logToggle")}
+                {#if logUnread > 0}
+                    <span class="cc-count cc-log-unread" data-testid="cc-log-unread">{logUnread}</span>
+                {/if}
             </button>
             <button type="button" class="cc-new" onclick={openBuilder}>
                 {$_("dashboard.controlCenter.newAlert")}
@@ -422,7 +453,7 @@
                         {/if}
                     </span>
                 </h2>
-                <ManagePanel view="alerts" {query} {filters} {sort} oncounts={(next) => (counts = next)} />
+                <ManagePanel view="alerts" {query} {filters} {sort} onnew={openBuilder} oncounts={(next) => (counts = next)} />
             </section>
             <div class="cc-bots" data-testid="cc-bots" hidden={filter === "alarms"}>
                 <BotsTab view={botView} {query} onactive={(next) => (botCounts = next)} />

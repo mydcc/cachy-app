@@ -110,8 +110,9 @@ function lookup(bundle: Record<string, unknown>, key: string): string {
 
 vi.mock("../../locales/i18n", async () => {
     const { readable } = await import("svelte/store");
+    const { resolvePlurals } = await import("../../tests/helpers/i18nMessages");
     const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
-        const template = lookup(en, key) ?? key;
+        const template = resolvePlurals(lookup(en, key) ?? key, options?.values);
         return Object.entries(options?.values ?? {}).reduce(
             (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
             template,
@@ -689,6 +690,10 @@ describe("FEAT-0822 — firing limits and the kill switch", () => {
         // The ask names the market the owned position is on, so the trader
         // confirms the exact close, not a category of closes.
         expect(confirm?.textContent).toContain("BTCUSDT");
+        // FEAT-0991 — keeping the positions open is asked before closing them.
+        expect(
+            [...confirm!.querySelectorAll("button")].map((button) => button.getAttribute("data-testid")),
+        ).toEqual(["bot-kill-confirm-keep", "bot-kill-confirm-close"]);
 
         host.querySelector<HTMLElement>('[data-testid="bot-kill-confirm-close"]')!.click();
         await vi.waitFor(() => expect(closeBotOwnedPositionsMock).toHaveBeenCalledWith("bot-1"));
@@ -1093,6 +1098,12 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         expect(confirmBanner!.textContent).toContain("LONG");
         expect(confirmBanner!.textContent).toContain("0.02");
         expect(confirmBanner!.textContent).toContain("BTCUSDT");
+
+        // FEAT-0991 — the count is an ICU plural and the buttons ask cancel first.
+        expect(confirmBanner!.textContent).toContain("2 resting orders");
+        expect(
+            [...confirmBanner!.querySelectorAll("button")].map((button) => button.getAttribute("data-testid")),
+        ).toEqual(["grid-stop-confirm-cancel", "grid-stop-confirm-execute"]);
 
         confirmBanner!
             .querySelector<HTMLElement>('[data-testid="grid-stop-confirm-execute"]')!

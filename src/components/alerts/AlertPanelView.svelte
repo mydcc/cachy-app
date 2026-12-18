@@ -396,7 +396,7 @@
      * the chart was clicked. The footer's four fields travel with the request;
      * `armDrawingAlert` stays the only writer of a drawing rule.
      */
-    function armDrawing(): void {
+    function armDrawing(savedOnly: boolean): void {
         const draft = alertPanelState.drawingDraft;
         if (!draft) return;
 
@@ -457,7 +457,7 @@
             clearRearmedState(accepted.id);
             alertPanelState.continueAfterArm();
             alertState.rulesVersion += 1;
-            uiState.showToast($_("dashboard.alerts.panel.armed"), "success");
+            uiState.showToast($_(savedOnly ? "dashboard.alerts.panel.saved" : "dashboard.alerts.panel.armed"), "success");
             return;
         }
 
@@ -523,8 +523,12 @@
             if (alertPanelState.saveBot?.() === false) focusRefused(true);
             return;
         }
+        // FEAT-0991 — read before the arm resets it: saving an alarm that is
+        // already armed says "saved", a re-arm of a paused one still says "armed".
+        // Taken ahead of the drawing branch so both paths agree with the button.
+        const savedOnly = alertPanelState.isEditing && !alertPanelState.rearmedFromDisarmed;
         if (alertPanelState.drawingDraft) {
-            armDrawing();
+            armDrawing(savedOnly);
             return;
         }
         // FEAT-0813: an unfinished combo leaf is left out of the draft, so the
@@ -546,7 +550,7 @@
             // armed and evaluated while the list the trader checks it against
             // still shows the state from before they armed it.
             alertState.rulesVersion += 1;
-            uiState.showToast($_("dashboard.alerts.panel.armed"), "success");
+            uiState.showToast($_(savedOnly ? "dashboard.alerts.panel.saved" : "dashboard.alerts.panel.armed"), "success");
         } catch (e) {
             const key: TranslationKey =
                 e instanceof RuleStoreUnreadableError
@@ -669,11 +673,14 @@
                           : "dashboard.alerts.panel.newAlert",
                 )}
             </span>
+            {#if alertPanelState.hasUnsavedDraft}
+                <span class="unsaved" data-testid="unsaved-indicator">{$_("dashboard.alerts.panel.unsaved")}</span>
+            {/if}
         </div>
 
         <div class="head-row head-row--tools">
             {#if alertPanelState.isEditing || gridMode}
-                <button type="button" class="tool" data-testid="start-new" onclick={startNew}>
+                <button type="button" class="tool tool--primary" data-testid="start-new" onclick={startNew}>
                     {$_("dashboard.alerts.inspector.startNew")}
                 </button>
             {/if}
@@ -688,18 +695,23 @@
                     {$_("dashboard.alerts.panel.newGrid")}
                 </button>
             {/if}
-            {#each gridMode ? [] : STARTERS as starter (starter)}
-                <button
-                    type="button"
-                    class="tool"
-                    aria-pressed={alertPanelState.mode === starter}
-                    data-testid="starter-{starter}"
-                    disabled={drawing}
-                    onclick={() => openStarter(starter)}
-                >
-                    {$_(STARTER_LABEL_KEYS[starter])}
-                </button>
-            {/each}
+            {#if !gridMode}
+                <!-- FEAT-0991 — templates and the AI draft are ways to begin, not the main action. -->
+                <div class="tool-group" role="group" aria-label={$_("dashboard.alerts.panel.startersGroup")}>
+                    {#each STARTERS as starter (starter)}
+                        <button
+                            type="button"
+                            class="tool"
+                            aria-pressed={alertPanelState.mode === starter}
+                            data-testid="starter-{starter}"
+                            disabled={drawing}
+                            onclick={() => openStarter(starter)}
+                        >
+                            {$_(STARTER_LABEL_KEYS[starter])}
+                        </button>
+                    {/each}
+                </div>
+            {/if}
         </div>
 
         {#if !gridMode}
@@ -933,7 +945,13 @@
                 >
                     {alertPanelState.editingBot
                         ? $_("dashboard.alerts.panel.saveBot")
-                        : $_("dashboard.alerts.panel.arm")}
+                        : alertPanelState.isEditing
+                          ? $_(
+                                alertPanelState.rearmedFromDisarmed
+                                    ? "dashboard.alerts.panel.saveAndArm"
+                                    : "dashboard.alerts.panel.saveChanges",
+                            )
+                          : $_("dashboard.alerts.panel.arm")}
                 </button>
             </div>
         {/if}
@@ -1030,6 +1048,23 @@
         color: var(--text-secondary);
         font-size: var(--text-xs);
         cursor: pointer;
+    }
+    .tool--primary {
+        border-color: var(--accent-ink);
+        color: var(--accent-ink);
+    }
+    .tool-group {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: var(--space-1);
+        padding-inline-start: var(--space-2);
+        border-inline-start: 1px solid var(--border-color);
+    }
+    .unsaved {
+        flex: none;
+        color: var(--warning-ink);
+        font-size: var(--text-xs);
+        white-space: nowrap;
     }
     .tool:hover:not(:disabled),
     .tool[aria-pressed="true"] {

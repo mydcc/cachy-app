@@ -506,7 +506,7 @@ describe("AuthoringTab (FEAT-0817)", () => {
         // FEAT-0981 — the form's words for each field, the raw path only as a tooltip.
         expect(fields.map((node) => node.textContent)).toEqual(["Conditions", "Veto"]);
         expect(fields.map((node) => node.getAttribute("title"))).toEqual(["conditions", "veto"]);
-        expect(refusals?.textContent).toContain("Unknown indicator in `Veto`.");
+        expect(refusals?.textContent).toContain("Unknown indicator in “Veto”.");
         // A draft the core refused is neither adoptable nor storable.
         const buttons = [
             ...host.querySelectorAll<HTMLButtonElement>(
@@ -598,6 +598,13 @@ describe("AuthoringTab (FEAT-0817)", () => {
         flushSync();
         expect(mocks.adoptModelDraft, "one click replaced the rule in progress").not.toHaveBeenCalled();
         expect(host.querySelector('[data-testid="authoring-adopt-confirm"]')).not.toBeNull();
+
+        // FEAT-0991 — cancel comes before the replacing action.
+        expect(
+            [...host.querySelectorAll('[data-testid="authoring-adopt-confirm"] button')].map((button) =>
+                button.getAttribute("data-testid"),
+            ),
+        ).toEqual(["authoring-adopt-cancel", "authoring-adopt-replace"]);
 
         host.querySelector<HTMLButtonElement>('[data-testid="authoring-adopt-cancel"]')!.click();
         flushSync();

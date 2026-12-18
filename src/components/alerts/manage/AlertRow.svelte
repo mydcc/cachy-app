@@ -311,11 +311,11 @@
                     values: { name: row.rule.name || row.symbol },
                 })}
             </span>
-            <button type="button" class="confirm-btn danger" onclick={confirmDelete}>
-                {$_("common.delete")}
-            </button>
             <button type="button" class="confirm-btn" onclick={cancelDelete}>
                 {$_("common.cancel")}
+            </button>
+            <button type="button" class="confirm-btn danger" onclick={confirmDelete}>
+                {$_("common.delete")}
             </button>
         </RowConfirm>
     </td>

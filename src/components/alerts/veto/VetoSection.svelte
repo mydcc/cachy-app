@@ -169,11 +169,11 @@
         <RowConfirm oncancel={cancelRemove} testid="veto-remove-confirm">
             <span>{$_("dashboard.alerts.veto.removeConfirm")}</span>
             <div class="confirm-actions">
-                <button type="button" class="remove danger" data-testid="veto-remove-yes" onclick={removeVeto}>
-                    {$_("dashboard.alerts.veto.remove")}
-                </button>
                 <button type="button" class="remove" data-testid="veto-remove-no" onclick={cancelRemove}>
                     {$_("common.cancel")}
+                </button>
+                <button type="button" class="remove danger" data-testid="veto-remove-yes" onclick={removeVeto}>
+                    {$_("dashboard.alerts.veto.remove")}
                 </button>
             </div>
         </RowConfirm>
