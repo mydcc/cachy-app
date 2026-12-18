@@ -172,7 +172,8 @@
    * that recomputes on every drag frame.
    */
   /*
-   * `toFixed` rather than `toDecimalPlaces`: the latter drops trailing zeros,
+   * `formatDecimalFixed` (fixed places, like `toFixed`) rather than
+   * `toDecimalPlaces`: the latter drops trailing zeros,
    * so a gross "-10" would sit directly above a net "-10.11" and the two
    * would not line up as the comparison they are meant to be. Editable fields
    * keep the unpadded form — padding a value someone is about to type over is
